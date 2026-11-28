@@ -1255,8 +1255,12 @@ impl ImageDetail {
         //
         // `I` toggles it while the pointer is over the panel, alongside the
         // panel's existing `Z`: it is a control users flip constantly once it
-        // composes, which is the whole reason it is a layer.
-        if response.has_pointer && ui.input(|i| i.key_pressed(egui::Key::I)) {
+        // composes, which is the whole reason it is a layer. A text input or
+        // number box that has the keyboard keeps the letter.
+        if response.has_pointer
+            && !ui.ctx().egui_wants_keyboard_input()
+            && ui.input(|i| i.key_pressed(egui::Key::I))
+        {
             intrinsics_display.enabled = !intrinsics_display.enabled;
         }
         // The image set and its cameras are the base's: no point edit moves an

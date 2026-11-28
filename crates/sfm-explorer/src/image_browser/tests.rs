@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The strip's labels and its hover tooltip on the checked-in ground truths,
+//! The strip's labels, its hover tooltip and its animation keys,
 //! drawn headless through whole egui frames.
 
 use std::path::Path;
@@ -361,4 +361,164 @@ fn rows_filled_in_after_the_open_are_loaded_again() {
     let output = run(&mut browser, &filled);
     assert_eq!(ids(&browser), after);
     assert!(output.is_empty(), "nothing loads again");
+}
+
+/// One frame of the strip below a one-line text field, with `events`
+/// delivered; `focus` asks for the field to take the keyboard. Returns the
+/// strip's response.
+fn frame_beside_field(
+    browser: &mut ImageBrowser,
+    ctx: &egui::Context,
+    recon: &SfmrReconstruction,
+    id: ReconId,
+    text: &mut String,
+    focus: bool,
+    events: Vec<egui::Event>,
+) -> super::ImageBrowserResponse {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1200.0, 300.0),
+        )),
+        events,
+        ..Default::default()
+    };
+    let scroll = crate::platform::ScrollInput::default();
+    let mut log = ActionLog::default();
+    let mut response = None;
+    crate::test_support::run_frame_headless(ctx, input, |ui| {
+        egui::Panel::top("field").show(ui, |ui| {
+            let field = ui.text_edit_singleline(text);
+            if focus {
+                field.request_focus();
+            }
+        });
+        egui::CentralPanel::default().show(ui, |ui| {
+            response = Some(browser.show(
+                ui,
+                recon,
+                id,
+                None,
+                Some(3),
+                &[],
+                &[],
+                &[],
+                None,
+                None,
+                &[],
+                &scroll,
+                None,
+                &mut log,
+            ));
+        });
+    });
+    response.expect("the strip was shown")
+}
+
+/// A press of `key`, with no modifier held.
+fn key(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Space, the arrows and the brackets drive animation only while no text
+/// input has the keyboard: typed into a field they are the field's, and with
+/// no field focused they still play, step and change the rate.
+#[test]
+fn animation_keys_leave_a_focused_text_field_alone() {
+    let recon = SfmrReconstruction::demo(16);
+    let ctx = egui::Context::default();
+    let id = ReconId::next();
+    let mut browser = ImageBrowser::new();
+    let mut text = String::from("label");
+
+    // The field takes the keyboard, then is typed into.
+    frame_beside_field(&mut browser, &ctx, &recon, id, &mut text, true, Vec::new());
+    assert!(
+        ctx.egui_wants_keyboard_input(),
+        "the field has the keyboard"
+    );
+    frame_beside_field(
+        &mut browser,
+        &ctx,
+        &recon,
+        id,
+        &mut text,
+        false,
+        vec![key(egui::Key::Space), egui::Event::Text(" ".to_string())],
+    );
+    assert!(text.ends_with(' '), "the space reached the field: {text:?}");
+    assert!(
+        !browser.animation.playing,
+        "a typed space played the animation"
+    );
+    let fps = browser.animation.fps;
+    for k in [
+        egui::Key::ArrowLeft,
+        egui::Key::ArrowRight,
+        egui::Key::OpenBracket,
+        egui::Key::CloseBracket,
+    ] {
+        let response = frame_beside_field(
+            &mut browser,
+            &ctx,
+            &recon,
+            id,
+            &mut text,
+            false,
+            vec![key(k)],
+        );
+        assert_eq!(response.selection_changed, None, "{k:?} stepped the strip");
+        assert_eq!(browser.animation.fps, fps, "{k:?} changed the rate");
+    }
+
+    // With the keyboard free, the same keys are the animation's.
+    ctx.memory_mut(|m| m.surrender_focus(m.focused().expect("still focused")));
+    frame_beside_field(&mut browser, &ctx, &recon, id, &mut text, false, Vec::new());
+    assert!(!ctx.egui_wants_keyboard_input(), "the field let go");
+    let response = frame_beside_field(
+        &mut browser,
+        &ctx,
+        &recon,
+        id,
+        &mut text,
+        false,
+        vec![key(egui::Key::ArrowRight)],
+    );
+    assert_eq!(response.selection_changed, Some(Some(4)));
+    let response = frame_beside_field(
+        &mut browser,
+        &ctx,
+        &recon,
+        id,
+        &mut text,
+        false,
+        vec![key(egui::Key::ArrowLeft)],
+    );
+    assert_eq!(response.selection_changed, Some(Some(2)));
+    frame_beside_field(
+        &mut browser,
+        &ctx,
+        &recon,
+        id,
+        &mut text,
+        false,
+        vec![key(egui::Key::CloseBracket)],
+    );
+    assert_eq!(browser.animation.fps, fps * 2.0);
+    frame_beside_field(
+        &mut browser,
+        &ctx,
+        &recon,
+        id,
+        &mut text,
+        false,
+        vec![key(egui::Key::Space)],
+    );
+    assert!(browser.animation.playing, "Space plays");
 }

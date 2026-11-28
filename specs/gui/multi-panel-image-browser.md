@@ -1351,7 +1351,8 @@ image, similar to how the 3D viewer navigates the point cloud but in 2D.
   transition, and a pan leaves camera view. The panel reports the point with
   `ImageDetail::take_target_point` and `app.rs` applies it after the frame,
   since the 3D viewport is not the panel's to move.
-- **Fit is the `Z` key**, with the pointer over the panel, and the wire's
+- **Fit is the `Z` key**, with the pointer over the panel and no text input or
+  number box holding the keyboard, and the wire's
   `set_image_detail_view { fit }` ([mcp-server.md](mcp-server.md)).
 - **A left click with Control and Shift held is `Create Track Here`** at the
   pixel clicked, read against the geometry the click was made on. It is the

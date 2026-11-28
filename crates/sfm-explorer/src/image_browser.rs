@@ -517,7 +517,10 @@ impl ImageBrowser {
         }
 
         // ── Animation keyboard controls ──────────────────────────────
-        if num_images >= 2 {
+        // Read only while no text input or number box has the keyboard, the
+        // arbitration every other window-wide key uses: a space typed into a
+        // measurement's label is a space, and the arrows move its cursor.
+        if num_images >= 2 && !ui.ctx().egui_wants_keyboard_input() {
             let space = ui.input(|i| i.key_pressed(egui::Key::Space));
             let left = ui.input(|i| i.key_pressed(egui::Key::ArrowLeft));
             let right = ui.input(|i| i.key_pressed(egui::Key::ArrowRight));

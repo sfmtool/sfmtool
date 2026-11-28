@@ -3757,12 +3757,14 @@ the tool reaches each:
 - **Global shortcuts** from the menu bar (`consume_shortcut` in
   `app/menu.rs`: Undo, Redo, Save, Delete Point, Go to Point, Duplicate) and
   the keys a dialog reads while it is open (Enter runs, Escape cancels). These
-  need no target. The 3D viewport's keys (`Z`, `Home`, the fly keys) are read
-  whenever no text input has the keyboard, wherever the pointer is, so they
-  need none either.
-- **Keys read over a panel**: Image Detail's `I`, which it reads while the
-  pointer is over the photograph. With `panel_name` or `at_px`, the pointer
-  moves there for a frame first, as `hover` does, and stays there; with
+  need no target. The 3D viewport's keys (`Z`, `Home`, the fly keys) and the
+  Image Browser's animation keys (`Space`, the left and right arrows, `[`,
+  `]`) are read whenever no text input has the keyboard, wherever the pointer
+  is, so they need none either.
+- **Keys read over a panel**: Image Detail's `I` and `Z`, which it reads while
+  the pointer is over the photograph and no text input has the keyboard. With
+  `panel_name` or `at_px`, the pointer moves there for a frame first, as
+  `hover` does, and stays there; with
   `panel_name` and no `at_px` it goes to the centre of the panel's body. The
   frame before the move is drawn with no input, as `click`'s first is.
 - **A focused text input or number box**: its own editing keys (`Backspace`,

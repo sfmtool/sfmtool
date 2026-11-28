@@ -42,8 +42,12 @@ The image browser holds an `AnimationState` that tracks:
 ### Controls
 
 **Keyboard shortcuts** — handled inside `ImageBrowser::show()` via `ui.input(|i| i.key_pressed(...))`
-following the existing pattern used by `viewer_3d/input.rs`. These keys do not conflict with any
-existing shortcuts (Space, Arrow keys, and brackets are unused):
+following the existing pattern used by `viewer_3d/input.rs`. They are read only while no text
+input or number box has the keyboard (`!ctx.egui_wants_keyboard_input()`, the arbitration every
+window-wide key uses), so a space typed into a measurement's label is a space and the arrows move
+the field's cursor rather than stepping the strip. `[` and `]` are also the 3D Viewer's
+reconstruction step, which reads them under the same arbitration while its tab is shown, so one
+press there both changes the rate and steps the reconstruction.
 
 - `Space` — Toggle play/pause
 - `Left Arrow` — Step one frame backward (also pauses if playing)
