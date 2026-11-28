@@ -420,7 +420,8 @@ keypoint is read or written and the centre does not move.
   are never read.
 - **Cost.** A round costs its renders: the cell search is summed-area-table
   ZNCC per cell within four samples, and the fit is a normal matrix of at most
-  18 unknowns. On real points the step costs several times the grown-plane
+  16 unknowns (the tilt's two and two offsets for each of up to seven views
+  besides the reference). On real points the step costs several times the grown-plane
   normal's time per point (a few tenths of a second of one thread at the
   median) and about a tenth of the pairwise-flow normal's; its masked fit reads
   about as many render samples as the pairwise-flow normal.
