@@ -270,25 +270,32 @@ empty-handed". Name the thing and say what it does.
   adjustments and refined normals; its scale comes from four tape-measured
   distances between points on the toy. Its marker caps SIFT at 2500 features,
   as `scripts/init_dataset_dino_dog_toy.sh` does, so its `feature_prefix_dir`
-  differs from the other two. The `_v01` suffix versions the reconstruction
-  the file holds (its cameras, poses, points, tracks and patch frames), so a
-  file name always means the same reconstruction: a correction of any of
-  those, such as one found with SfM Explorer, goes into a new version (`_v02`,
-  …) rather than overwriting an earlier one, as seoul_bull's `_v02` sits
-  beside its `_v01`. A rewrite at the current format version that changes only
-  how the format stores that reconstruction or what the format derives from
-  it or from the images (a version 16 normal derived from the patch frame,
-  the image readings, `float16` storage) keeps the name
+  differs from seoul_bull's and kerry_park's. `seattle_backyard` holds
+  `seattle_backyard_ground_truth_v01.sfmr`, all 26 images, minimal and in
+  metres, with an `SFMTOOL_PINHOLE` camera and per-image camera adjustments;
+  its scale comes from three tape-measured distances, all on one fence panel
+  in one corner of the scene, so it is less certain than dino's. Its marker
+  caps SIFT at 2000 features, as `scripts/init_dataset_seattle_backyard.sh`
+  does, so its `feature_prefix_dir` differs from those of the other three.
+  The `_v01` suffix versions the reconstruction the file holds (its
+  cameras, poses, points, tracks and patch frames), so a file name always
+  means the same reconstruction: a correction of any of those, such as one
+  found with SfM Explorer, goes into a new version (`_v02`, …) rather than
+  overwriting an earlier one, as seoul_bull's `_v02` sits beside its `_v01`.
+  A rewrite at the current format version that changes only how the format
+  stores that reconstruction or what the format derives from it or from the
+  images (a version 16 normal derived from the patch frame, the image
+  readings, `float16` storage) keeps the name
   (`specs/formats/format-versions.md`). The fixtures and
   scripts still use the `_v01` files; some Python and Rust tests of camera
   models, per-image adjustments and the viewer read seoul_bull's `_v02`, and no
-  test or script uses kerry_park's `_v02` or the dino file. The
-  `seoul_bull_workspace` and `kerry_park_workspace` fixtures triangulate at
-  these poses rather than solving; only the tests of a solve itself use
-  `kerry_park_solve_once` / `kerry_park_camrig_workspace`, which run COLMAP in a
-  child process so an abort is a retried attempt rather than a dead pytest
-  worker. Don't run `sfm sift` or a solve in any of these three directories: the
-  marker would put their output in `test-data`.
+  test or script uses kerry_park's `_v02`, the dino file or the
+  seattle_backyard file. The `seoul_bull_workspace` and `kerry_park_workspace`
+  fixtures triangulate at these poses rather than solving; only the tests of a
+  solve itself use `kerry_park_solve_once` / `kerry_park_camrig_workspace`,
+  which run COLMAP in a child process so an abort is a retried attempt rather
+  than a dead pytest worker. Don't run `sfm sift` or a solve in any of these
+  four directories: the marker would put their output in `test-data`.
 - `reports/` — dated snapshots from the audit skills (`audit-hygiene`,
   `audit-specs`, `gui-bug-bash`, `suggest-next-steps`). See "Quality reports"
   below.
