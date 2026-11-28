@@ -38,6 +38,7 @@ pub(crate) use view::look_at;
 pub(crate) use view::{Look, ViewGeometry};
 
 use crate::camera_model_proposal::{CameraModelProposal, ObservationReprojection};
+use crate::click::Click;
 use crate::document::VersionSerial;
 use crate::platform::{GestureEvent, ScrollInput};
 use crate::scene::{ImageRef, PointRef, ReconId};
@@ -308,6 +309,9 @@ const UNTRACKED: u32 = u32::MAX;
 pub(crate) struct ImageDetailResponse {
     /// If Some, the user clicked a feature — select this 3D point.
     pub(crate) select_point: Option<usize>,
+    /// Which of G1's clicks made `select_point` or `select_bench_row`. A
+    /// Ctrl-click on a bench mark is G12's Ctrl-click on its Track View row.
+    pub(crate) click: Click,
     /// Point index currently under the pointer (for cross-panel hover).
     pub(crate) hovered_point: Option<usize>,
     /// Whether the pointer is currently inside the detail panel.
@@ -923,6 +927,7 @@ impl ImageDetail {
     ) -> ImageDetailResponse {
         let mut response = ImageDetailResponse {
             select_point: None,
+            click: Click::Select,
             hovered_point: None,
             has_pointer: false,
             context_menu_pixel: None,
@@ -1215,10 +1220,13 @@ impl ImageDetail {
         // What a double-click means, settled before the view input runs and
         // against the geometry the gesture was made on: on a feature that
         // observes a point it is Edit on Bench, and anywhere else it is the
-        // zoom `handle_input` applies. On a handle it is neither.
-        let double_click_point = (interact_response.double_clicked() && !chord && !handle_released)
-            .then(|| self.point_under_pointer(ui, image_rect, effective_scale))
-            .flatten();
+        // zoom `handle_input` applies. On a handle it is neither, and a
+        // Ctrl double-click, which is two Ctrl-clicks (G1), is neither too.
+        let toggle = Click::now(ui).toggles();
+        let double_click_point =
+            (interact_response.double_clicked() && !chord && !handle_released && !toggle)
+                .then(|| self.point_under_pointer(ui, image_rect, effective_scale))
+                .flatten();
         response.edit_on_bench = double_click_point;
 
         // --- Input handling ---
@@ -1233,8 +1241,9 @@ impl ImageDetail {
             gesture_events,
             self.bench_drag.is_some() || self.measurement_press.is_some(),
             // A Control+Shift double-click is two requests for a track, the
-            // second refused while the first runs; it is not also a zoom.
-            double_click_point.is_some() || chord || handle_released,
+            // second refused while the first runs; it is not also a zoom. Nor
+            // is a Ctrl double-click.
+            double_click_point.is_some() || chord || handle_released || toggle,
         );
 
         // Recompute image rect after pan/zoom changes from input

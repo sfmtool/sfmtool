@@ -11,6 +11,7 @@ use sfmtool_core::LengthUnit;
 
 use super::fixture::{measured_reconstruction, measured_state, BAD_SCALE, GOOD_SCALE, POINTS, SKY};
 use super::*;
+use crate::click::Click;
 use crate::scene::ImageRef;
 
 fn assert_close(a: f64, b: f64, tol: f64, what: &str) {
@@ -413,6 +414,192 @@ fn selecting_an_endpoint_selects_its_image_and_asks_image_detail_to_reveal_it() 
     state.select_image(Some(ImageRef::new(id, 0)));
     assert_eq!(state.selected_endpoint, None);
     assert_eq!(state.selected_measurement, Some(measurement));
+}
+
+// ── Ctrl-click (G1) ─────────────────────────────────────────────────────────
+
+/// The last Action Log row's text.
+fn last_row(state: &crate::state::AppState) -> Option<String> {
+    state.action_log.entries().last().map(|e| e.text.clone())
+}
+
+/// A Ctrl-click on an image not selected selects it as a click does; a click
+/// on the selected image keeps it; a Ctrl-click on it deselects it and keeps
+/// its camera, as `select_image(None)` does.
+#[test]
+fn a_ctrl_click_on_the_selected_image_deselects_it_and_keeps_its_camera() {
+    let (mut state, id) = measured_state(Some("m"));
+    let image = ImageRef::new(id, 1);
+    state.select_image(Some(ImageRef::new(id, 0)));
+    state.click_image(image, None, Click::Toggle);
+    assert_eq!(state.selected_image, Some(image), "a Ctrl-click selects");
+    state.click_image(image, None, Click::Select);
+    assert_eq!(state.selected_image, Some(image), "a click toggled it off");
+    let camera = state.selected_camera;
+    assert!(camera.is_some());
+    state.click_image(image, None, Click::Toggle);
+    assert_eq!(state.selected_image, None);
+    assert_eq!(state.selected_camera, camera);
+    assert_eq!(last_row(&state).as_deref(), Some("Deselected image"));
+
+    // A Ctrl-click that selects reveals the pixel a click would.
+    state.click_image(image, Some([3.0, 4.0]), Click::Toggle);
+    assert_eq!(
+        state.look,
+        Some((
+            image,
+            crate::image_detail::Look::Reveal { pixel: [3.0, 4.0] }
+        ))
+    );
+}
+
+/// A Ctrl-click on the selected camera deselects it and the image taken
+/// through it, as `select_camera(None)` does; a click keeps it.
+#[test]
+fn a_ctrl_click_on_the_selected_camera_deselects_it_and_its_image() {
+    let (mut state, id) = measured_state(Some("m"));
+    let camera = crate::scene::CameraRef::new(id, 0);
+    state.click_camera(camera, Click::Toggle);
+    assert_eq!(state.selected_camera, Some(camera), "a Ctrl-click selects");
+    state.select_image(Some(ImageRef::new(id, 0)));
+    state.click_camera(camera, Click::Select);
+    assert_eq!(
+        state.selected_camera,
+        Some(camera),
+        "a click toggled it off"
+    );
+    assert!(state.selected_image.is_some());
+    state.click_camera(camera, Click::Toggle);
+    assert_eq!(state.selected_camera, None);
+    assert_eq!(state.selected_image, None);
+    assert_eq!(
+        last_row(&state).as_deref(),
+        Some("Deselected camera intrinsics")
+    );
+}
+
+/// A Ctrl-click on the selected point deselects it alone; a click keeps it.
+#[test]
+fn a_ctrl_click_on_the_selected_point_deselects_it_alone() {
+    let (mut state, id) = measured_state(Some("m"));
+    let point = crate::scene::PointRef::new(id, 1);
+    state.select_image(Some(ImageRef::new(id, 0)));
+    state.click_point(crate::scene::PointRef::new(id, 0), Click::Select);
+    state.click_point(point, Click::Toggle);
+    assert_eq!(state.selected_point, Some(point), "a Ctrl-click selects");
+    state.click_point(point, Click::Select);
+    assert_eq!(state.selected_point, Some(point), "a click toggled it off");
+    state.click_point(point, Click::Toggle);
+    assert_eq!(state.selected_point, None);
+    assert_eq!(state.selected_image, Some(ImageRef::new(id, 0)));
+    assert_eq!(last_row(&state).as_deref(), Some("Deselected point"));
+}
+
+/// A reconstruction is selected whenever one is loaded, so a Ctrl-click on the
+/// selected one is a click: it keeps the reconstruction and its image, point,
+/// measurement and endpoint selections, and writes no row.
+#[test]
+fn a_ctrl_click_on_the_selected_reconstruction_keeps_what_is_inside_it() {
+    let (mut state, id) = measured_state(Some("m"));
+    let point = crate::scene::PointRef::new(id, 1);
+    let measurement = MeasurementRef::distance(id, 1);
+    state.select_point(point);
+    state.select_endpoint(measurement, EndpointSide::B);
+    let image = state.selected_image;
+    assert!(image.is_some(), "the endpoint selected its image");
+    let rows = state.action_log.entries().count();
+    for click in [Click::Select, Click::Toggle] {
+        state.click_recon(id, click);
+        assert_eq!(state.selected_recon, Some(id), "{click:?}");
+        assert_eq!(state.selected_image, image, "{click:?}");
+        assert_eq!(state.selected_point, Some(point), "{click:?}");
+        assert_eq!(state.selected_measurement, Some(measurement), "{click:?}");
+        assert_eq!(state.selected_endpoint, Some(EndpointSide::B), "{click:?}");
+    }
+    assert_eq!(
+        state.action_log.entries().count(),
+        rows,
+        "a click wrote a row"
+    );
+}
+
+/// A Ctrl-click on the selected measurement deselects it and its endpoint;
+/// one on the selected endpoint deselects the endpoint alone and keeps the
+/// measurement; a click keeps either.
+#[test]
+fn a_ctrl_click_on_the_selected_measurement_or_endpoint_deselects_it() {
+    let (mut state, id) = measured_state(Some("m"));
+    let measurement = MeasurementRef::distance(id, 1);
+    state.click_endpoint(measurement, EndpointSide::B, Click::Toggle);
+    assert_eq!(
+        state.selected_endpoint,
+        Some(EndpointSide::B),
+        "a Ctrl-click selects"
+    );
+    state.click_endpoint(measurement, EndpointSide::A, Click::Toggle);
+    assert_eq!(
+        state.selected_endpoint,
+        Some(EndpointSide::A),
+        "the other endpoint"
+    );
+    state.click_endpoint(measurement, EndpointSide::A, Click::Select);
+    assert_eq!(
+        state.selected_endpoint,
+        Some(EndpointSide::A),
+        "a click toggled it off"
+    );
+    state.click_endpoint(measurement, EndpointSide::A, Click::Toggle);
+    assert_eq!(state.selected_endpoint, None);
+    assert_eq!(state.selected_measurement, Some(measurement));
+    assert_eq!(last_row(&state).as_deref(), Some("Deselected endpoint"));
+
+    state.select_endpoint(measurement, EndpointSide::B);
+    state.click_measurement(measurement, Click::Select);
+    assert_eq!(
+        state.selected_measurement,
+        Some(measurement),
+        "a click toggled it off"
+    );
+    state.select_endpoint(measurement, EndpointSide::B);
+    state.click_measurement(measurement, Click::Toggle);
+    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_endpoint, None);
+    assert_eq!(last_row(&state).as_deref(), Some("Deselected measurement"));
+    state.click_measurement(measurement, Click::Toggle);
+    assert_eq!(
+        state.selected_measurement,
+        Some(measurement),
+        "a Ctrl-click selects"
+    );
+}
+
+/// A Ctrl-click on the selected endpoint of the focused measurement item
+/// deselects the endpoint alone and keeps the item focused; a click keeps it.
+#[test]
+fn a_ctrl_click_on_the_focused_item_s_selected_endpoint_deselects_it() {
+    let (mut state, id) = measured_state(Some("m"));
+    let measurement = MeasurementRef::distance(id, 1);
+    state
+        .put_measurement_on_bench(measurement)
+        .expect("the row is stored");
+    let focused = state.focused_item_label(id).map(str::to_string);
+    assert!(focused.is_some());
+    state.click_item_endpoint(id, EndpointSide::B, Click::Toggle);
+    assert_eq!(
+        state.selected_endpoint,
+        Some(EndpointSide::B),
+        "a Ctrl-click selects"
+    );
+    state.click_item_endpoint(id, EndpointSide::B, Click::Select);
+    assert_eq!(
+        state.selected_endpoint,
+        Some(EndpointSide::B),
+        "a click toggled it off"
+    );
+    state.click_item_endpoint(id, EndpointSide::B, Click::Toggle);
+    assert_eq!(state.selected_endpoint, None);
+    assert_eq!(state.focused_item_label(id).map(str::to_string), focused);
+    assert_eq!(last_row(&state).as_deref(), Some("Deselected endpoint"));
 }
 
 /// Deleting an image drops the measurements with an endpoint in it and

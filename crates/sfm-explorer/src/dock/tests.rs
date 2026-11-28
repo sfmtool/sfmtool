@@ -504,6 +504,33 @@ fn an_endpoints_double_click_looks_through_its_image_toward_its_pixel() {
     assert_eq!(state.selected_image, Some(image));
 }
 
+/// A Viewed-mode row's Ctrl-click reaches `AppState::click_image` through the
+/// dock: on the selected image's row it clears the image, keeping its camera,
+/// and a click there keeps it.
+#[test]
+fn a_viewed_row_s_ctrl_click_on_the_selected_image_clears_it() {
+    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let image = ImageRef::new(id, 1);
+    state.select_image(Some(image));
+    let camera = state.selected_camera;
+    let mut track_view = TrackView::new();
+    let row = |click| TrackBodyResponse {
+        select_image: Some(1),
+        reveal_feature: Some([3.0, 4.0]),
+        click,
+        ..Default::default()
+    };
+    with_tabs(&mut state, &mut track_view, |tabs, ui| {
+        tabs.apply_viewed_response(ui, id, row(crate::click::Click::Select))
+    });
+    assert_eq!(state.selected_image, Some(image), "a click toggled it off");
+    with_tabs(&mut state, &mut track_view, |tabs, ui| {
+        tabs.apply_viewed_response(ui, id, row(crate::click::Click::Toggle))
+    });
+    assert_eq!(state.selected_image, None, "a Ctrl-click kept it");
+    assert_eq!(state.selected_camera, camera);
+}
+
 /// The edited mode header's fields reach the steps through the dock: a label
 /// committed in the panel is the label step, and a stated distance the step
 /// refuses is a failed row in the step's words.

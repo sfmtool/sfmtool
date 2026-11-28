@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
+use crate::click::Click;
 use crate::measurements::{self, EndpointSide, MeasurementRef};
 use crate::scene::ReconId;
 use crate::state::AppState;
@@ -809,6 +810,9 @@ pub(crate) struct Press {
     pub(crate) moved: bool,
     /// Escape abandoned it.
     pub(crate) cancelled: bool,
+    /// Which of G1's clicks the press is: a Ctrl press is taken only on a
+    /// mark or a line, and its release selects or clears and moves nothing.
+    pub(crate) click: Click,
 }
 
 /// What [`follow`] made of one frame's pointer.
@@ -825,8 +829,13 @@ pub(crate) struct Followed {
 }
 
 /// Follow a press over the measurements for one frame: take it at an
-/// unmodified primary press that `hit` lands, follow the pointer, let Escape
-/// abandon it, and end it when the button comes up.
+/// unmodified primary press that `hit` lands, or at a Ctrl press (⌘ on
+/// macOS) that lands a mark or a line, follow the pointer, let Escape abandon
+/// it, and end it when the button comes up.
+///
+/// A Ctrl press on a mark or a line is the mark's (G7) as a plain one is, so
+/// that its click is a Ctrl-click on the measurement rather than one on what
+/// is drawn under it; a Ctrl drag from one moves nothing.
 ///
 /// **The press decides the target, not the drag**, as for the bench layers'
 /// handles: the view's own pan or orbit would otherwise start on the motion
@@ -847,17 +856,23 @@ pub(crate) fn follow(
             i.key_pressed(egui::Key::Escape),
         )
     });
-    let plain = !(modifiers.alt || modifiers.ctrl || modifiers.command || modifiers.shift)
-        && !crate::platform::other_mouse_button_down();
-    if press.is_none() && pressed && plain {
+    let other_button = crate::platform::other_mouse_button_down();
+    let plain =
+        !(modifiers.alt || modifiers.ctrl || modifiers.command || modifiers.shift) && !other_button;
+    let click = Click::of(modifiers);
+    if press.is_none() && pressed && (plain || (click.toggles() && !other_button)) {
         if let Some(pos) = pointer.filter(|_| response.contains_pointer()) {
-            if let Some(target) = hit(pos) {
+            // The indicator is a control, not a measurement (G10), so a Ctrl
+            // press on it is left to what is under it.
+            let taken = hit(pos).filter(|target| plain || !matches!(target, Target::Indicator));
+            if let Some(target) = taken {
                 *press = Some(Press {
                     target,
                     from: pos,
                     to: pos,
                     moved: false,
                     cancelled: false,
+                    click,
                 });
             }
         }
@@ -890,11 +905,12 @@ pub(crate) fn follow(
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum MeasurementGesture {
     /// A click on a line: select the stored measurement. The focused item is
-    /// focused already, so a click on its line asks for nothing more.
-    Select(DrawnId),
+    /// focused already, so a click or a Ctrl-click on its line asks for
+    /// nothing more.
+    Select(DrawnId, Click),
     /// A click on a mark: select the measurement and that endpoint, as a
     /// click on its endpoint block does.
-    SelectEndpoint(DrawnId, EndpointSide),
+    SelectEndpoint(DrawnId, EndpointSide, Click),
     /// A double-click on a mark: what a double-click on its endpoint block
     /// does.
     LookThrough(DrawnId, EndpointSide),
@@ -903,14 +919,21 @@ pub(crate) enum MeasurementGesture {
     SetEndpoint(crate::bench::measurement::EndpointSet),
 }
 
-/// What a click on `target` asks for, where it is a mark or a line.
-pub(crate) fn click_gesture(target: &Target, double: bool) -> Option<MeasurementGesture> {
+/// What a click on `target` asks for, where it is a mark or a line. A Ctrl
+/// double-click is two Ctrl-clicks, and looks through nothing (G1).
+pub(crate) fn click_gesture(
+    target: &Target,
+    double: bool,
+    click: Click,
+) -> Option<MeasurementGesture> {
     match target {
-        Target::Mark(id, side) if double => {
+        Target::Mark(id, side) if double && !click.toggles() => {
             Some(MeasurementGesture::LookThrough(id.clone(), *side))
         }
-        Target::Mark(id, side) => Some(MeasurementGesture::SelectEndpoint(id.clone(), *side)),
-        Target::Line(id) => Some(MeasurementGesture::Select(id.clone())),
+        Target::Mark(id, side) => {
+            Some(MeasurementGesture::SelectEndpoint(id.clone(), *side, click))
+        }
+        Target::Line(id) => Some(MeasurementGesture::Select(id.clone(), click)),
         Target::Indicator => None,
     }
 }

@@ -566,8 +566,8 @@ set of numbers. The differences are these:
 | Threshold boxes | the item's bars; a release applies them as one version | the session's read-only bars; they judge the readings and the *Verdict* column and change nothing |
 | Verdict column | *Keep*: switch and pin, tinted by what the bars propose | *Verdict*: `in` or `out`, with how many bars an `out` row fails, in a cell tinted green or red, the verdict the bars give the row |
 | Heading pin | on the *Keep* heading | absent |
-| Row click | select image, reveal, pick into the split selection | select image, reveal |
-| Row double-click | camera view toward the observation | same |
+| Row click | select image, reveal, pick into the split selection; a Ctrl-click or Shift-click extends the selection (G12) | select image, reveal; a Ctrl-click on the selected image's row clears the image (G1) |
+| Row double-click | camera view toward the observation | same, except that a Ctrl double-click is two Ctrl-clicks and enters no camera view (G1) |
 | Row context menu | searches, *Accept walk*, unpin | absent |
 | *From* column | provenance | absent: every row came from the point |
 
@@ -2156,8 +2156,10 @@ says what the rule leaves to this panel. In both modes:
   ([multi-panel-image-browser.md](multi-panel-image-browser.md) §
   "Revealing a feature named by another panel"). In Edited mode the click also
   takes the row into the split selection; Ctrl-click or Shift-click extends the
-  selection. The viewed track has no row selection, since there is no step it
-  could be taken to.
+  selection (G12). The viewed track has no row selection, since there is no
+  step it could be taken to, so in Viewed mode a Ctrl-click is G1's: on the
+  row of the selected image it clears the image, and a Ctrl double-click enters
+  no camera view.
 - **Double-click a row**: G2 for a pixel of an image, camera view for its image
   turned toward the observation (`Viewer3D::look_through_toward_feature`), in
   one animated transition. An observation nothing has placed yet has no pixel,

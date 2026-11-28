@@ -1123,6 +1123,65 @@ fn clicking_a_row_selects_its_point() {
     assert_eq!(state.selected_point, Some(PointRef { recon: id, point }));
 }
 
+/// A Ctrl-click on a row selects its point where another is selected, and on
+/// the row of the selected point deselects it (G1); a click on that row keeps
+/// it selected.
+#[test]
+fn a_ctrl_click_on_the_selected_point_s_row_deselects_it() {
+    let (mut state, id) = state();
+    let (ctx, mut panel) = shown(&mut state);
+    let &(point, rect) = panel
+        .drawn()
+        .iter()
+        .find(|(point, _)| *point == 5)
+        .expect("row 5 is drawn");
+    let selected = Some(PointRef { recon: id, point });
+    let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    state.select_point(PointRef {
+        recon: id,
+        point: 4,
+    });
+    ctrl_click(&ctx, &mut panel, &mut state, rect.center(), ctrl);
+    assert_eq!(state.selected_point, selected, "a Ctrl-click selects");
+    ctrl_click(
+        &ctx,
+        &mut panel,
+        &mut state,
+        rect.center(),
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(state.selected_point, selected, "a click toggled it off");
+    ctrl_click(&ctx, &mut panel, &mut state, rect.center(), ctrl);
+    assert_eq!(state.selected_point, None, "a Ctrl-click kept it");
+}
+
+/// [`click`] with `modifiers` held, let go after it.
+fn ctrl_click(
+    ctx: &egui::Context,
+    panel: &mut TrackTablePanel,
+    state: &mut AppState,
+    at: egui::Pos2,
+    modifiers: egui::Modifiers,
+) {
+    for pressed in [true, false] {
+        let mut raw = input(1200.0);
+        raw.events = vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::PointerMoved(at),
+            egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            },
+        ];
+        run_frame_headless(ctx, raw, |ui| panel.show(ui, state));
+    }
+    let mut raw = input(1200.0);
+    raw.events = vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)];
+    run_frame_headless(ctx, raw, |ui| panel.show(ui, state));
+}
+
 /// Hovering a row hovers its point, and leaving the rows clears it once.
 #[test]
 fn hovering_a_row_hovers_its_point_and_leaving_clears_it() {

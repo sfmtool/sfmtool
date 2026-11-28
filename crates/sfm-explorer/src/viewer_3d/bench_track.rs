@@ -505,8 +505,9 @@ pub(crate) enum BenchGesture {
     /// A drag finished: apply this edit, through the call the wire's patch
     /// tools make, as one version and one Action Log row.
     Edit(PatchEdit),
-    /// A circle was clicked: select that observation's row in Track View.
-    SelectRow(usize),
+    /// A circle was clicked: select that observation's row in Track View, or
+    /// on a Ctrl-click add it to the selected rows or take it out (G12).
+    SelectRow(usize, crate::click::Click),
 }
 
 /// A handle being dragged, and where the pointer has taken it.

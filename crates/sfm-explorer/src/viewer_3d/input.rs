@@ -308,7 +308,10 @@ impl Viewer3D {
                 self.bench_gesture = if drag.moved {
                     drag.edit(patch_frame).map(bench_track::BenchGesture::Edit)
                 } else if let bench_track::Handle::Circle { observation } = drag.handle {
-                    (!drag.cancelled).then_some(bench_track::BenchGesture::SelectRow(observation))
+                    (!drag.cancelled).then_some(bench_track::BenchGesture::SelectRow(
+                        observation,
+                        crate::click::Click::Select,
+                    ))
                 } else {
                     None
                 };
@@ -329,7 +332,23 @@ impl Viewer3D {
                 _ => handles.cursor(handle),
             });
         }
-        self.bench_drag.is_some() || ended
+        // A Ctrl-click on an observation's circle is G12's Ctrl-click on its
+        // Track View row. The Ctrl press is not taken above, since a Ctrl drag
+        // zooms the view, so the click is read once egui calls it one, and the
+        // frame it lands in is the figure's, so it picks nothing under it.
+        let mut toggled = false;
+        if self.bench_drag.is_none() && !ended && response.clicked() {
+            let click = crate::click::Click::now(ui);
+            let circle = response
+                .interact_pointer_pos()
+                .and_then(|pos| handles.hit(pos))
+                .filter(|handle| click.toggles() && takes_press(*handle));
+            if let Some(bench_track::Handle::Circle { observation }) = circle {
+                self.bench_gesture = Some(bench_track::BenchGesture::SelectRow(observation, click));
+                toggled = true;
+            }
+        }
+        self.bench_drag.is_some() || ended || toggled
     }
 
     /// Where the pointer at `pos` meets `handle`'s own geometry, in the
@@ -831,6 +850,7 @@ impl Viewer3D {
                 self.pending_click = Some(super::texture_pixel(pos, rect, ppp));
                 self.pending_click_is_alt = self.alt_held;
                 self.pending_click_is_double = response.double_clicked();
+                self.pending_click_kind = crate::click::Click::now(ui);
                 self.pick_ppp = ppp;
                 self.pick_rect = rect;
             }

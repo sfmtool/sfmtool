@@ -212,6 +212,9 @@ pub(crate) struct TrackBodyResponse {
     pub(crate) request_goto_point: bool,
     /// A row was clicked -- select this image.
     pub(crate) select_image: Option<usize>,
+    /// Which of G1's clicks a Viewed-mode row's click was. An Edited-mode row
+    /// is a row of G12's list, and its click is always `Select` here.
+    pub(crate) click: crate::click::Click,
     /// A row was double-clicked -- enter camera view for this image.
     pub(crate) request_camera_view: Option<usize>,
     /// The clicked row's observation, in that image's own pixels: the place the

@@ -799,6 +799,7 @@ use super::overlay::{
 };
 use crate::bench::nearby_tracks::FIND_NEARBY_TRACKS_LABEL;
 use crate::bench::track_at_pixel::{CREATE_TRACK_HERE_LABEL, CREATE_TRACK_HERE_SHORTCUT};
+use crate::click::Click;
 use crate::state::edits::PointGesture;
 use crate::viewer_3d::EDIT_ON_BENCH_LABEL;
 
@@ -895,19 +896,20 @@ fn find_nearby_tracks_is_greyed_with_create_track_heres_reasons() {
 }
 
 /// What one frame of clicks with `modifiers` held asked of the app: the pixel
-/// Create Track Here was asked for at, and the point a click selected.
+/// Create Track Here was asked for at, the point a click selected, and which
+/// of G1's clicks selected it.
 fn chord_click(
     detail: &mut ImageDetail,
     at: egui::Pos2,
     clicks: usize,
     modifiers: egui::Modifiers,
-) -> (Option<[f32; 2]>, Option<usize>) {
+) -> (Option<[f32; 2]>, Option<usize>, Click) {
     let (node, sift) = gesture_fixture();
     let image = pixels(1920, 1080);
     let ctx = egui::Context::default();
     let display = FeatureDisplaySettings::default();
     let mut intrinsics_display = IntrinsicsDisplaySettings::default();
-    let mut asked = (None, None);
+    let mut asked = (None, None, Click::Select);
     crate::platform::set_test_pointer_pos(Some(at));
     for frame in 0..2 {
         let mut events = vec![
@@ -951,7 +953,11 @@ fn chord_click(
                 None,
             );
             if frame == 1 {
-                asked = (response.create_track_here, response.select_point);
+                asked = (
+                    response.create_track_here,
+                    response.select_point,
+                    response.click,
+                );
             }
         });
     }
@@ -988,7 +994,7 @@ fn a_control_shift_click_asks_for_a_track_at_the_pixel_clicked() {
     let at = to_panel(&image, clicked);
 
     let mut detail = ImageDetail::new();
-    let (track_at, selected) = chord_click(&mut detail, at, 1, ctrl_shift());
+    let (track_at, selected, _) = chord_click(&mut detail, at, 1, ctrl_shift());
     let track_at = track_at.expect("the chord asked for a track");
     let under = pixel_under(&detail, &image, at);
     assert!(
@@ -1005,7 +1011,7 @@ fn a_control_shift_click_asks_for_a_track_at_the_pixel_clicked() {
     assert_eq!(detail.zoom, 1.0);
 
     let mut detail = ImageDetail::new();
-    let (track_at, selected) = chord_click(&mut detail, at, 1, egui::Modifiers::default());
+    let (track_at, selected, _) = chord_click(&mut detail, at, 1, egui::Modifiers::default());
     assert_eq!(track_at, None, "a plain click asked for a track");
     assert_eq!(selected, Some(point as usize));
 
@@ -1043,6 +1049,48 @@ fn a_control_shift_double_click_is_neither_edit_on_bench_nor_a_zoom() {
         "the chord moved the 3D view"
     );
     assert_eq!(detail.zoom, 1.0, "the chord zoomed");
+}
+
+/// Ctrl alone, as egui reports it on Windows and Linux (`ctrl` and `command`).
+fn ctrl() -> egui::Modifiers {
+    egui::Modifiers::CTRL | egui::Modifiers::COMMAND
+}
+
+/// A Ctrl-click on a feature reports its point with the Ctrl-click (G1),
+/// which the dock hands to `AppState::click_point`, and asks for no track; a
+/// plain click reports a click. A Ctrl double-click, on the feature or off
+/// it, is two Ctrl-clicks: no Edit on Bench, no move of the 3D view and no
+/// zoom.
+#[test]
+fn a_ctrl_click_on_a_feature_is_g1_s_ctrl_click() {
+    let (node, _) = gesture_fixture();
+    let image = pixels(1920, 1080);
+    let (&feature, &point) = node.recon().point_set.image_feature_to_point[0]
+        .iter()
+        .next()
+        .expect("the demo's first image tracks features");
+    let [fx, fy] = feature_pixel(feature as usize);
+    let at = to_panel(&image, [f64::from(fx), f64::from(fy)]);
+
+    let mut detail = ImageDetail::new();
+    let asked = chord_click(&mut detail, at, 1, ctrl());
+    assert_eq!(asked, (None, Some(point as usize), Click::Toggle));
+    let asked = chord_click(&mut detail, at, 1, egui::Modifiers::default());
+    assert_eq!(asked, (None, Some(point as usize), Click::Select));
+
+    // Off it, where `double_clicking_off_a_feature_zooms_in_about_the_cursor`
+    // zooms.
+    for at in [at, egui::pos2(700.0, 600.0)] {
+        let mut detail = ImageDetail::new();
+        let _ = chord_click(&mut detail, at, 2, ctrl());
+        assert_eq!(
+            detail.take_point_gesture(),
+            None,
+            "Edit on Bench was staged"
+        );
+        assert_eq!(detail.take_target_point(), None, "the 3D view was moved");
+        assert_eq!(detail.zoom, 1.0, "a Ctrl double-click zoomed");
+    }
 }
 
 /// What the entry needs, and the two ways of having nothing to stage told

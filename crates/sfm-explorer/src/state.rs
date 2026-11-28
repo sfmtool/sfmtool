@@ -6,6 +6,7 @@
 use egui_dock::DockState;
 
 use crate::action_log::{ActionLog, Kind};
+use crate::click::Click;
 use crate::dock::Tab;
 use crate::goto_point::{self, GotoPointDialog};
 use crate::image_detail::{Look, ViewGeometry};
@@ -1596,8 +1597,8 @@ impl AppState {
     /// the image, the intrinsics and the point going together is what it means
     /// rather than three things that happened to coincide.
     ///
-    /// Only `mcp::write` calls this and [`Self::deselect_point`]; the UI clears
-    /// a selection by selecting something else.
+    /// Only `mcp::write` calls this; the UI clears a selection with a click on
+    /// empty space or a Ctrl-click on the item selected.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn clear_selection(&mut self) {
         if self.selected_image.is_none()
@@ -1813,10 +1814,106 @@ impl AppState {
     }
 
     /// Drop the point selection alone.
-    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn deselect_point(&mut self) {
         if self.selected_point.take().is_some() {
             self.action_log.record(Kind::Selection, "Deselected point");
+        }
+    }
+
+    /// Drop the measurement selection, and its endpoint with it.
+    ///
+    /// A focused measurement item stays focused: while one is, the selected
+    /// measurement is its origin or none, and none is what this leaves.
+    pub(crate) fn deselect_measurement(&mut self) {
+        self.selected_endpoint = None;
+        if self.selected_measurement.take().is_some() {
+            self.action_log
+                .record(Kind::Selection, "Deselected measurement");
+        }
+    }
+
+    /// Drop the endpoint selection alone, keeping its measurement.
+    pub(crate) fn deselect_endpoint(&mut self) {
+        if self.selected_endpoint.take().is_some() {
+            self.action_log
+                .record(Kind::Selection, "Deselected endpoint");
+        }
+    }
+
+    /// A click on a reconstruction's row (G1), either click: select it
+    /// ([`Self::select_recon`]). A reconstruction is selected whenever one is
+    /// loaded, since it is what the panels show, so a Ctrl-click does not
+    /// clear it, and on the selected one keeps every selection inside it.
+    pub(crate) fn click_recon(&mut self, id: ReconId, _click: Click) {
+        self.select_recon(id);
+    }
+
+    /// A click on an image (G1): a click selects it, and where `reveal` names
+    /// a pixel of it asks Image Detail to bring that pixel into view
+    /// ([`Self::reveal_in_image`]). A Ctrl-click on the image already
+    /// selected deselects it and keeps its camera, as `select_image(None)`
+    /// does.
+    pub(crate) fn click_image(&mut self, image: ImageRef, reveal: Option<[f32; 2]>, click: Click) {
+        if click.toggles() && self.selected_image == Some(image) {
+            self.select_image(None);
+            return;
+        }
+        match reveal {
+            Some(pixel) => self.reveal_in_image(image, pixel),
+            None => self.select_image(Some(image)),
+        }
+    }
+
+    /// A click on a camera (G1): a click selects it ([`Self::select_camera`]).
+    /// A Ctrl-click on the camera already selected deselects it, and the image
+    /// taken through it with it, as `select_camera(None)` does.
+    pub(crate) fn click_camera(&mut self, camera: CameraRef, click: Click) {
+        if click.toggles() && self.selected_camera == Some(camera) {
+            self.select_camera(None);
+        } else {
+            self.select_camera(Some(camera));
+        }
+    }
+
+    /// A click on a point (G1): a click selects it ([`Self::select_point`]). A
+    /// Ctrl-click on the point already selected deselects it
+    /// ([`Self::deselect_point`]), which keeps a focused item focused.
+    pub(crate) fn click_point(&mut self, point: PointRef, click: Click) {
+        if click.toggles() && self.selected_point == Some(point) {
+            self.deselect_point();
+        } else {
+            self.select_point(point);
+        }
+    }
+
+    /// A click on a stored measurement (G1): a click selects it
+    /// ([`Self::select_measurement`]). A Ctrl-click on the measurement already
+    /// selected deselects it and its endpoint ([`Self::deselect_measurement`]).
+    pub(crate) fn click_measurement(&mut self, measurement: MeasurementRef, click: Click) {
+        if click.toggles() && self.selected_measurement == Some(measurement) {
+            self.deselect_measurement();
+        } else {
+            self.select_measurement(measurement);
+        }
+    }
+
+    /// A click on an endpoint of a stored measurement (G1): a click selects it
+    /// ([`Self::select_endpoint`]). A Ctrl-click on the endpoint already
+    /// selected deselects the endpoint alone and keeps its measurement
+    /// ([`Self::deselect_endpoint`]).
+    pub(crate) fn click_endpoint(
+        &mut self,
+        measurement: MeasurementRef,
+        side: EndpointSide,
+        click: Click,
+    ) {
+        if click.toggles()
+            && self.selected_measurement == Some(measurement)
+            && self.selected_endpoint == Some(side)
+        {
+            self.deselect_endpoint();
+        } else {
+            self.select_endpoint(measurement, side);
         }
     }
 

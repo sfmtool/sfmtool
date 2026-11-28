@@ -1772,11 +1772,66 @@ fn a_click_on_an_observations_circle_selects_its_row() {
     );
     let clicked = gesture(&mut staged, &track, false, at, &[], false);
     assert_eq!(clicked.cursor, egui::CursorIcon::PointingHand);
-    assert_eq!(clicked.gesture, Some(BenchGesture::SelectRow(0)));
+    assert_eq!(
+        clicked.gesture,
+        Some(BenchGesture::SelectRow(0, crate::click::Click::Select))
+    );
     // And the click never reached the points under it.
     assert!(
         staged.viewer.pending_click.is_none(),
         "a click the figure caught also asked for a pick",
+    );
+}
+
+/// A Ctrl-click on an observation's circle is G12's Ctrl-click on its row:
+/// the figure reports it with the Ctrl-click, which the dock turns into adding
+/// the row or taking it out, and the click picks nothing under the circle.
+#[test]
+fn a_ctrl_click_on_an_observations_circle_is_a_ctrl_click_on_its_row() {
+    let mut staged = staged();
+    let track = staged.track();
+    let site = track.observations[0].site().expect("a sighting");
+    staged
+        .state
+        .edit_bench_patch(
+            staged.id,
+            &staged.label,
+            &PatchEdit::Sight {
+                observation: 0,
+                pixel: [site[0] + 12.0, site[1] + 9.0],
+            },
+        )
+        .expect("a pixel on the sensor");
+    let track = staged.track();
+    staged.settle(&track);
+    let at = circle(&staged, 0);
+    let ctrl = |modifiers: egui::Modifiers, staged: &mut Staged| {
+        run_bench_frame(
+            &mut staged.viewer,
+            &staged.ctx,
+            &mut staged.state,
+            vec![egui::Event::ModifiersChanged(modifiers)],
+            at,
+            None,
+            None,
+            Some((&track, None, false)),
+            &mut staged.rect,
+        );
+    };
+
+    ctrl(
+        egui::Modifiers::CTRL | egui::Modifiers::COMMAND,
+        &mut staged,
+    );
+    let clicked = gesture(&mut staged, &track, false, at, &[], false);
+    ctrl(egui::Modifiers::NONE, &mut staged);
+    assert_eq!(
+        clicked.gesture,
+        Some(BenchGesture::SelectRow(0, crate::click::Click::Toggle))
+    );
+    assert!(
+        staged.viewer.pending_click.is_none(),
+        "a Ctrl-click the figure caught also asked for a pick",
     );
 }
 

@@ -22,6 +22,7 @@ use eframe::egui::{self, Sense};
 use sfmtool_core::SfmrReconstruction;
 
 use crate::action_log::{ActionLog, Actor, Kind};
+use crate::click::Click;
 use crate::display_thumbnails::{row_for, DisplayThumbnails};
 use crate::image_menu::{ImageMenu, ImageMenuAction};
 use crate::platform::GestureEvent;
@@ -42,6 +43,10 @@ mod tests;
 pub(crate) struct ImageBrowserResponse {
     /// If Some, the user clicked a thumbnail to select it.
     pub(crate) selection_changed: Option<Option<usize>>,
+    /// Which of G1's clicks made `selection_changed`: a click or a
+    /// Ctrl-click on a thumbnail or the minibar, and `Select` for every
+    /// selection a key or the animation makes.
+    pub(crate) click: Click,
     /// If Some, user double-clicked a thumbnail — request camera view mode.
     pub(crate) request_camera_view: Option<usize>,
     /// If Some, animation advanced to this image — request instant camera switch
@@ -360,6 +365,7 @@ impl ImageBrowser {
     ) -> ImageBrowserResponse {
         let mut response = ImageBrowserResponse {
             selection_changed: None,
+            click: Click::Select,
             request_camera_view: None,
             request_camera_switch: None,
             hovered_image: None,
@@ -513,6 +519,11 @@ impl ImageBrowser {
                 let frac = ((pos.x - minibar_rect.left()) / minibar_rect.width()).clamp(0.0, 1.0);
                 let idx = ((frac * num_images as f32) as usize).min(num_images - 1);
                 response.selection_changed = Some(Some(idx));
+                // A drag along the minibar selects as it goes; only a click
+                // on it is a Ctrl-click.
+                if !self.minibar.dragging {
+                    response.click = Click::now(ui);
+                }
             }
         }
 
@@ -844,13 +855,17 @@ impl ImageBrowser {
                     // Report hover for cross-panel feedback.
                     response.hovered_image = Some(i);
 
-                    if double_clicked {
+                    // A Ctrl double-click is two Ctrl-clicks, and enters no
+                    // camera view (G1).
+                    let click = Click::now(ui);
+                    if double_clicked && !click.toggles() {
                         self.animation.playing = false;
                         response.request_camera_view = Some(i);
                         response.selection_changed = Some(Some(i));
                     } else if clicked {
                         self.animation.playing = false;
                         response.selection_changed = Some(Some(i));
+                        response.click = click;
                     }
                 }
             }

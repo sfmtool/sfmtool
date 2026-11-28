@@ -1125,6 +1125,7 @@ pub(super) fn draw(
             if let Some(mark) = hit {
                 response.select_bench_row = Some(mark.observation);
                 response.select_point = None;
+                response.click = crate::click::Click::now(ui);
             }
         }
     }

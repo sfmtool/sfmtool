@@ -225,7 +225,7 @@ Texts are the exact strings, with `{…}` for the values that vary.
 | Selection | `image` | User / MCP | `Selected image {name} in {label}` |
 | Selection | `camera intrinsics` | User / MCP | `Selected camera intrinsics #{k} in {label}` |
 | Selection | `point` | User / MCP | `Selected point {pt3d_id}` |
-| Selection | — | User / MCP | `Cleared selection` / `Deselected image` / `Deselected camera intrinsics` / `Deselected point` |
+| Selection | — | User / MCP | `Cleared selection` / `Deselected image` / `Deselected camera intrinsics` / `Deselected point` / `Deselected measurement` / `Deselected endpoint`, the last two from a Ctrl-click alone (G1 of [interaction-rules.md](interaction-rules.md)) |
 | View | — | User / MCP | `Framed the scene` / `Framed {label}` / `Framed camera #{k} of {label}` |
 | View | — | User / MCP | `Looking through {name}` / `Left camera view` |
 | View | — | User | `Levelled the horizon` / `Reset the view` |
@@ -805,7 +805,8 @@ same buffer the panel draws, on the same thread.
 - **The viewport's background click** clears the image and the point together.
   Both inner calls are muted and one entry is recorded for the click:
   `Cleared selection` when it dropped both, `Deselected image` or
-  `Deselected point` when it dropped one.
+  `Deselected point` when it dropped one. A Ctrl-click on the background
+  clears nothing and records nothing.
 - **Ordering with `append_node`.** `append_node` writes nothing of its own and
   mutes the selection change it makes. The open records after it returns
   the label, since the text needs the deduplicated label (`global (2)`), not

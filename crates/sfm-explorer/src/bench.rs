@@ -49,6 +49,7 @@ use sfmtool_core::EditedReconstruction;
 
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation};
+use crate::click::Click;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::edits::{note_region_reads, version_before, DECODE_AND_STEP};
 use crate::state::AppState;
@@ -447,7 +448,8 @@ impl AppState {
     }
 
     /// Leave no item focused, every item staying on its bench: what clearing
-    /// Track View's *Edit* box does, and the wire's `unfocus_bench_item`.
+    /// Track View's *Edit* box does, a Ctrl-click on the focused item's Bench
+    /// row ([`Self::click_bench_item`]), and the wire's `unfocus_bench_item`.
     ///
     /// Pushes no version and writes one `Selection` row, `Stopped editing
     /// {label}`; with nothing focused it writes a no-effect row instead. The
@@ -1906,11 +1908,7 @@ impl AppState {
     /// and the panel is what it gets. Applied by `app.rs` once the dock is
     /// back in the state, since the raise is a layout operation.
     pub(crate) fn edit_bench_item_at(&mut self, id: ReconId, position: usize) {
-        let Some(label) = self
-            .bench(id)
-            .and_then(|bench| bench.entries().get(position))
-            .map(|entry| entry.label.clone())
-        else {
+        let Some(label) = self.bench_label_at(id, position) else {
             return;
         };
         if self.focused_item_label(id) != Some(label.as_str()) {
@@ -1925,6 +1923,30 @@ impl AppState {
             _ => crate::dock::Tab::TrackView,
         };
         self.show_panel_beside(tab, crate::dock::Tab::SceneGraph);
+    }
+
+    /// A click on the Scene tree's Bench row of the item at `position` on
+    /// `id`'s bench (G1): a click selects the node and does nothing to the
+    /// bench. A Ctrl-click on the focused item's row unfocuses it, as
+    /// clearing *Edit* does ([`Self::unfocus_bench_item`]), since the focused
+    /// item is the row drawn selected; on any other row it is a click.
+    pub(crate) fn click_bench_item(&mut self, id: ReconId, position: usize, click: Click) {
+        let focused = self
+            .bench_label_at(id, position)
+            .is_some_and(|label| self.focused_item_label(id) == Some(label.as_str()));
+        if click.toggles() && focused {
+            self.unfocus_bench_item();
+        } else {
+            self.select_recon(id);
+        }
+    }
+
+    /// The label of the item at `position` on `id`'s whole bench, as a Bench
+    /// row names it.
+    fn bench_label_at(&self, id: ReconId, position: usize) -> Option<String> {
+        self.bench(id)
+            .and_then(|bench| bench.entries().get(position))
+            .map(|entry| entry.label.clone())
     }
 
     /// Take the item called `label` off the bench.

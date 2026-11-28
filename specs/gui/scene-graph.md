@@ -742,6 +742,8 @@ each endpoint's image; the focused item
 whichever group holds it. A **click** on a row (G1) selects the node it is
 under and does nothing to the bench, the pair the node row follows (click to select,
 double-click to act), so a pass of clicks down the tree pushes no versions. A
+**Ctrl-click** on the focused item's row unfocuses it, as clearing *Edit* does,
+since that is the row drawn selected, and on any other row is a click. A
 **double-click** focuses the item, which is not a step of the node's history and
 pushes no version, selects the node, and raises the panel that edits it on it,
 Track View for a track and Measurement View for a measurement; on the item

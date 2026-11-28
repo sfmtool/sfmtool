@@ -808,7 +808,8 @@ What changes it:
   to that node. The item is focused before its origin is selected, so the
   selection rule below sees the origin as the focused item's. These selection
   changes write no rows of their own;
-- **unfocusing**: clearing *Edit* and the wire's `unfocus_bench_item`.
+- **unfocusing**: clearing *Edit*, a Ctrl-click on the focused item's Scene
+  tree Bench row, and the wire's `unfocus_bench_item`.
   **Unfocusing selects**: a track's origin when it resolves at the cursor, or
   else the point selection is cleared; the node stays selected. Unfocusing a
   measurement leaves the selection as it is: its origin, or none where the
@@ -871,8 +872,8 @@ reads or sets one value:
 - a click on a Track View row selects that observation alone, and a Ctrl-click
   or Shift-click adds it or takes it out (`pick_bench_observation`);
 - a click on a mark in Image Detail's bench layer or on the 3D viewer's bench
-  figure selects that observation alone (G7), since the mark and the row are
-  one observation;
+  figure selects that observation alone (G7), and a Ctrl-click adds it or takes
+  it out, since the mark and the row are one observation;
 - the wire's `select_bench_observations` replaces the whole set, and
   `get_bench_track` reports it as `selected_observations` (§ "The wire").
 
@@ -1667,7 +1668,9 @@ part of the reconstruction.
 A click on a row (G1 of the interaction rules,
 [interaction-rules.md](interaction-rules.md)) selects the node it is under and
 does nothing to the bench, as a click on the node's own row selects it, so a
-pass of clicks down the tree pushes no versions. A **double-click** focuses the item, selects the node and
+pass of clicks down the tree pushes no versions. A Ctrl-click on the focused item's
+row unfocuses it, as clearing *Edit* does, and on any other row is a click
+(`AppState::click_bench_item`). A **double-click** focuses the item, selects the node and
 raises the panel that edits it on it, Track View for a track and Measurement
 View for a measurement (`AppState::edit_bench_item_at`), with no version and
 the one `Selection` row a focus writes; on the item that is focused already it

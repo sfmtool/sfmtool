@@ -14,6 +14,7 @@ use eframe::egui;
 use nalgebra::{Point3, Vector3};
 use sfmtool_core::Camera;
 
+use crate::click::Click;
 use crate::measurement_marks::{DrawnId, MeasurementGesture};
 use crate::measurements::fixture::{measured_state, POINTS};
 use crate::measurements::{EndpointSide, MeasurementRef};
@@ -306,7 +307,8 @@ fn a_click_on_a_mark_or_line_is_the_measurement_s() {
         viewer.measurement_gesture.take(),
         Some(MeasurementGesture::SelectEndpoint(
             DrawnId::Stored(m),
-            EndpointSide::B
+            EndpointSide::B,
+            Click::Select
         ))
     );
     assert_eq!(viewer.pending_click, None, "no pick under the mark");
@@ -314,7 +316,10 @@ fn a_click_on_a_mark_or_line_is_the_measurement_s() {
     click(&mut viewer, &ctx, &mut state, a.lerp(b, 0.5), 1);
     assert_eq!(
         viewer.measurement_gesture.take(),
-        Some(MeasurementGesture::Select(DrawnId::Stored(m)))
+        Some(MeasurementGesture::Select(
+            DrawnId::Stored(m),
+            Click::Select
+        ))
     );
     assert_eq!(viewer.pending_click, None);
 
@@ -335,6 +340,77 @@ fn a_click_on_a_mark_or_line_is_the_measurement_s() {
         viewer.pending_click.is_some(),
         "a click off the marks picks"
     );
+}
+
+/// A Ctrl-click (G1) on a mark or a line is the measurement's as a click is,
+/// carrying its kind to the dock and asking for no pick under it (G7); a Ctrl
+/// double-click on a mark is two Ctrl-clicks and looks through nothing; off
+/// the measurement the Ctrl-click is the viewport's pick, with its kind.
+#[test]
+fn a_ctrl_click_on_a_mark_or_line_is_the_measurement_s() {
+    let (mut state, id) = measured_state(Some("m"));
+    let m = select(&mut state, id, 0);
+    let (mut viewer, ctx) = looking_from(&mut state, eye(), egui::pos2(5.0, 5.0));
+    let rect = frame(
+        &mut viewer,
+        &ctx,
+        &mut state,
+        Vec::new(),
+        egui::pos2(5.0, 5.0),
+    )
+    .rect;
+    let a = projected(&viewer, rect, Point3::from(POINTS[0]));
+    let b = projected(&viewer, rect, Point3::from(POINTS[1]));
+    let ctrl = |on: bool| {
+        egui::Event::ModifiersChanged(if on {
+            egui::Modifiers::COMMAND
+        } else {
+            egui::Modifiers::NONE
+        })
+    };
+    frame(&mut viewer, &ctx, &mut state, vec![ctrl(true)], a);
+
+    click(&mut viewer, &ctx, &mut state, b, 1);
+    assert_eq!(
+        viewer.measurement_gesture.take(),
+        Some(MeasurementGesture::SelectEndpoint(
+            DrawnId::Stored(m),
+            EndpointSide::B,
+            Click::Toggle
+        ))
+    );
+    assert_eq!(viewer.pending_click, None, "a pick under the mark");
+
+    click(&mut viewer, &ctx, &mut state, a.lerp(b, 0.5), 1);
+    assert_eq!(
+        viewer.measurement_gesture.take(),
+        Some(MeasurementGesture::Select(
+            DrawnId::Stored(m),
+            Click::Toggle
+        ))
+    );
+    assert_eq!(viewer.pending_click, None);
+
+    click(&mut viewer, &ctx, &mut state, a, 2);
+    assert_eq!(
+        viewer.measurement_gesture.take(),
+        Some(MeasurementGesture::SelectEndpoint(
+            DrawnId::Stored(m),
+            EndpointSide::A,
+            Click::Toggle
+        )),
+        "a Ctrl double-click looked through the endpoint"
+    );
+
+    let off = a + egui::vec2(0.0, 80.0);
+    click(&mut viewer, &ctx, &mut state, off, 1);
+    assert_eq!(viewer.measurement_gesture, None);
+    assert!(
+        viewer.pending_click.is_some(),
+        "a Ctrl-click off the marks picks"
+    );
+    assert_eq!(viewer.pending_click_kind, Click::Toggle);
+    frame(&mut viewer, &ctx, &mut state, vec![ctrl(false)], off);
 }
 
 /// A drag that starts on a mark is the mark's: the view does not orbit,

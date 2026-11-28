@@ -344,7 +344,8 @@ impl TabContext<'_> {
     /// the wire's patch tools and the Image Detail panel's handles all make, so
     /// a gesture out in the world and one over a photograph are the same step
     /// with the same sentence. A click on a mark selects that row in Track View,
-    /// as clicking a mark there does: the mark and the row are one observation.
+    /// as clicking a mark there does: the mark and the row are one observation,
+    /// and a Ctrl-click adds the row to the selection or takes it out (G12).
     fn apply_bench_gesture(&mut self, label: Option<&str>) {
         use crate::viewer_3d::bench_track::BenchGesture;
         let Some(gesture) = self.viewer_3d.bench_gesture.take() else {
@@ -355,9 +356,9 @@ impl TabContext<'_> {
         };
         match gesture {
             BenchGesture::Edit(edit) => self.apply_patch_gesture(id, label, &edit),
-            BenchGesture::SelectRow(observation) => {
+            BenchGesture::SelectRow(observation, click) => {
                 self.state
-                    .pick_bench_observation(id, label, observation, false);
+                    .pick_bench_observation(id, label, observation, click.toggles());
             }
         }
     }
@@ -631,8 +632,10 @@ impl TabContext<'_> {
                         .switch_camera_view(ImageRef::new(id, img_idx), node);
                 }
             }
-            if let Some(selection) = new_selection {
-                self.state.select_image(selection);
+            match new_selection {
+                Some(Some(image)) => self.state.click_image(image, None, response.click),
+                Some(None) => self.state.select_image(None),
+                None => {}
             }
             // After the node's borrow, because ending a held camera move
             // needs the state mutably.
@@ -886,8 +889,10 @@ impl TabContext<'_> {
                 // Through the setter rather than the field: the point
                 // is inside the selected reconstruction already, so the
                 // coupling rules are a no-op here — but the setter is
-                // also what records the selection.
-                self.state.select_point(PointRef::new(id, point_idx));
+                // also what records the selection, and a Ctrl-click on
+                // the selected point deselects it (G1).
+                self.state
+                    .click_point(PointRef::new(id, point_idx), detail_response.click);
             }
             // The bench gesture at the pixel the menu carried out, one step on
             // the node's bench that Track View then shows; a refusal is one
@@ -953,11 +958,13 @@ impl TabContext<'_> {
             }
             // A click on one of the bench layer's marks selects that row in
             // Track View's Edited mode, which is the same gesture as clicking the row
-            // there: the mark and the row are one observation.
+            // there: the mark and the row are one observation. A Ctrl-click adds
+            // the row to the selection or takes it out, as on the row (G12).
             if let Some(observation) = detail_response.select_bench_row {
                 if let Some(label) = &bench_label {
+                    let extend = detail_response.click.toggles();
                     self.state
-                        .pick_bench_observation(id, label, observation, false);
+                        .pick_bench_observation(id, label, observation, extend);
                 }
             }
             // A click, a double-click or a handle drag on a drawn measurement.
@@ -1056,13 +1063,13 @@ impl TabContext<'_> {
             self.state.hovered_point = None;
         }
         if let Some(measurement) = response.select_measurement {
-            self.state.select_measurement(measurement);
+            self.state.click_measurement(measurement, response.click);
         }
         if let Some((measurement, side)) = response.select_endpoint {
-            self.state.select_endpoint(measurement, side);
+            self.state.click_endpoint(measurement, side, response.click);
         }
         if let Some((id, side)) = response.select_item_endpoint {
-            self.state.select_item_endpoint(id, side);
+            self.state.click_item_endpoint(id, side, response.click);
         }
         if let Some(id) = response.goto_point {
             self.state.goto_point.open(Some(id));
@@ -1189,6 +1196,8 @@ impl TabContext<'_> {
     /// selects it and that endpoint, as a click on the endpoint block does; on
     /// the focused item a mark's click selects that endpoint of the item, and
     /// its line's asks for nothing, the item being focused already. A
+    /// Ctrl-click on the measurement or the endpoint already selected clears
+    /// it (G1, `AppState::click_measurement`, `AppState::click_endpoint`). A
     /// double-click on a mark is [`Self::look_through_endpoint`]. A released
     /// handle drag is the *Set an endpoint's image and pixel* step, a refusal
     /// one failed row.
@@ -1199,15 +1208,15 @@ impl TabContext<'_> {
     ) {
         use crate::measurement_marks::{DrawnId, MeasurementGesture};
         match gesture {
-            MeasurementGesture::Select(DrawnId::Stored(measurement)) => {
-                self.state.select_measurement(measurement);
+            MeasurementGesture::Select(DrawnId::Stored(measurement), click) => {
+                self.state.click_measurement(measurement, click);
             }
-            MeasurementGesture::Select(DrawnId::Item { .. }) => {}
-            MeasurementGesture::SelectEndpoint(DrawnId::Stored(measurement), side) => {
-                self.state.select_endpoint(measurement, side);
+            MeasurementGesture::Select(DrawnId::Item { .. }, _) => {}
+            MeasurementGesture::SelectEndpoint(DrawnId::Stored(measurement), side, click) => {
+                self.state.click_endpoint(measurement, side, click);
             }
-            MeasurementGesture::SelectEndpoint(DrawnId::Item { node, .. }, side) => {
-                self.state.select_item_endpoint(node, side);
+            MeasurementGesture::SelectEndpoint(DrawnId::Item { node, .. }, side, click) => {
+                self.state.click_item_endpoint(node, side, click);
             }
             MeasurementGesture::LookThrough(id, side) => self.look_through_endpoint(ui, id, side),
             MeasurementGesture::SetEndpoint(set) => self.state.set_endpoint(&set),
@@ -1288,11 +1297,9 @@ impl TabContext<'_> {
         // The row names an observation, so the selection carries its pixel
         // with it and the Image Detail panel brings it into view when the
         // image arrives zoomed in on somewhere else.
+        // A Ctrl-click on the selected image's row clears the image (G1).
         if let Some((image, pixel)) = new_selection {
-            match pixel {
-                Some(pixel) => self.state.reveal_in_image(image, pixel),
-                None => self.state.select_image(Some(image)),
-            }
+            self.state.click_image(image, pixel, response.click);
         }
         // Last, because ending a held camera move needs the state mutably. The
         // row's observation comes with the image, so the view turns to show
@@ -1340,7 +1347,7 @@ impl TabContext<'_> {
                 self.state.hovered_point = None;
             }
             if let Some(image) = response.select_image {
-                self.state.select_image(Some(image));
+                self.state.click_image(image, None, response.click);
             }
             if let Some(camera) = response.switch_model {
                 let moved = crate::camera_model_proposal::open_in_window(
@@ -1384,9 +1391,12 @@ impl TabContext<'_> {
         // Coarsest first: a recon row click is the one that enforces the
         // finer-selection invariant, and a finer selection reported in the same
         // frame should win over it rather than be cleared by it.
-        if let Some(id) = response.select_recon {
-            // Selecting another node is a step away from a camera held in hand,
-            // and a step away commits it.
+        // A node row's click or a Bench row's: selecting another node is a
+        // step away from a camera held in hand, and a step away commits it.
+        let node_clicked = response
+            .select_recon
+            .or(response.click_bench_item.map(|(id, _)| id));
+        if let Some(id) = node_clicked {
             if self
                 .viewer_3d
                 .camera_lock
@@ -1398,25 +1408,32 @@ impl TabContext<'_> {
                     self.forget_recon(moved);
                 }
             }
-            self.state.select_recon(id);
+        }
+        if let Some(id) = response.select_recon {
+            self.state.click_recon(id, response.click);
+        }
+        // A Bench row: a click selects its node, as the node row does, and a
+        // Ctrl-click on the focused item's row unfocuses it.
+        if let Some((id, position)) = response.click_bench_item {
+            self.state.click_bench_item(id, position, response.click);
         }
         // Between the two: a camera is coarser than an image (it names the
         // whole set of images that share it) and finer than a reconstruction,
         // and `select_camera` clears an image taken through a *different* lens
         // — so an image reported in the same frame has to be applied after it.
         if let Some(camera) = response.select_camera {
-            self.state.select_camera(Some(camera));
+            self.state.click_camera(camera, response.click);
         }
         if let Some(image) = response.select_image {
-            self.state.select_image(Some(image));
+            self.state.click_image(image, None, response.click);
         }
         if let Some(point) = response.select_point {
-            self.state.select_point(point);
+            self.state.click_point(point, response.click);
         }
         // A double-click's raise and framing are `app.rs`'s, once the dock is
         // back in the state; its click selects here like any other.
         if let Some(measurement) = response.select_measurement {
-            self.state.select_measurement(measurement);
+            self.state.click_measurement(measurement, response.click);
         }
         if let Some(image) = response.request_camera_view {
             self.look_through(ui, image);

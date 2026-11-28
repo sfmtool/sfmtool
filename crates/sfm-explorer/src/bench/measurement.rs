@@ -412,6 +412,26 @@ impl AppState {
         }
     }
 
+    /// A click on endpoint `side` of the focused measurement item on `id`'s
+    /// bench (G1): a click selects it ([`Self::select_item_endpoint`]). A
+    /// Ctrl-click on the endpoint already selected deselects the endpoint
+    /// alone, keeping the item focused ([`Self::deselect_endpoint`]).
+    pub(crate) fn click_item_endpoint(
+        &mut self,
+        id: ReconId,
+        side: crate::measurements::EndpointSide,
+        click: crate::click::Click,
+    ) {
+        if click.toggles()
+            && self.focused_measurement_label(id).is_some()
+            && self.selected_endpoint == Some(side)
+        {
+            self.deselect_endpoint();
+        } else {
+            self.select_item_endpoint(id, side);
+        }
+    }
+
     /// Put the stored measurement `measurement` on its node's bench and focus
     /// it: a double-click on its Measurements row, *Edit on Bench* in the
     /// row's menu, ticking Measurement View's *Edit* box, and the wire's

@@ -1340,14 +1340,18 @@ impl App {
                 }
             }
 
-            // Entity pick: select frustum or point
+            // Entity pick: select frustum or point. A Ctrl-click (G1) clears the
+            // one already selected, and a Ctrl double-click, which is two
+            // Ctrl-clicks, does none of a double-click's actions.
+            let click = self.viewer_3d.pending_click_kind;
+            let is_double = self.viewer_3d.pending_click_is_double && !click.toggles();
             match readback.pick {
                 Some(PickTarget::Image(image)) => {
                     // Selecting an entity selects its reconstruction too — the
                     // viewport can pick into any visible node, so this is where
                     // a click can move the selection between files.
-                    self.state.select_image(Some(image));
-                    if self.viewer_3d.pending_click_is_double {
+                    self.state.click_image(image, None, click);
+                    if is_double {
                         // Double-clicking another frustum is a step away from a
                         // camera held in hand, and a step away commits it.
                         let moved = crate::camera_lock::exit_implicitly(
@@ -1384,8 +1388,7 @@ impl App {
                     }
                 }
                 Some(PickTarget::Point(point)) if point_is_live(&self.state, point) => {
-                    let is_double = self.viewer_3d.pending_click_is_double;
-                    apply_point_click(&mut self.state, point, is_double);
+                    apply_point_click(&mut self.state, point, is_double, click);
                     // An Alt double-click has already set the target from the
                     // depth pick above; the move is the plain double-click's.
                     if is_double && !self.viewer_3d.pending_click_is_alt {
@@ -1401,10 +1404,11 @@ impl App {
                         }
                     }
                 }
-                None if !self.viewer_3d.pending_click_is_alt => {
+                None if !self.viewer_3d.pending_click_is_alt && !click.toggles() => {
                     // Clicked on background (non-Alt) — deselect. The image
                     // goes; the camera it named stays, per the coupling rule
-                    // in `AppState::select_image`.
+                    // in `AppState::select_image`. A Ctrl-click there names no
+                    // item, so it changes nothing (G1).
                     //
                     // One entry for the click rather than one per field it
                     // dropped: the two inner calls are muted and what they
@@ -1428,7 +1432,7 @@ impl App {
                     }
                 }
                 // A pick that named a point this version deleted, or a
-                // background click while Alt is held: nothing to do either way.
+                // background click while Alt or Ctrl is held: nothing to do.
                 _ => {}
             }
         }
@@ -1527,7 +1531,10 @@ pub(crate) fn apply_measurement_open(
 }
 
 /// What a viewport click that picked a point does to the document: select it,
-/// and on a double-click put its track on the bench and raise Track View. The
+/// or on a Ctrl-click deselect it where it is the selected point
+/// (`AppState::click_point`), and on a double-click, which the caller never
+/// reports for a Ctrl double-click, put its track on the bench and raise Track
+/// View. The
 /// double-click's pan onto the point is the viewport's half, applied beside
 /// this by the caller ([`crate::viewer_3d::Viewer3D::move_target_to`]).
 ///
@@ -1547,6 +1554,7 @@ fn apply_point_click(
     state: &mut crate::state::AppState,
     point: crate::scene::PointRef,
     is_double: bool,
+    click: crate::click::Click,
 ) {
     if is_double {
         state.apply_point_gesture(
@@ -1554,7 +1562,7 @@ fn apply_point_click(
             crate::dock::Tab::Viewer3D,
         );
     } else {
-        state.select_point(point);
+        state.click_point(point, click);
     }
 }
 

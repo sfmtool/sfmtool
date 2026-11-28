@@ -326,6 +326,16 @@ The tools on the 3D viewport's tool strip, in
 |------|-------|-----|-----|
 | **eraser brush** | the paint tool that deletes the visible points of the selected reconstruction a stroke passes over: `Tool::EraserBrush`, the `tool` value `"eraser_brush"` on `get_viewer_3d_display` / `set_viewer_3d_display`, the tool strip's **Eraser brush** button and the Action Log's `Eraser brush tool` | `delete brush`, `delete_brush` | the tool's name and its icon, an eraser, say the same thing, and the name no longer reads as the verb for the edit. *Delete* stays the word for the edit the stroke commits (`delete_points`, the `Deleted N points in <label>` version), so the tool is an eraser and what it does is delete |
 
+## Selection clicks
+
+The two clicks rule G1 gives a selection target, in
+`crates/sfm-explorer/src/click.rs` and
+[gui/interaction-rules.md](gui/interaction-rules.md).
+
+| Word | Means | Not | Why |
+|------|-------|-----|-----|
+| **Ctrl-click** | a click with Ctrl held, or ⌘ on macOS, and neither Shift nor Alt: on the item already selected it clears that selection, and on any other it selects the item as a click does. `Click::Toggle`, beside `Click::Select` for every other click, read with `Click::now` and handed to the `AppState::click_*` method of the item's kind; on the wire, a `click` with `"modifiers": ["command"]` | `toggle click`, `deselect click`, `Cmd-click` in prose | the person's name for the gesture and the one G12 already uses, where Cmd stands for Ctrl on macOS. The variant is `Toggle` because the item's selection flips, and it is the single-selection form of G12's Ctrl-click, which a multi-selection extends |
+
 ## Background work
 
 The viewer's long operations off the GUI thread, in

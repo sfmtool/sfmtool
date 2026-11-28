@@ -66,6 +66,7 @@ use crate::action_log::{
     interactive_text, point_style_text, visibility_text, ActionLog, Kind, Layer,
 };
 use crate::align::AlignOptions;
+use crate::click::Click;
 use crate::index_files::IndexFileState;
 use crate::measurements::MeasurementRef;
 use crate::scene::{point_id, CameraRef, ImageRef, PointRef, PointStyle, ReconId, SceneNode};
@@ -169,6 +170,13 @@ pub(crate) struct SceneGraphResponse {
     pub(crate) has_pointer: bool,
     /// A reconstruction row was clicked, or `Select` chosen from its menu.
     pub(crate) select_recon: Option<ReconId>,
+    /// Which of G1's clicks made the selection a row reported this frame:
+    /// set where a row's click is read, and `Select` for a menu's `Select`.
+    pub(crate) click: Click,
+    /// A Bench row was clicked: the item at this position on the node's whole
+    /// bench (`AppState::click_bench_item`). A click selects the node; a
+    /// Ctrl-click on the focused item's row unfocuses it.
+    pub(crate) click_bench_item: Option<(ReconId, usize)>,
     /// A reconstruction row was double-clicked, or `Zoom to Fit` chosen.
     pub(crate) zoom_to_node: Option<ReconId>,
     /// The row's `S` was clicked: solo this node, or end the solo if it is
@@ -1061,8 +1069,10 @@ fn show_node_header(
         .on_hover_text(node_hover(node));
     if row.clicked() {
         out.response.select_recon = Some(node.id);
+        out.response.click = Click::now(ui);
     }
-    if row.double_clicked() {
+    // A Ctrl double-click is two Ctrl-clicks, and frames nothing (G1).
+    if row.double_clicked() && !Click::now(ui).toggles() {
         out.response.zoom_to_node = Some(node.id);
     }
     // Built with an explicit `close_behavior` for the sake of one setting:
@@ -1307,9 +1317,10 @@ fn show_bench_stage_group(
                 .on_hover_text(hover);
             let row = out.hit(row_id(id, &format!("bench_item_{}", entry.label)), row);
             if row.clicked() {
-                out.response.select_recon = Some(id);
+                out.response.click_bench_item = Some((id, position));
+                out.response.click = Click::now(ui);
             }
-            if row.double_clicked() {
+            if row.double_clicked() && !Click::now(ui).toggles() {
                 out.response.edit_bench_item = Some((id, position));
             }
             crate::context_menu::on_secondary_click(&row).show(|ui| {
@@ -1432,6 +1443,7 @@ fn show_points_group(
                 .inner;
             if out.hit(row_id(id, "point_selected"), row).clicked() {
                 out.response.select_point = Some(point);
+                out.response.click = Click::now(ui);
             }
         }
         if let Some(point) = ctx
@@ -1450,6 +1462,7 @@ fn show_points_group(
                 .inner;
             if out.hit(row_id(id, "point_hovered"), row).clicked() {
                 out.response.select_point = Some(point);
+                out.response.click = Click::now(ui);
             }
         }
         if !any {
