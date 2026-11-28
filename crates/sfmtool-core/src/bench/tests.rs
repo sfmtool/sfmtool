@@ -15,6 +15,7 @@ mod bulk_budget;
 mod delete_image;
 mod grid_plane_normal;
 mod grown_plane_normal;
+mod masked_plane_normal;
 mod measurement;
 mod normal;
 mod observation_readings;

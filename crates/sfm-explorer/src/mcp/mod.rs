@@ -449,9 +449,10 @@ pub(crate) enum Command {
     RefitAllPoints {
         reconstruction_label: String,
     },
-    /// Turn the patch of every finite point of one node to its grown-plane
-    /// or its pairwise-flow normal, as Track View's Grown Plane Normal or
-    /// Pairwise Flow Normal and Commit do for one track.
+    /// Turn the patch of every finite point of one node to its grown-plane,
+    /// pairwise-flow or masked-plane normal, as Track View's Grown Plane
+    /// Normal, Pairwise Flow Normal or Masked Plane Normal and Commit do for
+    /// one track.
     RefineAllNormals {
         reconstruction_label: String,
         step: crate::state::edits::RefineAllNormalsStep,

@@ -121,7 +121,7 @@ fn box_sum(values: &[[f32; 3]], w: usize, h: usize, window: usize) -> Vec<[f32; 
 
 /// The eigenvalues of the symmetric `t`, larger first, and the unit
 /// eigenvector of the larger.
-fn eigen(t: Sym2) -> ([f64; 2], [f64; 2]) {
+pub(crate) fn eigen(t: Sym2) -> ([f64; 2], [f64; 2]) {
     let [xx, xy, yy] = t;
     let mean = 0.5 * (xx + yy);
     let half = 0.5 * (xx - yy);
@@ -205,6 +205,43 @@ pub(crate) fn floored(information: Sym2, floor: f64, l2: f64) -> Sym2 {
         let l = l.max(0.0);
         l / (1.0 + f2 * l) / l2
     })
+}
+
+/// The standard deviation of the white noise in `image`, by Immerkaer's
+/// estimator: the mean absolute response to the Laplacian difference kernel
+/// `[[1, -2, 1], [-2, 4, -2], [1, -2, 1]]`, times `√(π/2) / 6`, over the
+/// samples whose whole three-by-three neighbourhood is `valid`. The kernel
+/// cancels any plane and most smooth texture, so what it sees is the noise.
+/// `None` with fewer than 50 such samples.
+///
+/// (J. Immerkaer, "Fast Noise Variance Estimation", CVIU 64(2), 1996.)
+///
+/// In `f32`, each row summed and then the row sums: the grey values are in
+/// `[0, 1]` and the estimate only scales the noise bars, which need two
+/// significant digits, while the blocked sum's error is about
+/// `(rows + columns) · 2⁻²⁴` of the total, under `10⁻⁴` for the largest
+/// crop the steps render.
+pub(crate) fn immerkaer_sigma(image: &GrayImage, valid: &[bool]) -> Option<f64> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let data = image.data();
+    let (mut sum, mut count) = (0.0f32, 0usize);
+    for r in 1..h.saturating_sub(1) {
+        let mut row = 0.0f32;
+        for c in 1..w.saturating_sub(1) {
+            let ok = (r - 1..=r + 1).all(|y| (c - 1..=c + 1).all(|x| valid[y * w + x]));
+            if !ok {
+                continue;
+            }
+            let at = |y: usize, x: usize| data[y * w + x];
+            let corners = at(r - 1, c - 1) + at(r - 1, c + 1) + at(r + 1, c - 1) + at(r + 1, c + 1);
+            let edges = at(r - 1, c) + at(r + 1, c) + at(r, c - 1) + at(r, c + 1);
+            row += (corners - 2.0 * edges + 4.0 * at(r, c)).abs();
+            count += 1;
+        }
+        sum += row;
+    }
+    (count >= 50)
+        .then(|| (std::f64::consts::FRAC_PI_2).sqrt() * f64::from(sum) / count as f64 / 6.0)
 }
 
 /// The `1 − false_alarm` quantile of the larger eigenvalue of the structure

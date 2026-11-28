@@ -9,8 +9,9 @@ use crate::features::optical_flow::{FlowField, GrayImage};
 
 use super::super::crops::PairLevel;
 use super::{
-    eigen, floored, noise_threshold, parallel_sum, significant, simulate_noise_threshold,
-    structure_tensors, Gaussian, PairSamples, Sym2, QUANTIZATION_VARIANCE,
+    eigen, floored, immerkaer_sigma, noise_threshold, parallel_sum, significant,
+    simulate_noise_threshold, structure_tensors, Gaussian, PairSamples, Sym2,
+    QUANTIZATION_VARIANCE,
 };
 
 fn close(a: Sym2, b: Sym2, tol: f64) -> bool {
@@ -165,4 +166,36 @@ fn identical_crops_give_the_quantization_floor_and_no_disc_past_the_square() {
     // Textured crops carry information once noise is so low.
     assert!(disc.information.iter().any(|w| w[0] + w[2] > 0.0));
     assert!(samples.disc(16.5, [50.0, 50.0], 0.03).is_none());
+}
+
+/// Immerkaer's estimate reads the white noise on a tilted plane of grey,
+/// whose slope the kernel cancels, and says nothing with too few samples
+/// whose neighbourhood is valid.
+#[test]
+fn the_noise_estimate_reads_white_noise_on_a_slope() {
+    const SIDE: usize = 128;
+    const SD: f64 = 0.01;
+    // Near-Gaussian noise: twelve uniform draws, less their mean.
+    let mut seed = 0x2545_F491_4F6C_DD1D_u64;
+    let mut uniform = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let data: Vec<f32> = (0..SIDE * SIDE)
+        .map(|k| {
+            let (x, y) = ((k % SIDE) as f64, (k / SIDE) as f64);
+            let noise: f64 = (0..12).map(|_| uniform()).sum::<f64>() - 6.0;
+            (0.2 + 0.003 * x + 0.002 * y + SD * noise) as f32
+        })
+        .collect();
+    let image = GrayImage::new(SIDE as u32, SIDE as u32, data);
+    let sigma = immerkaer_sigma(&image, &vec![true; SIDE * SIDE]).expect("enough samples");
+    assert!((sigma / SD - 1.0).abs() < 0.05, "{sigma}");
+    // Only a ring of valid samples two wide: no full neighbourhood.
+    let ring: Vec<bool> = (0..SIDE * SIDE)
+        .map(|k| (k % SIDE) < 2 || (k / SIDE) < 2)
+        .collect();
+    assert_eq!(immerkaer_sigma(&image, &ring), None);
 }

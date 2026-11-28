@@ -3,8 +3,9 @@
 
 """Tests for the bindings of the bench's normal steps.
 
-``finite_difference_normal``, ``grid_plane_normal``, ``grown_plane_normal``
-and ``pairwise_flow_normal`` are proved in Rust on synthetic planes; what is checked
+``finite_difference_normal``, ``grid_plane_normal``, ``grown_plane_normal``,
+``pairwise_flow_normal`` and ``masked_plane_normal`` are proved in Rust on
+synthetic planes; what is checked
 here is that each binding hands back a new track and a report that carries the
 step's numbers in the documented words, and that the settings reach the step. One
 test runs the grown plane normal on a ground-truth point whose repeated
@@ -24,6 +25,7 @@ from sfmtool.bench import (
     fit,
     grid_plane_normal,
     grown_plane_normal,
+    masked_plane_normal,
     pairwise_flow_normal,
 )
 from sfmtool.fileio import read_image_rgb
@@ -1083,6 +1085,131 @@ class TestPairwiseFlowNormal:
         _, track = create_cluster(Bench(), 4, "IMG_0042", (142.0, 197.5), radius_px=7.5)
         with pytest.raises(ValueError, match="cluster"):
             pairwise_flow_normal(track, edited, images)
+
+
+MASKED_OUTCOMES = {
+    "converged",
+    "converged_reversal",
+    "converged_read_back",
+    "max_rounds",
+    "too_few_cells",
+    "no_reference",
+}
+SHARE_KEYS = {"member", "off", "no_height", "unknown", "mask"}
+
+
+@pytest.fixture(scope="module")
+def masked(flow_track, ground_truth):
+    """``masked_plane_normal`` at its defaults from ``flow_track``."""
+    edited, images = ground_truth
+    return masked_plane_normal(flow_track, edited, images)
+
+
+class TestMaskedPlaneNormal:
+    def test_the_report_carries_both_stages(self, flow_track, ground_truth, masked):
+        turned, report = masked
+        _check_common(report, flow_track, turned)
+        e = report["estimate"]
+        assert e["kind"] == "masked_plane"
+        assert e["start"] == "grown_plane"
+        assert e["grown_plane"]["kind"] == "grown_plane"
+        assert e["outcome"] in MASKED_OUTCOMES
+        assert e["converged"] == e["outcome"].startswith("converged")
+        assert e["rounds"] == len(e["steps_deg"])
+        np.testing.assert_allclose(e["normal"], report["normal"], atol=1e-9)
+        assert set(e["patch"]) == SHARE_KEYS and set(e["read"]) == SHARE_KEYS
+        assert e["member_cells"] > 0 and e["renders"] > 0 and e["samples"] > 0
+        assert e["warm_start"] == "not_given" and e["warm_start_reason"] is None
+        state = e["state"]
+        cells = state["cells_per_side"] ** 2
+        assert len(state["classes"]) == cells
+        assert state["heights"].shape == (cells,)
+        assert state["selected"].dtype == bool and state["selected"].shape == (cells,)
+        assert set(state["classes"]) <= {
+            "member",
+            "off",
+            "no_height",
+            "unknown",
+            "unseen",
+        }
+        # The masked fit starts where Grown Plane Normal leaves the patch.
+        edited, images = ground_truth
+        grown, _ = grown_plane_normal(flow_track, edited, images)
+        np.testing.assert_allclose(e["start_normal"], _normal(grown), atol=1e-9)
+
+    def test_the_masked_fit_alone_starts_from_the_given_normal(
+        self, flow_track, ground_truth
+    ):
+        edited, images = ground_truth
+        _, report = masked_plane_normal(
+            flow_track, edited, images, start="given", max_rounds=2
+        )
+        e = report["estimate"]
+        assert e["start"] == "given" and e["grown_plane"] is None
+        np.testing.assert_allclose(e["start_normal"], _normal(flow_track), atol=1e-9)
+        assert e["rounds"] <= 2
+
+    def test_a_state_returned_is_taken_back(self, ground_truth, masked):
+        edited, images = ground_truth
+        turned, report = masked
+        state = report["estimate"]["state"]
+        _, again = masked_plane_normal(
+            turned, edited, images, start="given", warm_start=state
+        )
+        assert again["estimate"]["warm_start"] == "used"
+        other = dict(state, half_extent=state["half_extent"] * 2.0)
+        _, ignored = masked_plane_normal(
+            turned, edited, images, start="given", warm_start=other
+        )
+        assert ignored["estimate"]["warm_start"] == "ignored"
+        assert "half-extent" in ignored["estimate"]["warm_start_reason"]
+        with pytest.raises(ValueError, match="cell class"):
+            masked_plane_normal(
+                turned,
+                edited,
+                images,
+                warm_start=dict(state, classes=["sideways"] * len(state["classes"])),
+            )
+
+    def test_bad_settings_are_refused(self, flow_track, ground_truth):
+        edited, images = ground_truth
+        for name, value in [
+            ("max_views", 1),
+            ("cell_side", 7),
+            ("damping", 0.0),
+            ("max_rounds", 0),
+            ("max_chi2", float("nan")),
+        ]:
+            with pytest.raises(ValueError, match=name):
+                masked_plane_normal(flow_track, edited, images, **{name: value})
+        with pytest.raises(ValueError, match="start"):
+            masked_plane_normal(flow_track, edited, images, start="sideways")
+
+    def test_repeated_presses_with_the_state_returned_stay_put(self, ground_truth):
+        """seoul_bull v02 point 37, seen by four views: each call after the
+        first is handed the track and the per-cell state the call before
+        returned, as Track View's presses are, and skips the Grown Plane
+        stage, which from the masked fit's answer turns the patch away by
+        some 15 degrees; the masked fit then stays within half a degree."""
+        edited, images = ground_truth
+        _, track = create_track(Bench(), edited, 37)
+        track, report = masked_plane_normal(track, edited, images)
+        assert not report["estimate"]["grown_plane_skipped"]
+        for press in range(2):
+            state = report["estimate"]["state"]
+            before = _normal(track)
+            track, report = masked_plane_normal(track, edited, images, warm_start=state)
+            e = report["estimate"]
+            assert e["grown_plane_skipped"] and e["grown_plane"] is None
+            assert e["warm_start"] == "used"
+            turn = np.degrees(np.arccos(np.clip(before @ _normal(track), -1, 1)))
+            assert turn < 0.5, f"press {press + 2} turned {turn:.2f} degrees"
+
+    def test_a_cluster_is_refused(self, ground_truth):
+        edited, images = ground_truth
+        _, track = create_cluster(Bench(), 4, "IMG_0042", (142.0, 197.5), radius_px=7.5)
+        with pytest.raises(ValueError, match="cluster"):
+            masked_plane_normal(track, edited, images)
 
 
 def test_repeated_grown_plane_passes_stay_within_sigma_on_a_ground_truth_point():

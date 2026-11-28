@@ -1136,7 +1136,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "fit_bench_track_normal",
             description: "Estimate which way a track-stage bench track's patch faces and turn \
                           it there, keeping its centre; Track View's Finite Diff Normal, Grid \
-                          Plane Normal, Grown Plane Normal and Pairwise Flow Normal. method \
+                          Plane Normal, Grown Plane Normal, Pairwise Flow Normal and Masked \
+                          Plane Normal. method \
                           \"finite_difference\" \
                           fits a row of pieces square pieces through the centre along each of \
                           the patch's two axes and turns the patch to the plane through the \
@@ -1165,7 +1166,17 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           normal's sigma, and says \"normal \
                           left unchanged: undetermined\" when the photographs do not determine \
                           the normal and \"normal left unchanged: unstable\" when the pairs \
-                          do not agree. Every method's turn stops \
+                          do not agree. method \"masked_plane\" runs grown_plane, then fits a \
+                          plane to only the cells of a square three half-extents wide around \
+                          the point that lie on that plane, round by round up to a round \
+                          limit, and turns the patch to it. It takes no pieces or \
+                          overlap_percent and moves no keypoint; a later call on the same \
+                          track in this session starts from the cells the last one left and \
+                          skips grown_plane. Its \
+                          report gives the Grown Plane stage's turn, the masked fit's outcome \
+                          and rounds, its sigma along its weakest and strongest directions, \
+                          the member cells, the mask's share of the patch, the share off the \
+                          plane, and the masked fit's own turn. Every method's turn stops \
                           where any observation's camera would see the patch past the tilt \
                           cap, and the step ends by rendering its bitmap again and reading \
                           the track back. Refused at the cluster stage, at infinity, and with fewer \
@@ -1204,7 +1215,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                         json!({
                             "type": "string",
                             "enum": ["finite_difference", "grid_plane", "grown_plane",
-                                     "pairwise_flow"],
+                                     "pairwise_flow", "masked_plane"],
                             "description": "How the normal is estimated.",
                         }),
                     ),

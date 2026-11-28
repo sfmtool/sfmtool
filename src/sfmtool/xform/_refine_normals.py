@@ -4,7 +4,7 @@
 """Normal refinement as an ``sfm xform`` operation.
 
 ``RefineNormalsTransform`` turns each finite point's patch to its grown-plane
-normal, or to its pairwise-flow normal, through
+normal, or to its pairwise-flow or masked-plane normal, through
 ``sfmtool.bench.refine_normals``, reading the workspace's source images. It
 removes no point and moves no centre and no keypoint. See
 ``specs/cli/reconstruction/xform/refine-normals-command.md`` and
@@ -19,10 +19,11 @@ from .._sfmtool.reconstruction import SfmrReconstruction
 
 
 class RefineNormalsTransform:
-    """Turn every finite point's patch to its grown-plane or pairwise-flow normal.
+    """Turn every finite point's patch to its grown-plane normal, or another step's.
 
     Each point is put through the bench's *Grown Plane Normal* (or, with
-    ``method="pairwise_flow"``, the pairwise-flow normal) and *Commit* with
+    ``method="pairwise_flow"``, the pairwise-flow normal, and with
+    ``method="masked_plane"``, the masked-plane normal) and *Commit* with
     every observation kept (``sfmtool.bench.refine_normals`` with that
     ``method`` and the step's default settings), so a turned point gets a new
     normal, patch frame, colour and readings, and a new bitmap where the
@@ -83,7 +84,14 @@ def _summary(report: dict, method: str) -> str:
     unchanged are those of ``method``'s step.
     """
     line = f"  Turned {report['turned']} of {report['read']} normals"
-    if method == "pairwise_flow":
+    if method == "masked_plane":
+        if report["turned"]:
+            line += (
+                f" (median turn {report['median_turn_deg']:.1f}°; "
+                f"{report['grown_plane_only']} with no masked fit)"
+            )
+        line += f"; left unchanged: {report['no_masked_fit']} with no plane found"
+    elif method == "pairwise_flow":
         if report["turned"]:
             line += (
                 f" (median turn {report['median_turn_deg']:.1f}°; "

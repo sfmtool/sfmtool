@@ -3,8 +3,8 @@
 
 //! Python binding for refining the normal of every finite point of a
 //! reconstruction, or of a list of points: the bench's *Grown Plane Normal*,
-//! or the pairwise-flow normal, and *Commit* of each point, written back as
-//! one new value.
+//! or the pairwise-flow or masked-plane normal, and *Commit* of each point,
+//! written back as one new value.
 
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -15,9 +15,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 
 use sfmtool_core::bench::{
-    refine_normals as core_refine_normals, NormalError, NormalLeftUnchanged, NormalTurned,
-    RefineNormalsError, RefineNormalsOptions, RefineNormalsOutcome, RefineNormalsReport,
-    RefineNormalsStep,
+    refine_normals as core_refine_normals, MaskedPlaneNormalOptions, NormalError,
+    NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOptions,
+    RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::progress::{Event, Progress};
@@ -34,18 +34,22 @@ use crate::{ProgressCounter, PySfmrReconstruction};
 const GROWN_PLANE: &str = "grown_plane";
 /// The `method` that runs the pairwise-flow normal.
 const PAIRWISE_FLOW: &str = "pairwise_flow";
+/// The `method` that runs the masked-plane normal.
+const MASKED_PLANE: &str = "masked_plane";
 /// Every `method` [`refine_normals`] takes, the default first, exported as
 /// ``REFINE_NORMALS_METHODS`` so a caller can refuse another before it
 /// loads anything.
-const METHODS: [&str; 2] = [GROWN_PLANE, PAIRWISE_FLOW];
+const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 
 /// Turn the patch of every finite point of `recon`, or of every finite point
 /// of ``point_indexes``, to its grown-plane normal, or to its pairwise-flow
-/// normal with ``method="pairwise_flow"``, and give back a new reconstruction
-/// that holds the answers.
+/// normal with ``method="pairwise_flow"`` or its masked-plane normal with
+/// ``method="masked_plane"``, and give back a new reconstruction that holds
+/// the answers.
 ///
 /// For each point this does what :func:`grown_plane_normal` (or
-/// :func:`pairwise_flow_normal`) and :func:`commit` do to a track put on the
+/// :func:`pairwise_flow_normal` or :func:`masked_plane_normal`) and
+/// :func:`commit` do to a track put on the
 /// bench from that point with every observation ``in`` and pinned: the
 /// step finds a normal from the photographs the point is seen in, the patch
 /// is turned about its centre to face along it, its bitmap is rendered again
@@ -65,13 +69,17 @@ const METHODS: [&str; 2] = [GROWN_PLANE, PAIRWISE_FLOW];
 ///
 /// ``images`` is one decoded image per image of `recon`, or a prebuilt
 /// :class:`ImagePyramidSet`, as :func:`fit` takes them. ``method`` names the
-/// step: ``"grown_plane"`` (the default) or ``"pairwise_flow"``, the names
-/// ``REFINE_NORMALS_METHODS`` lists. The other
+/// step: ``"grown_plane"`` (the default), ``"pairwise_flow"`` or
+/// ``"masked_plane"``, the names ``REFINE_NORMALS_METHODS`` lists. The other
 /// keywords are :func:`grown_plane_normal`'s and :func:`pairwise_flow_normal`'s,
 /// with their defaults; ``max_pairs``, ``resolution`` and :func:`fit`'s four
 /// are shared and set the chosen step's, and a keyword only the other step
-/// takes is refused. The pairwise-flow normal costs seconds of one thread per
-/// point, against tens of milliseconds for the grown plane. ``progress``, a
+/// takes is refused. ``"masked_plane"`` takes :func:`grown_plane_normal`'s
+/// keywords for its Grown Plane stage (:func:`fit`'s four set both stages'
+/// readings) and runs its masked fit at its defaults, each point with no
+/// per-cell state. The pairwise-flow normal costs seconds of one thread per
+/// point, the masked-plane normal a few tenths of a second, against tens of
+/// milliseconds for the grown plane. ``progress``, a
 /// :class:`~sfmtool.ProgressCounter`, climbs while the run goes toward the
 /// number of points asked for: those listed, each counted once, or every
 /// point, those at infinity included. The points are refined in parallel with
@@ -88,20 +96,31 @@ const METHODS: [&str; 2] = [GROWN_PLANE, PAIRWISE_FLOW];
 /// ``none_joined`` and ``weak_turn`` (points whose normal the grown plane left
 /// unchanged, because no view joined or because the turn was a large one on
 /// weak evidence), ``undetermined`` and ``unstable`` (points whose normal the
-/// pairwise-flow normal left unchanged), ``kept`` (points the step refused or
-/// rendered no bitmap for), ``at_infinity`` and ``not_asked``;
+/// pairwise-flow normal left unchanged), ``grown_plane_only`` (points the
+/// masked-plane normal turned whose masked fit took no step, so the answer
+/// is its Grown Plane stage's), ``no_masked_fit`` (points whose normal the
+/// masked-plane normal left unchanged: its Grown Plane stage turned nothing
+/// and its masked fit stopped before its first step), ``kept`` (points the
+/// step refused or rendered no bitmap for), ``at_infinity`` and
+/// ``not_asked``;
 /// ``median_turn_deg`` (over the turned points; ``nan`` where none was
 /// turned); ``mean_agreement`` (over the points the grown plane turned with
 /// an agreement; ``nan`` where there are none); and ``points``, a list with
 /// one dict per point in index order. Each has ``index`` and ``outcome``:
 /// ``"turned"``, ``"none_joined"``, ``"weak_turn"``, ``"undetermined"``,
-/// ``"unstable"``, ``"not_refined"``, ``"no_bitmap"``, ``"at_infinity"`` or
+/// ``"unstable"``, ``"no_masked_fit"``, ``"not_refined"``, ``"no_bitmap"``, ``"at_infinity"`` or
 /// ``"not_asked"``. A turned point adds ``turn_deg`` and ``unchanged``, and
 /// from the grown plane ``joined`` (the views that joined the plane),
 /// ``low_confidence`` and ``agreement`` (the mean ``grid_zncc`` at the plane
 /// of the views that joined it or had their shift fitted at it, ``nan`` when
-/// none has a score), or from the pairwise-flow normal ``single_pair``,
-/// ``chosen_radius`` (patch half-extents) and ``sigma_deg``. A
+/// none has a score), from the pairwise-flow normal ``single_pair``,
+/// ``chosen_radius`` (patch half-extents) and ``sigma_deg``, or from the
+/// masked-plane normal ``grown_plane_turned``, ``masked_outcome`` (the
+/// masked fit's ``outcome``, as :func:`masked_plane_normal` names it),
+/// ``masked_rounds`` (the masked fit's rounds that stepped; with none the
+/// answer is the Grown Plane stage's, while a fit that stepped and then
+/// stopped with too few cells or no reference keeps where it stepped to),
+/// ``member_cells`` and ``sigma_deg`` (along the weakest direction). A
 /// ``"weak_turn"`` point adds ``turn_deg`` and ``agreement``, the turn not
 /// made and the agreement at the plane not turned to. A point the step
 /// refused adds ``error``, the refusal's name (``"too_few_observations"``,
@@ -348,6 +367,17 @@ fn refine_normals(
             }
             RefineNormalsStep::PairwiseFlow(pairwise_flow.options())
         }
+        MASKED_PLANE => {
+            if let Some(name) = pairwise_flow.first_own_given() {
+                return Err(other(name, "pairwise flow", MASKED_PLANE));
+            }
+            let grown_plane = grown_plane.options();
+            RefineNormalsStep::MaskedPlane(Box::new(MaskedPlaneNormalOptions {
+                fit: grown_plane.fit.clone(),
+                grown_plane,
+                ..MaskedPlaneNormalOptions::default()
+            }))
+        }
         other => {
             return Err(PyValueError::new_err(format!(
                 "unknown method: {other:?} (expected {})",
@@ -424,6 +454,8 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
     d.set_item("weak_turn", report.weak_turn())?;
     d.set_item("undetermined", report.undetermined())?;
     d.set_item("unstable", report.unstable())?;
+    d.set_item("grown_plane_only", report.grown_plane_only())?;
+    d.set_item("no_masked_fit", report.no_masked_fit())?;
     d.set_item("kept", report.kept())?;
     d.set_item("at_infinity", report.at_infinity())?;
     d.set_item("not_asked", report.not_asked())?;
@@ -461,6 +493,19 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
                         p.set_item("chosen_radius", chosen_radius)?;
                         p.set_item("sigma_deg", sigma_deg)?;
                     }
+                    NormalTurned::MaskedPlane {
+                        grown_plane_turned,
+                        outcome,
+                        masked_rounds,
+                        member_cells,
+                        sigma_deg,
+                    } => {
+                        p.set_item("grown_plane_turned", grown_plane_turned)?;
+                        p.set_item("masked_outcome", outcome.name())?;
+                        p.set_item("masked_rounds", masked_rounds)?;
+                        p.set_item("member_cells", member_cells)?;
+                        p.set_item("sigma_deg", sigma_deg)?;
+                    }
                 }
             }
             RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoneJoined) => {
@@ -479,6 +524,9 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
             }
             RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Unstable) => {
                 p.set_item("outcome", "unstable")?
+            }
+            RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoMaskedFit) => {
+                p.set_item("outcome", "no_masked_fit")?
             }
             RefineNormalsOutcome::NotRefined(e) => {
                 p.set_item("outcome", "not_refined")?;
@@ -510,6 +558,7 @@ fn normal_error_name(e: &NormalError) -> &'static str {
         NormalError::BadGridPlaneOption(_) => "bad_grid_plane_option",
         NormalError::BadGrownPlaneOption(_) => "bad_grown_plane_option",
         NormalError::BadPairwiseFlowOption(_) => "bad_pairwise_flow_option",
+        NormalError::BadMaskedPlaneOption(_) => "bad_masked_plane_option",
         NormalError::Flow(_) => "flow",
         NormalError::Tilt(_) => "tilt",
         NormalError::Evaluate(_) => "evaluate",

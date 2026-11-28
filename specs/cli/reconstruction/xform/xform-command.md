@@ -713,7 +713,7 @@ patch frames carried through unchanged — note that the patch `(u, v)` frames a
 *not* re-fit to the adjusted geometry, so re-run `sfm embed-patches` (or
 `--refine-normals`) afterward if the poses/points moved materially.
 
-#### `--refine-normals [method=grown_plane|pairwise_flow]`
+#### `--refine-normals [method=grown_plane|pairwise_flow|masked_plane]`
 
 Turns each finite point's patch to its grown-plane normal, one plane fitted to
 the photographs the point is seen in, as the viewer's *Refine All Normals ▸
@@ -721,7 +721,11 @@ Grown Plane* does, leaving the point count, positions, keypoints, poses and came
 unchanged. `method=pairwise_flow` turns it to its pairwise-flow normal instead,
 fitted to the optical flow between pairs of the point's views, as *Refine All
 Normals ▸ Pairwise Flow* does; it costs seconds of one thread per point against
-tens of milliseconds for the grown plane. It reads the workspace's photographs
+tens of milliseconds for the grown plane. `method=masked_plane` turns it to
+its masked-plane normal, the grown-plane normal followed by the plane fitted to
+only the parts of a square three patch half-extents wide that lie on it, as
+*Refine All Normals ▸ Masked Plane* does, a few tenths of a second per point.
+It reads the workspace's photographs
 (§ "Photographs"), so those must still be present where the reconstruction was
 created. A turned point gets a new normal,
 patch frame, colour and observation readings, and a new bitmap where the
@@ -742,6 +746,7 @@ and prints.
 --to-embedded-patches --refine-normals
 --to-embedded-patches --add-patch-bitmaps --refine-normals
 --refine-normals method=pairwise_flow
+--refine-normals method=masked_plane
 ```
 
 #### `--refine-keypoints [<params>]`

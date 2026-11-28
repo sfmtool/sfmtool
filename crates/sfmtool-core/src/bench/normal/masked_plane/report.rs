@@ -1,0 +1,301 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The masked-plane normal's report: how the masked fit ended, what the Grown
+//! Plane stage before it did, the mask's readings, and the per-cell state a
+//! later call can start from.
+
+use super::super::grown_plane::GrownPlaneSequence;
+
+/// Where [`masked_plane_normal`](super::masked_plane_normal)'s masked fit
+/// starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MaskedPlaneStart {
+    /// Grown Plane Normal first, at its options, and the masked fit from the
+    /// normal it leaves the patch at: the masked fit refines within about 10°
+    /// of its start, and Grown Plane brings a far start within that. With a
+    /// per-cell state the step can use, the Grown Plane stage is skipped
+    /// ([`MaskedPlaneFit::grown_plane_skipped`]).
+    #[default]
+    GrownPlaneFirst,
+    /// The masked fit alone, from the normal the patch is given.
+    Given,
+}
+
+/// What one cell of the read square says about the patch's plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskedPlaneCellClass {
+    /// One height fits the views, and it is on the plane: within the height
+    /// bar's σ of it, or less than the parallax bar in the widest view.
+    Member,
+    /// One height fits the views, and it is off the plane: another surface,
+    /// or the plane curving away.
+    Off,
+    /// No one height fits the views: the cell's χ² per degree of freedom is
+    /// over the bar.
+    NoHeight,
+    /// Too little texture or baseline to measure a height: neither evidence
+    /// for the plane nor against it.
+    Unknown,
+    /// The reference's render leaves the photograph over the cell.
+    Unseen,
+}
+
+impl MaskedPlaneCellClass {
+    /// The word the bindings and the viewer use for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            MaskedPlaneCellClass::Member => "member",
+            MaskedPlaneCellClass::Off => "off",
+            MaskedPlaneCellClass::NoHeight => "no_height",
+            MaskedPlaneCellClass::Unknown => "unknown",
+            MaskedPlaneCellClass::Unseen => "unseen",
+        }
+    }
+
+    /// The class [`Self::name`] names.
+    pub fn from_name(name: &str) -> Option<Self> {
+        [
+            MaskedPlaneCellClass::Member,
+            MaskedPlaneCellClass::Off,
+            MaskedPlaneCellClass::NoHeight,
+            MaskedPlaneCellClass::Unknown,
+            MaskedPlaneCellClass::Unseen,
+        ]
+        .into_iter()
+        .find(|c| c.name() == name)
+    }
+}
+
+/// How the masked fit ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskedPlaneOutcome {
+    /// A round's fitted tilt was under
+    /// [`MaskedPlaneNormalOptions::converged_deg`](super::MaskedPlaneNormalOptions::converged_deg);
+    /// that full tilt was taken.
+    Converged,
+    /// A step turned back against the one before by less than
+    /// [`MaskedPlaneNormalOptions::reversal_sigmas`](super::MaskedPlaneNormalOptions::reversal_sigmas)
+    /// times its σ: the answer is the middle of that swing.
+    ConvergedReversal,
+    /// Every shorter step the read-back allowed was refused: no step within
+    /// reach raises the fitted cells' ZNCC at the plane, and the plane before
+    /// the step is kept.
+    ConvergedReadBack,
+    /// [`MaskedPlaneNormalOptions::max_rounds`](super::MaskedPlaneNormalOptions::max_rounds)
+    /// rounds ran without settling; the answer is where the last round left
+    /// it.
+    MaxRounds,
+    /// Fewer than four member cells in the mask to fit a tilt to: the start
+    /// of the round is kept.
+    TooFewCells,
+    /// The reference view sees the round's plane at more than the view angle
+    /// bar, or no reference was found: the start of the round is kept.
+    NoReference,
+}
+
+impl MaskedPlaneOutcome {
+    /// The word the bindings and the viewer use for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            MaskedPlaneOutcome::Converged => "converged",
+            MaskedPlaneOutcome::ConvergedReversal => "converged_reversal",
+            MaskedPlaneOutcome::ConvergedReadBack => "converged_read_back",
+            MaskedPlaneOutcome::MaxRounds => "max_rounds",
+            MaskedPlaneOutcome::TooFewCells => "too_few_cells",
+            MaskedPlaneOutcome::NoReference => "no_reference",
+        }
+    }
+
+    /// Whether the fit settled: one of the three converged endings.
+    pub fn converged(self) -> bool {
+        matches!(
+            self,
+            MaskedPlaneOutcome::Converged
+                | MaskedPlaneOutcome::ConvergedReversal
+                | MaskedPlaneOutcome::ConvergedReadBack
+        )
+    }
+
+    /// A sentence saying why the fit ended where it did.
+    fn reason(self) -> &'static str {
+        match self {
+            MaskedPlaneOutcome::Converged => "converged",
+            MaskedPlaneOutcome::ConvergedReversal => "converged at a reversal",
+            MaskedPlaneOutcome::ConvergedReadBack => {
+                "converged: no shorter step raised the read-back"
+            }
+            MaskedPlaneOutcome::MaxRounds => "did not settle in the round limit",
+            MaskedPlaneOutcome::TooFewCells => "found too few member cells to fit a tilt",
+            MaskedPlaneOutcome::NoReference => "stopped as the reference does not see the plane",
+        }
+    }
+}
+
+/// The per-cell state a masked fit leaves, for a later call on the same
+/// patch to start from ([`MaskedPlaneNormalOptions`](super::MaskedPlaneNormalOptions)
+/// is not enough: the classes carry the hysteresis, and the mask is what the
+/// first round fits). Held in memory only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaskedPlaneState {
+    /// The patch's half-extent the grid was laid for, world units. A state
+    /// laid for another half-extent is not used.
+    pub half_extent: f64,
+    /// World units per sample of the read square.
+    pub spacing: f64,
+    /// Samples along one side of the read square.
+    pub side: u32,
+    /// Cells along one side.
+    pub cells_per_side: u32,
+    /// Each cell's class, row-major from the read square's first row.
+    pub classes: Vec<MaskedPlaneCellClass>,
+    /// Each cell's height above the plane it was read at, patch
+    /// half-extents, row-major; `NaN` where no view measured it. Reported,
+    /// not read back: a later call reads its own heights.
+    pub heights: Vec<f64>,
+    /// The cells the last round fitted, row-major.
+    pub selected: Vec<bool>,
+}
+
+/// What became of a state given to start from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MaskedPlaneWarmStart {
+    /// None was given.
+    NotGiven,
+    /// The given state's grid was used, its classes continued the hysteresis
+    /// and its selected cells were the first round's.
+    Used,
+    /// The given state was not used, for the reason given.
+    Ignored(&'static str),
+}
+
+/// How much of a square the cells of each class cover: shares of the
+/// square's cells the reference sees, each `NaN` when it sees none.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaskedPlaneShares {
+    pub member: f64,
+    pub off: f64,
+    pub no_height: f64,
+    pub unknown: f64,
+    /// The share in the mask.
+    pub mask: f64,
+}
+
+/// What [`masked_plane_normal`](super::masked_plane_normal) did, carried by
+/// [`NormalEstimate::MaskedPlane`](super::super::NormalEstimate::MaskedPlane).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaskedPlaneFit {
+    /// Where the masked fit started.
+    pub start: MaskedPlaneStart,
+    /// The Grown Plane stage's report under
+    /// [`MaskedPlaneStart::GrownPlaneFirst`]; `None` under
+    /// [`MaskedPlaneStart::Given`] and where the stage was skipped.
+    pub grown_plane: Option<Box<GrownPlaneSequence>>,
+    /// The Grown Plane stage was skipped under
+    /// [`MaskedPlaneStart::GrownPlaneFirst`] because a per-cell state the step
+    /// could use was given: the masked fit started from the given normal.
+    pub grown_plane_skipped: bool,
+    /// The normal the masked fit started from: the one Grown Plane left the
+    /// patch at, or the given one.
+    pub start_normal: [f64; 3],
+    /// The reference observation the cells are cut from; `None` when no
+    /// view saw the plane.
+    pub reference: Option<usize>,
+    /// The other observations read against it.
+    pub views: Vec<usize>,
+    /// Samples along one side of the read square, and world units per
+    /// sample.
+    pub side: u32,
+    pub spacing: f64,
+    /// Cells along one side.
+    pub cells_per_side: u32,
+    pub outcome: MaskedPlaneOutcome,
+    /// Rounds that fitted a tilt.
+    pub rounds: u32,
+    /// The angle each fitting round stepped, degrees.
+    pub steps_deg: Vec<f64>,
+    /// The masked fit's answer, the outward normal the patch is turned to.
+    pub normal: [f64; 3],
+    /// The angle from the masked fit's start to its answer, degrees.
+    pub masked_turn_deg: f64,
+    /// `σ` of the last fitted tilt along its weakest and strongest
+    /// directions, degrees: the tilt's covariance from the fit inflated by
+    /// its χ² per degree of freedom where that is over 1. `NaN` with no fit.
+    pub sigma_weak_deg: f64,
+    pub sigma_strong_deg: f64,
+    /// The last fit's χ² per degree of freedom; `NaN` with no fit.
+    pub chi2_per_dof: f64,
+    /// The factor the last fitted round inflated its cells' height σ by: the
+    /// square root of the patch's central cells' median χ² per degree of
+    /// freedom, at least 1. `NaN` with no fit.
+    pub noise_scale: f64,
+    /// How many views the last fit read.
+    pub fit_views: usize,
+    /// The member cells of the mask the last fit read.
+    pub member_cells: usize,
+    /// The classes' shares over the patch's own square: a mask share well
+    /// under 1 says the patch holds more than one plane ("too large"), and a
+    /// large `off` share says it holds several surfaces or curves.
+    pub patch: MaskedPlaneShares,
+    /// The same over the whole read square.
+    pub read: MaskedPlaneShares,
+    /// How many views were rendered, and how many samples, over the call.
+    pub renders: u32,
+    pub samples: u64,
+    /// What became of a state given to start from.
+    pub warm_start: MaskedPlaneWarmStart,
+    /// The state this call leaves, for the next to start from; `None` where
+    /// no round read the plane.
+    pub state: Option<MaskedPlaneState>,
+}
+
+impl std::fmt::Display for MaskedPlaneFit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.grown_plane_skipped {
+            write!(f, "Grown Plane skipped for the per-cell state given, then ")?;
+        }
+        if let Some(grown) = &self.grown_plane {
+            write!(
+                f,
+                "Grown Plane {}",
+                if grown.turned() {
+                    "turned"
+                } else {
+                    "kept the start"
+                }
+            )?;
+            if let Some(turn) = grown.turn_deg.filter(|_| grown.turned()) {
+                write!(f, " {turn:.1}\u{b0}")?;
+            }
+            write!(f, ", then ")?;
+        }
+        write!(
+            f,
+            "masked fit {} after {} rounds",
+            self.outcome.reason(),
+            self.rounds
+        )?;
+        match &self.warm_start {
+            MaskedPlaneWarmStart::NotGiven => {}
+            MaskedPlaneWarmStart::Used => write!(f, " from the per-cell state given")?,
+            MaskedPlaneWarmStart::Ignored(why) => {
+                write!(f, ", the per-cell state given not used as {why}")?
+            }
+        }
+        if self.sigma_weak_deg.is_finite() {
+            write!(
+                f,
+                "; \u{3c3} {:.2}\u{b0} weakest, {:.2}\u{b0} strongest",
+                self.sigma_weak_deg, self.sigma_strong_deg
+            )?;
+        }
+        write!(
+            f,
+            "; {} member cells, mask {:.0}% of the patch, {:.0}% of it off the plane",
+            self.member_cells,
+            100.0 * self.patch.mask,
+            100.0 * self.patch.off
+        )?;
+        write!(f, ", masked turn {:.1}\u{b0}", self.masked_turn_deg)
+    }
+}

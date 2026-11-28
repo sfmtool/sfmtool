@@ -4,13 +4,13 @@
 //! Refine every finite point's normal, or those of a list of points: for each
 //! point, what Track View's *Grown Plane Normal* and *Commit* do to a track
 //! put on the bench from it, with every verdict `in` and pinned, written back
-//! as one new value. The pairwise-flow normal can be chosen as the step
-//! instead.
+//! as one new value. The pairwise-flow normal or the masked-plane normal can
+//! be chosen as the step instead.
 //!
 //! `specs/core/bench/refine-normals.md` is the design. A point's refinement is
 //! three bench steps: [`track_of_point`] builds its track, the normal step
-//! ([`grown_plane_normal`], or [`pairwise_flow_normal`] where
-//! [`RefineNormalsOptions::step`] asks for it) turns its patch about its
+//! ([`grown_plane_normal`], or [`pairwise_flow_normal`] or
+//! [`masked_plane_normal`] where [`RefineNormalsOptions::step`] asks for it) turns its patch about its
 //! centre, keeping every keypoint, and renders the bitmap again, and
 //! `point_record` builds the record a commit would write. What this module adds
 //! is the loop, the skip of points at infinity, the rule for a point the step
@@ -34,8 +34,9 @@ use crate::{progress_info, progress_note};
 
 use super::commit::{point_record, CommitError};
 use super::normal::{
-    grown_plane_normal, pairwise_flow_normal, GrownPlaneNormalOptions, GrownPlaneOutcome,
-    NormalError, NormalEstimate, NormalReport, PairwiseFlowNormalOptions, PairwiseFlowOutcome,
+    grown_plane_normal, masked_plane_normal, pairwise_flow_normal, GrownPlaneNormalOptions,
+    GrownPlaneOutcome, MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, NormalError,
+    NormalEstimate, NormalReport, PairwiseFlowNormalOptions, PairwiseFlowOutcome,
 };
 use super::read_failure::ReadFailure;
 use super::refit_points::{
@@ -70,6 +71,15 @@ pub enum RefineNormalsStep {
     /// largest support where it agrees. It computes a dense flow per pair
     /// per round, so it costs far more per point than the grown plane.
     PairwiseFlow(PairwiseFlowNormalOptions),
+    /// The masked-plane normal ([`masked_plane_normal`]): the grown plane
+    /// normal, then the plane fitted to only the cells of a square three
+    /// half-extents wide that lie on it. It renders every chosen view once
+    /// per round, so it costs several times the grown plane per point. Every
+    /// point starts with no per-cell state
+    /// ([`MaskedPlaneNormalOptions::warm_start`] is not read here): a state
+    /// belongs to one patch, and no two points share one.
+    /// Boxed, being twice the size of the other steps' options.
+    MaskedPlane(Box<MaskedPlaneNormalOptions>),
 }
 
 impl Default for RefineNormalsStep {
@@ -88,6 +98,7 @@ impl RefineNormalsStep {
         match self {
             RefineNormalsStep::GrownPlane(options) => options.check(),
             RefineNormalsStep::PairwiseFlow(options) => options.check(),
+            RefineNormalsStep::MaskedPlane(options) => options.check(),
         }
     }
 }
@@ -120,6 +131,25 @@ pub enum NormalTurned {
         /// The answer's `σ` along its largest axis, degrees.
         sigma_deg: f64,
     },
+    /// The masked-plane normal turned the patch: by its Grown Plane stage, its
+    /// masked fit, or both.
+    MaskedPlane {
+        /// The Grown Plane stage turned the patch before the masked fit.
+        grown_plane_turned: bool,
+        /// How the masked fit ended.
+        outcome: MaskedPlaneOutcome,
+        /// The masked fit's rounds that fitted a tilt and stepped
+        /// ([`MaskedPlaneFit::rounds`](super::MaskedPlaneFit::rounds)). With
+        /// none, the answer is the Grown Plane stage's; a fit that stepped
+        /// and then stopped with too few member cells or no reference view
+        /// keeps where its steps left the plane.
+        masked_rounds: u32,
+        /// The member cells the last fitted round read; 0 with no fit.
+        member_cells: usize,
+        /// The masked fit's `σ` along its weakest direction, degrees; `NaN`
+        /// with no fit.
+        sigma_deg: f64,
+    },
 }
 
 /// Why the step ran on a point and left its normal as it was.
@@ -147,6 +177,12 @@ pub enum NormalLeftUnchanged {
     /// radius, or its answer is too far from the mean viewing direction
     /// ([`PairwiseFlowOutcome::Unstable`]).
     Unstable,
+    /// The masked-plane normal found no plane: its Grown Plane stage left the
+    /// normal as it was, and its masked fit stopped before its first step,
+    /// with too few member cells or no reference view
+    /// ([`MaskedPlaneOutcome::TooFewCells`],
+    /// [`MaskedPlaneOutcome::NoReference`]).
+    NoMaskedFit,
 }
 
 /// What a refinement did to one point.
@@ -276,6 +312,23 @@ impl RefineNormalsReport {
         })
     }
 
+    /// Of the turned points, the ones the masked-plane normal's masked fit
+    /// took no step on, so that the answer is its Grown Plane stage's.
+    pub fn grown_plane_only(&self) -> usize {
+        self.count(|o| {
+            matches!(
+                o,
+                RefineNormalsOutcome::Turned {
+                    by: NormalTurned::MaskedPlane {
+                        masked_rounds: 0,
+                        ..
+                    },
+                    ..
+                }
+            )
+        })
+    }
+
     /// Points the step left as they were because no view joined.
     pub fn none_joined(&self) -> usize {
         self.count(|o| {
@@ -316,6 +369,17 @@ impl RefineNormalsReport {
             matches!(
                 o,
                 RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Unstable)
+            )
+        })
+    }
+
+    /// Points the masked-plane normal left as they were because neither its
+    /// Grown Plane stage nor its masked fit found a plane.
+    pub fn no_masked_fit(&self) -> usize {
+        self.count(|o| {
+            matches!(
+                o,
+                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoMaskedFit)
             )
         })
     }
@@ -431,7 +495,8 @@ pub enum RefineNormalsError {
     /// A setting of [`RefineNormalsOptions::step`] is outside what the step
     /// takes: the step's own check's refusal
     /// ([`NormalError::BadGrownPlaneOption`],
-    /// [`NormalError::BadPairwiseFlowOption`] or, for the pairwise-flow
+    /// [`NormalError::BadPairwiseFlowOption`],
+    /// [`NormalError::BadMaskedPlaneOption`] or, for the pairwise-flow
     /// normal's flow settings, [`NormalError::Flow`]).
     BadOption(NormalError),
     /// [`RefineNormalsOptions::point_indexes`] names a point the value does
@@ -543,15 +608,16 @@ impl From<RefitPointsError> for RefineNormalsError {
 
 /// Turn every finite point of `recon`, or every finite point of
 /// [`RefineNormalsOptions::point_indexes`], to its grown-plane normal, or to
-/// its pairwise-flow normal where [`RefineNormalsOptions::step`] asks for it,
-/// and hand back a copy of `recon` that holds the answers.
+/// its pairwise-flow or masked-plane normal where
+/// [`RefineNormalsOptions::step`] asks for it, and hand back a copy of `recon` that holds the answers.
 ///
 /// For each point this runs the steps the bench runs when a person puts the
 /// point on the bench, presses *Grown Plane Normal* and presses *Commit*, with
 /// every observation `in` and pinned: [`track_of_point`], the step of
 /// [`RefineNormalsOptions::step`] ([`grown_plane_normal`] by default, which
 /// turns the patch to the one plane its views agree on, renders the bitmap
-/// again and reads the track back, or [`pairwise_flow_normal`]), and the
+/// again and reads the track back, or [`pairwise_flow_normal`] or
+/// [`masked_plane_normal`]), and the
 /// record a commit would build from the turned track. The point's centre
 /// does not move. No index moves: the returned value has the input's points
 /// at the input's indexes, each track keeps its images and its length, and
@@ -586,8 +652,9 @@ impl From<RefitPointsError> for RefineNormalsError {
 /// **A point the step leaves unchanged or refuses keeps every column it had**
 /// ([`RefineNormalsOutcome::LeftUnchanged`], [`RefineNormalsOutcome::NotRefined`]),
 /// the grown plane normal leaving it where no view joined or the turn is
-/// large on weak evidence and the pairwise-flow normal where the normal is
-/// undetermined or unstable, and so does a point the step renders no bitmap
+/// large on weak evidence, the pairwise-flow normal where the normal is
+/// undetermined or unstable, and the masked-plane normal where neither of its
+/// stages found a plane, and so does a point the step renders no bitmap
 /// for in a value that stores one per point
 /// ([`RefineNormalsOutcome::NoBitmap`]). A point whose record
 /// agrees with the stored one is not rewritten, unless its stored reference
@@ -742,7 +809,11 @@ pub(super) fn refine_normals_in(
         "{} of {} finite points turned, {} unchanged, {} left as they were, {} at infinity",
         report.turned(),
         report.read(),
-        report.none_joined() + report.weak_turn() + report.undetermined() + report.unstable(),
+        report.none_joined()
+            + report.weak_turn()
+            + report.undetermined()
+            + report.unstable()
+            + report.no_masked_fit(),
         report.kept(),
         report.at_infinity()
     );
@@ -766,6 +837,30 @@ fn asked_points(
         *flag = true;
     }
     Ok(Some(asked))
+}
+
+/// What the masked-plane normal's report says it did to a point: a turn,
+/// by its Grown Plane stage, its masked fit or both, or
+/// [`NormalLeftUnchanged::NoMaskedFit`] where neither moved the plane.
+///
+/// The masked fit stops with too few member cells or no reference view in
+/// any round, after steps that have already turned the plane as well as
+/// before the first, so whether it fitted is read from the rounds that
+/// stepped, not from how it stopped.
+pub(super) fn masked_plane_turned(
+    fit: &MaskedPlaneFit,
+) -> Result<NormalTurned, NormalLeftUnchanged> {
+    let grown_plane_turned = fit.grown_plane.as_ref().is_some_and(|g| g.turned());
+    if !grown_plane_turned && fit.rounds == 0 {
+        return Err(NormalLeftUnchanged::NoMaskedFit);
+    }
+    Ok(NormalTurned::MaskedPlane {
+        grown_plane_turned,
+        outcome: fit.outcome,
+        masked_rounds: fit.rounds,
+        member_cells: fit.member_cells,
+        sigma_deg: fit.sigma_weak_deg,
+    })
 }
 
 /// One point's refinement: its status, and the record to write where it
@@ -799,6 +894,18 @@ fn refine_one(
         }
         RefineNormalsStep::PairwiseFlow(options) => {
             pairwise_flow_normal(&track, edited, images, pool, options, progress)
+        }
+        RefineNormalsStep::MaskedPlane(options) if options.warm_start.is_some() => {
+            // A per-cell state belongs to one patch: every point starts
+            // without one.
+            let options = MaskedPlaneNormalOptions {
+                warm_start: None,
+                ..(**options).clone()
+            };
+            masked_plane_normal(&track, edited, images, pool, &options, progress)
+        }
+        RefineNormalsStep::MaskedPlane(options) => {
+            masked_plane_normal(&track, edited, images, pool, options, progress)
         }
     };
     let (turned, report) = match answer {
@@ -835,6 +942,10 @@ fn refine_one(
                     sigma_deg: rounds.sigma_deg.unwrap_or(f64::NAN),
                 }
             }
+        },
+        NormalEstimate::MaskedPlane(fit) => match masked_plane_turned(fit) {
+            Ok(by) => by,
+            Err(why) => return left(why),
         },
         other => unreachable!("each step reports its own estimate, not {other:?}"),
     };

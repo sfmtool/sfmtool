@@ -176,7 +176,7 @@ pub(crate) struct Operation {
 | Build index files | slow | yes | no |
 | Open | fast | no (it makes a new node) | no |
 | Load demo data | fast | no (it makes a new node) | no |
-| Fit track, Set track stage, Finite difference normal, Grid plane normal, Grown plane normal, Pairwise flow normal, Search descriptors, Geometry search, Create track at pixel, Find nearby tracks | fast | yes | no |
+| Fit track, Set track stage, Finite difference normal, Grid plane normal, Grown plane normal, Pairwise flow normal, Masked plane normal, Search descriptors, Geometry search, Create track at pixel, Find nearby tracks | fast | yes | no |
 | Find points | fast | no; it pushes no version (it fills the track table cache) | no |
 | Live evaluation | fast | no; it does not start on a locked node (§ "Quiet tasks") | yes |
 | Camera model proposal | fast | no; it pushes no version (Apply installs its answer), and an open proposal refuses every task on its node | yes |

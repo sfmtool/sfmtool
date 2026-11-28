@@ -1952,6 +1952,125 @@ fn the_pairwise_flow_normal_runs_on_the_worker_and_is_named_for_its_step() {
     );
 }
 
+/// *Masked Plane Normal* runs on the worker under its own operation and comes
+/// home as one version named for the step, with an Action Log row that carries
+/// the step's report: its Grown Plane stage, its masked fit and the turn. It
+/// keeps the cell state the fit left for the track, and a second press starts
+/// from that state (its row says so) and replaces it.
+///
+/// On the demo scene, a ground point that four cameras see, its patch turned
+/// 15 degrees off the ground: the step turns it back onto the ground, to
+/// within half a degree. How close it comes over other surfaces is core's to
+/// test.
+#[test]
+fn the_masked_plane_normal_runs_on_the_worker_and_keeps_its_state_for_the_next() {
+    use super::NormalStep;
+    let (mut state, id, label, truth) = scene_bench_with_turned_normal(scene_ground_point(), 15.0);
+    let kept = |state: &AppState| {
+        let track = state.bench_track(id, &label).expect("on the bench");
+        state.masked_plane_states.for_track(id, &label, track)
+    };
+    assert!(
+        kept(&state).is_none(),
+        "test setup: a state before the step"
+    );
+
+    for press in 0..2 {
+        state.action_log.clear();
+        let before = versions(&state, id);
+        state
+            .start_bench_normal(id, &label, NormalStep::MaskedPlane)
+            .expect("a framed finite track with four sightings");
+        assert_eq!(
+            state.running_tasks().next().map(|task| task.operation.name),
+            Some("Masked plane normal"),
+            "it runs on the worker under its own name"
+        );
+        state.finish_background_tasks();
+        let logged = rows(&state);
+        assert_eq!(
+            versions(&state, id),
+            before + 1,
+            "press {press}: {logged:?}"
+        );
+        let named = format!("Masked-plane normal of {label}");
+        assert_eq!(
+            state
+                .node(id)
+                .expect("loaded")
+                .history
+                .versions()
+                .last()
+                .expect("a version")
+                .label,
+            named
+        );
+        assert!(
+            logged.iter().any(
+                |(_, text)| text.starts_with(&format!("{named}: Grown Plane "))
+                    && text.contains("masked fit")
+                    && text.contains("turned")
+                    && text.contains("from the per-cell state given") == (press == 1)
+            ),
+            "press {press}: {logged:?}"
+        );
+        assert!(
+            kept(&state).is_some(),
+            "press {press} kept no state for the track"
+        );
+        let off = degrees_between(bench_normal(&state, id, &label), truth);
+        assert!(
+            off < 0.5,
+            "press {press} left the normal {off} degrees off the ground"
+        );
+    }
+}
+
+/// The cell state a *Masked Plane Normal* keeps is handed to the next press
+/// only while the track still has the patch frame that step left it at: an
+/// undo of the step, or another normal step that turns the patch, makes it
+/// unused, a redo back to the step's version makes it used again, and closing
+/// the reconstruction forgets it.
+#[test]
+fn the_masked_plane_state_is_not_used_once_the_patch_moves_and_is_forgotten_on_close() {
+    use super::NormalStep;
+    let (mut state, id, label, _) = scene_bench_with_turned_normal(scene_ground_point(), 15.0);
+    let kept = |state: &AppState| {
+        let track = state.bench_track(id, &label).expect("on the bench");
+        state.masked_plane_states.for_track(id, &label, track)
+    };
+    state
+        .start_bench_normal(id, &label, NormalStep::MaskedPlane)
+        .expect("a framed finite track");
+    state.finish_background_tasks();
+    assert!(kept(&state).is_some(), "the step keeps its state");
+
+    state.undo(id).expect("the step is undone");
+    assert!(kept(&state).is_none(), "an undone step's state is not used");
+    state.redo(id).expect("and redone");
+    assert!(
+        kept(&state).is_some(),
+        "a redo lands on the step's own frame"
+    );
+
+    state
+        .start_bench_normal(id, &label, NormalStep::GrownPlane)
+        .expect("a framed finite track");
+    state.finish_background_tasks();
+    assert!(
+        kept(&state).is_none(),
+        "another step that turns the patch leaves the state unused"
+    );
+    // The state is still held, for the frame it was left at.
+    assert_eq!(state.masked_plane_states.len(), 1);
+    state.close_node(id).expect("nothing is running");
+    assert_eq!(
+        state.masked_plane_states.len(),
+        0,
+        "a closed reconstruction's states are forgotten"
+    );
+}
+
 /// A fit's **version label** carries the classification, not just the item.
 ///
 /// Finite or at infinity is the fit's real outcome on a distant track, and a

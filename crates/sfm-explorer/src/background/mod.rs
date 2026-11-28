@@ -422,9 +422,10 @@ impl Operation {
         quiet: false,
     };
 
-    /// Every finite point of one node turned to its grown-plane or its
-    /// pairwise-flow normal, as Track View's *Grown Plane Normal* or
-    /// *Pairwise Flow Normal* and *Commit* do for one track
+    /// Every finite point of one node turned to its grown-plane,
+    /// pairwise-flow or masked-plane normal, as Track View's *Grown Plane
+    /// Normal*, *Pairwise Flow Normal* or *Masked Plane Normal* and *Commit*
+    /// do for one track
     /// (`specs/gui/edits/refine-all-normals.md`).
     ///
     /// Cancellable because the photographs are decoded with the flag polled
@@ -550,6 +551,23 @@ impl Operation {
     /// was.
     pub(crate) const BENCH_PAIRWISE_FLOW_NORMAL: Operation = Operation {
         name: "Pairwise flow normal",
+        cancellable: true,
+        kind: Kind::Bench,
+        queue: Queue::Fast,
+        locks: true,
+        quiet: false,
+    };
+
+    /// One bench track's patch turned by Grown Plane Normal and then to the
+    /// plane fitted to only the cells of a square three half-extents wide that
+    /// lie on it (`sfmtool_core::bench::masked_plane_normal`).
+    ///
+    /// Cancellable on either side of the decode and inside the step, which
+    /// polls the flag in its Grown Plane stage as Grown Plane Normal does and
+    /// between the rounds and views of its masked fit. A cancel leaves the
+    /// track as it was.
+    pub(crate) const BENCH_MASKED_PLANE_NORMAL: Operation = Operation {
+        name: "Masked plane normal",
         cancellable: true,
         kind: Kind::Bench,
         queue: Queue::Fast,
@@ -867,7 +885,7 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 28] = [
+    pub(crate) const ALL: [Operation; 29] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
@@ -882,6 +900,7 @@ impl Operation {
         Operation::BENCH_SET_STAGE,
         Operation::BENCH_GROWN_PLANE_NORMAL,
         Operation::BENCH_PAIRWISE_FLOW_NORMAL,
+        Operation::BENCH_MASKED_PLANE_NORMAL,
         Operation::BENCH_FINITE_DIFFERENCE_NORMAL,
         Operation::BENCH_GRID_PLANE_NORMAL,
         Operation::BENCH_SEARCH,

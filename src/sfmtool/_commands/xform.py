@@ -84,7 +84,11 @@ from ..xform._arg_parser import (
         "turns it to its pairwise-flow normal instead, fitted to the optical "
         "flow between pairs of its views, at its default settings; it costs "
         "seconds of one thread per point against tens of milliseconds for the "
-        "grown plane. 'method=grown_plane' is the default. A "
+        "grown plane. 'method=masked_plane' turns it to its masked-plane "
+        "normal: the grown-plane normal, then the plane fitted to only the "
+        "parts of a square three patch half-extents wide that lie on it, a "
+        "few tenths of a second per point. 'method=grown_plane' is the "
+        "default. A "
         "turned point's bitmap is rendered again where the reconstruction "
         "stores bitmaps (--add-patch-bitmaps adds them), and its observations "
         "are read again. Moves no point and no keypoint. Requires an "
@@ -478,6 +482,10 @@ def xform(ctx, input_path, output_path, **kwargs):
     \b
         # Refine normals with the pairwise-flow normal (seconds of one thread per point)
         sfm xform in.sfmr out.sfmr --refine-normals method=pairwise_flow
+
+    \b
+        # Refine normals with the masked-plane normal
+        sfm xform in.sfmr out.sfmr --refine-normals method=masked_plane
 
     \b
         # Search keypoints into the photometric basin (drops non-registering

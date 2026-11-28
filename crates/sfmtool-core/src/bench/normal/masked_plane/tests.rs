@@ -1,0 +1,615 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The masked-plane normal's pieces on synthetic readings: the classes of
+//! cells on and off the plane and without texture, the mask's connection to
+//! the centre and its enclosed unknown cells, a texture that locks one
+//! direction, the tilt fit, and the rounds' trust region and convergence
+//! with a reader that renders nothing.
+
+use nalgebra::Vector3;
+
+use super::cells::{summarise, Analysis, CellGrid, ReferenceCells, ViewCells};
+use super::fit::fit_tilt;
+use super::*;
+use crate::features::optical_flow::GrayImage;
+
+use super::super::pairwise_flow::crops::Crop;
+
+/// A read square of 48 samples over six half-extents of 1: 11 cells a side,
+/// one photograph pixel a sample.
+fn grid() -> CellGrid {
+    CellGrid::new(
+        48,
+        6.0 / 48.0,
+        1.0,
+        1.0,
+        &MaskedPlaneNormalOptions::default(),
+    )
+}
+
+/// Three views' parallax directions, samples per world unit: wide enough
+/// apart that a height is fixed along two directions.
+const PARALLAX: [[f64; 2]; 3] = [[8.0, 0.0], [0.0, 8.0], [-6.0, 6.0]];
+
+/// Strong texture in both directions: a shift known to 0.1 samples.
+const TEXTURED: [f64; 3] = [100.0, 0.0, 100.0];
+
+/// Three views reading every cell, each cell at `height(k)` world units above
+/// the plane, with the information `information(k)`.
+fn views(
+    grid: &CellGrid,
+    height: impl Fn(usize) -> f64,
+    information: impl Fn(usize) -> [f64; 3],
+) -> Vec<ViewCells> {
+    PARALLAX
+        .iter()
+        .map(|&b| {
+            let cells = grid.cells();
+            ViewCells {
+                ok: vec![true; cells],
+                shift: (0..cells)
+                    .map(|k| [height(k) * b[0], height(k) * b[1]])
+                    .collect(),
+                zncc_at_plane: vec![0.9; cells],
+                information: (0..cells).map(&information).collect(),
+                parallax: vec![b; cells],
+            }
+        })
+        .collect()
+}
+
+fn analyse(grid: &CellGrid, views: &[ViewCells]) -> Analysis {
+    summarise(
+        &ReferenceCells::covering(vec![1.0; grid.cells()]),
+        views,
+        grid,
+        None,
+        &MaskedPlaneNormalOptions::default(),
+    )
+}
+
+/// The cell at `row`, `col`.
+fn at(grid: &CellGrid, row: usize, col: usize) -> usize {
+    row * grid.per_side + col
+}
+
+#[test]
+fn a_cell_on_another_plane_is_classed_off_and_left_out_of_the_mask() {
+    let grid = grid();
+    // The top-left 3 x 3 corner cells stand 0.3 half-extents above the
+    // plane: 2.4 samples of parallax in the first view, far over the noise.
+    let corner = |k: usize| k / grid.per_side < 3 && k % grid.per_side < 3;
+    let views = views(&grid, |k| if corner(k) { 0.3 } else { 0.0 }, |_| TEXTURED);
+    let a = analyse(&grid, &views);
+    for k in 0..grid.cells() {
+        let want = if corner(k) {
+            MaskedPlaneCellClass::Off
+        } else {
+            MaskedPlaneCellClass::Member
+        };
+        assert_eq!(a.classes[k], want, "cell {k}");
+        assert_eq!(a.mask[k], !corner(k), "cell {k}");
+        if corner(k) {
+            assert!((a.height[k] - 0.3).abs() < 1e-9, "{}", a.height[k]);
+        }
+    }
+}
+
+#[test]
+fn a_height_under_the_parallax_bar_stays_a_member() {
+    let grid = grid();
+    // 0.05 world units is 0.4 samples, 0.4 px, of parallax in the widest
+    // view: measured well beyond 3 σ, but under the 1 px bar.
+    let views = views(
+        &grid,
+        |k| if k == at(&grid, 5, 5) { 0.05 } else { 0.0 },
+        |_| TEXTURED,
+    );
+    let a = analyse(&grid, &views);
+    assert_eq!(a.classes[at(&grid, 5, 5)], MaskedPlaneCellClass::Member);
+}
+
+#[test]
+fn an_untextured_cell_is_unknown_and_joins_the_mask_only_where_enclosed() {
+    let grid = grid();
+    // A flat cell inside the patch, enclosed by members, and a flat column
+    // along the read square's left edge, which touches its border.
+    let inside = at(&grid, 4, 5);
+    let edge = |k: usize| k.is_multiple_of(grid.per_side);
+    let flat = |k: usize| k == inside || edge(k);
+    let views = views(
+        &grid,
+        |_| 0.0,
+        |k| if flat(k) { [0.0; 3] } else { TEXTURED },
+    );
+    let a = analyse(&grid, &views);
+    assert_eq!(a.classes[inside], MaskedPlaneCellClass::Unknown);
+    assert!(a.mask[inside], "an enclosed unknown cell is in the mask");
+    for row in 0..grid.per_side {
+        let k = at(&grid, row, 0);
+        assert_eq!(a.classes[k], MaskedPlaneCellClass::Unknown);
+        assert!(!a.mask[k], "an unknown cell open to the border is not");
+    }
+}
+
+#[test]
+fn the_mask_holds_only_members_connected_to_the_centre() {
+    let grid = grid();
+    // A ring of cells off the plane two cells in from the border cuts the
+    // outer members off from the centre.
+    let g = grid.per_side;
+    let ring = |k: usize| {
+        let (r, c) = (k / g, k % g);
+        (r == 2 || r == g - 3 || c == 2 || c == g - 3)
+            && (2..=g - 3).contains(&r)
+            && (2..=g - 3).contains(&c)
+    };
+    let views = views(&grid, |k| if ring(k) { 0.3 } else { 0.0 }, |_| TEXTURED);
+    let a = analyse(&grid, &views);
+    let outer = at(&grid, 0, 0);
+    assert_eq!(a.classes[outer], MaskedPlaneCellClass::Member);
+    assert!(
+        !a.mask[outer],
+        "a member cut off from the centre is outside"
+    );
+    assert!(a.mask[at(&grid, g / 2, g / 2)]);
+    assert!(!a.mask[at(&grid, 2, 5)], "the ring itself is off");
+}
+
+#[test]
+fn a_texture_that_locks_one_direction_informs_only_that_direction() {
+    let grid = grid();
+    // Stripes across x: the grey changes along x only.
+    let side = grid.side + 2 * grid.margin;
+    let data: Vec<f32> = (0..side * side)
+        .map(|k| {
+            let x = (k % side) as f64;
+            (0.5 + 0.2 * (std::f64::consts::TAU * x / 6.0).sin()) as f32
+        })
+        .collect();
+    let crop = Crop {
+        image: GrayImage::new(side as u32, side as u32, data),
+        valid: vec![true; side * side],
+        centre: Vector3::new(0.0, 0.0, 4.0),
+        angle_deg: 0.0,
+        samples_per_pixel: 1.0,
+        coverage: 1.0,
+    };
+    let reference = ReferenceCells::new(&crop, &grid);
+    for t in reference.tensors() {
+        assert!(t[0] > 0.0, "the stripes lock x: {t:?}");
+        assert_eq!(t[1], 0.0, "{t:?}");
+        assert_eq!(t[2], 0.0, "and leave y free: {t:?}");
+    }
+    // A cell measured along x only: a shift along y says nothing, so a cell
+    // whose views move only along y has no height and is unknown, and one
+    // moving along x is measured.
+    let locked = [100.0, 0.0, 0.0];
+    let along_y: Vec<ViewCells> = views(&grid, |_| 0.0, |_| locked)
+        .into_iter()
+        .map(|mut v| {
+            v.parallax = vec![[0.0, 8.0]; grid.cells()];
+            v.shift = vec![[0.0, 5.0]; grid.cells()];
+            v
+        })
+        .collect();
+    let a = analyse(&grid, &along_y);
+    assert!(a
+        .classes
+        .iter()
+        .all(|&c| c == MaskedPlaneCellClass::Unknown));
+    let along_x: Vec<ViewCells> = views(&grid, |_| 0.0, |_| locked)
+        .into_iter()
+        .map(|mut v| {
+            v.parallax = vec![[8.0, 0.0]; grid.cells()];
+            // A large shift along the free direction is not a misfit.
+            v.shift = vec![[0.0, 5.0]; grid.cells()];
+            v
+        })
+        .collect();
+    let a = analyse(&grid, &along_x);
+    assert!(a.classes.iter().all(|&c| c == MaskedPlaneCellClass::Member));
+}
+
+/// The views' residual shifts for a plane tilted by `g` from the plane read.
+fn tilted_views(grid: &CellGrid, g: [f64; 2]) -> Vec<ViewCells> {
+    views(
+        grid,
+        |k| {
+            let [x, y] = grid.centre(k).map(|c| c * grid.spacing);
+            g[0] * x + g[1] * y
+        },
+        |_| TEXTURED,
+    )
+}
+
+#[test]
+fn the_tilt_fit_recovers_a_tilt_with_offsets_free() {
+    let grid = grid();
+    let g = [0.08, -0.05];
+    let mut views = tilted_views(&grid, g);
+    // Each view's own offset is a nuisance the fit takes out.
+    for (v, o) in views.iter_mut().zip([[0.7, -0.2], [-1.1, 0.4], [0.3, 0.9]]) {
+        for s in v.shift.iter_mut() {
+            *s = [s[0] + o[0], s[1] + o[1]];
+        }
+    }
+    // Classes are not what is tested here: fit every cell.
+    let a = analyse(&grid, &views);
+    let all = vec![true; grid.cells()];
+    let fit = fit_tilt(&a, &all, &grid, &MaskedPlaneNormalOptions::default()).expect("a fit");
+    assert!(
+        (fit.g[0] - g[0]).abs() < 1e-9 && (fit.g[1] - g[1]).abs() < 1e-9,
+        "{:?}",
+        fit.g
+    );
+    assert_eq!(fit.views, 3);
+    // Two views make the fit too: one pair is read as any other.
+    let two = fit_tilt(
+        &Analysis {
+            ok: a.ok[..1].to_vec(),
+            residual: a.residual[..1].to_vec(),
+            information: a.information[..1].to_vec(),
+            parallax: a.parallax[..1].to_vec(),
+            ..a
+        },
+        &all,
+        &grid,
+        &MaskedPlaneNormalOptions::default(),
+    )
+    .expect("a fit from one other view");
+    assert_eq!(two.views, 1);
+    // One view with parallax along x fixes the tilt along both axes: the
+    // height varies across the square in both.
+    assert!(
+        (two.g[0] - g[0]).abs() < 1e-9 && (two.g[1] - g[1]).abs() < 1e-9,
+        "{:?}",
+        two.g
+    );
+}
+
+/// What a round's reading closure gives back.
+type ReadResult = Result<Option<Reading>, NormalError>;
+
+/// Two unit vectors perpendicular to `n` and each other, a fixed choice.
+fn axes(n: Vector3<f64>) -> (Vector3<f64>, Vector3<f64>) {
+    let hint = if n.x.abs() < 0.9 {
+        Vector3::x()
+    } else {
+        Vector3::y()
+    };
+    let x = (hint - n * n.dot(&hint)).normalize();
+    (x, n.cross(&x))
+}
+
+/// A reader of a plane whose true normal is `target`: every cell a member,
+/// shifts as the tilt from the plane read to `target` puts them, and a ZNCC
+/// at the plane of `zncc(normal)`.
+fn reader<'a>(
+    grid: &'a CellGrid,
+    target: Vector3<f64>,
+    zncc: impl Fn(Vector3<f64>) -> f64 + 'a,
+    reads: &'a std::cell::Cell<u32>,
+) -> impl FnMut(Vector3<f64>, Option<&[MaskedPlaneCellClass]>, u32) -> ReadResult + 'a {
+    move |n, before, _| {
+        reads.set(reads.get() + 1);
+        let (x, y) = axes(n);
+        let along = target.dot(&n);
+        let g = [-target.dot(&x) / along, -target.dot(&y) / along];
+        let mut views = tilted_views(grid, g);
+        for v in views.iter_mut() {
+            v.zncc_at_plane = vec![zncc(n); grid.cells()];
+        }
+        let analysis = summarise(
+            &ReferenceCells::covering(vec![1.0; grid.cells()]),
+            &views,
+            grid,
+            before,
+            &MaskedPlaneNormalOptions::default(),
+        );
+        Ok(Some(Reading {
+            analysis,
+            normal: n,
+            x_axis: x,
+            y_axis: y,
+        }))
+    }
+}
+
+fn degrees(a: Vector3<f64>, b: Vector3<f64>) -> f64 {
+    a.cross(&b).norm().atan2(a.dot(&b)).to_degrees()
+}
+
+#[test]
+fn the_rounds_converge_on_the_plane_the_cells_describe() {
+    let grid = grid();
+    let start = Vector3::z();
+    let target = Vector3::new(0.15, -0.1, 1.0).normalize();
+    let reads = std::cell::Cell::new(0);
+    // The read-back rises toward the target.
+    let zncc = move |n: Vector3<f64>| 0.9 - 0.001 * degrees(n, target);
+    let fitted = rounds(
+        start,
+        &grid,
+        MaskedPlaneWarmStart::NotGiven,
+        &MaskedPlaneNormalOptions::default(),
+        reader(&grid, target, zncc, &reads),
+    )
+    .expect("no reader error");
+    assert_eq!(
+        fitted.outcome,
+        MaskedPlaneOutcome::Converged,
+        "{:?}",
+        fitted.steps
+    );
+    assert!(
+        degrees(fitted.normal, target) < 0.01,
+        "{}",
+        degrees(fitted.normal, target)
+    );
+    // A damped approach: each step shorter than the one before.
+    assert!(
+        fitted.steps.windows(2).all(|w| w[1] < w[0]),
+        "{:?}",
+        fitted.steps
+    );
+    assert!(fitted.steps[0] <= 8.0);
+    let state = fitted.state.expect("a fitted round leaves its state");
+    assert_eq!(state.classes.len(), grid.cells());
+    assert_eq!(state.selected.iter().filter(|&&s| s).count(), grid.cells());
+}
+
+#[test]
+fn a_step_the_read_back_refuses_is_halved_and_then_the_plane_is_kept() {
+    let grid = grid();
+    let start = Vector3::z();
+    let target = Vector3::new(0.2, 0.0, 1.0).normalize();
+    let reads = std::cell::Cell::new(0);
+    // Every move away from the start lowers the read-back steeply, though
+    // the cells point at the target.
+    let zncc = move |n: Vector3<f64>| 0.9 - 0.05 * degrees(n, start);
+    let fitted = rounds(
+        start,
+        &grid,
+        MaskedPlaneWarmStart::NotGiven,
+        &MaskedPlaneNormalOptions::default(),
+        reader(&grid, target, zncc, &reads),
+    )
+    .expect("no reader error");
+    assert_eq!(fitted.outcome, MaskedPlaneOutcome::ConvergedReadBack);
+    assert!(
+        degrees(fitted.normal, start) < 1e-12,
+        "the plane before the step is kept"
+    );
+    // One fitted round, then the step and its three halvings read back.
+    assert_eq!(fitted.steps.len(), 1);
+    assert_eq!(reads.get(), 5);
+}
+
+#[test]
+fn a_warm_start_continues_from_the_cells_it_carries() {
+    let grid = grid();
+    let start = Vector3::z();
+    let target = Vector3::new(0.1, 0.05, 1.0).normalize();
+    let reads = std::cell::Cell::new(0);
+    let options = MaskedPlaneNormalOptions::default();
+    let first = rounds(
+        start,
+        &grid,
+        MaskedPlaneWarmStart::NotGiven,
+        &options,
+        reader(&grid, target, |_| 0.9, &reads),
+    )
+    .expect("no reader error");
+    let mut state = first.state.expect("a state");
+    // Carry a mask of the central cells alone: the first round fits them.
+    for k in 0..grid.cells() {
+        let [x, y] = grid.centre_half_extents(k);
+        state.selected[k] = x.abs() <= 1.0 && y.abs() <= 1.0;
+    }
+    let carried = state.selected.iter().filter(|&&s| s).count();
+    let warm = MaskedPlaneNormalOptions {
+        warm_start: Some(state),
+        ..options
+    };
+    let again = rounds(
+        first.normal,
+        &grid,
+        MaskedPlaneWarmStart::Used,
+        &warm,
+        reader(&grid, target, |_| 0.9, &reads),
+    )
+    .expect("no reader error");
+    assert!(again.outcome.converged());
+    assert!(degrees(again.normal, target) < 0.01);
+    assert_eq!(
+        again.member_cells, carried,
+        "the one round fitted the carried cells"
+    );
+}
+
+/// The round limit ends the fit where its last step left it, and every step
+/// taken is counted.
+#[test]
+fn the_round_limit_ends_the_fit_where_the_last_step_left_it() {
+    let grid = grid();
+    let start = Vector3::z();
+    let target = Vector3::new(0.15, -0.1, 1.0).normalize();
+    let reads = std::cell::Cell::new(0);
+    let options = MaskedPlaneNormalOptions {
+        max_rounds: 2,
+        ..MaskedPlaneNormalOptions::default()
+    };
+    let fitted = rounds(
+        start,
+        &grid,
+        MaskedPlaneWarmStart::NotGiven,
+        &options,
+        reader(&grid, target, |_| 0.9, &reads),
+    )
+    .expect("no reader error");
+    assert_eq!(fitted.outcome, MaskedPlaneOutcome::MaxRounds);
+    assert_eq!(fitted.steps.len(), 2);
+    // Two steps of 0.6 of the remaining tilt: closer, not there.
+    let (before, after) = (degrees(start, target), degrees(fitted.normal, target));
+    assert!(
+        after < 0.5 * before && after > 0.01,
+        "{before} then {after}"
+    );
+}
+
+/// A round whose cells carry no texture has no member to fit, and one whose
+/// reference does not see the plane has nothing to read: either way the fit
+/// ends where the round started, with no step and no state.
+#[test]
+fn no_member_cells_or_no_reference_keeps_the_start() {
+    let grid = grid();
+    let start = Vector3::new(0.05, 0.0, 1.0).normalize();
+    let options = MaskedPlaneNormalOptions::default();
+    let flat = |n: Vector3<f64>, before: Option<&[MaskedPlaneCellClass]>, _: u32| -> ReadResult {
+        let (x, y) = axes(n);
+        let views = views(&grid, |_| 0.0, |_| [0.0; 3]);
+        let analysis = summarise(
+            &ReferenceCells::covering(vec![1.0; grid.cells()]),
+            &views,
+            &grid,
+            before,
+            &options,
+        );
+        Ok(Some(Reading {
+            analysis,
+            normal: n,
+            x_axis: x,
+            y_axis: y,
+        }))
+    };
+    let fitted = rounds(start, &grid, MaskedPlaneWarmStart::NotGiven, &options, flat)
+        .expect("no reader error");
+    assert_eq!(fitted.outcome, MaskedPlaneOutcome::TooFewCells);
+    assert!(fitted.steps.is_empty() && fitted.last.is_none());
+    assert_eq!(fitted.normal, start);
+
+    let unseen =
+        |_: Vector3<f64>, _: Option<&[MaskedPlaneCellClass]>, _: u32| -> ReadResult { Ok(None) };
+    let fitted = rounds(
+        start,
+        &grid,
+        MaskedPlaneWarmStart::NotGiven,
+        &options,
+        unseen,
+    )
+    .expect("no reader error");
+    assert_eq!(fitted.outcome, MaskedPlaneOutcome::NoReference);
+    assert_eq!(fitted.normal, start);
+    assert!(fitted.state.is_none());
+}
+
+/// A cell near a bar keeps the class it had at the reading before: a member
+/// 3.5 σ off the plane stays a member until it clears the 3 σ bar by the
+/// hysteresis's 1 σ, an off cell 2.5 σ off stays off until it falls that far
+/// under it, and the χ² bar of 4 moves by the same factor, 4/3, either way.
+/// With no reading before, the plain bars class each cell.
+#[test]
+fn a_cell_near_a_bar_keeps_the_class_it_had() {
+    let grid = grid();
+    let cell = at(&grid, 5, 5);
+    // Unit information along both axes: a height's σ is 1 / √(Σ |b|²), and
+    // a few σ of height moves the widest view well over the 1 px bar.
+    let unit = [1.0, 0.0, 1.0];
+    let sigma = 1.0
+        / PARALLAX
+            .iter()
+            .map(|b| b[0] * b[0] + b[1] * b[1])
+            .sum::<f64>()
+            .sqrt();
+    let class_of = |views: &[ViewCells], before: Option<MaskedPlaneCellClass>| {
+        let earlier = before.map(|c| {
+            let mut classes = vec![MaskedPlaneCellClass::Member; grid.cells()];
+            classes[cell] = c;
+            classes
+        });
+        summarise(
+            &ReferenceCells::covering(vec![1.0; grid.cells()]),
+            views,
+            &grid,
+            earlier.as_deref(),
+            &MaskedPlaneNormalOptions::default(),
+        )
+        .classes[cell]
+    };
+    let at_height = |z: f64| views(&grid, |k| if k == cell { z * sigma } else { 0.0 }, |_| unit);
+    use MaskedPlaneCellClass::{Member, NoHeight, Off};
+    let high = at_height(3.5);
+    assert_eq!(class_of(&high, None), Off);
+    assert_eq!(class_of(&high, Some(Member)), Member);
+    assert_eq!(class_of(&high, Some(Off)), Off);
+    let low = at_height(2.5);
+    assert_eq!(class_of(&low, None), Member);
+    assert_eq!(class_of(&low, Some(Off)), Off);
+    assert_eq!(class_of(&low, Some(Member)), Member);
+
+    // A shift across the first view's parallax is no height and costs its
+    // whole square as χ², over the five degrees of freedom of three views'
+    // two directions less the height.
+    let misfit = |chi2: f64| {
+        let mut v = views(&grid, |_| 0.0, |_| unit);
+        v[0].shift[cell] = [0.0, (5.0 * chi2).sqrt()];
+        v
+    };
+    let over = misfit(4.5);
+    assert_eq!(class_of(&over, None), NoHeight);
+    assert_eq!(class_of(&over, Some(Member)), Member);
+    let under = misfit(3.5);
+    assert_eq!(class_of(&under, None), Member);
+    assert_eq!(class_of(&under, Some(NoHeight)), NoHeight);
+}
+
+/// A fit can stop with too few member cells after it has stepped: the first
+/// round's cells are textured and fit a tilt, the second's carry no texture.
+/// The fit ends `TooFewCells` where its step left the plane, not at its
+/// start, and the step is counted.
+#[test]
+fn too_few_cells_after_a_step_keeps_where_the_step_left_the_plane() {
+    let grid = grid();
+    let start = Vector3::z();
+    let target = Vector3::new(0.15, -0.1, 1.0).normalize();
+    let reads = std::cell::Cell::new(0);
+    let mut textured = reader(&grid, target, |_| 0.9, &reads);
+    let options = MaskedPlaneNormalOptions::default();
+    let fading = |n: Vector3<f64>, before: Option<&[MaskedPlaneCellClass]>, round: u32| {
+        if round == 0 {
+            return textured(n, before, round);
+        }
+        let (x, y) = axes(n);
+        let analysis = summarise(
+            &ReferenceCells::covering(vec![1.0; grid.cells()]),
+            &views(&grid, |_| 0.0, |_| [0.0; 3]),
+            &grid,
+            before,
+            &options,
+        );
+        Ok(Some(Reading {
+            analysis,
+            normal: n,
+            x_axis: x,
+            y_axis: y,
+        }))
+    };
+    let fitted = rounds(
+        start,
+        &grid,
+        MaskedPlaneWarmStart::NotGiven,
+        &options,
+        fading,
+    )
+    .expect("no reader error");
+    assert_eq!(fitted.outcome, MaskedPlaneOutcome::TooFewCells);
+    assert_eq!(fitted.steps.len(), 1);
+    assert!(
+        (degrees(fitted.normal, start) - fitted.steps[0]).abs() < 1e-9,
+        "the answer is the stepped plane: {}° from the start, step {}°",
+        degrees(fitted.normal, start),
+        fitted.steps[0]
+    );
+}

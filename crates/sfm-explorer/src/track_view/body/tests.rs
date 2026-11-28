@@ -1431,10 +1431,11 @@ fn the_toolbar_offers_the_fit_and_says_where_the_evaluation_stands() {
 }
 
 /// The toolbar's normal entries are *Finite Diff Normal*, *Grid Plane Normal*,
-/// *Grown Plane Normal* and *Pairwise Flow Normal*; the photometric *Fit
-/// Normal* is not offered. A click on *Grown Plane Normal* or *Pairwise Flow
-/// Normal* asks the dock for that step, which takes no *per axis* or *overlap*
-/// setting, and pushes no version itself.
+/// *Grown Plane Normal*, *Pairwise Flow Normal* and *Masked Plane Normal*; the
+/// photometric *Fit Normal* is not offered. A click on *Grown Plane Normal*,
+/// *Pairwise Flow Normal* or *Masked Plane Normal* asks the dock for that step,
+/// which takes no *per axis* or *overlap* setting, and pushes no version
+/// itself.
 #[test]
 fn grown_plane_normal_is_offered_in_place_of_fit_normal_and_asks_for_its_step() {
     use crate::bench::NormalStep;
@@ -1445,6 +1446,7 @@ fn grown_plane_normal_is_offered_in_place_of_fit_normal_and_asks_for_its_step() 
         super::GRID_PLANE_NORMAL_LABEL,
         super::GROWN_PLANE_NORMAL_LABEL,
         super::PAIRWISE_FLOW_NORMAL_LABEL,
+        super::MASKED_PLANE_NORMAL_LABEL,
     ] {
         assert!(
             texts.iter().any(|t| t == label),
@@ -1460,6 +1462,7 @@ fn grown_plane_normal_is_offered_in_place_of_fit_normal_and_asks_for_its_step() 
     for (label, step) in [
         (super::GROWN_PLANE_NORMAL_LABEL, NormalStep::GrownPlane),
         (super::PAIRWISE_FLOW_NORMAL_LABEL, NormalStep::PairwiseFlow),
+        (super::MASKED_PLANE_NORMAL_LABEL, NormalStep::MaskedPlane),
     ] {
         let at = menu_entry_pos(&mut panel, &ctx, &state, label);
         let response = at_pointer(&mut panel, &ctx, &state, at, true);

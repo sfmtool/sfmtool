@@ -173,11 +173,12 @@ def parse_refine_normals_params(param: str) -> RefineNormalsTransform:
     """Parse a ``--refine-normals`` value: empty, or ``method=NAME``.
 
     An empty value turns each patch to its grown-plane normal;
-    ``method=pairwise_flow`` turns it to its pairwise-flow normal instead. The
-    steps take no other settings here, and the photometric search's keys are
-    gone. Blank comma segments are tolerated, as the ``key=value`` options
-    tolerate them; any other key, a malformed token and a method that is not
-    ``grown_plane`` or ``pairwise_flow`` raise ``click.UsageError``.
+    ``method=pairwise_flow`` turns it to its pairwise-flow normal instead, and
+    ``method=masked_plane`` to its masked-plane normal. The steps take no
+    other settings here, and the photometric search's keys are gone. Blank
+    comma segments are tolerated, as the ``key=value`` options tolerate them;
+    any other key, a malformed token and a method that is not one of
+    ``REFINE_NORMALS_METHODS`` raise ``click.UsageError``.
     """
     option = "--refine-normals"
     other = [
@@ -189,8 +190,9 @@ def parse_refine_normals_params(param: str) -> RefineNormalsTransform:
         raise click.UsageError(
             f"{option} takes only the key method, and was given "
             f"'{','.join(other)}'. It turns each patch to its grown-plane "
-            "normal, or with method=pairwise_flow to its pairwise-flow normal, "
-            "which take no other settings here; the keys of the photometric "
+            "normal, or with method=pairwise_flow to its pairwise-flow normal "
+            "or with method=masked_plane to its masked-plane normal, which "
+            "take no other settings here; the keys of the photometric "
             "search it ran before were removed. A turned point's bitmap is "
             "rendered again where the reconstruction stores bitmaps, and "
             "--add-patch-bitmaps adds them."
@@ -201,7 +203,8 @@ def parse_refine_normals_params(param: str) -> RefineNormalsTransform:
     except ValueError:
         raise click.UsageError(
             f"Invalid value for {option} key 'method': '{kwargs['method']}' "
-            f"is not {' or '.join(REFINE_NORMALS_METHODS)}"
+            f"is not {', '.join(REFINE_NORMALS_METHODS[:-1])} "
+            f"or {REFINE_NORMALS_METHODS[-1]}"
         )
 
 

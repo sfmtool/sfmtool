@@ -347,8 +347,9 @@ fn refine_all_normals_defers_and_comes_back_with_a_version() {
 }
 
 /// `method` chooses the step: none or `grown_plane` is the grown-plane
-/// normal, `pairwise_flow` the pairwise-flow normal, and a method the run does
-/// not take is refused at the parse, naming the two it does. What each step's
+/// normal, `pairwise_flow` the pairwise-flow normal, `masked_plane` the
+/// masked-plane normal, and a method the run does
+/// not take is refused at the parse, naming the three it does. What each step's
 /// run writes is the edit's tests'
 /// (`state/edits/refine_all_normals/tests.rs`).
 #[test]
@@ -373,6 +374,10 @@ fn refine_all_normals_parses_the_step_its_method_names() {
             json!({ "reconstruction_label": "demo", "method": "pairwise_flow" }),
             RefineAllNormalsStep::PairwiseFlow,
         ),
+        (
+            json!({ "reconstruction_label": "demo", "method": "masked_plane" }),
+            RefineAllNormalsStep::MaskedPlane,
+        ),
     ] {
         let command = parse(args.clone()).expect("a well-formed call");
         assert!(
@@ -385,7 +390,7 @@ fn refine_all_normals_parses_the_step_its_method_names() {
     assert!(
         refused
             .to_string()
-            .contains("the methods are grown_plane and pairwise_flow"),
+            .contains("the methods are grown_plane, pairwise_flow and masked_plane"),
         "{refused}"
     );
 }

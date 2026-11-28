@@ -12,7 +12,8 @@ holding the answers, with every point at the index it had, and a report with
 one status per point and, for each point turned, how well its views agree at
 the plane. It moves no camera and no lens, and leaves points at infinity and
 points not on the list as they are. An option runs the pairwise-flow normal
-as the per-point step instead (§ "Choosing the step").
+or the masked-plane normal as the per-point step instead (§ "Choosing the
+step").
 
 It is what a reviewer wants when the patches of a reconstruction face the wrong
 way, for instance after a solve that stored each patch facing its cameras
@@ -29,7 +30,8 @@ The per-point step is the bench's `grown_plane_normal`
 ([`editable-track.md`](editable-track.md) § "Estimating the normal",
 specified in [`grown-plane-normal.md`](grown-plane-normal.md)), or, where the
 options ask for it, `pairwise_flow_normal`
-([`pairwise-flow-normal.md`](pairwise-flow-normal.md)),
+([`pairwise-flow-normal.md`](pairwise-flow-normal.md)) or
+`masked_plane_normal` ([`masked-plane-normal.md`](masked-plane-normal.md)),
 and the run is built as [`refit-points.md`](refit-points.md)'s refit of every
 point is, sharing its preconditions and its writer.
 
@@ -52,6 +54,7 @@ pub struct RefineNormalsOptions {
 pub enum RefineNormalsStep {
     GrownPlane(GrownPlaneNormalOptions),     // the default, at its defaults
     PairwiseFlow(PairwiseFlowNormalOptions),
+    MaskedPlane(Box<MaskedPlaneNormalOptions>), // boxed: twice the others' size
 }
 
 impl RefineNormalsStep {
@@ -91,6 +94,13 @@ pub enum RefineNormalsOutcome {
 pub enum NormalTurned {
     GrownPlane { joined: usize, low_confidence: bool, agreement: f64 },
     PairwiseFlow { single_pair: bool, chosen_radius: f64, sigma_deg: f64 },
+    MaskedPlane {
+        grown_plane_turned: bool,
+        outcome: MaskedPlaneOutcome,
+        masked_rounds: u32, // the masked fit's rounds that stepped
+        member_cells: usize,
+        sigma_deg: f64,
+    },
 }
 
 pub enum NormalLeftUnchanged {
@@ -98,6 +108,7 @@ pub enum NormalLeftUnchanged {
     WeakTurn { turn_deg: f64, agreement: f64 }, // the grown plane's
     Undetermined,                               // the pairwise-flow normal's
     Unstable,                                   // the pairwise-flow normal's
+    NoMaskedFit,                                // the masked-plane normal's
 }
 
 pub enum RefineNormalsError {
@@ -194,7 +205,7 @@ more per point, a dense optical flow per pair of views per round: a median
 of 1.3 s of one thread per point on kerry_park and 4.4 s on dino_dog_toy
 ([`pairwise-flow-normal.md`](pairwise-flow-normal.md) § "Implementation
 notes"), against 6 to 8 ms per observation for the grown plane (§ "Run
-time"). The viewer's *Refine All Normals* submenu offers both steps at their
+time"). The viewer's *Refine All Normals* submenu offers these two steps at their
 default options, as its *Grown Plane* and *Pairwise Flow* entries and the
 wire's `method`
 ([`../../gui/edits/refine-all-normals.md`](../../gui/edits/refine-all-normals.md));
@@ -202,6 +213,18 @@ wire's `method`
 `--refine-normals method=pairwise_flow` the pairwise-flow normal at its
 default options
 ([`../../cli/reconstruction/xform/refine-normals-command.md`](../../cli/reconstruction/xform/refine-normals-command.md)).
+
+`RefineNormalsStep::MaskedPlane` runs `masked_plane_normal` on each point,
+with the options it carries, the grown-plane normal and then the masked fit
+over a square three patch half-extents wide. Each point starts with no
+per-cell state: `MaskedPlaneNormalOptions::warm_start` is not read, since a
+state belongs to one patch and no point's step reads another's. Its cost per
+point is several times the grown plane's and about a tenth of the
+pairwise-flow normal's
+([`masked-plane-normal.md`](masked-plane-normal.md) § "Implementation
+notes"). The viewer's submenu offers it as *Masked Plane*, the wire as
+`method` `masked_plane`, and `sfm xform` as `--refine-normals
+method=masked_plane`, each at its default options.
 
 ### The report
 
@@ -222,6 +245,14 @@ default options
     `Turned` outcome otherwise), `chosen_radius` the radius the answer was
     read at, in patch half-extents, and `sigma_deg` its `σ` along its largest
     axis.
+  - `NormalTurned::MaskedPlane`: `grown_plane_turned` says the Grown Plane
+    stage turned the patch, `outcome` is how the masked fit ended,
+    `masked_rounds` how many of its rounds fitted a tilt and stepped (with
+    none the answer is the Grown Plane stage's; a fit can stop with
+    `TooFewCells` or `NoReference` after it has stepped, and then keeps where
+    its steps left the plane), `member_cells` the cells the last fitted
+    round read and `sigma_deg` the masked fit's `σ` along its weakest
+    direction.
 - `LeftUnchanged(NoneJoined)`: no view joined the plane, or the reference-view
   rule found no reference, so there is no plane and no agreement. The point
   keeps every column it had.
@@ -237,6 +268,10 @@ default options
   disagree at every radius, or its answer is too far from the mean viewing
   direction (`PairwiseFlowOutcome::Unstable`). The point keeps every column
   it had.
+- `LeftUnchanged(NoMaskedFit)`: the masked-plane normal found no plane: its
+  Grown Plane stage left the normal as it was and its masked fit stopped
+  before its first step, with too few member cells or no reference view. The
+  point keeps every column it had.
 - `NotRefined(NormalError)`: the step refused the point (fewer than two
   observations, for one), and it keeps every column it had.
 - `NoBitmap`: the step turned the patch but rendered no bitmap, in a value that
@@ -251,9 +286,11 @@ default options
 The counts are read off the statuses: `read` (every status but `AtInfinity`
 and `NotAsked`), `turned`, `unchanged`, `low_confidence` (of the points the
 grown plane turned), `single_pair` (of the points the pairwise-flow normal
-turned), `none_joined`, `weak_turn`, `undetermined`, `unstable`, `kept`
+turned), `grown_plane_only` (of the points the masked-plane normal turned,
+those whose masked fit took no step), `none_joined`, `weak_turn`,
+`undetermined`, `unstable`, `no_masked_fit`, `kept`
 (`NotRefined` and `NoBitmap`), `at_infinity`, `not_asked`, `with_error(is)`,
-`median_turn_deg` (over every turned point, either step's; `NaN` where none
+`median_turn_deg` (over every turned point, whichever step turned it; `NaN` where none
 was turned) and `mean_agreement`.
 
 **The agreement** of a point is the mean robust grid ZNCC (`grid_zncc`) of
@@ -281,8 +318,8 @@ no agreement, so a run of it has a `NaN` mean.
 `ImageOutOfRange` are the refit's own checks, run by the same function
 ([`refit-points.md`](refit-points.md) § "The report"); `BadOption` carries the
 step's check's `NormalError`, which names the setting the step does not take
-(`BadGrownPlaneOption`, `BadPairwiseFlowOption`, or `Flow` for the
-pairwise-flow normal's flow settings); `PointOutOfRange` names an index of
+(`BadGrownPlaneOption`, `BadPairwiseFlowOption`, `BadMaskedPlaneOption`, or
+`Flow` for the pairwise-flow normal's flow settings); `PointOutOfRange` names an index of
 the list past the last point; `Cancelled` says the run was asked to stop.
 
 ## What one point's refinement is
@@ -292,7 +329,9 @@ bench, *Grown Plane Normal* is pressed and *Commit* is pressed, and nothing
 else. With the pairwise-flow normal as the step, step 2 is
 `pairwise_flow_normal` instead, which also turns the patch about its centre,
 renders the bitmap again and reads the track back, writing no keypoint
-([`pairwise-flow-normal.md`](pairwise-flow-normal.md)):
+([`pairwise-flow-normal.md`](pairwise-flow-normal.md)); with the
+masked-plane normal it is `masked_plane_normal`, which does the same
+([`masked-plane-normal.md`](masked-plane-normal.md)):
 
 1. **The track.** `bench::track_of_point` builds the point's track-stage
    `EditableTrack` as for the refit: its own patch frame, bitmap, colour,
@@ -403,7 +442,7 @@ The points are refined in parallel over the rayon pool, one point per task,
 taken in the bulk kernels' point order, by reference image and then by the
 reference keypoint's row and column
 ([camera/view-region-pyramids.md](../camera/view-region-pyramids.md#rust-api)),
-with the results collected by point index, for either step. The
+with the results collected by point index, for every step. The
 pairwise-flow normal's own parallel work, its crops over views and its pairs,
 runs on the same pool inside the point's task, and its answer does not depend
 on the thread count either. Every point's step reads only the
@@ -486,17 +525,21 @@ stage's count, so it climbs to that stage's `n` (§ "Stages and progress"):
 the points listed, each counted once, or every point, those at infinity
 included.
 
-`method` names the step: `"grown_plane"` (the default) or `"pairwise_flow"`,
-the `kind` each step's report gives its estimate. With
+`method` names the step: `"grown_plane"` (the default), `"pairwise_flow"` or
+`"masked_plane"`, the `kind` each step's report gives its estimate. With
 `"pairwise_flow"` the step's settings are `sfmtool.bench.pairwise_flow_normal`'s
 keyword arguments, the `flow_` ones included and `gpu_min_pixels` not taken
 ([`pairwise-flow-normal.md`](pairwise-flow-normal.md) § "Python binding"),
 which make up `RefineNormalsStep::PairwiseFlow`. `max_pairs`, `resolution`
 and `fit`'s four keywords are taken by both steps and set the chosen step's.
+With `"masked_plane"` the grown plane's keywords set the Grown Plane
+stage's options (its `fit` keywords set both stages' readings), the masked
+fit runs at its defaults with no per-cell state, and a pairwise-flow keyword
+is refused.
 A keyword only the other step takes is refused with `ValueError` naming it,
 rather than ignored, and so is an unknown `method`, with a message that lists
 the methods. `sfmtool.bench.REFINE_NORMALS_METHODS` is the tuple of the
-methods the binding takes, `("grown_plane", "pairwise_flow")`, the default
+methods the binding takes, `("grown_plane", "pairwise_flow", "masked_plane")`, the default
 first, built from the same constants its parse of `method` matches, so a
 caller such as `sfm xform` can refuse another name before it loads anything
 without keeping a list of its own.
@@ -504,16 +547,20 @@ without keeping a list of its own.
 It returns the new `SfmrReconstruction` and a report dict, as `refit_points`'
 binding does ([`refit-points.md`](refit-points.md) § "Python binding"), with
 the counts `read`, `turned`, `unchanged`, `low_confidence`, `single_pair`,
-`none_joined`, `weak_turn`, `undetermined`, `unstable`, `kept`, `at_infinity`
+`none_joined`, `weak_turn`, `undetermined`, `unstable`, `grown_plane_only`,
+`no_masked_fit`, `kept`, `at_infinity`
 and `not_asked`, `median_turn_deg`, `mean_agreement`, and `points`, one dict
 per point in index order with its `index` and `outcome`: `"turned"`,
 `"none_joined"`, `"weak_turn"`, `"undetermined"`, `"unstable"`,
-`"not_refined"`, `"no_bitmap"`, `"at_infinity"` or `"not_asked"`. The kinds
+`"no_masked_fit"`, `"not_refined"`, `"no_bitmap"`, `"at_infinity"` or `"not_asked"`. The kinds
 of `LeftUnchanged` are outcomes of their own, named as each step's report
 names its outcomes. A turned point's dict adds `turn_deg` and `unchanged`,
 and `joined`, `low_confidence` and `agreement` where the grown plane turned
-it, or `single_pair`, `chosen_radius` and `sigma_deg` where the pairwise-flow
-normal did; a `"weak_turn"` one adds `turn_deg` and `agreement`; a refused
+it, `single_pair`, `chosen_radius` and `sigma_deg` where the pairwise-flow
+normal did, or `grown_plane_turned`, `masked_outcome` (the masked fit's
+outcome word), `masked_rounds`, `member_cells` and `sigma_deg` where the
+masked-plane normal
+did; a `"weak_turn"` one adds `turn_deg` and `agreement`; a refused
 one adds `error`, the `NormalError`'s name in snake case, and `reason`, its
 sentence. There is no point map, since no index moves.
 
@@ -562,6 +609,17 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   flat wall every point asked for is `Undetermined`, and on the textured
   plane, with the bar on the mean viewing direction lowered to 1 degree,
   `Unstable`; each keeps its record and no readings column is added.
+- **The masked-plane normal as the step** turns a point listed alone onto the
+  textured plane to within 2 degrees by both stages, its masked fit
+  converged, its record the one the bench's `masked_plane_normal` and
+  `commit` write for that point alone; a per-cell state in the options, which
+  would end the fit with too few cells were it read, is not passed on; and on
+  the flat wall the point is `NoMaskedFit` and keeps its record. Whether a
+  masked-plane report is a turn is read from the rounds its masked fit
+  stepped: a fit that stepped and then stopped with too few cells or no
+  reference is the masked fit's turn without the Grown Plane stage, one that
+  stopped before its first step is `NoMaskedFit` without it and a turn by
+  Grown Plane alone with it, and `grown_plane_only` counts only the last.
 - **The agreement**: each of the three points turned on the textured plane has
   an agreement over 0.5 and at most 1, and `mean_agreement` is their mean; on
   the flat wall no point is turned and `mean_agreement` is `NaN`.
@@ -586,7 +644,9 @@ pairwise-flow run over every point stops it within seconds, before every
 point is counted, and raises what the test's own handler raised; and `method="pairwise_flow"` on seoul_bull v02, where
 point 2 is turned with the step's numbers and, with the bar on the mean
 viewing direction lowered to 20 degrees, about half its normal's angle from
-that direction, is `"unstable"` and keeps its normal, a flow keyword
+that direction, is `"unstable"` and keeps its normal; `method="masked_plane"`
+on the same point, turned with the masked fit's numbers and no other point
+touched; a flow keyword
 reaching the step (a flow patch wider than every crop makes point 2
 `"undetermined"`), every keyword of the step taken, and an unknown method, a
 keyword of the other step and the step's own refusals raised as `ValueError`.

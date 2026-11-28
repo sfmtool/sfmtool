@@ -983,6 +983,12 @@ pub(crate) struct AppState {
     /// own. See [`crate::bench::surface_tiling`].
     pub(crate) surface_tiling: Option<crate::bench::surface_tiling::TilingSequence>,
 
+    /// The per-cell state the last *Masked Plane Normal* of each bench track
+    /// left, for the next one of that track to start from. Session state, not
+    /// part of any version. See
+    /// [`crate::bench::masked_plane_states::MaskedPlaneStates`].
+    pub(crate) masked_plane_states: crate::bench::masked_plane_states::MaskedPlaneStates,
+
     /// The viewed tracks: the selected point read as an editable track off
     /// every bench, for the last few points Track View showed, and which of
     /// them is current. Session state, not part of any version. See
@@ -1175,6 +1181,7 @@ impl AppState {
             focused_item: None,
             recent_items: Vec::new(),
             surface_tiling: None,
+            masked_plane_states: Default::default(),
             viewed_tracks: Default::default(),
             track_tables: Default::default(),
             track_table_jobs: Default::default(),
@@ -1290,6 +1297,7 @@ impl AppState {
         self.recent_items.clear();
         self.viewed_tracks.clear();
         self.track_tables.clear();
+        self.masked_plane_states.clear();
         self.sift_cache.clear();
         self.sift_indexes.clear();
         self.cluster_patches.clear();
@@ -1325,6 +1333,7 @@ impl AppState {
         self.recent_items.retain(|recent| recent.node != id);
         self.viewed_tracks.forget_node(id);
         self.track_tables.forget_node(id);
+        self.masked_plane_states.forget_node(id);
     }
 
     /// Take the panel's own reading of the view it drew and of the tiles it drew

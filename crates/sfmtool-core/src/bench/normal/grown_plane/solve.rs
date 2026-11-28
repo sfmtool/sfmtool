@@ -88,7 +88,10 @@ pub(super) fn disc_of(cap_deg: f64) -> Option<f64> {
 
 /// The angle between two unit normals, degrees, read as `atan2(|a × b|, a·b)`
 /// so that a turn of a few nanoradians is not rounded to zero.
-pub(super) fn angle_deg(a: nalgebra::Vector3<f64>, b: nalgebra::Vector3<f64>) -> f64 {
+pub(in crate::bench::normal) fn angle_deg(
+    a: nalgebra::Vector3<f64>,
+    b: nalgebra::Vector3<f64>,
+) -> f64 {
     a.cross(&b).norm().atan2(a.dot(&b)).to_degrees()
 }
 
@@ -357,7 +360,7 @@ pub(super) fn tilt_information<O: Objective>(objective: &O, p: &[f64]) -> Matrix
 
 /// The tilt block of `n` with the other parameters eliminated:
 /// `N_tt − N_ts N_ss⁻¹ N_st`, symmetrised, its negative eigenvalues set to 0.
-pub(super) fn schur_tilt(n: &DMatrix<f64>) -> Matrix2<f64> {
+pub(in crate::bench::normal) fn schur_tilt(n: &DMatrix<f64>) -> Matrix2<f64> {
     let k = n.nrows();
     let ntt = Matrix2::new(n[(0, 0)], n[(0, 1)], n[(1, 0)], n[(1, 1)]);
     let info = if k > 2 {

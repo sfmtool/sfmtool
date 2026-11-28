@@ -1,0 +1,550 @@
+# Masked Plane Normal
+
+A patch in a patch-based reconstruction is a small oriented square standing in
+the world at a 3D point, and its normal says which way the square faces. The
+masked-plane normal estimates that normal from a wider area than the patch
+covers, using only the parts of that area that lie on the patch's plane. It
+first runs the grown-plane normal, which fits one plane to the photographs over
+the patch itself. It then renders every photograph that sees the point onto
+that plane over a square three times as wide as the patch, cuts the square into
+small overlapping cells, and measures in each cell how far each photograph's
+render is displaced from a reference photograph's. A cell whose displacements
+fit one height above the plane, and whose height is near zero, is a **member**
+of the plane; a cell at another height, or with no consistent height, is left
+out. The plane's tilt is fitted to the member cells connected to the patch's
+centre, the plane is turned by part of that tilt, and the reading is repeated
+on the turned plane until the tilt left is small. Moving neither the patch's
+centre nor any of the point's image positions, it turns the patch to the plane
+it ends on.
+
+It is a bench step, `sfmtool_core::bench::masked_plane_normal`: it takes an
+editable track at the track stage, as the bench's other normal steps do
+([editable-track.md](editable-track.md) § "Estimating the normal"), and gives
+the track back turned, with a report of both stages. Python runs it through
+`sfmtool.bench.masked_plane_normal`; Track View's *Masked Plane Normal* and the
+wire's `fit_bench_track_normal` with `method` `masked_plane` run it at its
+default options ([../../gui/track-view.md](../../gui/track-view.md) § "The
+toolbar", [../../gui/mcp-server.md](../../gui/mcp-server.md)); and
+`bench::refine_normals` runs it on every finite point of a reconstruction when
+its options choose it as the step ([refine-normals.md](refine-normals.md)
+§ "Choosing the step"), as do the viewer's *Refine All Normals ▸ Masked Plane*
+and `sfm xform --refine-normals method=masked_plane`. The questions about it
+that are still open are collected in
+[masked-plane-normal-open-questions.md](../../drafts/masked-plane-normal-open-questions.md).
+
+Builds on: [grown-plane-normal.md](grown-plane-normal.md), its first stage;
+[pairwise-flow-normal.md](pairwise-flow-normal.md) § "Crops on a common plane",
+whose renders, structure tensors and noise significance it reads;
+[../camera/image-warping.md](../camera/image-warping.md) § "Choosing the
+sampler per view", the sampler its renders are drawn with.
+
+## Why a second stage
+
+The grown-plane normal fits exactly the patch. Its support is whatever size the
+patch was given, often a few photograph pixels across, and its answer can
+depend on the start and the reference view it picks. A wider support carries
+more parallax and more texture, so it fixes the tilt more precisely, but only
+where the wider area is one plane: a patch beside an edge, on a curved object
+or in front of another surface sees other surfaces within three half-extents.
+This step widens the support and decides, cell by cell, which parts of it are
+on the plane, so that the other surfaces are left out of the fit rather than
+pulling it. The decision is read from the photographs alone: a cell is a member
+when the views agree on one height for it and that height is within its noise
+of zero, or moves the widest view by less than a pixel.
+
+The masked fit refines; it does not search. It moves within about 10° of its
+start, so a far start needs the grown-plane stage to bring it within reach,
+which is why that stage runs first by default. A call handed the per-cell state
+an earlier call left at the same placement starts from a masked fit's answer
+already, and skips that stage: run from there, the grown-plane normal can turn
+the patch outside the masked fit's reach again, so that repeated calls do not
+return to one normal.
+
+## Rust API
+
+In [bench/normal/masked_plane.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane.rs),
+with its pieces under
+[bench/normal/masked_plane/](../../../crates/sfmtool-core/src/bench/normal/masked_plane/),
+re-exported from `sfmtool_core::bench`, with the signature every bench normal
+step has ([bench/normal.rs](../../../crates/sfmtool-core/src/bench/normal.rs)).
+
+```rust
+pub fn masked_plane_normal(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+    images: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    options: &MaskedPlaneNormalOptions,
+    progress: &Progress<'_>,
+) -> Result<(EditableTrack, NormalReport), NormalError>;
+
+/// The step's name, as Track View's entry shows it.
+pub const MASKED_PLANE_NORMAL: &str = "Masked Plane Normal";
+
+/// How the step reads, classes and fits. Defaults in § Parameters.
+pub struct MaskedPlaneNormalOptions {
+    pub start: MaskedPlaneStart,               // GrownPlaneFirst
+    pub grown_plane: GrownPlaneNormalOptions,  // the first stage's options
+    pub max_views: usize,
+    pub max_view_angle_deg: f64,
+    pub read_half_extents: f64,
+    pub min_read_samples: u32,
+    pub max_read_samples: u32,
+    pub cell_side: u32,
+    pub cell_reach: u32,
+    pub min_view_zncc: f64,
+    pub shift_floor_samples: f64,
+    pub min_cell_coverage: f64,
+    pub height_sigmas: f64,
+    pub max_chi2: f64,
+    pub max_height_sigma: f64,
+    pub off_parallax_px: f64,
+    pub hysteresis_sigmas: f64,
+    pub overlap: f64,
+    pub huber: f64,
+    pub fit_iterations: u32,
+    pub max_rounds: u32,
+    pub damping: f64,
+    pub max_step_deg: f64,
+    pub converged_deg: f64,
+    pub reversal_sigmas: f64,
+    pub read_back_drop: f64,
+    pub max_step_halvings: u32,
+    pub warm_start: Option<MaskedPlaneState>,  // None
+    pub fit: FitOptions,                       // the reading the step ends with
+}
+
+impl MaskedPlaneNormalOptions {
+    pub fn check(&self) -> Result<(), NormalError>;   // BadMaskedPlaneOption(name)
+}
+
+pub enum MaskedPlaneStart { GrownPlaneFirst, Given }
+
+pub enum MaskedPlaneCellClass { Member, Off, NoHeight, Unknown, Unseen }
+
+pub enum MaskedPlaneOutcome {
+    Converged, ConvergedReversal, ConvergedReadBack, // MaskedPlaneOutcome::converged()
+    MaxRounds, TooFewCells, NoReference,
+}
+
+/// The per-cell state a call leaves, for a later call on the same patch.
+pub struct MaskedPlaneState {
+    pub half_extent: f64,
+    pub spacing: f64,
+    pub side: u32,
+    pub cells_per_side: u32,
+    pub classes: Vec<MaskedPlaneCellClass>,  // row-major
+    pub heights: Vec<f64>,                   // half-extents, NaN unmeasured; reported only
+    pub selected: Vec<bool>,                 // the cells the last round fitted
+}
+
+pub enum MaskedPlaneWarmStart { NotGiven, Used, Ignored(&'static str) }
+
+/// What the step did, carried by NormalEstimate::MaskedPlane(Box<_>).
+pub struct MaskedPlaneFit {
+    pub start: MaskedPlaneStart,
+    pub grown_plane: Option<Box<GrownPlaneSequence>>,  // the first stage's report
+    pub start_normal: [f64; 3],      // where the masked fit started
+    pub reference: Option<usize>,    // observation the cells are cut from
+    pub views: Vec<usize>,           // the observations read against it
+    pub side: u32,                   // samples a side of the read square
+    pub spacing: f64,                // world units per sample
+    pub cells_per_side: u32,
+    pub outcome: MaskedPlaneOutcome,
+    pub rounds: u32,                 // rounds that fitted a tilt
+    pub steps_deg: Vec<f64>,         // the angle each of them stepped
+    pub normal: [f64; 3],            // the answer, facing as the given normal
+    pub masked_turn_deg: f64,        // from start_normal to normal
+    pub sigma_weak_deg: f64,         // the last fit's σ, weakest and strongest
+    pub sigma_strong_deg: f64,
+    pub chi2_per_dof: f64,
+    pub noise_scale: f64,
+    pub fit_views: usize,
+    pub member_cells: usize,
+    pub patch: MaskedPlaneShares,    // class shares over the patch's square
+    pub read: MaskedPlaneShares,     // and over the read square
+    pub renders: u32,
+    pub samples: u64,
+    pub warm_start: MaskedPlaneWarmStart,
+    pub state: Option<MaskedPlaneState>,
+}
+
+pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64,
+                               pub unknown: f64, pub mask: f64 }
+```
+
+### Why it is shaped this way
+
+- **The signature is every normal step's**, so the bench, the viewer's
+  background task, the wire and `refine_normals` call it as they call the
+  others, and its refusals are `NormalError`'s: a track at the cluster stage,
+  one with no patch, a point at infinity (`NormalError::AtInfinity`, before any
+  photograph is read, as every normal step refuses it, since a direction has
+  no plane through it to read), fewer than two `in` observations, too few
+  views, an observation whose image has no view, and settings
+  `MaskedPlaneNormalOptions::check` refuses, named as
+  `NormalError::BadMaskedPlaneOption`, with the Grown Plane stage's own check
+  (`BadGrownPlaneOption`) under `GrownPlaneFirst`.
+- **The Grown Plane stage is inside the step**, not a call the caller makes
+  first, so one press, one version and one Action Log row cover both, and the
+  track is turned once, from the normal it was given to the answer. Its whole
+  report is kept in `grown_plane`. `MaskedPlaneStart::Given` runs the masked fit
+  alone from the patch's own normal, for a caller whose normal is already near.
+- **The per-cell state is a value the caller holds**, not state in core.
+  `MaskedPlaneState` is in the report, and `MaskedPlaneNormalOptions::warm_start`
+  takes it back. A state is used only when it was laid for the patch's
+  half-extent and its grid is one the step lays; otherwise it is ignored and
+  `MaskedPlaneWarmStart::Ignored` says why. Used, it fixes the grid, its
+  classes continue the hysteresis in the first round, and its selected cells
+  (less any the reference no longer sees) are the first round's fit; and under
+  `GrownPlaneFirst` the Grown Plane stage is skipped, the masked fit starting
+  from the given normal (`MaskedPlaneFit::grown_plane_skipped`, and the report
+  sentence opens *Grown Plane skipped for the per-cell state given*). The step
+  does not check that the state was read on this patch's placement; a caller
+  that keeps states keeps that rule (the viewer hands a state out only while
+  the track carries the patch frame the step left it at, § "The toolbar"
+  of [../../gui/track-view.md](../../gui/track-view.md)). The state is held in
+  memory only: no file format stores it.
+- **The report says what the mask found**, not only the normal: the class
+  shares over the patch's own square and over the whole read square. A mask
+  share of the patch well under one says the patch holds more than one plane;
+  a large `off` share says it holds several surfaces or curves.
+
+### Example
+
+```rust
+use sfmtool_core::bench::{masked_plane_normal, MaskedPlaneNormalOptions};
+use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_core::progress::Progress;
+
+let (turned, report) = masked_plane_normal(
+    &track,
+    &edited,
+    &views,
+    &RegionPool::for_kernel_call(),
+    &MaskedPlaneNormalOptions::default(),
+    &Progress::none(),
+)?;
+// "Grown Plane turned 4.9°, then masked fit converged after 6 rounds;
+//  σ 0.58° weakest, 0.53° strongest; 297 member cells, mask 86% of the patch,
+//  8% of it off the plane, masked turn 8.6°, turned 3.7°, …"
+println!("{report}");
+```
+
+### Python binding
+
+`sfmtool.bench.masked_plane_normal(track, edited, images, *, start="grown_plane",
+warm_start=None, …)` takes every option above as a keyword of the same name
+(`start` as `"grown_plane"` or `"given"`), and `fit`'s four keywords for the
+reading the step ends with; the Grown Plane stage runs at its defaults. Settings
+are checked before the photographs are decoded. It returns `(EditableTrack,
+report)`, the report's `estimate` with `kind` `"masked_plane"` and every field
+of `MaskedPlaneFit`, the Grown Plane stage's estimate dict under `grown_plane`,
+the classes as words (`"member"`, `"off"`, `"no_height"`, `"unknown"`,
+`"unseen"`) and `state` as a dict that `warm_start` takes back. A refusal raises
+`ValueError`. See
+[crates/sfmtool-py/src/bench/masked_plane_normal.rs](../../../crates/sfmtool-py/src/bench/masked_plane_normal.rs).
+
+## Theory
+
+### The views
+
+The views read are the track's `in` observations, the first of each image,
+as the pairwise-flow normal reads them. Up to `max_views` are chosen: first the
+one nearest the mean viewing direction from the patch's centre, which is the
+**reference**, then repeatedly the one farthest in angle from those chosen,
+ties to the earlier observation. Spreading the views apart in angle spreads
+their parallax directions, which is what fixes a height. A view more than
+`max_view_angle_deg` from a round's plane is not rendered in that round; a
+round whose reference is not rendered ends the fit (`NoReference`).
+
+### The read square and its cells
+
+The read square is centred on the patch's centre, `read_half_extents` patch
+half-extents to a side-half. Its sample spacing is set once per call, at about
+one photograph pixel of the finest view: `finest` is the largest half-size of
+the patch over every `in` view, each measured on a square of the patch's
+half-extent facing that view (the square root of the area its half-vectors
+span in the photograph), and the square is `2 · read_half_extents · finest`
+samples a side, made even and kept within `min_read_samples` to
+`max_read_samples`. Its axes on each round's plane are the reference camera's
+up direction projected onto the plane and that direction crossed with the
+normal, so that every round reads the same cells of the plane's own frame
+whatever the start's in-plane turn.
+
+The square is cut into cells of `cell_side` samples, half a cell apart, so
+each cell shares half its samples with each neighbour. Each view is rendered
+over the square and a margin wide enough for its own offset search and the
+cells' search.
+
+### One cell in one view
+
+Each view is first moved by its own offset: the central third of the
+reference's patch square is searched for in the view's render, and its best
+whole shift refined along each axis by a parabola. That offset takes up the
+point's own error along the view's ray, which the plane does not model. Then
+each cell's template from the reference is searched for in the moved render,
+every whole shift within `cell_reach` samples scored by zero-normalised cross
+correlation (ZNCC) from summed-area tables, the best refined along each axis on
+its own by a parabola through it and its two neighbours on that axis. A peak
+elongated along an edge has an ill-conditioned joint quadratic whose solution,
+clamped, leaves the edge; the per-axis parabola across the edge stays on it. A
+cell is measured in a view where the best whole shift is inside the search
+bound and its ZNCC is at least `min_view_zncc`.
+
+A measured cell's **information** about its shift is the reference's structure
+tensor over the cell with the noise's share taken out (the pairwise-flow
+normal's significance test), divided by the residual variance of the match,
+`max(2 (1 − ZNCC) · var, σ_ref² + σ_view²)`, where `var` is the reference's grey
+variance over the cell and each σ a render's noise by Immerkaer's estimator.
+The information is floored so that no direction claims a shift more precise
+than `shift_floor_samples`. A texture of stripes informs the cell's shift
+across the stripes and not along them, so a cell over stripes constrains its
+height only through the views whose parallax crosses the stripes.
+
+The **parallax** of a cell in a view is how far its content moves in that
+view's render, relative to the reference's, per world unit of height above the
+plane: the difference of the two cameras' in-plane ray slopes at the cell.
+
+### One height per cell
+
+Each view's measured shifts are first recentred on their median over the
+patch's own cells (at least three), since the plane predicts the same shift
+everywhere on it and the median takes out what remains of the view's offset.
+Each cell's height `h` is then the weighted least-squares fit of
+`e_k = h · b_k` over the views `k` that measured it, `e_k` the recentred shift,
+`b_k` the parallax and the weight the information; its σ is `1 / √(Σ bᵀ W b)`,
+and its χ² per degree of freedom reads how well one height fits every view.
+The χ² of the patch's own central cells sets a noise scale, the square root of
+their median, at least 1, by which every cell's σ is inflated and its χ²
+deflated: renders carry more correlated error than white noise, and the
+central cells, on the patch, measure how much.
+
+### The classes and the mask
+
+Each cell is in one class:
+
+- **unseen**: less than `min_cell_coverage` of the reference's render over it is
+  on the photograph;
+- **unknown**: no view gave it information, or its height's σ is over
+  `max_height_sigma` half-extents: too little texture or baseline to say;
+- **no height**: its χ² per degree of freedom is over `max_chi2`;
+- **off**: its height is over `height_sigmas` σ from zero and moves the widest
+  view by more than `off_parallax_px` photograph pixels;
+- **member**: otherwise.
+
+Each bar is moved by the cell's class at the round before, by
+`hysteresis_sigmas`: a member stays a member until its height clears the bar by
+that many σ, an off cell stays off until it falls that far under it, and the χ²
+bar is scaled by `(height_sigmas + hysteresis_sigmas) / height_sigmas` either
+way. Without it a cell near a bar flips at every round and the fit chases it.
+
+The **mask** is the member cells 4-connected to a member in the central half of
+the patch's square (or, with none there, to the member nearest the centre within
+one half-extent), and the unknown cells they enclose: those in a hole of that
+region that touches no edge of the read square. A member cut off from the
+centre is another surface at the plane's height, and an unknown cell inside
+the region is taken as on it.
+
+### The tilt fit
+
+The tilt `g` is a height gradient along the square's axes: the plane's normal
+`n` becomes `n − g_x x − g_y y`, normalised. Each view `k` and each member cell
+of the mask at in-plane position `p` gives two equations,
+`e_k(p) = o_k + (g · p) b_k(p)`: the recentred shift is the view's remaining
+offset `o_k` plus the parallax of the height the tilted plane puts the cell at.
+The unknowns are `g` and every view's offset. Each row is weighted by the
+cell's information over `overlap` times the noise scale squared (neighbouring
+cells share samples, so their information is not independent) and reweighted
+by Huber's rule on its whitened residual with constant `huber`, for
+`fit_iterations` passes. The tilt's covariance is the inverse of the Schur
+complement of the normal matrix with the offsets eliminated, the grown-plane
+normal's `schur_tilt`, inflated by the fit's χ² per degree of freedom where
+that is over 1. Fewer than four member cells in the mask fit nothing
+(`TooFewCells`).
+
+### The rounds
+
+Each round reads the current plane, classes the cells, fits the tilt and takes
+a step of `damping` of the fitted tilt, shortened to `max_step_deg` where it is
+longer. A damped step is taken because the classes change with the plane: a
+full step onto a plane fitted to the last round's mask can land where another
+mask holds.
+
+- **The read-back.** The next round first reads the cells the step was fitted
+  to at the new plane. Where their mean ZNCC at zero shift falls by more than
+  `read_back_drop`, the step is halved, up to `max_step_halvings` times, and
+  then the plane before the step is kept (`ConvergedReadBack`).
+- **Converged.** A round whose fitted tilt is under `converged_deg` takes that
+  whole tilt and ends (`Converged`).
+- **A reversal.** A step that turns back against the one before and is under
+  `reversal_sigmas` times the tilt's σ along it ends at the middle of the swing
+  (`ConvergedReversal`): the fit is oscillating within its own precision.
+- **The round limit.** After `max_rounds` rounds the fit ends where the last
+  step left it (`MaxRounds`).
+
+`TooFewCells` and `NoReference` keep the start of the round, which in the first
+round is the Grown Plane stage's answer. A track of two views is read as any
+other, with one view against the reference: the tilt is fixed by the height
+varying across the square along that view's parallax and both axes, so it
+converges, or stops with one of these reasons and keeps Grown Plane's answer.
+
+### Output
+
+The answer is turned to face as the given normal did, and the track is turned
+once, from the normal it was given to the answer, by the bench's tilt with its
+tilt cap, and read back, its bitmap rendered, as every normal step ends. No
+keypoint is read or written and the centre does not move.
+
+## Implementation notes
+
+- **What is shared.** The renders are the pairwise-flow normal's crops
+  (`CropGrid::fixed` lays a grid of a given spacing, half-width and axes, the
+  pairwise-flow step's `CropGrid::new` sharing the sights check with it) and
+  its structure tensors, significance test, information floor and Immerkaer
+  noise estimator; the cell search is the cell registration's
+  (`search_window` and `window_zncc_at`, for a window the caller places, of
+  which the nine-cell layout's `read_cell` is one case;
+  `CellTemplate::from_window`); the tilt's covariance is the grown-plane
+  normal's `schur_tilt`; the `in` views and the mean viewing direction are the
+  normal steps' shared helpers in `bench/normal.rs`. What is the step's own is
+  in its three pieces: `cells` (the cells, each view's reading, the heights,
+  the classes and the mask), `fit` (the tilt fit) and `report`.
+- **The rounds are a function of a reading.** `rounds` takes a closure that
+  reads a plane, so the loop's rules (the damping, the cap, the read-back
+  halving, the reversal, the round limit, the warm start's first round) are
+  tested on synthetic readings with no render.
+- **Order of work.** Each round renders every chosen view in parallel, then
+  reads each other view against the reference in parallel; a view's reading
+  depends on its own render and the reference's alone, and the heights, the
+  mask and the fit are taken in cell and view order, so the result does not
+  depend on the thread count. The progress is cancelled between rounds, inside
+  the renders and inside the Grown Plane stage.
+- **The margin.** Each view is rendered one sample wider than the larger of
+  its offset reach and the cells' reach, so the four neighbours a parabola reads
+  around a shift on the offset search's bound are inside the render. A cell's
+  shift on its search bound is not measured, so its neighbours past the bound
+  are never read.
+- **Cost.** A round costs its renders: the cell search is summed-area-table
+  ZNCC per cell within four samples, and the fit is a normal matrix of at most
+  16 unknowns (the tilt's two and two offsets for each of up to seven views
+  besides the reference). On real points the step costs several times the grown-plane
+  normal's time per point (a few tenths of a second of one thread at the
+  median) and about a tenth of the pairwise-flow normal's; its masked fit reads
+  about as many render samples as the pairwise-flow normal.
+
+## Determinism and precision
+
+The renders, the moved render's bilinear interpolation and the noise estimate
+are `f32`, as the crops are: grey values in `[0, 1]` from 8-bit photographs.
+The noise estimate sums its Laplacian responses in `f32`, each row and then
+the row sums, whose rounding is about `(rows + columns) · 2⁻²⁴` of the total,
+under `10⁻⁴` for the largest render, against the two digits the noise bars
+need. The cell templates and their ZNCC are the cell registration's `f64`.
+Every per-cell quantity (a shift, its information, a height, its χ²) and the
+tilt fit are `f64`: there are a few hundred cells per view, so the precision
+costs nothing measurable, and the per-cell heights and the tilt fit solve
+normal equations whose conditioning falls with the baseline. The answer is the
+same for any thread count.
+
+## Parameters
+
+Defaults are `MaskedPlaneNormalOptions::default()` in
+[masked_plane.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane.rs).
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `start` | `GrownPlaneFirst` | Grown Plane Normal first, at `grown_plane`; `Given` reads the patch's own normal |
+| `grown_plane` | `GrownPlaneNormalOptions::default()` | the first stage's options |
+| `max_views` | 8 | the most views read, the reference among them |
+| `max_view_angle_deg` | 85° | a view farther than this from a round's plane is not read in it |
+| `read_half_extents` | 3 | the read square's half side, in patch half-extents |
+| `min_read_samples`, `max_read_samples` | 48, 240 | the bounds on the read square's side; at most 1,024 |
+| `cell_side` | 8 samples | a cell's side, even; cells are half a cell apart |
+| `cell_reach` | 4 samples | how far a cell's shift is searched for: half a cell |
+| `min_view_zncc` | 0.5 | a cell's shift in a view is measured only where its best whole shift scores this |
+| `shift_floor_samples` | 0.05 | the floor on the precision of one cell's shift |
+| `min_cell_coverage` | 0.95 | under this share of the reference's render on the photograph, a cell is unseen |
+| `height_sigmas` | 3 | a height this many σ off the plane (and past `off_parallax_px`) is off it |
+| `max_chi2` | 4 | over this χ² per degree of freedom, a cell has no one height |
+| `max_height_sigma` | 0.5 half-extents | over this height σ, a cell is unknown |
+| `off_parallax_px` | 1 px | a height is off only where it moves the widest view this far |
+| `hysteresis_sigmas` | 1 | how far past a bar a cell must go to change class |
+| `overlap` | 4 | the cells' information is divided by this, for shared samples |
+| `huber` | 2 | Huber's constant on a row's whitened residual |
+| `fit_iterations` | 5 | the tilt fit's reweighting passes |
+| `max_rounds` | 25 | the most rounds |
+| `damping` | 0.6 | the share of the fitted tilt each step takes |
+| `max_step_deg` | 8° | the longest step |
+| `converged_deg` | 0.15° | a fitted tilt under this ends the fit, taken whole |
+| `reversal_sigmas` | 2 | a reversing step under this many σ ends at the middle of the swing |
+| `read_back_drop` | 0.01 | a fall in the fitted cells' mean ZNCC at the plane over this halves the step |
+| `max_step_halvings` | 3 | halvings before the plane before the step is kept |
+| `warm_start` | `None` | a state a call on the same patch left |
+| `fit` | `FitOptions::default()` | the reading the step ends with |
+
+## Testing
+
+The pieces are tested on synthetic readings in
+[bench/normal/masked_plane/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/tests.rs):
+a corner of cells on another plane is classed off and left out of the mask; a
+height under the parallax bar stays a member; an untextured cell is unknown
+and joins the mask only where members enclose it; a ring of off cells cuts the
+members outside it off from the centre; a texture of stripes informs only the
+direction across them; a cell near a bar keeps its class at the reading
+before (a member 3.5 σ off stays a member and an off cell 2.5 σ off stays
+off, and a χ² of 4.5 or 3.5 keeps a member or a no-height cell), while with
+no reading before the plain bars class it; the tilt fit recovers a tilt with
+each view's offset free, and from one other view; and, with a reader that renders nothing, the
+rounds converge with each step shorter than the last, a step the read-back
+refuses is halved three times and the plane before it kept, the round limit
+ends the fit after its steps, a round with no textured cell ends `TooFewCells`
+and one with no reference `NoReference` with the start kept, a round with no
+textured cell after a step ends `TooFewCells` where the step left the plane,
+and a warm start's first round fits the cells it carries.
+
+The step is tested end to end in
+[bench/tests/masked_plane_normal.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_normal.rs)
+on the pairwise-flow normal's synthetic scenes, four pinholes 25° around a
+textured plane with noise of 2 grey levels: the masked fit alone from 6° off
+settles within half a degree with the patch's square on the plane; from 40°
+off, Grown Plane brings the start within 10° and the fit finishes within half a
+degree, the track turned once; from starts 6° off on three sides it returns to
+one normal within 0.3°; a second surface beside the patch, stepped back and
+turned 40°, is left out of the mask and the fit stays within a degree; two
+views converge within a degree; a second call from the first's state uses it
+and stays put, and a state for another half-extent or a wider grid is ignored
+with its reason; at the default start a usable state skips the Grown Plane
+stage and the patch stays within 0.2°, while an unusable one leaves the stage
+to run; a view-angle bar under every camera's angle ends
+`NoReference` with the start kept; and a bearing, bad options and a cancel
+are refused or stop the step. The Immerkaer estimate is tested in the
+pairwise-flow normal's texture tests on white noise over a slope.
+
+The binding is tested in
+[test_bench_normal_rust_bindings.py](../../../tests/rust_bindings/bench/test_bench_normal_rust_bindings.py)
+on a ground-truth point: the report carries both stages and the masked fit
+starts where Grown Plane leaves the patch, `start="given"` starts from the given
+normal, a returned state is taken back and one for another half-extent is
+ignored, on a four-view point the two calls after a first, each handed the
+track and state the call before returned, skip the Grown Plane stage and turn
+the patch less than half a degree each, and bad settings, a bad class word and
+a cluster are refused.
+
+## Non-goals
+
+- **Moving the centre or the keypoints.** It turns the patch about its centre
+  and moves neither, like the other normal steps.
+- **A curved surface model.** It fits one plane to the cells on it and leaves
+  out the rest; it does not fit curvature.
+- **Storing the per-cell state.** The state lives in memory, in the caller's
+  hands; the `.sfmr` file stores the normal the step turned the patch to and
+  nothing of its cells.
+
+## Open questions
+
+The questions still open about the step (the answer's sensitivity to where the
+cell grid lies, weakly textured sky passing as members, the narrow capture
+range that needs the Grown Plane stage first, and whether the per-cell heights
+should be stored) are collected, with what is known of each, in
+[masked-plane-normal-open-questions.md](../../drafts/masked-plane-normal-open-questions.md).
