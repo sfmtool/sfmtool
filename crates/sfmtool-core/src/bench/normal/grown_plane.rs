@@ -75,7 +75,7 @@ mod combine;
 mod joint;
 mod render;
 mod selected;
-mod solve;
+pub(super) mod solve;
 
 use combine::{sigmas_deg_at, Estimate};
 use render::{anchored, Grid, Samples, StepReads, ViewImage, ViewRender};

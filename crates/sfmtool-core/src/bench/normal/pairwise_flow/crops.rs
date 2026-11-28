@@ -109,26 +109,16 @@ impl CropGrid {
         views: &[ProjectedImage<'_>],
         options: &PairwiseFlowNormalOptions,
     ) -> (Option<CropGrid>, Vec<ViewSight>) {
-        let nothing = |views: &[ProjectedImage<'_>]| (None, vec![ViewSight::NoSight; views.len()]);
-        let finite = point
-            .coords
-            .iter()
-            .chain(normal.iter())
-            .all(|c| c.is_finite())
-            && half_extent.is_finite()
-            && half_extent > 0.0;
-        if !finite || normal.norm() == 0.0 {
-            return nothing(views);
-        }
-        let normal = normal.normalize();
-        let Some((x_axis, v_axis)) = crop_axes(normal, axes) else {
-            return nothing(views);
+        let Some((normal, x_axis, v_axis, sights)) = sights_on(
+            point,
+            normal,
+            axes,
+            half_extent,
+            views,
+            options.max_view_angle_deg,
+        ) else {
+            return (None, vec![ViewSight::NoSight; views.len()]);
         };
-        let probe = OrientedPatch::new(point, x_axis, v_axis, [half_extent, half_extent]);
-        let sights: Vec<ViewSight> = views
-            .iter()
-            .map(|view| sight(&probe, normal, view, options.max_view_angle_deg))
-            .collect();
         let finest = sights
             .iter()
             .filter_map(|s| match s {
@@ -167,6 +157,43 @@ impl CropGrid {
         (Some(grid), sights)
     }
 
+    /// The grid on the plane of unit normal `normal` through `point`, with
+    /// the axes [`Self::new`] chooses but a sample `spacing` and a
+    /// `half_width` the caller keeps from an earlier grid, so that every
+    /// round of a step reads the same samples of the plane's own frame; with
+    /// each view's sight of the plane, a view more than `max_view_angle_deg`
+    /// from it too oblique. `None` where the inputs are not finite or the
+    /// patch's axes give no in-plane axis.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn fixed(
+        point: Point3<f64>,
+        normal: Vector3<f64>,
+        axes: [Vector3<f64>; 2],
+        half_extent: f64,
+        spacing: f64,
+        half_width: u32,
+        views: &[ProjectedImage<'_>],
+        max_view_angle_deg: f64,
+    ) -> (Option<CropGrid>, Vec<ViewSight>) {
+        let sized = spacing.is_finite() && spacing > 0.0 && half_width > 0;
+        let found = sights_on(point, normal, axes, half_extent, views, max_view_angle_deg);
+        let (Some((normal, x_axis, v_axis, sights)), true) = (found, sized) else {
+            return (None, vec![ViewSight::NoSight; views.len()]);
+        };
+        let grid = CropGrid {
+            plane: CommonPlane {
+                point: point.coords,
+                normal,
+                x_axis,
+                y_axis: -v_axis,
+                spacing,
+            },
+            samples_per_patch: 2.0 * half_extent / spacing,
+            half_width,
+        };
+        (Some(grid), sights)
+    }
+
     /// The crops' side, grid samples.
     pub(crate) fn side(&self) -> u32 {
         2 * self.half_width
@@ -184,6 +211,38 @@ impl CropGrid {
             [half, half],
         )
     }
+}
+
+/// The unit normal, the crops' axes `(u, v)` and each view's sight of the
+/// plane of `normal` through `point`; `None` where the inputs are not finite
+/// or the patch's axes give no in-plane axis.
+#[allow(clippy::type_complexity)]
+fn sights_on(
+    point: Point3<f64>,
+    normal: Vector3<f64>,
+    axes: [Vector3<f64>; 2],
+    half_extent: f64,
+    views: &[ProjectedImage<'_>],
+    max_view_angle_deg: f64,
+) -> Option<(Vector3<f64>, Vector3<f64>, Vector3<f64>, Vec<ViewSight>)> {
+    let finite = point
+        .coords
+        .iter()
+        .chain(normal.iter())
+        .all(|c| c.is_finite())
+        && half_extent.is_finite()
+        && half_extent > 0.0;
+    if !finite || normal.norm() == 0.0 {
+        return None;
+    }
+    let normal = normal.normalize();
+    let (x_axis, v_axis) = crop_axes(normal, axes)?;
+    let probe = OrientedPatch::new(point, x_axis, v_axis, [half_extent, half_extent]);
+    let sights = views
+        .iter()
+        .map(|view| sight(&probe, normal, view, max_view_angle_deg))
+        .collect();
+    Some((normal, x_axis, v_axis, sights))
 }
 
 /// The crops' two in-plane axes `(u, v)` with `u × v = normal`, from the

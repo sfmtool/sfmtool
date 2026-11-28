@@ -23,12 +23,12 @@ const SIDE: u32 = 160;
 /// The cameras' focal length, pixels.
 const FOCAL: f64 = 200.0;
 /// How far each camera stands from the point.
-const DISTANCE: f64 = 4.0;
+pub(super) const DISTANCE: f64 = 4.0;
 /// The patch half-extent: 12.5 px in a view facing the plane from
 /// [`DISTANCE`].
 const HALF: f64 = 0.25;
 
-fn camera() -> CameraIntrinsics {
+pub(super) fn camera() -> CameraIntrinsics {
     CameraIntrinsics {
         model: CameraModel::Pinhole {
             focal_length_x: FOCAL,
@@ -43,7 +43,7 @@ fn camera() -> CameraIntrinsics {
 }
 
 /// Two unit vectors perpendicular to the unit `n` and to each other.
-fn basis(n: Vector3<f64>) -> (Vector3<f64>, Vector3<f64>) {
+pub(super) fn basis(n: Vector3<f64>) -> (Vector3<f64>, Vector3<f64>) {
     let hint = if n.x.abs() < 0.9 {
         Vector3::x()
     } else {
@@ -54,13 +54,13 @@ fn basis(n: Vector3<f64>) -> (Vector3<f64>, Vector3<f64>) {
 }
 
 /// `n` turned by `deg` degrees toward the azimuth `azimuth_deg` about it.
-fn tilted(n: Vector3<f64>, deg: f64, azimuth_deg: f64) -> Vector3<f64> {
+pub(super) fn tilted(n: Vector3<f64>, deg: f64, azimuth_deg: f64) -> Vector3<f64> {
     let (a, b) = basis(n);
     let (t, p) = (deg.to_radians(), azimuth_deg.to_radians());
     (n * t.cos() + (a * p.cos() + b * p.sin()) * t.sin()).normalize()
 }
 
-fn degrees(a: Vector3<f64>, b: Vector3<f64>) -> f64 {
+pub(super) fn degrees(a: Vector3<f64>, b: Vector3<f64>) -> f64 {
     a.normalize()
         .cross(&b.normalize())
         .norm()
@@ -70,7 +70,12 @@ fn degrees(a: Vector3<f64>, b: Vector3<f64>) -> f64 {
 
 /// Camera centres `distance` from the point, `from` degrees off `axis`
 /// toward each of `azimuths`.
-fn centres(axis: Vector3<f64>, from: f64, azimuths: &[f64], distance: f64) -> Vec<[f64; 3]> {
+pub(super) fn centres(
+    axis: Vector3<f64>,
+    from: f64,
+    azimuths: &[f64],
+    distance: f64,
+) -> Vec<[f64; 3]> {
     azimuths
         .iter()
         .map(|&p| {
@@ -83,7 +88,7 @@ fn centres(axis: Vector3<f64>, from: f64, azimuths: &[f64], distance: f64) -> Ve
 /// A smooth texture of `contrast` grey levels standard deviation: 24
 /// sinusoids with wavelengths of 3 to 12 px of a view facing it from
 /// [`DISTANCE`], times `scale`.
-fn texture(a: f64, b: f64, contrast: f64, scale: f64) -> f64 {
+pub(super) fn texture(a: f64, b: f64, contrast: f64, scale: f64) -> f64 {
     const WAVES: usize = 24;
     let pixel = DISTANCE / FOCAL * scale;
     let amplitude = contrast * (2.0 / WAVES as f64).sqrt();
@@ -102,7 +107,7 @@ fn texture(a: f64, b: f64, contrast: f64, scale: f64) -> f64 {
 }
 
 /// White noise of `sd` grey levels, the same for the same ray.
-fn grain(c: [f64; 3], d: [f64; 3], sd: f64) -> f64 {
+pub(super) fn grain(c: [f64; 3], d: [f64; 3], sd: f64) -> f64 {
     let mut h = 0xC0FF_EE00_u64;
     for v in c.iter().chain(&d) {
         h = (h ^ v.to_bits()).wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -115,14 +120,18 @@ fn grain(c: [f64; 3], d: [f64; 3], sd: f64) -> f64 {
 
 /// The distance along the ray from `c` along unit `d` to the plane through
 /// `WORLD` with unit normal `n`, where it meets it in front.
-fn meet(c: Vector3<f64>, d: Vector3<f64>, n: Vector3<f64>) -> Option<f64> {
+pub(super) fn meet(c: Vector3<f64>, d: Vector3<f64>, n: Vector3<f64>) -> Option<f64> {
     let along = n.dot(&d);
     let t = n.dot(&(WORLD.coords - c)) / along;
     (along.abs() > 1e-12 && t > 0.0).then_some(t)
 }
 
 /// A textured plane through `WORLD` with unit normal `n`.
-fn plane(n: Vector3<f64>, contrast: f64, noise: f64) -> impl Fn([f64; 3], [f64; 3]) -> f64 {
+pub(super) fn plane(
+    n: Vector3<f64>,
+    contrast: f64,
+    noise: f64,
+) -> impl Fn([f64; 3], [f64; 3]) -> f64 {
     let (e1, e2) = basis(n);
     move |c, d| {
         let (cv, dv) = (Vector3::from(c), Vector3::from(d));
@@ -139,7 +148,7 @@ fn plane(n: Vector3<f64>, contrast: f64, noise: f64) -> impl Fn([f64; 3], [f64; 
 
 /// Every image of `scene` observing one point at `WORLD`, on a patch facing
 /// `facing`.
-fn edited_of(scene: &Scene, facing: Vector3<f64>) -> EditedReconstruction {
+pub(super) fn edited_of(scene: &Scene, facing: Vector3<f64>) -> EditedReconstruction {
     let (_, up) = basis(facing);
     let patch = OrientedPatch::from_center_normal(WORLD, facing, up, [HALF, HALF]);
     let observing: Vec<u32> = (0..scene.len() as u32).collect();
@@ -147,7 +156,7 @@ fn edited_of(scene: &Scene, facing: Vector3<f64>) -> EditedReconstruction {
 }
 
 /// The fixture's track with its normal set to `normal`.
-fn track_facing(edited: &EditedReconstruction, normal: Vector3<f64>) -> EditableTrack {
+pub(super) fn track_facing(edited: &EditedReconstruction, normal: Vector3<f64>) -> EditableTrack {
     let (bench, label) = bench_with_point(edited, 0);
     let track = track_of(&bench, &label);
     let (tilted, _) = tilt_patch(&track, edited, normal).expect("a finite track");
@@ -181,11 +190,11 @@ fn rounds_of(report: &NormalReport) -> &PairwiseFlowRounds {
 
 /// The plane's true normal, and four cameras 25° off it, 90° apart in
 /// azimuth: pairs 35° and 50° apart.
-fn truth() -> Vector3<f64> {
+pub(super) fn truth() -> Vector3<f64> {
     Vector3::new(0.2, -0.1, -1.0).normalize()
 }
 
-fn four_views() -> Vec<[f64; 3]> {
+pub(super) fn four_views() -> Vec<[f64; 3]> {
     centres(truth(), 25.0, &[0.0, 90.0, 180.0, 270.0], DISTANCE)
 }
 

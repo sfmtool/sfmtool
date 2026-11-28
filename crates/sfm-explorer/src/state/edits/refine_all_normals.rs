@@ -119,6 +119,7 @@ fn left_as_they_were(error: Option<&NormalError>) -> (usize, &'static str) {
             NormalError::BadGrownPlaneOption(_)
             | NormalError::BadGridPlaneOption(_)
             | NormalError::BadPairwiseFlowOption(_)
+            | NormalError::BadMaskedPlaneOption(_)
             | NormalError::Flow(_)
             | NormalError::BadPieces(_)
             | NormalError::BadOverlap(_)

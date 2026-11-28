@@ -510,6 +510,7 @@ fn normal_error_name(e: &NormalError) -> &'static str {
         NormalError::BadGridPlaneOption(_) => "bad_grid_plane_option",
         NormalError::BadGrownPlaneOption(_) => "bad_grown_plane_option",
         NormalError::BadPairwiseFlowOption(_) => "bad_pairwise_flow_option",
+        NormalError::BadMaskedPlaneOption(_) => "bad_masked_plane_option",
         NormalError::Flow(_) => "flow",
         NormalError::Tilt(_) => "tilt",
         NormalError::Evaluate(_) => "evaluate",

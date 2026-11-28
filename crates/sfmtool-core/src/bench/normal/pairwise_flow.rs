@@ -29,10 +29,7 @@
 //! - `rounds`: one round composed from the pieces, and its report;
 //! - `report`: the report's public types.
 
-use std::collections::HashSet;
 use std::sync::Mutex;
-
-use nalgebra::Vector3;
 
 use crate::camera::sampler::{RegionPool, ViewRegions};
 use crate::features::optical_flow::DisFlowParams;
@@ -42,19 +39,20 @@ use crate::reconstruction::edited::EditedReconstruction;
 
 use super::super::evaluate::{check_observation_views, check_views};
 use super::super::fit::FitOptions;
-use super::super::track::{EditableTrack, Verdict};
+use super::super::track::EditableTrack;
 use super::{
-    normal_preconditions, patch_frame_of, turn_and_read, NormalError, NormalEstimate, NormalReport,
+    in_views_once, mean_view_direction, normal_preconditions, patch_frame_of, turn_and_read,
+    view_directions, NormalError, NormalEstimate, NormalReport,
 };
 
-mod crops;
+pub(super) mod crops;
 mod fit;
 mod flow;
-mod model;
+pub(super) mod model;
 mod report;
 mod rounds;
 mod support;
-mod texture;
+pub(super) mod texture;
 
 #[cfg(test)]
 mod scene;
@@ -402,32 +400,13 @@ pub fn pairwise_flow_normal(
     options.check()?;
     let patch = patch_frame_of(track);
     let given = patch.normal();
-    let mut images_seen = HashSet::new();
-    let attempted: Vec<(usize, u32)> = track
-        .observations
-        .iter()
-        .enumerate()
-        .filter(|(_, o)| o.verdict == Verdict::In && images_seen.insert(o.image))
-        .map(|(k, o)| (k, o.image))
-        .collect();
+    let attempted = in_views_once(track);
     let views: Vec<ProjectedImage<'_>> = attempted
         .iter()
         .map(|&(_, image)| images[image as usize])
         .collect();
     let point = patch.center;
-    let mean_view = {
-        let sum = views
-            .iter()
-            .map(|view| view.cam_from_world.inverse_translation_origin().coords - point.coords)
-            .filter(|d| d.norm().is_finite() && d.norm() > 0.0)
-            .fold(Vector3::zeros(), |sum, d| sum + d.normalize());
-        // Views on opposite sides cancel; the given normal then stands in.
-        if sum.norm() > 1e-9 {
-            sum.normalize()
-        } else {
-            given
-        }
-    };
+    let mean_view = mean_view_direction(&view_directions(point, &views), given);
     let state = rounds::Point {
         point,
         axes: [patch.u_axis, patch.v_axis],

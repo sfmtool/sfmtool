@@ -606,7 +606,7 @@ fn pick_dict<'py>(py: Python<'py>, pick: &GrownPlanePick) -> PyResult<Bound<'py,
 }
 
 /// The dict form of the grown-plane step's sequence of views.
-fn sequence_dict<'py>(
+pub(super) fn sequence_dict<'py>(
     py: Python<'py>,
     sequence: &GrownPlaneSequence,
 ) -> PyResult<Bound<'py, PyDict>> {
@@ -721,6 +721,7 @@ fn estimate_dict<'py>(py: Python<'py>, estimate: &NormalEstimate) -> PyResult<Bo
         NormalEstimate::PairwiseFlow(rounds) => {
             super::pairwise_flow_normal::rounds_dict(py, rounds)?
         }
+        NormalEstimate::MaskedPlane(fit) => super::masked_plane_normal::fit_dict(py, fit)?,
     };
     Ok(d)
 }

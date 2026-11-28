@@ -196,16 +196,8 @@ impl CellTemplates {
                 let channels = (0..channels)
                     .map(|c| {
                         let plane = &square_samples[c * square..][..square];
-                        let mut vals = Vec::new();
-                        for y in b[row]..b[row + 1] {
-                            for x in b[col]..b[col + 1] {
-                                let v = plane[y * r + x];
-                                if !v.is_finite() {
-                                    missing = true;
-                                }
-                                vals.push(f64::from(v));
-                            }
-                        }
+                        let (vals, gone) = cut(plane, r, b[col]..b[col + 1], b[row]..b[row + 1]);
+                        missing |= gone;
                         centred(vals)
                     })
                     .collect();
@@ -214,6 +206,48 @@ impl CellTemplates {
         });
         CellTemplates { cells }
     }
+}
+
+impl CellTemplate {
+    /// The template of one rectangle of a single-channel plane of `stride`
+    /// samples a row, columns `xs` and rows `ys`, non-finite where a sample
+    /// could not be read: the cell of a grid laid out by the caller rather
+    /// than by a [`CellLayout`]. `None` for its one channel where it is flat,
+    /// as [`CellTemplates::from_planes`] cuts each of the nine cells.
+    pub(crate) fn from_window(
+        plane: &[f32],
+        stride: usize,
+        xs: std::ops::Range<usize>,
+        ys: std::ops::Range<usize>,
+    ) -> CellTemplate {
+        let (vals, missing) = cut(plane, stride, xs, ys);
+        CellTemplate {
+            channels: vec![centred(vals)],
+            missing,
+        }
+    }
+}
+
+/// The samples of `plane` (rows `stride` long) over columns `xs` and rows
+/// `ys`, row-major, and whether any of them is not finite.
+fn cut(
+    plane: &[f32],
+    stride: usize,
+    xs: std::ops::Range<usize>,
+    ys: std::ops::Range<usize>,
+) -> (Vec<f64>, bool) {
+    let mut missing = false;
+    let mut vals = Vec::with_capacity(xs.len() * ys.len());
+    for y in ys {
+        for x in xs.clone() {
+            let v = plane[y * stride + x];
+            if !v.is_finite() {
+                missing = true;
+            }
+            vals.push(f64::from(v));
+        }
+    }
+    (vals, missing)
 }
 
 /// Mean-remove `vals`; `None` when they are flat (sum of squares under
@@ -389,6 +423,7 @@ impl CellReading {
 /// The window's sum and sum of squares come from the patch's summed-area
 /// tables; only the cross term with the mean-removed template is a pass over
 /// the window, and it reads the patch in place.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(in crate::patch) fn cell_zncc_at(
     tc: &CellTemplate,
@@ -412,7 +447,25 @@ pub(in crate::patch) fn cell_zncc_at(
         "cell ({row}, {col}) at shift ({dx}, {dy}) reads from ({x0}, {y0}) \
          outside the {side}x{side} working patch"
     );
-    let (x0, y0) = (x0 as usize, y0 as usize);
+    window_zncc_at(tc, src_channels, patch, [x0 as usize, y0 as usize], [w, h])
+}
+
+/// The ZNCC of a template against the `size = [w, h]` window of the working
+/// patch whose top-left sample is `origin = [x0, y0]`, averaged over the
+/// template's textured channels, as [`read_cell`] reads a cell of the
+/// nine: the same sums from the same tables, for a window the caller places.
+/// `None` when a sample the window reads is missing; the window must lie
+/// within the patch.
+pub(crate) fn window_zncc_at(
+    tc: &CellTemplate,
+    src_channels: &[usize],
+    patch: &WorkingPatch,
+    origin: [usize; 2],
+    size: [usize; 2],
+) -> Option<f64> {
+    let side = patch.side;
+    let [x0, y0] = origin;
+    let [w, h] = size;
     let win = Window {
         x0,
         x1: x0 + w,
@@ -475,19 +528,58 @@ pub(in crate::patch) fn read_cell(
     row: usize,
     col: usize,
 ) -> CellReading {
+    let b = layout.bounds;
+    let m = layout.margin;
+    search_window(
+        tc,
+        src_channels,
+        patch,
+        [b[col] + m, b[row] + m],
+        [b[col + 1] - b[col], b[row + 1] - b[row]],
+        layout.reach,
+        gates,
+    )
+}
+
+/// Register one template against the working patch, as [`read_cell`]
+/// registers a cell of the nine, for a window the caller places: `origin` is
+/// the top-left sample of the window at zero shift, `size` its `[w, h]`, and
+/// the search covers every whole shift within `reach` of it. A shift whose
+/// window would leave the patch is not read, and the cell is
+/// [`CellStatus::NotAttempted`], as for a missing sample.
+pub(crate) fn search_window(
+    tc: &CellTemplate,
+    src_channels: &[usize],
+    patch: &WorkingPatch,
+    origin: [usize; 2],
+    size: [usize; 2],
+    reach: usize,
+    gates: &CellGateOptions,
+) -> CellReading {
     if tc.missing {
         return CellReading::refused(CellStatus::NotAttempted, f64::NAN, None);
     }
     if tc.channels.iter().all(Option::is_none) {
         return CellReading::refused(CellStatus::RefusedCurvature, f64::NAN, None);
     }
-    let n = layout.reach as i64;
+    let inside = origin[0] >= reach
+        && origin[1] >= reach
+        && origin[0] + size[0] + reach <= patch.side
+        && origin[1] + size[1] + reach <= patch.side;
+    if !inside {
+        return CellReading::refused(CellStatus::NotAttempted, f64::NAN, None);
+    }
+    let n = reach as i64;
     let w = (2 * n + 1) as usize;
     let mut surface = vec![0.0f64; w * w];
     let mut best = (0usize, f64::NEG_INFINITY);
     for dy in -n..=n {
         for dx in -n..=n {
-            let Some(z) = cell_zncc_at(tc, src_channels, patch, layout, row, col, dx, dy) else {
+            let at = [
+                (origin[0] as i64 + dx) as usize,
+                (origin[1] as i64 + dy) as usize,
+            ];
+            let Some(z) = window_zncc_at(tc, src_channels, patch, at, size) else {
                 return CellReading::refused(CellStatus::NotAttempted, f64::NAN, None);
             };
             let k = ((dy + n) as usize) * w + (dx + n) as usize;

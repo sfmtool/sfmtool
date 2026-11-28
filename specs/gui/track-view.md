@@ -107,7 +107,7 @@ pub struct TrackBodyResponse {
     pub discard: Option<String>,
     pub rename: Option<(String, String)>,
     pub fit: bool,
-    pub(crate) normal: Option<NormalStep>,    // one of the four normal buttons, with its settings
+    pub(crate) normal: Option<NormalStep>,    // one of the five normal buttons, with its settings
     pub set_stage: Option<StageKind>,
     pub apply_thresholds: Option<Thresholds>, // Edited: a threshold box released
     pub accept_walk: Option<usize>,           // a kept-at-seed row's Accept walk
@@ -750,7 +750,7 @@ second is the *Lock* box, the *Surface Tiling Mode* box (§ "Surface Tiling
 Mode") and *Rename*, which opens a field in place and commits on Enter. Each entry is enabled, or greyed with a hover text naming what is
 missing, and the refusal is the core step's own sentence asked of the very
 track the button would act on, so the button and the step cannot disagree.
-*Commit* asks the core commit; *Fit*, the four normal entries and the *Stage*
+*Commit* asks the core commit; *Fit*, the five normal entries and the *Stage*
 toggle ask `fit_preconditions`, `normal_preconditions` and
 `set_stage_preconditions`, the halves of those steps' validation that read no
 photograph. A track with no patch therefore greys both
@@ -760,7 +760,8 @@ cached against the track's `Arc` and the node's version, since asking it builds
 a point record. *Fit* followed by *Commit*, with every observation kept, has a
 whole-reconstruction form: `Refit All Points` on the Scene Graph's
 reconstruction menu ([edits/refit-all-points.md](edits/refit-all-points.md)).
-So do *Grown Plane Normal* and *Pairwise Flow Normal* followed by *Commit*:
+So do *Grown Plane Normal*, *Pairwise Flow Normal* and *Masked Plane Normal*
+followed by *Commit*:
 `Refine All Normals ▸`, on the same menu
 ([edits/refine-all-normals.md](edits/refine-all-normals.md)).
 
@@ -816,10 +817,10 @@ what the person placed. *Fit* greys with `fit_preconditions`' sentence for a
 track stage with fewer than two `in` observations, while the evaluation still
 runs for it, because one sighting is something to report.
 
-**The four normal entries turn the patch and leave its centre.** *Fit* moves
+**The five normal entries turn the patch and leave its centre.** *Fit* moves
 the patch along the sightings' rays and keeps the way it faces; *Finite Diff
-Normal*, *Grid Plane Normal*, *Grown Plane Normal* and *Pairwise Flow Normal*
-do the opposite, each
+Normal*, *Grid Plane Normal*, *Grown Plane Normal*, *Pairwise Flow Normal* and
+*Masked Plane Normal* do the opposite, each
 estimating a normal and turning
 the patch to it by the same least rotation the 3D viewer's arrowhead drag makes,
 then reading the track back, rendering its stored bitmap and scoring every row
@@ -878,7 +879,39 @@ unchanged: undetermined* when the photographs do not determine the normal or
 and the reading, as in `Pairwise-flow normal of bull-nose: 3 rounds; 10 of 10
 pairs agree at 1.5 half-extents (χ² 1.4), σ 1.83°, turned 12.3°, …`.
 
-All four entries run on a worker like *Fit*, push one version, and grey
+*Masked Plane Normal* runs `masked_plane_normal`
+([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md))
+at its default options, and the boxes do not apply to it. It runs Grown Plane
+Normal first, then renders every chosen `in` view on that plane over a square
+three patch half-extents wide, classes small cells of the square by whether the
+views agree on one height for them near the plane, and fits the plane to the
+member cells connected to the centre, round by round, turning the patch to
+where the rounds end. It reads no keypoint and moves no sighting. Its version is
+`Masked-plane normal of <label>`, and its Action Log row adds the step's own
+report: what the Grown Plane stage did, how the masked fit ended and after how
+many rounds, *from the per-cell state given* when it started from one, its σ
+along its weakest and strongest directions, the member cells, the mask's share
+of the patch and the share of it off the plane, and the masked fit's own turn;
+then the turn and the reading, as in `Masked-plane normal of bull-nose: Grown
+Plane turned 4.9°, then masked fit converged after 6 rounds; σ 0.58° weakest,
+0.53° strongest; 297 member cells, mask 86% of the patch, 8% of it off the
+plane, masked turn 8.6°, turned 3.7°, …`.
+
+**A second *Masked Plane Normal* starts from the cells the first left.** The
+step returns a per-cell state (each cell's class and height and the cells its
+last round fitted), and the viewer keeps the last one per bench track for the
+session, beside the patch frame the step left the track at. The next press on
+that track passes it back, so the classes continue where they were and the
+first round fits the cells the last one did. It is passed only while the track
+still carries that patch frame: any other change that places the patch, such
+as another normal entry, *Fit*, a drag of the outline or the normal, or an
+Undo or Redo to a version where the patch stands elsewhere, leaves the state
+unused, and the press starts afresh. A Redo back onto the step's own version
+finds the frame again and uses the state. Closing or replacing the
+reconstruction forgets its states. The state is not part of any version and is
+not saved.
+
+All five entries run on a worker like *Fit*, push one version, and grey
 with `normal_preconditions`' sentence at the cluster stage, at infinity, and
 with fewer than two `in` observations; the boxes grey with them. The boxes are
 tool settings, as *Lock* is: changing one is no step, and they keep their values

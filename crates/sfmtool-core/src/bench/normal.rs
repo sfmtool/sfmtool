@@ -7,7 +7,8 @@
 //! each registered in every view, [`grown_plane_normal`], from one plane
 //! fitted directly to the photographs, view by view, and
 //! [`pairwise_flow_normal`], from the dense optical flow between pairs of the
-//! views rendered on a common plane.
+//! views rendered on a common plane, and [`masked_plane_normal`], from the
+//! cells of a wider square that lie on one plane, after Grown Plane.
 //!
 //! `specs/core/bench/editable-track.md` § "Estimating the normal" is the
 //! design. A [`fit`] moves the patch's centre and leaves its
@@ -37,6 +38,7 @@ use crate::features::optical_flow::OpticalFlowError;
 
 mod grid_plane;
 mod grown_plane;
+mod masked_plane;
 mod pairwise_flow;
 
 pub use grid_plane::{
@@ -50,6 +52,11 @@ pub use grown_plane::{
     GrownPlaneOutcome, GrownPlanePair, GrownPlanePartner, GrownPlanePick, GrownPlanePrecision,
     GrownPlaneRefusal, GrownPlaneSequence, GrownPlaneTiltStart, GrownPlaneTry,
     GrownPlaneTryOutcome, GrownPlaneView,
+};
+pub use masked_plane::{
+    masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneFit, MaskedPlaneNormalOptions,
+    MaskedPlaneOutcome, MaskedPlaneShares, MaskedPlaneStart, MaskedPlaneState,
+    MaskedPlaneWarmStart, MASKED_PLANE_NORMAL,
 };
 pub use pairwise_flow::{
     pairwise_flow_normal, PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions,
@@ -176,6 +183,9 @@ pub enum NormalError {
     /// A [`PairwiseFlowNormalOptions`] setting, named, is outside what the
     /// pairwise-flow normal takes ([`PairwiseFlowNormalOptions::check`]).
     BadPairwiseFlowOption(&'static str),
+    /// A [`MaskedPlaneNormalOptions`] setting, named, is outside what the
+    /// step takes ([`MaskedPlaneNormalOptions::check`]).
+    BadMaskedPlaneOption(&'static str),
     /// The optical flow refused its settings: those of
     /// [`PairwiseFlowNormalOptions::flow`], which no pair of crops could be
     /// read with.
@@ -242,6 +252,12 @@ impl std::fmt::Display for NormalError {
                 write!(
                     f,
                     "the pairwise flow normal's {name} is outside what it takes"
+                )
+            }
+            NormalError::BadMaskedPlaneOption(name) => {
+                write!(
+                    f,
+                    "the masked plane normal's {name} is outside what it takes"
                 )
             }
             NormalError::Flow(e) => write!(f, "the optical flow refused its settings: {e}"),
@@ -327,6 +343,8 @@ pub enum NormalEstimate {
     GrownPlane(Box<GrownPlaneSequence>),
     /// [`pairwise_flow_normal`]'s rounds.
     PairwiseFlow(Box<PairwiseFlowRounds>),
+    /// [`masked_plane_normal`]'s Grown Plane stage and masked fit.
+    MaskedPlane(Box<MaskedPlaneFit>),
 }
 
 /// What one normal step did.
@@ -378,6 +396,7 @@ impl std::fmt::Display for NormalReport {
             NormalEstimate::GridPlaneCells(cells) => write!(f, "{cells}")?,
             NormalEstimate::GrownPlane(sequence) => write!(f, "{sequence}")?,
             NormalEstimate::PairwiseFlow(rounds) => write!(f, "{rounds}")?,
+            NormalEstimate::MaskedPlane(fit) => write!(f, "{fit}")?,
         }
         write!(f, ", turned {:.1}\u{b0}", self.tilt.degrees)?;
         if let Some(stop) = self.tilt.stopped {
@@ -658,6 +677,50 @@ fn patch_frame_of(track: &EditableTrack) -> OrientedPatch {
         .and_then(|payload| payload.patch_frame.as_ref())
         .expect("normal_preconditions checked the patch is there")
         .squared()
+}
+
+/// The track's `in` observations, the first of each image: `(observation,
+/// image)`, in the track's order. The views the pairwise-flow and the
+/// masked-plane normals read.
+fn in_views_once(track: &EditableTrack) -> Vec<(usize, u32)> {
+    let mut images_seen = std::collections::HashSet::new();
+    track
+        .observations
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.verdict == super::track::Verdict::In && images_seen.insert(o.image))
+        .map(|(k, o)| (k, o.image))
+        .collect()
+}
+
+/// The unit direction from `point` to each view's camera centre, `None`
+/// where it has none (the camera at the point, or a centre that is not
+/// finite).
+fn view_directions(point: Point3<f64>, views: &[ProjectedImage<'_>]) -> Vec<Option<Vector3<f64>>> {
+    views
+        .iter()
+        .map(|view| {
+            let d = view.cam_from_world.inverse_translation_origin().coords - point.coords;
+            (d.norm().is_finite() && d.norm() > 0.0).then(|| d.normalize())
+        })
+        .collect()
+}
+
+/// The mean of the unit `directions`, normalised: the mean viewing
+/// direction. Views on opposite sides cancel, and `fallback` then stands in.
+fn mean_view_direction(
+    directions: &[Option<Vector3<f64>>],
+    fallback: Vector3<f64>,
+) -> Vector3<f64> {
+    let sum = directions
+        .iter()
+        .flatten()
+        .fold(Vector3::zeros(), |sum, d| sum + d);
+    if sum.norm() > 1e-9 {
+        sum.normalize()
+    } else {
+        fallback
+    }
 }
 
 /// A piece's half-length, and the offset of each piece's centre from the

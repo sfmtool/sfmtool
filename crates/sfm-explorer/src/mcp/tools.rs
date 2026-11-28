@@ -2260,6 +2260,7 @@ impl Args<'_> {
         let step = match self.optional_string("method")?.as_deref() {
             Some("grown_plane") => NormalStep::GrownPlane,
             Some("pairwise_flow") => NormalStep::PairwiseFlow,
+            Some("masked_plane") => NormalStep::MaskedPlane,
             Some(method @ ("finite_difference" | "grid_plane")) => {
                 let defaults = SplitSettings::default();
                 let split = SplitSettings {
@@ -2277,20 +2278,22 @@ impl Args<'_> {
             Some(other) => {
                 return Err(self.error(format!(
                     "does not know the method {other:?} — the methods are finite_difference, \
-                     grid_plane, grown_plane and pairwise_flow."
+                     grid_plane, grown_plane, pairwise_flow and masked_plane."
                 )))
             }
             None => {
                 return Err(self.error(
-                    "needs method — finite_difference, grid_plane, grown_plane or \
-                     pairwise_flow."
+                    "needs method — finite_difference, grid_plane, grown_plane, \
+                     pairwise_flow or masked_plane."
                         .to_string(),
                 ))
             }
         };
-        if matches!(step, NormalStep::GrownPlane | NormalStep::PairwiseFlow)
-            && (self.optional_usize("pieces")?.is_some()
-                || self.optional_f64("overlap_percent")?.is_some())
+        if matches!(
+            step,
+            NormalStep::GrownPlane | NormalStep::PairwiseFlow | NormalStep::MaskedPlane
+        ) && (self.optional_usize("pieces")?.is_some()
+            || self.optional_f64("overlap_percent")?.is_some())
         {
             return Err(self.error(
                 "takes pieces and overlap_percent only with method finite_difference or \

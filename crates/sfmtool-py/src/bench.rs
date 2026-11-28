@@ -58,6 +58,7 @@ use crate::spatial::kdf::PyLazyKdForest;
 
 mod far_field;
 mod layers;
+mod masked_plane_normal;
 mod measurement;
 mod nearby;
 mod nearby_tracks;
@@ -2517,6 +2518,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(commit, m)?)?;
     far_field::register(m)?;
     layers::register(m)?;
+    masked_plane_normal::register(m)?;
     measurement::register(m)?;
     nearby::register(m)?;
     nearby_tracks::register(m)?;

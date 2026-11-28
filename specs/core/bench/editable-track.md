@@ -3044,13 +3044,13 @@ proposed in
 ### Estimating the normal
 
 A fit moves the patch along the sightings' rays and keeps the way it faces.
-Four steps do the opposite: each estimates which way the surface under the patch
+Five steps do the opposite: each estimates which way the surface under the patch
 faces, turns the patch to that normal with `tilt_patch` (§ "Placing, sizing and
 turning by hand"), and ends as a fit does, by reading the track back, rendering
 its stored bitmap over the turned square and scoring every row against it. The
 centre does not move, the turn is the
 least rotation, and it stops where `tilt_patch`'s cap stops it, which the
-`NormalReport`'s `tilt` says. All four take the track stage only, refuse a track at
+`NormalReport`'s `tilt` says. All five take the track stage only, refuse a track at
 infinity (whose patch faces along its own bearing) and need two `in`
 observations; `normal_preconditions` is that half of their validation. Each
 also refuses an observation naming an image `images` holds no view for, as
@@ -3307,6 +3307,23 @@ finite point when its options choose it as the step
 ([refine-normals.md](refine-normals.md) § "Choosing the step"). The tests it
 does not have yet and the questions still open about it are in
 [pairwise-flow-normal-amendment.md](../../drafts/pairwise-flow-normal-amendment.md).
+
+**`masked_plane_normal` fits the plane to the cells of a wider square that lie
+on it.** [masked-plane-normal.md](masked-plane-normal.md) specifies it, with
+its options, its report and its theory. It runs `grown_plane_normal` first,
+then renders every chosen `in` view on that plane over a square three patch
+half-extents wide, measures each small cell's shift in each view against a
+reference view, fits one height per cell across the views, and fits the
+plane's tilt to the **member** cells (those whose height fits every view and
+is near zero) connected to the centre, in damped rounds until the tilt left is
+small. It reports `NormalEstimate::MaskedPlane`, with the Grown Plane stage's
+report, the masked fit's outcome and the per-cell state a later call on the
+same patch can start from. It reads no keypoint. It has a Python binding
+(`sfmtool.bench.masked_plane_normal`); it is Track View's *Masked Plane
+Normal* and the wire's `fit_bench_track_normal` with `method` `masked_plane`,
+both at its default options; and `bench::refine_normals` runs it on every
+finite point when its options choose it as the step
+([refine-normals.md](refine-normals.md) § "Choosing the step").
 
 The finite difference depends only on where each piece is placed along its
 rays, and so on depth, but a piece small enough to hold little texture fits
@@ -4068,6 +4085,15 @@ prefix, and `record_phases` as `grown_plane_normal` does. Its `estimate` has
 `kind` `"pairwise_flow"` and carries every round;
 [pairwise-flow-normal.md](pairwise-flow-normal.md) § "Python binding" lists
 its keywords and fields.
+
+`masked_plane_normal`, in
+[bench/masked_plane_normal.rs](../../../crates/sfmtool-py/src/bench/masked_plane_normal.rs),
+takes every `MaskedPlaneNormalOptions` setting as a keyword of the same name,
+`start` as `"grown_plane"` or `"given"`, `warm_start` as the `state` dict a
+call returned, and `record_phases` as `grown_plane_normal` does. Its
+`estimate` has `kind` `"masked_plane"`;
+[masked-plane-normal.md](masked-plane-normal.md) § "Python binding" lists its
+fields.
 
 `spin_patch` and `shape_observation` take their numbers directly;
 `sight_observation`, `resize_patch`, `translate_patch_to_pixel` and

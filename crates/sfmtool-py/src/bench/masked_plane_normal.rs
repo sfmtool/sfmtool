@@ -1,0 +1,370 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Python binding for the masked-plane normal (`masked_plane_normal`), and
+//! the dict forms of its report and of the per-cell state it leaves.
+
+use std::sync::Arc;
+
+use numpy::{PyArray1, PyReadonlyArray1};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList};
+
+use sfmtool_core::bench::{
+    masked_plane_normal as core_masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneFit,
+    MaskedPlaneNormalOptions, MaskedPlaneShares, MaskedPlaneStart, MaskedPlaneState,
+    MaskedPlaneWarmStart,
+};
+use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_core::progress::{Event, Progress};
+
+use super::normal::{normal_report_dict, sequence_dict};
+use super::{fit_options, refused, views_of, PyEditableTrack};
+use crate::helpers::kernel_err;
+use crate::patches::views::{resolve_pyramids, PosedViews};
+use crate::phase_record::PhaseRecord;
+use crate::reconstruction::edited::PyEditedReconstruction;
+
+/// The start `word` names.
+fn parse_start(word: &str) -> PyResult<MaskedPlaneStart> {
+    match word {
+        "grown_plane" => Ok(MaskedPlaneStart::GrownPlaneFirst),
+        "given" => Ok(MaskedPlaneStart::Given),
+        other => Err(PyValueError::new_err(format!(
+            "unknown start: {other:?} (expected grown_plane|given)"
+        ))),
+    }
+}
+
+/// The word for a start.
+fn start_name(start: MaskedPlaneStart) -> &'static str {
+    match start {
+        MaskedPlaneStart::GrownPlaneFirst => "grown_plane",
+        MaskedPlaneStart::Given => "given",
+    }
+}
+
+/// The dict form of the class shares over one square.
+fn shares_dict<'py>(py: Python<'py>, s: &MaskedPlaneShares) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("member", s.member)?;
+    d.set_item("off", s.off)?;
+    d.set_item("no_height", s.no_height)?;
+    d.set_item("unknown", s.unknown)?;
+    d.set_item("mask", s.mask)?;
+    Ok(d)
+}
+
+/// The dict form of a per-cell state, the form `warm_start` takes back.
+fn state_dict<'py>(py: Python<'py>, s: &MaskedPlaneState) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("half_extent", s.half_extent)?;
+    d.set_item("spacing", s.spacing)?;
+    d.set_item("side", s.side)?;
+    d.set_item("cells_per_side", s.cells_per_side)?;
+    let classes: Vec<&str> = s.classes.iter().map(|c| c.name()).collect();
+    d.set_item("classes", PyList::new(py, classes)?)?;
+    d.set_item("heights", PyArray1::from_vec(py, s.heights.clone()))?;
+    d.set_item("selected", PyArray1::from_vec(py, s.selected.clone()))?;
+    Ok(d)
+}
+
+/// The state a `warm_start` dict describes, as [`state_dict`] writes it.
+fn parse_state(d: &Bound<'_, PyDict>) -> PyResult<MaskedPlaneState> {
+    let get = |key: &str| -> PyResult<Bound<'_, PyAny>> {
+        d.get_item(key)?
+            .ok_or_else(|| PyValueError::new_err(format!("warm_start has no {key:?}")))
+    };
+    let classes: Vec<String> = get("classes")?.extract()?;
+    let classes = classes
+        .iter()
+        .map(|w| {
+            MaskedPlaneCellClass::from_name(w)
+                .ok_or_else(|| PyValueError::new_err(format!("unknown cell class: {w:?}")))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let selected: Vec<bool> = match get("selected")?.extract::<PyReadonlyArray1<'_, bool>>() {
+        Ok(a) => a.as_array().to_vec(),
+        Err(_) => get("selected")?.extract()?,
+    };
+    let heights: Vec<f64> = match d.get_item("heights")? {
+        Some(h) => match h.extract::<PyReadonlyArray1<'_, f64>>() {
+            Ok(a) => a.as_array().to_vec(),
+            Err(_) => h.extract()?,
+        },
+        None => vec![f64::NAN; classes.len()],
+    };
+    Ok(MaskedPlaneState {
+        half_extent: get("half_extent")?.extract()?,
+        spacing: get("spacing")?.extract()?,
+        side: get("side")?.extract()?,
+        cells_per_side: get("cells_per_side")?.extract()?,
+        classes,
+        heights,
+        selected,
+    })
+}
+
+/// The dict form of the masked-plane normal's report.
+pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("kind", "masked_plane")?;
+    d.set_item("start", start_name(fit.start))?;
+    let grown = match &fit.grown_plane {
+        Some(sequence) => Some(sequence_dict(py, sequence)?),
+        None => None,
+    };
+    d.set_item("grown_plane", grown)?;
+    d.set_item(
+        "start_normal",
+        PyArray1::from_vec(py, fit.start_normal.to_vec()),
+    )?;
+    d.set_item("reference", fit.reference)?;
+    d.set_item("views", fit.views.clone())?;
+    d.set_item("side", fit.side)?;
+    d.set_item("spacing", fit.spacing)?;
+    d.set_item("cells_per_side", fit.cells_per_side)?;
+    d.set_item("outcome", fit.outcome.name())?;
+    d.set_item("converged", fit.outcome.converged())?;
+    d.set_item("rounds", fit.rounds)?;
+    d.set_item("steps_deg", fit.steps_deg.clone())?;
+    d.set_item("normal", PyArray1::from_vec(py, fit.normal.to_vec()))?;
+    d.set_item("masked_turn_deg", fit.masked_turn_deg)?;
+    d.set_item("sigma_weak_deg", fit.sigma_weak_deg)?;
+    d.set_item("sigma_strong_deg", fit.sigma_strong_deg)?;
+    d.set_item("chi2_per_dof", fit.chi2_per_dof)?;
+    d.set_item("noise_scale", fit.noise_scale)?;
+    d.set_item("fit_views", fit.fit_views)?;
+    d.set_item("member_cells", fit.member_cells)?;
+    d.set_item("patch", shares_dict(py, &fit.patch)?)?;
+    d.set_item("read", shares_dict(py, &fit.read)?)?;
+    d.set_item("renders", fit.renders)?;
+    d.set_item("samples", fit.samples)?;
+    let (warm, why) = match &fit.warm_start {
+        MaskedPlaneWarmStart::NotGiven => ("not_given", None),
+        MaskedPlaneWarmStart::Used => ("used", None),
+        MaskedPlaneWarmStart::Ignored(reason) => ("ignored", Some(*reason)),
+    };
+    d.set_item("warm_start", warm)?;
+    d.set_item("warm_start_reason", why)?;
+    let state = match &fit.state {
+        Some(s) => Some(state_dict(py, s)?),
+        None => None,
+    };
+    d.set_item("state", state)?;
+    Ok(d)
+}
+
+/// Turn a track-stage `track`'s patch to the plane fitted to the cells of a
+/// square three half-extents wide that lie on it: by default after Grown
+/// Plane Normal (``start="grown_plane"``), or from the given normal alone
+/// (``start="given"``).
+///
+/// The Grown Plane stage is :func:`grown_plane_normal` at its defaults; the
+/// masked fit starts from the normal it leaves the patch at. Each round of
+/// the masked fit renders up to ``max_views`` (default 8) ``in`` views on the current
+/// plane over a square of ``read_half_extents`` (default 3) half-extents a
+/// side-half, at about one photograph pixel of the finest view per sample
+/// within ``min_read_samples`` to ``max_read_samples`` (48 to 240) a side,
+/// and cuts it into cells of ``cell_side`` samples (8) half a cell apart.
+/// Each cell's shift in each view is searched for within ``cell_reach`` (4)
+/// samples beyond the view's own offset, kept where its ZNCC reaches
+/// ``min_view_zncc`` (0.5), with its information from the reference's
+/// texture along the directions the texture locks. One height per cell is
+/// fitted across the views along their parallax; a cell is ``"member"``,
+/// ``"off"`` (more than ``height_sigmas``, 3, σ and ``off_parallax_px``, 1,
+/// px off the plane), ``"no_height"`` (χ² per degree of freedom over
+/// ``max_chi2``, 4), ``"unknown"`` (σ over ``max_height_sigma``, 0.5,
+/// half-extents) or ``"unseen"``, each class kept until a bar is cleared by
+/// ``hysteresis_sigmas`` (1). The mask is the member cells connected to the
+/// centre and the unknown cells they enclose; the tilt is fitted to its
+/// member cells with an offset per view (cells' information divided by
+/// ``overlap``, 4, Huber's constant ``huber``, 2, ``fit_iterations``, 5).
+/// Each round steps ``damping`` (0.6) of the fitted tilt, at most
+/// ``max_step_deg`` (8); a step that lowers the fitted cells' ZNCC at the
+/// plane by more than ``read_back_drop`` (0.01) is halved up to
+/// ``max_step_halvings`` (3) times, then the plane before it is kept. The
+/// fit ends when a round's fitted tilt is under ``converged_deg`` (0.15), at
+/// a reversal under ``reversal_sigmas`` (2) of its σ, or after
+/// ``max_rounds`` (25).
+///
+/// ``warm_start`` is a ``state`` dict a call on the same patch returned (its
+/// classes continue the hysteresis and its ``selected`` cells are the first
+/// round's), or ``None``. Settings outside what the step takes are refused
+/// before the photographs are decoded. ``images`` and the last four keywords
+/// are :func:`fit`'s, and set the reading the step ends with.
+///
+/// Returns ``(EditableTrack, report)``, the report described under
+/// :func:`grid_plane_normal`. Here ``estimate`` has ``kind``
+/// ``"masked_plane"`` and carries ``start``, ``grown_plane`` (the Grown
+/// Plane stage's estimate dict, as :func:`grown_plane_normal` reports it, or
+/// ``None``), ``start_normal`` (where the masked fit started), ``reference``
+/// and ``views`` (observations), ``side``, ``spacing`` and
+/// ``cells_per_side``, ``outcome`` (``"converged"``,
+/// ``"converged_reversal"``, ``"converged_read_back"``, ``"max_rounds"``,
+/// ``"too_few_cells"`` or ``"no_reference"``), ``converged``, ``rounds``,
+/// ``steps_deg``, ``normal``, ``masked_turn_deg``, ``sigma_weak_deg`` and
+/// ``sigma_strong_deg``, ``chi2_per_dof``, ``fit_views``, ``member_cells``,
+/// ``patch`` and ``read`` (the shares of ``member``, ``off``,
+/// ``no_height``, ``unknown`` and ``mask`` over the patch's square and the
+/// read square), ``renders`` and ``samples``, ``warm_start`` (``"not_given"``,
+/// ``"used"`` or ``"ignored"``) with ``warm_start_reason``, and ``state``
+/// (``half_extent``, ``spacing``, ``side``, ``cells_per_side``, ``classes``
+/// as words, ``heights`` in half-extents and ``selected``, row-major), or
+/// ``None``. With ``record_phases=True`` the report also carries ``phases``,
+/// as :func:`grown_plane_normal`'s.
+///
+/// Raises ``ValueError`` with the reason when the step is refused.
+#[pyfunction]
+#[pyo3(signature = (
+    track,
+    edited,
+    images,
+    *,
+    start = "grown_plane",
+    warm_start = None,
+    max_views = None,
+    max_view_angle_deg = None,
+    read_half_extents = None,
+    min_read_samples = None,
+    max_read_samples = None,
+    cell_side = None,
+    cell_reach = None,
+    min_view_zncc = None,
+    shift_floor_samples = None,
+    min_cell_coverage = None,
+    height_sigmas = None,
+    max_chi2 = None,
+    max_height_sigma = None,
+    off_parallax_px = None,
+    hysteresis_sigmas = None,
+    overlap = None,
+    huber = None,
+    fit_iterations = None,
+    max_rounds = None,
+    damping = None,
+    max_step_deg = None,
+    converged_deg = None,
+    reversal_sigmas = None,
+    read_back_drop = None,
+    max_step_halvings = None,
+    max_seed_offset_px = None,
+    max_cache_bytes = None,
+    sigma_px = None,
+    depth_likelihood_ratio_threshold = None,
+    record_phases = false,
+))]
+#[allow(clippy::too_many_arguments)]
+fn masked_plane_normal(
+    py: Python<'_>,
+    track: &PyEditableTrack,
+    edited: &PyEditedReconstruction,
+    images: &Bound<'_, PyAny>,
+    start: &str,
+    warm_start: Option<&Bound<'_, PyDict>>,
+    max_views: Option<usize>,
+    max_view_angle_deg: Option<f64>,
+    read_half_extents: Option<f64>,
+    min_read_samples: Option<u32>,
+    max_read_samples: Option<u32>,
+    cell_side: Option<u32>,
+    cell_reach: Option<u32>,
+    min_view_zncc: Option<f64>,
+    shift_floor_samples: Option<f64>,
+    min_cell_coverage: Option<f64>,
+    height_sigmas: Option<f64>,
+    max_chi2: Option<f64>,
+    max_height_sigma: Option<f64>,
+    off_parallax_px: Option<f64>,
+    hysteresis_sigmas: Option<f64>,
+    overlap: Option<f64>,
+    huber: Option<f64>,
+    fit_iterations: Option<u32>,
+    max_rounds: Option<u32>,
+    damping: Option<f64>,
+    max_step_deg: Option<f64>,
+    converged_deg: Option<f64>,
+    reversal_sigmas: Option<f64>,
+    read_back_drop: Option<f64>,
+    max_step_halvings: Option<u32>,
+    max_seed_offset_px: Option<f64>,
+    max_cache_bytes: Option<usize>,
+    sigma_px: Option<f64>,
+    depth_likelihood_ratio_threshold: Option<f64>,
+    record_phases: bool,
+) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
+    let d = MaskedPlaneNormalOptions::default();
+    let options = MaskedPlaneNormalOptions {
+        start: parse_start(start)?,
+        warm_start: warm_start.map(parse_state).transpose()?,
+        max_views: max_views.unwrap_or(d.max_views),
+        max_view_angle_deg: max_view_angle_deg.unwrap_or(d.max_view_angle_deg),
+        read_half_extents: read_half_extents.unwrap_or(d.read_half_extents),
+        min_read_samples: min_read_samples.unwrap_or(d.min_read_samples),
+        max_read_samples: max_read_samples.unwrap_or(d.max_read_samples),
+        cell_side: cell_side.unwrap_or(d.cell_side),
+        cell_reach: cell_reach.unwrap_or(d.cell_reach),
+        min_view_zncc: min_view_zncc.unwrap_or(d.min_view_zncc),
+        shift_floor_samples: shift_floor_samples.unwrap_or(d.shift_floor_samples),
+        min_cell_coverage: min_cell_coverage.unwrap_or(d.min_cell_coverage),
+        height_sigmas: height_sigmas.unwrap_or(d.height_sigmas),
+        max_chi2: max_chi2.unwrap_or(d.max_chi2),
+        max_height_sigma: max_height_sigma.unwrap_or(d.max_height_sigma),
+        off_parallax_px: off_parallax_px.unwrap_or(d.off_parallax_px),
+        hysteresis_sigmas: hysteresis_sigmas.unwrap_or(d.hysteresis_sigmas),
+        overlap: overlap.unwrap_or(d.overlap),
+        huber: huber.unwrap_or(d.huber),
+        fit_iterations: fit_iterations.unwrap_or(d.fit_iterations),
+        max_rounds: max_rounds.unwrap_or(d.max_rounds),
+        damping: damping.unwrap_or(d.damping),
+        max_step_deg: max_step_deg.unwrap_or(d.max_step_deg),
+        converged_deg: converged_deg.unwrap_or(d.converged_deg),
+        reversal_sigmas: reversal_sigmas.unwrap_or(d.reversal_sigmas),
+        read_back_drop: read_back_drop.unwrap_or(d.read_back_drop),
+        max_step_halvings: max_step_halvings.unwrap_or(d.max_step_halvings),
+        fit: fit_options(
+            max_seed_offset_px,
+            max_cache_bytes,
+            sigma_px,
+            depth_likelihood_ratio_threshold,
+        ),
+        grown_plane: d.grown_plane,
+    };
+    // Refuse the settings before the photographs are decoded.
+    options.check().map_err(refused)?;
+    let posed = PosedViews::from_reconstruction(&edited.inner.base);
+    let pyramids = resolve_pyramids(&posed, images)?;
+    let views = views_of(&posed, &pyramids);
+    let record = PhaseRecord::new();
+    let sink = |event: Event<'_>| record.sink(event);
+    let progress = if record_phases {
+        Progress::to(&sink).detailed(true)
+    } else {
+        Progress::none()
+    };
+    let (next, report) = core_masked_plane_normal(
+        &track.inner,
+        &edited.inner,
+        &views,
+        &RegionPool::for_kernel_call(),
+        &options,
+        &progress,
+    )
+    .map_err(kernel_err)?;
+    let d = normal_report_dict(py, &report)?;
+    if record_phases {
+        d.set_item("phases", record.to_list(py)?)?;
+    }
+    Ok((
+        PyEditableTrack {
+            inner: Arc::new(next),
+        },
+        d.unbind(),
+    ))
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(masked_plane_normal, m)?)?;
+    Ok(())
+}

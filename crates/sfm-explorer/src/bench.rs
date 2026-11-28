@@ -39,8 +39,9 @@ use std::sync::Arc;
 use sfmtool_core::bench::{
     self, Bench, BenchItem, ClusterSeed, CreateTrackOptions, EditableTrack, EvaluateOptions,
     FiniteDifferenceOptions, FitOptions, GeometrySearchOptions, GrownPlaneNormalOptions,
-    ImageDeletion, ItemId, NormalError, Observation, ObservationSeed, PairwiseFlowNormalOptions,
-    PieceLayout, Provenance, SearchOptions, Stage, StageKind, Thresholds, Verdict,
+    ImageDeletion, ItemId, MaskedPlaneNormalOptions, NormalError, NormalEstimate, Observation,
+    ObservationSeed, PairwiseFlowNormalOptions, PieceLayout, Provenance, SearchOptions, Stage,
+    StageKind, Thresholds, Verdict,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::ImageKeypoints;
@@ -56,6 +57,7 @@ use crate::state::AppState;
 
 pub(crate) mod geometry;
 pub(crate) mod live;
+pub(crate) mod masked_plane_states;
 pub(crate) mod measurement;
 pub(crate) mod nearby_tracks;
 pub(crate) mod surface_tiling;
@@ -2727,7 +2729,7 @@ impl AppState {
     }
 }
 
-/// Which of the four normal steps [`AppState::start_bench_normal`] runs.
+/// Which of the five normal steps [`AppState::start_bench_normal`] runs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum NormalStep {
     /// *Finite Diff Normal*: a row of pieces along each axis, cut as the
@@ -2746,6 +2748,14 @@ pub(crate) enum NormalStep {
     /// on which the pairs agree (`sfmtool_core::bench::pairwise_flow_normal`).
     /// It too turns the patch about its centre and moves no keypoint.
     PairwiseFlow,
+    /// *Masked Plane Normal*: Grown Plane Normal first, then a plane fitted
+    /// to only the cells of a square three half-extents wide that lie on it
+    /// (`sfmtool_core::bench::masked_plane_normal`). It starts from the cell
+    /// state the track's last Masked Plane Normal left, while the track still
+    /// has the patch frame that step left it at
+    /// ([`masked_plane_states::MaskedPlaneStates`]). It too turns the patch
+    /// about its centre and moves no keypoint.
+    MaskedPlane,
 }
 
 impl NormalStep {
@@ -2756,6 +2766,7 @@ impl NormalStep {
             NormalStep::GridPlane(_) => Operation::BENCH_GRID_PLANE_NORMAL,
             NormalStep::GrownPlane => Operation::BENCH_GROWN_PLANE_NORMAL,
             NormalStep::PairwiseFlow => Operation::BENCH_PAIRWISE_FLOW_NORMAL,
+            NormalStep::MaskedPlane => Operation::BENCH_MASKED_PLANE_NORMAL,
         }
     }
 
@@ -2766,6 +2777,7 @@ impl NormalStep {
             NormalStep::GridPlane(_) => "take the grid-plane normal of",
             NormalStep::GrownPlane => "take the grown-plane normal of",
             NormalStep::PairwiseFlow => "take the pairwise-flow normal of",
+            NormalStep::MaskedPlane => "take the masked-plane normal of",
         }
     }
 
@@ -2782,6 +2794,7 @@ impl NormalStep {
             ),
             NormalStep::GrownPlane => format!("Grown-plane normal of {label}"),
             NormalStep::PairwiseFlow => format!("Pairwise-flow normal of {label}"),
+            NormalStep::MaskedPlane => format!("Masked-plane normal of {label}"),
         }
     }
 
@@ -2789,7 +2802,7 @@ impl NormalStep {
     fn check(&self) -> Result<(), bench::NormalError> {
         match self {
             NormalStep::FiniteDifference(split) | NormalStep::GridPlane(split) => split.check(),
-            NormalStep::GrownPlane | NormalStep::PairwiseFlow => Ok(()),
+            NormalStep::GrownPlane | NormalStep::PairwiseFlow | NormalStep::MaskedPlane => Ok(()),
         }
     }
 }
@@ -3064,6 +3077,14 @@ impl AppState {
     ) -> Result<Job, String> {
         let (edited, track, sources) = self.bench_photometric_inputs(id, label)?;
         let label = label.to_string();
+        // Masked Plane Normal starts from the state the track's last one left,
+        // where the track is still where that one left it, and replaces it
+        // with the state this one leaves.
+        let states = self.masked_plane_states.clone();
+        let warm_start = match step {
+            NormalStep::MaskedPlane => states.for_track(id, &label, &track),
+            _ => None,
+        };
         Ok(Box::new(move |progress| {
             let failed = |e: &dyn std::fmt::Display| {
                 Finished::Failed(format!("Cannot {} {label}: {e}", step.verb()))
@@ -3115,12 +3136,26 @@ impl AppState {
                     &PairwiseFlowNormalOptions::default(),
                     &p_work,
                 ),
+                NormalStep::MaskedPlane => bench::masked_plane_normal(
+                    &track,
+                    &edited,
+                    &views,
+                    &pool,
+                    &MaskedPlaneNormalOptions {
+                        warm_start,
+                        ..MaskedPlaneNormalOptions::default()
+                    },
+                    &p_work,
+                ),
             };
             note_region_reads(&p_work, &pool);
             match outcome {
                 Err(NormalError::Cancelled) => Finished::Cancelled,
                 Err(e) => failed(&e),
                 Ok((turned, report)) => {
+                    if let NormalEstimate::MaskedPlane(fit) = &report.estimate {
+                        states.keep(id, &label, &turned, fit.state.clone());
+                    }
                     let version_label = step.version_label(&label);
                     Finished::BenchTrack {
                         text: format!("{version_label}: {report}"),

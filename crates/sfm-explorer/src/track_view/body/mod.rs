@@ -155,8 +155,9 @@ pub(crate) struct TrackBodyResponse {
     pub(crate) rename: Option<(String, String)>,
     /// *Fit*.
     pub(crate) fit: bool,
-    /// *Finite Diff Normal*, *Grid Plane Normal*, *Grown Plane Normal* or
-    /// *Pairwise Flow Normal*, carrying which, and for the first two the *per
+    /// *Finite Diff Normal*, *Grid Plane Normal*, *Grown Plane Normal*,
+    /// *Pairwise Flow Normal* or *Masked Plane Normal*, carrying which, and for
+    /// the first two the *per
     /// axis* and *overlap* settings it was pressed at.
     pub(crate) normal: Option<NormalStep>,
     /// The *Stage* toggle, carrying the stage it asks for.
@@ -894,6 +895,17 @@ impl TrackBody {
                  so it is slower than Grown Plane Normal",
             ) {
                 response.normal = Some(NormalStep::PairwiseFlow);
+            }
+            if entry(
+                ui,
+                MASKED_PLANE_NORMAL_LABEL,
+                refusals.normal.clone(),
+                "Run Grown Plane Normal, then fit a plane to only the cells of a square \
+                 three half-extents wide around the point that lie on that plane, and \
+                 turn the patch to it, keeping its centre and every keypoint. A second \
+                 press on the same track starts from the cells the first one kept",
+            ) {
+                response.normal = Some(NormalStep::MaskedPlane);
             }
             if entry(
                 ui,
@@ -2341,6 +2353,10 @@ const GROWN_PLANE_NORMAL_LABEL: &str = "Grown Plane Normal";
 /// The toolbar entry that turns the patch to the plane fitted to the optical
 /// flow between pairs of its views.
 const PAIRWISE_FLOW_NORMAL_LABEL: &str = "Pairwise Flow Normal";
+
+/// The toolbar entry that runs Grown Plane Normal and then turns the patch to
+/// the plane fitted to only the cells around the point that lie on it.
+const MASKED_PLANE_NORMAL_LABEL: &str = sfmtool_core::bench::MASKED_PLANE_NORMAL;
 
 /// The Edited-mode checkbox that says whether Image Detail's dot drag moves the
 /// patch or one sighting, in one constant so the tests aim at the label drawn.
