@@ -1,10 +1,10 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Refine All Normals: every finite point of a node turned to its grown-plane
-//! or its pairwise-flow normal, as Track View's *Grown Plane Normal* or
-//! *Pairwise Flow Normal* and *Commit* do for one track with every observation
-//! kept, as one version.
+//! Refine All Normals: every finite point of a node turned to its grown-plane,
+//! pairwise-flow or masked-plane normal, as Track View's *Grown Plane
+//! Normal*, *Pairwise Flow Normal* or *Masked Plane Normal* and *Commit* do
+//! for one track with every observation kept, as one version.
 //!
 //! See `specs/gui/edits/refine-all-normals.md`. The mechanism is
 //! [`refine_normals`](sfmtool_core::bench::refine_normals()); what the viewer
@@ -43,6 +43,10 @@ pub(crate) enum RefineAllNormalsStep {
     /// *Pairwise Flow*: the pairwise-flow normal at the options Track View's
     /// *Pairwise Flow Normal* runs, seconds per point.
     PairwiseFlow,
+    /// *Masked Plane*: the masked-plane normal at the options Track View's
+    /// *Masked Plane Normal* runs, each point with no per-cell state, a few
+    /// tenths of a second per point.
+    MaskedPlane,
 }
 
 impl RefineAllNormalsStep {
@@ -55,6 +59,7 @@ impl RefineAllNormalsStep {
             RefineAllNormalsStep::PairwiseFlow => {
                 RefineNormalsStep::PairwiseFlow(PairwiseFlowNormalOptions::default())
             }
+            RefineAllNormalsStep::MaskedPlane => RefineNormalsStep::MaskedPlane(Box::default()),
         }
     }
 
@@ -63,6 +68,7 @@ impl RefineAllNormalsStep {
         match self {
             RefineAllNormalsStep::GrownPlane => "grown-plane normal",
             RefineAllNormalsStep::PairwiseFlow => "pairwise-flow normal",
+            RefineAllNormalsStep::MaskedPlane => "masked-plane normal",
         }
     }
 }
@@ -157,11 +163,18 @@ fn refine_summary(report: &RefineNormalsReport) -> String {
     if single_pair > 0 {
         text.push_str(&format!(", {single_pair} of them from a single pair"));
     }
+    let grown_plane_only = report.grown_plane_only();
+    if grown_plane_only > 0 {
+        text.push_str(&format!(
+            ", {grown_plane_only} of them by Grown Plane alone"
+        ));
+    }
     let left = [
         (report.none_joined(), "with no view joined"),
         (report.weak_turn(), "with a large turn on weak evidence"),
         (report.undetermined(), "undetermined"),
         (report.unstable(), "unstable"),
+        (report.no_masked_fit(), "with no plane found"),
     ];
     let unchanged_normals: usize = left.iter().map(|(n, _)| n).sum();
     if unchanged_normals > 0 {

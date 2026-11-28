@@ -422,9 +422,10 @@ impl Operation {
         quiet: false,
     };
 
-    /// Every finite point of one node turned to its grown-plane or its
-    /// pairwise-flow normal, as Track View's *Grown Plane Normal* or
-    /// *Pairwise Flow Normal* and *Commit* do for one track
+    /// Every finite point of one node turned to its grown-plane,
+    /// pairwise-flow or masked-plane normal, as Track View's *Grown Plane
+    /// Normal*, *Pairwise Flow Normal* or *Masked Plane Normal* and *Commit*
+    /// do for one track
     /// (`specs/gui/edits/refine-all-normals.md`).
     ///
     /// Cancellable because the photographs are decoded with the flag polled

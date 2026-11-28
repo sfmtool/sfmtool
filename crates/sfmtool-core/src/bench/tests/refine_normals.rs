@@ -862,6 +862,145 @@ fn an_undetermined_or_unstable_point_is_reported_and_keeps_its_columns() {
     }
 }
 
+// ---- The masked-plane normal as the step -------------------------------------
+
+/// The run with the masked-plane normal at `options` as the step, over the
+/// points of `list`.
+fn refine_by_mask(
+    scene: &Scene,
+    recon: &SfmrReconstruction,
+    options: &crate::bench::MaskedPlaneNormalOptions,
+    list: &[u32],
+) -> (SfmrReconstruction, RefineNormalsReport) {
+    let options = RefineNormalsOptions {
+        step: RefineNormalsStep::MaskedPlane(Box::new(options.clone())),
+        point_indexes: Some(list.to_vec()),
+    };
+    refine_normals(
+        recon,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &options,
+        &Progress::none(),
+    )
+    .expect("the run refines")
+}
+
+/// With the masked-plane normal as the step, a point whose patch starts 25
+/// degrees off the textured plane is turned onto it by both stages, its
+/// record the one the bench's Masked Plane Normal and Commit write for the
+/// point alone, and a per-cell state in the options is not read: no point
+/// shares another's cells. On the flat wall neither stage finds a plane, and
+/// the point is left as it was.
+#[test]
+fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
+    use crate::bench::{
+        masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneNormalOptions, MaskedPlaneState,
+    };
+    let scene = plane_scene();
+    let recon = tilted_value(&scene, &three_points(), 25.0);
+    // A state laid for this half-extent that selects no cell: were the run to
+    // pass it on, the first round would fit nothing and the masked fit would
+    // end with too few cells.
+    let edited = EditedReconstruction::new(Arc::new(recon.clone()));
+    let track = track_of_point(&edited, 0, None).expect("a live point");
+    let half = track
+        .track()
+        .and_then(|payload| payload.patch_frame.as_ref())
+        .expect("a framed track")
+        .squared()
+        .half_extent[0];
+    let carried = MaskedPlaneNormalOptions {
+        warm_start: Some(MaskedPlaneState {
+            half_extent: half,
+            spacing: 6.0 * half / 48.0,
+            side: 48,
+            cells_per_side: 11,
+            classes: vec![MaskedPlaneCellClass::Off; 121],
+            heights: vec![0.0; 121],
+            selected: vec![false; 121],
+        }),
+        ..MaskedPlaneNormalOptions::default()
+    };
+    {
+        // The state does matter to this point's step when it is passed.
+        let (_, passed) = masked_plane_normal(
+            &track,
+            &edited,
+            &scene.views(),
+            &RegionPool::for_kernel_call(),
+            &carried,
+            &Progress::none(),
+        )
+        .expect("the step runs");
+        let NormalEstimate::MaskedPlane(fit) = &passed.estimate else {
+            panic!("a masked-plane estimate");
+        };
+        assert_eq!(
+            (&fit.warm_start, fit.outcome),
+            (
+                &crate::bench::MaskedPlaneWarmStart::Used,
+                crate::bench::MaskedPlaneOutcome::TooFewCells
+            ),
+            "{fit}"
+        );
+    }
+    let (out, report) = refine_by_mask(&scene, &recon, &carried, &[0]);
+    assert_eq!((report.read(), report.turned()), (1, 1), "{report:?}");
+    assert_eq!(report.grown_plane_only(), 0, "{report:?}");
+    let p = 0;
+    let RefineNormalsOutcome::Turned {
+        by:
+            NormalTurned::MaskedPlane {
+                grown_plane_turned,
+                outcome,
+                member_cells,
+                sigma_deg,
+            },
+        ..
+    } = *outcome_of(&report, p)
+    else {
+        panic!("point {p} turned by the masked-plane normal: {report:?}");
+    };
+    assert!(grown_plane_turned && outcome.converged(), "{outcome:?}");
+    assert!(member_cells >= 4 && sigma_deg > 0.0 && sigma_deg < 2.0);
+    let after = degrees(frame_normal(&out, p), truth());
+    assert!(after < 2.0, "point {p}: {after}° off");
+
+    let (bench, created) = create_track(&Bench::new(), &edited, p, &CreateTrackOptions::default())
+        .expect("a live point");
+    let track = bench.track(&created.label).expect("just put on");
+    let (turned, _) = masked_plane_normal(
+        track,
+        &edited,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &MaskedPlaneNormalOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the step runs");
+    let (committed, written) = commit(&edited, &turned).expect("the track commits");
+    let bench_record = committed
+        .point(written.point)
+        .expect("the committed point")
+        .to_record();
+    assert!(
+        record_of(&out, p).agrees_with(&bench_record),
+        "point {p}: the run's record is not the bench's"
+    );
+
+    let wall = Scene::looking_at(&wide_centres(), WORLD, camera(), |_, _| 127.5);
+    let flat = tilted_value(&wall, &three_points(), 15.0);
+    let (out, report) = refine_by_mask(&wall, &flat, &MaskedPlaneNormalOptions::default(), &[0]);
+    assert_eq!(
+        outcome_of(&report, 0),
+        &RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoMaskedFit),
+        "{report:?}"
+    );
+    assert_eq!(report.no_masked_fit(), 1);
+    assert!(record_of(&flat, 0).agrees_with(&record_of(&out, 0)));
+}
+
 // ---- The bitmap is the render of the stored frame -----------------------------
 
 /// The turned frame is stored as `f32` half-vectors, so dropping and adding

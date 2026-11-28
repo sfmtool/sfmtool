@@ -379,13 +379,58 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
     assert report["not_asked"] == recon.point_count
 
 
+def test_method_masked_plane_runs_that_step_and_reports_its_outcomes():
+    """On seoul_bull v02 the masked-plane normal turns point 2 and reports its
+    Grown Plane stage and its masked fit; no other point is touched."""
+    recon = SfmrReconstruction.load(
+        str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")
+    )
+    images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
+
+    out, report = refine_normals(
+        recon, images, method="masked_plane", point_indexes=[2]
+    )
+    turned = report["points"][2]
+    assert set(turned) == {
+        "index",
+        "outcome",
+        "turn_deg",
+        "unchanged",
+        "grown_plane_turned",
+        "masked_outcome",
+        "member_cells",
+        "sigma_deg",
+    }
+    assert turned["outcome"] == "turned"
+    assert turned["masked_outcome"] in {
+        "converged",
+        "converged_reversal",
+        "converged_read_back",
+        "max_rounds",
+        "too_few_cells",
+        "no_reference",
+    }
+    assert turned["member_cells"] > 0 and turned["sigma_deg"] > 0.0
+    assert turned["turn_deg"] > 0.0
+    assert report["read"] == 1 and report["turned"] == 1
+    assert report["no_masked_fit"] == 0
+    assert report["grown_plane_only"] == 0
+    before = np.asarray(recon.normals)
+    after = np.asarray(out.normals)
+    assert not np.allclose(after[2], before[2])
+    unturned = np.ones(recon.point_count, dtype=bool)
+    unturned[2] = False
+    np.testing.assert_array_equal(after[unturned], before[unturned])
+
+
 def test_a_method_and_its_keywords_are_checked(ground_truth, images):
     # The methods the binding takes are the ones it lists, and the refusal of
     # another names them.
-    assert REFINE_NORMALS_METHODS == ("grown_plane", "pairwise_flow")
+    assert REFINE_NORMALS_METHODS == ("grown_plane", "pairwise_flow", "masked_plane")
     with pytest.raises(
         ValueError,
-        match=r'unknown method: "grid_plane" \(expected grown_plane\|pairwise_flow\)',
+        match=r'unknown method: "grid_plane" '
+        r"\(expected grown_plane\|pairwise_flow\|masked_plane\)",
     ):
         refine_normals(ground_truth, images, method="grid_plane")
     # A keyword of the other step is refused rather than ignored.
@@ -395,6 +440,12 @@ def test_a_method_and_its_keywords_are_checked(ground_truth, images):
         refine_normals(ground_truth, images, rounds=1)
     with pytest.raises(ValueError, match="flow_patch_size is a keyword"):
         refine_normals(ground_truth, images, method="grown_plane", flow_patch_size=8)
+    # The masked-plane normal takes the grown plane's keywords for its Grown
+    # Plane stage, refuses the pairwise flow's, and checks them.
+    with pytest.raises(ValueError, match="rounds is a keyword of the pairwise"):
+        refine_normals(ground_truth, images, method="masked_plane", rounds=1)
+    with pytest.raises(ValueError, match="spot_window"):
+        refine_normals(ground_truth, images, method="masked_plane", spot_window=0)
     # The pairwise-flow normal's own check, and the flow's.
     with pytest.raises(ValueError, match="rounds"):
         refine_normals(ground_truth, images, method="pairwise_flow", rounds=0)

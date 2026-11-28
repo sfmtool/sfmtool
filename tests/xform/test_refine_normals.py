@@ -45,7 +45,7 @@ def test_parse_without_keys_is_the_grown_plane(param):
     assert transform.description() == "Refine normals (grown plane)"
 
 
-@pytest.mark.parametrize("method", ["grown_plane", "pairwise_flow"])
+@pytest.mark.parametrize("method", ["grown_plane", "pairwise_flow", "masked_plane"])
 def test_parse_method(method):
     transform = parse_refine_normals_params(f"method={method}")
     assert transform.method == method
@@ -61,7 +61,7 @@ def test_unknown_method_is_a_usage_error(value):
     with pytest.raises(click.UsageError) as raised:
         parse_refine_normals_params(f"method={value}")
     message = str(raised.value)
-    assert f"'{value}' is not grown_plane or pairwise_flow" in message
+    assert f"'{value}' is not grown_plane, pairwise_flow or masked_plane" in message
 
 
 @pytest.mark.parametrize(
@@ -133,7 +133,10 @@ def test_cli_unknown_method_is_rejected_before_loading(seoul_bull_workspace):
         ],
     )
     assert result.exit_code == 2
-    assert "'pairwise-flow' is not grown_plane or pairwise_flow" in result.output
+    assert (
+        "'pairwise-flow' is not grown_plane, pairwise_flow or masked_plane"
+        in result.output
+    )
     assert "Loading reconstruction" not in result.output
     assert not output_sfmr.exists()
 
@@ -152,6 +155,8 @@ def _report(**counts) -> dict:
         "single_pair": 0,
         "undetermined": 0,
         "unstable": 0,
+        "grown_plane_only": 0,
+        "no_masked_fit": 0,
         "kept": 0,
         "at_infinity": 0,
         "not_asked": 0,
@@ -224,6 +229,28 @@ def test_pairwise_flow_summary_with_nothing_turned_has_no_median():
     assert line == (
         "  Turned 0 of 2 normals; left unchanged: 2 undetermined, 0 unstable, "
         "0 refused or with no bitmap"
+    )
+
+
+def test_masked_plane_summary_reports_its_own_outcomes():
+    line = _summary(
+        _report(
+            read=20,
+            turned=17,
+            grown_plane_only=2,
+            no_masked_fit=1,
+            kept=2,
+            median_turn_deg=3.26,
+            # Other steps' figures, which the masked-plane line leaves out.
+            low_confidence=7,
+            none_joined=8,
+            undetermined=6,
+        ),
+        "masked_plane",
+    )
+    assert line == (
+        "  Turned 17 of 20 normals (median turn 3.3°; 2 with no masked fit); "
+        "left unchanged: 1 with no plane found, 2 refused or with no bitmap"
     )
 
 

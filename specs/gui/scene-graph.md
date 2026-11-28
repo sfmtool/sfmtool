@@ -374,7 +374,7 @@ fixed-height for virtualization.
   `Bake Transform`, `Scale to Median Measurement...`, `Tint ▸` (Original /
   palette of distinguishable colors),
   `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`,
-  `Refine All Normals ▸` (Grown Plane / Pairwise Flow), `Prune Covered
+  `Refine All Normals ▸` (Grown Plane / Pairwise Flow / Masked Plane), `Prune Covered
   Observations`, `Build SIFT Files`,
   `Build Index Files`,
   `Convert to Embedded Patches`, `Close`.
@@ -453,9 +453,10 @@ fixed-height for virtualization.
   measured are not asked by the gate, which runs every frame the menu is open;
   the operation refuses both on the worker.
 - **`Refine All Normals ▸`** turns the patch of every finite point of the node
-  to its grown-plane normal (the `Grown Plane` entry) or its pairwise-flow
-  normal (`Pairwise Flow`), as Track View's *Grown Plane Normal* or *Pairwise
-  Flow Normal* does for one track with every observation kept, and commits it,
+  to its grown-plane normal (the `Grown Plane` entry), its pairwise-flow
+  normal (`Pairwise Flow`) or its masked-plane normal (`Masked Plane`), as
+  Track View's *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane
+  Normal* does for one track with every observation kept, and commits it,
   as the node's next version and on a worker thread
   ([background-tasks.md](background-tasks.md),
   [edits/refine-all-normals.md](edits/refine-all-normals.md)). It renders each
@@ -1695,7 +1696,8 @@ bundle from `retain_nodes` on the next frame.
 - **The reconstruction row's `Refine All Normals ▸`**, through the same whole
   frames: a live submenu on an embedded_patches node with patch frames, drawn
   directly **under** `Refit All Points` and **above** `Prune Covered
-  Observations`, holding `Grown Plane` above `Pairwise Flow`, each entry
+  Observations`, holding `Grown Plane`, `Pairwise Flow` and `Masked Plane` in
+  that order, each entry
   reporting the node the menu was opened on while another node is selected,
   with its own step;
   drawn and dead, with the gate's sentence, on a `sift_files` node, on a node

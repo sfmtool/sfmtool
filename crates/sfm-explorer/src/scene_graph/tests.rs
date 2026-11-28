@@ -3798,8 +3798,8 @@ fn the_refit_entry_is_greyed_while_the_node_is_busy() {
 
 /// `Refine All Normals ▸` is live on an embedded_patches node with a patch
 /// frame per point, is drawn directly under `Refit All Points` and above
-/// `Prune Covered Observations`, opens on `Grown Plane` and `Pairwise Flow`
-/// in that order, and each entry reports the node the menu was opened on
+/// `Prune Covered Observations`, opens on `Grown Plane`, `Pairwise Flow`
+/// and `Masked Plane` in that order, and each entry reports the node the menu was opened on
 /// rather than the selection, with its own step.
 #[test]
 fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
@@ -3864,6 +3864,18 @@ fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
         pairwise.top() >= grown.bottom() - 1.0,
         "Pairwise Flow is not under Grown Plane"
     );
+    let masked = panel
+        .hit_rect(row_id(id, "refine_all_normals_masked_plane"))
+        .unwrap_or_else(|| {
+            panic!(
+                "the submenu offered no {}",
+                super::menus::REFINE_BY_MASKED_PLANE
+            )
+        });
+    assert!(
+        masked.top() >= pairwise.bottom() - 1.0,
+        "Masked Plane is not under Pairwise Flow"
+    );
 
     for (name, step) in [
         (
@@ -3873,6 +3885,10 @@ fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
         (
             "refine_all_normals_pairwise_flow",
             RefineAllNormalsStep::PairwiseFlow,
+        ),
+        (
+            "refine_all_normals_masked_plane",
+            RefineAllNormalsStep::MaskedPlane,
         ),
     ] {
         let (mut panel, ctx) = settled(&mut state);

@@ -188,7 +188,7 @@ Quit does (§ "`quit`").
 | `retriangulate_point` | write | Re-solve one 3D point from its own observations at the poses and lenses the reconstruction holds |
 | `retriangulate_all_points` | write | Re-solve every 3D point the same way, on a worker thread |
 | `refit_all_points` | write | Fit every 3D point to the render of its reference observation and commit it, as Track View's Fit and Commit do for one track, on a worker thread |
-| `refine_all_normals` | write | Turn every finite 3D point's patch to its grown-plane or its pairwise-flow normal (`method`) and commit it, as Track View's Grown Plane Normal or Pairwise Flow Normal and Commit do for one track, on a worker thread |
+| `refine_all_normals` | write | Turn every finite 3D point's patch to its grown-plane, pairwise-flow or masked-plane normal (`method`) and commit it, as Track View's Grown Plane Normal, Pairwise Flow Normal or Masked Plane Normal and Commit do for one track, on a worker thread |
 | `prune_covered_observations` | write | Retire every observation a finer tracked one covers, and drop the points left with fewer than two, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
@@ -238,7 +238,7 @@ Quit does (§ "`quit`").
 | `set_bench_measurement_distance` | write | Set a measurement item's stated distance from a number with an optional unit, as a bench step, committed with it while Auto-Commit is ticked |
 | `set_bench_measurement_endpoint` | write | Move one endpoint of a measurement item to a pixel of a camera image, as a bench step, committed with it while Auto-Commit is ticked |
 | `fit_bench_track` | write | Localize, re-triangulate and re-render the bitmap of a bench track, then read it back, on a worker thread |
-| `fit_bench_track_normal` | write | Turn a track-stage bench track's patch to a normal estimated from a row of fitted pieces along each axis, from the plane through a grid of fitted pieces, from one plane grown and fitted to the photographs, or from the optical flow between pairs of its views, keeping its centre, then read it back, on a worker thread |
+| `fit_bench_track_normal` | write | Turn a track-stage bench track's patch to a normal estimated from a row of fitted pieces along each axis, from the plane through a grid of fitted pieces, from one plane grown and fitted to the photographs, from the optical flow between pairs of its views, or from the cells of a wider square that lie on the grown plane, keeping its centre, then read it back, on a worker thread |
 | `set_bench_track_stage` | write | Move a track between its cluster and track representations, on a worker thread |
 | `search_bench_track_descriptors` | write | Find the photographs holding the patch around one observation, and add each, unpinned and `out`, on a worker thread |
 | `search_bench_track_geometry` | write | Project a track's surfel into every camera, and add each photograph that matches it, unpinned and `out`, on a worker thread |
@@ -5266,8 +5266,8 @@ on the worker, as a failed entry.
 
 ### `refine_all_normals`
 
-Track View's *Grown Plane Normal* or *Pairwise Flow Normal* followed by
-*Commit*, for every finite point at once, as the Scene tree's `Refine All
+Track View's *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane
+Normal* followed by *Commit*, for every finite point at once, as the Scene tree's `Refine All
 Normals ▸` submenu runs them: the patch is turned to the normal the step finds,
 the stored bitmap is rendered again and each observation's readings are taken
 again. No point's centre, no keypoint, no camera and no lens moves, and points
@@ -5290,8 +5290,12 @@ the options Track View's entry runs:
   it unless the pairs are undetermined or unstable. It costs far more per
   point ([../core/bench/refine-normals.md](../core/bench/refine-normals.md) §
   "Choosing the step").
+- `masked_plane`, the submenu's *Masked Plane*: the grown-plane normal, then
+  the plane fitted to only the cells of a square three patch half-extents wide
+  that lie on it, each point with no per-cell state; the normal is left
+  unchanged only where neither finds a plane.
 
-Any other `method` is refused at the parse, naming the two.
+Any other `method` is refused at the parse, naming the three.
 
 It is a **bulk edit** that runs on a worker thread and answers the two ways
 `bundle_adjust` does, with `"operation": "Refine all normals"`. It deletes no
@@ -5796,11 +5800,11 @@ reprojection noise; a reconstruction holding no finite point measures none, and
 a fit or upgrade there without it fails, saying so.
 
 **`fit_bench_track_normal` turns the patch and keeps its centre.** It is Track
-View's *Finite Diff Normal*, *Grid Plane Normal*, *Grown Plane Normal* and
-*Pairwise Flow Normal*, chosen by the required `method`: `finite_difference`,
-`grid_plane`, `grown_plane` or `pairwise_flow`. The two piece methods take
-`pieces` (default 2) and `overlap_percent` (default 0), and `grown_plane` and
-`pairwise_flow` refuse either. `grown_plane`
+View's *Finite Diff Normal*, *Grid Plane Normal*, *Grown Plane Normal*,
+*Pairwise Flow Normal* and *Masked Plane Normal*, chosen by the required
+`method`: `finite_difference`, `grid_plane`, `grown_plane`, `pairwise_flow` or
+`masked_plane`. The two piece methods take `pieces` (default 2) and
+`overlap_percent` (default 0), and the other three refuse either. `grown_plane`
 runs `grown_plane_normal` at its default options; like the piece methods it
 moves no keypoint, so a `fit_bench_track` after it relocalizes the keypoints
 on the turned patch, and its `report` gives the plane's σ along its weakest and strongest directions
@@ -5810,17 +5814,26 @@ runs `pairwise_flow_normal` at its default options; it reads no keypoint and
 moves none, and its `report` gives the rounds run and then either the radius
 the pairs agree at, or the one pair it read, with the normal's σ, or *normal
 left unchanged: undetermined* or *normal left unchanged: unstable*, as Track
-View's Action Log row does. It is refused in
+View's Action Log row does. `masked_plane` runs `masked_plane_normal` at its
+default options: Grown Plane Normal, then the plane fitted to the member
+cells of a square three half-extents wide around the point, round by round.
+It reads no keypoint and moves none. A later call on the same track in the
+session starts from the per-cell state the last one left, while the track
+still has the patch frame that call left it at ([track-view.md](track-view.md)
+§ "The toolbar"). Its `report` gives the Grown Plane stage's turn, how the
+masked fit ended and after how many rounds, its σ along its weakest and
+strongest directions, the member cells, the mask's share of the patch, the
+share of it off the plane, and the masked fit's own turn. It is refused in
 the call, before a photograph is
 read, at the cluster stage, with no patch yet, at infinity and with fewer than
 two `in` observations, in a sentence that starts *"Cannot take the
 finite-difference normal of …"*, *"Cannot take the grid-plane normal of …"*,
-*"Cannot take the grown-plane normal of …"* or *"Cannot take the pairwise-flow
-normal of …"*. It runs on a worker and answers in the two levels `fit_bench_track`
+*"Cannot take the grown-plane normal of …"*, *"Cannot take the pairwise-flow
+normal of …"* or *"Cannot take the masked-plane normal of …"*. It runs on a worker and answers in the two levels `fit_bench_track`
 does: inside the reply window, an edit's reply (`serial`, `cursor`, `label`,
 `dirty`, `report`, `changed`), and after it a `running: true` handle whose
 `operation` is `Finite difference normal`, `Grid plane normal`, `Grown plane
-normal` or `Pairwise flow normal`.
+normal`, `Pairwise flow normal` or `Masked plane normal`.
 Like the other bench steps that run on a worker, the reply carries no `item`.
 
 **A fit's sentence names the representation the rays earned.** Finite or at

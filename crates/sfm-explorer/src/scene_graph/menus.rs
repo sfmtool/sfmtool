@@ -274,20 +274,23 @@ pub(crate) const REFINE_BY_GROWN_PLANE: &str = "Grown Plane";
 /// What the submenu's entry for the pairwise-flow normal is called.
 pub(crate) const REFINE_BY_PAIRWISE_FLOW: &str = "Pairwise Flow";
 
-/// What the hover text of both entries says after the step they run.
+/// What the submenu's entry for the masked-plane normal is called.
+pub(crate) const REFINE_BY_MASKED_PLANE: &str = "Masked Plane";
+
+/// What the hover text of every entry says after the step it runs.
 const REFINE_HOVER_TAIL: &str = "with every observation kept, and render each patch bitmap \
      again, as one version. Moves no camera, no point's centre and no keypoint, and skips \
      points at infinity. Reads every photograph the points observe. Runs on a worker thread \
      and can be cancelled; Undo (Ctrl+Z) puts the points back.";
 
 /// `Refine All Normals ▸`: every finite point of the node turned to its
-/// grown-plane or its pairwise-flow normal, as Track View's *Grown Plane
-/// Normal* or *Pairwise Flow Normal* does with every observation kept, and
-/// committed.
+/// grown-plane, pairwise-flow or masked-plane normal, as Track View's *Grown
+/// Plane Normal*, *Pairwise Flow Normal* or *Masked Plane Normal* does with
+/// every observation kept, and committed.
 ///
 /// Directly under [`show_refit_entry`], since it is the same kind of run over
 /// the bench's steps: that one moves each point and keeps the way it faces,
-/// this one turns each patch and keeps its centre. A submenu of the two steps,
+/// this one turns each patch and keeps its centre. A submenu of the three steps,
 /// named as the step is in Track View without its *Normal*. Greyed rather
 /// than hidden when it cannot run, on the gate the job and the wire ask
 /// (`state::edits::refine_refusal`), as a plain button as `Align to` is, since
@@ -322,6 +325,17 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
                      View's Pairwise Flow Normal does {REFINE_HOVER_TAIL} It reads the optical \
                      flow between pairs of each point's views, so it takes far longer than \
                      Grown Plane."
+                ),
+            ),
+            (
+                RefineAllNormalsStep::MaskedPlane,
+                REFINE_BY_MASKED_PLANE,
+                "refine_all_normals_masked_plane",
+                format!(
+                    "Turn every finite point's patch to its masked-plane normal, as Track \
+                     View's Masked Plane Normal does {REFINE_HOVER_TAIL} It runs Grown Plane, \
+                     then fits a plane to only the parts of a square three patch half-extents \
+                     wide that lie on it, so it takes several times longer than Grown Plane."
                 ),
             ),
         ];
