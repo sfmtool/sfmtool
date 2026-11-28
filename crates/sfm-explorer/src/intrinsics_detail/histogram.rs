@@ -33,6 +33,8 @@
 use egui::{FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use sfmtool_core::reconstruction::image_adjustment_statistics::ComponentStatistics;
 
+use crate::click::Click;
+
 use super::plot::{ladder_step, ticks, Palette, Scale, DASH, SMALL_FONT};
 
 /// The fewest bins a histogram of distinct values aims for.
@@ -285,9 +287,9 @@ pub(crate) struct Labels<'a> {
 /// What the pointer did on a histogram this frame.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct HistogramResponse {
-    /// The item a click on a bin selected; always `None` where
-    /// [`Labels::selects`] is false.
-    pub(crate) select: Option<usize>,
+    /// The item a click on a bin selected, with which of G1's clicks it was;
+    /// always `None` where [`Labels::selects`] is false.
+    pub(crate) select: Option<(usize, Click)>,
     /// The item the next click on the bin under the pointer selects; always
     /// `None` where [`Labels::selects`] is false.
     pub(crate) hovered: Option<usize>,
@@ -383,7 +385,7 @@ pub(crate) fn show_histogram(
             out.hovered = next;
         }
         if response.clicked() {
-            out.select = next;
+            out.select = next.map(|next| (next, Click::now(ui)));
         }
         response.on_hover_ui(|ui| {
             ui.label(format!(

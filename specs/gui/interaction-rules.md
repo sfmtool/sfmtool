@@ -38,12 +38,38 @@ edits. Other panels follow it:
 the Image Browser and the Scene tree scroll it into view, the Track Table
 scrolls its row into view, and Image Detail reveals a pixel it names under G5. A click never moves the 3D view, never
 raises a panel and never pushes a version. A click on the item already
-selected keeps it selected; nothing toggles off. A click on empty space in the
+selected keeps it selected: a click never toggles. A click on empty space in the
 3D view, or on a part of the photograph in Image Detail where nothing is
 drawn, clears the selection a click there could have made: the image and the
 point in the 3D view, the point in Image Detail. G1, like G2 and G3, applies to
 what a panel shows as current; a picture a panel still draws while the one
 selected loads takes the gestures G13 gives it.
+
+**A Ctrl-click on the item already selected clears that selection.** A
+Ctrl-click on an item not selected selects it as a click does, since each kind
+has one selected item. This is the single-selection form of G12's Ctrl-click,
+which adds an item to a selection or takes it out, so a panel that gains a
+multi-selection extends it rather than changing it; in a list that has a
+multi-selection, a Ctrl-click is G12's. A Ctrl-click is a click with Ctrl held
+and neither Shift nor Alt, and on macOS, Cmd stands for Ctrl, as in G12. It does
+none of a double-click's actions and moves no view: a Ctrl double-click is two
+Ctrl-clicks. A Ctrl-click on empty space names no item and changes nothing. A
+Ctrl-click on a control (G10) or on an Edit History row (G11) does what a click
+does. What a Ctrl-click on the selected item clears, by what the target denotes:
+
+| The target denotes | A Ctrl-click on the selected one clears |
+|---|---|
+| A reconstruction (its Scene tree row) | The image, the camera, the point, and the measurement with its endpoint selected inside it, with one `Cleared selection` row (`AppState::clear_selection`). The reconstruction stays selected, since one is selected whenever one is loaded and the panels show it, and the focused item and its selected observations stay. |
+| An image (a thumbnail, a minibar position, an image row, a frustum, a per-image histogram bin in Camera Intrinsics) | The image. Its camera stays, as it does when the image is cleared any other way (`select_image(None)`). A frustum's click selects the image and its camera, and its Ctrl-click clears only the image. A histogram bin names the image its click would select. |
+| A camera (a Camera Intrinsics row in the Scene tree) | The camera, and the image taken through it with it (`select_camera(None)`). |
+| A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row) | The point. A focused item stays focused. |
+| A stored measurement (a Measurements row, its line in the 3D view or Image Detail) | The measurement and its endpoint. |
+| An endpoint (an endpoint block in Measurement View, its mark in the 3D view or Image Detail) | The endpoint alone: the image and the stored measurement its click selected stay selected, and a focused measurement item stays focused. |
+| An item on the bench (a Bench row) | The focus: the focused item is unfocused, as clearing *Edit* does (`AppState::unfocus_bench_item`). Its node stays selected. |
+
+Both clicks of every target of a kind go through one `AppState::click_*`
+method for that kind, two for an endpoint (a stored measurement's and the
+focused item's), so the panels cannot differ on what a Ctrl-click clears (G8).
 
 **G2. A double-click does what the target stands for, which a click does
 first.** It is the click, then one action chosen by what the target denotes:
@@ -124,7 +150,9 @@ it the anchor. Ctrl-click adds the row to the selection, or takes it out, and
 makes it the anchor. Shift-click selects the rows from the anchor to the row,
 in the order the list shows, in place of the selection. Ctrl+Shift-click adds
 those rows to the selection. On macOS, Cmd stands for Ctrl. Track View's
-observation table is such a list.
+observation table is such a list. A mark that stands for one of its rows, an
+observation's mark in Image Detail's bench layer or its circle on the 3D view's
+bench figure, takes the row's click and Ctrl-click.
 
 **G13. A picture kept while its replacement loads takes no click.** A panel
 that keeps drawing the picture it showed before while the one now selected
@@ -143,6 +171,10 @@ drawn, G1 to G12 apply to it as usual.
 The functions the rules name are the ones every panel calls, which is how a
 rule stays one code path (G8):
 
+- [click.rs](../../crates/sfm-explorer/src/click.rs): `Click`, which of G1's
+  two clicks a click was, read at the click with `Click::now`, and handed to
+  the `AppState::click_*` method of the item's kind, which selects the item
+  or, on a Ctrl-click of the selected one, clears it (G1).
 - [context_menu.rs](../../crates/sfm-explorer/src/context_menu.rs):
   `on_secondary_click`, `on_secondary_click_where` and `once_decided`, which
   open a menu on a right-click and on nothing else (G3).

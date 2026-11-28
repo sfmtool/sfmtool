@@ -333,6 +333,52 @@ fn an_endpoint_blocks_gestures_are_track_views_row_gestures() {
     );
 }
 
+/// A Ctrl-click on an endpoint block reports the endpoint with the Ctrl-click
+/// (G1), which the dock hands to `AppState::click_endpoint`, and a Ctrl
+/// double-click, two Ctrl-clicks, asks for no camera view.
+#[test]
+fn a_ctrl_click_on_an_endpoint_block_reports_the_ctrl_click() {
+    let (mut state, id) = measured_state(Some("m"));
+    let measurement = MeasurementRef::distance(id, 1);
+    state.select_measurement(measurement);
+    let (mut panel, ctx) = settled(&state);
+    let at = panel
+        .name_rect(EndpointSide::B)
+        .expect("endpoint B's name was drawn")
+        .center();
+    let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    run_frame(
+        &mut panel,
+        &ctx,
+        &state,
+        vec![egui::Event::ModifiersChanged(ctrl)],
+    );
+    let twice = clicks(
+        &mut panel,
+        &ctx,
+        &state,
+        at,
+        egui::PointerButton::Primary,
+        2,
+    );
+    let clicked: Vec<_> = twice
+        .iter()
+        .filter(|r| r.select_endpoint.is_some())
+        .collect();
+    assert!(!clicked.is_empty(), "no click was reported");
+    for response in clicked {
+        assert_eq!(
+            response.select_endpoint,
+            Some((measurement, EndpointSide::B))
+        );
+        assert_eq!(response.click, Click::Toggle);
+    }
+    assert!(
+        twice.iter().all(|r| r.look_through.is_none()),
+        "a Ctrl double-click asked for camera view"
+    );
+}
+
 // ── The edited mode ──────────────────────────────────────────────────────
 
 /// The Edit box is drawn clear with a stored measurement selected, and a click

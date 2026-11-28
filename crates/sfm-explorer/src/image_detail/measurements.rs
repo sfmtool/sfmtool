@@ -169,8 +169,11 @@ impl ImageDetail {
             return;
         }
         if press.moved {
+            // A Ctrl press is a Ctrl-click's, and a Ctrl drag moves no handle.
             if let Target::Mark(DrawnId::Item { node, label }, side) = &press.target {
-                if measurement_marks::is_handle(self.measurements.layer(), &press.target) {
+                if measurement_marks::is_handle(self.measurements.layer(), &press.target)
+                    && !press.click.toggles()
+                {
                     response.measurement_gesture = Some(MeasurementGesture::SetEndpoint(
                         crate::bench::measurement::EndpointSet {
                             node: *node,
@@ -206,7 +209,8 @@ impl ImageDetail {
                 );
             }
             target => {
-                response.measurement_gesture = measurement_marks::click_gesture(target, double)
+                response.measurement_gesture =
+                    measurement_marks::click_gesture(target, double, press.click)
             }
         }
     }
@@ -221,7 +225,11 @@ impl ImageDetail {
         at: &Placement,
     ) {
         let mut screen = self.measurement_screen(painter, at);
-        if let Some(press) = self.measurement_press.as_ref().filter(|p| p.moved) {
+        if let Some(press) = self
+            .measurement_press
+            .as_ref()
+            .filter(|p| p.moved && !p.click.toggles())
+        {
             if let Target::Mark(id, side) = &press.target {
                 if measurement_marks::is_handle(self.measurements.layer(), &press.target) {
                     let pos = at.to_panel(at.to_image(press.to));

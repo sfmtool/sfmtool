@@ -16,6 +16,7 @@ use sfmtool_core::reconstruction::PerImageAdjustments;
 use sfmtool_core::CameraIntrinsics;
 
 use crate::action_log::{visibility_text, Layer};
+use crate::click::Click;
 use crate::scene::{CameraRef, ImageRef, SceneNode};
 
 use super::widgets::eye_toggle;
@@ -115,8 +116,9 @@ fn show_camera_rows(ui: &mut egui::Ui, node: &SceneNode, ctx: &NodeContext, out:
                 let row = out.hit(row_id(node.id, &format!("intrinsics_{index}")), row);
                 if row.clicked() {
                     out.response.select_camera = Some(reference);
+                    out.response.click = Click::now(ui);
                 }
-                if row.double_clicked() {
+                if row.double_clicked() && !Click::now(ui).toggles() {
                     out.response.zoom_to_camera = Some(reference);
                 }
                 // The row's menu, with its one entry: a camera model proposal
@@ -382,8 +384,9 @@ fn show_camera_image_rows(
             let row = out.hit(row_id(node.id, &format!("image_{index}")), row);
             if row.clicked() {
                 out.response.select_image = Some(image);
+                out.response.click = Click::now(ui);
             }
-            if row.double_clicked() {
+            if row.double_clicked() && !Click::now(ui).toggles() {
                 out.response.request_camera_view = Some(image);
             }
             if row.hovered() {

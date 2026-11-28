@@ -633,6 +633,7 @@ impl ImageDetail {
                     &panel_to_image(pointer_pos),
                     hit_radius_px,
                 );
+                response.click = crate::click::Click::now(ui);
             }
         }
 

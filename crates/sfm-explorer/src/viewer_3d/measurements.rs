@@ -310,7 +310,8 @@ impl Viewer3D {
                         self.frame_keeping_orientation(&points, current_time);
                     }
                     target => {
-                        self.measurement_gesture = measurement_marks::click_gesture(target, *double)
+                        self.measurement_gesture =
+                            measurement_marks::click_gesture(target, *double, press.click)
                     }
                 }
             }

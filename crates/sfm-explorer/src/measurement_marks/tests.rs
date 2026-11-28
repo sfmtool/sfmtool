@@ -305,29 +305,42 @@ fn the_hit_test_takes_marks_before_lines() {
 
 /// A click on a mark selects its endpoint and a double-click looks through
 /// it; a click on a line selects the measurement; the indicator asks for no
-/// gesture of the dock's.
+/// gesture of the dock's. A Ctrl-click carries its kind to the dock, and a
+/// Ctrl double-click, two Ctrl-clicks, looks through nothing (G1).
 #[test]
 fn a_click_asks_for_what_the_target_stands_for() {
     let id = DrawnId::Stored(MeasurementRef::distance(
         crate::scene::ReconId::from_raw(1),
         0,
     ));
+    let mark = Target::Mark(id.clone(), EndpointSide::B);
+    for click in [Click::Select, Click::Toggle] {
+        assert_eq!(
+            click_gesture(&mark, false, click),
+            Some(MeasurementGesture::SelectEndpoint(
+                id.clone(),
+                EndpointSide::B,
+                click
+            ))
+        );
+        assert_eq!(
+            click_gesture(&Target::Line(id.clone()), false, click),
+            Some(MeasurementGesture::Select(id.clone(), click))
+        );
+        assert_eq!(click_gesture(&Target::Indicator, false, click), None);
+    }
     assert_eq!(
-        click_gesture(&Target::Mark(id.clone(), EndpointSide::B), false),
-        Some(MeasurementGesture::SelectEndpoint(
-            id.clone(),
-            EndpointSide::B
-        ))
-    );
-    assert_eq!(
-        click_gesture(&Target::Mark(id.clone(), EndpointSide::B), true),
+        click_gesture(&mark, true, Click::Select),
         Some(MeasurementGesture::LookThrough(id.clone(), EndpointSide::B))
     );
     assert_eq!(
-        click_gesture(&Target::Line(id.clone()), false),
-        Some(MeasurementGesture::Select(id))
+        click_gesture(&mark, true, Click::Toggle),
+        Some(MeasurementGesture::SelectEndpoint(
+            id,
+            EndpointSide::B,
+            Click::Toggle
+        ))
     );
-    assert_eq!(click_gesture(&Target::Indicator, false), None);
 }
 
 /// Where one headless frame painted `text` as a measurement's hover text with

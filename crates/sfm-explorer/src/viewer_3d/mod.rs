@@ -324,6 +324,9 @@ pub(crate) struct Viewer3D {
     pub(crate) pending_click_is_alt: bool,
     /// Whether the pending click was a double-click (enters camera view mode).
     pub(crate) pending_click_is_double: bool,
+    /// Which of G1's clicks the pending click was, read at the click since
+    /// the pick it waits on lands a frame later.
+    pub(crate) pending_click_kind: crate::click::Click,
     /// Pixels per point at the time of the click request.
     pick_ppp: f32,
     /// Screen rect at the time of the click request.
@@ -591,6 +594,7 @@ impl Viewer3D {
             pending_click: None,
             pending_click_is_alt: false,
             pending_click_is_double: false,
+            pending_click_kind: crate::click::Click::Select,
             pick_ppp: 1.0,
             pick_rect: Rect::NOTHING,
             fly_keys_held: false,

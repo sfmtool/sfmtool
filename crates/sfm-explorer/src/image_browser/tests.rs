@@ -11,6 +11,7 @@ use sfmtool_core::SfmrReconstruction;
 
 use super::{thumbnail_id, ImageBrowser};
 use crate::action_log::ActionLog;
+use crate::click::Click;
 use crate::elide::ELLIPSIS;
 use crate::scene::ReconId;
 use crate::test_support::PaintedText;
@@ -521,4 +522,159 @@ fn animation_keys_leave_a_focused_text_field_alone() {
         vec![key(egui::Key::Space)],
     );
     assert!(browser.animation.playing, "Space plays");
+}
+
+/// One frame of the strip over `recon` with `selected` the selected image and
+/// `events` delivered; returns what the strip asked for.
+fn respond(
+    browser: &mut ImageBrowser,
+    ctx: &egui::Context,
+    recon: &SfmrReconstruction,
+    id: ReconId,
+    selected: Option<usize>,
+    events: Vec<egui::Event>,
+) -> super::ImageBrowserResponse {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(3000.0, 260.0),
+        )),
+        events,
+        ..Default::default()
+    };
+    let scroll = crate::platform::ScrollInput::default();
+    let mut log = ActionLog::default();
+    let mut response = None;
+    crate::test_support::run_frame_headless(ctx, input, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
+            response = Some(browser.show(
+                ui,
+                recon,
+                id,
+                None,
+                selected,
+                &[],
+                &[],
+                &[],
+                None,
+                None,
+                &[],
+                &scroll,
+                None,
+                &mut log,
+            ));
+        });
+    });
+    response.expect("the strip was drawn")
+}
+
+/// Click `times` times at `pos` with `modifiers` held, all in one frame.
+fn clicks_at(pos: egui::Pos2, times: usize, modifiers: egui::Modifiers) -> Vec<egui::Event> {
+    let mut events = vec![
+        egui::Event::ModifiersChanged(modifiers),
+        egui::Event::PointerMoved(pos),
+    ];
+    for _ in 0..times {
+        for pressed in [true, false] {
+            events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            });
+        }
+    }
+    events
+}
+
+/// A Ctrl-click on a thumbnail or on the minibar reports its image with the
+/// Ctrl-click (G1), which the dock hands to `AppState::click_image`; a plain
+/// click reports a click. A Ctrl double-click on a thumbnail is two
+/// Ctrl-clicks and enters no camera view, where a double-click does.
+#[test]
+fn a_ctrl_click_on_a_thumbnail_or_the_minibar_reports_the_ctrl_click() {
+    let recon = load(SEOUL_BULL_V02);
+    let mut browser = ImageBrowser::new();
+    let ctx = egui::Context::default();
+    let id = ReconId::next();
+    let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    let none = egui::Modifiers::NONE;
+    respond(&mut browser, &ctx, &recon, id, Some(3), Vec::new());
+    let at = browser
+        .hit_rect(thumbnail_id(3))
+        .expect("on screen")
+        .center();
+
+    let response = respond(
+        &mut browser,
+        &ctx,
+        &recon,
+        id,
+        Some(3),
+        clicks_at(at, 1, ctrl),
+    );
+    assert_eq!(response.selection_changed, Some(Some(3)));
+    assert_eq!(response.click, Click::Toggle);
+    let response = respond(
+        &mut browser,
+        &ctx,
+        &recon,
+        id,
+        Some(3),
+        clicks_at(at, 1, none),
+    );
+    assert_eq!(response.selection_changed, Some(Some(3)));
+    assert_eq!(response.click, Click::Select);
+
+    let response = respond(
+        &mut browser,
+        &ctx,
+        &recon,
+        id,
+        Some(3),
+        clicks_at(at, 2, ctrl),
+    );
+    assert_eq!(response.click, Click::Toggle);
+    assert_eq!(
+        response.request_camera_view, None,
+        "a Ctrl double-click looked through"
+    );
+    // On a fresh context, so egui does not count these as the third and
+    // fourth clicks of the Ctrl double-click's run.
+    let ctx = egui::Context::default();
+    respond(&mut browser, &ctx, &recon, id, Some(3), Vec::new());
+    let response = respond(
+        &mut browser,
+        &ctx,
+        &recon,
+        id,
+        Some(3),
+        clicks_at(at, 2, none),
+    );
+    assert_eq!(response.request_camera_view, Some(3));
+
+    // The minibar runs along the bottom 20 points of the strip, inside the
+    // panel's margin, with the play button at its left end.
+    let bar = egui::pos2(1500.0, 242.0);
+    let response = respond(
+        &mut browser,
+        &ctx,
+        &recon,
+        id,
+        Some(0),
+        clicks_at(bar, 1, ctrl),
+    );
+    assert!(
+        matches!(response.selection_changed, Some(Some(_))),
+        "the minibar selected nothing"
+    );
+    assert_eq!(response.click, Click::Toggle);
+    respond(
+        &mut browser,
+        &ctx,
+        &recon,
+        id,
+        Some(0),
+        vec![egui::Event::ModifiersChanged(none)],
+    );
 }

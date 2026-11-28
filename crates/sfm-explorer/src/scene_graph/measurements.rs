@@ -18,6 +18,7 @@
 use eframe::egui;
 
 use super::{row_id, NodeContext, TreeOutput, ROW_HEIGHT};
+use crate::click::Click;
 use crate::measurements::{self, MeasurementRef};
 use crate::scene::SceneNode;
 
@@ -85,8 +86,9 @@ pub(super) fn show_measurements_group(
             );
             if response.clicked() {
                 out.response.select_measurement = Some(measurement);
+                out.response.click = Click::now(ui);
             }
-            if response.double_clicked() {
+            if response.double_clicked() && !Click::now(ui).toggles() {
                 out.response.open_measurement = Some(measurement);
             }
             crate::context_menu::on_secondary_click(&response).show(|ui| {

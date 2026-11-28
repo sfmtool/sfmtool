@@ -49,6 +49,7 @@ use sfmtool_core::reconstruction::measurement_endpoint::{
 use sfmtool_core::LengthUnit;
 
 use crate::bench::measurement::AUTO_COMMIT_LABEL;
+use crate::click::Click;
 use crate::document::VersionSerial;
 use crate::measurements::{
     self, DistanceResult, DistanceRow, EndpointSide, ItemReading, MeasurementRef, MINUS,
@@ -91,6 +92,9 @@ pub(crate) struct MeasurementViewResponse {
     pub(crate) hovered_image: Option<ImageRef>,
     /// A measurement link of the empty state was clicked.
     pub(crate) select_measurement: Option<MeasurementRef>,
+    /// Which of G1's clicks made `select_measurement`, `select_endpoint` or
+    /// `select_item_endpoint`.
+    pub(crate) click: Click,
     /// An endpoint block of a stored measurement was clicked: select the
     /// endpoint and its image, and reveal its pixel in Image Detail.
     pub(crate) select_endpoint: Option<(MeasurementRef, EndpointSide)>,
@@ -1382,6 +1386,7 @@ impl MeasurementView {
             self.links.push(link.rect);
             if link.clicked() {
                 response.select_measurement = Some(measurement);
+                response.click = Click::now(ui);
             }
         }
     }
@@ -2112,6 +2117,7 @@ impl EndpointBlock<'_> {
             response.hovered_image = Some(ImageRef::new(self.node.id, image as usize));
         }
         if targets.iter().any(egui::Response::clicked) {
+            response.click = Click::now(ui);
             match self.target {
                 Target::Stored(measurement) => {
                     response.select_endpoint = Some((measurement, self.side))
@@ -2119,7 +2125,9 @@ impl EndpointBlock<'_> {
                 Target::Item(id) => response.select_item_endpoint = Some((id, self.side)),
             }
         }
-        if targets.iter().any(egui::Response::double_clicked) {
+        // A Ctrl double-click is two Ctrl-clicks, and looks through nothing
+        // (G1).
+        if targets.iter().any(egui::Response::double_clicked) && !Click::now(ui).toggles() {
             match self.target {
                 Target::Stored(measurement) => {
                     response.look_through = Some((measurement, self.side))

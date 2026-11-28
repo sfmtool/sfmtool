@@ -25,6 +25,7 @@ use sfmtool_core::{RotQuaternion, Se3Transform, SfmrReconstruction};
 
 use super::{point_style_row_id, row_id, SceneGraphPanel};
 use crate::align::{AlignOptions, AlignSource};
+use crate::click::Click;
 use crate::image_menu::ImageMenuAction;
 use crate::scene::{CameraRef, ImageRef, NodeTint, PointRef, PointStyle, SceneNode, TINT_PALETTE};
 use crate::state::{AppState, CachedSiftFeatures};
@@ -863,14 +864,16 @@ fn a_single_click_on_a_bench_row_selects_its_node_only() {
         &mut state,
         row_id(id, &format!("bench_item_{point}")),
     );
-    assert_eq!(response.select_recon, Some(id));
+    assert_eq!(response.click_bench_item, Some((id, 0)));
+    assert_eq!(response.click, Click::Select);
     assert_eq!(response.edit_bench_item, None);
     assert_eq!(
         panel.take_bench_edit(),
         None,
         "a single click asked for a raise"
     );
-    state.select_recon(id);
+    state.click_bench_item(id, 0, response.click);
+    assert_eq!(state.selected_recon, Some(id));
 
     assert_eq!(versions(&state, id), before, "a click pushed a version");
     assert_eq!(
@@ -4706,4 +4709,163 @@ fn the_scale_entry_is_greyed_while_a_camera_model_proposal_is_open() {
         hovered.contains(&why),
         "{why:?} was not hovered: {hovered:?}"
     );
+}
+
+// ── Ctrl-click (G1) ─────────────────────────────────────────────────────────
+
+/// Ctrl alone, as egui reports it on Windows and Linux (`ctrl` and `command`).
+fn ctrl() -> egui::Modifiers {
+    egui::Modifiers::CTRL | egui::Modifiers::COMMAND
+}
+
+/// Click at `pos` with Ctrl held, `times` times in the frame that releases,
+/// then let Ctrl go. Returns the response of the frame the click landed in.
+fn ctrl_click_at(
+    panel: &mut SceneGraphPanel,
+    ctx: &egui::Context,
+    state: &mut AppState,
+    pos: egui::Pos2,
+    times: usize,
+) -> super::SceneGraphResponse {
+    let held = egui::Event::ModifiersChanged(ctrl());
+    run_frame(
+        panel,
+        ctx,
+        state,
+        vec![held, egui::Event::PointerMoved(pos)],
+    );
+    let mut events = Vec::new();
+    for _ in 0..times {
+        events.extend([press(pos, true), press(pos, false)]);
+    }
+    let response = run_frame(panel, ctx, state, events);
+    let released = egui::Event::ModifiersChanged(egui::Modifiers::NONE);
+    run_frame(panel, ctx, state, vec![released]);
+    response
+}
+
+fn ctrl_click(
+    panel: &mut SceneGraphPanel,
+    ctx: &egui::Context,
+    state: &mut AppState,
+    id: egui::Id,
+    times: usize,
+) -> super::SceneGraphResponse {
+    let pos = panel
+        .hit_rect(id)
+        .unwrap_or_else(|| panic!("{id:?} was not drawn on the previous frame"))
+        .center();
+    ctrl_click_at(panel, ctx, state, pos, times)
+}
+
+/// A Ctrl-click on a reconstruction, image, camera or point row reports the
+/// row's selection with the Ctrl-click, which the dock hands to the row
+/// kind's `AppState::click_*`; a plain click reports a click. A Ctrl
+/// double-click is two Ctrl-clicks: it frames nothing and enters no camera
+/// view.
+#[test]
+fn a_ctrl_click_on_a_row_reports_the_ctrl_click() {
+    let mut state = AppState::new();
+    let id = state.append_node(two_camera_node("/runs/rig.sfmr"));
+    state.select_point(PointRef::new(id, 0));
+    let (mut panel, ctx) = settled(&mut state);
+    set_open(&ctx, row_id(id, "camera_images"), true);
+    set_open(&ctx, row_id(id, "points"), true);
+    run_frame(&mut panel, &ctx, &mut state, Vec::new());
+
+    let response = ctrl_click(&mut panel, &ctx, &mut state, row_id(id, "node_label"), 1);
+    assert_eq!(response.select_recon, Some(id));
+    assert_eq!(response.click, Click::Toggle);
+    let response = ctrl_click(&mut panel, &ctx, &mut state, row_id(id, "image_1"), 1);
+    assert_eq!(response.select_image, Some(ImageRef::new(id, 1)));
+    assert_eq!(response.click, Click::Toggle);
+    let response = ctrl_click(&mut panel, &ctx, &mut state, row_id(id, "intrinsics_1"), 1);
+    assert_eq!(response.select_camera, Some(CameraRef::new(id, 1)));
+    assert_eq!(response.click, Click::Toggle);
+    let response = ctrl_click(
+        &mut panel,
+        &ctx,
+        &mut state,
+        row_id(id, "point_selected"),
+        1,
+    );
+    assert_eq!(response.select_point, Some(PointRef::new(id, 0)));
+    assert_eq!(response.click, Click::Toggle);
+    let response = click(&mut panel, &ctx, &mut state, row_id(id, "image_1"));
+    assert_eq!(response.click, Click::Select);
+
+    for row in ["node_label", "image_1", "intrinsics_1"] {
+        let response = ctrl_click(&mut panel, &ctx, &mut state, row_id(id, row), 2);
+        assert_eq!(response.click, Click::Toggle, "{row}");
+        assert_eq!(
+            response.zoom_to_node, None,
+            "{row}: a Ctrl double-click framed"
+        );
+        assert_eq!(
+            response.zoom_to_camera, None,
+            "{row}: a Ctrl double-click framed"
+        );
+        assert_eq!(
+            response.request_camera_view, None,
+            "{row}: a Ctrl double-click entered camera view"
+        );
+    }
+}
+
+/// A Ctrl-click on a Measurements row reports it with the Ctrl-click, and a
+/// Ctrl double-click puts nothing on the bench and opens no panel.
+#[test]
+fn a_ctrl_click_on_a_measurement_row_reports_the_ctrl_click() {
+    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut panel, ctx) = settled(&mut state);
+    let row = row_id(id, "measurement_distance_1");
+    let response = ctrl_click(&mut panel, &ctx, &mut state, row, 1);
+    let measurement = crate::measurements::MeasurementRef::distance(id, 1);
+    assert_eq!(response.select_measurement, Some(measurement));
+    assert_eq!(response.click, Click::Toggle);
+
+    let response = ctrl_click(&mut panel, &ctx, &mut state, row, 2);
+    assert_eq!(response.open_measurement, None);
+    assert_eq!(panel.take_measurement_open(), None);
+}
+
+/// A Ctrl-click on the focused item's Bench row unfocuses it, as clearing
+/// *Edit* does, and pushes no version; a Ctrl-click on another item's row
+/// selects its node as a click does and focuses nothing; a Ctrl double-click
+/// focuses nothing and raises no panel.
+#[test]
+fn a_ctrl_click_on_the_focused_bench_row_unfocuses_it() {
+    let (mut state, id, point, _) = benched();
+    let focused = state
+        .focused_item_label(id)
+        .expect("the cluster put on last is focused")
+        .to_string();
+    let (mut panel, ctx) = settled(&mut state);
+    let before = versions(&state, id);
+
+    // The point's row, which is not the focused item's.
+    let row = row_id(id, &format!("bench_item_{point}"));
+    let response = ctrl_click(&mut panel, &ctx, &mut state, row, 1);
+    assert_eq!(response.click, Click::Toggle);
+    let (node, position) = response.click_bench_item.expect("the row reported");
+    state.click_bench_item(node, position, response.click);
+    assert_eq!(state.focused_item_label(id), Some(focused.as_str()));
+    assert_eq!(state.selected_recon, Some(id));
+
+    let row = row_id(id, &format!("bench_item_{focused}"));
+    let response = ctrl_click(&mut panel, &ctx, &mut state, row, 1);
+    let (node, position) = response.click_bench_item.expect("the row reported");
+    state.click_bench_item(node, position, response.click);
+    assert_eq!(state.focused_item(), None, "the Ctrl-click kept it focused");
+    assert_eq!(state.selected_recon, Some(id));
+    assert_eq!(
+        versions(&state, id),
+        before,
+        "the Ctrl-click pushed a version"
+    );
+
+    run_frame(&mut panel, &ctx, &mut state, Vec::new());
+    let response = ctrl_click(&mut panel, &ctx, &mut state, row, 2);
+    assert_eq!(response.edit_bench_item, None);
+    assert_eq!(panel.take_bench_edit(), None, "a Ctrl double-click raised");
 }

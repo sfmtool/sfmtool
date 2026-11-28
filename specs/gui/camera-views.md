@@ -445,7 +445,8 @@ On click result:
   - Click a frustum: G1 (`selected_image = Some(idx)`).
   - Double-click a frustum: G2, enter camera view through its image, or
     switch camera when already in camera view.
-  - Click background (non-Alt): G1, which clears the selection.
+  - Click background (neither Alt nor Ctrl held): G1, which clears the
+    selection.
 
 ### Why GPU picking over CPU ray testing
 

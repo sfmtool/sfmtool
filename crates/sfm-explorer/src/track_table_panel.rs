@@ -46,6 +46,7 @@ use std::sync::Arc;
 use sfmtool_core::camera::TileKey;
 use sfmtool_core::EditedReconstruction;
 
+use crate::click::Click;
 use crate::document::VersionSerial;
 use crate::filter_3d::{Filter3dMode, KeptPoints};
 use crate::patch_pictures::crop;
@@ -859,7 +860,8 @@ struct Refreshed {
 /// is no longer borrowed.
 #[derive(Debug, Default)]
 struct Asked {
-    select: Option<PointRef>,
+    /// A row was clicked: its point, and which of G1's clicks it was.
+    select: Option<(PointRef, Click)>,
     /// `Some` while the panel owns the hover: the row under the pointer, or
     /// `None` over no row.
     hover: Option<Option<PointRef>>,
@@ -1028,9 +1030,10 @@ impl TrackTablePanel {
         if let Some((node, document, points)) = asked.picks.take() {
             state.want_reference_picks(node, document, points);
         }
-        if let Some(point) = asked.select {
-            self.seen_selection = Some(point);
-            state.select_point(point);
+        if let Some((point, click)) = asked.select {
+            state.click_point(point, click);
+            // The panel made this selection, so it scrolls nothing into view.
+            self.seen_selection = state.selected_point;
         }
         if let Some(hover) = asked.hover {
             state.hovered_point = hover;
@@ -1892,7 +1895,7 @@ impl RowsView<'_> {
                     );
                 }
                 if response.clicked() {
-                    asked.select = Some(reference);
+                    asked.select = Some((reference, Click::now(ui)));
                 }
                 if response.hovered() && !self.stale {
                     hovered_row = Some(reference);

@@ -141,8 +141,8 @@ The resulting behaviour, stated exhaustively so the tests can be read off it:
 | Select camera `c`, no image selected | `None` | `c` |
 | Select camera `c`, selected image uses `c` | **kept** | `c` |
 | Select camera `c`, selected image uses `c' ≠ c` | **cleared** | `c` |
-| Clear image selection (click empty space, `Esc`) | `None` | **kept** |
-| Clear camera selection (`Esc` again) | **cleared** | `None` |
+| Clear image selection (click empty space, Ctrl-click the selected image, `Esc`) | `None` | **kept** |
+| Clear camera selection (Ctrl-click the selected camera, `Esc` again) | **cleared** | `None` |
 | Select a different reconstruction | filtered to that recon | filtered to that recon |
 | Close the owning node | cleared | cleared |
 
@@ -469,7 +469,8 @@ The node body has a group above the images group, so its two rows read:
 - **Click**: G1 of the interaction rules
   ([interaction-rules.md](interaction-rules.md)),
   `select_camera(Some(CameraRef))` — with the deselect-the-image consequence
-  from the coupling table.
+  from the coupling table. A Ctrl-click on the selected camera's row is
+  `select_camera(None)`, which clears the image with it.
 - **Double-click**: G2 for a set of things, the images using this camera
   (with no check for a camera held for Move Camera, finding 8 of
   [`reports/2026-11-21-gui-interaction-audit.md`](../../reports/2026-11-21-gui-interaction-audit.md)).

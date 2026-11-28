@@ -3450,7 +3450,11 @@ id from a listing; both, neither, and `panel_name` beside `widget` are refused
 at the parse. `mouse_button` is `left` (the default), `middle` or `right`.
 `count` is 1 or 2, since egui reads a third click as a triple click, which no
 widget of this viewer answers. `modifiers` holds any of `shift`, `control`,
-`alt` and `command`. `hover` takes the same target arguments and nothing else,
+`alt` and `command`. A Ctrl-click, which on the item already selected clears
+that selection (G1 of [interaction-rules.md](interaction-rules.md)), is
+`"modifiers": ["command"]`: `command` is Control on Windows and Linux and ⌘ on
+macOS, which is how the viewer reads a Ctrl-click, so `control` makes one only
+off macOS. `hover` takes the same target arguments and nothing else,
 or instead `leave: true` alone (§ "The pointer leaving the window" below).
 
 **What happens.** The pointer events go into egui's input for the coming

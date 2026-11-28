@@ -14,6 +14,7 @@ use crate::test_support::HeldPhotograph;
 use eframe::egui;
 use sfmtool_core::camera::image::ImageU8;
 
+use crate::click::Click;
 use crate::measurement_marks::{DrawnId, MeasurementGesture};
 use crate::measurements::{EndpointSide, MeasurementRef};
 use crate::state::{AppState, FeatureDisplaySettings, IntrinsicsDisplaySettings};
@@ -268,7 +269,8 @@ fn a_mark_owns_its_press_and_answers_a_click_and_a_double_click() {
         gestures(responses),
         vec![MeasurementGesture::SelectEndpoint(
             DrawnId::Stored(m),
-            EndpointSide::A
+            EndpointSide::A,
+            Click::Select
         )]
     );
     let responses = click(&mut detail, &ctx, &state, &photograph, b, 2);
@@ -288,7 +290,10 @@ fn a_mark_owns_its_press_and_answers_a_click_and_a_double_click() {
             a.lerp(b, 0.5),
             1
         )),
-        vec![MeasurementGesture::Select(DrawnId::Stored(m))]
+        vec![MeasurementGesture::Select(
+            DrawnId::Stored(m),
+            Click::Select
+        )]
     );
     // The same click on the feature with no measurement drawn selects its
     // point.

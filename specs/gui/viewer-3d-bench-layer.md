@@ -482,7 +482,10 @@ press that never moves is a click, which on an observation's circle selects that
 row in Track View and anywhere else on the figure does nothing; either way it
 requests no point pick, so it cannot select a point under the handle and unfocus
 the item ([`track-view.md`](track-view.md) § "The selection and the focused
-item"). A gesture that
+item"). A Ctrl press is not taken, so a Ctrl drag zooms the view
+as it does off the figure, but a Ctrl-click on a circle adds that row to the selection or
+takes it out, as a Ctrl-click on the row does (G12), and requests no point pick
+either. A gesture that
 outlives the node it was editing, or that is caught by a background task, is
 dropped.
 

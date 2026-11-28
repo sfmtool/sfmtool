@@ -93,7 +93,8 @@ All four panels share `AppState::selected_image` as the central image selection 
   front ([camera-views.md](camera-views.md#navigating-between-cameras)).
 - **Deselect**: Clicking background in the 3D viewer clears `selected_image` and the
   detail pane shows "No image selected." Re-clicking an already-selected thumbnail keeps
-  it selected (no toggle-off) — thumbnail clicks always set the selection to that image.
+  it selected, and Ctrl-clicking it clears it (G1 of
+  [interaction-rules.md](interaction-rules.md)).
 
 **What changes when `selected_image` changes:**
 - Image Browser: cyan highlight border moves to the new thumbnail
@@ -384,8 +385,10 @@ When the panel is resized (changing thumbnail height), the scroll offset is resc
 so that the image at the center of the viewport stays anchored in place.
 
 **Selection**:
-- Click to select. Clicking an already-selected thumbnail keeps it selected
-  (no toggle). Deselection happens by clicking background in the 3D viewer.
+- Click to select (G1). Clicking an already-selected thumbnail keeps it selected,
+  and Ctrl-clicking it, or the minibar at its position, deselects it. A Ctrl
+  double-click enters no camera view. Clicking background in the 3D viewer also
+  deselects.
 - Selected thumbnail gets a cyan border (matching the 3D viewer's selection color).
 - When `selected_image` changes externally (e.g., frustum click in 3D viewer), the
   browser auto-scrolls to keep the selected thumbnail visible.
@@ -837,7 +840,8 @@ would be seen, not a claim that nothing stands in front of it.
 
 Clicking a mark selects that observation's row in Track View's Edited mode
 ([`track-view.md`](track-view.md) § "Row gestures"): the mark and the row are one observation, so
-clicking either is the one gesture. The layer is on top, so a click it catches
+clicking either is the one gesture. A Ctrl-click on a mark adds its row to the
+selected rows or takes it out, as a Ctrl-click on the row does (G12). The layer is on top, so a click it catches
 does not also select a feature underneath (G7 of the interaction rules,
 [interaction-rules.md](interaction-rules.md)). That holds for every handle below,
 the ones that are no observation's mark included (an outline's corner or edge
@@ -1312,7 +1316,7 @@ image, similar to how the 3D viewer navigates the point cloud but in 2D.
 | Zoom | Ctrl + two-finger scroll | Zoom toward cursor position |
 | Zoom | Ctrl + DM Pan gesture | Zoom |
 | Zoom | DM Zoom gesture | Zoom toward cursor position |
-| Zoom | Double-click off a feature | One step of √2 in, toward the cursor position |
+| Zoom | Double-click off a feature | One step of √2 in, toward the cursor position; a Ctrl double-click, two Ctrl-clicks (G1), does not zoom |
 | Fit | Z key | Reset pan and zoom to fit image in panel |
 | Create Track Here | Ctrl + Shift + left click | Build a track at the clicked pixel, put it on the bench and commit it (see "the context menu" below) |
 
@@ -1341,7 +1345,8 @@ image, similar to how the 3D viewer navigates the point cloud but in 2D.
   keypoint the solve matched to no point -- it is the zoom above. The hit test is the
   click's own, so a double-click stages the point a single click there would
   have selected. Two double-clicks are a doubling of the magnification, and √2
-  is what puts the steps on the round zooms a reader thinks in.
+  is what puts the steps on the round zooms a reader thinks in. A Ctrl
+  double-click is two Ctrl-clicks (G1) and is neither.
 - **A double-click on a tracked feature also moves the 3D viewport's orbit
   target onto its point**, under G4 (`Viewer3D::turn_and_move_target_to`, or
   `Viewer3D::turn_toward_bearing` for a point at infinity, which keeps camera

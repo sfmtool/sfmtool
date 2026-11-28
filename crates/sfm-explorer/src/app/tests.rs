@@ -5,6 +5,7 @@
 //! the state, asked the way the frame asks them.
 
 use super::{selected_point_source, sync_track_rays, track_ray_source};
+use crate::click::Click;
 use crate::scene::{ImageRef, PointRef};
 use crate::state::edits::tests as edits;
 use crate::state::AppState;
@@ -203,8 +204,8 @@ fn a_double_click_on_a_point_stages_it_once_and_raises_track_view() {
     let point = PointRef::new(id, 11);
     state.hide_panel(crate::dock::Tab::TrackView);
 
-    super::apply_point_click(&mut state, point, false);
-    super::apply_point_click(&mut state, point, true);
+    super::apply_point_click(&mut state, point, false, Click::Select);
+    super::apply_point_click(&mut state, point, true, Click::Select);
 
     assert_eq!(state.selected_point, Some(point));
     let bench = state.scene[0].history.current_bench();
@@ -232,9 +233,32 @@ fn a_single_click_on_a_point_only_selects_it() {
     let (mut state, id) = edits::adjustable_state();
     let point = PointRef::new(id, 11);
 
-    super::apply_point_click(&mut state, point, false);
+    super::apply_point_click(&mut state, point, false, Click::Select);
 
     assert_eq!(state.selected_point, Some(point));
+    assert!(state.scene[0].history.current_bench().entries().is_empty());
+}
+
+/// A Ctrl-click on a point in the 3D view selects it where another point is
+/// selected, and on the point already selected deselects it (G1); a click on
+/// the selected point keeps it selected. None of them stages a track.
+#[test]
+fn a_ctrl_click_on_the_selected_point_deselects_it() {
+    let (mut state, id) = edits::adjustable_state();
+    let point = PointRef::new(id, 11);
+    let other = PointRef::new(id, 12);
+
+    super::apply_point_click(&mut state, other, false, Click::Select);
+    super::apply_point_click(&mut state, point, false, Click::Toggle);
+    assert_eq!(state.selected_point, Some(point), "a Ctrl-click selects");
+    super::apply_point_click(&mut state, point, false, Click::Select);
+    assert_eq!(state.selected_point, Some(point), "a click toggled it off");
+    super::apply_point_click(&mut state, point, false, Click::Toggle);
+    assert_eq!(state.selected_point, None, "a Ctrl-click kept it");
+    assert_eq!(
+        texts(&state).last().map(String::as_str),
+        Some("Deselected point")
+    );
     assert!(state.scene[0].history.current_bench().entries().is_empty());
 }
 
@@ -400,8 +424,8 @@ fn the_step_keys_do_nothing_while_a_text_field_holds_the_keyboard() {
 fn ctrl_d_duplicates_the_focused_item() {
     let (mut state, id) = edits::adjustable_state();
     let point = PointRef::new(id, 11);
-    super::apply_point_click(&mut state, point, false);
-    super::apply_point_click(&mut state, point, true);
+    super::apply_point_click(&mut state, point, false, Click::Select);
+    super::apply_point_click(&mut state, point, true, Click::Select);
     let original = state
         .focused_item_label(id)
         .expect("the double-click focused the staged track")

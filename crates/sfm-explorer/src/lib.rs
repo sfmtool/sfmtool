@@ -30,6 +30,7 @@ mod bundle_adjust_prompt;
 mod camera_lock;
 mod camera_model_proposal;
 mod cli;
+mod click;
 mod close_prompt;
 mod cluster_patches;
 mod colormap;

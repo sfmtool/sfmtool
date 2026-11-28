@@ -115,6 +115,9 @@ struct Harness {
     list: List,
     /// The value of the test number box beside Count.
     number: f64,
+    /// The last Scene panel response that reported a reconstruction row's
+    /// click.
+    scene_click: Option<crate::scene_graph::SceneGraphResponse>,
     names: WidgetNames,
     /// The time of the next frame and the seconds each frame takes, when a
     /// test sets them; `None` leaves egui to assume 1/60 s a frame.
@@ -133,6 +136,7 @@ struct Tabs<'a> {
     drags: &'a mut Drags,
     list: &'a mut List,
     number: &'a mut f64,
+    scene_click: &'a mut Option<crate::scene_graph::SceneGraphResponse>,
 }
 
 impl TabViewer for Tabs<'_> {
@@ -149,7 +153,10 @@ impl TabViewer for Tabs<'_> {
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
         match tab {
             Tab::SceneGraph => {
-                self.scene_graph.show(ui, self.state);
+                let response = self.scene_graph.show(ui, self.state);
+                if response.select_recon.is_some() {
+                    *self.scene_click = Some(response);
+                }
             }
             Tab::ImageDetail => {
                 let state = &mut *self.state;
@@ -263,6 +270,7 @@ impl Harness {
             drags: Drags::default(),
             list: List::default(),
             number: 5.0,
+            scene_click: None,
             names: WidgetNames::default(),
             clock: None,
         };
@@ -302,6 +310,7 @@ impl Harness {
             drags,
             list,
             number,
+            scene_click,
             ..
         } = self;
         let mut output = ctx.run_ui(input, |root_ui| {
@@ -320,6 +329,7 @@ impl Harness {
                         drags,
                         list,
                         number,
+                        scene_click,
                     },
                 );
                 state.dock = dock;
@@ -1113,6 +1123,36 @@ fn i_over_image_detail_toggles_the_intrinsics_layer_and_elsewhere_does_not() {
             .any(|row| row.text.starts_with("Intrinsics ") && row.actor == Actor::User),
         "{rows:#?}"
     );
+}
+
+/// A `click` with `command` held reaches a Scene row as a person's Ctrl-click
+/// (⌘-click on macOS) does: the row reports its selection with the Ctrl-click
+/// (G1), and a click without it reports a click.
+#[test]
+fn a_click_with_command_is_a_ctrl_click_on_a_scene_row() {
+    let mut harness = Harness::new();
+    let scene = harness.listing(Some(Tab::SceneGraph));
+    let [x, y] = on_the_demo_row(&scene);
+    let at = [x.round(), y.round()];
+    let demo = harness.state.scene[0].id;
+
+    harness.ok(
+        "click",
+        json!({ "panel_name": "scene", "at_px": at, "modifiers": ["command"] }),
+    );
+    let response = harness
+        .scene_click
+        .take()
+        .expect("the row reported a click");
+    assert_eq!(response.select_recon, Some(demo));
+    assert_eq!(response.click, crate::click::Click::Toggle);
+
+    harness.ok("click", json!({ "panel_name": "scene", "at_px": at }));
+    let response = harness
+        .scene_click
+        .take()
+        .expect("the row reported a click");
+    assert_eq!(response.click, crate::click::Click::Select);
 }
 
 /// The modifiers a call holds are released when it is done, by a click as

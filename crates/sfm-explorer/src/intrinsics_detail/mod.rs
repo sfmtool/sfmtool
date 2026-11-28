@@ -40,6 +40,7 @@
 use std::collections::HashMap;
 
 use crate::camera_model_proposal::CameraModelProposal;
+use crate::click::Click;
 use crate::scene::{CameraRef, ImageRef, SceneNode};
 
 mod derived;
@@ -109,6 +110,10 @@ pub(crate) struct IntrinsicsDetailResponse {
     /// The user clicked the image name in the extrinsics header, or a bin of
     /// a per-image histogram, which selects one of the bin's images.
     pub(crate) select_image: Option<ImageRef>,
+    /// Which of G1's clicks made `select_image`: a Ctrl-click on a bin whose
+    /// next image is the one selected deselects it. The image name in the
+    /// extrinsics header selects with a click.
+    pub(crate) click: Click,
     /// The image a click on the per-image histogram bin under the pointer
     /// would select, for the other panels to highlight.
     pub(crate) hovered_image: Option<ImageRef>,
@@ -149,6 +154,7 @@ impl IntrinsicsDetail {
     ) -> IntrinsicsDetailResponse {
         let mut response = IntrinsicsDetailResponse {
             select_image: None,
+            click: Click::Select,
             hovered_image: None,
             switch_model: None,
             proposal: None,
@@ -346,8 +352,9 @@ impl IntrinsicsDetail {
                 }
             });
 
-        if let Some(picked) = histograms.select {
+        if let Some((picked, click)) = histograms.select {
             response.select_image = Some(ImageRef::new(node.id, picked));
+            response.click = click;
         }
         response.hovered_image = histograms
             .hovered
