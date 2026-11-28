@@ -442,7 +442,10 @@ No command rewrites the workspace file unless the user runs one of these:
 `feature_type`, `feature_options` and `feature_prefix_dir`, so a `.sfmr` written
 from a version 2 workspace holds the object in
 `workspace.contents.feature_options`, and one written from a version 1 workspace
-holds that file's version 1 settings. A `.sfmr` or `.matches` file finds its
+holds that file's version 1 settings. For a workspace file without a
+`feature_type`, the `.sfmr` and `.matches` writers record the type
+`feature_type_for_tool` names for its `feature_tool` and `feature_options`.
+A `.sfmr` or `.matches` file finds its
 `.sift` files through its own record.
 
 A `.sfmr` carries each image's sharpness and gradient structure

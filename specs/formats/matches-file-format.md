@@ -223,7 +223,7 @@ keyed per stored pair); `cluster_patches/` requires the cluster backbone.
     "relative_path": "../workspace",
     "contents": {
       "feature_tool": "colmap",
-      "feature_type": "sift",
+      "feature_type": "sift-colmap",
       "feature_options": {
         "domain_size_pooling": false,
         "max_num_features": null,

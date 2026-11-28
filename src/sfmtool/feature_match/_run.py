@@ -52,7 +52,7 @@ def _run_matching(
     COLMAP-boundary artifact produced on demand by
     :func:`._derive_pairs._run_derive_pairs`.
     """
-    from .._workspace import load_workspace_config
+    from .._workspace import load_workspace_config, recorded_feature_type
     from ..rig.config import _refuse_rig_config
     from ..sift.extract import image_files_to_sift_files
 
@@ -224,7 +224,7 @@ def _run_matching(
         "relative_path": "",
         "contents": {
             "feature_tool": feature_tool,
-            "feature_type": ws_config.get("feature_type", "sift"),
+            "feature_type": recorded_feature_type(ws_config),
             "feature_options": feature_options or {},
             "feature_prefix_dir": feature_prefix_dir or "",
         },
@@ -293,6 +293,7 @@ def _write_clusters_matches(
         read_sift_partial,
         write_clusters_matches,
     )
+    from .._workspace import recorded_feature_type
 
     cluster_count = len(clusters.cluster_starts) - 1
     member_count = len(clusters.member_images)
@@ -357,7 +358,7 @@ def _write_clusters_matches(
             ),
             "contents": {
                 "feature_tool": ws_config.get("feature_tool", "colmap"),
-                "feature_type": ws_config.get("feature_type", "sift"),
+                "feature_type": recorded_feature_type(ws_config),
                 "feature_options": ws_config.get("feature_options") or {},
                 "feature_prefix_dir": ws_config.get("feature_prefix_dir") or "",
             },
