@@ -35,8 +35,8 @@ use crate::{progress_info, progress_note};
 use super::commit::{point_record, CommitError};
 use super::normal::{
     grown_plane_normal, masked_plane_normal, pairwise_flow_normal, GrownPlaneNormalOptions,
-    GrownPlaneOutcome, MaskedPlaneNormalOptions, MaskedPlaneOutcome, NormalError, NormalEstimate,
-    NormalReport, PairwiseFlowNormalOptions, PairwiseFlowOutcome,
+    GrownPlaneOutcome, MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, NormalError,
+    NormalEstimate, NormalReport, PairwiseFlowNormalOptions, PairwiseFlowOutcome,
 };
 use super::read_failure::ReadFailure;
 use super::refit_points::{
@@ -136,11 +136,14 @@ pub enum NormalTurned {
     MaskedPlane {
         /// The Grown Plane stage turned the patch before the masked fit.
         grown_plane_turned: bool,
-        /// How the masked fit ended. Under
-        /// [`MaskedPlaneOutcome::TooFewCells`] and
-        /// [`MaskedPlaneOutcome::NoReference`] the answer is the Grown Plane
-        /// stage's.
+        /// How the masked fit ended.
         outcome: MaskedPlaneOutcome,
+        /// The masked fit's rounds that fitted a tilt and stepped
+        /// ([`MaskedPlaneFit::rounds`](super::MaskedPlaneFit::rounds)). With
+        /// none, the answer is the Grown Plane stage's; a fit that stepped
+        /// and then stopped with too few member cells or no reference view
+        /// keeps where its steps left the plane.
+        masked_rounds: u32,
         /// The member cells the last fitted round read; 0 with no fit.
         member_cells: usize,
         /// The masked fit's `σ` along its weakest direction, degrees; `NaN`
@@ -175,8 +178,9 @@ pub enum NormalLeftUnchanged {
     /// ([`PairwiseFlowOutcome::Unstable`]).
     Unstable,
     /// The masked-plane normal found no plane: its Grown Plane stage left the
-    /// normal as it was, and its masked fit had too few member cells or no
-    /// reference view ([`MaskedPlaneOutcome::TooFewCells`],
+    /// normal as it was, and its masked fit stopped before its first step,
+    /// with too few member cells or no reference view
+    /// ([`MaskedPlaneOutcome::TooFewCells`],
     /// [`MaskedPlaneOutcome::NoReference`]).
     NoMaskedFit,
 }
@@ -309,14 +313,14 @@ impl RefineNormalsReport {
     }
 
     /// Of the turned points, the ones the masked-plane normal's masked fit
-    /// did not fit, so that the answer is its Grown Plane stage's.
+    /// took no step on, so that the answer is its Grown Plane stage's.
     pub fn grown_plane_only(&self) -> usize {
         self.count(|o| {
             matches!(
                 o,
                 RefineNormalsOutcome::Turned {
                     by: NormalTurned::MaskedPlane {
-                        outcome: MaskedPlaneOutcome::TooFewCells | MaskedPlaneOutcome::NoReference,
+                        masked_rounds: 0,
                         ..
                     },
                     ..
@@ -835,6 +839,30 @@ fn asked_points(
     Ok(Some(asked))
 }
 
+/// What the masked-plane normal's report says it did to a point: a turn,
+/// by its Grown Plane stage, its masked fit or both, or
+/// [`NormalLeftUnchanged::NoMaskedFit`] where neither moved the plane.
+///
+/// The masked fit stops with too few member cells or no reference view in
+/// any round, after steps that have already turned the plane as well as
+/// before the first, so whether it fitted is read from the rounds that
+/// stepped, not from how it stopped.
+pub(super) fn masked_plane_turned(
+    fit: &MaskedPlaneFit,
+) -> Result<NormalTurned, NormalLeftUnchanged> {
+    let grown_plane_turned = fit.grown_plane.as_ref().is_some_and(|g| g.turned());
+    if !grown_plane_turned && fit.rounds == 0 {
+        return Err(NormalLeftUnchanged::NoMaskedFit);
+    }
+    Ok(NormalTurned::MaskedPlane {
+        grown_plane_turned,
+        outcome: fit.outcome,
+        masked_rounds: fit.rounds,
+        member_cells: fit.member_cells,
+        sigma_deg: fit.sigma_weak_deg,
+    })
+}
+
 /// One point's refinement: its status, and the record to write where it
 /// changed; `None` where the run was cancelled during the point's step, or
 /// where the step could not read a photograph, which it keeps in `failure`.
@@ -915,22 +943,10 @@ fn refine_one(
                 }
             }
         },
-        NormalEstimate::MaskedPlane(fit) => {
-            let grown_plane_turned = fit.grown_plane.as_ref().is_some_and(|g| g.turned());
-            let fitted = !matches!(
-                fit.outcome,
-                MaskedPlaneOutcome::TooFewCells | MaskedPlaneOutcome::NoReference
-            );
-            if !grown_plane_turned && !fitted {
-                return left(NormalLeftUnchanged::NoMaskedFit);
-            }
-            NormalTurned::MaskedPlane {
-                grown_plane_turned,
-                outcome: fit.outcome,
-                member_cells: fit.member_cells,
-                sigma_deg: fit.sigma_weak_deg,
-            }
-        }
+        NormalEstimate::MaskedPlane(fit) => match masked_plane_turned(fit) {
+            Ok(by) => by,
+            Err(why) => return left(why),
+        },
         other => unreachable!("each step reports its own estimate, not {other:?}"),
     };
 

@@ -5293,7 +5293,8 @@ the options Track View's entry runs:
 - `masked_plane`, the submenu's *Masked Plane*: the grown-plane normal, then
   the plane fitted to only the cells of a square three patch half-extents wide
   that lie on it, each point with no per-cell state; the normal is left
-  unchanged only where neither finds a plane.
+  unchanged only where Grown Plane turns nothing and the masked fit stops
+  before its first step.
 
 Any other `method` is refused at the parse, naming the three.
 

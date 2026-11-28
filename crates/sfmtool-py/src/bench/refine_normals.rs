@@ -97,10 +97,10 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// unchanged, because no view joined or because the turn was a large one on
 /// weak evidence), ``undetermined`` and ``unstable`` (points whose normal the
 /// pairwise-flow normal left unchanged), ``grown_plane_only`` (points the
-/// masked-plane normal turned whose masked fit fitted no plane, so the
-/// answer is its Grown Plane stage's), ``no_masked_fit`` (points whose
-/// normal the masked-plane normal left unchanged, neither stage finding a
-/// plane), ``kept`` (points the step refused or
+/// masked-plane normal turned whose masked fit took no step, so the answer
+/// is its Grown Plane stage's), ``no_masked_fit`` (points whose normal the
+/// masked-plane normal left unchanged: its Grown Plane stage turned nothing
+/// and its masked fit stopped before its first step), ``kept`` (points the step refused or
 /// rendered no bitmap for), ``at_infinity`` and ``not_asked``;
 /// ``median_turn_deg`` (over the turned points; ``nan`` where none was
 /// turned); ``mean_agreement`` (over the points the grown plane turned with
@@ -116,6 +116,9 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// ``chosen_radius`` (patch half-extents) and ``sigma_deg``, or from the
 /// masked-plane normal ``grown_plane_turned``, ``masked_outcome`` (the
 /// masked fit's ``outcome``, as :func:`masked_plane_normal` names it),
+/// ``masked_rounds`` (the masked fit's rounds that stepped; with none the
+/// answer is the Grown Plane stage's, while a fit that stepped and then
+/// stopped with too few cells or no reference keeps where it stepped to),
 /// ``member_cells`` and ``sigma_deg`` (along the weakest direction). A
 /// ``"weak_turn"`` point adds ``turn_deg`` and ``agreement``, the turn not
 /// made and the agreement at the plane not turned to. A point the step
@@ -492,11 +495,13 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
                     NormalTurned::MaskedPlane {
                         grown_plane_turned,
                         outcome,
+                        masked_rounds,
                         member_cells,
                         sigma_deg,
                     } => {
                         p.set_item("grown_plane_turned", grown_plane_turned)?;
                         p.set_item("masked_outcome", outcome.name())?;
+                        p.set_item("masked_rounds", masked_rounds)?;
                         p.set_item("member_cells", member_cells)?;
                         p.set_item("sigma_deg", sigma_deg)?;
                     }

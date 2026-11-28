@@ -253,7 +253,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           masked-plane normal runs the grown-plane normal, then fits the plane \
                           to only the cells of a square three half-extents wide that lie on it, \
                           each point with no per-cell state, and leaves the normal unchanged \
-                          only where neither finds a plane. The stored \
+                          only where Grown Plane turns nothing and the masked fit \
+                          stops before its first step. The stored \
                           bitmap is rendered again and each observation's readings taken again. \
                           The step trusts \
                           the keypoints it is given, so refit_all_points first where they may \

@@ -398,6 +398,7 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes():
         "unchanged",
         "grown_plane_turned",
         "masked_outcome",
+        "masked_rounds",
         "member_cells",
         "sigma_deg",
     }
@@ -411,6 +412,7 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes():
         "no_reference",
     }
     assert turned["member_cells"] > 0 and turned["sigma_deg"] > 0.0
+    assert turned["masked_rounds"] > 0
     assert turned["turn_deg"] > 0.0
     assert report["read"] == 1 and report["turned"] == 1
     assert report["no_masked_fit"] == 0

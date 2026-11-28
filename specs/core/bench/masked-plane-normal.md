@@ -484,13 +484,17 @@ a corner of cells on another plane is classed off and left out of the mask; a
 height under the parallax bar stays a member; an untextured cell is unknown
 and joins the mask only where members enclose it; a ring of off cells cuts the
 members outside it off from the centre; a texture of stripes informs only the
-direction across them; the tilt fit recovers a tilt with each view's offset
+direction across them; a cell near a bar keeps its class at the reading
+before (a member 3.5 σ off stays a member and an off cell 2.5 σ off stays
+off, and a χ² of 4.5 or 3.5 keeps a member or a no-height cell), while with
+no reading before the plain bars class it; the tilt fit recovers a tilt with each view's offset
 free, and from one other view; and, with a reader that renders nothing, the
 rounds converge with each step shorter than the last, a step the read-back
 refuses is halved three times and the plane before it kept, the round limit
 ends the fit after its steps, a round with no textured cell ends `TooFewCells`
-and one with no reference `NoReference` with the start kept, and a warm start's
-first round fits the cells it carries.
+and one with no reference `NoReference` with the start kept, a round with no
+textured cell after a step ends `TooFewCells` where the step left the plane,
+and a warm start's first round fits the cells it carries.
 
 The step is tested end to end in
 [bench/tests/masked_plane_normal.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_normal.rs)

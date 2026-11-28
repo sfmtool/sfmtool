@@ -236,7 +236,7 @@ were turned to a plane the grown-plane normal found with low confidence, which
 the step turns to rather than rejecting; how many the pairwise-flow normal
 read from a single pair, a point with two observations whose one pair had no
 agreement to check; how many the masked-plane normal turned by its Grown
-Plane stage alone, its masked fit having fitted nothing; the points whose
+Plane stage alone, its masked fit having taken no step; the points whose
 normal the step kept, with why (for the grown-plane normal, no view joined or
 a large turn on weak evidence; for the pairwise-flow normal, undetermined or
 unstable, in the glossary's words for those outcomes; for the masked-plane

@@ -337,26 +337,28 @@ fn the_entry_names_the_pairwise_flow_outcomes() {
     );
 }
 
-/// A masked-plane run's sentence names the turned points its masked fit did
-/// not fit, whose answer is Grown Plane's, and the points neither of its
+/// A masked-plane run's sentence names the turned points its masked fit took
+/// no step on, whose answer is Grown Plane's (a fit that stepped and then
+/// stopped short of a plane is not one of them), and the points neither of its
 /// stages found a plane for among those whose normal was left unchanged.
 #[test]
 fn the_entry_names_the_masked_plane_outcomes() {
     use sfmtool_core::bench::MaskedPlaneOutcome;
-    let turned = |outcome| RefineNormalsOutcome::Turned {
+    let turned = |outcome, masked_rounds| RefineNormalsOutcome::Turned {
         turn_deg: 4.0,
         unchanged: false,
         by: NormalTurned::MaskedPlane {
             grown_plane_turned: true,
             outcome,
+            masked_rounds,
             member_cells: 120,
             sigma_deg: 0.5,
         },
     };
     let outcomes = [
-        turned(MaskedPlaneOutcome::Converged),
-        turned(MaskedPlaneOutcome::TooFewCells),
-        turned(MaskedPlaneOutcome::NoReference),
+        turned(MaskedPlaneOutcome::Converged, 5),
+        turned(MaskedPlaneOutcome::TooFewCells, 0),
+        turned(MaskedPlaneOutcome::NoReference, 2),
         RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoMaskedFit),
     ];
     let report = RefineNormalsReport {
@@ -371,7 +373,7 @@ fn the_entry_names_the_masked_plane_outcomes() {
     };
     assert_eq!(
         super::refine_summary(&report),
-        "3 of 4 finite points turned, 2 of them by Grown Plane alone, 1 point left its \
+        "3 of 4 finite points turned, 1 of them by Grown Plane alone, 1 point left its \
          normal unchanged (1 with no plane found), median turn 4.0\u{b0}"
     );
 }

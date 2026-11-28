@@ -97,6 +97,7 @@ pub enum NormalTurned {
     MaskedPlane {
         grown_plane_turned: bool,
         outcome: MaskedPlaneOutcome,
+        masked_rounds: u32, // the masked fit's rounds that stepped
         member_cells: usize,
         sigma_deg: f64,
     },
@@ -245,9 +246,11 @@ method=masked_plane`, each at its default options.
     read at, in patch half-extents, and `sigma_deg` its `σ` along its largest
     axis.
   - `NormalTurned::MaskedPlane`: `grown_plane_turned` says the Grown Plane
-    stage turned the patch, `outcome` is how the masked fit ended (under
-    `TooFewCells` and `NoReference` the answer is the Grown Plane stage's),
-    `member_cells` the cells the last fitted round read and `sigma_deg` the
+    stage turned the patch, `outcome` is how the masked fit ended,
+    `masked_rounds` how many of its rounds fitted a tilt and stepped (with
+    none the answer is the Grown Plane stage's; a fit can stop with
+    `TooFewCells` or `NoReference` after it has stepped, and then keeps where
+    its steps left the plane), `member_cells` the cells the last fitted round read and `sigma_deg` the
     masked fit's `σ` along its weakest direction.
 - `LeftUnchanged(NoneJoined)`: no view joined the plane, or the reference-view
   rule found no reference, so there is no plane and no agreement. The point
@@ -265,8 +268,8 @@ method=masked_plane`, each at its default options.
   direction (`PairwiseFlowOutcome::Unstable`). The point keeps every column
   it had.
 - `LeftUnchanged(NoMaskedFit)`: the masked-plane normal found no plane: its
-  Grown Plane stage left the normal as it was and its masked fit had too few
-  member cells or no reference view. The point keeps every column it had.
+  Grown Plane stage left the normal as it was and its masked fit stopped
+  before its first step, with too few member cells or no reference view. The point keeps every column it had.
 - `NotRefined(NormalError)`: the step refused the point (fewer than two
   observations, for one), and it keeps every column it had.
 - `NoBitmap`: the step turned the patch but rendered no bitmap, in a value that
@@ -282,7 +285,7 @@ The counts are read off the statuses: `read` (every status but `AtInfinity`
 and `NotAsked`), `turned`, `unchanged`, `low_confidence` (of the points the
 grown plane turned), `single_pair` (of the points the pairwise-flow normal
 turned), `grown_plane_only` (of the points the masked-plane normal turned,
-those whose masked fit fitted nothing), `none_joined`, `weak_turn`,
+those whose masked fit took no step), `none_joined`, `weak_turn`,
 `undetermined`, `unstable`, `no_masked_fit`, `kept`
 (`NotRefined` and `NoBitmap`), `at_infinity`, `not_asked`, `with_error(is)`,
 `median_turn_deg` (over every turned point, whichever step turned it; `NaN` where none
@@ -553,7 +556,8 @@ names its outcomes. A turned point's dict adds `turn_deg` and `unchanged`,
 and `joined`, `low_confidence` and `agreement` where the grown plane turned
 it, `single_pair`, `chosen_radius` and `sigma_deg` where the pairwise-flow
 normal did, or `grown_plane_turned`, `masked_outcome` (the masked fit's
-outcome word), `member_cells` and `sigma_deg` where the masked-plane normal
+outcome word), `masked_rounds`, `member_cells` and `sigma_deg` where the
+masked-plane normal
 did; a `"weak_turn"` one adds `turn_deg` and `agreement`; a refused
 one adds `error`, the `NormalError`'s name in snake case, and `reason`, its
 sentence. There is no point map, since no index moves.
@@ -608,7 +612,12 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   converged, its record the one the bench's `masked_plane_normal` and
   `commit` write for that point alone; a per-cell state in the options, which
   would end the fit with too few cells were it read, is not passed on; and on
-  the flat wall the point is `NoMaskedFit` and keeps its record.
+  the flat wall the point is `NoMaskedFit` and keeps its record. Whether a
+  masked-plane report is a turn is read from the rounds its masked fit
+  stepped: a fit that stepped and then stopped with too few cells or no
+  reference is the masked fit's turn without the Grown Plane stage, one that
+  stopped before its first step is `NoMaskedFit` without it and a turn by
+  Grown Plane alone with it, and `grown_plane_only` counts only the last.
 - **The agreement**: each of the three points turned on the textured plane has
   an agreement over 0.5 and at most 1, and `mean_agreement` is their mean; on
   the flat wall no point is turned and `mean_agreement` is `NaN`.

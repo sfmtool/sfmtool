@@ -956,6 +956,7 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
                 outcome,
                 member_cells,
                 sigma_deg,
+                ..
             },
         ..
     } = *outcome_of(&report, p)
@@ -999,6 +1000,100 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
     );
     assert_eq!(report.no_masked_fit(), 1);
     assert!(record_of(&flat, 0).agrees_with(&record_of(&out, 0)));
+}
+
+/// Whether the masked-plane normal turned a point is read from the rounds its
+/// masked fit stepped, not from how it stopped: a fit that stepped and then
+/// found too few member cells or lost its reference is a turn by the masked
+/// fit, even where the Grown Plane stage turned nothing; one that stopped
+/// before its first step is no turn without the Grown Plane stage, and a turn
+/// by Grown Plane alone with it. The fits are a real run's report with its
+/// ending replaced; the masked fit's own tests show such endings happen after
+/// a step (`too_few_cells_after_a_step_keeps_where_the_step_left_the_plane`).
+#[test]
+fn a_masked_fit_is_a_turn_when_it_stepped_whatever_ended_it() {
+    use crate::bench::refine_normals::masked_plane_turned;
+    use crate::bench::{masked_plane_normal, MaskedPlaneFit, MaskedPlaneNormalOptions};
+    let scene = plane_scene();
+    let recon = tilted_value(&scene, &three_points(), 25.0);
+    let edited = EditedReconstruction::new(Arc::new(recon));
+    let track = track_of_point(&edited, 0, None).expect("a live point");
+    let (_, report) = masked_plane_normal(
+        &track,
+        &edited,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &MaskedPlaneNormalOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the step runs");
+    let NormalEstimate::MaskedPlane(fit) = &report.estimate else {
+        panic!("a masked-plane estimate");
+    };
+    assert!(
+        fit.rounds > 0 && fit.grown_plane.as_ref().is_some_and(|g| g.turned()),
+        "{fit}"
+    );
+    let ended = |outcome, rounds, grown_plane| MaskedPlaneFit {
+        outcome,
+        rounds,
+        grown_plane,
+        ..(**fit).clone()
+    };
+    let grown = fit.grown_plane.clone();
+    for outcome in [
+        MaskedPlaneOutcome::TooFewCells,
+        MaskedPlaneOutcome::NoReference,
+    ] {
+        // Stepped twice, then stopped: the masked fit's turn.
+        assert_eq!(
+            masked_plane_turned(&ended(outcome, 2, None)),
+            Ok(NormalTurned::MaskedPlane {
+                grown_plane_turned: false,
+                outcome,
+                masked_rounds: 2,
+                member_cells: fit.member_cells,
+                sigma_deg: fit.sigma_weak_deg,
+            })
+        );
+        // Stopped before a step, with nothing from Grown Plane: no turn.
+        assert_eq!(
+            masked_plane_turned(&ended(outcome, 0, None)),
+            Err(NormalLeftUnchanged::NoMaskedFit)
+        );
+        // Stopped before a step after Grown Plane turned it: Grown Plane's.
+        let by = masked_plane_turned(&ended(outcome, 0, grown.clone()));
+        assert!(
+            matches!(
+                by,
+                Ok(NormalTurned::MaskedPlane {
+                    grown_plane_turned: true,
+                    masked_rounds: 0,
+                    ..
+                })
+            ),
+            "{by:?}"
+        );
+    }
+    // The count of turns by Grown Plane alone reads the same rounds.
+    let turned = |by| RefinedNormal {
+        index: 0,
+        outcome: RefineNormalsOutcome::Turned {
+            turn_deg: 1.0,
+            unchanged: false,
+            by,
+        },
+    };
+    let report = RefineNormalsReport {
+        points: [
+            ended(MaskedPlaneOutcome::TooFewCells, 2, grown.clone()),
+            ended(MaskedPlaneOutcome::TooFewCells, 0, grown.clone()),
+        ]
+        .iter()
+        .map(|f| turned(masked_plane_turned(f).expect("a turn")))
+        .collect(),
+    };
+    assert_eq!(report.grown_plane_only(), 1);
 }
 
 // ---- The bitmap is the render of the stored frame -----------------------------

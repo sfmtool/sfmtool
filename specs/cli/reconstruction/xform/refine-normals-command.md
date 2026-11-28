@@ -157,7 +157,7 @@ low-confidence count, no view joined and a large turn on weak evidence):
   Turned 180 of 266 normals (median turn 12.9°; 10 from a single pair); left unchanged: 78 undetermined, 8 unstable, 0 refused or with no bitmap; 14 at infinity skipped
 ```
 
-With `method=masked_plane`, the turned points whose masked fit fitted nothing,
+With `method=masked_plane`, the turned points whose masked fit took no step,
 so that their answer is the Grown Plane stage's, and the points neither stage
 found a plane for take that place, as in:
 
@@ -171,7 +171,7 @@ turn and, for the grown plane, the mean agreement (the mean robust grid ZNCC of
 the views in each turned point's plane, `n/a` where no turned point has one)
 and the low-confidence count, for the pairwise-flow normal, how many of the
 turned points it read from a single pair, or, for the masked-plane normal, how
-many of the turned points its masked fit did not fit. The refused count follows the
+many of the turned points its masked fit took no step on. The refused count follows the
 step's reasons for leaving a normal unchanged, and the at-infinity count is
 printed only when it is not zero. The figures above are the seoul_bull ground
 truth's. With the grown plane the run takes about 0.4 s on that file and 2 s

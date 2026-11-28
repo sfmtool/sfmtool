@@ -504,3 +504,112 @@ fn no_member_cells_or_no_reference_keeps_the_start() {
     assert_eq!(fitted.normal, start);
     assert!(fitted.state.is_none());
 }
+
+/// A cell near a bar keeps the class it had at the reading before: a member
+/// 3.5 σ off the plane stays a member until it clears the 3 σ bar by the
+/// hysteresis's 1 σ, an off cell 2.5 σ off stays off until it falls that far
+/// under it, and the χ² bar of 4 moves by the same factor, 4/3, either way.
+/// With no reading before, the plain bars class each cell.
+#[test]
+fn a_cell_near_a_bar_keeps_the_class_it_had() {
+    let grid = grid();
+    let cell = at(&grid, 5, 5);
+    // Unit information along both axes: a height's σ is 1 / √(Σ |b|²), and
+    // a few σ of height moves the widest view well over the 1 px bar.
+    let unit = [1.0, 0.0, 1.0];
+    let sigma = 1.0
+        / PARALLAX
+            .iter()
+            .map(|b| b[0] * b[0] + b[1] * b[1])
+            .sum::<f64>()
+            .sqrt();
+    let class_of = |views: &[ViewCells], before: Option<MaskedPlaneCellClass>| {
+        let earlier = before.map(|c| {
+            let mut classes = vec![MaskedPlaneCellClass::Member; grid.cells()];
+            classes[cell] = c;
+            classes
+        });
+        summarise(
+            &ReferenceCells::covering(vec![1.0; grid.cells()]),
+            views,
+            &grid,
+            earlier.as_deref(),
+            &MaskedPlaneNormalOptions::default(),
+        )
+        .classes[cell]
+    };
+    let at_height = |z: f64| views(&grid, |k| if k == cell { z * sigma } else { 0.0 }, |_| unit);
+    use MaskedPlaneCellClass::{Member, NoHeight, Off};
+    let high = at_height(3.5);
+    assert_eq!(class_of(&high, None), Off);
+    assert_eq!(class_of(&high, Some(Member)), Member);
+    assert_eq!(class_of(&high, Some(Off)), Off);
+    let low = at_height(2.5);
+    assert_eq!(class_of(&low, None), Member);
+    assert_eq!(class_of(&low, Some(Off)), Off);
+    assert_eq!(class_of(&low, Some(Member)), Member);
+
+    // A shift across the first view's parallax is no height and costs its
+    // whole square as χ², over the five degrees of freedom of three views'
+    // two directions less the height.
+    let misfit = |chi2: f64| {
+        let mut v = views(&grid, |_| 0.0, |_| unit);
+        v[0].shift[cell] = [0.0, (5.0 * chi2).sqrt()];
+        v
+    };
+    let over = misfit(4.5);
+    assert_eq!(class_of(&over, None), NoHeight);
+    assert_eq!(class_of(&over, Some(Member)), Member);
+    let under = misfit(3.5);
+    assert_eq!(class_of(&under, None), Member);
+    assert_eq!(class_of(&under, Some(NoHeight)), NoHeight);
+}
+
+/// A fit can stop with too few member cells after it has stepped: the first
+/// round's cells are textured and fit a tilt, the second's carry no texture.
+/// The fit ends `TooFewCells` where its step left the plane, not at its
+/// start, and the step is counted.
+#[test]
+fn too_few_cells_after_a_step_keeps_where_the_step_left_the_plane() {
+    let grid = grid();
+    let start = Vector3::z();
+    let target = Vector3::new(0.15, -0.1, 1.0).normalize();
+    let reads = std::cell::Cell::new(0);
+    let mut textured = reader(&grid, target, |_| 0.9, &reads);
+    let options = MaskedPlaneNormalOptions::default();
+    let fading = |n: Vector3<f64>, before: Option<&[MaskedPlaneCellClass]>, round: u32| {
+        if round == 0 {
+            return textured(n, before, round);
+        }
+        let (x, y) = axes(n);
+        let analysis = summarise(
+            &ReferenceCells::covering(vec![1.0; grid.cells()]),
+            &views(&grid, |_| 0.0, |_| [0.0; 3]),
+            &grid,
+            before,
+            &options,
+        );
+        Ok(Some(Reading {
+            analysis,
+            normal: n,
+            x_axis: x,
+            y_axis: y,
+        }))
+    };
+    let fitted = rounds(
+        start,
+        &grid,
+        MaskedPlaneWarmStart::NotGiven,
+        &options,
+        fading,
+    )
+    .expect("no reader error");
+    assert_eq!(fitted.outcome, MaskedPlaneOutcome::TooFewCells);
+    assert_eq!(fitted.steps.len(), 1);
+    assert!(
+        (degrees(fitted.normal, start) - fitted.steps[0]).abs() < 1e-9,
+        "the answer is the stepped plane: {}° from the start, step {}°",
+        degrees(fitted.normal, start),
+        fitted.steps[0]
+    );
+}
