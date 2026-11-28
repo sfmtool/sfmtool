@@ -51,7 +51,7 @@ that read no photograph in
 [bench/steps.rs](../../../crates/sfmtool-core/src/bench/steps.rs), the
 reading in
 [bench/evaluate.rs](../../../crates/sfmtool-core/src/bench/evaluate.rs), the
-fit in [bench/fit.rs](../../../crates/sfmtool-core/src/bench/fit.rs), the two
+fit in [bench/fit.rs](../../../crates/sfmtool-core/src/bench/fit.rs), the
 normal steps in [bench/normal.rs](../../../crates/sfmtool-core/src/bench/normal.rs),
 the finite-versus-bearing test the fit and the upgrade share in
 [bench/classify.rs](../../../crates/sfmtool-core/src/bench/classify.rs), the

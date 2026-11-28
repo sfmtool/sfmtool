@@ -204,7 +204,7 @@ more per point, a dense optical flow per pair of views per round: a median
 of 1.3 s of one thread per point on kerry_park and 4.4 s on dino_dog_toy
 ([`pairwise-flow-normal.md`](pairwise-flow-normal.md) § "Implementation
 notes"), against 6 to 8 ms per observation for the grown plane (§ "Run
-time"). The viewer's *Refine All Normals* submenu offers both steps at their
+time"). The viewer's *Refine All Normals* submenu offers these two steps at their
 default options, as its *Grown Plane* and *Pairwise Flow* entries and the
 wire's `method`
 ([`../../gui/edits/refine-all-normals.md`](../../gui/edits/refine-all-normals.md));
@@ -285,7 +285,7 @@ turned), `grown_plane_only` (of the points the masked-plane normal turned,
 those whose masked fit fitted nothing), `none_joined`, `weak_turn`,
 `undetermined`, `unstable`, `no_masked_fit`, `kept`
 (`NotRefined` and `NoBitmap`), `at_infinity`, `not_asked`, `with_error(is)`,
-`median_turn_deg` (over every turned point, either step's; `NaN` where none
+`median_turn_deg` (over every turned point, whichever step turned it; `NaN` where none
 was turned) and `mean_agreement`.
 
 **The agreement** of a point is the mean robust grid ZNCC (`grid_zncc`) of
@@ -437,7 +437,7 @@ The points are refined in parallel over the rayon pool, one point per task,
 taken in the bulk kernels' point order, by reference image and then by the
 reference keypoint's row and column
 ([camera/view-region-pyramids.md](../camera/view-region-pyramids.md#rust-api)),
-with the results collected by point index, for either step. The
+with the results collected by point index, for every step. The
 pairwise-flow normal's own parallel work, its crops over views and its pairs,
 runs on the same pool inside the point's task, and its answer does not depend
 on the thread count either. Every point's step reads only the

@@ -5313,14 +5313,15 @@ them on the turned patches.
 
 Its `report` is the Action Log sentence, which counts the per-point statuses:
 the points turned out of the finite points, how many of them agree with what
-was stored, how many were turned to a plane found with low confidence and how
-many were read from a single pair, the points whose normal the step kept with
-why (no view joined, a large turn on weak evidence, undetermined or
-unstable), the points left as they were with
+was stored, how many were turned to a plane found with low confidence, how
+many were read from a single pair and how many were turned by Grown Plane
+alone, the points whose normal the step kept with why (no view joined, a large
+turn on weak evidence, undetermined, unstable or no plane found), the points
+left as they were with
 the reason for each, the points at infinity skipped, and the median turn.
 
 It refuses in `AppState`'s own words, which are the words the greyed `Refine
-All Normals` entry in the Scene tree carries for either step, for the reasons `refit_all_points`
+All Normals` entry in the Scene tree carries for every step, for the reasons `refit_all_points`
 refuses for and in its order: a reconstruction whose observations are `.sift`
 feature indexes with no inline keypoint (the sentence names `Convert to
 Embedded Patches`), one whose points carry no patch frame, and one with no

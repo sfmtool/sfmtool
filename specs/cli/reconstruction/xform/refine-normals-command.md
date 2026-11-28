@@ -224,11 +224,11 @@ operation.
 ## Testing
 
 [`tests/xform/test_refine_normals.py`](../../../../tests/xform/test_refine_normals.py)
-checks the option's value: bare is the grown plane, `method=` chooses either
+checks the option's value: bare is the grown plane, `method=` chooses each
 step, written separated or joined on the command line, and any other key, an
 unknown or hyphenated method and a malformed `method` are usage errors, refused
 on the command line before the reconstruction is loaded; the summary lines of
-both steps; on two points of the seoul_bull ground truth, one of them at
+the three steps; on two points of the seoul_bull ground truth, one of them at
 infinity, that the pairwise-flow normal turns the finite normal to a normal
 other than the grown plane's, moves no point, skips the point at infinity and
 prints its own summary; that the transform's progress counter reaches every
