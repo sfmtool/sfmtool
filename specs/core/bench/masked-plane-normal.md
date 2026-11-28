@@ -526,10 +526,10 @@ The binding is tested in
 on a ground-truth point: the report carries both stages and the masked fit
 starts where Grown Plane leaves the patch, `start="given"` starts from the given
 normal, a returned state is taken back and one for another half-extent is
-ignored, three calls each handed the last one's track and state on a
-four-view point skip the Grown Plane stage and turn the patch less than half a
-degree each after the first, and bad settings, a bad class word and a cluster
-are refused.
+ignored, on a four-view point the two calls after a first, each handed the
+track and state the call before returned, skip the Grown Plane stage and turn
+the patch less than half a degree each, and bad settings, a bad class word and
+a cluster are refused.
 
 ## Non-goals
 

@@ -906,10 +906,10 @@ that track passes it back, so the Grown Plane stage is skipped, the masked
 fit starts from where the last press left the patch, the classes continue
 where they were and the first round fits the cells the last one did. Run
 again from a masked fit's answer, the Grown Plane stage can turn the patch
-outside the masked fit's reach, and the presses would not settle. It is passed only while the track
-still carries that patch frame: any other change that places the patch, such
-as another normal entry, *Fit*, a drag of the outline or the normal, or an
-Undo or Redo to a version where the patch stands elsewhere, leaves the state
+outside the masked fit's reach, and the presses would not settle. It is passed
+only while the track still carries that patch frame: any other change that
+places the patch, such as another normal entry, *Fit*, a drag of the outline
+or the normal, or an Undo or Redo to a version where the patch stands elsewhere, leaves the state
 unused, and the press starts afresh. A Redo back onto the step's own version
 finds the frame again and uses the state. Closing or replacing the
 reconstruction forgets its states. The state is not part of any version and is

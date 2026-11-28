@@ -48,16 +48,18 @@ folded into the spec.
 - **Repeated calls that do not settle.** A call given the state an earlier
   call left skips the Grown Plane stage, so a run of calls on one patch is the
   masked fit alone, each from the last answer. On most points the answers then
-  stay within a tenth of a degree of each other. On about a quarter of the
-  points of the ground truths they still move by more than a degree between
-  calls, and on about a tenth by more than five; two-view tracks move about
-  twice as often as the rest. On those points two calls in three end at a
-  reversal (against one in eight on the points that settle), and the next call
-  starts at the middle of the last swing, its hysteresis carried over, and
-  swings again; others end with too few member cells. Whether a call
-  that ends at a reversal should report the normal as not settled (as the
-  pairwise-flow normal says unstable), take the mean of the calls' answers, or
-  stop turning once the step falls under the reported σ, is open.
+  stay within a tenth of a degree of each other. In runs of six calls, each
+  handed the last call's track and state, on about 60 points of each of the
+  three ground truths, about a quarter of the points still move by more than a
+  degree between later calls, and about a tenth by more than five; two-view
+  tracks move about twice as often as the rest. On those points two calls in
+  three end at a reversal (against one in eight on the points that settle),
+  and the next call starts at the middle of the last swing, its hysteresis
+  carried over, and swings again; others end with too few member cells.
+  Whether a call that ends at a reversal should report the normal as not
+  settled (as the pairwise-flow normal says unstable), take the mean of the
+  calls' answers, or stop turning once the step falls under the reported σ, is
+  open.
 - **Storing the per-cell heights.** The per-cell state (the classes, the
   heights and the selected cells) is returned in the report and held in memory
   by a caller such as the viewer, and is not written to the `.sfmr` file. A

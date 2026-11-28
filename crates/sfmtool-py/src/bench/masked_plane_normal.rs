@@ -195,9 +195,9 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// round's), or ``None``. A state the step can use also skips the Grown Plane
 /// stage under ``start="grown_plane"``: it belongs to the placement it was
 /// left at, which is a masked fit's answer, so pass it only for the track the
-/// call that returned it gave back. Settings outside what the step takes are refused
-/// before the photographs are decoded. ``images`` and the last four keywords
-/// are :func:`fit`'s, and set the reading the step ends with.
+/// call that returned it gave back. Settings outside what the step takes are
+/// refused before the photographs are decoded. ``images`` and the last four
+/// keywords are :func:`fit`'s, and set the reading the step ends with.
 ///
 /// Returns ``(EditableTrack, report)``, the report described under
 /// :func:`grid_plane_normal`. Here ``estimate`` has ``kind``

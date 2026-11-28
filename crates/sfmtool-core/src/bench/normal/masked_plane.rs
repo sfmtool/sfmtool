@@ -300,10 +300,10 @@ impl MaskedPlaneNormalOptions {
 /// the normal it leaves the patch at, unless
 /// [`MaskedPlaneNormalOptions::warm_start`] holds a state the step can use,
 /// when the Grown Plane stage is skipped; under [`MaskedPlaneStart::Given`],
-/// or with that state, it starts from the patch's own normal. The masked fit reads up to
-/// [`MaskedPlaneNormalOptions::max_views`] `in` views, one per image: the
-/// one nearest the mean viewing direction is the reference, and each next
-/// the farthest in angle from those chosen. Each round renders them on the
+/// or with that state, it starts from the patch's own normal. The masked fit
+/// reads up to [`MaskedPlaneNormalOptions::max_views`] `in` views, one per
+/// image: the one nearest the mean viewing direction is the reference, and
+/// each next the farthest in angle from those chosen. Each round renders them on the
 /// current plane over the read square, finds each view's own offset, and
 /// cuts the square into cells; per cell and view, the shift beyond the
 /// offset is searched for by ZNCC and its information taken from the
