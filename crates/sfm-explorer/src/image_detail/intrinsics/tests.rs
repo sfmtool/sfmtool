@@ -508,6 +508,20 @@ fn panel_frame_with_input(
     intrinsics: &mut IntrinsicsDisplaySettings,
     input: egui::RawInput,
 ) -> Vec<egui::Shape> {
+    panel_frame_with_keyboard(node, sift, image, feature_display, intrinsics, input, false)
+}
+
+/// The same frame, and with `keyboard_taken` a text input elsewhere in the
+/// window holding the keyboard while the input arrives.
+fn panel_frame_with_keyboard(
+    node: &crate::scene::SceneNode,
+    sift: &crate::state::CachedSiftFeatures,
+    image: &sfmtool_core::camera::image::ImageU8,
+    feature_display: &crate::state::FeatureDisplaySettings,
+    intrinsics: &mut IntrinsicsDisplaySettings,
+    input: egui::RawInput,
+    keyboard_taken: bool,
+) -> Vec<egui::Shape> {
     let mut detail = super::super::ImageDetail::new();
     let ctx = egui::Context::default();
 
@@ -548,6 +562,10 @@ fn panel_frame_with_input(
     warm.textures_delta.clear();
 
     let mut output = ctx.run_ui(input, |ui| {
+        if keyboard_taken {
+            ui.ctx()
+                .memory_mut(|m| m.request_focus(egui::Id::new("a_field_being_typed_into")));
+        }
         detail.show(
             ui,
             node.edited(),
@@ -724,6 +742,22 @@ fn i_toggles_the_layer_while_the_pointer_is_over_the_panel() {
         press_i(egui::pos2(-40.0, -40.0)),
     );
     assert!(settings.enabled);
+
+    // A text input elsewhere that has the keyboard keeps the letter, even with
+    // the pointer over the panel.
+    panel_frame_with_keyboard(
+        &node,
+        &sift,
+        &image,
+        &feature_display,
+        &mut settings,
+        press_i(egui::pos2(450.0, 350.0)),
+        true,
+    );
+    assert!(
+        settings.enabled,
+        "`I` typed into a text field toggled the layer"
+    );
 }
 
 /// The human's `I` is one `Display` entry, in the words

@@ -615,7 +615,8 @@ row reads `Change field`, its scale list applies to the change arrows, and the
 footer reads `max change 0.69 px` with the count of nodes past the current
 camera's trusted bound.
 
-`I` toggles the layer while the pointer is over the Image Detail panel. It is a
+`I` toggles the layer while the pointer is over the Image Detail panel and no
+text input or number box has the keyboard, which keeps the letter. It is a
 control users flip often, because it composes with the feature modes — that is
 the reason it is a layer — and `I` is free there (the panel binds only `Z`).
 
@@ -1894,7 +1895,8 @@ Two caveats remain, both named in the tests rather than left implicit:
   layer moves by rasterizing `°`, `·` and `×` before the colorbar's labels reach
   the atlas — so text is compared by position and string, not by debug form.
 - `I` over the panel toggles the layer, is a toggle rather than a latch, and
-  does nothing with the pointer outside the panel. Driven through the same whole
+  does nothing with the pointer outside the panel or while a text input
+  elsewhere has the keyboard. Driven through the same whole
   frame, which needs a warm-up pass first: egui resolves hover against the
   previous pass's widget rects, so on a fresh context's first frame nothing is
   hovered and neither `I` nor the panel's existing `Z` would fire.

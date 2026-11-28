@@ -56,8 +56,9 @@ impl ImageDetail {
             self.clamp_pan(display_size, panel_size);
         }
 
-        // Z key to reset view (when panel is hovered)
-        if pointer_over {
+        // Z key to reset view (when panel is hovered), unless a text input or
+        // number box has the keyboard, which keeps the letter.
+        if pointer_over && !ui.ctx().egui_wants_keyboard_input() {
             let z_pressed = ui.input(|i| i.key_pressed(egui::Key::Z));
             if z_pressed {
                 self.reset_view();

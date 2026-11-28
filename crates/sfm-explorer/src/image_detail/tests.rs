@@ -245,6 +245,68 @@ fn a_view_reset_forgets_the_extent_it_was_measured_against() {
     assert_eq!(detail.pan, egui::Vec2::ZERO);
 }
 
+/// `Z` over the panel fits the view, unless a text input elsewhere in the
+/// window has the keyboard: then the letter is the field's.
+#[test]
+fn z_fits_the_view_only_while_no_text_input_has_the_keyboard() {
+    let node = demo_node("/runs/demo.sfmr");
+    let image = pixels(8, 8);
+    let ctx = egui::Context::default();
+    let mut detail = ImageDetail::new();
+    let feature_display = FeatureDisplaySettings::default();
+    let mut intrinsics_display = IntrinsicsDisplaySettings::default();
+    let z = egui::Event::Key {
+        key: egui::Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut press_z = |detail: &mut ImageDetail, keyboard_taken: bool| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, PANEL)),
+            events: vec![z.clone()],
+            ..Default::default()
+        };
+        crate::test_support::run_frame_headless(&ctx, input, |ui| {
+            if keyboard_taken {
+                ui.ctx()
+                    .memory_mut(|m| m.request_focus(egui::Id::new("a_field_being_typed_into")));
+            }
+            detail.show(
+                ui,
+                node.edited(),
+                node.id,
+                node.history.current_version().serial,
+                Some(0),
+                None,
+                None,
+                None,
+                super::BenchMenu::default(),
+                &[],
+                &crate::platform::ScrollInput::default(),
+                None,
+                Some(crate::test_support::HeldPhotograph::new(&image).source()),
+                &feature_display,
+                &mut intrinsics_display,
+                None,
+            );
+        });
+    };
+    crate::platform::set_test_pointer_pos(Some(PANEL.to_pos2() / 2.0));
+    frame(&mut detail, &ctx, &node, 0, &image, PANEL);
+    detail.zoom = 4.0;
+    press_z(&mut detail, true);
+    let kept = detail.zoom;
+    // The field lets go of the keyboard, as it does on a click elsewhere.
+    ctx.memory_mut(|m| m.surrender_focus(egui::Id::new("a_field_being_typed_into")));
+    press_z(&mut detail, false);
+    let fitted = detail.zoom;
+    crate::platform::set_test_pointer_pos(None);
+    assert_eq!(kept, 4.0, "`Z` typed into a text field fitted the view");
+    assert_eq!(fitted, 1.0, "`Z` with the keyboard free fits the view");
+}
+
 // ── Revealing a feature ─────────────────────────────────────────────────
 //
 // A row click in the either mode of Track View panel selects an image
