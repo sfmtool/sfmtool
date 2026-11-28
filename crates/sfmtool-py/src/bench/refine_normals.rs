@@ -100,8 +100,9 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// masked-plane normal turned whose masked fit took no step, so the answer
 /// is its Grown Plane stage's), ``no_masked_fit`` (points whose normal the
 /// masked-plane normal left unchanged: its Grown Plane stage turned nothing
-/// and its masked fit stopped before its first step), ``kept`` (points the step refused or
-/// rendered no bitmap for), ``at_infinity`` and ``not_asked``;
+/// and its masked fit stopped before its first step), ``kept`` (points the
+/// step refused or rendered no bitmap for), ``at_infinity`` and
+/// ``not_asked``;
 /// ``median_turn_deg`` (over the turned points; ``nan`` where none was
 /// turned); ``mean_agreement`` (over the points the grown plane turned with
 /// an agreement; ``nan`` where there are none); and ``points``, a list with

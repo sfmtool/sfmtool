@@ -250,8 +250,9 @@ method=masked_plane`, each at its default options.
     `masked_rounds` how many of its rounds fitted a tilt and stepped (with
     none the answer is the Grown Plane stage's; a fit can stop with
     `TooFewCells` or `NoReference` after it has stepped, and then keeps where
-    its steps left the plane), `member_cells` the cells the last fitted round read and `sigma_deg` the
-    masked fit's `σ` along its weakest direction.
+    its steps left the plane), `member_cells` the cells the last fitted
+    round read and `sigma_deg` the masked fit's `σ` along its weakest
+    direction.
 - `LeftUnchanged(NoneJoined)`: no view joined the plane, or the reference-view
   rule found no reference, so there is no plane and no agreement. The point
   keeps every column it had.
@@ -269,7 +270,8 @@ method=masked_plane`, each at its default options.
   it had.
 - `LeftUnchanged(NoMaskedFit)`: the masked-plane normal found no plane: its
   Grown Plane stage left the normal as it was and its masked fit stopped
-  before its first step, with too few member cells or no reference view. The point keeps every column it had.
+  before its first step, with too few member cells or no reference view. The
+  point keeps every column it had.
 - `NotRefined(NormalError)`: the step refused the point (fewer than two
   observations, for one), and it keeps every column it had.
 - `NoBitmap`: the step turned the patch but rendered no bitmap, in a value that

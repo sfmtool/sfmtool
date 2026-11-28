@@ -487,8 +487,8 @@ members outside it off from the centre; a texture of stripes informs only the
 direction across them; a cell near a bar keeps its class at the reading
 before (a member 3.5 σ off stays a member and an off cell 2.5 σ off stays
 off, and a χ² of 4.5 or 3.5 keeps a member or a no-height cell), while with
-no reading before the plain bars class it; the tilt fit recovers a tilt with each view's offset
-free, and from one other view; and, with a reader that renders nothing, the
+no reading before the plain bars class it; the tilt fit recovers a tilt with
+each view's offset free, and from one other view; and, with a reader that renders nothing, the
 rounds converge with each step shorter than the last, a step the read-back
 refuses is halved three times and the plane before it kept, the round limit
 ends the fit after its steps, a round with no textured cell ends `TooFewCells`
