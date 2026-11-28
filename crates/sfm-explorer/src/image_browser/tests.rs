@@ -626,6 +626,10 @@ fn a_ctrl_click_on_a_thumbnail_or_the_minibar_reports_the_ctrl_click() {
     assert_eq!(response.selection_changed, Some(Some(3)));
     assert_eq!(response.click, Click::Select);
 
+    // Each double-click on a fresh context, so egui does not count it as the
+    // third and fourth clicks of the run before it.
+    let ctx = egui::Context::default();
+    respond(&mut browser, &ctx, &recon, id, Some(3), Vec::new());
     let response = respond(
         &mut browser,
         &ctx,
@@ -639,8 +643,6 @@ fn a_ctrl_click_on_a_thumbnail_or_the_minibar_reports_the_ctrl_click() {
         response.request_camera_view, None,
         "a Ctrl double-click looked through"
     );
-    // On a fresh context, so egui does not count these as the third and
-    // fourth clicks of the Ctrl double-click's run.
     let ctx = egui::Context::default();
     respond(&mut browser, &ctx, &recon, id, Some(3), Vec::new());
     let response = respond(
