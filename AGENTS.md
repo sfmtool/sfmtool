@@ -270,13 +270,14 @@ empty-handed". Name the thing and say what it does.
   adjustments and refined normals; its scale comes from four tape-measured
   distances between points on the toy. Its marker caps SIFT at 2500 features,
   as `scripts/init_dataset_dino_dog_toy.sh` does, so its `feature_prefix_dir`
-  differs from the other two. `seattle_backyard` holds
+  differs from seoul_bull's and kerry_park's. `seattle_backyard` holds
   `seattle_backyard_ground_truth_v01.sfmr`, all 26 images, minimal and in
   metres, with an `SFMTOOL_PINHOLE` camera and per-image camera adjustments;
   its scale comes from three tape-measured distances, all on one fence panel
   in one corner of the scene, so it is less certain than dino's. Its marker
   caps SIFT at 2000 features, as `scripts/init_dataset_seattle_backyard.sh`
-  does. The `_v01` suffix versions the reconstruction the file holds (its
+  does, so its `feature_prefix_dir` differs from those of the other three.
+  The `_v01` suffix versions the reconstruction the file holds (its
   cameras, poses, points, tracks and patch frames), so a file name always
   means the same reconstruction: a correction of any of those, such as one
   found with SfM Explorer, goes into a new version (`_v02`, …) rather than
