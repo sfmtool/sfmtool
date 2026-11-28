@@ -46,8 +46,8 @@ following the existing pattern used by `viewer_3d/input.rs`. They are read only 
 input or number box has the keyboard (`!ctx.egui_wants_keyboard_input()`, the arbitration every
 window-wide key uses), so a space typed into a measurement's label is a space and the arrows move
 the field's cursor rather than stepping the strip. `[` and `]` are also the 3D Viewer's
-reconstruction step, which reads them under the same arbitration while its tab is shown, so one
-press there both changes the rate and steps the reconstruction.
+reconstruction step, which reads them under the same arbitration while its tab is shown, so while
+both tabs are shown one press both changes the rate and steps the reconstruction.
 
 - `Space` — Toggle play/pause
 - `Left Arrow` — Step one frame backward (also pauses if playing)
