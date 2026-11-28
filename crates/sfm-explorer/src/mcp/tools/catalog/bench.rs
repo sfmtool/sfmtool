@@ -1171,7 +1171,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the point that lie on that plane, round by round up to a round \
                           limit, and turns the patch to it. It takes no pieces or \
                           overlap_percent and moves no keypoint; a later call on the same \
-                          track in this session starts from the cells the last one left. Its \
+                          track in this session starts from the cells the last one left and \
+                          skips grown_plane. Its \
                           report gives the Grown Plane stage's turn, the masked fit's outcome \
                           and rounds, its sigma along its weakest and strongest directions, \
                           the member cells, the mask's share of the patch, the share off the \

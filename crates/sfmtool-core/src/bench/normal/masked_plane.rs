@@ -148,7 +148,10 @@ pub struct MaskedPlaneNormalOptions {
     pub max_step_halvings: u32,
     /// A state a call on the same patch left, to start from: the classes
     /// continue the hysteresis and the selected cells are the first round's.
-    /// `None`.
+    /// A state the step can use also skips the Grown Plane stage under
+    /// [`MaskedPlaneStart::GrownPlaneFirst`]: the state belongs to the
+    /// placement it was left at, which is a masked fit's answer. The caller
+    /// passes a state only for the placement it was left at. `None`.
     pub warm_start: Option<MaskedPlaneState>,
     /// The reading the step ends with.
     pub fit: FitOptions,
@@ -294,8 +297,10 @@ impl MaskedPlaneNormalOptions {
 /// Under [`MaskedPlaneStart::GrownPlaneFirst`] (the default) the track is
 /// first given [`grown_plane_normal`] at
 /// [`MaskedPlaneNormalOptions::grown_plane`], and the masked fit starts from
-/// the normal it leaves the patch at; under [`MaskedPlaneStart::Given`] it
-/// starts from the patch's own normal. The masked fit reads up to
+/// the normal it leaves the patch at, unless
+/// [`MaskedPlaneNormalOptions::warm_start`] holds a state the step can use,
+/// when the Grown Plane stage is skipped; under [`MaskedPlaneStart::Given`],
+/// or with that state, it starts from the patch's own normal. The masked fit reads up to
 /// [`MaskedPlaneNormalOptions::max_views`] `in` views, one per image: the
 /// one nearest the mean viewing direction is the reference, and each next
 /// the farthest in angle from those chosen. Each round renders them on the
@@ -380,7 +385,17 @@ pub fn masked_plane_normal(
     let step = progress.phase("masked plane normal");
     let progress: &Progress<'_> = &step;
     let given = patch_frame_of(track).normal();
+    // A per-cell state this step can use belongs to the placement it was
+    // left at, so the given normal already is a masked fit's answer: the
+    // Grown Plane stage, which is there to bring a far start within the
+    // masked fit's reach, would only move it away.
+    let grown_plane_skipped = options.start == MaskedPlaneStart::GrownPlaneFirst
+        && options.warm_start.as_ref().is_some_and(|state| {
+            warm_start_fits(state, patch_frame_of(track).half_extent[0], options)
+                == MaskedPlaneWarmStart::Used
+        });
     let (grown_plane, from) = match options.start {
+        MaskedPlaneStart::GrownPlaneFirst if grown_plane_skipped => (None, track.clone()),
         MaskedPlaneStart::GrownPlaneFirst => {
             let (turned, report) =
                 grown_plane_normal(track, edited, images, pool, &options.grown_plane, progress)?;
@@ -437,6 +452,7 @@ pub fn masked_plane_normal(
     let report = MaskedPlaneFit {
         start: options.start,
         grown_plane,
+        grown_plane_skipped,
         start_normal: start.into(),
         reference: chosen.first().map(|&k| attempted[k].0),
         views: chosen.iter().skip(1).map(|&k| attempted[k].0).collect(),
@@ -471,6 +487,41 @@ pub fn masked_plane_normal(
         &options.fit,
         progress,
     )
+}
+
+/// Whether `state` is one this step can start from on a patch of
+/// `half_extent`: laid for that half-extent, on a grid the step lays with
+/// `options` ([`MaskedPlaneWarmStart::Used`]), or the reason it is not.
+fn warm_start_fits(
+    state: &MaskedPlaneState,
+    half_extent: f64,
+    options: &MaskedPlaneNormalOptions,
+) -> MaskedPlaneWarmStart {
+    let same = (state.half_extent - half_extent).abs() <= 1e-9 * half_extent.abs().max(1e-300);
+    let cells = state.cells_per_side as usize;
+    let fits = state.side >= options.min_read_samples
+        && state.side <= options.max_read_samples
+        && state.side.is_multiple_of(2)
+        && state.spacing.is_finite()
+        && state.spacing > 0.0
+        && state.classes.len() == cells * cells
+        && state.selected.len() == cells * cells
+        && CellGrid::new(
+            state.side as usize,
+            state.spacing,
+            half_extent,
+            1.0,
+            options,
+        )
+        .per_side
+            == cells;
+    if !same {
+        MaskedPlaneWarmStart::Ignored("it was laid for another half-extent")
+    } else if !fits {
+        MaskedPlaneWarmStart::Ignored("its grid is not one this step lays")
+    } else {
+        MaskedPlaneWarmStart::Used
+    }
 }
 
 /// The patch's half-size in `view`'s photograph px, on a square of its
@@ -675,25 +726,7 @@ impl Reader<'_, '_> {
         let finest = self.finest_half_px;
         let warm = match &options.warm_start {
             None => MaskedPlaneWarmStart::NotGiven,
-            Some(state) => {
-                let same = (state.half_extent - self.half_extent).abs()
-                    <= 1e-9 * self.half_extent.abs().max(1e-300);
-                let cells = state.cells_per_side as usize;
-                let fits = state.side >= options.min_read_samples
-                    && state.side <= options.max_read_samples
-                    && state.side % 2 == 0
-                    && state.spacing.is_finite()
-                    && state.spacing > 0.0
-                    && state.classes.len() == cells * cells
-                    && state.selected.len() == cells * cells;
-                if !same {
-                    MaskedPlaneWarmStart::Ignored("it was laid for another half-extent")
-                } else if !fits {
-                    MaskedPlaneWarmStart::Ignored("its grid is not one this step lays")
-                } else {
-                    MaskedPlaneWarmStart::Used
-                }
-            }
+            Some(state) => warm_start_fits(state, self.half_extent, options),
         };
         // Photograph px of the finest view per sample of a square of `side`.
         let px = |side: usize| {

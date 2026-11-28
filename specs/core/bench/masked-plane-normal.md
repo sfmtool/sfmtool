@@ -54,7 +54,11 @@ of zero, or moves the widest view by less than a pixel.
 
 The masked fit refines; it does not search. It moves within about 10° of its
 start, so a far start needs the grown-plane stage to bring it within reach,
-which is why that stage runs first by default.
+which is why that stage runs first by default. A call handed the per-cell state
+an earlier call left at the same placement starts from a masked fit's answer
+already, and skips that stage: run from there, the grown-plane normal can turn
+the patch outside the masked fit's reach again, so that repeated calls do not
+return to one normal.
 
 ## Rust API
 
@@ -192,7 +196,10 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   half-extent and its grid is one the step lays; otherwise it is ignored and
   `MaskedPlaneWarmStart::Ignored` says why. Used, it fixes the grid, its
   classes continue the hysteresis in the first round, and its selected cells
-  (less any the reference no longer sees) are the first round's fit. The step
+  (less any the reference no longer sees) are the first round's fit; and under
+  `GrownPlaneFirst` the Grown Plane stage is skipped, the masked fit starting
+  from the given normal (`MaskedPlaneFit::grown_plane_skipped`, and the report
+  sentence opens *Grown Plane skipped for the per-cell state given*). The step
   does not check that the state was read on this patch's placement; a caller
   that keeps states keeps that rule (the viewer hands a state out only while
   the track carries the patch frame the step left it at, § "The toolbar"
@@ -507,7 +514,9 @@ one normal within 0.3°; a second surface beside the patch, stepped back and
 turned 40°, is left out of the mask and the fit stays within a degree; two
 views converge within a degree; a second call from the first's state uses it
 and stays put, and a state for another half-extent or a wider grid is ignored
-with its reason; a view-angle bar under every camera's angle ends
+with its reason; at the default start a usable state skips the Grown Plane
+stage and the patch stays within 0.2°, while an unusable one leaves the stage
+to run; a view-angle bar under every camera's angle ends
 `NoReference` with the start kept; and a bearing, bad options and a cancel
 are refused or stop the step. The Immerkaer estimate is tested in the
 pairwise-flow normal's texture tests on white noise over a slope.
@@ -517,7 +526,10 @@ The binding is tested in
 on a ground-truth point: the report carries both stages and the masked fit
 starts where Grown Plane leaves the patch, `start="given"` starts from the given
 normal, a returned state is taken back and one for another half-extent is
-ignored, and bad settings, a bad class word and a cluster are refused.
+ignored, three calls each handed the last one's track and state on a
+four-view point skip the Grown Plane stage and turn the patch less than half a
+degree each after the first, and bad settings, a bad class word and a cluster
+are refused.
 
 ## Non-goals
 

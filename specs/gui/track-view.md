@@ -888,7 +888,8 @@ views agree on one height for them near the plane, and fits the plane to the
 member cells connected to the centre, round by round, turning the patch to
 where the rounds end. It reads no keypoint and moves no sighting. Its version is
 `Masked-plane normal of <label>`, and its Action Log row adds the step's own
-report: what the Grown Plane stage did, how the masked fit ended and after how
+report: what the Grown Plane stage did (or that it was skipped for the per-cell
+state given), how the masked fit ended and after how
 many rounds, *from the per-cell state given* when it started from one, its σ
 along its weakest and strongest directions, the member cells, the mask's share
 of the patch and the share of it off the plane, and the masked fit's own turn;
@@ -901,8 +902,11 @@ plane, masked turn 8.6°, turned 3.7°, …`.
 step returns a per-cell state (each cell's class and height and the cells its
 last round fitted), and the viewer keeps the last one per bench track for the
 session, beside the patch frame the step left the track at. The next press on
-that track passes it back, so the classes continue where they were and the
-first round fits the cells the last one did. It is passed only while the track
+that track passes it back, so the Grown Plane stage is skipped, the masked
+fit starts from where the last press left the patch, the classes continue
+where they were and the first round fits the cells the last one did. Run
+again from a masked fit's answer, the Grown Plane stage can turn the patch
+outside the masked fit's reach, and the presses would not settle. It is passed only while the track
 still carries that patch frame: any other change that places the patch, such
 as another normal entry, *Fit*, a drag of the outline or the normal, or an
 Undo or Redo to a version where the patch stands elsewhere, leaves the state

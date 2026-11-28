@@ -1185,6 +1185,26 @@ class TestMaskedPlaneNormal:
         with pytest.raises(ValueError, match="start"):
             masked_plane_normal(flow_track, edited, images, start="sideways")
 
+    def test_repeated_presses_with_the_state_returned_stay_put(self, ground_truth):
+        """seoul_bull v02 point 37, seen by four views: each call after the
+        first is handed the track and the per-cell state the call before
+        returned, as Track View's presses are, and skips the Grown Plane
+        stage, which from the masked fit's answer turns the patch away by
+        some 15 degrees; the masked fit then stays within half a degree."""
+        edited, images = ground_truth
+        _, track = create_track(Bench(), edited, 37)
+        track, report = masked_plane_normal(track, edited, images)
+        assert not report["estimate"]["grown_plane_skipped"]
+        for press in range(2):
+            state = report["estimate"]["state"]
+            before = _normal(track)
+            track, report = masked_plane_normal(track, edited, images, warm_start=state)
+            e = report["estimate"]
+            assert e["grown_plane_skipped"] and e["grown_plane"] is None
+            assert e["warm_start"] == "used"
+            turn = np.degrees(np.arccos(np.clip(before @ _normal(track), -1, 1)))
+            assert turn < 0.5, f"press {press + 2} turned {turn:.2f} degrees"
+
     def test_a_cluster_is_refused(self, ground_truth):
         edited, images = ground_truth
         _, track = create_cluster(Bench(), 4, "IMG_0042", (142.0, 197.5), radius_px=7.5)

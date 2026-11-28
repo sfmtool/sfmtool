@@ -5820,8 +5820,9 @@ View's Action Log row does. `masked_plane` runs `masked_plane_normal` at its
 default options: Grown Plane Normal, then the plane fitted to the member
 cells of a square three half-extents wide around the point, round by round.
 It reads no keypoint and moves none. A later call on the same track in the
-session starts from the per-cell state the last one left, while the track
-still has the patch frame that call left it at ([track-view.md](track-view.md)
+session starts from the per-cell state the last one left, and skips the
+Grown Plane stage, while the track still has the patch frame that call left
+it at ([track-view.md](track-view.md)
 § "The toolbar"). Its `report` gives the Grown Plane stage's turn, how the
 masked fit ended and after how many rounds, its σ along its weakest and
 strongest directions, the member cells, the mask's share of the patch, the

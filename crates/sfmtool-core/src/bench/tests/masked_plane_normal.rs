@@ -347,3 +347,48 @@ fn a_plane_the_reference_does_not_see_keeps_the_start() {
         .to_string()
         .contains("the reference does not see the plane"));
 }
+
+/// Given a state it can use, the step skips its Grown Plane stage and runs
+/// the masked fit from the given placement, which the state belongs to; a
+/// state it cannot use leaves the Grown Plane stage to run.
+#[test]
+fn a_state_the_step_can_use_skips_the_grown_plane_stage() {
+    let scene = Scene::looking_at(&four_views(), WORLD, camera(), plane(truth(), 30.0, 2.0));
+    let edited = edited_of(&scene, truth());
+    let track = track_facing(&edited, tilted(truth(), 5.0, 200.0));
+    let defaults = MaskedPlaneNormalOptions::default();
+    let (turned, report) = run(&scene, &edited, &track, &defaults);
+    let first = fit_of(&report);
+    assert!(first.grown_plane.is_some() && !first.grown_plane_skipped);
+    let state = first.state.clone().expect("a state");
+    let warm = MaskedPlaneNormalOptions {
+        warm_start: Some(state.clone()),
+        ..MaskedPlaneNormalOptions::default()
+    };
+    let (again, report) = run(&scene, &edited, &turned, &warm);
+    let second = fit_of(&report);
+    assert!(
+        second.grown_plane_skipped && second.grown_plane.is_none(),
+        "{second}"
+    );
+    assert_eq!(second.warm_start, MaskedPlaneWarmStart::Used);
+    assert!(
+        second.to_string().starts_with("Grown Plane skipped"),
+        "{second}"
+    );
+    let moved = degrees(
+        patch_frame_of(&again).normal(),
+        patch_frame_of(&turned).normal(),
+    );
+    assert!(moved < 0.2, "{moved}°\n{second}");
+    let other = MaskedPlaneNormalOptions {
+        warm_start: Some(MaskedPlaneState {
+            half_extent: state.half_extent * 2.0,
+            ..state
+        }),
+        ..MaskedPlaneNormalOptions::default()
+    };
+    let (_, report) = run(&scene, &edited, &turned, &other);
+    let ignored = fit_of(&report);
+    assert!(ignored.grown_plane.is_some() && !ignored.grown_plane_skipped);
+}

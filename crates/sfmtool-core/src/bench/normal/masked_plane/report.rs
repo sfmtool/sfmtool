@@ -13,7 +13,9 @@ use super::super::grown_plane::GrownPlaneSequence;
 pub enum MaskedPlaneStart {
     /// Grown Plane Normal first, at its options, and the masked fit from the
     /// normal it leaves the patch at: the masked fit refines within about 10°
-    /// of its start, and Grown Plane brings a far start within that.
+    /// of its start, and Grown Plane brings a far start within that. With a
+    /// per-cell state the step can use, the Grown Plane stage is skipped
+    /// ([`MaskedPlaneFit::grown_plane_skipped`]).
     #[default]
     GrownPlaneFirst,
     /// The masked fit alone, from the normal the patch is given.
@@ -187,8 +189,12 @@ pub struct MaskedPlaneFit {
     pub start: MaskedPlaneStart,
     /// The Grown Plane stage's report under
     /// [`MaskedPlaneStart::GrownPlaneFirst`]; `None` under
-    /// [`MaskedPlaneStart::Given`].
+    /// [`MaskedPlaneStart::Given`] and where the stage was skipped.
     pub grown_plane: Option<Box<GrownPlaneSequence>>,
+    /// The Grown Plane stage was skipped under
+    /// [`MaskedPlaneStart::GrownPlaneFirst`] because a per-cell state the step
+    /// could use was given: the masked fit started from the given normal.
+    pub grown_plane_skipped: bool,
     /// The normal the masked fit started from: the one Grown Plane left the
     /// patch at, or the given one.
     pub start_normal: [f64; 3],
@@ -245,6 +251,9 @@ pub struct MaskedPlaneFit {
 
 impl std::fmt::Display for MaskedPlaneFit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.grown_plane_skipped {
+            write!(f, "Grown Plane skipped for the per-cell state given, then ")?;
+        }
         if let Some(grown) = &self.grown_plane {
             write!(
                 f,

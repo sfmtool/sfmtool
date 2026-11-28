@@ -116,6 +116,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
         None => None,
     };
     d.set_item("grown_plane", grown)?;
+    d.set_item("grown_plane_skipped", fit.grown_plane_skipped)?;
     d.set_item(
         "start_normal",
         PyArray1::from_vec(py, fit.start_normal.to_vec()),
@@ -191,7 +192,10 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 ///
 /// ``warm_start`` is a ``state`` dict a call on the same patch returned (its
 /// classes continue the hysteresis and its ``selected`` cells are the first
-/// round's), or ``None``. Settings outside what the step takes are refused
+/// round's), or ``None``. A state the step can use also skips the Grown Plane
+/// stage under ``start="grown_plane"``: it belongs to the placement it was
+/// left at, which is a masked fit's answer, so pass it only for the track the
+/// call that returned it gave back. Settings outside what the step takes are refused
 /// before the photographs are decoded. ``images`` and the last four keywords
 /// are :func:`fit`'s, and set the reading the step ends with.
 ///
@@ -199,7 +203,8 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// :func:`grid_plane_normal`. Here ``estimate`` has ``kind``
 /// ``"masked_plane"`` and carries ``start``, ``grown_plane`` (the Grown
 /// Plane stage's estimate dict, as :func:`grown_plane_normal` reports it, or
-/// ``None``), ``start_normal`` (where the masked fit started), ``reference``
+/// ``None``), ``grown_plane_skipped`` (the stage was skipped for the state
+/// given), ``start_normal`` (where the masked fit started), ``reference``
 /// and ``views`` (observations), ``side``, ``spacing`` and
 /// ``cells_per_side``, ``outcome`` (``"converged"``,
 /// ``"converged_reversal"``, ``"converged_read_back"``, ``"max_rounds"``,
