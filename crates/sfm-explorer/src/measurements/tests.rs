@@ -495,30 +495,32 @@ fn a_ctrl_click_on_the_selected_point_deselects_it_alone() {
     assert_eq!(last_row(&state).as_deref(), Some("Deselected point"));
 }
 
-/// A Ctrl-click on the selected reconstruction keeps it selected and clears
-/// every selection inside it, in one row; a click keeps them all.
+/// A reconstruction is selected whenever one is loaded, so a Ctrl-click on the
+/// selected one is a click: it keeps the reconstruction and its image, point,
+/// measurement and endpoint selections, and writes no row.
 #[test]
-fn a_ctrl_click_on_the_selected_reconstruction_clears_what_is_inside_it() {
+fn a_ctrl_click_on_the_selected_reconstruction_keeps_what_is_inside_it() {
     let (mut state, id) = measured_state(Some("m"));
     let point = crate::scene::PointRef::new(id, 1);
     let measurement = MeasurementRef::distance(id, 1);
     state.select_point(point);
     state.select_endpoint(measurement, EndpointSide::B);
-    state.click_recon(id, Click::Select);
+    let image = state.selected_image;
+    assert!(image.is_some(), "the endpoint selected its image");
+    let rows = state.action_log.entries().count();
+    for click in [Click::Select, Click::Toggle] {
+        state.click_recon(id, click);
+        assert_eq!(state.selected_recon, Some(id), "{click:?}");
+        assert_eq!(state.selected_image, image, "{click:?}");
+        assert_eq!(state.selected_point, Some(point), "{click:?}");
+        assert_eq!(state.selected_measurement, Some(measurement), "{click:?}");
+        assert_eq!(state.selected_endpoint, Some(EndpointSide::B), "{click:?}");
+    }
     assert_eq!(
-        state.selected_point,
-        Some(point),
-        "a click cleared the point"
+        state.action_log.entries().count(),
+        rows,
+        "a click wrote a row"
     );
-    assert_eq!(state.selected_endpoint, Some(EndpointSide::B));
-    state.click_recon(id, Click::Toggle);
-    assert_eq!(state.selected_recon, Some(id));
-    assert_eq!(state.selected_image, None);
-    assert_eq!(state.selected_camera, None);
-    assert_eq!(state.selected_point, None);
-    assert_eq!(state.selected_measurement, None);
-    assert_eq!(state.selected_endpoint, None);
-    assert_eq!(last_row(&state).as_deref(), Some("Cleared selection"));
 }
 
 /// A Ctrl-click on the selected measurement deselects it and its endpoint;

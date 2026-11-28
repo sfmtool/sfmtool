@@ -447,6 +447,53 @@ fn the_extrinsics_block_appears_only_with_an_image_selected() {
     assert!(says(&with_image, &node.recon().image_set.images[3].name));
 }
 
+/// The extrinsics header's image name, which names the selected image, reports
+/// it with the click it was made with (G1): a plain click, which keeps it, and a
+/// Ctrl-click, which `AppState::click_image` turns into a deselect.
+#[test]
+fn a_ctrl_click_on_the_extrinsics_image_name_reports_the_ctrl_click() {
+    let node = pinhole_node();
+    let name = node.recon().image_set.images[3].name.clone();
+    let mut panel = IntrinsicsDetail::new();
+    let ctx = egui::Context::default();
+    let mut painted = Vec::new();
+    for _ in 0..3 {
+        painted = histogram_frame(&mut panel, &ctx, &node, Some(3), 482.0, Vec::new()).0;
+    }
+    let at = painted
+        .iter()
+        .find(|p| p.text == name)
+        .unwrap_or_else(|| panic!("{name} was not painted"))
+        .rect
+        .center();
+    let mut click = |modifiers: egui::Modifiers| {
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        let moved = vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::PointerMoved(at),
+        ];
+        histogram_frame(&mut panel, &ctx, &node, Some(3), 482.0, moved);
+        histogram_frame(&mut panel, &ctx, &node, Some(3), 482.0, vec![press(true)]);
+        let (_, _, response) =
+            histogram_frame(&mut panel, &ctx, &node, Some(3), 482.0, vec![press(false)]);
+        (response.select_image, response.click)
+    };
+    let image = Some(crate::scene::ImageRef::new(node.id, 3));
+    assert_eq!(
+        click(egui::Modifiers::default()),
+        (image, crate::click::Click::Select)
+    );
+    assert_eq!(
+        click(egui::Modifiers::CTRL | egui::Modifiers::COMMAND),
+        (image, crate::click::Click::Toggle)
+    );
+}
+
 #[test]
 fn an_image_taken_through_another_camera_gets_no_extrinsics_block() {
     // The selection coupling already rules this out; the panel does not lean

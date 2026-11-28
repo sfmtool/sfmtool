@@ -1597,9 +1597,9 @@ impl AppState {
     /// the image, the intrinsics and the point going together is what it means
     /// rather than three things that happened to coincide.
     ///
-    /// The reconstruction stays selected. What the wire's `clear_selection`
-    /// with scope `all` calls, and a Ctrl-click on the selected
-    /// reconstruction's row ([`Self::click_recon`]).
+    /// Only `mcp::write` calls this; the UI clears a selection with a click on
+    /// empty space or a Ctrl-click on the item selected.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn clear_selection(&mut self) {
         if self.selected_image.is_none()
             && self.selected_camera.is_none()
@@ -1840,18 +1840,12 @@ impl AppState {
         }
     }
 
-    /// A click on a reconstruction's row (G1): a click selects it
-    /// ([`Self::select_recon`]). A Ctrl-click on the reconstruction already
-    /// selected keeps it selected and clears every selection inside it, the
-    /// image, the camera, the point, the measurement and its endpoint, as
-    /// [`Self::clear_selection`] does: a reconstruction is selected whenever
-    /// one is loaded, since it is what the panels show.
-    pub(crate) fn click_recon(&mut self, id: ReconId, click: Click) {
-        if click.toggles() && self.selected_recon == Some(id) {
-            self.clear_selection();
-        } else {
-            self.select_recon(id);
-        }
+    /// A click on a reconstruction's row (G1), either click: select it
+    /// ([`Self::select_recon`]). A reconstruction is selected whenever one is
+    /// loaded, since it is what the panels show, so a Ctrl-click does not
+    /// clear it, and on the selected one keeps every selection inside it.
+    pub(crate) fn click_recon(&mut self, id: ReconId, _click: Click) {
+        self.select_recon(id);
     }
 
     /// A click on an image (G1): a click selects it, and where `reveal` names

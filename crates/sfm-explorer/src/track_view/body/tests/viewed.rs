@@ -577,6 +577,50 @@ fn a_viewed_row_click_selects_and_reveals_and_a_double_click_asks_for_the_camera
     assert!(double.reveal_feature.is_some());
 }
 
+/// A Ctrl-click on a Viewed-mode row reports its image with the Ctrl-click
+/// (G1), since the viewed track has no row selection for G12 to extend; a
+/// plain click reports a click. A Ctrl double-click, two Ctrl-clicks, asks for
+/// no camera view.
+#[test]
+fn a_ctrl_click_on_a_viewed_row_is_g1_s_ctrl_click() {
+    let (state, _id, mut panel, ctx) = viewing_measured();
+    let y = super::row_y(&mut panel, &ctx, &state, 1);
+    let at = egui::pos2(400.0, y);
+    let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    let clicks = |modifiers: egui::Modifiers, times: usize| {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        let mut events = vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::PointerMoved(at),
+        ];
+        for _ in 0..times {
+            events.extend([button(true), button(false)]);
+        }
+        events
+    };
+    let plain = run_frame_with(&mut panel, &ctx, &state, clicks(egui::Modifiers::NONE, 1));
+    assert_eq!(plain.select_image, Some(1));
+    assert_eq!(plain.click, crate::click::Click::Select);
+
+    // A fresh context, so egui does not count the next clicks as the second
+    // and third of a run.
+    let (state, _id, mut panel, ctx) = viewing_measured();
+    super::row_y(&mut panel, &ctx, &state, 1);
+    let double = run_frame_with(&mut panel, &ctx, &state, clicks(ctrl, 2));
+    assert_eq!(double.select_image, Some(1));
+    assert!(double.reveal_feature.is_some(), "no pixel to reveal");
+    assert_eq!(double.click, crate::click::Click::Toggle);
+    assert_eq!(
+        double.request_camera_view, None,
+        "a Ctrl double-click asked for camera view"
+    );
+}
+
 #[test]
 fn the_viewed_header_s_go_to_button_asks_for_the_dialog() {
     let (state, id, mut panel, ctx) = viewing();

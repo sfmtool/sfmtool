@@ -1297,11 +1297,9 @@ impl TabContext<'_> {
         // The row names an observation, so the selection carries its pixel
         // with it and the Image Detail panel brings it into view when the
         // image arrives zoomed in on somewhere else.
+        // A Ctrl-click on the selected image's row clears the image (G1).
         if let Some((image, pixel)) = new_selection {
-            match pixel {
-                Some(pixel) => self.state.reveal_in_image(image, pixel),
-                None => self.state.select_image(Some(image)),
-            }
+            self.state.click_image(image, pixel, response.click);
         }
         // Last, because ending a held camera move needs the state mutably. The
         // row's observation comes with the image, so the view turns to show

@@ -45,8 +45,9 @@ point in the 3D view, the point in Image Detail. G1, like G2 and G3, applies to
 what a panel shows as current; a picture a panel still draws while the one
 selected loads takes the gestures G13 gives it.
 
-**A Ctrl-click on the item already selected clears that selection.** A
-Ctrl-click on an item not selected selects it as a click does, since each kind
+**A Ctrl-click on the item already selected clears that selection**, for every
+kind the viewer can leave with none selected; a reconstruction is not one of
+them (below). A Ctrl-click on an item not selected selects it as a click does, since each kind
 has one selected item. This is the single-selection form of G12's Ctrl-click,
 which adds an item to a selection or takes it out, so a panel that gains a
 multi-selection extends it rather than changing it; in a list that has a
@@ -59,8 +60,8 @@ does. What a Ctrl-click on the selected item clears, by what the target denotes:
 
 | The target denotes | A Ctrl-click on the selected one clears |
 |---|---|
-| A reconstruction (its Scene tree row) | The image, the camera, the point, and the measurement with its endpoint selected inside it, with one `Cleared selection` row (`AppState::clear_selection`). The reconstruction stays selected, since one is selected whenever one is loaded and the panels show it, and the focused item and its selected observations stay. |
-| An image (a thumbnail, a minibar position, an image row, a frustum, a per-image histogram bin in Camera Intrinsics) | The image. Its camera stays, as it does when the image is cleared any other way (`select_image(None)`). A frustum's click selects the image and its camera, and its Ctrl-click clears only the image. A histogram bin names the image its click would select. |
+| A reconstruction (its Scene tree row) | Nothing. A reconstruction is selected whenever one is loaded, since it is what the panels show, so a Ctrl-click on one is a click: on the selected one it keeps the reconstruction and every selection inside it, and writes no row. |
+| An image (a thumbnail, a minibar position, an image row, a frustum, a row of Track View's table in Viewed mode, a per-image histogram bin or the image name in the extrinsics header in Camera Intrinsics) | The image. Its camera stays, as it does when the image is cleared any other way (`select_image(None)`). A frustum's click selects the image and its camera, and its Ctrl-click clears only the image. A histogram bin names the image its click would select. |
 | A camera (a Camera Intrinsics row in the Scene tree) | The camera, and the image taken through it with it (`select_camera(None)`). |
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row) | The point. A focused item stays focused. |
 | A stored measurement (a Measurements row, its line in the 3D view or Image Detail) | The measurement and its endpoint. |
@@ -150,7 +151,8 @@ it the anchor. Ctrl-click adds the row to the selection, or takes it out, and
 makes it the anchor. Shift-click selects the rows from the anchor to the row,
 in the order the list shows, in place of the selection. Ctrl+Shift-click adds
 those rows to the selection. On macOS, Cmd stands for Ctrl. Track View's
-observation table is such a list. A mark that stands for one of its rows, an
+observation table in Edited mode is such a list; in Viewed mode it has no row
+selection, and its rows are G1's image targets. A mark that stands for one of its rows, an
 observation's mark in Image Detail's bench layer or its circle on the 3D view's
 bench figure, takes the row's click and Ctrl-click.
 

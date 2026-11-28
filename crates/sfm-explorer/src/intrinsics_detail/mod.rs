@@ -111,8 +111,8 @@ pub(crate) struct IntrinsicsDetailResponse {
     /// a per-image histogram, which selects one of the bin's images.
     pub(crate) select_image: Option<ImageRef>,
     /// Which of G1's clicks made `select_image`: a Ctrl-click on a bin whose
-    /// next image is the one selected deselects it. The image name in the
-    /// extrinsics header selects with a click.
+    /// next image is the one selected, or on the extrinsics header's image
+    /// name, which names the selected image, deselects it.
     pub(crate) click: Click,
     /// The image a click on the per-image histogram bin under the pointer
     /// would select, for the other panels to highlight.
@@ -348,6 +348,7 @@ impl IntrinsicsDetail {
                         extrinsics::show_extrinsics(ui, node, image, &pose, &mut self.pose_frame);
                     if picked {
                         response.select_image = Some(ImageRef::new(node.id, image));
+                        response.click = Click::now(ui);
                     }
                 }
             });

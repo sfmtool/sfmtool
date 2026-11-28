@@ -1733,8 +1733,15 @@ impl TrackBody {
             );
         }
 
+        // A Viewed-mode row has no row selection, so a Ctrl-click on it is G1's:
+        // on the selected image's row it clears the image. An Edited-mode row
+        // is G12's, whose Ctrl-click extends the row selection below.
+        let toggle = !edited && crate::click::Click::now(ui).toggles();
         if row_response.clicked() {
             response.select_image = Some(image.index());
+            if !edited {
+                response.click = crate::click::Click::now(ui);
+            }
             // With the image, where in it this observation sits, so the Image
             // Detail panel can bring it into view: the same position its bench
             // layer draws the mark at.
@@ -1746,8 +1753,9 @@ impl TrackBody {
             }
         }
         // Camera view for the row's image, in either mode. The observation
-        // goes with it, so the view turns to show it.
-        if row_response.double_clicked() {
+        // goes with it, so the view turns to show it. A Ctrl double-click on a
+        // Viewed-mode row is two Ctrl-clicks, and enters no camera view (G1).
+        if row_response.double_clicked() && !toggle {
             response.request_camera_view = Some(image.index());
             response.reveal_feature = crate::bench::observation_pixel(row);
         }
