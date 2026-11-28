@@ -134,7 +134,7 @@ def _run_derive_pairs(
         ),
         "contents": {
             "feature_tool": ws_contents.get("feature_tool", "colmap"),
-            "feature_type": ws_contents.get("feature_type", "sift"),
+            "feature_type": ws_contents["feature_type"],
             "feature_options": ws_contents.get("feature_options") or {},
             "feature_prefix_dir": ws_contents.get("feature_prefix_dir") or "",
         },

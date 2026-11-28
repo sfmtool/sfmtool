@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .._workspace import recorded_feature_type
 from ..camera.cameras import pycolmap_camera_to_intrinsics
 from ..sift.file import get_sift_path_from_recon
 from ..fileio import SiftFile
@@ -277,7 +278,7 @@ def build_metadata(
 
     workspace_contents = {
         "feature_tool": workspace_config.get("feature_tool", "colmap"),
-        "feature_type": "sift",
+        "feature_type": recorded_feature_type(workspace_config),
         "feature_options": workspace_config.get("feature_options", {}),
         "feature_prefix_dir": _get_feature_prefix_dir(workspace_config),
     }

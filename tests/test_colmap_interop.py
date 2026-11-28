@@ -4,6 +4,7 @@
 """Tests for COLMAP interop CLI commands."""
 
 import numpy as np
+import pytest
 from click.testing import CliRunner
 
 from sfmtool.cli import main
@@ -318,6 +319,64 @@ class TestToColmapBinE2E:
 # =============================================================================
 # COLMAP import stores the RMS error
 # =============================================================================
+
+
+class TestBuildMetadataFeatureType:
+    """A `.sfmr`'s `workspace.contents.feature_type` is the workspace's own."""
+
+    @staticmethod
+    def _recorded_feature_type(tmp_path, workspace_config):
+        from sfmtool.colmap.io import build_metadata
+
+        metadata = build_metadata(
+            workspace_dir=tmp_path,
+            output_path=tmp_path / "out.sfmr",
+            workspace_config=workspace_config,
+            operation="sfm_solve",
+            tool_name="colmap",
+            image_count=0,
+            point_count=0,
+            observation_count=0,
+            camera_count=0,
+        )
+        return metadata["workspace"]["contents"]["feature_type"]
+
+    @pytest.mark.parametrize(
+        ("feature_tool", "max_num_features", "expected"),
+        [
+            ("sfmtool", None, "sift-sfmtool"),
+            ("colmap", 4096, "sift-colmap-max4096"),
+        ],
+    )
+    def test_copies_the_workspace_feature_type(
+        self, tmp_path, feature_tool, max_num_features, expected
+    ):
+        from sfmtool._workspace import init_workspace, load_workspace_config
+
+        init_workspace(
+            tmp_path, feature_tool=feature_tool, max_num_features=max_num_features
+        )
+        config = load_workspace_config(tmp_path)
+        assert config["feature_type"] == expected
+        assert self._recorded_feature_type(tmp_path, config) == expected
+
+    def test_copies_a_type_the_tool_does_not_name(self, tmp_path):
+        # A workspace `sfm undistort` writes records a type that
+        # `feature_type_for_tool` would not give for its tool.
+        from sfmtool._workspace import init_workspace
+
+        config = init_workspace(tmp_path)
+        config["feature_type"] = "sift-sfmtool-undistort"
+        recorded = self._recorded_feature_type(tmp_path, config)
+        assert recorded == "sift-sfmtool-undistort"
+
+    def test_names_the_type_for_a_config_without_one(self, tmp_path):
+        from sfmtool._workspace import init_workspace
+
+        config = init_workspace(tmp_path, feature_tool="colmap", max_num_features=4096)
+        del config["feature_type"]
+        recorded = self._recorded_feature_type(tmp_path, config)
+        assert recorded == "sift-colmap-max4096"
 
 
 class TestColmapImportErrors:

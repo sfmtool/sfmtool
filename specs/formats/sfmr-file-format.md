@@ -347,7 +347,7 @@ JSON structure describing the reconstruction:
     "relative_path": "../workspace",
     "contents": {
       "feature_tool": "colmap",
-      "feature_type": "sift",
+      "feature_type": "sift-colmap",
       "feature_options": {
         "domain_size_pooling": false,
         "max_num_features": null,
@@ -397,7 +397,7 @@ JSON structure describing the reconstruction:
     directory itself records `"."`
   - `contents`: Embedded workspace configuration (mirrors `.sfm-workspace.json` content)
     - `feature_tool`: Feature extraction tool used in workspace (e.g. `"colmap"`, `"opencv"`)
-    - `feature_type`: Feature type (e.g. `"sift"`)
+    - `feature_type`: The workspace's feature type, which names the tool and any option that changes the output (e.g. `"sift-colmap"`, `"sift-sfmtool"`; see [`../workspace/workspace.md` § File Format](../workspace/workspace.md#file-format)). It is the start of the last component of `feature_prefix_dir`
     - `feature_options`: Feature extraction options (see `.sift` format spec for details)
     - `feature_prefix_dir`: Relative path from each image's parent directory to the features subdirectory (e.g., `"features/sift-colmap-d1245b460906df27ee4730273e0aba41"`). Used to locate `.sift` files.
 - There is no `timestamp` key: the write timestamp lives in

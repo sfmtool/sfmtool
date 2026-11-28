@@ -174,6 +174,25 @@ def init_workspace(
     return workspace_config
 
 
+def recorded_feature_type(features: dict) -> str:
+    """The ``feature_type`` a ``.sfmr`` or ``.matches`` file records for
+    ``features``, a workspace config or another file's ``workspace.contents``.
+
+    It is the ``feature_type`` that ``features`` holds. ``load_workspace_config``
+    does not require the key, so for a workspace config without one it is the
+    type ``feature_type_for_tool`` names for the config's ``feature_tool`` and
+    ``feature_options``.
+    """
+    feature_type = features.get("feature_type")
+    if feature_type:
+        return feature_type
+    from sfmtool.workspace import feature_type_for_tool
+
+    return feature_type_for_tool(
+        features.get("feature_tool", "colmap"), features.get("feature_options", {})
+    )
+
+
 def find_sfmr_by_content_hash(workspace: Path, hash_prefix: str) -> Path | None:
     """First .sfmr under `workspace` whose content hash starts with `hash_prefix`.
 
