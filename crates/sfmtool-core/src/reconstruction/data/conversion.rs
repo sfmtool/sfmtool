@@ -466,7 +466,7 @@ impl SfmrReconstruction {
 
         // Build the observation-source columns from the mode-appropriate arrays.
         // Both modes state each observation's pixel inline, an `embedded_patches`
-        // file always and a `sift_files` one in every version 17 file; a version
+        // file always and a `sift_files` one in every version 17 or 18 file; a version
         // 16 `sift_files` file may not, and its `None` rides straight through.
         if is_embedded && data.keypoints_xy.is_none() {
             return Err(SfmrError::InvalidFormat(

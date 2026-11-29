@@ -56,7 +56,8 @@ version:
 
 The format crate holds the current version as `SFMR_FORMAT_VERSION`, the
 measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the patch surface
-gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the oldest version read as `SFMR_OLDEST_READ_VERSION` and the release the refusal names as
+gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the oldest version read as
+`SFMR_OLDEST_READ_VERSION` and the release the refusal names as
 `SFMR_LAST_RELEASE_READING_OLDER_VERSIONS`
 ([`types.rs`](../../crates/sfmtool-sfmr-format/src/types.rs)). A writer
 always writes the current version, whatever optional columns a file carries.
@@ -2534,7 +2535,7 @@ tracks it was handed moves each row with its observation.
   point, or neither. A writer that changes one point's frame in a file that
   carries the pair stores, in that point's row and its observations' rows,
   either what the new frame's patch is or the default. No writer in this
-  repository changes a frame in such a file yet, since the in-memory
+  repository changes a frame in such a file, since the in-memory
   reconstruction those writers edit does not load one
   ([Implementations](#implementations)); the writers that change frames, and
   what they are to store, are in

@@ -571,8 +571,8 @@ pub(crate) fn without_inline_keypoints(
 /// Rewrite the current-version `sift_files` `.sfmr` at `path` in place as a
 /// version 16 file written without `tracks/keypoints_xy`, which version 16
 /// allowed: the entry left out, `has_keypoints_xy` false, no patch surface
-/// keys in `points3d/metadata.json` and `metadata.json` at version 16. The readers do not check the content hashes, so they are left as they
-/// are.
+/// keys in `points3d/metadata.json` and `metadata.json` at version 16. The
+/// readers do not check the content hashes, so they are left as they are.
 pub(crate) fn rewrite_as_version_16_without_keypoints(path: &std::path::Path) {
     use std::io::{Read, Write};
 

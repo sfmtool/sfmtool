@@ -110,7 +110,7 @@ pub struct PointSet {
     /// feature the matching `feature_indexes` entry points at -- a producer may
     /// have refined the coordinate past the original detection; the `.sift`
     /// files stay the source of the feature itself (descriptor, scale, affine
-    /// shape). It is `Some` for every value read from a version 17 file, and
+    /// shape). It is `Some` for every value read from a version 17 or 18 file, and
     /// `None` only in a `sift_files` value read from a version 16 file written
     /// without the column whose `.sift` files could not supply it
     /// ([`SfmrReconstruction::fill_keypoints_from_sift`]), or one a caller

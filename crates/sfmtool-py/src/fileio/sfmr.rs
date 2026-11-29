@@ -69,7 +69,8 @@ where
 ///   colors_rgb, reprojection_errors, normals_xyz, normal_confidence,
 ///   point_constraints, constraint_distances, constraint_reference_images,
 ///   patch_u_halfvec_xyz, patch_v_halfvec_xyz, patch_bitmaps_y_x_rgba,
-///   patch_heights_y_x, patch_visibility_y_x_bits, image_indexes, feature_indexes, keypoints_xy, observation_confidence,
+///   patch_heights_y_x, patch_visibility_y_x_bits, image_indexes,
+///   feature_indexes, keypoints_xy, observation_confidence,
 ///   observation_readings (a dict of the eight reading columns and their
 ///   `"options"`, or `None`), point_indexes, observation_counts, reference_observations,
 ///   observed_depth_histogram_counts, thumbnails_y_x_rgb (numpy arrays;
