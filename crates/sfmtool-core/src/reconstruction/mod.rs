@@ -56,4 +56,5 @@ pub use data::{
     ObservationReadings, ObservationSource, PatchFrameEdit, PatchSurfaceCarry, PerImageAdjustments,
     Point3D, PointConstraintColumns, PointSet, ReadingSampler, ReadingWindow, ReconstructionError,
     SfmrImage, SfmrReconstruction, SiftKeypointFill, StoredPatchFrame, TrackObservation,
+    PATCH_SURFACE_KEEP_TEXELS, PATCH_SURFACE_MIN_RESAMPLED_SHARE,
 };

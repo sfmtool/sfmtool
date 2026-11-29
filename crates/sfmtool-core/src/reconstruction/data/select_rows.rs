@@ -132,11 +132,14 @@ impl SfmrReconstruction {
         point_set.rebuild_derived_fields(self.image_count());
         // No frame moves, so each surviving patch keeps its rows, and each
         // surviving observation its bits.
-        point_set.carry_patch_surface(
+        // The pass stops only for a cancelled progress, and `Progress::none()`
+        // is never cancelled.
+        let _ = point_set.carry_patch_surface(
             set,
             &keep_idx.iter().map(|&p| Some(p)).collect::<Vec<_>>(),
             &kept_obs.iter().map(|&row| Some(row)).collect::<Vec<_>>(),
             PatchFrameEdit::Compared,
+            &crate::progress::Progress::none(),
         );
 
         let lost_observation: Vec<bool> = keep_idx

@@ -2138,16 +2138,17 @@ fn a_solve_with_no_per_image_release_reports_no_spread() {
     assert!(out.image_set.per_image_adjustments.is_empty());
 }
 
-/// A point the adjustment moved, or whose patch frame it rescaled, has its
-/// patch reset to the default surface; a point it leaves out of the solve
-/// keeps its rows, and every row keeps its place. A point the solve holds
-/// still has its frame rescaled to the new camera cloud, so the one left
-/// alone is a point seen only by an image with no pose.
+/// A point the adjustment moved a long way has its patch resampled into its
+/// new frame; a point it moved only slightly keeps its rows, as does a point
+/// it leaves out of the solve, and every row keeps its place. A point the
+/// solve holds still has its frame rescaled to the new camera cloud, so the
+/// one left alone is a point seen only by an image with no pose.
 #[test]
-fn a_moved_point_has_its_patch_surface_reset_and_one_left_out_keeps_it() {
+fn a_moved_point_has_its_patch_surface_resampled_and_a_still_one_keeps_it() {
     use crate::reconstruction::data::test_support::{
-        assert_kept_or_reset_in_place, with_test_patch_surface,
+        assert_carried_in_place, default_rows, surface_rows, with_test_patch_surface,
     };
+    use crate::reconstruction::PatchFrameEdit;
     let mut source = perturbed();
     source.image_set.images[5].translation_xyz = Vector3::new(f64::NAN, 0.0, 0.0);
     let keep_row: Vec<bool> = source
@@ -2158,13 +2159,32 @@ fn a_moved_point_has_its_patch_surface_reset_and_one_left_out_keeps_it() {
         .collect();
     let (mut source, _) = source.select_rows(&keep_row, &[true; POINTS]);
     with_test_patch_surface(&mut source, 4);
-    let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
-        .expect("the fixture is well posed");
+    let options = BundleAdjustOptions::default();
+    let (out, report) =
+        bundle_adjust(&source, &options, &Progress::none()).expect("the fixture is well posed");
     assert_eq!(report.points_deleted, 0);
-    let (kept, reset) = assert_kept_or_reset_in_place(
-        &source.point_set,
-        &out.point_set,
-        crate::reconstruction::PatchFrameEdit::Compared,
+    // The fixture moved every point by up to 0.02 units, about a texel of
+    // its patch, so every point the solve moves back is resampled.
+    let counts =
+        assert_carried_in_place(&source.point_set, &out.point_set, PatchFrameEdit::Compared);
+    assert!(counts.unchanged == 1 && counts.resampled > 0, "{counts:?}");
+    assert_eq!(counts.kept + counts.reset, 0, "{counts:?}");
+
+    // From the adjusted value with one point pushed off by about half a
+    // texel, a second adjustment moves the rest only slightly.
+    let mut again = out.clone();
+    again.point_set.points[3].position += Vector3::new(0.01, -0.01, 0.005);
+    let (next, _) =
+        bundle_adjust(&again, &options, &Progress::none()).expect("the fixture is well posed");
+    let counts =
+        assert_carried_in_place(&again.point_set, &next.point_set, PatchFrameEdit::Compared);
+    assert!(counts.unchanged == 1 && counts.kept > 0, "{counts:?}");
+    assert_eq!((counts.resampled, counts.reset), (1, 0), "{counts:?}");
+    let rows = surface_rows(&next.point_set, 3);
+    assert_ne!(
+        rows,
+        surface_rows(&again.point_set, 3),
+        "point 3 was resampled"
     );
-    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+    assert_ne!(rows, default_rows(&next.point_set, 3), "and not reset");
 }

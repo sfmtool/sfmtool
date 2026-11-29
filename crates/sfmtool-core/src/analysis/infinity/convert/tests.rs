@@ -871,11 +871,12 @@ fn a_demotion_measures_from_the_posed_cameras_alone() {
 }
 
 /// A point the classification demotes, and one the materialisation places,
-/// has its patch reset to the default surface; the rest keep their rows.
+/// has its patch reset to the default surface, since a finite patch and one at
+/// infinity share no surface; the rest keep their rows.
 #[test]
 fn a_point_that_crosses_has_its_patch_surface_reset() {
     use crate::reconstruction::data::test_support::{
-        assert_kept_or_reset_in_place, with_test_patch_surface,
+        assert_carried_in_place, with_test_patch_surface,
     };
     use crate::reconstruction::PatchFrameEdit;
     // Point 5 observed as if a million units away, which the classification
@@ -890,19 +891,21 @@ fn a_point_that_crosses_has_its_patch_surface_reset() {
 
     let (classified, _) = recon.classify_points_at_infinity(None).unwrap();
     assert!(classified.point_set.points[5].is_at_infinity());
-    let (kept, reset) = assert_kept_or_reset_in_place(
+    let counts = assert_carried_in_place(
         &recon.point_set,
         &classified.point_set,
         PatchFrameEdit::Compared,
     );
-    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+    assert!(counts.unchanged > 0 && counts.reset > 0, "{counts:?}");
+    assert_eq!(counts.kept + counts.resampled, 0, "{counts:?}");
 
     let placed = recon.materialize_points_at_infinity();
     assert!(!placed.point_set.points[9].is_at_infinity());
-    let (kept, reset) = assert_kept_or_reset_in_place(
+    let counts = assert_carried_in_place(
         &recon.point_set,
         &placed.point_set,
         PatchFrameEdit::Compared,
     );
-    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+    assert!(counts.unchanged > 0 && counts.reset > 0, "{counts:?}");
+    assert_eq!(counts.kept + counts.resampled, 0, "{counts:?}");
 }

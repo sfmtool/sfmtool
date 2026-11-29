@@ -11,7 +11,7 @@
 //! changes one key, and hands it to `replace_point`. The patch surface keys,
 //! `patch_heights_y_x` and `patch_visibility_y_x_bits`, are stored as stated,
 //! so a caller that changes the position, `w` or patch frame deletes them,
-//! and the edit keeps or resets the patch by its frame.
+//! and the edit keeps, resamples or resets the patch by its frame.
 
 use std::sync::Arc;
 
@@ -571,8 +571,8 @@ impl PyEditedReconstruction {
     /// ``patch_visibility_y_x_bits`` a record states are stored as stated,
     /// checked against the format's rules. A caller that changes the
     /// position, ``w`` or patch frame of a record it read from :meth:`point`
-    /// deletes those two keys, so the patch is kept or reset by its frame
-    /// rather than stored with the old rows.
+    /// deletes those two keys, so the patch is kept, resampled or reset by its
+    /// frame rather than stored with the old rows.
     fn replace_point(&mut self, index: u32, record: &Bound<'_, PyDict>) -> PyResult<u32> {
         let record = record_from_dict(record)?;
         self.inner.replace_point(index, record).map_err(value_err)

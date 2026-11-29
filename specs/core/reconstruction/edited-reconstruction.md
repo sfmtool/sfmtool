@@ -612,15 +612,19 @@ bench commit does, need not copy the rows it never read.
   store it as stated, whether or not the frame changed; each observation's
   stated bits are stored beside it, and an observation that states no bits
   gets the default row, `1` at every included texel of the stated heights.
-- **Omitted rows are kept or reset.** Where a record states no height row,
-  `replace_point` keeps the replaced point's where the record's patch frame
-  (its position, `w`, `u` and `v`) equals the point's, and resets the patch to
-  the default surface otherwise; `add_point` gives the default surface, since
-  nothing says which patch's rows the record would continue. Each
-  observation's bits are then the bits it states, else, with a kept patch, the
-  bits of the point's observation of the same image and feature (each matched
-  once), else the default row. Bits stated on a patch that is reset must be
-  that default row, since nothing states what the reset patch's texels are.
+- **Omitted rows are kept, resampled or reset.** Where a record states no
+  height row, `replace_point` carries the replaced point's by the rule every
+  edit follows, from the point's patch frame to the record's (its position,
+  `w`, `u` and `v`): kept where the frame is unchanged or moved by less than
+  the keep threshold, read again from the new frame where it moved further,
+  and reset to the default surface where that leaves too little
+  ([patch-surface.md § The rule](patch-surface.md#the-rule)); `add_point`
+  gives the default surface, since nothing says which patch's rows the record
+  would continue. Each observation's bits are then the bits it states, else,
+  with a kept or resampled patch, the bits the rule carries from the point's
+  observation of the same image and feature (each matched once), else the
+  default row. Bits stated on a patch that is reset must be that default row,
+  since nothing states what the reset patch's texels are.
 - **Checked.** Every row a record states is checked against the format's
   rules for the record's patch (its shape, no bit at an excluded texel, an
   included centre texel, only `0` and excluded codes at infinity, and zero rows

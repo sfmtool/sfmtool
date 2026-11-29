@@ -606,7 +606,7 @@ pub fn retriangulate_points(
     let (next, map, mut points) = {
         let _phase = p_write.phase("write back");
         if in_place {
-            write_in_place(&work, &gathered, &estimates)
+            write_in_place(&work, &gathered, &estimates, &p_write)?
         } else {
             write_overlay(edited, &gathered, &estimates)?
         }
@@ -895,11 +895,14 @@ fn pruned_per_slot(gathered: &Gathered, estimates: &TriangulatedPoints) -> Vec<u
 /// one or the materialisation of the value that had one -- so the targets are
 /// the base's own rows and the write is in place. A row that is not a target
 /// is carried over as it stands, and the derived indexes are rebuilt once.
+/// `progress` counts the patch surface's pass, the one part that can run
+/// long, and a cancelled one stops it.
 fn write_in_place(
     work: &EditedReconstruction,
     gathered: &Gathered,
     estimates: &TriangulatedPoints,
-) -> (EditedReconstruction, PointMap, Vec<RetriangulatedPoint>) {
+    progress: &Progress<'_>,
+) -> Result<(EditedReconstruction, PointMap, Vec<RetriangulatedPoint>), Cancelled> {
     let mut out = work.base.clone_for_edit();
     // The poses do not move, so one centroid measures both sides of every
     // frame rescale.
@@ -941,19 +944,21 @@ fn write_in_place(
         point.w = w;
         moved[p] = true;
     }
-    // A moved point's patch is reset to the default surface.
+    // A moved point's patch is kept, resampled into its new frame or reset
+    // by the rule.
     out.point_set.carry_patch_surface_in_place(
         &work.base.point_set,
         crate::reconstruction::PatchFrameEdit::Compared,
-    );
+        progress,
+    )?;
     out.rebuild_derived_fields();
     // Each moved point is scored again at its new position.
     out.rescore_points_from_inline_keypoints(&moved);
-    (
+    Ok((
         EditedReconstruction::new(Arc::new(out)),
         PointMap::Removed(Vec::new()),
         points,
-    )
+    ))
 }
 
 /// The answers written as an overlay edit, for a retriangulation of a handful of

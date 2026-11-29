@@ -270,14 +270,21 @@ impl SfmrReconstruction {
         // alike, and with them its normal and half-extent, so the heights (in
         // half-extents along that normal) and the bits still describe it. A
         // reflection reverses the frame's normal relative to the surface, and
-        // a zero scale collapses the frames, so each changed patch is reset.
+        // a zero scale collapses the frames, so each changed patch is reset:
+        // the old frames are not in the new frames' space, so none is
+        // resampled.
         let edit = if transform.scale > 0.0 {
             PatchFrameEdit::PositiveSimilarity
         } else {
-            PatchFrameEdit::Compared
+            PatchFrameEdit::Reflection
         };
-        out.point_set
-            .carry_patch_surface_in_place(&self.point_set, edit);
+        // The pass stops only for a cancelled progress, and `Progress::none()`
+        // is never cancelled.
+        let _ = out.point_set.carry_patch_surface_in_place(
+            &self.point_set,
+            edit,
+            &crate::progress::Progress::none(),
+        );
         out
     }
 
@@ -658,11 +665,14 @@ impl SfmrReconstruction {
         };
         // No frame moves: each surviving patch keeps its rows, and each kept
         // observation its bits, in their new places.
-        subset.point_set.carry_patch_surface(
+        // The pass stops only for a cancelled progress, and `Progress::none()`
+        // is never cancelled.
+        let _ = subset.point_set.carry_patch_surface(
             &self.point_set,
             &surface_point_rows,
             &surface_observation_rows,
             PatchFrameEdit::Compared,
+            &crate::progress::Progress::none(),
         );
         subset.rescore_points_from_inline_keypoints(&lost_observation);
         Ok(subset)
@@ -836,11 +846,14 @@ impl SfmrReconstruction {
         };
         // No frame moves: each surviving patch keeps its rows and its
         // observations' bits.
-        out.point_set.carry_patch_surface(
+        // The pass stops only for a cancelled progress, and `Progress::none()`
+        // is never cancelled.
+        let _ = out.point_set.carry_patch_surface(
             &self.point_set,
             &keep_idx.iter().map(|&p| Some(p)).collect::<Vec<_>>(),
             &kept.iter().map(|&row| Some(row)).collect::<Vec<_>>(),
             PatchFrameEdit::Compared,
+            &crate::progress::Progress::none(),
         );
         out
     }

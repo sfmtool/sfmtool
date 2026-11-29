@@ -241,8 +241,8 @@ pub struct PointRecord {
 
 impl PointRecord {
     /// Stop stating the patch surface: the height row and every
-    /// observation's bits become `None`, so an edit keeps or resets the
-    /// patch's rows by its patch frame. What a caller that changes the frame
+    /// observation's bits become `None`, so an edit keeps, resamples or
+    /// resets the patch's rows by its patch frame. What a caller that changes the frame
     /// of a record it read calls ([`Self::patch_heights_y_x`]).
     pub fn clear_patch_surface(&mut self) {
         self.patch_heights_y_x = None;
@@ -1341,12 +1341,12 @@ impl EditedReconstruction {
     /// stored as stated whether or not the frame changed. A stated height row
     /// is stored with each observation's stated bits, and the default row for
     /// an observation that states none. Where the record states no height row,
-    /// the old point's is kept where the record's patch frame is the old
-    /// point's and reset to the default otherwise
+    /// old point's is kept, resampled into the record's patch frame or reset
+    /// to the default by the rule every edit follows
     /// ([`carry_patch_surface_rows`], [`carry_visibility_row`]), so a new point
     /// gets the default; each observation's bits are then its stated ones, or
-    /// the bits of the old observation of the same image and feature (each
-    /// old observation used once), or the default row. Stated bits on a patch
+    /// the bits the rule carries from the old observation of the same image
+    /// and feature (each old observation used once), or the default row. Stated bits on a patch
     /// that was reset must be the default row, since nothing states what the
     /// reset patch's texels are. Every row a record states is checked against
     /// the format's rules for its patch, and a refusal is
@@ -1418,10 +1418,10 @@ impl EditedReconstruction {
         let mut bits = Vec::with_capacity(record.observations.len());
         for obs in &record.observations {
             let mut row = vec![0u8; row_bytes];
-            match (&obs.patch_visibility_y_x_bits, carry) {
+            match (&obs.patch_visibility_y_x_bits, carry.as_ref()) {
                 (Some(b), Some(PatchSurfaceCarry::Reset)) => {
                     carry_visibility_row(
-                        PatchSurfaceCarry::Reset,
+                        &PatchSurfaceCarry::Reset,
                         &new_frame,
                         &heights,
                         None,
@@ -1441,7 +1441,7 @@ impl EditedReconstruction {
                 // A stated height row: the default for an observation that
                 // states no bits.
                 (None, None) => carry_visibility_row(
-                    PatchSurfaceCarry::Reset,
+                    &PatchSurfaceCarry::Reset,
                     &new_frame,
                     &heights,
                     None,

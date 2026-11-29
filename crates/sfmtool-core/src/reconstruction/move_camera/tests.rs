@@ -579,12 +579,13 @@ fn the_edited_gatherer_agrees_with_the_plain_one() {
     }
 }
 
-/// Every point the move re-triangulated has its patch reset to the default
-/// surface, and every point it kept keeps its rows.
+/// Every point the move re-triangulated has its patch kept or resampled by the
+/// rule, here kept since each moved by less than the keep threshold, and
+/// every point it left alone keeps its rows.
 #[test]
-fn a_re_triangulated_point_has_its_patch_surface_reset() {
+fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface() {
     use crate::reconstruction::data::test_support::{
-        assert_kept_or_reset_in_place, with_test_patch_surface,
+        assert_carried_in_place, with_test_patch_surface,
     };
     // Point 0 is not seen by image 0, which moves, so it is left alone.
     let mut observed_by = all_seen(WORLD.len());
@@ -593,11 +594,19 @@ fn a_re_triangulated_point_has_its_patch_surface_reset() {
     let mut wrong = displaced(&truth_recon);
     with_test_patch_surface(&mut wrong, TILE);
     let (moved, report) = move_camera(&wrong, 0, &pose(&truth_recon, 0)).expect("a finite pose");
-    let (kept, reset) = assert_kept_or_reset_in_place(
+    let counts = assert_carried_in_place(
         &wrong.point_set,
         &moved.point_set,
         crate::reconstruction::PatchFrameEdit::Compared,
     );
-    assert_eq!(reset, report.retriangulated);
-    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+    assert_eq!(
+        counts.kept + counts.resampled,
+        report.retriangulated,
+        "{counts:?}"
+    );
+    assert!(
+        counts.unchanged > 0 && counts.kept + counts.resampled > 0,
+        "{counts:?}"
+    );
+    assert_eq!(counts.reset, 0, "{counts:?}");
 }

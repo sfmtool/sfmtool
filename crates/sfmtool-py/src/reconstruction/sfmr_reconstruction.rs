@@ -2157,14 +2157,17 @@ impl PySfmrReconstruction {
     /// surface: an ``(N, R, R)`` int8 array and an ``(M, ceil(R * R / 8))``
     /// uint8 array passed together, checked against the format's rules, or
     /// both ``None`` to drop it; when they are not passed, a patch keeps its
-    /// rows where its point and its patch frame are unchanged and is reset to
-    /// the default surface otherwise, a changed point count resetting every
-    /// patch, and an observation keeps its bits where it is the observation
-    /// of the same point and image name), ``source_point_indexes`` (an
-    /// ``(N,)`` int64 array naming, for each point of the result, the point of
-    /// this reconstruction it is, or ``-1`` for a new one, so that a call that
-    /// drops, reorders or adds points keeps the patch surface rows of each
-    /// point it names whose patch frame is unchanged),
+    /// rows where its point and its patch frame are unchanged or moved by
+    /// less than the keep threshold, has its old surface read again from its
+    /// new frame where they moved further, and is reset to the default
+    /// surface where that leaves less than half of it, a changed point count
+    /// resetting every patch, and an observation keeps or carries its bits
+    /// where it is the observation of the same point and image name),
+    /// ``source_point_indexes`` (an ``(N,)`` int64 array naming, for each
+    /// point of the result, the point of this reconstruction it is, or ``-1``
+    /// for a new one, so that a call that drops, reorders or adds points
+    /// carries the patch surface rows of each point it names by the same
+    /// rule),
     /// ``image_names``, ``camera_indexes``, ``cameras``,
     /// ``feature_tool_hashes``, ``sift_content_hashes``, ``thumbnails_y_x_rgb``,
     /// ``rig_frame_data``, ``measurements`` (a dict with ``distances``,

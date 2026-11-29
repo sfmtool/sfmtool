@@ -1139,12 +1139,12 @@ fn each_turned_bitmap_is_the_render_of_the_frame_the_value_stores() {
     );
 }
 
-/// A turned point's patch is reset to the default surface, and a point the
-/// run leaves as it was keeps its rows.
+/// A turned point's patch is resampled into its new frame, not reset, and a
+/// point the run leaves as it was keeps its rows.
 #[test]
-fn a_turned_point_has_its_patch_surface_reset_and_an_unturned_one_keeps_it() {
+fn a_turned_point_has_its_patch_surface_resampled_and_an_unturned_one_keeps_it() {
     use crate::reconstruction::data::test_support::{
-        assert_kept_or_reset_in_place, with_test_patch_surface,
+        assert_carried_in_place, with_test_patch_surface, CarryCounts,
     };
     use crate::reconstruction::PatchFrameEdit;
     let scene = plane_scene();
@@ -1153,8 +1153,14 @@ fn a_turned_point_has_its_patch_surface_reset_and_an_unturned_one_keeps_it() {
     let (out, report) = refine_over(&scene, &recon);
     assert_eq!(report.turned(), 3, "{report:?}");
     let counts =
-        assert_kept_or_reset_in_place(&recon.point_set, &out.point_set, PatchFrameEdit::Compared);
-    assert_eq!(counts, (0, 3));
+        assert_carried_in_place(&recon.point_set, &out.point_set, PatchFrameEdit::Compared);
+    assert_eq!(
+        counts,
+        CarryCounts {
+            resampled: 3,
+            ..CarryCounts::default()
+        }
+    );
 
     let flat = Scene::looking_at(&wide_centres(), WORLD, camera(), |_, _| 127.5);
     let mut recon = tilted_value(&flat, &three_points(), 15.0);
@@ -1162,6 +1168,12 @@ fn a_turned_point_has_its_patch_surface_reset_and_an_unturned_one_keeps_it() {
     let (out, report) = refine_over(&flat, &recon);
     assert_eq!(report.turned(), 0, "{report:?}");
     let counts =
-        assert_kept_or_reset_in_place(&recon.point_set, &out.point_set, PatchFrameEdit::Compared);
-    assert_eq!(counts, (3, 0));
+        assert_carried_in_place(&recon.point_set, &out.point_set, PatchFrameEdit::Compared);
+    assert_eq!(
+        counts,
+        CarryCounts {
+            unchanged: 3,
+            ..CarryCounts::default()
+        }
+    );
 }

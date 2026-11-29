@@ -262,8 +262,8 @@ pub struct PointSet {
     /// always within the format's rules
     /// ([`Self::validate_patch_surface`]), so a save never fails because of
     /// it. Every edit that produces a reconstruction from another moves its
-    /// rows with their points and observations and keeps or resets each patch
-    /// by one rule ([`Self::carry_patch_surface`]); an edit never gives a
+    /// rows with their points and observations and keeps, resamples or resets
+    /// each patch by one rule ([`Self::carry_patch_surface`]); an edit never gives a
     /// value without one a surface.
     pub patch_surface: Option<Arc<sfmtool_sfmr_format::PatchSurfaceColumns>>,
 

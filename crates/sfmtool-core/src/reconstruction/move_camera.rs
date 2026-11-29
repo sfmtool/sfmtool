@@ -283,10 +283,14 @@ pub fn move_camera(
         out.point_set.points[p].position = tri.point;
         report.retriangulated += 1;
     }
-    // A retriangulated point's patch is reset to the default surface.
-    out.point_set.carry_patch_surface_in_place(
+    // A retriangulated point's patch is kept, resampled into its new frame
+    // or reset by the rule.
+    // The pass stops only for a cancelled progress, and `Progress::none()`
+    // is never cancelled.
+    let _ = out.point_set.carry_patch_surface_in_place(
         &recon.point_set,
         crate::reconstruction::PatchFrameEdit::Compared,
+        &crate::progress::Progress::none(),
     );
 
     out.rebuild_derived_fields();

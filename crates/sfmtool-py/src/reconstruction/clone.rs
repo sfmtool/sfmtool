@@ -1533,10 +1533,10 @@ fn settle_reference_observations(
 /// observation is `inner`'s in its place; with the tracks replaced and the
 /// point count unchanged, each new observation is the observation of `inner`
 /// with the same point index and the same image name (each matched once), and
-/// any other is new. A patch keeps its rows where its patch frame is
-/// unchanged and is reset to the default otherwise; where the point count
-/// changed, no point can be matched, and every patch is reset. A new
-/// observation of a kept patch gets the default row.
+/// any other is new. Each patch is kept, resampled into its new frame or reset
+/// to the default by the rule; where the point count changed, no point can
+/// be matched, and every patch is reset. A new observation of a kept or
+/// resampled patch gets the default row.
 ///
 /// `source_point_indexes`, where passed, names the input's point each point
 /// of the result is (`-1` for none), so a call that drops, reorders or adds
@@ -1648,11 +1648,14 @@ fn settle_patch_surface(
             })
             .collect()
     };
-    recon.point_set.carry_patch_surface(
+    // The pass stops only for a cancelled progress, and `Progress::none()` is
+    // never cancelled.
+    let _ = recon.point_set.carry_patch_surface(
         &inner.point_set,
         &point_rows,
         &observation_rows,
         PatchFrameEdit::Compared,
+        &sfmtool_core::progress::Progress::none(),
     );
     Ok(())
 }

@@ -4,7 +4,9 @@
 """The patch surface on ``SfmrReconstruction``: read-only views named after
 the ``sfmtool.fileio`` keys, ``clone_with_changes`` taking the pair together
 or dropping it, and every edit keeping a patch's rows where its patch frame
-is unchanged and resetting it to the default surface where it is not."""
+is unchanged or moved by less than the keep threshold, resampling them into
+a frame that moved further, and resetting the patch to the default surface
+where nothing of the old surface lies under the new square."""
 
 import numpy as np
 import pytest
@@ -26,6 +28,16 @@ def surfaced(seoul_bull_ground_truth_sfmr):
         patch_heights_y_x=heights, patch_visibility_y_x_bits=bits
     )
     return recon, data
+
+
+def _frames(data):
+    """Each point's unit normal and half-extent, from its patch frame."""
+    u = data["patch_u_halfvec_xyz"].astype(np.float64)
+    v = data["patch_v_halfvec_xyz"].astype(np.float64)
+    n = np.cross(u, v)
+    area = np.linalg.norm(n, axis=1)
+    with np.errstate(all="ignore"):
+        return n / area[:, None], np.sqrt(area), u / np.linalg.norm(u, axis=1)[:, None]
 
 
 def _default_rows(recon, data):
@@ -91,30 +103,46 @@ class TestGettersAndClone:
             )
 
 
-class TestEditsKeepOrReset:
-    def test_a_moved_point_is_reset_and_the_rest_keep_their_rows(self, surfaced):
+class TestEditsKeepResampleOrReset:
+    def test_a_moved_point_keeps_resamples_or_resets_by_how_far_it_moved(
+        self, surfaced
+    ):
+        """Moved along its normal: kept, since heights are measured from the
+        centre. Moved one texel along ``u``: resampled. Moved ten
+        half-extents along ``u``: reset. Every other point keeps its rows."""
         recon, data = surfaced
+        normal, half_extent, u_axis = _frames(data)
+        has = points_with_a_patch_surface(data)
+        finite = np.flatnonzero((recon.positions_xyzw[:, 3] != 0.0) & has)
+        lifted, slid, far = finite[0::4], finite[1::4], finite[2::4]
         xyzw = recon.positions_xyzw.copy()
-        moved = np.flatnonzero(xyzw[:, 3] != 0.0)[::3]
-        xyzw[moved, :3] += 0.01
+        xyzw[lifted, :3] += 0.5 * (half_extent[lifted, None] * normal[lifted])
+        xyzw[slid, :3] += (2.0 / R) * half_extent[slid, None] * u_axis[slid]
+        xyzw[far, :3] += 10.0 * half_extent[far, None] * u_axis[far]
         out = recon.clone_with_changes(positions=xyzw)
         default_heights, default_bits = _default_rows(out, data)
-        moved_mask = np.zeros(recon.point_count, dtype=bool)
-        moved_mask[moved] = True
-        obs_moved = moved_mask[out.track_point_indexes]
+        moved = np.zeros(recon.point_count, dtype=bool)
+        moved[np.concatenate([slid, far])] = True
         np.testing.assert_array_equal(
-            out.patch_heights_y_x[moved_mask], default_heights[moved_mask]
+            out.patch_heights_y_x[~moved], recon.patch_heights_y_x[~moved]
         )
+        obs_kept = ~moved[out.track_point_indexes]
         np.testing.assert_array_equal(
-            out.patch_heights_y_x[~moved_mask], recon.patch_heights_y_x[~moved_mask]
+            out.patch_visibility_y_x_bits[obs_kept],
+            recon.patch_visibility_y_x_bits[obs_kept],
         )
+        np.testing.assert_array_equal(out.patch_heights_y_x[far], default_heights[far])
+        obs_far = np.isin(out.track_point_indexes, far)
         np.testing.assert_array_equal(
-            out.patch_visibility_y_x_bits[obs_moved], default_bits[obs_moved]
+            out.patch_visibility_y_x_bits[obs_far], default_bits[obs_far]
         )
-        np.testing.assert_array_equal(
-            out.patch_visibility_y_x_bits[~obs_moved],
-            recon.patch_visibility_y_x_bits[~obs_moved],
-        )
+        for p in slid:
+            got = out.patch_heights_y_x[p]
+            assert not np.array_equal(got, recon.patch_heights_y_x[p]), p
+            assert not np.array_equal(got, default_heights[p]), p
+            # The old column 0 has slid off the square's edge: column R - 1
+            # lies past the old square and is excluded.
+            assert (got[:, R - 1] == -128).all(), p
 
     def test_replaced_tracks_keep_each_observation_s_bits(self, surfaced):
         recon, _ = surfaced
@@ -171,12 +199,13 @@ class TestPointRecords:
             record["patch_visibility_y_x_bits"], recon.patch_visibility_y_x_bits[rows]
         )
 
-        # The same record back keeps the rows. A moved record that drops the
-        # two keys, as a caller that changes the frame does, is reset; one that
-        # states rows for its new frame stores them.
+        # The same record back keeps the rows. A record moved off its patch
+        # that drops the two keys, as a caller that changes the frame does, is
+        # reset; one that states rows for its new frame stores them.
         kept = edited.replace_point(p, record)
         moved = dict(edited.point(q))
-        moved["position"] = np.asarray(moved["position"]) + 0.01
+        u = np.asarray(moved["patch_u_halfvec"], dtype=np.float64)
+        moved["position"] = np.asarray(moved["position"]) + 10.0 * u
         stated = dict(moved)
         del moved["patch_heights_y_x"], moved["patch_visibility_y_x_bits"]
         reset = edited.replace_point(q, moved)

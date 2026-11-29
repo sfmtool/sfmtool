@@ -5,17 +5,15 @@
 which defines `.sfmr` version 18's optional patch surface and which the
 format crate and `sfmtool.fileio` read, write and verify, and of
 [core/reconstruction/patch-surface.md](../core/reconstruction/patch-surface.md),
-which says how the in-memory reconstruction holds it and keeps or resets each
-patch through every edit. This draft holds what that version still owes and is
-not built. Decided:
+which says how the in-memory reconstruction holds it and keeps, resamples or
+resets each patch through every edit. This draft holds what that version
+still owes and is not built. Decided:
 - in a file that carries the pair, bitmap texel `(y, x)` is the colour of the
   patch's surface at field texel `(y, x)`: the reference observation's
   photograph where that texel's place on the surface projects. With every
   height `0` this is the bitmap the format defines today;
 - the observation readings are redefined over the included, visible texels
-  of a render that follows the surface;
-- an edit that changes a patch frame a little resamples the patch's rows into
-  the new frame, where it now resets them.
+  of a render that follows the surface.
 
 The bitmap's alpha at an excluded texel, the reader rule there, and the rules
 marked proposed below are proposals. Open questions are at the end.
@@ -37,46 +35,27 @@ rule, and `sfm ws upgrade` converts version 16 and 17 files by load and save.
 The format crate and `sfmtool.fileio` read, write and verify the pair. The
 in-memory reconstruction holds it (`PointSet::patch_surface`), Python reads it
 and replaces it through `clone_with_changes`, and every edit keeps a patch's
-rows where its patch frame is unchanged or every frame moves by one similarity
-of positive scale, and resets the patch to the default surface otherwise. What
-remains:
+rows, resamples them into a frame that moved, or resets the patch to the
+default surface where too little of it is left. What remains:
 
-1. **Resampling on a small frame change** ([Resampling the rows of a moved
-   patch](#resampling-the-rows-of-a-moved-patch)).
-2. **The patch bitmap** ([The bitmap that follows the
+1. **The patch bitmap** ([The bitmap that follows the
    surface](#the-bitmap-that-follows-the-surface)): the format spec's
    § "`points3d/patch_bitmaps_y_x_rgba`" and § "`tracks/reference_observations`"
    redefined, with alpha `0` at an excluded texel. A version 16 or 17 file's
    bitmaps are unaffected, since its fields read as the default.
-3. **The observation readings** ([The observation
+2. **The observation readings** ([The observation
    readings](#the-observation-readings)), redefined in the format spec and
    their writers over the included, visible texels against the render that
    follows the surface, with the samples a reading covers stated in the
    format spec, including those off the photograph, and what
    `observation_reading_options` records about the render.
-4. **The viewer** ([A consumer: the viewer's point
+3. **The viewer** ([A consumer: the viewer's point
    style](#a-consumer-the-viewers-point-style)).
-5. **The release notes line**, in the release that ships version 18: the
+4. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is
    published.
-
-## Resampling the rows of a moved patch
-
-Every edit that changes a patch frame now resets that patch to the default
-surface ([core/reconstruction/patch-surface.md § The
-rule](../core/reconstruction/patch-surface.md#the-rule)), which loses a
-measured surface whenever a bundle adjustment, a refit or a normal step moves
-its point by any amount. The proposal is that the rule's one routine,
-`carry_patch_surface_rows` with `carry_visibility_row`, resamples the old rows
-into the new frame where the change is small: each new texel's place on the
-surface is found from the old field, re-expressed in the new frame's
-coordinates and encoded, and a texel the old field does not cover is
-excluded. For example, reversing the normal negates every height, keeps
-`−128`, and moves the texels with the reversed axes so each keeps its place
-in space. What counts as small, how the visibility bits follow, and when the
-routine still resets are open.
 
 ## The bitmap that follows the surface
 
