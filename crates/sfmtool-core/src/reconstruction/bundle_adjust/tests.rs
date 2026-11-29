@@ -2156,7 +2156,7 @@ fn a_moved_point_has_its_patch_surface_reset_and_one_left_out_keeps_it() {
         .iter()
         .map(|t| t.point_index != 0 || t.image_index == 5)
         .collect();
-    let (mut source, _) = source.select_rows(&keep_row, &vec![true; POINTS]);
+    let (mut source, _) = source.select_rows(&keep_row, &[true; POINTS]);
     with_test_patch_surface(&mut source, 4);
     let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
         .expect("the fixture is well posed");
