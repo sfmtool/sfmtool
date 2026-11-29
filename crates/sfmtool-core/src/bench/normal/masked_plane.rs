@@ -8,7 +8,8 @@
 //! `specs/core/bench/masked-plane-normal.md` is the design. After Grown
 //! Plane Normal has run, each round of the masked fit renders every chosen
 //! view onto the current plane over a square of three half-extents a side-half, at
-//! about one photograph pixel of the finest view per sample, and cuts it into
+//! about one photograph pixel of the finest view per sample up to twice the
+//! patch resolution, and cuts it into
 //! overlapping cells. In each view each cell's shift from the reference is
 //! searched for, with its information from the reference's texture along the
 //! directions the texture locks; one height per cell is fitted across the
@@ -71,6 +72,12 @@ pub const MASKED_PLANE_NORMAL: &str = "Masked Plane Normal";
 /// [`MaskedPlaneNormalOptions::max_read_samples`] takes.
 const MAX_READ_SAMPLES: u32 = 1024;
 
+/// How many read samples the default [`MaskedPlaneNormalOptions`] allows per
+/// patch sample along the read square: the default
+/// [`MaskedPlaneNormalOptions::max_read_samples`] is this many times the patch
+/// resolution over the read square's width.
+const READ_SAMPLES_PER_PATCH_SAMPLE: u32 = 2;
+
 /// How [`masked_plane_normal`] reads, classes and fits.
 ///
 /// Each default is given after its field; `specs/core/bench/masked-plane-normal.md`
@@ -93,7 +100,10 @@ pub struct MaskedPlaneNormalOptions {
     pub read_half_extents: f64,
     /// The fewest and most samples along one side of the read square. The
     /// spacing is one photograph pixel of the finest view within them.
-    /// 48 and 240.
+    /// 48 and 144: the most is twice the patch resolution over the read
+    /// square, `2 · 24 · 3` at the default fit's resolution and
+    /// [`Self::read_half_extents`], so a patch is read at no more than twice
+    /// its own resolution and never finer than the photograph.
     pub min_read_samples: u32,
     pub max_read_samples: u32,
     /// A cell's side, samples, even; neighbouring cells are half a cell
@@ -159,14 +169,20 @@ pub struct MaskedPlaneNormalOptions {
 
 impl Default for MaskedPlaneNormalOptions {
     fn default() -> Self {
+        let fit = FitOptions::default();
+        // The read square is `read_half_extents` patch widths a side, so the
+        // patch resolution over it is that many times the fit's.
+        let read_half_extents: u32 = 3;
         Self {
             start: MaskedPlaneStart::GrownPlaneFirst,
             grown_plane: GrownPlaneNormalOptions::default(),
             max_views: 8,
             max_view_angle_deg: 85.0,
-            read_half_extents: 3.0,
+            read_half_extents: f64::from(read_half_extents),
             min_read_samples: 48,
-            max_read_samples: 240,
+            max_read_samples: READ_SAMPLES_PER_PATCH_SAMPLE
+                * fit.refine.resolution
+                * read_half_extents,
             cell_side: 8,
             cell_reach: 4,
             min_view_zncc: 0.5,
@@ -188,7 +204,7 @@ impl Default for MaskedPlaneNormalOptions {
             read_back_drop: 0.01,
             max_step_halvings: 3,
             warm_start: None,
-            fit: FitOptions::default(),
+            fit,
         }
     }
 }
@@ -550,6 +566,19 @@ fn half_px(
     (px.is_finite() && px > 0.0).then_some(px)
 }
 
+/// The read square's samples a side where the finest view's half-size of the
+/// patch is the finite `finest` photograph px: one sample per photograph pixel,
+/// `2 · read_half_extents · finest`, made even and kept within
+/// `min_read_samples` to `max_read_samples`.
+fn read_side(finest: f64, options: &MaskedPlaneNormalOptions) -> usize {
+    let side = (2.0 * options.read_half_extents * finest).round().max(0.0) as usize;
+    let side = (side + side % 2).clamp(
+        options.min_read_samples as usize,
+        options.max_read_samples as usize,
+    );
+    side + side % 2
+}
+
 /// Up to `count` of the views whose unit directions from the point are
 /// `directions` (`None` for a view with none): the one nearest `mean_view`
 /// first, then each the one farthest in angle from those chosen, ties to the
@@ -751,16 +780,8 @@ impl Reader<'_, '_> {
             _ => warm,
         };
         let grid = laid.or_else(|| {
-            // One sample per photograph pixel of the finest view, the square
-            // `2 · read_half_extents · finest` samples a side, even and
-            // within the bounds.
             finest.is_finite().then(|| {
-                let side = (2.0 * options.read_half_extents * finest).round().max(0.0) as usize;
-                let side = (side + side % 2).clamp(
-                    options.min_read_samples as usize,
-                    options.max_read_samples as usize,
-                );
-                let side = side + side % 2;
+                let side = read_side(finest, options);
                 let spacing = 2.0 * options.read_half_extents * self.half_extent / side as f64;
                 CellGrid::new(side, spacing, self.half_extent, px(side), options)
             })
