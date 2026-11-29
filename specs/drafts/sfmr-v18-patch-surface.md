@@ -567,7 +567,11 @@ the flat intersection, the `λ₀` at which `η(λ₀) = 0`. It then iterates
 line, which is a fixed-point iteration on the height. It stops when
 `|λ₍ₖ₊₁₎ − λₖ|` is under `10⁻⁶`, and after at most 32 steps. The iteration
 converges where the line is steeper than the surface it crosses, which is
-where a single intersection near the flat one is well defined.
+where a single intersection near the flat one is well defined. Two writers
+produce the same bytes for a tilted patch only if they run this iteration as
+written, with the same start, tolerance and step cap: another root finder
+can stop at a slightly different height, which can round to another code,
+or exclude a different set of texels.
 
 **Excluded.** The new texel is excluded, with every bit `0`, where:
 
@@ -585,16 +589,22 @@ half-extents, and it takes its exclusion and its visibility bits from the old
 texel under the intersection point `(s, t)`, by the
 [nearest-texel rule and its ties](#exclusion-and-bits-from-the-old-grid-proposed).
 
-**The gauge.** The centre's line passes through the point, `λ₀ = 0` there,
-and the old surface's height at the centre is `0` when the old centre was on
-the surface, so the iteration stops at once: the centre stays where it is and
-its height stays `0`, to within the old field's rounding. A patch with no
+**The gauge.** The line through the patch centre passes through the point,
+`λ₀ = 0` there, and the old surface's height at the centre is `0` when the
+old centre was on the surface, so the iteration stops at once: the centre
+stays where it is. At an odd `R` that line is the centre texel's, whose
+height stays `0` to within the old field's rounding. At an even `R` no
+texel's line passes through the point; the new centre height, the mean of
+the four centre texels' heights, is `0` for a plane and close to `0` for a
+smooth surface, and is not restored afterwards. A patch with no
 included texel stays all excluded. A patch whose resampled field has an
 included texel and no included centre texel takes the
 [fallback](#fallback-for-a-resampling-edit), as does one with a height that
-is not finite or over `1` in magnitude. A tilt by an angle `a` changes the
-height of a texel at distance `d` half-extents from the centre by about
-`d · tan a` half-extents, so a large tilt can take the corners past `1`.
+is not finite or over `1` in magnitude. A tilt by an angle `a` that keeps
+the half-extent changes the height of a texel `d` half-extents from the
+centre, measured in the direction the normal tilts, by about `d · tan a`
+half-extents (exactly that for a flat old field), so a large tilt can take
+the corners past `1`.
 
 **What a tilt leaves excluded.** A tilt excludes where the old surface gives
 no value along the new normal: near the square's edge, where the turned grid
@@ -715,16 +725,18 @@ made from 4K photographs.
   `0`, the height array takes 28 to 52 bytes per point.
 - **Visibility.** With `1` at every included texel, the visibility array
   takes 1.7 to 8.7 bytes per observation.
-- **Why the heights cost this much.** The height arrays are 67% to 84% of
-  their raw 576 bytes per point: the stored heights vary at the scale of a
-  texel, so they compress little. A reversible filter that predicts each code
+- **Why the heights cost this much.** A patch that holds a measured field,
+  rather than the flat default, takes 67% to 84% of its raw 576 bytes: the
+  stored heights vary at the scale of a texel, so they compress little. A reversible filter that predicts each code
   from its neighbours, applied before zstd, made the array 17% to 26% smaller
   on the four ground truths and about 3% smaller on the large reconstruction;
   it is not proposed. A writer that stores smoother heights would pay less;
   that is not measured.
 - **What the content did.** The fallback for a height out of range flattened
   0.7% to 20% of the patches, and the centre rule (no included centre texel)
-  up to 18% on the large reconstruction. The curve's round-trip error on the
+  up to 18% on the large reconstruction. These shares come from mapping the
+  step's heights into the field, not from tilting a stored field; how often a
+  tilt reaches the fallback is not measured. The curve's round-trip error on the
   measured heights was at most 0.0069 half-extents, with an RMS of 0.0009 to
   0.0015.
 
@@ -816,13 +828,21 @@ lists, landed together:
   field without restoring the gauge and accept a centre height that is not
   `0`. For an edit that sets texels directly, refusal is proposed.
 - **Excluding out-of-range texels instead of flattening the patch.** A tilt
-  by `a` changes a height `d` half-extents from the centre by about
-  `d · tan a`, so a tilt can take edge heights past `1`, and the decided
-  fallback then makes the whole patch flat. Whether a texel whose resampled
-  height is over `1` in magnitude should be excluded instead, keeping the
-  rest of the field, is open. On the measured fields the fallback for a
-  height out of range flattened 0.7% to 20% of the patches
-  ([Measured size](#measured-size)).
+  by `a` changes a height `d` half-extents from the centre, in the direction
+  of the tilt, by about `d · tan a`, so a tilt can take edge heights past
+  `1`, and the decided fallback then makes the whole patch flat. Whether a
+  texel whose resampled height is over `1` in magnitude should be excluded
+  instead, keeping the rest of the field, is open. On the measured fields the
+  fallback for a height out of range flattened 0.7% to 20% of the patches
+  ([Measured size](#measured-size)); those shares come from mapping a normal
+  step's heights into the field, not from tilts.
+- **New texels outside the old square.** Under a tilt such a texel is
+  excluded, since the old surface gives no value there
+  ([Turning the normal](#turning-the-normal)); under a slide, a resize or a
+  spin it takes its exclusion from the nearest old texel and, when that is
+  included, a height clamped to the old texel centres
+  ([Exclusion and bits from the old grid](#exclusion-and-bits-from-the-old-grid-proposed)).
+  Whether the resampling edits should share one rule there is open.
 - **No per-texel confidence.** A texel interpolated from its neighbours and a
   measured one look the same. Whether a consumer needs to tell them apart
   (to weight a fit, or to choose which texels to measure again) is open.
