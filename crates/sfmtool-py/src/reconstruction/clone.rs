@@ -1044,9 +1044,11 @@ fn finalize(
         &mut recon,
         old_point_count,
         replacing_tracks,
-        patch_heights_y_x,
-        patch_visibility_y_x_bits,
-        patch_surface_status,
+        (
+            patch_heights_y_x,
+            patch_visibility_y_x_bits,
+            patch_surface_status,
+        ),
         source_point_indexes,
     )?;
 
@@ -1532,6 +1534,14 @@ fn settle_reference_observations(
     Ok(())
 }
 
+/// The deferred `patch_heights_y_x`, `patch_visibility_y_x_bits` and
+/// `patch_surface_status` kwargs, in that order.
+type DeferredPatchSurface = (
+    Option<Option<ndarray::Array3<i8>>>,
+    Option<Option<ndarray::Array2<u8>>>,
+    Option<Option<ndarray::Array1<u8>>>,
+);
+
 /// Settle the patch surface once the points, the patch frames, the bitmaps
 /// and the tracks are.
 ///
@@ -1560,9 +1570,7 @@ fn settle_patch_surface(
     recon: &mut SfmrReconstruction,
     old_point_count: usize,
     replacing_tracks: bool,
-    heights: Option<Option<ndarray::Array3<i8>>>,
-    bits: Option<Option<ndarray::Array2<u8>>>,
-    status: Option<Option<ndarray::Array1<u8>>>,
+    (heights, bits, status): DeferredPatchSurface,
     source_point_indexes: Option<Vec<i64>>,
 ) -> PyResult<()> {
     use sfmtool_core::reconstruction::PatchFrameEdit;
