@@ -6,7 +6,7 @@ the ``sfmtool.fileio`` keys, ``clone_with_changes`` taking the pair together
 or dropping it, and every edit keeping a patch's rows where its patch frame
 is unchanged or moved by less than the keep threshold, resampling them into
 a frame that moved further, and resetting the patch to the default surface
-where nothing of the old surface lies under the new square."""
+where the resample leaves less than half of its included texels."""
 
 import numpy as np
 import pytest

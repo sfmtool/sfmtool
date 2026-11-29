@@ -164,8 +164,8 @@ pub enum PatchSurfaceCarry {
 /// };
 /// let rows = [-128i8, 3, 5, 0];
 /// let mut heights = [0i8; 4];
-/// // A move of a thousandth of a texel keeps the rows.
-/// let nudged = StoredPatchFrame { position: [0.0, 0.0, 5.0001], ..old };
+/// // A move of a thousandth of a texel along `u` keeps the rows.
+/// let nudged = StoredPatchFrame { position: [0.0001, 0.0, 5.0], ..old };
 /// let carry = carry_patch_surface_rows(Some((&old, &rows)), &nudged, PatchFrameEdit::Compared, &mut heights);
 /// assert_eq!((carry, heights), (PatchSurfaceCarry::Keep, rows));
 /// // A move off the patch's square leaves none of its surface: reset.

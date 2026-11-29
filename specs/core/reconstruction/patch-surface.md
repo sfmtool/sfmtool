@@ -267,7 +267,6 @@ landing place gives its inclusion and its bits; every included code stays `0`.
   change large enough to move the codes is followed.
 
 ## The edits
-## The edits
 
 Every edit that produces a reconstruction from another follows the rule:
 
