@@ -153,7 +153,7 @@ def test_a_file_with_a_patch_surface_reports_why_it_does_not_load(tmp_path):
     n_pts, n_obs = data["positions_xyzw"].shape[0], data["point_indexes"].shape[0]
     data["patch_heights_y_x"] = np.zeros((n_pts, 4, 4), dtype=np.int8)
     bits = np.full((n_obs, 2), 0xFF, dtype=np.uint8)
-    # A point without a patch, and its observations, store zero rows.
+    # A point with no patch surface, and its observations, store zero rows.
     bits[~points_with_a_patch_surface(data)[data["point_indexes"]]] = 0
     data["patch_visibility_y_x_bits"] = bits
     path = tmp_path / "surface.sfmr"

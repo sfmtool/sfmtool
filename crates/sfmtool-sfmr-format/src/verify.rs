@@ -690,6 +690,16 @@ fn check_patch_surface(
         )
         .expect("length checked above"),
     };
+    // A frame of the wrong length says nothing about which points have a
+    // patch surface, so the rows are not checked against it.
+    if let Some((u, v)) = &points.frame {
+        if u.len() != 3 * point_count || v.len() != 3 * point_count {
+            return Err(format!(
+                "the patch frame does not hold {point_count} rows of u and v, so the points \
+                 with a patch surface cannot be told"
+            ));
+        }
+    }
     crate::patch_surface::validate_patch_surface(
         &surface,
         &crate::patch_surface::PatchSurfaceContext {
@@ -697,7 +707,6 @@ fn check_patch_surface(
             frame: points
                 .frame
                 .as_ref()
-                .filter(|(u, v)| u.len() == 3 * point_count && v.len() == 3 * point_count)
                 .map(|(u, v)| (u.as_slice(), v.as_slice())),
             point_indexes: raw_to_u32(&tracks.point_indexes_raw).as_ref(),
             bitmap_resolution: points.bitmap_resolution,

@@ -2503,8 +2503,8 @@ same texel grid:
 
 The bit is `0` at every excluded texel. The **default row**, which a writer
 with no visibility information writes and a new observation starts with, is
-`1` at every included texel of a point with a patch, and the zero row for an
-observation of a point without one.
+`1` at every included texel of a point with a patch surface, and the zero
+row for an observation of a point with no patch surface.
 
 **Packing.** Row `j` holds observation `j`'s bits in texel order
 `i = y · R + x`; bit `i` is bit `i mod 8` of byte `⌊i / 8⌋`, bit 0 the least
@@ -2513,7 +2513,7 @@ padding and are `0`. The rows are parallel to the other `tracks/*` columns,
 sorted by `(point_indexes, image_indexes)`, and a writer that sorts the
 tracks it was handed moves each row with its observation.
 
-##### Points at infinity and points without a patch
+##### Points at infinity and points with no patch surface
 
 - **Points at infinity.** For `w = 0` the patch is a region of the sphere of
   directions with its normal fixed at `−d`, texel `(y, x)` the direction
@@ -2521,18 +2521,19 @@ tracks it was handed moves each row with its observation.
   normal has no meaning, so only exclusion carries meaning and every included
   texel holds `0`. Its default is the same as a finite point's: every texel
   included at height `0`, every bit `1`.
-- **Points without a patch.** A point whose `u` is zero, or whose frame gives
-  no normal ([Derived normals](#derived-normals)), has no patch surface: its
-  height row and the visibility rows of its observations are all zero, and
-  are not read. A point at infinity without a patch is such a point too. The
+- **Points with no patch surface.** A **point with no patch surface** is a
+  point that stores no patch (a zero `u`), or whose patch frame is degenerate
+  and so gives no normal ([Derived normals](#derived-normals)); every other
+  point, finite or at infinity, has a patch surface. Its height row and the
+  visibility rows of its observations are all zero, and are not read. The
   rows are fixed so that equal content has equal bytes.
 
 ##### Beside the rest of the file
 
 - **The default.** A file without the pair, and a version 16 or 17 file,
   means what a file whose every row is the default means: every texel of a
-  point with a patch included at height `0` and every bit of its
-  observations `1`, and zero rows for a point without a patch and its
+  point with a patch surface included at height `0` and every bit of its
+  observations `1`, and zero rows for a point with no patch surface and its
   observations. A writer stores the pair it
   is handed as it is handed it, a pair of default rows included; it does not
   leave out a pair because its rows are the default.
@@ -2587,10 +2588,9 @@ A writer refuses to write, and a reader and a verifier refuse, a file where:
   `patch_bitmap_resolution`;
 - a visibility bit is `1` at an excluded texel of its observation's point, or
   a padding bit is `1`, so that equal content has equal bytes;
-- a point without a patch (a zero `u`, or a frame that gives no normal)
-  holds a height code other than `0`, or one of its observations a
-  visibility bit `1`: its rows are zero;
-- a point with a patch (a non-zero `u` whose frame gives a normal) has an
+- a point with no patch surface holds a height code other than `0`, or one
+  of its observations a visibility bit `1`: its rows are zero;
+- a point with a patch surface has an
   included texel and no included centre texel, since the point would not lie
   on its surface;
 - a point at infinity holds a code other than `0` or `−128`, which has no
@@ -3558,9 +3558,9 @@ For the structure, a file fails verification when:
   `has_uv_frames`, an entry is missing, unflagged or named with another `N`,
   `R`, `M` or `B`, the resolution is not a positive integer or differs from
   the bitmaps', a visibility bit is `1` at an excluded texel or in the
-  padding, a point without a patch or one of its observations holds a
-  non-zero row, a point with a patch has included texels and no included
-  centre texel, or a point at infinity holds a height;
+  padding, a point with no patch surface or one of its observations holds
+  a non-zero row, a point with a patch surface has included texels and no
+  included centre texel, or a point at infinity holds a height;
 - `measurements_xxh128` disagrees with whether any kind of measurement is
   present; `measurements/distance/` entries appear without
   `measurements/distance/metadata.json.zst`, top-level

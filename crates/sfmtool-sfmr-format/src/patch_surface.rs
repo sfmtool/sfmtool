@@ -131,8 +131,9 @@ pub fn unpack_visibility_bits(row: &[u8], texel_count: usize) -> Vec<bool> {
 
 /// Whether a point has a patch surface: its patch frame row stores a patch (a
 /// non-zero `u`, [`crate::patch_frame_is_stored`]) and `u × v` gives a normal
-/// ([`crate::patch_normal`]). A point without one stores zero rows in both
-/// arrays of the patch surface. The one definition the validation and
+/// ([`crate::patch_normal`]). A **point with no patch surface**, one that
+/// stores no patch or whose patch frame is degenerate, stores zero rows in
+/// both arrays of the patch surface. The one definition the validation and
 /// [`PatchSurfaceColumns::default_rows`] read.
 pub fn point_has_patch_surface(u: [f32; 3], v: [f32; 3]) -> bool {
     crate::patch_frame_is_stored(u) && crate::patch_normal(u, v).is_some()
@@ -194,10 +195,10 @@ impl PatchSurfaceColumns {
     /// The default patch surface at resolution `r`, one height row per entry
     /// of `has_patch` ([`point_has_patch_surface`] of each point) and one
     /// visibility row per entry of `point_indexes` (the point of each
-    /// observation): a point with a patch has every texel included at height
-    /// `0`, which is the default for a finite point and a point at infinity
-    /// alike, and each of its observations every bit `1`; a point without a
-    /// patch, and its observations, zero rows. A file of default rows means
+    /// observation): a point with a patch surface has every texel included at
+    /// height `0`, which is the default for a finite point and a point at
+    /// infinity alike, and each of its observations every bit `1`; a point
+    /// with no patch surface, and its observations, zero rows. A file of default rows means
     /// what a file without the pair means.
     ///
     /// `None` where `r` is `0`, an observation names a point past
@@ -226,7 +227,7 @@ impl PatchSurfaceColumns {
             })
             .collect();
         // Every height row is zero: included at height `0` for a point with a
-        // patch, and the zero row a point without one stores.
+        // patch surface, and the zero row a point with none stores.
         let heights = Array3::zeros((has_patch.len(), resolution, resolution));
         let visibility_y_x_bits =
             Array2::from_shape_fn((point_indexes.len(), row_bytes), |(j, b)| {
@@ -415,9 +416,10 @@ pub(crate) struct PatchSurfaceContext<'a> {
 ///
 /// The arrays are `(N, R, R)` and `(M, ⌈R² / 8⌉)` with `R ≥ 1`; `R` is the
 /// bitmaps' `R` where the file stores bitmaps; no visibility bit is `1` at an
-/// excluded texel of its point, and no padding bit is `1`; a point without a
-/// patch ([`point_has_patch_surface`]) and its observations store zero rows;
-/// a point with a patch that has an included texel has an included centre
+/// excluded texel of its point, and no padding bit is `1`; a point with no
+/// patch surface ([`point_has_patch_surface`]) and its observations store
+/// zero rows; a point with a patch surface that has an included texel has an
+/// included centre
 /// texel ([`centre_texels`]); and a point at
 /// infinity holds no code but `0` and [`PATCH_HEIGHT_EXCLUDED`]. The writer,
 /// the reader and the verifier all route through this.
@@ -487,8 +489,9 @@ pub(crate) fn validate_patch_surface(
         if !has_patch {
             if let Some(i) = row.iter().position(|&c| c != 0) {
                 return Err(format!(
-                    "points3d/patch_heights_y_x point {p} has no patch and holds {} at texel \
-                     ({}, {}); a point without a patch stores a zero row",
+                    "points3d/patch_heights_y_x point {p} has no patch surface (a zero u or \
+                     a degenerate patch frame) and holds {} at texel ({}, {}); such a point \
+                     stores a zero row",
                     row[i],
                     i / r,
                     i % r
@@ -536,8 +539,8 @@ pub(crate) fn validate_patch_surface(
                 if !patched[p] {
                     return Err(format!(
                         "tracks/patch_visibility_y_x_bits row {j} is 1 at texel ({}, {}), and \
-                         point {p} has no patch; an observation of a point without a patch \
-                         stores a zero row",
+                         point {p} has no patch surface (a zero u or a degenerate patch frame); \
+                         an observation of such a point stores a zero row",
                         i / r,
                         i % r
                     ));

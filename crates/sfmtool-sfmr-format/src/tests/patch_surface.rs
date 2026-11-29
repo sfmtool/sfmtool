@@ -790,12 +790,12 @@ fn the_reader_and_the_verifier_refuse_keys_and_entries_that_disagree() {
     );
 }
 
-/// The default of a point with a patch, finite or at infinity, is every texel
-/// included at height `0` and every bit `1`; a point without a patch, and its
-/// observations, get zero rows.
+/// The default of a point with a patch surface, finite or at infinity, is
+/// every texel included at height `0` and every bit `1`; a point with no
+/// patch surface, and its observations, get zero rows.
 #[test]
-fn default_rows_give_zero_rows_to_points_without_a_patch() {
-    // Point 1 has no patch; point 2 is at infinity with one.
+fn default_rows_give_zero_rows_to_points_with_no_patch_surface() {
+    // Point 1 has no patch surface; point 2 is at infinity with one.
     let default =
         PatchSurfaceColumns::default_rows(3, &[true, false, true], &[0, 1, 1, 2]).unwrap();
     assert_eq!(default.resolution, 3);
@@ -814,7 +814,7 @@ fn default_rows_give_zero_rows_to_points_without_a_patch() {
     // An observation of a point past the list has no default.
     assert_eq!(PatchSurfaceColumns::default_rows(3, &[true], &[1]), None);
 
-    // In a file: point 1 without a patch, point 3 at infinity with one.
+    // In a file: point 1 with no patch surface, point 3 at infinity with one.
     let tmp = tempfile::tempdir().unwrap();
     let mut data = surfaced_test_data();
     data.patch_u_halfvec_xyz
@@ -862,63 +862,134 @@ fn default_rows_refuse_sizes_that_overflow() {
     );
 }
 
-/// The rows of a point without a patch, and of its observations, are zero:
-/// a height code or a bit there is refused by the writer, the reader and the
-/// verifier, and the same file with zero rows is accepted.
-#[test]
-fn a_point_without_a_patch_stores_zero_rows() {
-    let tmp = tempfile::tempdir().unwrap();
-    // Point 2 has no patch; its one observation is observation 5.
-    let make = || {
-        let mut data = surfaced_test_data();
-        data.patch_u_halfvec_xyz
-            .as_mut()
-            .unwrap()
-            .row_mut(2)
-            .fill(0.0);
-        let mut surface = surface_for(&data);
-        surface
-            .heights_y_x
-            .index_axis_mut(ndarray::Axis(0), 2)
-            .fill(0);
-        surface.visibility_y_x_bits.row_mut(5).fill(0);
-        data.patch_surface = Some(surface);
-        data
-    };
-    let good = written(&mut make(), tmp.path(), "good.sfmr");
-    assert_eq!(verify_sfmr(&good).unwrap(), (true, vec![]));
+/// The frames of point 2 that give it no patch surface, each with what the
+/// refusals say of it: no patch at all (a zero `u`), and a stored patch whose
+/// frame is degenerate, with `v` zero or parallel to `u`.
+const NO_SURFACE_FRAMES: [([f32; 3], [f32; 3]); 3] = [
+    ([0.0, 0.0, 0.0], [0.0, 0.1, 0.0]),
+    ([0.1, 0.0, 0.0], [0.0, 0.0, 0.0]),
+    ([0.1, 0.0, 0.0], [0.3, 0.0, 0.0]),
+];
 
-    let cases: [RowEdit; 2] = [
-        (
-            |s| s.heights_y_x[[2, 1, 1]] = 3,
-            "point 2 has no patch and holds 3 at texel (1, 1)",
-        ),
-        (
-            |s| s.visibility_y_x_bits[[5, 0]] |= 0b0001,
-            "row 5 is 1 at texel (0, 0), and point 2 has no patch",
-        ),
-    ];
-    for (k, (edit, expected)) in cases.into_iter().enumerate() {
-        let mut bad_data = make();
-        edit(bad_data.patch_surface.as_mut().unwrap());
-        let path = tmp.path().join(format!("refused{k}.sfmr"));
-        match write_sfmr(&path, &mut bad_data).err() {
-            Some(SfmrError::InvalidFormat(m)) => assert!(m.contains(expected), "{m}"),
-            other => panic!("expected InvalidFormat with {expected:?}, got {other:?}"),
-        }
-        let surface = bad_data.patch_surface.as_ref().unwrap();
-        let heights: Vec<u8> = surface.heights_y_x.iter().map(|&c| c as u8).collect();
-        let bits: Vec<u8> = surface.visibility_y_x_bits.iter().copied().collect();
-        let bad = tmp.path().join(format!("bad{k}.sfmr"));
-        rewrite_entries(&good, &bad, |name, _| {
-            if name.starts_with("points3d/patch_heights_y_x.") {
-                Some(heights.clone())
-            } else if name.starts_with("tracks/patch_visibility_y_x_bits.") {
-                Some(bits.clone())
-            } else {
-                None
+/// The rows of a point with no patch surface, and of its observations, are
+/// zero, whether it stores no patch or its patch frame is degenerate: a height
+/// code or a bit there is refused by the writer, the reader and the verifier,
+/// the same file with zero rows is accepted, and `default_rows` and
+/// `points_with_a_patch_surface` give the point no patch surface.
+#[test]
+fn a_point_with_no_patch_surface_stores_zero_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (f, (u2, v2)) in NO_SURFACE_FRAMES.into_iter().enumerate() {
+        // Point 2's frame is (u2, v2); its one observation is observation 5.
+        let make = || {
+            let mut data = surfaced_test_data();
+            for (frame, value) in [
+                (data.patch_u_halfvec_xyz.as_mut().unwrap(), u2),
+                (data.patch_v_halfvec_xyz.as_mut().unwrap(), v2),
+            ] {
+                frame
+                    .row_mut(2)
+                    .assign(&ndarray::ArrayView1::from(&value[..]));
             }
-        });
-        assert_refused(&bad, expected);
+            let mut surface = surface_for(&data);
+            surface
+                .heights_y_x
+                .index_axis_mut(ndarray::Axis(0), 2)
+                .fill(0);
+            surface.visibility_y_x_bits.row_mut(5).fill(0);
+            data.patch_surface = Some(surface);
+            data
+        };
+        let data = make();
+        let has_patch = points_with_a_patch_surface(
+            data.patch_u_halfvec_xyz
+                .as_ref()
+                .unwrap()
+                .as_slice()
+                .unwrap(),
+            data.patch_v_halfvec_xyz
+                .as_ref()
+                .unwrap()
+                .as_slice()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(has_patch, vec![true, true, false, true, true], "{f}");
+        let default = super::default_surface(&data, R).unwrap();
+        assert!(
+            default.visibility_y_x_bits.row(5).iter().all(|&b| b == 0),
+            "{f}"
+        );
+        assert!(
+            default
+                .visibility_y_x_bits
+                .row(6)
+                .iter()
+                .all(|&b| b == 0xFF),
+            "{f}"
+        );
+
+        let good = written(&mut make(), tmp.path(), &format!("good{f}.sfmr"));
+        assert_eq!(verify_sfmr(&good).unwrap(), (true, vec![]), "{f}");
+
+        let cases: [RowEdit; 2] = [
+            (
+                |s| s.heights_y_x[[2, 1, 1]] = 3,
+                "point 2 has no patch surface (a zero u or a degenerate patch frame) and \
+                 holds 3 at texel (1, 1)",
+            ),
+            (
+                |s| s.visibility_y_x_bits[[5, 0]] |= 0b0001,
+                "row 5 is 1 at texel (0, 0), and point 2 has no patch surface",
+            ),
+        ];
+        for (k, (edit, expected)) in cases.into_iter().enumerate() {
+            let mut bad_data = make();
+            edit(bad_data.patch_surface.as_mut().unwrap());
+            let path = tmp.path().join(format!("refused{f}_{k}.sfmr"));
+            match write_sfmr(&path, &mut bad_data).err() {
+                Some(SfmrError::InvalidFormat(m)) => assert!(m.contains(expected), "{f}: {m}"),
+                other => panic!("{f}: expected InvalidFormat with {expected:?}, got {other:?}"),
+            }
+            let surface = bad_data.patch_surface.as_ref().unwrap();
+            let heights: Vec<u8> = surface.heights_y_x.iter().map(|&c| c as u8).collect();
+            let bits: Vec<u8> = surface.visibility_y_x_bits.iter().copied().collect();
+            let bad = tmp.path().join(format!("bad{f}_{k}.sfmr"));
+            rewrite_entries(&good, &bad, |name, _| {
+                if name.starts_with("points3d/patch_heights_y_x.") {
+                    Some(heights.clone())
+                } else if name.starts_with("tracks/patch_visibility_y_x_bits.") {
+                    Some(bits.clone())
+                } else {
+                    None
+                }
+            });
+            assert_refused(&bad, expected);
+        }
     }
+}
+
+/// A patch frame entry of the wrong length is reported once, and the rows are
+/// not checked against it as if no point had a patch surface.
+#[test]
+fn a_frame_of_the_wrong_length_is_not_read_as_points_with_no_patch_surface() {
+    let tmp = tempfile::tempdir().unwrap();
+    let good = written(&mut surfaced_test_data(), tmp.path(), "good.sfmr");
+    let bad = tmp.path().join("short_frame.sfmr");
+    rewrite_entries(&good, &bad, |name, raw| {
+        name.starts_with("points3d/patch_v_halfvec_xyz.")
+            .then(|| raw[..raw.len() - 12].to_vec())
+    });
+    let (valid, errors) = verify_sfmr(&bad).unwrap();
+    assert!(!valid);
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("the patch frame does not hold 5 rows of u and v")),
+        "{errors:?}"
+    );
+    assert!(
+        !errors.iter().any(|e| e.contains("has no patch surface")),
+        "{errors:?}"
+    );
 }

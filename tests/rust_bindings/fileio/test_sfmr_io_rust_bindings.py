@@ -504,7 +504,7 @@ _EXCLUDED = -128
 def _surface_columns(data: dict) -> tuple[np.ndarray, np.ndarray]:
     """A patch surface for ``data``'s points at its bitmaps' resolution: every
     even point excludes its four corner texels and holds a height code per
-    texel, the rest are default, and a point without a patch has zero rows;
+    texel, the rest are default, and a point with no patch surface has zero rows;
     each observation's bits are its point's included texels, packed least
     significant bit first in texel order."""
     n_pts = data["positions_xyzw"].shape[0]

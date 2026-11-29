@@ -100,8 +100,9 @@ def rewrite_sfmr_as_version_16_without_keypoints(src: Path, dst: Path) -> Path:
 def points_with_a_patch_surface(data: dict) -> np.ndarray:
     """Per point of a ``read_sfmr`` dict, whether it has a patch surface: a
     non-zero ``u`` whose ``u x v`` gives a normal, the rule
-    `sfmr-file-format.md` § "Points at infinity and points without a patch"
-    states. A point without one stores zero rows in both arrays."""
+    `sfmr-file-format.md` § "Points at infinity and points with no patch
+    surface" states. A point with no patch surface stores zero rows in both
+    arrays."""
     u, v = data["patch_u_halfvec_xyz"], data["patch_v_halfvec_xyz"]
     with np.errstate(all="ignore"):
         n = np.cross(u, v).astype(np.float32)
