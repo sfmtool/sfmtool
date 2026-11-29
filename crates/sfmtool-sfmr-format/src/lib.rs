@@ -21,6 +21,7 @@ mod image_readings;
 mod measurements;
 mod observation_readings;
 mod patch_normals;
+mod patch_surface;
 mod read;
 mod types;
 mod verify;
@@ -39,6 +40,10 @@ pub use observation_readings::{
     ReadingWindow, HAS_OBSERVATION_READINGS, OBSERVATION_READING_OPTIONS,
 };
 pub use patch_normals::{patch_frame_is_stored, patch_normal};
+pub use patch_surface::{
+    centre_texels, decode_patch_height, encode_patch_height, pack_visibility_bits,
+    unpack_visibility_bits, visibility_row_bytes, PatchSurfaceColumns, PATCH_HEIGHT_EXCLUDED,
+};
 pub use read::{
     read_sfmr, read_sfmr_content_hash, read_sfmr_image_names, read_sfmr_metadata,
     resolve_workspace_dir,

@@ -20,7 +20,9 @@ use crate::observation_readings::{
     observation_reading_options, observation_readings_flagged, ReadingColumnsBuilder,
 };
 use crate::types::*;
-use crate::{validate_image_readings, ImageReadingColumns, ObservationReadingColumns};
+use crate::{
+    validate_image_readings, ImageReadingColumns, ObservationReadingColumns, PatchSurfaceColumns,
+};
 
 fn open_archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>, SfmrError> {
     let file = std::fs::File::open(path).map_err(|e| SfmrError::IoPath {
@@ -103,16 +105,47 @@ fn read_metadata<R: std::io::Read + std::io::Seek>(
 ) -> Result<SfmrMetadata, SfmrError> {
     let value: serde_json::Value = read_json_entry(archive, entries::metadata())?;
     let mut metadata = parse_metadata(value, path)?;
-    if metadata.version < MEASUREMENTS_FORMAT_VERSION && has_measurements_entry(archive)? {
-        return Err(SfmrError::InvalidFormat(format!(
-            "version {} .sfmr file must not carry measurements/ entries (introduced in version \
-             {MEASUREMENTS_FORMAT_VERSION})",
-            metadata.version
-        )));
-    }
+    refuse_entries_newer_than_version(archive, metadata.version)?;
     let record: WriteRecord = read_json_entry(archive, entries::written())?;
     metadata.timestamp = record.timestamp;
     Ok(metadata)
+}
+
+/// Refuse an archive of `version` that holds an entry no writer of that
+/// version wrote: a `measurements/` entry before
+/// [`MEASUREMENTS_FORMAT_VERSION`], or a patch surface entry before
+/// [`PATCH_SURFACE_FORMAT_VERSION`]. Only entry names are read, so every
+/// reader asks this, the cheap ones included.
+fn refuse_entries_newer_than_version<R: std::io::Read + std::io::Seek>(
+    archive: &zip::ZipArchive<R>,
+    version: u32,
+) -> Result<(), SfmrError> {
+    if version < MEASUREMENTS_FORMAT_VERSION && has_measurements_entry(archive)? {
+        return Err(SfmrError::InvalidFormat(format!(
+            "version {version} .sfmr file must not carry measurements/ entries (introduced in \
+             version {MEASUREMENTS_FORMAT_VERSION})"
+        )));
+    }
+    if version < PATCH_SURFACE_FORMAT_VERSION {
+        let names: Vec<String> = archive
+            .file_names()
+            .map(|n| n.map(|n| n.into_owned()))
+            .collect::<Result<_, _>>()?;
+        let keys = crate::patch_surface::PatchSurfaceKeys {
+            flagged: false,
+            resolution: None,
+        };
+        if let Some(e) = crate::patch_surface::patch_surface_entries_error(
+            keys,
+            version,
+            0,
+            0,
+            names.iter().map(String::as_str),
+        ) {
+            return Err(SfmrError::InvalidFormat(e));
+        }
+    }
+    Ok(())
 }
 
 /// Read only the top-level metadata from a `.sfmr` file (fast, no binary data).
@@ -155,13 +188,7 @@ pub fn read_sfmr_content_hash(path: &Path) -> Result<ContentHash, SfmrError> {
     let mut archive = open_archive(path)?;
     let value: serde_json::Value = read_json_entry(&mut archive, entries::metadata())?;
     let metadata = parse_metadata(value, path)?;
-    if metadata.version < MEASUREMENTS_FORMAT_VERSION && has_measurements_entry(&archive)? {
-        return Err(SfmrError::InvalidFormat(format!(
-            "version {} .sfmr file must not carry measurements/ entries (introduced in version \
-             {MEASUREMENTS_FORMAT_VERSION})",
-            metadata.version
-        )));
-    }
+    refuse_entries_newer_than_version(&archive, metadata.version)?;
     let content_hash: ContentHash = read_json_entry(&mut archive, entries::content_hash())?;
     if metadata.version < MEASUREMENTS_FORMAT_VERSION && content_hash.measurements_xxh128.is_some()
     {
@@ -205,7 +232,37 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
         &images.camera_indexes,
         &cameras,
         points.patch_u_halfvec_xyz.is_some(),
+        points.patch_heights_y_x.as_ref().map(|h| h.shape()[1]),
     )?;
+    let patch_surface = match (points.patch_heights_y_x, tracks.patch_visibility_y_x_bits) {
+        (Some(heights_y_x), Some(visibility_y_x_bits)) => {
+            let surface = PatchSurfaceColumns {
+                resolution: heights_y_x.shape()[1],
+                heights_y_x,
+                visibility_y_x_bits,
+            };
+            let w = points.positions_xyzw.column(3).to_vec();
+            let frame = match (&points.patch_u_halfvec_xyz, &points.patch_v_halfvec_xyz) {
+                (Some(u), Some(v)) => Some((
+                    u.as_slice().expect("read in standard layout"),
+                    v.as_slice().expect("read in standard layout"),
+                )),
+                _ => None,
+            };
+            crate::patch_surface::validate_patch_surface(
+                &surface,
+                &crate::patch_surface::PatchSurfaceContext {
+                    w: &w,
+                    frame,
+                    point_indexes: tracks.point_indexes.as_slice().expect("read as a vector"),
+                    bitmap_resolution: points.patch_bitmaps_y_x_rgba.as_ref().map(|b| b.shape()[1]),
+                },
+            )
+            .map_err(SfmrError::InvalidFormat)?;
+            Some(surface)
+        }
+        _ => None,
+    };
     let rig_frame_data = read_rig_frames(&mut archive, image_count)?;
     let measurements = read_measurements_section(
         &mut archive,
@@ -254,6 +311,7 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
         patch_u_halfvec_xyz: points.patch_u_halfvec_xyz,
         patch_v_halfvec_xyz: points.patch_v_halfvec_xyz,
         patch_bitmaps_y_x_rgba: points.patch_bitmaps_y_x_rgba,
+        patch_surface,
         image_indexes: tracks.image_indexes,
         feature_indexes: tracks.feature_indexes,
         keypoints_xy: tracks.keypoints_xy,
@@ -618,6 +676,9 @@ struct PointsSection {
     patch_u_halfvec_xyz: Option<Array2<f32>>,
     patch_v_halfvec_xyz: Option<Array2<f32>>,
     patch_bitmaps_y_x_rgba: Option<Array4<u8>>,
+    /// The patch surface's height field, where the file flags the patch
+    /// surface; its visibility bits are read with the tracks.
+    patch_heights_y_x: Option<Array3<i8>>,
 }
 
 fn read_points_section(
@@ -662,6 +723,8 @@ fn read_points_section(
     let has_normal_confidence = flag("has_normal_confidence");
     let has_uv_frames = flag("has_uv_frames");
     let has_patch_bitmaps = flag("has_patch_bitmaps");
+    let surface_keys = crate::patch_surface::patch_surface_keys(points3d_meta, metadata.version)
+        .map_err(SfmrError::InvalidFormat)?;
     // The writer refuses a combination that breaks a presence rule, and so
     // does the reader, before reading any optional column.
     OptionalPresence {
@@ -670,6 +733,7 @@ fn read_points_section(
         normal_confidence: has_normal_confidence,
         patch_frame: has_uv_frames,
         patch_bitmaps: has_patch_bitmaps,
+        patch_surface: surface_keys.flagged,
     }
     .check()
     .map_err(SfmrError::InvalidFormat)?;
@@ -832,6 +896,39 @@ fn read_points_section(
     ) {
         return Err(SfmrError::InvalidFormat(e));
     }
+    // The patch surface's two entries, named by its resolution key; the
+    // height field is read here and the visibility bits with the tracks.
+    if let Some(e) = crate::patch_surface::patch_surface_entries_error(
+        surface_keys,
+        metadata.version,
+        point_count,
+        metadata.observation_count as usize,
+        names.iter().map(String::as_str),
+    ) {
+        return Err(SfmrError::InvalidFormat(e));
+    }
+    let patch_heights_y_x = match surface_keys.resolution {
+        Some(r) => {
+            let len = r
+                .checked_mul(r)
+                .and_then(|t| t.checked_mul(point_count))
+                .ok_or_else(|| {
+                    SfmrError::InvalidFormat(format!(
+                        "a patch surface of {point_count} points at resolution {r} is too large"
+                    ))
+                })?;
+            let codes: Vec<i8> = read_binary_array(
+                archive,
+                &entries::points3d_patch_heights_y_x(point_count, r),
+                len,
+            )?;
+            Some(
+                Array3::from_shape_vec((point_count, r, r), codes)
+                    .map_err(|e| SfmrError::ShapeMismatch(format!("patch heights reshape: {e}")))?,
+            )
+        }
+        None => None,
+    };
     if let (Some(frame), Some(k)) = (&frame, underived) {
         let stored: Vec<f32> = if k > 0 {
             read_binary_array(archive, &entries::points3d_underived_normals(k), k * 3)?
@@ -857,6 +954,7 @@ fn read_points_section(
         patch_u_halfvec_xyz,
         patch_v_halfvec_xyz,
         patch_bitmaps_y_x_rgba,
+        patch_heights_y_x,
     })
 }
 
@@ -869,11 +967,14 @@ struct TracksSection {
     point_indexes: Array1<u32>,
     observation_counts: Array1<u32>,
     reference_observations: Option<Array1<i32>>,
+    patch_visibility_y_x_bits: Option<Array2<u8>>,
 }
 
 /// `has_patch_frame` is whether the points section carries the patch frame,
 /// which is what says whether `reference_observations` is there, with or
-/// without the bitmaps.
+/// without the bitmaps. `patch_surface_resolution` is the patch surface's
+/// `R` where the points section carries its height field, which says that the
+/// visibility bits are there and how wide a row is.
 fn read_tracks_section(
     archive: &mut zip::ZipArchive<std::fs::File>,
     metadata: &SfmrMetadata,
@@ -881,6 +982,7 @@ fn read_tracks_section(
     camera_indexes: &Array1<u32>,
     cameras: &[SfmrCamera],
     has_patch_frame: bool,
+    patch_surface_resolution: Option<usize>,
 ) -> Result<TracksSection, SfmrError> {
     let observation_count = metadata.observation_count as usize;
     let point_count = metadata.point_count as usize;
@@ -987,6 +1089,31 @@ fn read_tracks_section(
         Some(Array1::from_vec(values))
     };
 
+    // The visibility bits, present exactly with the height field. The entry
+    // name was checked against the resolution with the points section.
+    let patch_visibility_y_x_bits = match patch_surface_resolution {
+        Some(r) => {
+            let row_bytes = crate::visibility_row_bytes(r).unwrap_or(0);
+            let len = row_bytes.checked_mul(observation_count).ok_or_else(|| {
+                SfmrError::InvalidFormat(format!(
+                    "visibility bits of {observation_count} observations at resolution {r} are \
+                     too large"
+                ))
+            })?;
+            let bits: Vec<u8> = read_binary_array(
+                archive,
+                &entries::tracks_patch_visibility_y_x_bits(observation_count, row_bytes),
+                len,
+            )?;
+            Some(
+                Array2::from_shape_vec((observation_count, row_bytes), bits).map_err(|e| {
+                    SfmrError::ShapeMismatch(format!("patch visibility bits reshape: {e}"))
+                })?,
+            )
+        }
+        None => None,
+    };
+
     Ok(TracksSection {
         image_indexes,
         feature_indexes,
@@ -996,6 +1123,7 @@ fn read_tracks_section(
         point_indexes,
         observation_counts,
         reference_observations,
+        patch_visibility_y_x_bits,
     })
 }
 

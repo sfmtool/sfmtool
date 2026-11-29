@@ -136,7 +136,7 @@ def test_a_version_16_sift_files_file_gets_its_keypoints_from_the_sift_files(
     (entry,) = [f for f in report["files"] if f["path"] == str(old)]
     assert entry["outcome"] == "converted", entry
     rewritten = read_sfmr(old)
-    assert rewritten["metadata"]["version"] == 17
+    assert rewritten["metadata"]["version"] == 18
     assert rewritten["keypoints_xy"] is not None
     assert (
         rewritten["keypoints_xy"] == read_sfmr(seoul_bull_workspace)["keypoints_xy"]

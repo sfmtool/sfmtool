@@ -152,7 +152,9 @@ fn rewrite_archive(path: &Path, edit: impl Fn(&str, Vec<u8>) -> Option<(String, 
 }
 
 /// An entry edit that sets `metadata.json`'s version to `version` and drops
-/// the entries `drop` names.
+/// the entries `drop` names. In a `.sfmr` file it also leaves out the
+/// `points3d/metadata.json` keys of the patch surface, which no version
+/// before 18 defines, so the file is the one an older writer wrote.
 fn relabel(
     version: u32,
     drop: impl Fn(&str) -> bool,
@@ -160,6 +162,13 @@ fn relabel(
     move |name, bytes| {
         if drop(name) {
             return None;
+        }
+        if name == "points3d/metadata.json.zst" {
+            let mut json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let keys = json.as_object_mut().unwrap();
+            keys.remove("has_patch_surface");
+            keys.remove("patch_surface_resolution");
+            return Some((name.to_string(), serde_json::to_vec(&json).unwrap()));
         }
         if name != "metadata.json.zst" {
             return Some((name.to_string(), bytes));

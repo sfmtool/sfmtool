@@ -12,6 +12,7 @@ mod lens_corrections;
 mod measurements;
 mod observation_readings;
 mod patch_normals;
+mod patch_surface;
 mod per_image_adjustments;
 mod sift_files_keypoints;
 
@@ -178,6 +179,7 @@ fn make_test_data() -> SfmrData {
         patch_u_halfvec_xyz: None,
         patch_v_halfvec_xyz: None,
         patch_bitmaps_y_x_rgba: None,
+        patch_surface: None,
         image_indexes,
         feature_indexes: Some(feature_indexes),
         // Sub-pixel keypoints inside the 1920x1080 camera, one per observation.
@@ -718,7 +720,11 @@ fn test_content_hash_populated() {
 
     write_sfmr(&path, &mut data).unwrap();
     let loaded = read_sfmr(&path).unwrap();
-    // Frozen at format version 17, which stamps the new version into
+    // Frozen at format version 18, which stamps the new version into
+    // `metadata.json` and writes `has_patch_surface` and
+    // `patch_surface_resolution` into `points3d/metadata.json`, both hashed;
+    // the fixture has no patch surface. Before that it was frozen at format
+    // version 17, which stamps the new version into
     // `metadata.json`, hashed, and requires `tracks/keypoints_xy` in a
     // `sift_files` file, so the fixture gained that column; it has no
     // measurements. Before that it was frozen at format
@@ -748,7 +754,7 @@ fn test_content_hash_populated() {
     // that; otherwise the writer has regressed.
     assert_eq!(
         loaded.content_hash.content_xxh128,
-        "ed513124d277c048fa35551c81b43895"
+        "3cdef5436b590856131cbe2c1135830d"
     );
 
     // All hashes should be non-empty 32-char hex strings
@@ -773,6 +779,147 @@ fn relabel_version(src: &std::path::Path, dst: &std::path::Path, version: u64) {
             serde_json::to_vec(&json).unwrap()
         })
     });
+}
+
+/// Every entry of the archive at `path`, decompressed, in archive order.
+pub(crate) fn decompressed_entries(path: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let names: Vec<String> = archive
+        .file_names()
+        .map(|s| s.unwrap().into_owned())
+        .collect();
+    names
+        .into_iter()
+        .map(|name| {
+            let mut compressed = Vec::new();
+            archive
+                .by_name(&name)
+                .unwrap()
+                .read_to_end(&mut compressed)
+                .unwrap();
+            let raw = zstd::stream::decode_all(&compressed[..]).unwrap();
+            (name, raw)
+        })
+        .collect()
+}
+
+/// XXH128 over the entries of `entries` under `prefix`, in lexicographic
+/// path order: the format's section rule, spelled out rather than borrowed
+/// from the writer. `None` where no entry is under `prefix`.
+pub(crate) fn section_digest(entries: &[(String, Vec<u8>)], prefix: &str) -> Option<u128> {
+    let mut section: Vec<&(String, Vec<u8>)> = entries
+        .iter()
+        .filter(|(name, _)| name.starts_with(prefix))
+        .collect();
+    if section.is_empty() {
+        return None;
+    }
+    section.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
+    for (_, raw) in section {
+        hasher.update(raw);
+    }
+    Some(hasher.digest128())
+}
+
+/// Write `entries` (decompressed) to `dst` with every hash in
+/// `content_hash.json` recomputed from them by the format's rule, so the
+/// verifier judges the archive by its structure alone.
+pub(crate) fn write_restamped(entries: &[(String, Vec<u8>)], dst: &std::path::Path) {
+    use sfmtool_archive_io::{format_hash, SectionDigests};
+    use std::io::Write;
+    let digest = |prefix: &str| section_digest(entries, prefix);
+    let hex = |h: Option<u128>| h.map(format_hash);
+    let metadata = digest("metadata.json.zst").unwrap();
+    let cameras = digest("cameras/").unwrap();
+    let (rigs, frames) = (digest("rigs/"), digest("frames/"));
+    let images = digest("images/").unwrap();
+    let points3d = digest("points3d/").unwrap();
+    let tracks = digest("tracks/").unwrap();
+    let measurements = digest("measurements/");
+    let mut digests = SectionDigests::new();
+    for h in [Some(metadata), Some(cameras), rigs, frames]
+        .into_iter()
+        .chain([Some(images), Some(points3d), Some(tracks), measurements])
+        .flatten()
+    {
+        digests.push(h);
+    }
+    let hashes = ContentHash {
+        metadata_xxh128: format_hash(metadata),
+        cameras_xxh128: format_hash(cameras),
+        rigs_xxh128: hex(rigs),
+        frames_xxh128: hex(frames),
+        images_xxh128: format_hash(images),
+        points3d_xxh128: format_hash(points3d),
+        tracks_xxh128: format_hash(tracks),
+        measurements_xxh128: hex(measurements),
+        derived_xxh128: format_hash(digest("derived/").unwrap()),
+        content_xxh128: format_hash(digests.finish()),
+    };
+    let hash_bytes = serde_json::to_vec(&hashes).unwrap();
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(dst).unwrap());
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, raw) in entries {
+        let raw = if name == "content_hash.json.zst" {
+            &hash_bytes
+        } else {
+            raw
+        };
+        zip.start_file(name, stored).unwrap();
+        zip.write_all(&zstd::bulk::compress(raw, 3).unwrap())
+            .unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+/// `entries` of a file this build wrote, edited into what a writer of
+/// `version`, 16 or 17, wrote for the same value: `metadata.json` at
+/// `version`, and no `has_patch_surface` or `patch_surface_resolution` key in
+/// `points3d/metadata.json`, which those versions do not define. A file with
+/// a patch surface has no such version, so its entries stay.
+pub(crate) fn as_version_before_patch_surface(
+    entries: Vec<(String, Vec<u8>)>,
+    version: u32,
+) -> Vec<(String, Vec<u8>)> {
+    assert!(version < PATCH_SURFACE_FORMAT_VERSION);
+    let edit = |raw: &[u8], f: &dyn Fn(&mut serde_json::Map<String, serde_json::Value>)| {
+        let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+        f(json.as_object_mut().unwrap());
+        serde_json::to_vec(&json).unwrap()
+    };
+    entries
+        .into_iter()
+        .map(|(name, raw)| {
+            let raw = match name.as_str() {
+                "metadata.json.zst" => edit(&raw, &|o| {
+                    o.insert("version".into(), version.into());
+                }),
+                "points3d/metadata.json.zst" => edit(&raw, &|o| {
+                    o.remove("has_patch_surface");
+                    o.remove("patch_surface_resolution");
+                }),
+                _ => raw,
+            };
+            (name, raw)
+        })
+        .collect()
+}
+
+/// Copy the file `src`, which this build wrote without a patch surface, to
+/// `dst` as the file a writer of `version`, 16 or 17, wrote for the same
+/// value ([`as_version_before_patch_surface`]), with its hashes restamped.
+pub(crate) fn rewrite_as_version_before_patch_surface(
+    src: &std::path::Path,
+    dst: &std::path::Path,
+    version: u32,
+) {
+    write_restamped(
+        &as_version_before_patch_surface(decompressed_entries(src), version),
+        dst,
+    );
 }
 
 /// Every reader of the crate, each giving the error it returns for `path`, or
@@ -953,7 +1100,7 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
         let dst = dir.join(format!("v{version}.sfmr"));
         relabel_version(&src, &dst, version.into());
         let expected = format!(
-            "unsupported .sfmr format version {version} (this build reads versions 16 to 17)"
+            "unsupported .sfmr format version {version} (this build reads versions 16 to 18)"
         );
         for (reader, error) in every_reader_error(&dst) {
             match error {
@@ -1074,6 +1221,7 @@ fn test_empty_reconstruction() {
         patch_u_halfvec_xyz: None,
         patch_v_halfvec_xyz: None,
         patch_bitmaps_y_x_rgba: None,
+        patch_surface: None,
         image_indexes: Array1::from_vec(vec![]),
         feature_indexes: Some(Array1::from_vec(vec![])),
         keypoints_xy: Some(Array2::zeros((0, 2))),
@@ -3303,6 +3451,16 @@ fn entry_names_are_pinned() {
         e::points3d_patch_bitmaps_y_x_rgba(13, 31),
         "points3d/patch_bitmaps_y_x_rgba.13.31.31.4.uint8.zst"
     );
+    // The patch surface: r twice in the height entry; the visibility entry
+    // is sized by observation_count and its row bytes, 41 here.
+    assert_eq!(
+        e::points3d_patch_heights_y_x(13, 31),
+        "points3d/patch_heights_y_x.13.31.31.int8.zst"
+    );
+    assert_eq!(
+        e::tracks_patch_visibility_y_x_bits(17, 41),
+        "tracks/patch_visibility_y_x_bits.17.41.uint8.zst"
+    );
 
     // Tracks.  observation_count = 17; observation_counts is sized by points.
     assert_eq!(
@@ -3423,6 +3581,12 @@ fn archive_entry_names_pin_call_sites() {
     data.observation_confidence = Some(Array1::from_vec(vec![255u8; 8]));
     with_point_constraints(&mut data);
     data.measurements.distance = Some(measurements::sample_measurements(7));
+    // A patch frame and a patch surface at R = 9, whose rows take 11 bytes:
+    // both distinct from every count above.
+    data.patch_u_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.1, 0.0, 0.0][c]));
+    data.patch_v_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.0, 0.1, 0.0][c]));
+    data.reference_observations = Some(Array1::from_vec(vec![0; 5]));
+    data.patch_surface = PatchSurfaceColumns::default_rows(9, 5, 8);
     write_sfmr(&path, &mut data).unwrap();
 
     let f = std::fs::File::open(&path).unwrap();
@@ -3458,7 +3622,9 @@ fn archive_entry_names_pin_call_sites() {
         "points3d/constraint_distances.5.float64.zst",
         "points3d/constraint_reference_images.5.uint32.zst",
         "points3d/metadata.json.zst",
-        "points3d/normals_xyz.5.3.float32.zst",
+        "points3d/patch_heights_y_x.5.9.9.int8.zst",
+        "points3d/patch_u_halfvec_xyz.5.3.float32.zst",
+        "points3d/patch_v_halfvec_xyz.5.3.float32.zst",
         "points3d/point_constraints.5.uint8.zst",
         "points3d/positions_xyzw.5.4.float64.zst",
         "points3d/reprojection_errors.5.float32.zst",
@@ -3468,7 +3634,9 @@ fn archive_entry_names_pin_call_sites() {
         "tracks/metadata.json.zst",
         "tracks/observation_confidence.8.uint8.zst",
         "tracks/observation_counts.5.uint32.zst",
+        "tracks/patch_visibility_y_x_bits.8.11.uint8.zst",
         "tracks/point_indexes.8.uint32.zst",
+        "tracks/reference_observations.5.int32.zst",
         "written.json.zst",
     ];
     assert_eq!(
@@ -3498,6 +3666,7 @@ fn data_with_every_optional_column() -> SfmrData {
             ((p * 17 + y * 5 + x * 3 + c) % 256) as u8
         }));
     data.reference_observations = Some(Array1::from_vec(vec![0, 1, 0, -1, 0]));
+    data.patch_surface = PatchSurfaceColumns::default_rows(2, 5, 8);
     with_point_constraints(&mut data);
     // The per-image adjustment columns, at zero.
     data.cameras[0].per_image_adjustments = vec!["focal".into(), "principal_point".into()];

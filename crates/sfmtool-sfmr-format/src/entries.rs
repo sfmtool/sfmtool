@@ -275,6 +275,17 @@ pub(crate) fn points3d_patch_bitmaps_y_x_rgba(
     format!("points3d/patch_bitmaps_y_x_rgba.{point_count}.{r}.{r}.4.uint8.zst")
 }
 
+/// `points3d/patch_heights_y_x` — per point, one `int8` height code per texel
+/// of its `r × r` patch square (optional, the patch surface).
+///
+/// `r` appears **twice** in the name, as in the bitmaps'.
+pub(crate) fn points3d_patch_heights_y_x(
+    point_count: impl std::fmt::Display,
+    r: impl std::fmt::Display,
+) -> String {
+    format!("points3d/patch_heights_y_x.{point_count}.{r}.{r}.int8.zst")
+}
+
 /// `points3d/positions_xyzw` — homogeneous position per point, so points at
 /// infinity are representable.
 pub(crate) fn points3d_positions(point_count: impl std::fmt::Display) -> String {
@@ -434,6 +445,16 @@ pub(crate) fn tracks_observation_counts(point_count: impl std::fmt::Display) -> 
 /// Sized by `point_count`, like `observation_counts`.
 pub(crate) fn tracks_reference_observations(point_count: impl std::fmt::Display) -> String {
     format!("tracks/reference_observations.{point_count}.int32.zst")
+}
+
+/// `tracks/patch_visibility_y_x_bits` — per observation, one visibility bit
+/// per texel of its point's patch square, packed into `row_bytes` bytes
+/// (optional, the patch surface).
+pub(crate) fn tracks_patch_visibility_y_x_bits(
+    observation_count: impl std::fmt::Display,
+    row_bytes: impl std::fmt::Display,
+) -> String {
+    format!("tracks/patch_visibility_y_x_bits.{observation_count}.{row_bytes}.uint8.zst")
 }
 
 /// `tracks/point_indexes` — the point each observation belongs to.

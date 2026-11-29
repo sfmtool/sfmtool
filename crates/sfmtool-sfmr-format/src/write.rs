@@ -521,6 +521,26 @@ fn write_sfmr_into<S: EntrySink>(
             "metadata.distance_measurement_count is set, but measurements.distance is None".into(),
         ));
     }
+    // The patch surface (optional), against the points, the frame, the tracks
+    // and the bitmaps it belongs to: the reader and verifier refuse what this
+    // refuses.
+    if let Some(surface) = &data.patch_surface {
+        validate_patch_dimensions(data, point_count)?;
+        let w = data.positions_xyzw.column(3).to_vec();
+        let u = data.patch_u_halfvec_xyz.as_ref().map(row_major_elements);
+        let v = data.patch_v_halfvec_xyz.as_ref().map(row_major_elements);
+        let point_indexes = row_major_elements(&data.point_indexes);
+        crate::patch_surface::validate_patch_surface(
+            surface,
+            &crate::patch_surface::PatchSurfaceContext {
+                w: &w,
+                frame: u.as_deref().zip(v.as_deref()),
+                point_indexes: &point_indexes,
+                bitmap_resolution: data.patch_bitmaps_y_x_rgba.as_ref().map(|b| b.shape()[1]),
+            },
+        )
+        .map_err(SfmrError::InvalidFormat)?;
+    }
 
     let mut sink = open_sink()?;
     let mut section_digests = sfmtool_archive_io::SectionDigests::new();
@@ -1036,6 +1056,8 @@ fn write_points3d<S: EntrySink>(
         "has_uv_frames": data.patch_u_halfvec_xyz.is_some(),
         "has_patch_bitmaps": data.patch_bitmaps_y_x_rgba.is_some(),
         "patch_bitmap_resolution": patch_bitmap_resolution,
+        "has_patch_surface": data.patch_surface.is_some(),
+        "patch_surface_resolution": data.patch_surface.as_ref().map(|s| s.resolution),
     });
     if constraints.is_some() {
         points3d_meta.as_object_mut().unwrap().insert(
@@ -1094,13 +1116,22 @@ fn write_points3d<S: EntrySink>(
         (None, _) => None,
     };
 
-    // Optional patch frame, in lexicographic order: bitmaps, u, v.
+    // Optional patch frame, in lexicographic order: bitmaps, the patch
+    // surface's heights, u, v.
     if let Some(bitmaps) = &data.patch_bitmaps_y_x_rgba {
         let r = bitmaps.shape()[1];
         binary_hashed(
             sink,
             &entries::points3d_patch_bitmaps_y_x_rgba(point_count, r),
             &row_major_bytes(bitmaps),
+            &mut points3d_hasher,
+        )?;
+    }
+    if let Some(surface) = &data.patch_surface {
+        binary_hashed(
+            sink,
+            &entries::points3d_patch_heights_y_x(point_count, surface.resolution),
+            &row_major_bytes(&surface.heights_y_x),
             &mut points3d_hasher,
         )?;
     }
@@ -1268,6 +1299,18 @@ fn write_tracks<S: EntrySink>(
         &row_major_bytes(&data.observation_counts),
         &mut tracks_hasher,
     )?;
+
+    // tracks/patch_visibility_y_x_bits (optional, the patch surface; after
+    // observation_counts, before plain_bitmap_zncc_deficit and point_indexes)
+    if let Some(surface) = &data.patch_surface {
+        let bits = &surface.visibility_y_x_bits;
+        binary_hashed(
+            sink,
+            &entries::tracks_patch_visibility_y_x_bits(observation_count, bits.ncols()),
+            &row_major_bytes(bits),
+            &mut tracks_hasher,
+        )?;
+    }
 
     // tracks/plain_bitmap_zncc_deficit (optional; after observation_counts, before
     // point_indexes)
@@ -1527,6 +1570,14 @@ fn ensure_tracks_sorted(data: &mut SfmrData) {
     if let Some(readings) = data.observation_readings.as_mut() {
         *readings = readings.select(&perm);
     }
+    // The visibility bits are a row per observation. A column of another
+    // length is left as it is, for the validation that follows to refuse.
+    if let Some(surface) = data.patch_surface.as_mut() {
+        if surface.visibility_y_x_bits.nrows() == n {
+            surface.visibility_y_x_bits =
+                surface.visibility_y_x_bits.select(ndarray::Axis(0), &perm);
+        }
+    }
     // A reference observation counts within its point's run, so it moves with
     // the observation it names: the `k`-th of the point's observations in the
     // order they were handed in, found again in the sorted run.
@@ -1570,6 +1621,7 @@ fn presence_of(data: &SfmrData) -> OptionalPresence {
         normal_confidence: data.normal_confidence.is_some(),
         patch_frame: data.patch_u_halfvec_xyz.is_some() && data.patch_v_halfvec_xyz.is_some(),
         patch_bitmaps: data.patch_bitmaps_y_x_rgba.is_some(),
+        patch_surface: data.patch_surface.is_some(),
     }
 }
 

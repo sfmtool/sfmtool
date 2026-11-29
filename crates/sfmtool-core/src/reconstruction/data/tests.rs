@@ -1065,6 +1065,45 @@ fn test_current_file_loads_without_convention_conversion() {
     }
 }
 
+/// A file that stores a patch surface reads in the format crate, and a
+/// reconstruction refuses to load it with an error saying why, rather than
+/// loading it without the surface and dropping it on the next save.
+#[test]
+fn a_file_with_a_patch_surface_is_refused_with_a_clear_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    std::fs::write(dir.join(".sfm-workspace.json"), "{}").unwrap();
+
+    let recon = demo_embedded_projected(24);
+    let mut data = recon.to_sfmr_data();
+    let resolution = data
+        .patch_bitmaps_y_x_rgba
+        .as_ref()
+        .map_or(4, |b| b.shape()[1]);
+    data.patch_surface = sfmtool_sfmr_format::PatchSurfaceColumns::default_rows(
+        resolution,
+        data.metadata.point_count as usize,
+        data.metadata.observation_count as usize,
+    );
+    let path = dir.join("surface.sfmr");
+    sfmtool_sfmr_format::write_sfmr(&path, &mut data).unwrap();
+    assert!(sfmtool_sfmr_format::read_sfmr(&path)
+        .unwrap()
+        .patch_surface
+        .is_some());
+
+    let expected = "cannot yet load it into a reconstruction";
+    match SfmrReconstruction::load(&path, &Progress::none()).err() {
+        Some(SfmrError::Unsupported(m)) => assert!(m.contains(expected), "{m}"),
+        other => panic!("expected Unsupported, got {other:?}"),
+    }
+    let data = sfmtool_sfmr_format::read_sfmr(&path).unwrap();
+    assert!(matches!(
+        SfmrReconstruction::from_sfmr_data(data),
+        Err(SfmrError::Unsupported(m)) if m.contains(expected)
+    ));
+}
+
 /// A file that is loaded and saved again round-trips to the same geometry,
 /// and the saved file loads the same way — no conversion is applied on the
 /// way in or on the way out.

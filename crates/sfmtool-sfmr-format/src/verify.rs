@@ -100,18 +100,22 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
     let (images_hash, camera_indexes_raw) =
         verify_images_section(&mut archive, &metadata, &stored, &cameras, &mut errors)?;
     section_digests.push(images_hash);
-    let (points3d_hash, has_uv_frames) =
+    let (points3d_hash, points) =
         verify_points3d_section(&mut archive, &metadata, &stored, &mut errors)?;
     section_digests.push(points3d_hash);
-    section_digests.push(verify_tracks_section(
+    let (tracks_hash, tracks) = verify_tracks_section(
         &mut archive,
         &metadata,
         &stored,
         &camera_indexes_raw,
         &cameras,
-        has_uv_frames,
+        &points,
         &mut errors,
-    )?);
+    )?;
+    section_digests.push(tracks_hash);
+    if let Err(e) = check_patch_surface(&metadata, &points, &tracks) {
+        errors.push(e);
+    }
     if metadata.version < MEASUREMENTS_FORMAT_VERSION {
         if crate::read::has_measurements_entry(&archive)? {
             errors.push(format!(
@@ -607,14 +611,108 @@ fn verify_images_section<R: Read + Seek>(
     Ok((images_hash, camera_indexes_raw))
 }
 
-/// Returns the section hash and whether the section carries the patch frame,
-/// which is what says whether the tracks section has reference observations.
+/// What the points section tells the rest of the verification.
+struct PointsVerified {
+    /// Whether the section carries the patch frame, which is what says
+    /// whether the tracks section has reference observations.
+    has_uv_frames: bool,
+    /// The patch surface's `R` and the raw height entry, where the section
+    /// flags the patch surface and holds the entry its keys name.
+    surface: Option<(usize, Vec<u8>)>,
+    /// Each point's `w`, where `positions_xyzw` holds `point_count` rows.
+    w: Option<Vec<f64>>,
+    /// The patch frame `u` and `v`, row-major, where the section carries it.
+    frame: Option<(Vec<f32>, Vec<f32>)>,
+    /// The bitmaps' `R`, where the section flags bitmaps.
+    bitmap_resolution: Option<usize>,
+}
+
+/// What the tracks section tells the rest of the verification.
+struct TracksVerified {
+    /// The raw `point_indexes` entry.
+    point_indexes_raw: Vec<u8>,
+    /// The raw visibility entry, where the points section's patch surface
+    /// calls for it.
+    visibility_raw: Option<Vec<u8>>,
+}
+
+/// The rules of the patch surface ([`crate::patch_surface::validate_patch_surface`]),
+/// checked on the raw entries; `Ok` for a file without one.
+fn check_patch_surface(
+    metadata: &SfmrMetadata,
+    points: &PointsVerified,
+    tracks: &TracksVerified,
+) -> Result<(), String> {
+    let (Some((r, heights_raw)), Some(bits_raw)) = (&points.surface, &tracks.visibility_raw) else {
+        return Ok(());
+    };
+    let Some(w) = &points.w else {
+        // Reported with the positions.
+        return Ok(());
+    };
+    let (r, point_count) = (*r, metadata.point_count as usize);
+    let observation_count = metadata.observation_count as usize;
+    let row_bytes = crate::visibility_row_bytes(r).unwrap_or(0);
+    let expect = |name: &str, got: usize, want: Option<usize>| match want {
+        Some(want) if got == want => Ok(()),
+        _ => Err(format!(
+            "{name} holds {got} bytes, not the {} its name gives",
+            want.map_or("number".to_string(), |w| w.to_string())
+        )),
+    };
+    expect(
+        "points3d/patch_heights_y_x",
+        heights_raw.len(),
+        r.checked_mul(r).and_then(|t| t.checked_mul(point_count)),
+    )?;
+    expect(
+        "tracks/patch_visibility_y_x_bits",
+        bits_raw.len(),
+        row_bytes.checked_mul(observation_count),
+    )?;
+    if tracks.point_indexes_raw.len() != observation_count * 4 {
+        return Err(format!(
+            "tracks/point_indexes holds {} bytes, not {}",
+            tracks.point_indexes_raw.len(),
+            observation_count * 4
+        ));
+    }
+    let surface = crate::PatchSurfaceColumns {
+        resolution: r,
+        heights_y_x: ndarray::Array3::from_shape_vec(
+            (point_count, r, r),
+            bytemuck::cast_slice::<u8, i8>(heights_raw).to_vec(),
+        )
+        .expect("length checked above"),
+        visibility_y_x_bits: ndarray::Array2::from_shape_vec(
+            (observation_count, row_bytes),
+            bits_raw.clone(),
+        )
+        .expect("length checked above"),
+    };
+    crate::patch_surface::validate_patch_surface(
+        &surface,
+        &crate::patch_surface::PatchSurfaceContext {
+            w,
+            frame: points
+                .frame
+                .as_ref()
+                .filter(|(u, v)| u.len() == 3 * point_count && v.len() == 3 * point_count)
+                .map(|(u, v)| (u.as_slice(), v.as_slice())),
+            point_indexes: raw_to_u32(&tracks.point_indexes_raw).as_ref(),
+            bitmap_resolution: points.bitmap_resolution,
+        },
+    )
+}
+
+/// Returns the section hash and what the rest of the verification needs from
+/// the section ([`PointsVerified`]).
 fn verify_points3d_section<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     metadata: &SfmrMetadata,
     stored: &ContentHash,
     errors: &mut Vec<String>,
-) -> Result<(u128, bool), SfmrError> {
+) -> Result<(u128, PointsVerified), SfmrError> {
     // === Points3D hash (lexicographic path order) ===
     // The optional per-point patch frame (`patch_*`) lives in this section.
     let point_count = metadata.point_count as usize;
@@ -642,6 +740,16 @@ fn verify_points3d_section<R: Read + Seek>(
         .get("patch_bitmap_resolution")
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
+    // The patch surface's keys; keys that are refused are reported, and the
+    // file is then checked as one without a patch surface.
+    let surface_keys = crate::patch_surface::patch_surface_keys(&points3d_meta, metadata.version)
+        .unwrap_or_else(|e| {
+            errors.push(e);
+            crate::patch_surface::PatchSurfaceKeys {
+                flagged: false,
+                resolution: None,
+            }
+        });
     // The combinations the writer and reader refuse.
     errors.extend(
         OptionalPresence {
@@ -650,9 +758,29 @@ fn verify_points3d_section<R: Read + Seek>(
             normal_confidence: has_normal_confidence,
             patch_frame: has_uv_frames,
             patch_bitmaps: has_patch_bitmaps,
+            patch_surface: surface_keys.flagged,
         }
         .presence_violations(),
     );
+    let names: Vec<String> = archive
+        .file_names()
+        .map(|n| n.map(|n| n.into_owned()))
+        .collect::<Result<_, _>>()?;
+    let surface_entries_error = crate::patch_surface::patch_surface_entries_error(
+        surface_keys,
+        metadata.version,
+        point_count,
+        metadata.observation_count as usize,
+        names.iter().map(String::as_str),
+    );
+    // The patch surface is checked further only where its entries are the
+    // ones its keys name.
+    let surface_resolution = surface_keys
+        .resolution
+        .filter(|_| surface_entries_error.is_none());
+    if let Some(e) = surface_entries_error {
+        errors.push(e);
+    }
     // The per-point constraint triple is optional (default `false`), and the
     // three columns are flagged together. The flag also
     // promises the `point_constraint_names` legend the codes index; a file that
@@ -721,14 +849,26 @@ fn verify_points3d_section<R: Read + Seek>(
             ));
         }
     }
-    // Optional patch frame, in lexicographic order: bitmaps, u, v.
-    let frame_raw = if has_uv_frames {
-        if has_patch_bitmaps {
-            points3d_hasher.update(&read_zst_entry(
+    // Optional patch frame, in lexicographic order: bitmaps, the patch
+    // surface's heights, u, v.
+    if has_uv_frames && has_patch_bitmaps {
+        points3d_hasher.update(&read_zst_entry(
+            archive,
+            &entries::points3d_patch_bitmaps_y_x_rgba(point_count, patch_bitmap_r),
+        )?);
+    }
+    let surface = match surface_resolution {
+        Some(r) => {
+            let raw = read_zst_entry(
                 archive,
-                &entries::points3d_patch_bitmaps_y_x_rgba(point_count, patch_bitmap_r),
-            )?);
+                &entries::points3d_patch_heights_y_x(point_count, r),
+            )?;
+            points3d_hasher.update(&raw);
+            Some((r, raw))
         }
+        None => None,
+    };
+    let frame_raw = if has_uv_frames {
         let u = read_zst_entry(archive, &entries::points3d_patch_u_halfvec_xyz(point_count))?;
         points3d_hasher.update(&u);
         let v = read_zst_entry(archive, &entries::points3d_patch_v_halfvec_xyz(point_count))?;
@@ -797,10 +937,6 @@ fn verify_points3d_section<R: Read + Seek>(
         }
         _ => None,
     };
-    let names: Vec<String> = archive
-        .file_names()
-        .map(|n| n.map(|n| n.into_owned()))
-        .collect::<Result<_, _>>()?;
     if derives_normals && underived.is_none() {
         // Reported above.
     } else if let Some(e) = crate::patch_normals::normals_entries_error(
@@ -924,7 +1060,33 @@ fn verify_points3d_section<R: Read + Seek>(
         }
     }
 
-    Ok((points3d_hash, has_uv_frames))
+    let floats = |raw: &[u8]| -> Vec<f32> {
+        raw.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect()
+    };
+    let w = (positions_raw.len() == point_count * 32).then(|| {
+        positions_raw
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| f64::from_le_bytes(*b))
+            .skip(3)
+            .step_by(4)
+            .collect()
+    });
+    Ok((
+        points3d_hash,
+        PointsVerified {
+            has_uv_frames,
+            surface,
+            w,
+            frame: frame_raw.map(|(u, v)| (floats(&u), floats(&v))),
+            bitmap_resolution: has_patch_bitmaps.then_some(patch_bitmap_r as usize),
+        },
+    ))
 }
 
 fn verify_tracks_section<R: Read + Seek>(
@@ -933,9 +1095,14 @@ fn verify_tracks_section<R: Read + Seek>(
     stored: &ContentHash,
     camera_indexes_raw: &[u8],
     cameras: &[SfmrCamera],
-    has_uv_frames: bool,
+    points: &PointsVerified,
     errors: &mut Vec<String>,
-) -> Result<u128, SfmrError> {
+) -> Result<(u128, TracksVerified), SfmrError> {
+    // Whether the points section carries the patch frame, which says whether
+    // there are reference observations, and the patch surface's `R`, which
+    // says whether there are visibility bits.
+    let has_uv_frames = points.has_uv_frames;
+    let patch_surface_resolution = points.surface.as_ref().map(|(r, _)| *r);
     // === Tracks hash (lexicographic path order) ===
     let point_count = metadata.point_count as usize;
     let observation_count = metadata.observation_count as usize;
@@ -1042,6 +1209,20 @@ fn verify_tracks_section<R: Read + Seek>(
     let track_obs_counts_raw =
         read_zst_entry(archive, &entries::tracks_observation_counts(point_count))?;
     tracks_hasher.update(&track_obs_counts_raw);
+    // tracks/patch_visibility_y_x_bits (with the patch surface; after
+    // observation_counts, before plain_bitmap_zncc_deficit)
+    let visibility_raw = match patch_surface_resolution {
+        Some(r) => {
+            let row_bytes = crate::visibility_row_bytes(r).unwrap_or(0);
+            let raw = read_zst_entry(
+                archive,
+                &entries::tracks_patch_visibility_y_x_bits(observation_count, row_bytes),
+            )?;
+            tracks_hasher.update(&raw);
+            Some(raw)
+        }
+        None => None,
+    };
     // tracks/plain_bitmap_zncc_deficit (after observation_counts, before
     // point_indexes)
     hash_readings(
@@ -1198,7 +1379,13 @@ fn verify_tracks_section<R: Read + Seek>(
         }
     }
 
-    Ok(tracks_hash)
+    Ok((
+        tracks_hash,
+        TracksVerified {
+            point_indexes_raw: track_point_indexes_raw,
+            visibility_raw,
+        },
+    ))
 }
 
 /// Verify the distance kind of the `measurements/` section, feeding its

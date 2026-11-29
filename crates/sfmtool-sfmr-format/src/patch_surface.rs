@@ -1,0 +1,476 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The optional patch surface: a per-point height field and per-observation
+//! visibility bits, on the patch's own `R × R` texel grid.
+//!
+//! `points3d/patch_heights_y_x.{N}.{R}.{R}.int8.zst` holds one code per
+//! texel: `−128` ([`PATCH_HEIGHT_EXCLUDED`]) for a texel that is not part of
+//! the patch, and `−127` to `127` for a height along the patch frame's own
+//! normal, in half-extents, on the curve `h = code · (32 + |code|) / 20193`
+//! ([`decode_patch_height`], [`encode_patch_height`]).
+//! `tracks/patch_visibility_y_x_bits.{M}.{B}.uint8.zst` holds one bit per
+//! texel per observation, packed in texel order `y · R + x`, least
+//! significant bit first, `B = ⌈R² / 8⌉` bytes a row, the bits after `R² − 1`
+//! zero ([`pack_visibility_bits`], [`unpack_visibility_bits`]). A file holds
+//! both or neither, flagged by `points3d/metadata.json`'s `has_patch_surface`
+//! with `patch_surface_resolution` beside it. See
+//! `specs/formats/sfmr-file-format.md` § "Patch surface".
+
+use ndarray::{Array2, Array3};
+
+/// The code of an **excluded texel**: a texel of the patch's square that is
+/// not part of the patch.
+pub const PATCH_HEIGHT_EXCLUDED: i8 = -128;
+
+/// The numerator and denominator of the height curve: `h(code) = code · (32 +
+/// |code|) / 20193`, so `h(±127) = ±1` exactly (`127 · 159 = 20193`).
+const CURVE_OFFSET: i32 = 32;
+const CURVE_DENOMINATOR: i32 = 20193;
+
+/// The prefix of the height entry, whatever its `N` and `R`.
+pub(crate) const HEIGHTS_PREFIX: &str = "points3d/patch_heights_y_x.";
+/// The prefix of the visibility entry, whatever its `M` and `B`.
+pub(crate) const VISIBILITY_PREFIX: &str = "tracks/patch_visibility_y_x_bits.";
+
+/// `h(code)` for every code, indexed by `code as u8`; the excluded code's slot
+/// holds `NaN` and is never handed out.
+const HEIGHTS: [f32; 256] = {
+    let mut table = [f32::NAN; 256];
+    let mut code: i32 = -127;
+    while code <= 127 {
+        let magnitude = if code < 0 { -code } else { code };
+        // The integer product is exact; the one division rounds once.
+        table[(code as i8) as u8 as usize] =
+            (code * (CURVE_OFFSET + magnitude)) as f32 / CURVE_DENOMINATOR as f32;
+        code += 1;
+    }
+    table
+};
+
+/// The height a code stands for, in half-extents along the patch frame's
+/// normal, or `None` for [`PATCH_HEIGHT_EXCLUDED`].
+///
+/// `h(code) = code · (32 + |code|) / 20193`, read from a 256-entry table of the
+/// formula in `f32`. `h(0) = 0` and `h(±127) = ±1`; the step between
+/// neighbouring codes is `(33 + 2|code|) / 20193` half-extents, from the
+/// smaller code's magnitude.
+///
+/// ```
+/// use sfmtool_sfmr_format::{decode_patch_height, PATCH_HEIGHT_EXCLUDED};
+/// assert_eq!(decode_patch_height(0), Some(0.0));
+/// assert_eq!(decode_patch_height(127), Some(1.0));
+/// assert_eq!(decode_patch_height(PATCH_HEIGHT_EXCLUDED), None);
+/// ```
+pub fn decode_patch_height(code: i8) -> Option<f32> {
+    (code != PATCH_HEIGHT_EXCLUDED).then(|| HEIGHTS[code as u8 as usize])
+}
+
+/// The code a writer stores for a height `h` in half-extents: the nearest
+/// code on the curve, a tie going to the smaller magnitude.
+///
+/// "Nearest" is exact in integers: the midpoint between `h(k)` and `h(k + 1)`,
+/// `k ≥ 0`, is `(2k² + 66k + 33) / 40386`, so the magnitude of the code is the
+/// number of `k` in `0 … 126` with `2k² + 66k + 33 < 40386 · |h|`, the product
+/// taken in `f64`, and its sign is the sign of `h` (`−0` gives `0`).
+///
+/// A height that is not finite, or whose magnitude is above `1`, cannot be
+/// stored, and is refused with a message naming it.
+///
+/// ```
+/// use sfmtool_sfmr_format::encode_patch_height;
+/// assert_eq!(encode_patch_height(0.0), Ok(0));
+/// assert_eq!(encode_patch_height(-1.0), Ok(-127));
+/// assert!(encode_patch_height(1.5).is_err());
+/// ```
+pub fn encode_patch_height(h: f64) -> Result<i8, String> {
+    if !h.is_finite() || h.abs() > 1.0 {
+        return Err(format!(
+            "a patch height is stored in half-extents from -1 to 1, and {h} is not"
+        ));
+    }
+    let scaled = 40386.0 * h.abs();
+    let magnitude = (0..127i32)
+        .filter(|&k| f64::from(2 * k * k + 66 * k + 33) < scaled)
+        .count() as i8;
+    Ok(if h < 0.0 { -magnitude } else { magnitude })
+}
+
+/// Bytes per row of the visibility bits at resolution `r`: `⌈r² / 8⌉`, or
+/// `None` where `r²` does not fit a `usize`.
+pub fn visibility_row_bytes(resolution: usize) -> Option<usize> {
+    resolution
+        .checked_mul(resolution)
+        .map(|texels| texels.div_ceil(8))
+}
+
+/// Pack one observation's visibility bits, one per texel in texel order
+/// `i = y · R + x`: bit `i` is bit `i mod 8` of byte `⌊i / 8⌋`, bit 0 the least
+/// significant, and the bits after the last texel are `0`.
+pub fn pack_visibility_bits(bits: &[bool]) -> Vec<u8> {
+    let mut row = vec![0u8; bits.len().div_ceil(8)];
+    for (i, &bit) in bits.iter().enumerate() {
+        if bit {
+            row[i / 8] |= 1 << (i % 8);
+        }
+    }
+    row
+}
+
+/// The `texel_count` visibility bits of one packed row, in texel order; the
+/// padding bits are not read. A row shorter than the bits it should hold
+/// reads as `false` past its end.
+pub fn unpack_visibility_bits(row: &[u8], texel_count: usize) -> Vec<bool> {
+    (0..texel_count)
+        .map(|i| row.get(i / 8).is_some_and(|byte| byte >> (i % 8) & 1 == 1))
+        .collect()
+}
+
+/// The **centre texels** of an `r × r` grid, as `(y, x)`: the four texels
+/// around the patch centre at an even `r` (rows and columns `r/2 − 1` and
+/// `r/2`), and the middle texel at an odd `r`. Empty for `r = 0`.
+pub fn centre_texels(resolution: usize) -> Vec<(usize, usize)> {
+    match resolution {
+        0 => Vec::new(),
+        r if r % 2 == 1 => vec![(r / 2, r / 2)],
+        r => {
+            let (a, b) = (r / 2 - 1, r / 2);
+            vec![(a, a), (a, b), (b, a), (b, b)]
+        }
+    }
+}
+
+/// A file's patch surface: the per-point height field and the per-observation
+/// visibility bits, which a file holds together or not at all, so one value
+/// holds both and [`crate::SfmrData::patch_surface`] is `None` for a file
+/// without them.
+///
+/// A writer stores the two arrays as it is handed them, including a pair
+/// whose every row is the default, and refuses a value that breaks a rule of
+/// the format; [`Self::default_rows`] gives one that keeps every rule.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatchSurfaceColumns {
+    /// `R`, the texel grid's edge: `points3d/metadata.json`'s
+    /// `patch_surface_resolution`, which equals `patch_bitmap_resolution`
+    /// where the file stores bitmaps. At least `1`.
+    pub resolution: usize,
+    /// `(N, R, R)` per point, one code per texel, row `y` and column `x`:
+    /// [`PATCH_HEIGHT_EXCLUDED`] or a height code ([`decode_patch_height`]).
+    /// On disk `points3d/patch_heights_y_x.{N}.{R}.{R}.int8.zst`.
+    pub heights_y_x: Array3<i8>,
+    /// `(M, B)` per observation, `B = ⌈R² / 8⌉`: its visibility bits, packed
+    /// ([`pack_visibility_bits`]), parallel to the other per-observation
+    /// columns. On disk `tracks/patch_visibility_y_x_bits.{M}.{B}.uint8.zst`.
+    pub visibility_y_x_bits: Array2<u8>,
+}
+
+impl PatchSurfaceColumns {
+    /// The default patch surface for `point_count` points and
+    /// `observation_count` observations at resolution `r`: every texel
+    /// included at height `0`, and every texel's visibility bit `1`. A
+    /// file of default rows means what a file without the pair means.
+    ///
+    /// `None` where `r` is `0` or `r²` does not fit a `usize`.
+    pub fn default_rows(
+        resolution: usize,
+        point_count: usize,
+        observation_count: usize,
+    ) -> Option<Self> {
+        if resolution == 0 {
+            return None;
+        }
+        let row_bytes = visibility_row_bytes(resolution)?;
+        let row = pack_visibility_bits(&vec![true; resolution * resolution]);
+        Some(Self {
+            resolution,
+            heights_y_x: Array3::zeros((point_count, resolution, resolution)),
+            visibility_y_x_bits: Array2::from_shape_fn((observation_count, row_bytes), |(_, b)| {
+                row[b]
+            }),
+        })
+    }
+}
+
+/// What `points3d/metadata.json` says about the patch surface: its
+/// `has_patch_surface` flag and its `patch_surface_resolution`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PatchSurfaceKeys {
+    /// `has_patch_surface`, `false` where the key is missing.
+    pub(crate) flagged: bool,
+    /// `patch_surface_resolution`, `Some` exactly where `flagged`.
+    pub(crate) resolution: Option<usize>,
+}
+
+/// The patch surface keys of `points3d_meta` in a file of `version`, or why
+/// they are refused.
+///
+/// A file before [`crate::PATCH_SURFACE_FORMAT_VERSION`] carries neither key,
+/// since no writer of those versions wrote them. From that version, a missing
+/// flag is `false` and a missing resolution `null`; with the flag `true` the
+/// resolution is a positive integer, and with it `false` the resolution is
+/// `null`.
+pub(crate) fn patch_surface_keys(
+    points3d_meta: &serde_json::Value,
+    version: u32,
+) -> Result<PatchSurfaceKeys, String> {
+    let gate = crate::PATCH_SURFACE_FORMAT_VERSION;
+    let flag = points3d_meta.get("has_patch_surface");
+    let resolution = points3d_meta.get("patch_surface_resolution");
+    if version < gate {
+        if let Some(key) = [
+            ("has_patch_surface", flag),
+            ("patch_surface_resolution", resolution),
+        ]
+        .into_iter()
+        .find_map(|(key, value)| value.map(|_| key))
+        {
+            return Err(format!(
+                "version {version} .sfmr file must not carry points3d/metadata.json's {key} \
+                 (introduced in version {gate})"
+            ));
+        }
+        return Ok(PatchSurfaceKeys {
+            flagged: false,
+            resolution: None,
+        });
+    }
+    let flagged = match flag {
+        None => false,
+        Some(value) => value.as_bool().ok_or_else(|| {
+            format!("points3d/metadata.json's has_patch_surface is {value}, not a boolean")
+        })?,
+    };
+    let resolution = resolution.filter(|v| !v.is_null());
+    if !flagged {
+        if let Some(value) = resolution {
+            return Err(format!(
+                "points3d/metadata.json's patch_surface_resolution is {value} without \
+                 has_patch_surface, and is null there"
+            ));
+        }
+        return Ok(PatchSurfaceKeys {
+            flagged,
+            resolution: None,
+        });
+    }
+    let r = resolution
+        .and_then(|v| v.as_u64())
+        .filter(|&r| r > 0)
+        .and_then(|r| usize::try_from(r).ok())
+        .filter(|&r| visibility_row_bytes(r).is_some())
+        .ok_or_else(|| {
+            format!(
+                "points3d/metadata.json sets has_patch_surface, and its patch_surface_resolution \
+                 is {}, not a positive integer",
+                resolution.map_or("missing".to_string(), |v| v.to_string())
+            )
+        })?;
+    Ok(PatchSurfaceKeys {
+        flagged,
+        resolution: Some(r),
+    })
+}
+
+/// Why the patch surface entries of an archive are refused, or `None` where
+/// they are the ones `keys` calls for.
+///
+/// `names` is every entry name in the archive. With the flag set the file
+/// holds exactly `points3d/patch_heights_y_x.{N}.{R}.{R}.int8.zst` and
+/// `tracks/patch_visibility_y_x_bits.{M}.{B}.uint8.zst`, `R` the resolution
+/// key and `B = ⌈R² / 8⌉`; without it, no entry of either name. The reader
+/// and the verifier both ask this. `version` names the version in the
+/// message for a file older than the patch surface.
+pub(crate) fn patch_surface_entries_error<'a>(
+    keys: PatchSurfaceKeys,
+    version: u32,
+    point_count: usize,
+    observation_count: usize,
+    names: impl IntoIterator<Item = &'a str>,
+) -> Option<String> {
+    let names: Vec<&str> = names.into_iter().collect();
+    let found = |prefix: &str| -> Vec<&str> {
+        names
+            .iter()
+            .copied()
+            .filter(|n| n.starts_with(prefix))
+            .collect()
+    };
+    let heights = found(HEIGHTS_PREFIX);
+    let visibility = found(VISIBILITY_PREFIX);
+    let gate = crate::PATCH_SURFACE_FORMAT_VERSION;
+    let Some(r) = keys.resolution else {
+        return heights.iter().chain(&visibility).next().map(|entry| {
+            if version < gate {
+                format!(
+                    "version {version} .sfmr file must not carry {entry} (introduced in \
+                     version {gate})"
+                )
+            } else {
+                format!(
+                    "{entry} is present, and points3d/metadata.json does not set \
+                     has_patch_surface"
+                )
+            }
+        });
+    };
+    let expected_heights = crate::entries::points3d_patch_heights_y_x(point_count, r);
+    let row_bytes = visibility_row_bytes(r).unwrap_or(0);
+    let expected_visibility =
+        crate::entries::tracks_patch_visibility_y_x_bits(observation_count, row_bytes);
+    if let Some(other) = heights.iter().find(|n| **n != expected_heights) {
+        return Some(format!(
+            "{other} does not match the {point_count} points and the patch_surface_resolution \
+             {r}, which a file stores as {expected_heights}"
+        ));
+    }
+    if let Some(other) = visibility.iter().find(|n| **n != expected_visibility) {
+        return Some(format!(
+            "{other} does not match the {observation_count} observations and the \
+             {row_bytes} bytes a row of {r} × {r} bits takes, which a file stores as \
+             {expected_visibility}"
+        ));
+    }
+    for (expected, present) in [
+        (&expected_heights, !heights.is_empty()),
+        (&expected_visibility, !visibility.is_empty()),
+    ] {
+        if !present {
+            return Some(format!(
+                "points3d/metadata.json sets has_patch_surface, and the file holds no {expected}"
+            ));
+        }
+    }
+    None
+}
+
+/// What [`validate_patch_surface`] reads beside the patch surface: the
+/// columns of the file it belongs to.
+pub(crate) struct PatchSurfaceContext<'a> {
+    /// Each point's `w`.
+    pub(crate) w: &'a [f64],
+    /// The `(N, 3)` row-major patch frame `u` and `v`, or `None` without the
+    /// patch frame (which a presence rule refuses beside a patch surface).
+    pub(crate) frame: Option<(&'a [f32], &'a [f32])>,
+    /// The point each observation belongs to.
+    pub(crate) point_indexes: &'a [u32],
+    /// The patch bitmaps' `R`, where the file stores bitmaps.
+    pub(crate) bitmap_resolution: Option<usize>,
+}
+
+/// Check a patch surface against the rules of the format, or say which one it
+/// breaks first.
+///
+/// The arrays are `(N, R, R)` and `(M, ⌈R² / 8⌉)` with `R ≥ 1`; `R` is the
+/// bitmaps' `R` where the file stores bitmaps; no visibility bit is `1` at an
+/// excluded texel of its point, and no padding bit is `1`; a point with a
+/// patch (a non-zero `u` whose frame gives a normal) that has an included
+/// texel has an included centre texel ([`centre_texels`]); and a point at
+/// infinity holds no code but `0` and [`PATCH_HEIGHT_EXCLUDED`]. The writer,
+/// the reader and the verifier all route through this.
+pub(crate) fn validate_patch_surface(
+    surface: &PatchSurfaceColumns,
+    context: &PatchSurfaceContext<'_>,
+) -> Result<(), String> {
+    let r = surface.resolution;
+    let point_count = context.w.len();
+    let observation_count = context.point_indexes.len();
+    let row_bytes = visibility_row_bytes(r)
+        .filter(|_| r > 0)
+        .ok_or_else(|| format!("the patch surface's resolution is {r}, not a positive integer"))?;
+    if surface.heights_y_x.shape() != [point_count, r, r] {
+        return Err(format!(
+            "points3d/patch_heights_y_x has shape {:?}, not [{point_count}, {r}, {r}]",
+            surface.heights_y_x.shape()
+        ));
+    }
+    if surface.visibility_y_x_bits.shape() != [observation_count, row_bytes] {
+        return Err(format!(
+            "tracks/patch_visibility_y_x_bits has shape {:?}, not [{observation_count}, \
+             {row_bytes}]",
+            surface.visibility_y_x_bits.shape()
+        ));
+    }
+    if let Some(bitmap_r) = context.bitmap_resolution {
+        if bitmap_r != r {
+            return Err(format!(
+                "patch_surface_resolution {r} differs from patch_bitmap_resolution {bitmap_r}, \
+                 and the bitmap and the height field share one texel grid"
+            ));
+        }
+    }
+    let texels = r * r;
+    let heights = surface.heights_y_x.as_standard_layout();
+    let heights = heights.as_slice().expect("standard layout");
+    let row_of = |p: usize| &heights[p * texels..(p + 1) * texels];
+
+    for (p, &w) in context.w.iter().enumerate() {
+        let row = row_of(p);
+        if w == 0.0 {
+            if let Some(i) = row
+                .iter()
+                .position(|&c| c != 0 && c != PATCH_HEIGHT_EXCLUDED)
+            {
+                return Err(format!(
+                    "points3d/patch_heights_y_x point {p} is at infinity and holds {} at texel \
+                     ({}, {}); a point at infinity holds only 0 and {PATCH_HEIGHT_EXCLUDED}",
+                    row[i],
+                    i / r,
+                    i % r
+                ));
+            }
+        }
+        let has_patch = context.frame.is_some_and(|(u, v)| {
+            let row3 = |a: &[f32]| [a[3 * p], a[3 * p + 1], a[3 * p + 2]];
+            crate::patch_frame_is_stored(row3(u)) && crate::patch_normal(row3(u), row3(v)).is_some()
+        });
+        let included = |&(y, x): &(usize, usize)| row[y * r + x] != PATCH_HEIGHT_EXCLUDED;
+        if has_patch
+            && row.iter().any(|&c| c != PATCH_HEIGHT_EXCLUDED)
+            && !centre_texels(r).iter().any(included)
+        {
+            return Err(format!(
+                "points3d/patch_heights_y_x point {p} has included texels and no included \
+                 centre texel, so the point would not lie on its surface"
+            ));
+        }
+    }
+
+    let bits = surface.visibility_y_x_bits.as_standard_layout();
+    let bits = bits.as_slice().expect("standard layout");
+    for (j, &p) in context.point_indexes.iter().enumerate() {
+        let row = &bits[j * row_bytes..(j + 1) * row_bytes];
+        let p = p as usize;
+        if p >= point_count {
+            return Err(format!(
+                "observation {j} names point {p}, past the {point_count} points"
+            ));
+        }
+        let point_row = row_of(p);
+        for (b, &byte) in row.iter().enumerate() {
+            if byte == 0 {
+                continue;
+            }
+            for bit in 0..8 {
+                if byte >> bit & 1 == 0 {
+                    continue;
+                }
+                let i = b * 8 + bit;
+                if i >= texels {
+                    return Err(format!(
+                        "tracks/patch_visibility_y_x_bits row {j} sets padding bit {i}, past \
+                         the {texels} texels; padding bits are 0"
+                    ));
+                }
+                if point_row[i] == PATCH_HEIGHT_EXCLUDED {
+                    return Err(format!(
+                        "tracks/patch_visibility_y_x_bits row {j} is 1 at texel ({}, {}), \
+                         which point {p} excludes; an excluded texel's bit is 0",
+                        i / r,
+                        i % r
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}

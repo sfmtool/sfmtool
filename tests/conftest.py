@@ -68,9 +68,10 @@ def relabel_camrig(path: Path, version: int) -> None:
 
 
 def rewrite_sfmr_as_version_16_without_keypoints(src: Path, dst: Path) -> Path:
-    """Copy the version 17 ``sift_files`` `.sfmr` at ``src`` to ``dst`` as a
-    version 16 file written without ``tracks/keypoints_xy``, which version 16
-    allowed: the entry left out, ``has_keypoints_xy`` false and
+    """Copy the current-version ``sift_files`` `.sfmr` at ``src`` to ``dst`` as
+    a version 16 file written without ``tracks/keypoints_xy``, which version
+    16 allowed: the entry left out, ``has_keypoints_xy`` false, no patch
+    surface keys in ``points3d/metadata.json`` (version 16 defines none) and
     ``metadata.json`` at version 16. The readers do not check the content
     hashes, so they are left as they are."""
     import zipfile
@@ -85,6 +86,10 @@ def rewrite_sfmr_as_version_16_without_keypoints(src: Path, dst: Path) -> Path:
     tracks = json.loads(zstd.decompress(entries["tracks/metadata.json.zst"]))
     tracks["has_keypoints_xy"] = False
     entries["tracks/metadata.json.zst"] = zstd.compress(json.dumps(tracks).encode())
+    points3d = json.loads(zstd.decompress(entries["points3d/metadata.json.zst"]))
+    points3d.pop("has_patch_surface", None)
+    points3d.pop("patch_surface_resolution", None)
+    entries["points3d/metadata.json.zst"] = zstd.compress(json.dumps(points3d).encode())
     with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as out:
         for name, raw in entries.items():
             if not name.startswith("tracks/keypoints_xy."):
