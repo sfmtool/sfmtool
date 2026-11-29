@@ -969,8 +969,9 @@ fn a_point_with_no_patch_surface_stores_zero_rows() {
     }
 }
 
-/// A patch frame entry of the wrong length is reported once, and the rows are
-/// not checked against it as if no point had a patch surface.
+/// With a patch frame entry of the wrong length, the verifier reports the
+/// frame's length and does not read the rows as those of points with no patch
+/// surface.
 #[test]
 fn a_frame_of_the_wrong_length_is_not_read_as_points_with_no_patch_surface() {
     let tmp = tempfile::tempdir().unwrap();
@@ -988,6 +989,46 @@ fn a_frame_of_the_wrong_length_is_not_read_as_points_with_no_patch_surface() {
             .any(|e| e.contains("the patch frame does not hold 5 rows of u and v")),
         "{errors:?}"
     );
+    assert!(
+        !errors.iter().any(|e| e.contains("has no patch surface")),
+        "{errors:?}"
+    );
+}
+
+/// A file with a short patch frame and a patch surface whose resolution
+/// differs from the bitmaps' fails verification for both: the normals check
+/// reports the frame's length, and the patch surface's check the resolution.
+#[test]
+fn a_short_frame_and_a_resolution_mismatch_are_both_reported() {
+    let tmp = tempfile::tempdir().unwrap();
+    let good = written(&mut surfaced_test_data(), tmp.path(), "good.sfmr");
+    // The bitmaps restated at R = 2, and v one row short.
+    let staged = tmp.path().join("staged.sfmr");
+    rewrite_renaming(&good, &staged, |name, raw| {
+        if name.starts_with("points3d/patch_bitmaps_y_x_rgba.") {
+            Some((
+                "points3d/patch_bitmaps_y_x_rgba.5.2.2.4.uint8.zst".to_string(),
+                vec![7u8; 5 * 2 * 2 * 4],
+            ))
+        } else if name.starts_with("points3d/patch_v_halfvec_xyz.") {
+            Some((name.to_string(), raw[..raw.len() - 12].to_vec()))
+        } else {
+            None
+        }
+    });
+    let bad = tmp.path().join("both.sfmr");
+    rewrite_points3d_metadata(&staged, &bad, |m| m["patch_bitmap_resolution"] = 2.into());
+    let (valid, errors) = verify_sfmr(&bad).unwrap();
+    assert!(!valid);
+    for expected in [
+        "the patch frame or the positions do not hold 5 rows",
+        "patch_surface_resolution 4 differs from patch_bitmap_resolution 2",
+    ] {
+        assert!(
+            errors.iter().any(|e| e.contains(expected)),
+            "expected {expected:?} in {errors:?}"
+        );
+    }
     assert!(
         !errors.iter().any(|e| e.contains("has no patch surface")),
         "{errors:?}"
