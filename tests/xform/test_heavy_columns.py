@@ -43,7 +43,7 @@ from sfmtool.patches import ImagePyramidSet
 
 from ..conftest import (
     assert_references_name_track_observations,
-    nondefault_patch_surface,
+    mixed_patch_surface,
 )
 
 
@@ -591,15 +591,17 @@ def test_inspect_reports_the_heavy_columns(embedded_sfmr):
 
 
 def _surfaced(path: Path, r: int, *, drop_bitmaps: bool) -> SfmrReconstruction:
-    """The file at ``path`` with a patch surface at ``r`` that is not the
-    default, its bitmaps dropped first where asked (a surface shares the
-    bitmaps' resolution)."""
+    """The file at ``path`` with a patch surface at ``r`` of measured and
+    unmeasured points, its bitmaps dropped first where asked (a surface
+    shares the bitmaps' resolution)."""
     recon = SfmrReconstruction.load(path)
     if drop_bitmaps:
         recon = DropPatchBitmapsTransform().apply(recon)
-    heights, bits = nondefault_patch_surface(read_sfmr(path), r)
+    heights, bits, status = mixed_patch_surface(read_sfmr(path), r)
     return recon.clone_with_changes(
-        patch_heights_y_x=heights, patch_visibility_y_x_bits=bits
+        patch_heights_y_x=heights,
+        patch_visibility_y_x_bits=bits,
+        patch_surface_status=status,
     )
 
 
@@ -609,6 +611,7 @@ def _assert_surface(out: SfmrReconstruction, recon: SfmrReconstruction) -> None:
     np.testing.assert_array_equal(
         out.patch_visibility_y_x_bits, recon.patch_visibility_y_x_bits
     )
+    np.testing.assert_array_equal(out.patch_surface_status, recon.patch_surface_status)
 
 
 def test_add_patch_bitmaps_renders_at_the_surface_s_resolution_and_keeps_it(
@@ -616,7 +619,7 @@ def test_add_patch_bitmaps_renders_at_the_surface_s_resolution_and_keeps_it(
 ):
     """With no resolution asked for, the bitmaps are rendered at the patch
     surface's resolution and every row is kept; a resolution asked for that is
-    not the surface's resets every patch at it."""
+    not the surface's leaves every patch unmeasured at it."""
     recon = _surfaced(embedded_sfmr_once, 12, drop_bitmaps=True)
     added = AddPatchBitmapsTransform().apply(recon)
     assert added.patch_bitmap_resolution == 12
@@ -626,6 +629,7 @@ def test_add_patch_bitmaps_renders_at_the_surface_s_resolution_and_keeps_it(
     assert at_8.patch_bitmap_resolution == 8
     assert at_8.patch_surface_resolution == 8
     assert not at_8.patch_heights_y_x.any()
+    assert not at_8.patch_surface_status.any()
 
 
 def test_refine_keypoints_runs_at_the_surface_s_resolution_and_keeps_it(
@@ -662,6 +666,7 @@ def test_localize_keypoints_keeps_the_surface_of_every_survivor(embedded_sfmr_on
         np.testing.assert_array_equal(
             out.patch_heights_y_x[q], recon.patch_heights_y_x[p]
         )
+        assert out.patch_surface_status[q] == recon.patch_surface_status[p], q
         for k in np.flatnonzero(new_points == q):
             (j,) = np.flatnonzero((old_points == p) & (old_images == new_images[k]))
             np.testing.assert_array_equal(

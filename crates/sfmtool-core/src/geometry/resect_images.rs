@@ -661,8 +661,9 @@ pub fn resect_images(
         }
     }
     out.rescore_points_from_inline_keypoints(&touched);
-    // A moved point's patch is kept, resampled into its new frame or reset
-    // by the rule, before the filter moves the rows of the points it keeps.
+    // A moved point's patch is carried by the rule (kept, resampled into its
+    // new frame or left unmeasured), before the filter moves the rows of the
+    // points it keeps.
     // The pass stops only for a cancelled progress, and `Progress::none()`
     // is never cancelled.
     let _ = out.point_set.carry_patch_surface_in_place(

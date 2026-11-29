@@ -616,9 +616,10 @@ struct PointsVerified {
     /// Whether the section carries the patch frame, which is what says
     /// whether the tracks section has reference observations.
     has_uv_frames: bool,
-    /// The patch surface's `R` and the raw height entry, where the section
-    /// flags the patch surface and holds the entry its keys name.
-    surface: Option<(usize, Vec<u8>)>,
+    /// The patch surface's `R`, the raw height entry and the raw status
+    /// entry, where the section flags the patch surface and holds the entries
+    /// its keys name.
+    surface: Option<(usize, Vec<u8>, Vec<u8>)>,
     /// Each point's `w`, where `positions_xyzw` holds `point_count` rows.
     w: Option<Vec<f64>>,
     /// The patch frame `u` and `v`, row-major, where the section carries it.
@@ -643,7 +644,9 @@ fn check_patch_surface(
     points: &PointsVerified,
     tracks: &TracksVerified,
 ) -> Result<(), String> {
-    let (Some((r, heights_raw)), Some(bits_raw)) = (&points.surface, &tracks.visibility_raw) else {
+    let (Some((r, heights_raw, status_raw)), Some(bits_raw)) =
+        (&points.surface, &tracks.visibility_raw)
+    else {
         return Ok(());
     };
     let Some(w) = &points.w else {
@@ -664,6 +667,11 @@ fn check_patch_surface(
         "points3d/patch_heights_y_x",
         heights_raw.len(),
         r.checked_mul(r).and_then(|t| t.checked_mul(point_count)),
+    )?;
+    expect(
+        "points3d/patch_surface_status",
+        status_raw.len(),
+        Some(point_count),
     )?;
     expect(
         "tracks/patch_visibility_y_x_bits",
@@ -689,6 +697,7 @@ fn check_patch_surface(
             bits_raw.clone(),
         )
         .expect("length checked above"),
+        status: ndarray::Array1::from_vec(status_raw.clone()),
     };
     crate::patch_surface::validate_patch_surface(
         &surface,
@@ -849,7 +858,7 @@ fn verify_points3d_section<R: Read + Seek>(
         }
     }
     // Optional patch frame, in lexicographic order: bitmaps, the patch
-    // surface's heights, u, v.
+    // surface's heights and status, u, v.
     if has_uv_frames && has_patch_bitmaps {
         points3d_hasher.update(&read_zst_entry(
             archive,
@@ -863,7 +872,12 @@ fn verify_points3d_section<R: Read + Seek>(
                 &entries::points3d_patch_heights_y_x(point_count, r),
             )?;
             points3d_hasher.update(&raw);
-            Some((r, raw))
+            let status = read_zst_entry(
+                archive,
+                &entries::points3d_patch_surface_status(point_count),
+            )?;
+            points3d_hasher.update(&status);
+            Some((r, raw, status))
         }
         None => None,
     };
@@ -1101,7 +1115,7 @@ fn verify_tracks_section<R: Read + Seek>(
     // there are reference observations, and the patch surface's `R`, which
     // says whether there are visibility bits.
     let has_uv_frames = points.has_uv_frames;
-    let patch_surface_resolution = points.surface.as_ref().map(|(r, _)| *r);
+    let patch_surface_resolution = points.surface.as_ref().map(|(r, _, _)| *r);
     // === Tracks hash (lexicographic path order) ===
     let point_count = metadata.point_count as usize;
     let observation_count = metadata.observation_count as usize;

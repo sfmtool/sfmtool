@@ -166,12 +166,13 @@ struct DeferredChanges {
     /// the outer `Option` is "was the kwarg passed", the inner one "with a
     /// dict, or with `None` to drop the columns".
     observation_readings: Option<Option<sfmtool_core::reconstruction::ObservationReadings>>,
-    /// `patch_heights_y_x` and `patch_visibility_y_x_bits`, settled last of
-    /// the point and observation columns: the outer `Option` is "was the kwarg
-    /// passed", the inner one "with an array, or with `None` to drop the
-    /// patch surface".
+    /// `patch_heights_y_x`, `patch_visibility_y_x_bits` and
+    /// `patch_surface_status`, settled last of the point and observation
+    /// columns: the outer `Option` is "was the kwarg passed", the inner one
+    /// "with an array, or with `None` to drop the patch surface".
     patch_heights_y_x: Option<Option<ndarray::Array3<i8>>>,
     patch_visibility_y_x_bits: Option<Option<ndarray::Array2<u8>>>,
+    patch_surface_status: Option<Option<ndarray::Array1<u8>>>,
     /// `source_point_indexes`, one per point of the result: the point of the
     /// input each one is, `-1` for one that is none of them. Read by
     /// [`settle_patch_surface`] once the point count is settled.
@@ -434,6 +435,14 @@ fn apply_point_field(
                 None
             } else {
                 let arr = extract_array2!(value, "patch_visibility_y_x_bits", u8)?;
+                Some(arr.as_array().to_owned())
+            });
+        }
+        "patch_surface_status" => {
+            deferred.patch_surface_status = Some(if value.is_none() {
+                None
+            } else {
+                let arr = extract_array1!(value, "patch_surface_status", u8)?;
                 Some(arr.as_array().to_owned())
             });
         }
@@ -892,6 +901,7 @@ fn finalize(
         observation_readings,
         patch_heights_y_x,
         patch_visibility_y_x_bits,
+        patch_surface_status,
         source_point_indexes,
         focal_adjustments,
         principal_point_adjustments_xy,
@@ -1036,6 +1046,7 @@ fn finalize(
         replacing_tracks,
         patch_heights_y_x,
         patch_visibility_y_x_bits,
+        patch_surface_status,
         source_point_indexes,
     )?;
 
@@ -1524,19 +1535,21 @@ fn settle_reference_observations(
 /// Settle the patch surface once the points, the patch frames, the bitmaps
 /// and the tracks are.
 ///
-/// Passed, `patch_heights_y_x` and `patch_visibility_y_x_bits` go together:
-/// two arrays replace the surface, checked against the format's rules for the
-/// settled columns, and two `None`s drop it. Otherwise `inner`'s surface is
+/// Passed, `patch_heights_y_x`, `patch_visibility_y_x_bits` and
+/// `patch_surface_status` go together: three arrays replace the surface,
+/// checked against the format's rules for the settled columns, and three
+/// `None`s drop it. Otherwise `inner`'s surface is
 /// carried by the one rule every edit follows
 /// ([`sfmtool_core::PointSet::carry_patch_surface`]): with the point count
 /// unchanged, point `p` is `inner`'s point `p`; with the tracks kept, each
 /// observation is `inner`'s in its place; with the tracks replaced and the
 /// point count unchanged, each new observation is the observation of `inner`
 /// with the same point index and the same image name (each matched once), and
-/// any other is new. Each patch is kept, resampled into its new frame or reset
-/// to the default by the rule; where the point count changed, no point can
-/// be matched, and every patch is reset. A new observation of a kept or
-/// resampled patch gets the default row.
+/// any other is new. Each measured patch is kept, resampled into its new
+/// frame or left unmeasured by the rule, and an unmeasured one stays
+/// unmeasured; where the point count changed, no point can be matched, and
+/// every patch is unmeasured. A new observation of a kept or resampled patch
+/// gets the default row.
 ///
 /// `source_point_indexes`, where passed, names the input's point each point
 /// of the result is (`-1` for none), so a call that drops, reorders or adds
@@ -1549,6 +1562,7 @@ fn settle_patch_surface(
     replacing_tracks: bool,
     heights: Option<Option<ndarray::Array3<i8>>>,
     bits: Option<Option<ndarray::Array2<u8>>>,
+    status: Option<Option<ndarray::Array1<u8>>>,
     source_point_indexes: Option<Vec<i64>>,
 ) -> PyResult<()> {
     use sfmtool_core::reconstruction::PatchFrameEdit;
@@ -1582,13 +1596,13 @@ fn settle_patch_surface(
             (0..point_count).map(|p| same_points.then_some(p)).collect()
         }
     };
-    match (heights, bits) {
-        (None, None) => {}
-        (Some(None), Some(None)) => {
+    match (heights, bits, status) {
+        (None, None, None) => {}
+        (Some(None), Some(None), Some(None)) => {
             recon.point_set.patch_surface = None;
             return Ok(());
         }
-        (Some(Some(heights_y_x)), Some(Some(visibility_y_x_bits))) => {
+        (Some(Some(heights_y_x)), Some(Some(visibility_y_x_bits)), Some(Some(status))) => {
             let shape = heights_y_x.shape().to_vec();
             if shape[1] != shape[2] || shape[1] == 0 {
                 return Err(err(format!(
@@ -1601,6 +1615,7 @@ fn settle_patch_surface(
                     resolution: shape[1],
                     heights_y_x,
                     visibility_y_x_bits,
+                    status,
                 }));
             recon
                 .point_set
@@ -1609,16 +1624,38 @@ fn settle_patch_surface(
                 .map_err(|e| err(format!("clone_with_changes(): {e}")))?;
             return Ok(());
         }
-        (heights, _) => {
-            let (given, missing) = if heights.is_some() {
-                ("patch_heights_y_x", "patch_visibility_y_x_bits")
+        (heights, bits, status) => {
+            // Which were passed, and which of those as arrays.
+            let given = [
+                ("patch_heights_y_x", heights.map(|h| h.is_some())),
+                ("patch_visibility_y_x_bits", bits.map(|b| b.is_some())),
+                ("patch_surface_status", status.map(|s| s.is_some())),
+            ];
+            let list = |keep: &dyn Fn(Option<bool>) -> bool| {
+                given
+                    .iter()
+                    .filter(|(_, g)| keep(*g))
+                    .map(|(n, _)| format!("'{n}'"))
+                    .collect::<Vec<_>>()
+                    .join(" and ")
+            };
+            let detail = if given.iter().all(|(_, g)| g.is_some()) {
+                format!(
+                    "{} passed as arrays and {} as None",
+                    list(&|g| g == Some(true)),
+                    list(&|g| g == Some(false))
+                )
             } else {
-                ("patch_visibility_y_x_bits", "patch_heights_y_x")
+                format!(
+                    "{} passed without {}",
+                    list(&|g| g.is_some()),
+                    list(&|g| g.is_none())
+                )
             };
             return Err(err(format!(
-                "clone_with_changes(): 'patch_heights_y_x' and 'patch_visibility_y_x_bits' \
-                 are passed together, each an array or each None; '{given}' was passed \
-                 without '{missing}'"
+                "clone_with_changes(): 'patch_heights_y_x', 'patch_visibility_y_x_bits' and \
+                 'patch_surface_status' are passed together, each an array or each None; \
+                 {detail}"
             )));
         }
     }

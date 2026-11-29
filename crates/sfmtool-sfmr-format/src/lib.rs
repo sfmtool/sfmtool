@@ -44,7 +44,7 @@ pub use patch_surface::{
     centre_texels, decode_patch_height, default_visibility_row, encode_patch_height,
     pack_visibility_bits, point_has_patch_surface, points_with_a_patch_surface,
     unpack_visibility_bits, validate_patch_surface, visibility_row_bytes, PatchSurfaceColumns,
-    PatchSurfaceContext, PATCH_HEIGHT_EXCLUDED,
+    PatchSurfaceContext, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED,
 };
 pub use read::{
     read_sfmr, read_sfmr_content_hash, read_sfmr_image_names, read_sfmr_metadata,

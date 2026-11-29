@@ -592,51 +592,63 @@ the deleted runs skipped and the modified ones swapped in at their place, then
 the new runs appended: never a re-sort of eight million rows. The patch bitmaps,
 which are the heaviest column, are shared with the base outright when the
 materialisation neither moves a row nor changes a patch, and are the base's with
-those rows replaced when only patches changed. The patch surface's rows move
-with their points and observations, and are shared with the base outright when
-no row moves.
+those rows replaced when only patches changed. The patch surface's rows and
+statuses move with their points and observations, and are shared with the
+base outright when no row moves.
 
 ## The patch surface
 
 Where the base holds a patch surface ([patch-surface.md](patch-surface.md)),
 the addition set holds one at the base's resolution, and each record is stored
-with the rows the rule of that spec leaves. A record's height row
-(`PointRecord::patch_heights_y_x`) and each observation's bits
-(`RecordObservation::patch_visibility_y_x_bits`) are optional whatever the
-base carries, as its readings are: a record that states none says nothing
-about them, so a caller that builds a record from what it measured, as a
-bench commit does, need not copy the rows it never read.
+with the rows and status the rule of that spec leaves. A record's height row
+(`PointRecord::patch_heights_y_x`), its status
+(`PointRecord::patch_surface_status`, a `PatchSurfaceStatus`) and each
+observation's bits (`RecordObservation::patch_visibility_y_x_bits`) are
+optional whatever the base carries, as its readings are: a record that states
+none says nothing about them, so a caller that builds a record from what it
+measured, as a bench commit does, need not copy the rows it never read.
 
 - **Stated rows are the record's own.** A height row a record states is its
   statement about its own patch frame, and `replace_point` and `add_point`
   store it as stated, whether or not the frame changed; each observation's
   stated bits are stored beside it, and an observation that states no bits
   gets the default row, `1` at every included texel of the stated heights.
-- **Omitted rows are kept, resampled or reset.** Where a record states no
-  height row, `replace_point` carries the replaced point's by the rule every
-  edit follows, from the point's patch frame to the record's (its position,
-  `w`, `u` and `v`): kept where the frame is unchanged or moved by less than
-  the keep threshold, read again from the new frame where it moved further,
-  and reset to the default surface where that leaves too little
+- **The status goes with the stated rows.** A record that states a height
+  row states a measured surface, unless it states the status unmeasured, in
+  which case its rows must be the default rows (every code `0` and every bit
+  `1`). A record that states a height row and no status, for a patch frame
+  that gives the point no patch surface, is unmeasured, as the format
+  requires of such a point. A record that states no height row leaves the
+  status to the rule with the rows, and its stated status is not read.
+- **Omitted rows are carried by the rule.** Where a record states no height
+  row, `replace_point` carries the replaced point's rows and status by the
+  rule every edit follows, from the point's patch frame to the record's (its
+  position, `w`, `u` and `v`): an unmeasured patch stays unmeasured, and a
+  measured one is kept where the frame is unchanged or moved by less than the
+  keep threshold, read again from the new frame where it moved further, and
+  made unmeasured where that leaves too little
   ([patch-surface.md § The rule](patch-surface.md#the-rule)); `add_point`
-  gives the default surface, since nothing says which patch's rows the record
+  gives an unmeasured patch, since nothing says which patch's rows the record
   would continue. Each observation's bits are then the bits it states, else,
   with a kept or resampled patch, the bits the rule carries from the point's
   observation of the same image and feature (each matched once), else the
-  default row. Bits stated on a patch that is reset must be that default row,
-  since nothing states what the reset patch's texels are.
-- **Checked.** Every row a record states is checked against the format's
-  rules for the record's patch (its shape, no bit at an excluded texel, an
-  included centre texel, only `0` and excluded codes at infinity, and zero rows
-  for a patch frame with no patch surface); a refusal is
-  `EditError::PatchSurface`, naming which, and leaves the value as it was.
+  default row. Bits stated on a patch that is unmeasured after the edit must
+  be that default row, since nothing states what its texels are.
+- **Checked.** Every row a record states is checked, with its status, against
+  the format's rules for the record's patch (its shape, no bit at an excluded
+  texel, an included centre texel, only `0` and excluded codes at infinity,
+  the default rows for an unmeasured patch, and zero rows for a patch frame
+  with no patch surface); a refusal is `EditError::PatchSurface`, naming
+  which, and leaves the value as it was.
 - **A record read and changed.** `PointView::to_record` states the point's
-  rows, so a caller that changes the patch frame of a record it read calls
-  `PointRecord::clear_patch_surface` before writing it back, or it states the
-  old rows against the new frame and they are stored. The writers in the tree
-  that change a frame either build a fresh record that states no rows (every
-  bench commit) or clear the rows they read (the overlay retriangulation);
-  the viewer reads records only to hash them.
+  rows and status, so a caller that changes the patch frame of a record it
+  read calls `PointRecord::clear_patch_surface`, which clears the status with
+  the rows, before writing it back, or it states the old rows against the new
+  frame and they are stored. The writers in the tree that change a frame
+  either build a fresh record that states no rows (every bench commit) or
+  clear the rows they read (the overlay retriangulation); the viewer reads
+  records only to hash them. `PointRecord::agrees_with` compares the status
+  where both records state it, as it compares the rows.
 
 `PointView::patch_heights_y_x` and `PointView::patch_visibility_y_x_bits` read a
 point's rows through the overlay, and `PointView::to_record` states them, so a

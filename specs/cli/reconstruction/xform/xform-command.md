@@ -965,8 +965,7 @@ Without a patch surface it is 24, the default of
 and of the `resolution` key of `--refine-keypoints`; it
 cannot default to the file's `patch_bitmap_resolution`, which is `null` whenever
 the step has anything to do. A `resolution` other than the surface's renders
-at that resolution and resets every patch of the surface to the default
-surface at it. `sampler` takes the values and default of the
+at that resolution and leaves every patch of the surface unmeasured at it. `sampler` takes the values and default of the
 `sampler` key of `--refine-keypoints`. Those are the only two keys: the other
 sub-pixel parameters tune a solve this step does not run.
 

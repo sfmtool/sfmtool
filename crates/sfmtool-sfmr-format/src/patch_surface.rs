@@ -12,12 +12,15 @@
 //! `tracks/patch_visibility_y_x_bits.{M}.{B}.uint8.zst` holds one bit per
 //! texel per observation, packed in texel order `y · R + x`, least
 //! significant bit first, `B = ⌈R² / 8⌉` bytes a row, the bits after `R² − 1`
-//! zero ([`pack_visibility_bits`], [`unpack_visibility_bits`]). A file holds
-//! both or neither, flagged by `points3d/metadata.json`'s `has_patch_surface`
-//! with `patch_surface_resolution` beside it. See
+//! zero ([`pack_visibility_bits`], [`unpack_visibility_bits`]).
+//! `points3d/patch_surface_status.{N}.uint8.zst` holds one
+//! [`PatchSurfaceStatus`] per point: whether its rows state a measured
+//! surface. A file holds all three or none, flagged by
+//! `points3d/metadata.json`'s `has_patch_surface` with
+//! `patch_surface_resolution` beside it. See
 //! `specs/formats/sfmr-file-format.md` § "Patch surface".
 
-use ndarray::{Array2, Array3};
+use ndarray::{Array1, Array2, Array3};
 
 /// The code of an **excluded texel**: a texel of the patch's square that is
 /// not part of the patch.
@@ -32,6 +35,58 @@ const CURVE_DENOMINATOR: i32 = 20193;
 pub(crate) const HEIGHTS_PREFIX: &str = "points3d/patch_heights_y_x.";
 /// The prefix of the visibility entry, whatever its `M` and `B`.
 pub(crate) const VISIBILITY_PREFIX: &str = "tracks/patch_visibility_y_x_bits.";
+/// The prefix of the status entry, whatever its `N`.
+pub(crate) const STATUS_PREFIX: &str = "points3d/patch_surface_status.";
+
+/// What a point's rows of the patch surface state, stored as one `uint8` a
+/// point in `points3d/patch_surface_status`.
+///
+/// The format defines the two codes below; every other code is refused by the
+/// writer, the reader and the verifier ([`validate_patch_surface`]), and is
+/// left for a later state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum PatchSurfaceStatus {
+    /// No measurement of this patch's surface is stored: the patch is the flat
+    /// square of its frame. Its height row and its observations' visibility
+    /// rows are the default rows, or zero rows for a point with no patch
+    /// surface ([`point_has_patch_surface`]).
+    Unmeasured = 0,
+    /// The height row and the visibility rows state a surface. Its rows may
+    /// equal the default rows: a producer may measure a flat patch that every
+    /// observation sees whole.
+    Measured = 1,
+}
+
+impl PatchSurfaceStatus {
+    /// The stored code: `0` for [`Self::Unmeasured`], `1` for
+    /// [`Self::Measured`].
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The status a stored code stands for, or `None` for a code the format
+    /// does not define.
+    pub const fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::Unmeasured),
+            1 => Some(Self::Measured),
+            _ => None,
+        }
+    }
+}
+
+impl TryFrom<u8> for PatchSurfaceStatus {
+    type Error = String;
+
+    /// [`PatchSurfaceStatus::from_code`], with a message for a code the format
+    /// does not define.
+    fn try_from(code: u8) -> Result<Self, String> {
+        Self::from_code(code).ok_or_else(|| {
+            format!("a patch surface status is 0 (unmeasured) or 1 (measured), and {code} is not")
+        })
+    }
+}
 
 /// `h(code)` for every code, indexed by `code as u8`; the excluded code's slot
 /// holds `NaN` and is never handed out.
@@ -132,8 +187,8 @@ pub fn unpack_visibility_bits(row: &[u8], texel_count: usize) -> Vec<bool> {
 /// Whether a point has a patch surface: its patch frame row stores a patch (a
 /// non-zero `u`, [`crate::patch_frame_is_stored`]) and `u × v` gives a normal
 /// ([`crate::patch_normal`]). A **point with no patch surface**, one that
-/// stores no patch or whose patch frame is degenerate, stores zero rows in
-/// both arrays of the patch surface. The one definition the validation and
+/// stores no patch or whose patch frame is degenerate, is unmeasured and
+/// stores zero rows in the height and visibility arrays. The one definition the validation and
 /// [`PatchSurfaceColumns::default_rows`] read.
 pub fn point_has_patch_surface(u: [f32; 3], v: [f32; 3]) -> bool {
     crate::patch_frame_is_stored(u) && crate::patch_normal(u, v).is_some()
@@ -157,9 +212,10 @@ pub fn points_with_a_patch_surface(u: &[f32], v: &[f32]) -> Option<Vec<bool>> {
 /// with a patch surface whose height row is `heights_row` (`R²` codes in
 /// texel order): `1` at every included texel, `0` at every excluded texel
 /// and in the padding, packed as [`pack_visibility_bits`] packs. For a height
-/// row with no excluded texel, as the default height row is, every texel's bit
-/// is `1`. An observation of a point with no patch surface stores the zero
-/// row instead.
+/// row with no excluded texel, as the default height row of an unmeasured
+/// point is, every texel's bit is `1`, which is the row every observation of
+/// an unmeasured point with a patch surface stores. An observation of a point
+/// with no patch surface stores the zero row instead.
 pub fn default_visibility_row(heights_row: &[i8]) -> Vec<u8> {
     let mut row = vec![0u8; heights_row.len().div_ceil(8)];
     for (i, &code) in heights_row.iter().enumerate() {
@@ -184,13 +240,13 @@ pub fn centre_texels(resolution: usize) -> Vec<(usize, usize)> {
     }
 }
 
-/// A file's patch surface: the per-point height field and the per-observation
-/// visibility bits, which a file holds together or not at all, so one value
-/// holds both and [`crate::SfmrData::patch_surface`] is `None` for a file
-/// without them.
+/// A file's patch surface: the per-point height field, the per-observation
+/// visibility bits and the per-point status, which a file holds together or
+/// not at all, so one value holds the three and
+/// [`crate::SfmrData::patch_surface`] is `None` for a file without them.
 ///
-/// A writer stores the two arrays as it is handed them, including a pair
-/// whose every row is the default, and refuses a value that breaks a rule of
+/// A writer stores the three arrays as it is handed them, including a value
+/// whose every point is unmeasured, and refuses a value that breaks a rule of
 /// the format; [`Self::default_rows`] gives one that keeps every rule.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PatchSurfaceColumns {
@@ -206,17 +262,30 @@ pub struct PatchSurfaceColumns {
     /// ([`pack_visibility_bits`]), parallel to the other per-observation
     /// columns. On disk `tracks/patch_visibility_y_x_bits.{M}.{B}.uint8.zst`.
     pub visibility_y_x_bits: Array2<u8>,
+    /// `(N,)` per point, its [`PatchSurfaceStatus`] code. On disk
+    /// `points3d/patch_surface_status.{N}.uint8.zst`.
+    pub status: Array1<u8>,
 }
 
 impl PatchSurfaceColumns {
-    /// The default patch surface at resolution `r`, one height row per entry
-    /// of `has_patch` ([`point_has_patch_surface`] of each point) and one
-    /// visibility row per entry of `point_indexes` (the point of each
-    /// observation): a point with a patch surface has every texel included at
-    /// height `0`, which is the default for a finite point and a point at
-    /// infinity alike, and each of its observations every bit `1`; a point
-    /// with no patch surface, and its observations, zero rows. A file of
-    /// default rows means what a file without the pair means.
+    /// The status of point `p`, or `None` where `p` is past the column or its
+    /// code is not one the format defines.
+    pub fn status_of(&self, p: usize) -> Option<PatchSurfaceStatus> {
+        self.status
+            .get(p)
+            .copied()
+            .and_then(PatchSurfaceStatus::from_code)
+    }
+
+    /// The patch surface at resolution `r` whose every point is unmeasured,
+    /// one height row and one status per entry of `has_patch`
+    /// ([`point_has_patch_surface`] of each point) and one visibility row per
+    /// entry of `point_indexes` (the point of each observation): a point with
+    /// a patch surface has every texel included at height `0`, which is the
+    /// default for a finite point and a point at infinity alike, and each of
+    /// its observations every bit `1`; a point with no patch surface, and its
+    /// observations, zero rows. A file whose every point is unmeasured means
+    /// what a file without the patch surface means.
     ///
     /// `None` where `r` is `0`, an observation names a point past
     /// `has_patch`, or a size (`r²`, `N · r²`, `M · ⌈r² / 8⌉`) does not fit a
@@ -258,6 +327,7 @@ impl PatchSurfaceColumns {
             resolution,
             heights_y_x: heights,
             visibility_y_x_bits,
+            status: Array1::from_elem(has_patch.len(), PatchSurfaceStatus::Unmeasured.code()),
         })
     }
 }
@@ -346,11 +416,12 @@ pub(crate) fn patch_surface_keys(
 /// they are the ones `keys` calls for.
 ///
 /// `names` is every entry name in the archive. With the flag set the file
-/// holds exactly `points3d/patch_heights_y_x.{N}.{R}.{R}.int8.zst` and
+/// holds exactly `points3d/patch_heights_y_x.{N}.{R}.{R}.int8.zst`,
+/// `points3d/patch_surface_status.{N}.uint8.zst` and
 /// `tracks/patch_visibility_y_x_bits.{M}.{B}.uint8.zst`, `R` the resolution
-/// key and `B = ⌈R² / 8⌉`; without it, no entry of either name. The reader
-/// and the verifier both ask this. `version` names the version in the
-/// message for a file older than the patch surface.
+/// key and `B = ⌈R² / 8⌉`; without it, no entry of any of the three names.
+/// The reader and the verifier both ask this. `version` names the version in
+/// the message for a file older than the patch surface.
 pub(crate) fn patch_surface_entries_error<'a>(
     keys: PatchSurfaceKeys,
     version: u32,
@@ -367,22 +438,28 @@ pub(crate) fn patch_surface_entries_error<'a>(
             .collect()
     };
     let heights = found(HEIGHTS_PREFIX);
+    let status = found(STATUS_PREFIX);
     let visibility = found(VISIBILITY_PREFIX);
     let gate = crate::PATCH_SURFACE_FORMAT_VERSION;
     let Some(r) = keys.resolution else {
-        return heights.iter().chain(&visibility).next().map(|entry| {
-            if version < gate {
-                format!(
-                    "version {version} .sfmr file must not carry {entry} (introduced in \
+        return heights
+            .iter()
+            .chain(&status)
+            .chain(&visibility)
+            .next()
+            .map(|entry| {
+                if version < gate {
+                    format!(
+                        "version {version} .sfmr file must not carry {entry} (introduced in \
                      version {gate})"
-                )
-            } else {
-                format!(
-                    "{entry} is present, and points3d/metadata.json does not set \
+                    )
+                } else {
+                    format!(
+                        "{entry} is present, and points3d/metadata.json does not set \
                      has_patch_surface"
-                )
-            }
-        });
+                    )
+                }
+            });
     };
     let expected_heights = crate::entries::points3d_patch_heights_y_x(point_count, r);
     let row_bytes = visibility_row_bytes(r).unwrap_or(0);
@@ -394,6 +471,13 @@ pub(crate) fn patch_surface_entries_error<'a>(
              {r}, which a file stores as {expected_heights}"
         ));
     }
+    let expected_status = crate::entries::points3d_patch_surface_status(point_count);
+    if let Some(other) = status.iter().find(|n| **n != expected_status) {
+        return Some(format!(
+            "{other} does not match the {point_count} points, which a file stores as \
+             {expected_status}"
+        ));
+    }
     if let Some(other) = visibility.iter().find(|n| **n != expected_visibility) {
         return Some(format!(
             "{other} does not match the {observation_count} observations and the \
@@ -403,6 +487,7 @@ pub(crate) fn patch_surface_entries_error<'a>(
     }
     for (expected, present) in [
         (&expected_heights, !heights.is_empty()),
+        (&expected_status, !status.is_empty()),
         (&expected_visibility, !visibility.is_empty()),
     ] {
         if !present {
@@ -432,11 +517,14 @@ pub struct PatchSurfaceContext<'a> {
 /// Check a patch surface against the rules of the format, or say which one it
 /// breaks first.
 ///
-/// The arrays are `(N, R, R)` and `(M, ⌈R² / 8⌉)` with `R ≥ 1`; `R` is the
-/// bitmaps' `R` where the file stores bitmaps; no visibility bit is `1` at an
-/// excluded texel of its point, and no padding bit is `1`; a point with no
-/// patch surface ([`point_has_patch_surface`]) and its observations store
-/// zero rows; a point with a patch surface that has an included texel has an
+/// The arrays are `(N, R, R)`, `(M, ⌈R² / 8⌉)` and `(N,)` with `R ≥ 1`; `R`
+/// is the bitmaps' `R` where the file stores bitmaps; every status is a code
+/// [`PatchSurfaceStatus`] defines; no visibility bit is `1` at an excluded
+/// texel of its point, and no padding bit is `1`; a point with no patch
+/// surface ([`point_has_patch_surface`]) is unmeasured, and it and its
+/// observations store zero rows; an unmeasured point with a patch surface
+/// stores the default rows, every code `0` and every bit of its observations
+/// `1`; a point with a patch surface that has an included texel has an
 /// included centre texel ([`centre_texels`]); and a point at infinity holds no
 /// code but `0` and [`PATCH_HEIGHT_EXCLUDED`]. The writer, the reader and the
 /// verifier all route through this, and so does the in-memory reconstruction
@@ -464,6 +552,25 @@ pub fn validate_patch_surface(
             surface.visibility_y_x_bits.shape()
         ));
     }
+    if surface.status.len() != point_count {
+        return Err(format!(
+            "points3d/patch_surface_status has shape [{}], not [{point_count}]",
+            surface.status.len()
+        ));
+    }
+    let status: Vec<PatchSurfaceStatus> = surface
+        .status
+        .iter()
+        .enumerate()
+        .map(|(p, &code)| {
+            PatchSurfaceStatus::from_code(code).ok_or_else(|| {
+                format!(
+                    "points3d/patch_surface_status point {p} is {code}, not 0 (unmeasured) or \
+                     1 (measured)"
+                )
+            })
+        })
+        .collect::<Result<_, _>>()?;
     if let Some(bitmap_r) = context.bitmap_resolution {
         if bitmap_r != r {
             return Err(format!(
@@ -504,6 +611,24 @@ pub fn validate_patch_surface(
             }
         }
         let has_patch = patched[p];
+        let measured = status[p] == PatchSurfaceStatus::Measured;
+        if measured && !has_patch {
+            return Err(format!(
+                "points3d/patch_surface_status point {p} is measured and the point has no patch \
+                 surface (a zero u or a degenerate patch frame); such a point is unmeasured"
+            ));
+        }
+        if has_patch && !measured {
+            if let Some(i) = row.iter().position(|&c| c != 0) {
+                return Err(format!(
+                    "points3d/patch_heights_y_x point {p} is unmeasured and holds {} at texel \
+                     ({}, {}); an unmeasured point stores the default row, every code 0",
+                    row[i],
+                    i / r,
+                    i % r
+                ));
+            }
+        }
         if !has_patch {
             if let Some(i) = row.iter().position(|&c| c != 0) {
                 return Err(format!(
@@ -539,6 +664,17 @@ pub fn validate_patch_surface(
             ));
         }
         let point_row = row_of(p);
+        if patched[p] && status[p] == PatchSurfaceStatus::Unmeasured {
+            if let Some(i) = (0..texels).find(|&i| row[i / 8] >> (i % 8) & 1 == 0) {
+                return Err(format!(
+                    "tracks/patch_visibility_y_x_bits row {j} is 0 at texel ({}, {}), and point \
+                     {p} is unmeasured; an observation of an unmeasured point stores the \
+                     default row, every bit 1",
+                    i / r,
+                    i % r
+                ));
+            }
+        }
         for (b, &byte) in row.iter().enumerate() {
             if byte == 0 {
                 continue;

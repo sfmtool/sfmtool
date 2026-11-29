@@ -944,8 +944,8 @@ fn write_in_place(
         point.w = w;
         moved[p] = true;
     }
-    // A moved point's patch is kept, resampled into its new frame or reset
-    // by the rule.
+    // A moved point's patch is carried by the rule (kept, resampled into its
+    // new frame or left unmeasured).
     out.point_set.carry_patch_surface_in_place(
         &work.base.point_set,
         crate::reconstruction::PatchFrameEdit::Compared,
@@ -982,7 +982,7 @@ fn write_overlay(
         let view = next.point(index).expect("a live index");
         let mut record = view.to_record();
         // The rewrite moves the point, so the rows read with it no longer
-        // describe its patch: the edit resets them by the frame.
+        // describe its patch: the edit carries them by the frame.
         record.clear_patch_surface();
         let decision = decide_point(&record.point, estimates, &pruned, slot);
         let Some((position, w)) = decision.write else {

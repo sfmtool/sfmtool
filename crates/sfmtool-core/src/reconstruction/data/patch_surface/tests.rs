@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use super::test_support::{
-    assert_carried_in_place, default_rows, surface_rows, with_test_patch_surface, CarryCounts,
+    assert_carried_in_place, default_rows, surface_rows, surface_status, with_test_patch_surface,
+    CarryCounts,
 };
 use super::*;
 use crate::progress::Progress;
@@ -74,12 +75,12 @@ fn carried(
     (carry, heights)
 }
 
-/// The rows of a patch whose observations' bits are not the default row.
+/// The rows of a measured patch.
 fn rows<'a>(frame: &'a StoredPatchFrame, heights: &'a [i8]) -> OldPatchRows<'a> {
     OldPatchRows {
         frame,
         heights,
-        default_visibility: false,
+        status: PatchSurfaceStatus::Measured,
     }
 }
 
@@ -138,29 +139,6 @@ fn a_patch_keeps_its_rows_where_its_frame_moved_less_than_the_threshold() {
         keep(&moved, PatchFrameEdit::Compared).0,
         PatchSurfaceCarry::Resample { .. }
     ));
-    // The default surface says the same in any frame, so even a turned and
-    // moved frame keeps it.
-    let flat = vec![0i8; R * R];
-    let turned = StoredPatchFrame {
-        u: [0.1, 0.0, 0.075],
-        ..moved
-    };
-    let default = OldPatchRows {
-        frame: &old,
-        heights: &flat,
-        default_visibility: true,
-    };
-    let mut heights = vec![99i8; R * R];
-    assert_eq!(
-        carry_patch_surface_rows(
-            Some(default),
-            &turned,
-            PatchFrameEdit::Compared,
-            &mut heights
-        ),
-        PatchSurfaceCarry::Keep
-    );
-    assert_eq!(heights, flat);
     // A similarity of positive scale keeps them wherever it puts the frame,
     // and a reflection negates every included code wherever it puts it.
     let far = shifted(old, 3.0);
@@ -180,15 +158,90 @@ fn a_patch_keeps_its_rows_where_its_frame_moved_less_than_the_threshold() {
     }
 }
 
-/// A flat patch that is not the default surface is a measured plane: it goes
-/// through the same rule as any other row, so it is not kept under a large
-/// move, and its result changes continuously with its codes. Under a 20°
-/// tilt, a 3-texel shift and a resize, a flat patch with one excluded texel
-/// and the same patch with one more texel at code 1 come out with the same
-/// excluded set and heights within two code steps, away from the texels the
-/// changed one is read into.
+/// The status, not the rows, decides: an unmeasured patch stays unmeasured,
+/// with the default rows, under a large tilt, shift and resize, while a
+/// measured patch whose rows are the same default rows, a flat plane that
+/// every observation sees whole, is resampled under the same move, and turned
+/// becomes the tilted plane its rows describe.
 #[test]
-fn a_flat_patch_that_is_not_the_default_is_carried_like_any_other() {
+fn an_unmeasured_patch_stays_unmeasured_and_a_measured_flat_one_is_resampled() {
+    let r = 24;
+    let flat = vec![0i8; r * r];
+    let a = 20f32.to_radians();
+    let moved = StoredPatchFrame {
+        position: [3.0 * 2.0 / r as f64, 0.0, 0.0],
+        u: [1.25, 0.0, 0.0],
+        v: [0.0, 1.25 * a.cos(), 1.25 * a.sin()],
+        ..unit()
+    };
+    let carry_with = |status| {
+        let mut heights = vec![99i8; r * r];
+        let carry = carry_patch_surface_rows(
+            Some(OldPatchRows {
+                frame: &unit(),
+                heights: &flat,
+                status,
+            }),
+            &moved,
+            PatchFrameEdit::Compared,
+            &mut heights,
+        );
+        (carry, heights)
+    };
+    let (carry, heights) = carry_with(PatchSurfaceStatus::Unmeasured);
+    assert_eq!((&carry, &heights), (&PatchSurfaceCarry::Unmeasured, &flat));
+    assert_eq!(carry.status(), PatchSurfaceStatus::Unmeasured);
+    let full = sfmtool_sfmr_format::default_visibility_row(&flat);
+    let mut row = vec![0u8; full.len()];
+    carry_visibility_row(&carry, &moved, &heights, Some(&full), &mut row);
+    assert_eq!(
+        row, full,
+        "an unmeasured patch's observations keep the default row"
+    );
+    // An unmeasured patch whose frame did not change stays unmeasured too.
+    let mut same = vec![99i8; r * r];
+    let carry = carry_patch_surface_rows(
+        Some(OldPatchRows {
+            frame: &unit(),
+            heights: &flat,
+            status: PatchSurfaceStatus::Unmeasured,
+        }),
+        &unit(),
+        PatchFrameEdit::PositiveSimilarity,
+        &mut same,
+    );
+    assert_eq!((carry, same), (PatchSurfaceCarry::Unmeasured, flat.clone()));
+
+    let (carry, heights) = carry_with(PatchSurfaceStatus::Measured);
+    assert!(
+        matches!(carry, PatchSurfaceCarry::Resample { .. }),
+        "{carry:?}"
+    );
+    assert_eq!(carry.status(), PatchSurfaceStatus::Measured);
+    assert!(
+        heights
+            .iter()
+            .any(|&c| c != 0 && c != PATCH_HEIGHT_EXCLUDED),
+        "the turned measured plane reads the old plane's slope: {heights:?}"
+    );
+    assert!(
+        heights.contains(&PATCH_HEIGHT_EXCLUDED),
+        "the grown frame excludes its rim"
+    );
+    // Its observations' bits are carried from the old texels, so a texel the
+    // old row hid stays hidden; an excluded texel's bit is 0.
+    carry_visibility_row(&carry, &moved, &heights, Some(&full), &mut row);
+    assert_eq!(row, sfmtool_sfmr_format::default_visibility_row(&heights));
+}
+
+/// A measured flat patch is carried like any other: it is not kept under a
+/// large move, and its result changes continuously with its codes. Under a
+/// 20° tilt, a 3-texel shift and a resize, a flat patch with one excluded
+/// texel and the same patch with one more texel at code 1 come out with the
+/// same excluded set and heights within two code steps, away from the texels
+/// the changed one is read into.
+#[test]
+fn a_flat_patch_is_carried_like_any_other() {
     let r = 24;
     let mut flat = vec![0i8; r * r];
     flat[r - 1] = PATCH_HEIGHT_EXCLUDED;
@@ -266,25 +319,6 @@ fn a_flat_patch_that_is_not_the_default_is_carried_like_any_other() {
             );
         }
     }
-    // A row of zeros whose bits are not all the default row is not the
-    // default surface either, and is not kept under a large move.
-    let zeros = vec![0i8; r * r];
-    let not_default = OldPatchRows {
-        frame: &unit(),
-        heights: &zeros,
-        default_visibility: false,
-    };
-    let mut heights = vec![99i8; r * r];
-    let carry = carry_patch_surface_rows(
-        Some(not_default),
-        &moves[0].1,
-        PatchFrameEdit::Compared,
-        &mut heights,
-    );
-    assert!(
-        matches!(carry, PatchSurfaceCarry::Resample { .. }),
-        "{carry:?}"
-    );
 }
 
 /// A move of two whole texels along `u` reads each new texel from the old
@@ -415,18 +449,18 @@ fn a_resized_frame_excludes_the_texels_outside_the_old_square() {
         }
     }
     // At twice the size only 16 of the 64 texels lie on the old square: the
-    // patch lost more than half its surface, so it is reset.
+    // patch lost more than half its surface, so it becomes unmeasured.
     assert_eq!(
         carried(&old, &row, &grown(2.0)),
-        (PatchSurfaceCarry::Reset, vec![0; R * R])
+        (PatchSurfaceCarry::Unmeasured, vec![0; R * R])
     );
 }
 
-/// The loss rule counts against the old included texels: a patch whose 40
-/// included texels come out as 12 is reset, although the share of the whole
-/// square fell only from 62.5% to 18.75%.
+/// The loss rule counts against the old included texels: a measured patch
+/// whose 40 included texels come out as 12 becomes unmeasured, although the
+/// share of the whole square fell only from 62.5% to 18.75%.
 #[test]
-fn a_resample_that_keeps_less_than_half_the_old_included_texels_is_reset() {
+fn a_resample_that_keeps_less_than_half_the_old_included_texels_becomes_unmeasured() {
     let old = square();
     let row = row_of(|_, x| if x <= 4 { 0 } else { PATCH_HEIGHT_EXCLUDED });
     let grown = |k: f32| StoredPatchFrame {
@@ -446,11 +480,11 @@ fn a_resample_that_keeps_less_than_half_the_old_included_texels_is_reset() {
             })
             .count()
     };
-    // At 1.75 times the size 12 remain, under half of 40: reset.
+    // At 1.75 times the size 12 remain, under half of 40: unmeasured.
     assert_eq!(on_old(1.75), 12);
     assert_eq!(
         carried(&old, &row, &grown(1.75)),
-        (PatchSurfaceCarry::Reset, vec![0; R * R])
+        (PatchSurfaceCarry::Unmeasured, vec![0; R * R])
     );
     // At 1.2 times the size 24 remain, over half: resampled.
     assert_eq!(on_old(1.2), 24);
@@ -467,9 +501,10 @@ fn a_resample_that_keeps_less_than_half_the_old_included_texels_is_reset() {
 }
 
 /// A move that puts the new centre on excluded old texels leaves a patch the
-/// format cannot store, so it is reset, although most texels survive.
+/// format cannot store, so it becomes unmeasured, although most texels
+/// survive.
 #[test]
-fn a_resample_that_loses_the_centre_is_reset() {
+fn a_resample_that_loses_the_centre_becomes_unmeasured() {
     let old = square();
     let row = row_of(|y, x| match (y, x) {
         (3 | 4, 5 | 6) => PATCH_HEIGHT_EXCLUDED,
@@ -477,7 +512,7 @@ fn a_resample_that_loses_the_centre_is_reset() {
     });
     assert_eq!(
         carried(&old, &row, &shifted(old, 2.0)),
-        (PatchSurfaceCarry::Reset, vec![0; R * R])
+        (PatchSurfaceCarry::Unmeasured, vec![0; R * R])
     );
     // Moved the other way the centre lands on included texels.
     assert!(matches!(
@@ -534,9 +569,9 @@ fn a_point_at_infinity_resamples_its_inclusion() {
 }
 
 /// No frame, however degenerate, makes the rule panic, and what it writes is
-/// always a row the format stores: a frame with a number that is not finite
-/// is reset, as is a turn so steep that the new normal's lines graze the old
-/// surface.
+/// always a row the format stores: a measured patch with a frame with a
+/// number that is not finite becomes unmeasured, as does one under a turn so
+/// steep that the new normal's lines graze the old surface.
 #[test]
 fn the_rule_never_panics_and_always_writes_a_storable_row() {
     let old = square();
@@ -545,7 +580,7 @@ fn the_rule_never_panics_and_always_writes_a_storable_row() {
         u: [0.0, 0.0, 0.125],
         ..old
     };
-    let resets = [
+    let lost = [
         StoredPatchFrame {
             position: [f64::NAN, 0.0, 0.0],
             ..old
@@ -573,10 +608,10 @@ fn the_rule_never_panics_and_always_writes_a_storable_row() {
         },
         quarter_turn,
     ];
-    for new in resets {
+    for new in lost {
         assert_eq!(
             carried(&old, &row, &new),
-            (PatchSurfaceCarry::Reset, vec![0; R * R]),
+            (PatchSurfaceCarry::Unmeasured, vec![0; R * R]),
             "{new:?}"
         );
         let mut heights = vec![99i8; R * R];
@@ -586,7 +621,7 @@ fn the_rule_never_panics_and_always_writes_a_storable_row() {
             PatchFrameEdit::Compared,
             &mut heights,
         );
-        assert_eq!(carry, PatchSurfaceCarry::Reset, "from {new:?}");
+        assert_eq!(carry, PatchSurfaceCarry::Unmeasured, "from {new:?}");
     }
     // Frames of every size and turn in between write a storable row.
     for k in [1e-6f32, 0.5, 0.9, 1.1, 3.0, 1e6] {
@@ -607,7 +642,7 @@ fn the_rule_never_panics_and_always_writes_a_storable_row() {
 }
 
 #[test]
-fn a_patch_that_loses_its_surface_or_crosses_to_infinity_is_reset() {
+fn a_patch_that_loses_its_surface_or_crosses_to_infinity_becomes_unmeasured() {
     let old = frame_at(5.0);
     let no_patch = StoredPatchFrame {
         u: [0.0; 3],
@@ -629,7 +664,7 @@ fn a_patch_that_loses_its_surface_or_crosses_to_infinity_is_reset() {
                 PatchFrameEdit::PositiveSimilarity,
                 &mut heights
             ),
-            PatchSurfaceCarry::Reset
+            PatchSurfaceCarry::Unmeasured
         );
         assert_eq!(heights, [0; 16]);
     }
@@ -637,7 +672,7 @@ fn a_patch_that_loses_its_surface_or_crosses_to_infinity_is_reset() {
     let mut heights = [99i8; 16];
     assert_eq!(
         carry_patch_surface_rows(None, &old, PatchFrameEdit::Compared, &mut heights),
-        PatchSurfaceCarry::Reset
+        PatchSurfaceCarry::Unmeasured
     );
     assert_eq!(heights, [0; 16]);
     let mut nine = [99i8; 9];
@@ -648,7 +683,7 @@ fn a_patch_that_loses_its_surface_or_crosses_to_infinity_is_reset() {
             PatchFrameEdit::Compared,
             &mut nine
         ),
-        PatchSurfaceCarry::Reset
+        PatchSurfaceCarry::Unmeasured
     );
 }
 
@@ -666,20 +701,26 @@ fn an_observation_keeps_its_bits_only_with_its_kept_patch() {
     );
     assert_eq!(row, old_row);
 
-    // A new observation of a kept patch, and any observation of a reset one,
-    // get the default row: 1 at every included texel, 0 at the excluded ones
-    // (texels 0 and 13 of `ROW`).
+    // A new observation of a kept patch, and any observation of an
+    // unmeasured one, get the default row: 1 at every included texel, 0 at
+    // the excluded ones (texels 0 and 13 of `ROW`).
     let default = [0b1111_1110u8, 0b1101_1111];
     for (carry, old) in [
         (PatchSurfaceCarry::Keep, None),
-        (PatchSurfaceCarry::Reset, Some(&old_row[..])),
+        (PatchSurfaceCarry::Unmeasured, Some(&old_row[..])),
     ] {
         row = [0xAA; 2];
         carry_visibility_row(&carry, &frame, &ROW, old, &mut row);
         assert_eq!(row, default, "{carry:?}");
     }
-    let reset = [0i8; 16];
-    carry_visibility_row(&PatchSurfaceCarry::Reset, &frame, &reset, None, &mut row);
+    let unmeasured = [0i8; 16];
+    carry_visibility_row(
+        &PatchSurfaceCarry::Unmeasured,
+        &frame,
+        &unmeasured,
+        None,
+        &mut row,
+    );
     assert_eq!(row, [0xFF, 0xFF]);
 
     // An observation of a point with no patch surface stores the zero row.
@@ -687,7 +728,13 @@ fn an_observation_keeps_its_bits_only_with_its_kept_patch() {
         u: [0.0; 3],
         ..frame
     };
-    carry_visibility_row(&PatchSurfaceCarry::Reset, &no_patch, &reset, None, &mut row);
+    carry_visibility_row(
+        &PatchSurfaceCarry::Unmeasured,
+        &no_patch,
+        &unmeasured,
+        None,
+        &mut row,
+    );
     assert_eq!(row, [0, 0]);
 }
 
@@ -744,7 +791,7 @@ fn rows_follow_their_points_and_observations_through_a_selection() {
     new.observation_offsets =
         crate::reconstruction::data::compute_observation_offsets(&new.observation_counts);
     // The made point is old point 0's geometry, so only the missing source
-    // resets it.
+    // leaves it unmeasured.
     new.carry_patch_surface(
         old,
         &sources,
@@ -757,6 +804,17 @@ fn rows_follow_their_points_and_observations_through_a_selection() {
 
     let (h7, b7) = surface_rows(old, 7);
     let (h3, b3) = surface_rows(old, 3);
+    assert_eq!(surface_status(old, 0), PatchSurfaceStatus::Measured);
+    for (q, status) in [
+        PatchSurfaceStatus::Measured,
+        PatchSurfaceStatus::Measured,
+        PatchSurfaceStatus::Unmeasured,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(surface_status(&new, q), status, "point {q}");
+    }
     let (h, b) = surface_rows(&new, 0);
     assert_eq!(h, h7);
     assert_eq!(b[..b7.len()], b7[..]);
@@ -816,7 +874,7 @@ fn a_value_without_a_surface_or_a_patch_frame_carries_none() {
 }
 
 #[test]
-fn bitmaps_at_another_resolution_reset_the_surface_at_theirs() {
+fn bitmaps_at_another_resolution_leave_every_patch_unmeasured_at_theirs() {
     let recon = surfaced(12);
     let n = recon.point_count();
     let mut out = recon.point_set.clone();
@@ -837,6 +895,7 @@ fn bitmaps_at_another_resolution_reset_the_surface_at_theirs() {
     assert_eq!(surface.resolution, 3);
     for p in 0..n {
         assert_eq!(surface_rows(&out, p), default_rows(&out, p), "point {p}");
+        assert_eq!(surface_status(&out, p), PatchSurfaceStatus::Unmeasured);
     }
     out.validate_patch_columns().unwrap();
     out.validate_patch_surface().unwrap();
@@ -889,7 +948,17 @@ fn a_point_mask_and_an_image_subset_move_the_rows_with_their_points() {
             surface_rows(&recon.point_set, p),
             "point {q}"
         );
+        assert_eq!(
+            surface_status(&filtered.point_set, q),
+            surface_status(&recon.point_set, p),
+            "point {q}"
+        );
     }
+    // The unmeasured last point survives the mask, at its new place.
+    assert_eq!(
+        surface_status(&filtered.point_set, kept.len() - 1),
+        PatchSurfaceStatus::Unmeasured
+    );
 
     // Images reordered and one dropped, orphaned points dropped: each kept
     // observation keeps its bits, found by its point and image name.
@@ -904,6 +973,7 @@ fn a_point_mask_and_an_image_subset_move_the_rows_with_their_points() {
             .find(|&p| old.points[p].position == new.points[q].position)
             .unwrap();
         assert_eq!(surface_rows(new, q).0, surface_rows(old, p).0, "point {q}");
+        assert_eq!(surface_status(new, q), surface_status(old, p), "point {q}");
         for k in new.observation_offsets[q]..new.observation_offsets[q + 1] {
             let image = order[new.tracks[k].image_index as usize];
             let j = (old.observation_offsets[p]..old.observation_offsets[p + 1])
@@ -924,7 +994,7 @@ fn a_point_mask_and_an_image_subset_move_the_rows_with_their_points() {
 }
 
 #[test]
-fn a_similarity_keeps_every_patch_and_a_reflection_resets_them() {
+fn a_similarity_keeps_every_patch_and_a_reflection_reflects_every_measured_one() {
     let recon = surfaced(12);
     let transform = Se3Transform {
         rotation: crate::RotQuaternion::from_axis_angle(
@@ -952,20 +1022,41 @@ fn a_similarity_keeps_every_patch_and_a_reflection_resets_them() {
         &reflected.point_set,
         PatchFrameEdit::Reflection,
     );
+    // The last point is unmeasured and stays so.
+    let measured = |p: usize| surface_status(&recon.point_set, p) == PatchSurfaceStatus::Measured;
     let finite = (0..12)
         .filter(|&p| {
             let f = recon.point_set.stored_patch_frame(p).unwrap();
-            f.has_patch_surface() && f.w != 0.0
+            f.has_patch_surface() && f.w != 0.0 && measured(p)
         })
         .count();
+    let unmeasured = (0..12)
+        .filter(|&p| {
+            recon
+                .point_set
+                .stored_patch_frame(p)
+                .unwrap()
+                .has_patch_surface()
+                && !measured(p)
+        })
+        .count();
+    assert_eq!(unmeasured, 1);
     assert_eq!(
         counts,
         CarryCounts {
             reflected: finite,
-            kept: 11 - finite,
+            kept: 11 - finite - unmeasured,
+            stayed_unmeasured: unmeasured,
             ..CarryCounts::default()
         }
     );
+    for p in 0..12 {
+        assert_eq!(
+            surface_status(&reflected.point_set, p),
+            surface_status(&recon.point_set, p),
+            "point {p}"
+        );
+    }
 }
 
 /// The place in space of every included texel of point `p` of `set`.
@@ -1059,6 +1150,7 @@ fn taking_rows_out_moves_the_surface_rows_with_their_points_and_observations() {
             o.heights_y_x.index_axis(ndarray::Axis(0), p),
             "point {q}"
         );
+        assert_eq!(n.status[q], o.status[p], "point {q}");
     }
     for (k, &j) in rows.iter().enumerate() {
         assert_eq!(
@@ -1071,8 +1163,8 @@ fn taking_rows_out_moves_the_surface_rows_with_their_points_and_observations() {
 }
 
 /// As the discovery of points at infinity appends its bearings: every point
-/// and observation already there keeps its rows, and an appended one gets the
-/// default.
+/// and observation already there keeps its rows and status, and an appended
+/// point is unmeasured, with the default rows.
 #[test]
 fn appended_points_and_observations_get_the_default_in_place() {
     let recon = surfaced(12);
@@ -1104,8 +1196,10 @@ fn appended_points_and_observations_get_the_default_in_place() {
     new.validate_patch_surface().unwrap();
     for p in 0..12 {
         assert_eq!(surface_rows(&new, p), surface_rows(old, p), "point {p}");
+        assert_eq!(surface_status(&new, p), surface_status(old, p), "point {p}");
     }
     assert_eq!(surface_rows(&new, 12), default_rows(&new, 12));
+    assert_eq!(surface_status(&new, 12), PatchSurfaceStatus::Unmeasured);
 }
 
 /// A cancelled progress stops the pass, which says so and leaves the set

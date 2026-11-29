@@ -1139,8 +1139,9 @@ fn each_turned_bitmap_is_the_render_of_the_frame_the_value_stores() {
     );
 }
 
-/// A turned point's patch is resampled into its new frame, not reset, and a
-/// point the run leaves as it was keeps its rows.
+/// A turned point's measured patch is resampled into its new frame and stays
+/// measured, an unmeasured one stays unmeasured, and a point the run leaves
+/// as it was keeps its rows.
 #[test]
 fn a_turned_point_has_its_patch_surface_resampled_and_an_unturned_one_keeps_it() {
     use crate::reconstruction::data::test_support::{
@@ -1157,7 +1158,8 @@ fn a_turned_point_has_its_patch_surface_resampled_and_an_unturned_one_keeps_it()
     assert_eq!(
         counts,
         CarryCounts {
-            resampled: 3,
+            resampled: 2,
+            stayed_unmeasured: 1,
             ..CarryCounts::default()
         }
     );

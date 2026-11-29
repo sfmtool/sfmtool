@@ -1024,11 +1024,13 @@ fn a_refit_point_that_moved_keeps_or_resamples_its_patch_surface() {
         &out.point_set,
         crate::reconstruction::PatchFrameEdit::Compared,
     );
+    // The last point is unmeasured, and stays so wherever the run puts it.
     assert_eq!(
-        counts.unchanged + counts.kept + counts.resampled,
+        counts.unchanged + counts.kept + counts.resampled + counts.stayed_unmeasured,
         3,
         "{counts:?}"
     );
+    assert_eq!(counts.made_unmeasured, 0, "{counts:?}");
     let left = report
         .points
         .iter()
@@ -1045,6 +1047,11 @@ fn a_refit_point_that_moved_keeps_or_resamples_its_patch_surface() {
         .count();
     assert_eq!(counts.unchanged, left, "{report:?}");
     // The run moved the other two by a few hundred-thousandths of a unit,
-    // well under the keep threshold.
-    assert_eq!(counts.kept, 2, "{counts:?}");
+    // well under the keep threshold: the measured one keeps its rows, and the
+    // unmeasured last one stays unmeasured.
+    assert_eq!(
+        (counts.kept, counts.stayed_unmeasured),
+        (1, 1),
+        "{counts:?}"
+    );
 }

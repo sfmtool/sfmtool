@@ -1998,10 +1998,10 @@ fn rays_are_cast_through_each_images_intrinsics() {
 }
 
 /// A whole-value retriangulation that moves a point farther than its patch's
-/// size resets its patch, since none of the old surface lies under the new
-/// square, and keeps the rows of a point it holds.
+/// size leaves its patch unmeasured, since none of the old surface lies under
+/// the new square, and keeps the rows of a point it holds.
 #[test]
-fn a_point_moved_off_its_patch_has_its_patch_surface_reset_and_a_held_one_keeps_it() {
+fn a_point_moved_off_its_patch_becomes_unmeasured_and_a_held_one_keeps_it() {
     use crate::reconstruction::data::test_support::{
         assert_carried_in_place, with_test_patch_surface,
     };
@@ -2023,19 +2023,27 @@ fn a_point_moved_off_its_patch_has_its_patch_surface_reset_and_a_held_one_keeps_
     );
     // The fixture nudged every point by up to 0.2 units, four times its
     // patch's half-extent, so a moved point's new square lies off the old
-    // surface and nothing of it is left to resample.
-    assert_eq!(counts.reset, report.moved(), "{counts:?}");
-    assert!(counts.unchanged > 0 && counts.reset > 0, "{counts:?}");
+    // surface and nothing of it is left to resample. The last point was
+    // unmeasured already.
+    assert_eq!(
+        counts.made_unmeasured + counts.stayed_unmeasured,
+        report.moved(),
+        "{counts:?}"
+    );
+    assert!(
+        counts.unchanged > 0 && counts.made_unmeasured > 0,
+        "{counts:?}"
+    );
 }
 
 /// The overlay form rewrites each point it moves from the record it read,
 /// and does not store that record's rows against the new position: the rule
-/// decides the moved point's rows, here the default surface since it moved
-/// off its patch, and a point it was not asked about keeps its rows.
+/// decides the moved point's rows, here unmeasured since it moved off its
+/// patch, and a point it was not asked about keeps its rows.
 #[test]
-fn the_overlay_form_resets_a_moved_point_and_keeps_the_others() {
+fn the_overlay_form_leaves_a_moved_point_unmeasured_and_keeps_the_others() {
     use crate::reconstruction::data::test_support::{
-        default_rows, surface_rows, with_test_patch_surface,
+        default_rows, surface_rows, surface_status, with_test_patch_surface,
     };
     let mut start = nudged();
     with_test_patch_surface(&mut start, 4);
@@ -2058,10 +2066,23 @@ fn the_overlay_form_resets_a_moved_point_and_keeps_the_others() {
         surface_rows(&mat.point_set, 1),
         default_rows(&mat.point_set, 1)
     );
+    assert_eq!(
+        surface_status(&start.base.point_set, 1),
+        sfmtool_sfmr_format::PatchSurfaceStatus::Measured
+    );
+    assert_eq!(
+        surface_status(&mat.point_set, 1),
+        sfmtool_sfmr_format::PatchSurfaceStatus::Unmeasured
+    );
     for p in [0, 3, 4] {
         assert_eq!(
             surface_rows(&mat.point_set, p),
             surface_rows(&start.base.point_set, p),
+            "point {p}"
+        );
+        assert_eq!(
+            surface_status(&mat.point_set, p),
+            surface_status(&start.base.point_set, p),
             "point {p}"
         );
     }

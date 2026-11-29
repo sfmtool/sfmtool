@@ -9,9 +9,10 @@
 //! key present exactly when the base carries that column. The same shape is
 //! read back by [`PyEditedReconstruction::point`], so a caller reads a point,
 //! changes one key, and hands it to `replace_point`. The patch surface keys,
-//! `patch_heights_y_x` and `patch_visibility_y_x_bits`, are stored as stated,
-//! so a caller that changes the position, `w` or patch frame deletes them,
-//! and the edit keeps, resamples or resets the patch by its frame.
+//! `patch_heights_y_x`, `patch_visibility_y_x_bits` and
+//! `patch_surface_status`, are stored as stated, so a caller that changes the
+//! position, `w` or patch frame deletes them, and the edit carries the
+//! patch's rows and status into its frame by the rule every edit follows.
 
 use std::sync::Arc;
 
@@ -186,6 +187,13 @@ fn record_from_dict(d: &Bound<'_, PyDict>) -> PyResult<PointRecord> {
         Some(h) => Some(h.extract::<PyReadonlyArray2<i8>>()?.as_array().to_owned()),
         None => None,
     };
+    let patch_surface_status = match get(d, "patch_surface_status")? {
+        Some(s) => Some(
+            sfmtool_sfmr_format::PatchSurfaceStatus::try_from(s.extract::<u8>()?)
+                .map_err(|e| PyValueError::new_err(format!("'patch_surface_status': {e}")))?,
+        ),
+        None => None,
+    };
     let constraint: Option<(u8, f64, u32)> =
         get(d, "constraint")?.map(|v| v.extract()).transpose()?;
     let halfvec = |key: &'static str| -> PyResult<Option<[f32; 3]>> {
@@ -202,6 +210,7 @@ fn record_from_dict(d: &Bound<'_, PyDict>) -> PyResult<PointRecord> {
         patch_v_halfvec: halfvec("patch_v_halfvec")?,
         patch_bitmap,
         patch_heights_y_x,
+        patch_surface_status,
         normal_confidence: get(d, "normal_confidence")?
             .map(|v| v.extract())
             .transpose()?,
@@ -304,6 +313,9 @@ fn record_to_dict<'py>(py: Python<'py>, r: &PointRecord) -> PyResult<Bound<'py, 
     }
     if let Some(h) = &r.patch_heights_y_x {
         d.set_item("patch_heights_y_x", h.clone().into_pyarray(py))?;
+    }
+    if let Some(s) = r.patch_surface_status {
+        d.set_item("patch_surface_status", s.code())?;
     }
     if let Some(width) = r
         .observations
@@ -569,10 +581,16 @@ impl PyEditedReconstruction {
     ///
     /// Where the base holds a patch surface, the ``patch_heights_y_x`` and
     /// ``patch_visibility_y_x_bits`` a record states are stored as stated,
-    /// checked against the format's rules. A caller that changes the
-    /// position, ``w`` or patch frame of a record it read from :meth:`point`
-    /// deletes those two keys, so the patch is kept, resampled or reset by its
-    /// frame rather than stored with the old rows.
+    /// checked against the format's rules, with the status
+    /// ``patch_surface_status`` gives them: ``1`` (measured) or no key states a
+    /// measured surface, except for a point whose patch frame gives it no
+    /// patch surface, and ``0`` (unmeasured) one whose rows must be the
+    /// default rows. A caller that changes the position, ``w`` or patch frame
+    /// of a record it read from :meth:`point` deletes those three keys, so the
+    /// patch's rows and status are carried into its frame by the rule every
+    /// edit follows rather than stored with the old rows; without
+    /// ``patch_heights_y_x`` the record's ``patch_surface_status`` is not
+    /// read.
     fn replace_point(&mut self, index: u32, record: &Bound<'_, PyDict>) -> PyResult<u32> {
         let record = record_from_dict(record)?;
         self.inner.replace_point(index, record).map_err(value_err)

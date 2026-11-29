@@ -1117,7 +1117,7 @@ fn write_points3d<S: EntrySink>(
     };
 
     // Optional patch frame, in lexicographic order: bitmaps, the patch
-    // surface's heights, u, v.
+    // surface's heights and status, u, v.
     if let Some(bitmaps) = &data.patch_bitmaps_y_x_rgba {
         let r = bitmaps.shape()[1];
         binary_hashed(
@@ -1132,6 +1132,12 @@ fn write_points3d<S: EntrySink>(
             sink,
             &entries::points3d_patch_heights_y_x(point_count, surface.resolution),
             &row_major_bytes(&surface.heights_y_x),
+            &mut points3d_hasher,
+        )?;
+        binary_hashed(
+            sink,
+            &entries::points3d_patch_surface_status(point_count),
+            &row_major_bytes(&surface.status),
             &mut points3d_hasher,
         )?;
     }

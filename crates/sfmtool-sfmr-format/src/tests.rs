@@ -781,9 +781,9 @@ fn relabel_version(src: &std::path::Path, dst: &std::path::Path, version: u64) {
     });
 }
 
-/// The default patch surface of `data` at resolution `r`: zero rows for the
-/// points with no patch surface and their observations, the default rows for
-/// the rest.
+/// The patch surface of `data` at resolution `r` whose every point is
+/// unmeasured: zero rows for the points with no patch surface and their
+/// observations, the default rows for the rest.
 pub(crate) fn default_surface(data: &SfmrData, r: usize) -> Option<PatchSurfaceColumns> {
     let u = data.patch_u_halfvec_xyz.as_ref()?;
     let v = data.patch_v_halfvec_xyz.as_ref()?;
@@ -3468,6 +3468,10 @@ fn entry_names_are_pinned() {
         "points3d/patch_heights_y_x.13.31.31.int8.zst"
     );
     assert_eq!(
+        e::points3d_patch_surface_status(13),
+        "points3d/patch_surface_status.13.uint8.zst"
+    );
+    assert_eq!(
         e::tracks_patch_visibility_y_x_bits(17, 41),
         "tracks/patch_visibility_y_x_bits.17.41.uint8.zst"
     );
@@ -3633,6 +3637,7 @@ fn archive_entry_names_pin_call_sites() {
         "points3d/constraint_reference_images.5.uint32.zst",
         "points3d/metadata.json.zst",
         "points3d/patch_heights_y_x.5.9.9.int8.zst",
+        "points3d/patch_surface_status.5.uint8.zst",
         "points3d/patch_u_halfvec_xyz.5.3.float32.zst",
         "points3d/patch_v_halfvec_xyz.5.3.float32.zst",
         "points3d/point_constraints.5.uint8.zst",

@@ -286,6 +286,12 @@ pub(crate) fn points3d_patch_heights_y_x(
     format!("points3d/patch_heights_y_x.{point_count}.{r}.{r}.int8.zst")
 }
 
+/// `points3d/patch_surface_status` — per point, one `uint8`
+/// [`crate::PatchSurfaceStatus`] code (optional, the patch surface).
+pub(crate) fn points3d_patch_surface_status(point_count: impl std::fmt::Display) -> String {
+    format!("points3d/patch_surface_status.{point_count}.uint8.zst")
+}
+
 /// `points3d/positions_xyzw` — homogeneous position per point, so points at
 /// infinity are representable.
 pub(crate) fn points3d_positions(point_count: impl std::fmt::Display) -> String {

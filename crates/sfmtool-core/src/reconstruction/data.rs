@@ -22,7 +22,7 @@
 //! - [`select_rows`] — the value with some observation rows and points taken
 //!   out, every per-point and per-observation column kept in step.
 //! - [`patch_surface`] — the patch surface a point set holds, and the one rule
-//!   every edit keeps, resamples or resets each patch's rows by.
+//!   every edit carries each patch's rows and status by.
 //!
 //! The type itself is two owned halves: an [`ImageSet`] of the cameras, the
 //! posed images and the per-image columns, and a [`PointSet`] of the points,

@@ -2078,8 +2078,9 @@ impl AppState {
                     converted.point_set.reference_observations =
                         Some(column.reference_observations);
                     // The render is at the patch surface's resolution where
-                    // the value holds one; a surface at another is reset at
-                    // the bitmaps', which share its texel grid.
+                    // the value holds one; a surface at another leaves every
+                    // patch unmeasured at the bitmaps', which share its texel
+                    // grid.
                     converted
                         .point_set
                         .reset_patch_surface_to_bitmap_resolution();

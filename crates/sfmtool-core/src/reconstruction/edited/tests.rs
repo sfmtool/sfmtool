@@ -92,6 +92,7 @@ pub(super) fn new_record(seed: u32, image_count: u32) -> PointRecord {
             ((seed as usize + y + x + c) % 256) as u8
         })),
         patch_heights_y_x: None,
+        patch_surface_status: None,
         normal_confidence: Some(42),
         constraint: Some((POINT_CONSTRAINT_FREE, f64::NAN, NO_REFERENCE_IMAGE)),
         reference_observation: Some(1),
@@ -868,11 +869,11 @@ fn rule_rows(base: &SfmrReconstruction, p: usize, record: &PointRecord) -> (Vec<
         crate::reconstruction::data::test_support::surface_rows(&base.point_set, p);
     let mut heights = vec![0i8; old_heights.len()];
     let carry = carry_patch_surface_rows(
-        Some(crate::reconstruction::data::test_support::old_rows(
-            &old,
-            &old_heights,
-            &old_bits,
-        )),
+        Some(OldPatchRows {
+            frame: &old,
+            heights: &old_heights,
+            status: crate::reconstruction::data::test_support::surface_status(&base.point_set, p),
+        }),
         &new,
         PatchFrameEdit::Compared,
         &mut heights,
@@ -946,23 +947,102 @@ fn a_replaced_point_keeps_or_resamples_its_surface_by_its_patch_frame() {
     assert_eq!(rows_of(&edited, added), default_rows_2(2));
     edited.delete_point(1).unwrap();
 
-    // The materialisation puts every point's rows in its place.
+    // The materialisation puts every point's rows and status in its place:
+    // a kept or resampled patch stays measured, one moved off its patch and
+    // a new point are unmeasured, and the last point was unmeasured already.
     let (mat, map) = edited.materialize();
     mat.point_set.validate_patch_surface().unwrap();
     let mat = EditedReconstruction::new(Arc::new(mat));
-    for (index, expected) in [
-        (at_3, kept_3),
-        (at_4, resampled_4),
-        (at_2, default_rows_2(2)),
-        (at_6, resampled_6),
-        (added, default_rows_2(2)),
-        (5, old_5),
-        (7, rows_of(&EditedReconstruction::new(Arc::clone(&base)), 7)),
+    use PatchSurfaceStatus::{Measured, Unmeasured};
+    for (index, expected, status) in [
+        (at_3, kept_3, Measured),
+        (at_4, resampled_4, Measured),
+        (at_2, default_rows_2(2), Unmeasured),
+        (at_6, resampled_6, Measured),
+        (added, default_rows_2(2), Unmeasured),
+        (5, old_5, Measured),
+        (
+            7,
+            rows_of(&EditedReconstruction::new(Arc::clone(&base)), 7),
+            Unmeasured,
+        ),
     ] {
         let at = PointMap::Rows(map.clone()).forward(index).unwrap();
         assert_eq!(rows_of(&mat, at), expected, "index {index}");
+        assert_eq!(
+            mat.point(at).unwrap().patch_surface_status(),
+            Some(status),
+            "index {index}"
+        );
     }
     assert_eq!(mat.point_count(), 8);
+}
+
+/// A record states its status with its rows: stated rows are measured unless
+/// the record says unmeasured, which refuses rows other than the default;
+/// a record that states no rows leaves the status to the rule, which keeps an
+/// unmeasured patch unmeasured wherever it moves; and clearing the surface
+/// clears the status with the rows.
+#[test]
+fn a_record_states_its_status_with_its_rows() {
+    let base = Arc::new(surfaced_fixture(6));
+    let mut edited = EditedReconstruction::new(base);
+    let status_of = |e: &EditedReconstruction, i: u32| e.point(i).unwrap().patch_surface_status();
+    assert_eq!(status_of(&edited, 3), Some(PatchSurfaceStatus::Measured));
+    assert_eq!(status_of(&edited, 5), Some(PatchSurfaceStatus::Unmeasured));
+    let record = edited.point(3).unwrap().to_record();
+    assert_eq!(
+        record.patch_surface_status,
+        Some(PatchSurfaceStatus::Measured)
+    );
+    let mut cleared = record.clone();
+    cleared.clear_patch_surface();
+    assert_eq!(cleared.patch_surface_status, None);
+    assert_eq!(cleared.patch_heights_y_x, None);
+
+    // Stated default rows with no status are a measured flat patch.
+    let mut flat = record.clone();
+    flat.patch_surface_status = None;
+    flat.patch_heights_y_x = Some(Array2::zeros((2, 2)));
+    for o in &mut flat.observations {
+        o.patch_visibility_y_x_bits = None;
+    }
+    let at = edited.replace_point(3, flat.clone()).unwrap();
+    assert_eq!(view_rows(&edited.point(at).unwrap()), default_rows_2(2));
+    assert_eq!(status_of(&edited, at), Some(PatchSurfaceStatus::Measured));
+
+    // Stated unmeasured, the rows must be the default ones.
+    let mut wrong = edited.point(4).unwrap().to_record();
+    wrong.patch_surface_status = Some(PatchSurfaceStatus::Unmeasured);
+    assert!(matches!(
+        edited.replace_point(4, wrong.clone()),
+        Err(EditError::PatchSurface(m)) if m.contains("is unmeasured and holds")
+    ));
+    wrong.patch_heights_y_x = Some(Array2::zeros((2, 2)));
+    assert!(matches!(
+        edited.replace_point(4, wrong.clone()),
+        Err(EditError::PatchSurface(m)) if m.contains("is unmeasured")
+    ));
+    for o in &mut wrong.observations {
+        o.patch_visibility_y_x_bits = None;
+    }
+    let at = edited.replace_point(4, wrong).unwrap();
+    assert_eq!(view_rows(&edited.point(at).unwrap()), default_rows_2(2));
+    assert_eq!(status_of(&edited, at), Some(PatchSurfaceStatus::Unmeasured));
+
+    // An unmeasured point moved and turned, its record stating no rows,
+    // stays unmeasured; a status the record states without rows is not read.
+    let mut moved = edited.point(5).unwrap().to_record();
+    moved.point.position.x += 0.01;
+    moved.patch_v_halfvec = moved.patch_v_halfvec.map(|[x, y, z]| [x, y, z + 0.1]);
+    moved.clear_patch_surface();
+    moved.patch_surface_status = Some(PatchSurfaceStatus::Measured);
+    let at = edited.replace_point(5, moved).unwrap();
+    assert_eq!(view_rows(&edited.point(at).unwrap()), default_rows_2(2));
+    assert_eq!(status_of(&edited, at), Some(PatchSurfaceStatus::Unmeasured));
+
+    let (mat, _) = edited.materialize();
+    mat.point_set.validate_patch_surface().unwrap();
 }
 
 #[test]
@@ -1060,10 +1140,10 @@ fn rows_a_record_states_are_stored_whatever_its_frame() {
 }
 
 /// Bits stated without a height row stand on the heights the edit leaves:
-/// kept with a kept or resampled patch, and refused on a reset one unless
-/// they are its default row. Stated rows that break the format's rules for the record's
-/// patch are refused, a point with no patch surface stating heights among
-/// them.
+/// kept with a kept or resampled patch, and refused on an unmeasured one
+/// unless they are its default row. Stated rows that break the format's rules
+/// for the record's patch are refused, a point with no patch surface stating
+/// heights among them.
 #[test]
 fn stated_bits_stand_on_the_heights_the_edit_leaves() {
     let base = Arc::new(surfaced_fixture(6));
@@ -1076,7 +1156,7 @@ fn stated_bits_stand_on_the_heights_the_edit_leaves() {
     assert_eq!(heights, heights_2.iter().copied().collect::<Vec<_>>());
     assert_eq!(bits[0], [0b1001]);
 
-    // Moved off its patch, so reset.
+    // Moved off its patch, so unmeasured.
     let mut moved = edited.point(4).unwrap().to_record();
     moved.point.position.x += 100.0;
     moved.patch_heights_y_x = None;

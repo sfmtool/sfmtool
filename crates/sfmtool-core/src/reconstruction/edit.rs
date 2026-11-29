@@ -272,7 +272,7 @@ impl SfmrReconstruction {
         // of negative scale turns the normal with the rotation while it
         // negates every place, so it carries each patch with its heights
         // negated. A zero or non-finite scale leaves frames with no patch
-        // surface, which the comparison resets.
+        // surface, which the comparison leaves unmeasured.
         let edit = if transform.scale > 0.0 {
             PatchFrameEdit::PositiveSimilarity
         } else if transform.scale < 0.0 {

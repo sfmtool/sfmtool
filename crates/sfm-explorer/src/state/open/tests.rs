@@ -467,15 +467,18 @@ fn a_file_with_a_patch_surface_opens_with_it_and_saves_it() {
         data.point_indexes.as_slice().unwrap(),
     )
     .unwrap();
-    // Not the default: each finite point excludes its corner texel, whose bit
-    // goes to 0, and holds a height of its own at another texel.
+    // Measured: each finite point excludes its corner texel, whose bit goes
+    // to 0, and holds a height of its own at another texel. Every point at
+    // infinity stays unmeasured.
     let point_indexes = data.point_indexes.to_vec();
     for p in 0..surface.heights_y_x.shape()[0] {
         if data.positions_xyzw[[p, 3]] != 0.0 {
             surface.heights_y_x[[p, 0, 0]] = sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED;
             surface.heights_y_x[[p, 1, 1]] = (p % 50) as i8 + 1;
+            surface.status[p] = sfmtool_sfmr_format::PatchSurfaceStatus::Measured.code();
         }
     }
+    assert!(surface.status.iter().any(|&s| s == 0) && surface.status.iter().any(|&s| s == 1));
     for (j, &p) in point_indexes.iter().enumerate() {
         if data.positions_xyzw[[p as usize, 3]] != 0.0 {
             surface.visibility_y_x_bits[[j, 0]] &= !1;
@@ -534,6 +537,7 @@ fn a_file_with_a_patch_surface_opens_with_it_and_saves_it() {
             .visibility_y_x_bits
             .select(ndarray::Axis(0), &kept_rows)
     );
+    assert_eq!(saved.status, surface.status.select(ndarray::Axis(0), &kept));
 }
 
 #[test]

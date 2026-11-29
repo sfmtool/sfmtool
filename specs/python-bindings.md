@@ -252,7 +252,8 @@ depends on how `sfmtool-core` stores the column:
   (`observation_counts`, `track_feature_indexes`, `keypoints_xy`,
   `observation_confidence`, `normal_confidence`, `reference_observations`, the
   three point-constraint columns, `patch_bitmaps`, the patch surface's
-  `patch_heights_y_x` and `patch_visibility_y_x_bits`, and
+  `patch_heights_y_x`, `patch_visibility_y_x_bits` and
+  `patch_surface_status`, and
   `thumbnails_y_x_rgb`) is returned as a numpy view of that block, whose base is the reconstruction
   object. It copies nothing, and the view keeps the object alive. Each read
   makes a new view object of the same memory: the object does not keep its
@@ -298,10 +299,11 @@ a writeable view would let a Python write reach every sharer at once.
 ### The patch surface
 
 `SfmrReconstruction.patch_heights_y_x` (`(N, R, R)` `int8`, one height code
-per texel, `-128` excluded) and `patch_visibility_y_x_bits` (`(M, ⌈R² / 8⌉)`
-`uint8`, packed bits) are named after the `sfmtool.fileio` keys and hold the
-codes as the format stores them; `patch_surface_resolution` is `R`. All three
-are `None` for a reconstruction without a patch surface. A render of patch
+per texel, `-128` excluded), `patch_visibility_y_x_bits` (`(M, ⌈R² / 8⌉)`
+`uint8`, packed bits) and `patch_surface_status` (`(N,)` `uint8`, `0`
+unmeasured and `1` measured) are named after the `sfmtool.fileio` keys and
+hold the columns as the format stores them; `patch_surface_resolution` is
+`R`. All four are `None` for a reconstruction without a patch surface. A render of patch
 bitmaps that names no resolution, `PatchCloud.render_bitmaps` and
 `PatchCloud.refine_keypoints` with `resolution=None` (their default), runs at
 `SfmrReconstruction.default_bitmap_resolution`: the surface's `R` where the
@@ -310,40 +312,47 @@ reconstruction holds a surface, else 24, decided by
 too
 ([core/reconstruction/patch-surface.md](core/reconstruction/patch-surface.md)).
 
-`clone_with_changes(patch_heights_y_x=..., patch_visibility_y_x_bits=...)`
-takes the two together: two arrays replace the surface, checked in Rust by the
-format crate's one validation (`sfmtool_sfmr_format::validate_patch_surface`)
-against the result's points, patch frames, tracks and bitmaps, a refusal
-raising `ValueError`; two `None`s drop it; one without the other raises
-`ValueError`. When they are not passed, the result keeps the surface by the
-rule every edit follows: with the point count unchanged each point is the
-input's point of the same index, and keeps its rows where its patch frame
-(position, `w`, `u` and `v`) is unchanged or moved by less than the keep
-threshold, has its old surface read again from its new frame where it moved
-further, and is reset to the default surface where that leaves less than half
-of it ([core/reconstruction/patch-surface.md § The rule](core/reconstruction/patch-surface.md#the-rule));
+`clone_with_changes(patch_heights_y_x=..., patch_visibility_y_x_bits=...,
+patch_surface_status=...)` takes the three together: three arrays replace the
+surface, checked in Rust by the format crate's one validation
+(`sfmtool_sfmr_format::validate_patch_surface`) against the result's points,
+patch frames, tracks and bitmaps, a refusal (a status other than `0` or `1`,
+an unmeasured point whose rows are not the default, a wrong length among
+them) raising `ValueError`; three `None`s drop it; any of them passed without
+the others, or some as arrays and some as `None`, raises `ValueError`; an
+array of another dtype raises `TypeError` naming the key. When they are not
+passed, the result keeps the surface by the rule every edit follows: with the
+point count unchanged each point is the input's point of the same index; an
+unmeasured patch stays unmeasured, and a measured one keeps its rows where its
+patch frame (position, `w`, `u` and `v`) is unchanged or moved by less than
+the keep threshold, has its old surface read again from its new frame where
+it moved further, and becomes unmeasured where that leaves less than half of
+it ([core/reconstruction/patch-surface.md § The rule](core/reconstruction/patch-surface.md#the-rule));
 with the tracks kept each observation keeps or carries its bits, and with the
 tracks replaced each new observation takes the bits the rule carries from the
 input's observation with the same point index and image name, each matched
-once, or the default row; with the point count changed every patch is reset;
-with the patch frames dropped (`patches=None`) the surface goes with them. A
-value without a surface gains none.
+once, or the default row; with the point count changed every patch is
+unmeasured; with the patch frames dropped (`patches=None`) the surface goes
+with them. A value without a surface gains none.
 
 The record dicts of `EditedReconstruction` carry a point's height row as
-`patch_heights_y_x` (`(R, R)` `int8`) and its observations' bits as
+`patch_heights_y_x` (`(R, R)` `int8`), its status as `patch_surface_status`
+(an `int`, `0` or `1`) and its observations' bits as
 `patch_visibility_y_x_bits` (`(K, ⌈R² / 8⌉)` `uint8`) where the base holds a
-surface; both are optional in a record handed back, as
+surface; all three are optional in a record handed back, as
 [edited-reconstruction.md § The patch surface](core/reconstruction/edited-reconstruction.md#the-patch-surface)
-says. Rows a record states are stored as stated, so a caller that changes the
-position, `w` or patch frame of a record it read deletes the two keys before
-handing it back, and the edit keeps, resamples or resets the patch by its
-frame.
+says, and a status other than `0` or `1` raises `ValueError`. Rows a record
+states are stored as stated, measured unless its `patch_surface_status` is
+`0`, so a caller that changes the position, `w` or patch frame of a record it
+read deletes the three keys before handing it back, and the edit carries the
+patch's rows and status into its frame by the rule.
 
 `clone_with_changes(source_point_indexes=...)` (`(N,)` `int64`, one per point
 of the result) names the point of the input each point of the result is, `-1`
 for a new one, so a call that drops, reorders or adds points carries the
-patch surface rows of each point it names by the same rule, its observations
-matched by image name. The compaction behind `sfm xform --localize-keypoints`
+patch surface rows and status of each point it names by the same rule, its
+observations matched by image name, and a point that names none is
+unmeasured. The compaction behind `sfm xform --localize-keypoints`
 and `sfm embed-patches` passes it.
 
 ## Signal handlers during a run

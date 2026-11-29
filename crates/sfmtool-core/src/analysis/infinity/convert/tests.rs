@@ -871,10 +871,10 @@ fn a_demotion_measures_from_the_posed_cameras_alone() {
 }
 
 /// A point the classification demotes, and one the materialisation places,
-/// has its patch reset to the default surface, since a finite patch and one at
-/// infinity share no surface; the rest keep their rows.
+/// is unmeasured after it, since a finite patch and one at infinity share no
+/// surface; the rest keep their rows and status.
 #[test]
-fn a_point_that_crosses_has_its_patch_surface_reset() {
+fn a_point_that_crosses_becomes_unmeasured() {
     use crate::reconstruction::data::test_support::{
         assert_carried_in_place, with_test_patch_surface,
     };
@@ -896,7 +896,10 @@ fn a_point_that_crosses_has_its_patch_surface_reset() {
         &classified.point_set,
         PatchFrameEdit::Compared,
     );
-    assert!(counts.unchanged > 0 && counts.reset > 0, "{counts:?}");
+    assert!(
+        counts.unchanged > 0 && counts.made_unmeasured > 0,
+        "{counts:?}"
+    );
     assert_eq!(counts.kept + counts.resampled, 0, "{counts:?}");
 
     let placed = recon.materialize_points_at_infinity();
@@ -906,6 +909,9 @@ fn a_point_that_crosses_has_its_patch_surface_reset() {
         &placed.point_set,
         PatchFrameEdit::Compared,
     );
-    assert!(counts.unchanged > 0 && counts.reset > 0, "{counts:?}");
+    assert!(
+        counts.unchanged > 0 && counts.made_unmeasured > 0,
+        "{counts:?}"
+    );
     assert_eq!(counts.kept + counts.resampled, 0, "{counts:?}");
 }
