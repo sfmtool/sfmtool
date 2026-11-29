@@ -241,7 +241,10 @@ least one centre texel is included. The **centre height** is the mean of the
 decoded heights of the included centre texels, which is what the
 [interpolation rule](#interpolation-proposed) gives at `(0, 0)`: bilinear
 weights at the shared corner are equal, and the weights of excluded texels
-are dropped and the rest renormalised. After rounding, the centre height is
+are dropped and the rest renormalised. With an even `R` the centre is equally
+near the four centre texels, so that rule's test of the nearest texel does
+not decide it; the centre is on the surface when any centre texel is
+included. After rounding, the centre height is
 `0` to within the coding step, and a reader does not refuse a file over its
 value. A reader and a verifier refuse a file in which a point with a stored,
 non-degenerate patch has an included texel and no included centre texel. A
@@ -519,8 +522,9 @@ pressure on three things:
   coarser height steps in world units. This bears on the resolution question
   ([Open questions](#open-questions)).
 - **The centre texels stay included.** The square stays centred on the point,
-  so however the included region is shaped, it contains a centre texel
-  ([Gauge](#gauge)).
+  so however the included region is shaped, it must contain a centre texel
+  ([Gauge](#gauge)): an asymmetric region can reach far to one side of the
+  point, but not leave the point out.
 
 ## Raw size
 
@@ -565,9 +569,9 @@ lists, landed together:
 4. `sfm ws upgrade` converts version 16 and 17 files by load and save.
 5. Tests: reading a version 16 and a version 17 file; refusing version 19;
    each refusal of the presence rules, of a non-zero height at a point at
-   infinity and of a patch with no included centre texel; the encoder's exact codes at the
-   midpoints, at `±1` and at `0`, and its refusals; a round trip of the
-   pair; the bit order and padding; each editing rule a writer in the
+   infinity and of a patch with no included centre texel; the encoder's
+   exact codes at the midpoints, at `±1` and at `0`, and its refusals; a
+   round trip of the pair; the bit order and padding; each editing rule a writer in the
    repository applies.
 6. The checked-in `.sfmr` files under `test-data/` rewritten at version 18,
    keeping their names, since a file with no patch surface holds the same
@@ -605,8 +609,8 @@ lists, landed together:
 - **A reason for the field's resolution to differ from the bitmap's.** The
   field's raw cost grows with `R²`, while the information a writer has may be
   much coarser than the texture: the masked-plane normal measures heights on
-  cells, at from about 4 to about 20 cell positions across the patch square
-  (estimated below). If the bitmaps become
+  cells, about 4 to 20 cell positions across the patch square (estimated
+  under "How a cell-based normal step would write the field" below). If the bitmaps become
   sharper by a larger `R`, the field grows with them. The format spec holds
   one `R` per file and lets it differ between files; the checked-in ground
   truths store no bitmaps, and those that record observation readings record
@@ -654,8 +658,9 @@ lists, landed together:
   is the middle third of it, 16 to 80 samples; cells start every 4 samples
   (half the 8-sample cell side), so the patch square holds about 4 to 20 cell
   positions across, an estimate from the defaults rather than a measurement.
-  A read square of 76 to 82 samples, which a patch whose finest view shows a
-  half-extent of about 13 photograph pixels gets, gives about 6 or 7. Its classes map as follows: a member cell is included
+  A patch whose finest view shows a half-extent of about 13 photograph
+  pixels gets a read square of 76 to 82 samples, and so about 6 or 7 cell
+  positions across. Its classes map as follows: a member cell is included
   at its height; a cell off the plane but continuous in height with the
   included region is included at its height; a cell off the plane otherwise,
   or with no consistent height, is excluded; an unknown cell enclosed by
