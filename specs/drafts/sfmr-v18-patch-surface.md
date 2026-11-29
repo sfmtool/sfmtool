@@ -36,8 +36,8 @@ Amends: [formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
 Related: [masked-plane-normal-open-questions.md](masked-plane-normal-open-questions.md)
 § "Storing the per-cell heights" asks whether a normal step's per-cell heights
 should be stored; that step is one possible producer of this data.
-[sharper-patch-bitmap.md](sharper-patch-bitmap.md) decides what the stored
-bitmap is.
+[sharper-patch-bitmap.md](sharper-patch-bitmap.md) decides that the stored
+bitmap is the reference observation's render.
 
 ## Purpose
 
@@ -248,10 +248,14 @@ sorted by `(point_indexes, image_indexes)`.
   approximation of it. At an excluded texel no colour is defined: a writer
   stores alpha `0` there, the format's mark for a sample that carries no
   data, and a reader reads no colour there whatever the bytes hold
-  (proposed); no file is refused for those bytes.
+  (proposed); no file is refused for those bytes. This defines a bitmap that
+  is its reference observation's render; a bitmap beside a reference of
+  `-1`, which the format spec says is not the render of one of the point's
+  observations, keeps the meaning the format spec gives it.
 - **The reference observation.** Its visibility bits, like any
   observation's, say at which texels its photograph shows the patch's
-  surface, and so at which texels the bitmap has a colour from it
+  surface, and so at which texels the bitmap has a colour from it. What the
+  bitmap holds at an included texel whose bit is `0` is open
   ([Filling the stored bitmap](#open-questions)).
 - **Keypoints.** An observation's keypoint is where the patch centre is seen
   in its photograph. The centre is on the surface at height `0`, so the
