@@ -493,7 +493,7 @@ pub(crate) fn point_record(
         // The bench holds no height field: a point the commit replaces has
         // its rows and status carried into its new patch frame by the rule
         // every edit follows, and a new point is unmeasured.
-        patch_heights_y_x: None,
+        patch_height_codes_y_x: None,
         patch_surface_status: None,
         normal_confidence: edited.has_normal_confidence().then(|| {
             if at_infinity {

@@ -887,8 +887,8 @@ pub(crate) fn write_restamped(entries: &[(String, Vec<u8>)], dst: &std::path::Pa
 
 /// `entries` of a file this build wrote, edited into what a writer of
 /// `version`, 16 or 17, wrote for the same value: `metadata.json` at
-/// `version`, and no `has_patch_surface` or `patch_surface_resolution` key in
-/// `points3d/metadata.json`, which those versions do not define. A file with
+/// `version`, and none of the patch surface's keys in `points3d/metadata.json`
+/// and `tracks/metadata.json`, which those versions do not define. A file with
 /// a patch surface has no such version, so its entries stay.
 pub(crate) fn as_version_before_patch_surface(
     entries: Vec<(String, Vec<u8>)>,
@@ -910,6 +910,11 @@ pub(crate) fn as_version_before_patch_surface(
                 "points3d/metadata.json.zst" => edit(&raw, &|o| {
                     o.remove("has_patch_surface");
                     o.remove("patch_surface_resolution");
+                    o.remove("patch_surface_status_names");
+                    o.remove("patch_height_coding");
+                }),
+                "tracks/metadata.json.zst" => edit(&raw, &|o| {
+                    o.remove("patch_visibility_coding");
                 }),
                 _ => raw,
             };
@@ -3464,8 +3469,8 @@ fn entry_names_are_pinned() {
     // The patch surface: r twice in the height entry; the visibility entry
     // is sized by observation_count and its row bytes, 41 here.
     assert_eq!(
-        e::points3d_patch_heights_y_x(13, 31),
-        "points3d/patch_heights_y_x.13.31.31.int8.zst"
+        e::points3d_patch_height_codes_y_x(13, 31),
+        "points3d/patch_height_codes_y_x.13.31.31.int8.zst"
     );
     assert_eq!(
         e::points3d_patch_surface_status(13),
@@ -3636,7 +3641,7 @@ fn archive_entry_names_pin_call_sites() {
         "points3d/constraint_distances.5.float64.zst",
         "points3d/constraint_reference_images.5.uint32.zst",
         "points3d/metadata.json.zst",
-        "points3d/patch_heights_y_x.5.9.9.int8.zst",
+        "points3d/patch_height_codes_y_x.5.9.9.int8.zst",
         "points3d/patch_surface_status.5.uint8.zst",
         "points3d/patch_u_halfvec_xyz.5.3.float32.zst",
         "points3d/patch_v_halfvec_xyz.5.3.float32.zst",

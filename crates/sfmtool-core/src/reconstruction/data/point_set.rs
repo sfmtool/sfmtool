@@ -252,7 +252,7 @@ pub struct PointSet {
     /// Optional patch surface: per point (parallel to `points`) its height
     /// field and its status, and per observation (parallel to `tracks`) its
     /// visibility bits, at one resolution `R`, persisted as
-    /// `points3d/patch_heights_y_x`, `points3d/patch_surface_status` and
+    /// `points3d/patch_height_codes_y_x`, `points3d/patch_surface_status` and
     /// `tracks/patch_visibility_y_x_bits`. `None` where the reconstruction
     /// holds none, which means what a surface whose every point is unmeasured
     /// means.
@@ -611,11 +611,11 @@ impl PointSet {
                 return Err("the patch surface requires the patch frame".to_string());
             }
             let r = surface.resolution;
-            if surface.heights_y_x.shape() != [n, r, r] {
+            if surface.height_codes_y_x.shape() != [n, r, r] {
                 return Err(format!(
-                    "patch_heights_y_x has shape {:?}, not [{n}, {r}, {r}]: one row of R x R \
+                    "patch_height_codes_y_x has shape {:?}, not [{n}, {r}, {r}]: one row of R x R \
                      codes per point, for {n} points",
-                    surface.heights_y_x.shape()
+                    surface.height_codes_y_x.shape()
                 ));
             }
             if surface.status.len() != n {

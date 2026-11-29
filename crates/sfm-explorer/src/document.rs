@@ -831,7 +831,7 @@ fn value_bytes(value: &EditedReconstruction, previous: Option<&EditedReconstruct
                 .is_some_and(|q| Arc::ptr_eq(q, surface))
         });
         if !shared {
-            bytes += (surface.heights_y_x.len()
+            bytes += (surface.height_codes_y_x.len()
                 + surface.visibility_y_x_bits.len()
                 + surface.status.len()) as u64;
         }

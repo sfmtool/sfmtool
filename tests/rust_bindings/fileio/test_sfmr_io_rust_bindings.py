@@ -46,7 +46,7 @@ ARRAY_KEYS = (
     "patch_u_halfvec_xyz",
     "patch_v_halfvec_xyz",
     "patch_bitmaps_y_x_rgba",
-    "patch_heights_y_x",
+    "patch_height_codes_y_x",
     "patch_visibility_y_x_bits",
     "patch_surface_status",
     "image_indexes",
@@ -497,7 +497,7 @@ class TestReferenceObservations:
         assert read_sfmr_metadata(out)["version"] == 18
 
 
-# ── The patch surface (points3d/patch_heights_y_x,
+# ── The patch surface (points3d/patch_height_codes_y_x,
 #    points3d/patch_surface_status, tracks/patch_visibility_y_x_bits) ──────
 
 _EXCLUDED = -128
@@ -532,7 +532,7 @@ def _surface_columns(data: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return heights, bits, status
 
 
-_KEYS = ("patch_heights_y_x", "patch_visibility_y_x_bits", "patch_surface_status")
+_KEYS = ("patch_height_codes_y_x", "patch_visibility_y_x_bits", "patch_surface_status")
 
 
 def _with_surface(data: dict, columns) -> dict:
@@ -572,13 +572,36 @@ class TestPatchSurface:
         out = tmp_path / "surface.sfmr"
         write_sfmr(out, data, skip_recompute_depth_stats=True)
         again = read_sfmr(out)
-        assert again["patch_heights_y_x"].dtype == np.int8
+        assert again["patch_height_codes_y_x"].dtype == np.int8
         assert again["patch_visibility_y_x_bits"].dtype == np.uint8
         assert again["patch_surface_status"].dtype == np.uint8
         _assert_columns_identical(data, again)
         np.testing.assert_array_equal(again["patch_surface_status"], status)
         assert verify_sfmr(out) == (True, [])
         assert read_sfmr_metadata(out)["version"] == 18
+
+        # The file states its legend and codings, verbatim.
+        import json
+        import zipfile
+        from compression import zstd
+
+        with zipfile.ZipFile(out) as z:
+            points3d = json.loads(zstd.decompress(z.read("points3d/metadata.json.zst")))
+            tracks = json.loads(zstd.decompress(z.read("tracks/metadata.json.zst")))
+        assert points3d["patch_surface_status_names"] == ["unmeasured", "measured"]
+        assert points3d["patch_height_coding"] == {
+            "excluded_code": -128,
+            "formula": "height = code * (32 + abs(code)) / 20193, "
+            "for each code from -127 to 127",
+            "unit": "patch half-extents sqrt(|u x v|), "
+            "along the patch normal normalize(u x v)",
+        }
+        assert set(tracks["patch_visibility_coding"]) == {
+            "bit_index",
+            "bit_order",
+            "padding",
+            "meaning",
+        }
 
     def test_any_without_the_others_is_refused(self, embedded_patches_sfmr, tmp_path):
         data = read_sfmr(embedded_patches_sfmr)
@@ -595,7 +618,9 @@ class TestPatchSurface:
         data = read_sfmr(embedded_patches_sfmr)
         heights, bits, status = _surface_columns(data)
         bad = _with_surface(data, (heights.astype(np.uint8), bits, status))
-        with pytest.raises(TypeError, match="'patch_heights_y_x' must be a 3D int8"):
+        with pytest.raises(
+            TypeError, match="'patch_height_codes_y_x' must be a 3D int8"
+        ):
             write_sfmr(tmp_path / "bad.sfmr", bad)
         bad = _with_surface(data, (heights, bits, status.astype(np.int8)))
         with pytest.raises(
@@ -681,7 +706,7 @@ class TestPatchSurface:
         recon = SfmrReconstruction.load(out)
         assert recon.patch_surface_resolution == heights.shape[1]
         for got, expected in [
-            (recon.patch_heights_y_x, heights),
+            (recon.patch_height_codes_y_x, heights),
             (recon.patch_visibility_y_x_bits, bits),
             (recon.patch_surface_status, status),
         ]:
@@ -693,16 +718,16 @@ class TestPatchSurface:
         recon.save(resaved)
         assert read_sfmr_content_hash(resaved) == read_sfmr_content_hash(out)
         again = read_sfmr(resaved)
-        np.testing.assert_array_equal(again["patch_heights_y_x"], heights)
+        np.testing.assert_array_equal(again["patch_height_codes_y_x"], heights)
         np.testing.assert_array_equal(again["patch_visibility_y_x_bits"], bits)
         np.testing.assert_array_equal(again["patch_surface_status"], status)
         built = SfmrReconstruction.from_data(out.parent, data)
-        np.testing.assert_array_equal(built.patch_heights_y_x, heights)
+        np.testing.assert_array_equal(built.patch_height_codes_y_x, heights)
         np.testing.assert_array_equal(built.patch_surface_status, status)
 
     def test_a_reconstruction_without_it_has_none(self, embedded_patches_sfmr):
         recon = SfmrReconstruction.load(embedded_patches_sfmr)
-        assert recon.patch_heights_y_x is None
+        assert recon.patch_height_codes_y_x is None
         assert recon.patch_visibility_y_x_bits is None
         assert recon.patch_surface_status is None
         assert recon.patch_surface_resolution is None

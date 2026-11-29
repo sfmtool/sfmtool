@@ -923,7 +923,7 @@ fn a_load_and_a_save_keep_the_surface() {
     // A value the format refuses is refused at the load, saying why.
     let mut data = recon.to_sfmr_data();
     let surface = data.patch_surface.as_mut().unwrap();
-    surface.heights_y_x[[2, 0, 0]] = 5;
+    surface.height_codes_y_x[[2, 0, 0]] = 5;
     let message = match SfmrReconstruction::from_sfmr_data(data) {
         Err(sfmtool_sfmr_format::SfmrError::InvalidFormat(m)) => m,
         Err(e) => panic!("expected InvalidFormat, got {e}"),
@@ -1146,8 +1146,8 @@ fn taking_rows_out_moves_the_surface_rows_with_their_points_and_observations() {
     let (o, n) = (s(old), s(new));
     for (q, &p) in points.iter().enumerate() {
         assert_eq!(
-            n.heights_y_x.index_axis(ndarray::Axis(0), q),
-            o.heights_y_x.index_axis(ndarray::Axis(0), p),
+            n.height_codes_y_x.index_axis(ndarray::Axis(0), q),
+            o.height_codes_y_x.index_axis(ndarray::Axis(0), p),
             "point {q}"
         );
         assert_eq!(n.status[q], o.status[p], "point {q}");

@@ -166,11 +166,11 @@ struct DeferredChanges {
     /// the outer `Option` is "was the kwarg passed", the inner one "with a
     /// dict, or with `None` to drop the columns".
     observation_readings: Option<Option<sfmtool_core::reconstruction::ObservationReadings>>,
-    /// `patch_heights_y_x`, `patch_visibility_y_x_bits` and
+    /// `patch_height_codes_y_x`, `patch_visibility_y_x_bits` and
     /// `patch_surface_status`, settled last of the point and observation
     /// columns: the outer `Option` is "was the kwarg passed", the inner one
     /// "with an array, or with `None` to drop the patch surface".
-    patch_heights_y_x: Option<Option<ndarray::Array3<i8>>>,
+    patch_height_codes_y_x: Option<Option<ndarray::Array3<i8>>>,
     patch_visibility_y_x_bits: Option<Option<ndarray::Array2<u8>>>,
     patch_surface_status: Option<Option<ndarray::Array1<u8>>>,
     /// `source_point_indexes`, one per point of the result: the point of the
@@ -412,13 +412,13 @@ fn apply_point_field(
                 Some(to_contiguous!(arr).into_owned())
             });
         }
-        "patch_heights_y_x" => {
-            deferred.patch_heights_y_x = Some(if value.is_none() {
+        "patch_height_codes_y_x" => {
+            deferred.patch_height_codes_y_x = Some(if value.is_none() {
                 None
             } else {
                 let arr = extract_ndarray!(
                     value,
-                    "patch_heights_y_x",
+                    "patch_height_codes_y_x",
                     numpy::PyReadonlyArray3<i8>,
                     "a 3D contiguous ndarray",
                     "int8 and shape (N, R, R)"
@@ -899,7 +899,7 @@ fn finalize(
         constraint_reference_images,
         reference_observations,
         observation_readings,
-        patch_heights_y_x,
+        patch_height_codes_y_x,
         patch_visibility_y_x_bits,
         patch_surface_status,
         source_point_indexes,
@@ -1045,7 +1045,7 @@ fn finalize(
         old_point_count,
         replacing_tracks,
         (
-            patch_heights_y_x,
+            patch_height_codes_y_x,
             patch_visibility_y_x_bits,
             patch_surface_status,
         ),
@@ -1534,7 +1534,7 @@ fn settle_reference_observations(
     Ok(())
 }
 
-/// The deferred `patch_heights_y_x`, `patch_visibility_y_x_bits` and
+/// The deferred `patch_height_codes_y_x`, `patch_visibility_y_x_bits` and
 /// `patch_surface_status` kwargs, in that order.
 type DeferredPatchSurface = (
     Option<Option<ndarray::Array3<i8>>>,
@@ -1545,7 +1545,7 @@ type DeferredPatchSurface = (
 /// Settle the patch surface once the points, the patch frames, the bitmaps
 /// and the tracks are.
 ///
-/// Passed, `patch_heights_y_x`, `patch_visibility_y_x_bits` and
+/// Passed, `patch_height_codes_y_x`, `patch_visibility_y_x_bits` and
 /// `patch_surface_status` go together: three arrays replace the surface,
 /// checked against the format's rules for the settled columns, and three
 /// `None`s drop it. Otherwise `inner`'s surface is
@@ -1610,18 +1610,18 @@ fn settle_patch_surface(
             recon.point_set.patch_surface = None;
             return Ok(());
         }
-        (Some(Some(heights_y_x)), Some(Some(visibility_y_x_bits)), Some(Some(status))) => {
-            let shape = heights_y_x.shape().to_vec();
+        (Some(Some(height_codes_y_x)), Some(Some(visibility_y_x_bits)), Some(Some(status))) => {
+            let shape = height_codes_y_x.shape().to_vec();
             if shape[1] != shape[2] || shape[1] == 0 {
                 return Err(err(format!(
-                    "clone_with_changes(): 'patch_heights_y_x' must have shape (N, R, R) with \
+                    "clone_with_changes(): 'patch_height_codes_y_x' must have shape (N, R, R) with \
                      R at least 1, got shape {shape:?}"
                 )));
             }
             recon.point_set.patch_surface =
                 Some(Arc::new(sfmtool_sfmr_format::PatchSurfaceColumns {
                     resolution: shape[1],
-                    heights_y_x,
+                    height_codes_y_x,
                     visibility_y_x_bits,
                     status,
                 }));
@@ -1635,7 +1635,7 @@ fn settle_patch_surface(
         (heights, bits, status) => {
             // Which were passed, and which of those as arrays.
             let given = [
-                ("patch_heights_y_x", heights.map(|h| h.is_some())),
+                ("patch_height_codes_y_x", heights.map(|h| h.is_some())),
                 ("patch_visibility_y_x_bits", bits.map(|b| b.is_some())),
                 ("patch_surface_status", status.map(|s| s.is_some())),
             ];
@@ -1661,7 +1661,7 @@ fn settle_patch_surface(
                 )
             };
             return Err(err(format!(
-                "clone_with_changes(): 'patch_heights_y_x', 'patch_visibility_y_x_bits' and \
+                "clone_with_changes(): 'patch_height_codes_y_x', 'patch_visibility_y_x_bits' and \
                  'patch_surface_status' are passed together, each an array or each None; \
                  {detail}"
             )));

@@ -9,7 +9,7 @@
 //! key present exactly when the base carries that column. The same shape is
 //! read back by [`PyEditedReconstruction::point`], so a caller reads a point,
 //! changes one key, and hands it to `replace_point`. The patch surface keys,
-//! `patch_heights_y_x`, `patch_visibility_y_x_bits` and
+//! `patch_height_codes_y_x`, `patch_visibility_y_x_bits` and
 //! `patch_surface_status`, are stored as stated, so a caller that changes the
 //! position, `w` or patch frame deletes them, and the edit carries the
 //! patch's rows and status into its frame by the rule every edit follows.
@@ -183,7 +183,7 @@ fn record_from_dict(d: &Bound<'_, PyDict>) -> PyResult<PointRecord> {
         Some(b) => Some(b.extract::<PyReadonlyArray3<u8>>()?.as_array().to_owned()),
         None => None,
     };
-    let patch_heights_y_x = match get(d, "patch_heights_y_x")? {
+    let patch_height_codes_y_x = match get(d, "patch_height_codes_y_x")? {
         Some(h) => Some(h.extract::<PyReadonlyArray2<i8>>()?.as_array().to_owned()),
         None => None,
     };
@@ -209,7 +209,7 @@ fn record_from_dict(d: &Bound<'_, PyDict>) -> PyResult<PointRecord> {
         patch_u_halfvec: halfvec("patch_u_halfvec")?,
         patch_v_halfvec: halfvec("patch_v_halfvec")?,
         patch_bitmap,
-        patch_heights_y_x,
+        patch_height_codes_y_x,
         patch_surface_status,
         normal_confidence: get(d, "normal_confidence")?
             .map(|v| v.extract())
@@ -311,8 +311,8 @@ fn record_to_dict<'py>(py: Python<'py>, r: &PointRecord) -> PyResult<Bound<'py, 
     if let Some(b) = &r.patch_bitmap {
         d.set_item("patch_bitmap", b.clone().into_pyarray(py))?;
     }
-    if let Some(h) = &r.patch_heights_y_x {
-        d.set_item("patch_heights_y_x", h.clone().into_pyarray(py))?;
+    if let Some(h) = &r.patch_height_codes_y_x {
+        d.set_item("patch_height_codes_y_x", h.clone().into_pyarray(py))?;
     }
     if let Some(s) = r.patch_surface_status {
         d.set_item("patch_surface_status", s.code())?;
@@ -579,7 +579,7 @@ impl PyEditedReconstruction {
     /// are stored in image order, and its ``reference_observation`` is
     /// renumbered to follow the observation it names.
     ///
-    /// Where the base holds a patch surface, the ``patch_heights_y_x`` and
+    /// Where the base holds a patch surface, the ``patch_height_codes_y_x`` and
     /// ``patch_visibility_y_x_bits`` a record states are stored as stated,
     /// checked against the format's rules, with the status
     /// ``patch_surface_status`` gives them: ``1`` (measured) or no key states a
@@ -589,7 +589,7 @@ impl PyEditedReconstruction {
     /// of a record it read from :meth:`point` deletes those three keys, so the
     /// patch's rows and status are carried into its frame by the rule every
     /// edit follows rather than stored with the old rows. Without
-    /// ``patch_heights_y_x``, ``patch_surface_status=0`` makes the point
+    /// ``patch_height_codes_y_x``, ``patch_surface_status=0`` makes the point
     /// unmeasured with the default rows, and ``patch_surface_status=1`` is
     /// accepted where the rule keeps or resamples the point's measured rows
     /// and raises ``ValueError`` where the rule would leave it unmeasured.
@@ -600,7 +600,7 @@ impl PyEditedReconstruction {
 
     /// Add a point the base does not hold, and give back its index. The
     /// record's observations are stored in image order, as in
-    /// ``replace_point``. A record that states no ``patch_heights_y_x`` gives
+    /// ``replace_point``. A record that states no ``patch_height_codes_y_x`` gives
     /// an unmeasured patch, and one that states ``patch_surface_status=1``
     /// without it raises ``ValueError``.
     fn add_point(&mut self, record: &Bound<'_, PyDict>) -> PyResult<u32> {

@@ -4,7 +4,7 @@
 //! The optional patch surface: a per-point height field and per-observation
 //! visibility bits, on the patch's own `R × R` texel grid.
 //!
-//! `points3d/patch_heights_y_x.{N}.{R}.{R}.int8.zst` holds one code per
+//! `points3d/patch_height_codes_y_x.{N}.{R}.{R}.int8.zst` holds one code per
 //! texel: `−128` ([`PATCH_HEIGHT_EXCLUDED`]) for a texel that is not part of
 //! the patch, and `−127` to `127` for a height along the patch frame's own
 //! normal, in half-extents, on the curve `h = code · (32 + |code|) / 20193`
@@ -32,7 +32,7 @@ const CURVE_OFFSET: i32 = 32;
 const CURVE_DENOMINATOR: i32 = 20193;
 
 /// The prefix of the height entry, whatever its `N` and `R`.
-pub(crate) const HEIGHTS_PREFIX: &str = "points3d/patch_heights_y_x.";
+pub(crate) const HEIGHT_CODES_PREFIX: &str = "points3d/patch_height_codes_y_x.";
 /// The prefix of the visibility entry, whatever its `M` and `B`.
 pub(crate) const VISIBILITY_PREFIX: &str = "tracks/patch_visibility_y_x_bits.";
 /// The prefix of the status entry, whatever its `N`.
@@ -41,9 +41,14 @@ pub(crate) const STATUS_PREFIX: &str = "points3d/patch_surface_status.";
 /// What a point's rows of the patch surface state, stored as one `uint8` a
 /// point in `points3d/patch_surface_status`.
 ///
-/// The format defines the two codes below; every other code is refused by the
-/// writer, the reader and the verifier ([`validate_patch_surface`]), and is
-/// left for a later state.
+/// The stored column is numeric, and a file reads its codes through the
+/// `patch_surface_status_names` legend in `points3d/metadata.json`: a stored
+/// code is an index into that list. A reader resolves every code through it
+/// and hands back the canonical numbering this enum defines, and a writer
+/// states the canonical legend ([`Self::NAMES`]), so in memory there is one
+/// numbering. A canonical code other than the two below is refused by the
+/// writer and by the validation every path shares
+/// ([`validate_patch_surface`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum PatchSurfaceStatus {
@@ -59,7 +64,25 @@ pub enum PatchSurfaceStatus {
 }
 
 impl PatchSurfaceStatus {
-    /// The stored code: `0` for [`Self::Unmeasured`], `1` for
+    /// Every status this format defines, in canonical order: a status's
+    /// position here is its [`Self::code`].
+    pub const ALL: [PatchSurfaceStatus; 2] = [Self::Unmeasured, Self::Measured];
+
+    /// The canonical legend, one name per entry of [`Self::ALL`].
+    pub const NAMES: [&'static str; 2] = ["unmeasured", "measured"];
+
+    /// The legend name for this status.
+    pub const fn name(self) -> &'static str {
+        Self::NAMES[self.code() as usize]
+    }
+
+    /// The status a legend name denotes, or `None` for a name this format
+    /// does not define.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.name() == name)
+    }
+
+    /// The canonical code: `0` for [`Self::Unmeasured`], `1` for
     /// [`Self::Measured`].
     pub const fn code(self) -> u8 {
         self as u8
@@ -86,6 +109,197 @@ impl TryFrom<u8> for PatchSurfaceStatus {
             format!("a patch surface status is 0 (unmeasured) or 1 (measured), and {code} is not")
         })
     }
+}
+
+/// `points3d/metadata.json`'s `patch_height_coding.excluded_code`: the code
+/// of an excluded texel, [`PATCH_HEIGHT_EXCLUDED`].
+pub const PATCH_HEIGHT_CODING_EXCLUDED_CODE: i8 = PATCH_HEIGHT_EXCLUDED;
+/// `points3d/metadata.json`'s `patch_height_coding.formula`: what every other
+/// code stands for.
+pub const PATCH_HEIGHT_CODING_FORMULA: &str =
+    "height = code * (32 + abs(code)) / 20193, for each code from -127 to 127";
+/// `points3d/metadata.json`'s `patch_height_coding.unit`: what a height is
+/// measured in, and along which direction.
+pub const PATCH_HEIGHT_CODING_UNIT: &str =
+    "patch half-extents sqrt(|u x v|), along the patch normal normalize(u x v)";
+
+/// `tracks/metadata.json`'s `patch_visibility_coding.bit_index`.
+pub const PATCH_VISIBILITY_CODING_BIT_INDEX: &str =
+    "bit i of a row is texel (y, x) of its point's patch, i = y * patch_surface_resolution + x";
+/// `tracks/metadata.json`'s `patch_visibility_coding.bit_order`.
+pub const PATCH_VISIBILITY_CODING_BIT_ORDER: &str =
+    "bit i is bit (i mod 8) of byte floor(i / 8) of the row, bit 0 the least significant";
+/// `tracks/metadata.json`'s `patch_visibility_coding.padding`.
+pub const PATCH_VISIBILITY_CODING_PADDING: &str =
+    "the bits of the last byte of a row after the last texel are 0";
+/// `tracks/metadata.json`'s `patch_visibility_coding.meaning`.
+pub const PATCH_VISIBILITY_CODING_MEANING: &str =
+    "1 where the observation's photograph shows the patch's surface at the texel, \
+     0 elsewhere and at every excluded texel";
+
+/// The `patch_height_coding` object `points3d/metadata.json` holds, exactly,
+/// with the patch surface.
+pub(crate) fn patch_height_coding() -> serde_json::Value {
+    serde_json::json!({
+        "excluded_code": PATCH_HEIGHT_CODING_EXCLUDED_CODE,
+        "formula": PATCH_HEIGHT_CODING_FORMULA,
+        "unit": PATCH_HEIGHT_CODING_UNIT,
+    })
+}
+
+/// The `patch_visibility_coding` object `tracks/metadata.json` holds,
+/// exactly, with the patch surface.
+pub(crate) fn patch_visibility_coding() -> serde_json::Value {
+    serde_json::json!({
+        "bit_index": PATCH_VISIBILITY_CODING_BIT_INDEX,
+        "bit_order": PATCH_VISIBILITY_CODING_BIT_ORDER,
+        "padding": PATCH_VISIBILITY_CODING_PADDING,
+        "meaning": PATCH_VISIBILITY_CODING_MEANING,
+    })
+}
+
+/// Why `value`, a section metadata's `key`, is not exactly `expected`: a
+/// missing object, a key that is missing or extra, or a value that differs.
+/// The coding objects are checked documentation, not parameters.
+fn coding_error(
+    section: &str,
+    key: &str,
+    value: Option<&serde_json::Value>,
+    expected: &serde_json::Value,
+) -> Option<String> {
+    let Some(value) = value else {
+        return Some(format!(
+            "{section} sets the patch surface and carries no {key}"
+        ));
+    };
+    let (Some(given), Some(wanted)) = (value.as_object(), expected.as_object()) else {
+        return Some(format!("{section}'s {key} is {value}, not an object"));
+    };
+    if let Some(extra) = given.keys().find(|k| !wanted.contains_key(*k)) {
+        return Some(format!(
+            "{section}'s {key} has the key {extra}, which the format does not define"
+        ));
+    }
+    wanted.iter().find_map(|(k, want)| match given.get(k) {
+        None => Some(format!("{section}'s {key} has no {k}")),
+        Some(got) if got != want => Some(format!(
+            "{section}'s {key}.{k} is {got}, and the format states {want}"
+        )),
+        Some(_) => None,
+    })
+}
+
+/// The status each legend name denotes, in the order given: the legend a
+/// stored `patch_surface_status` code indexes. A legend names at least one
+/// status, only statuses this format defines, and each of them once.
+pub(crate) fn parse_patch_surface_status_names<S: AsRef<str>>(
+    names: &[S],
+) -> Result<Vec<PatchSurfaceStatus>, String> {
+    if names.is_empty() {
+        return Err("patch_surface_status_names is empty, so it names no status at all".into());
+    }
+    let mut legend = Vec::with_capacity(names.len());
+    for (i, name) in names.iter().enumerate() {
+        let name = name.as_ref();
+        let status = PatchSurfaceStatus::from_name(name).ok_or_else(|| {
+            format!(
+                "patch_surface_status_names[{i}] is {name:?}, not one of {:?}",
+                PatchSurfaceStatus::NAMES
+            )
+        })?;
+        if legend.contains(&status) {
+            return Err(format!(
+                "patch_surface_status_names[{i}] repeats {name:?}, which already has a code"
+            ));
+        }
+        legend.push(status);
+    }
+    Ok(legend)
+}
+
+/// The `patch_surface_status_names` legend of a `points3d/metadata.json`
+/// that flags the patch surface. The legend is part of that metadata entry,
+/// inside the `points3d` section hash.
+pub(crate) fn read_patch_surface_status_legend(
+    points3d_meta: &serde_json::Value,
+) -> Result<Vec<PatchSurfaceStatus>, String> {
+    let value = points3d_meta
+        .get("patch_surface_status_names")
+        .ok_or_else(|| {
+            "points3d/metadata.json sets has_patch_surface but carries no \
+             patch_surface_status_names to read the status codes through"
+                .to_string()
+        })?;
+    let names: Vec<String> = value
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .map(|v| Some(v.as_str()?.to_string()))
+                .collect::<Option<Vec<String>>>()
+        })
+        .ok_or_else(|| {
+            format!(
+                "points3d/metadata.json's patch_surface_status_names is {value}, not a list of \
+                 names"
+            )
+        })?;
+    parse_patch_surface_status_names(&names)
+}
+
+/// The canonical code of each stored status code, resolved through `legend`;
+/// a code past the legend's end is refused.
+pub(crate) fn resolve_patch_surface_status(
+    codes: &[u8],
+    legend: &[PatchSurfaceStatus],
+) -> Result<Vec<u8>, String> {
+    codes
+        .iter()
+        .enumerate()
+        .map(|(p, &code)| {
+            legend.get(code as usize).map(|s| s.code()).ok_or_else(|| {
+                format!(
+                    "points3d/patch_surface_status point {p} is {code}, past the {} names its \
+                     legend gives",
+                    legend.len()
+                )
+            })
+        })
+        .collect()
+}
+
+/// Why `tracks/metadata.json`'s `patch_visibility_coding` is refused in a
+/// file of `version` whose points section `flagged` the patch surface, or
+/// `None`: present exactly with the patch surface, and then exactly
+/// [`patch_visibility_coding`].
+pub(crate) fn patch_visibility_coding_error(
+    tracks_meta: &serde_json::Value,
+    flagged: bool,
+    version: u32,
+) -> Option<String> {
+    let value = tracks_meta.get("patch_visibility_coding");
+    let gate = crate::PATCH_SURFACE_FORMAT_VERSION;
+    if version < gate {
+        return value.map(|_| {
+            format!(
+                "version {version} .sfmr file must not carry tracks/metadata.json's \
+                 patch_visibility_coding (introduced in version {gate})"
+            )
+        });
+    }
+    if !flagged {
+        return value.map(|_| {
+            "tracks/metadata.json's patch_visibility_coding is present, and \
+             points3d/metadata.json does not set has_patch_surface"
+                .to_string()
+        });
+    }
+    coding_error(
+        "tracks/metadata.json",
+        "patch_visibility_coding",
+        value,
+        &patch_visibility_coding(),
+    )
 }
 
 /// `h(code)` for every code, indexed by `code as u8`; the excluded code's slot
@@ -256,8 +470,8 @@ pub struct PatchSurfaceColumns {
     pub resolution: usize,
     /// `(N, R, R)` per point, one code per texel, row `y` and column `x`:
     /// [`PATCH_HEIGHT_EXCLUDED`] or a height code ([`decode_patch_height`]).
-    /// On disk `points3d/patch_heights_y_x.{N}.{R}.{R}.int8.zst`.
-    pub heights_y_x: Array3<i8>,
+    /// On disk `points3d/patch_height_codes_y_x.{N}.{R}.{R}.int8.zst`.
+    pub height_codes_y_x: Array3<i8>,
     /// `(M, B)` per observation, `B = ⌈R² / 8⌉`: its visibility bits, packed
     /// ([`pack_visibility_bits`]), parallel to the other per-observation
     /// columns. On disk `tracks/patch_visibility_y_x_bits.{M}.{B}.uint8.zst`.
@@ -325,7 +539,7 @@ impl PatchSurfaceColumns {
             });
         Some(Self {
             resolution,
-            heights_y_x: heights,
+            height_codes_y_x: heights,
             visibility_y_x_bits,
             status: Array1::from_elem(has_patch.len(), PatchSurfaceStatus::Unmeasured.code()),
         })
@@ -345,11 +559,13 @@ pub(crate) struct PatchSurfaceKeys {
 /// The patch surface keys of `points3d_meta` in a file of `version`, or why
 /// they are refused.
 ///
-/// A file before [`crate::PATCH_SURFACE_FORMAT_VERSION`] carries neither key,
-/// since no writer of those versions wrote them. From that version, a missing
-/// flag is `false` and a missing resolution `null`; with the flag `true` the
-/// resolution is a positive integer, and with it `false` the resolution is
-/// `null`.
+/// A file before [`crate::PATCH_SURFACE_FORMAT_VERSION`] carries none of the
+/// keys, since no writer of those versions wrote them. From that version, a
+/// missing flag is `false` and a missing resolution `null`; with the flag
+/// `true` the resolution is a positive integer, `patch_surface_status_names`
+/// a legend [`read_patch_surface_status_legend`] reads and
+/// `patch_height_coding` exactly [`patch_height_coding`]; with it `false` the
+/// resolution is `null` and the legend and the coding are absent.
 pub(crate) fn patch_surface_keys(
     points3d_meta: &serde_json::Value,
     version: u32,
@@ -357,10 +573,14 @@ pub(crate) fn patch_surface_keys(
     let gate = crate::PATCH_SURFACE_FORMAT_VERSION;
     let flag = points3d_meta.get("has_patch_surface");
     let resolution = points3d_meta.get("patch_surface_resolution");
+    let legend = points3d_meta.get("patch_surface_status_names");
+    let coding = points3d_meta.get("patch_height_coding");
     if version < gate {
         if let Some(key) = [
             ("has_patch_surface", flag),
             ("patch_surface_resolution", resolution),
+            ("patch_surface_status_names", legend),
+            ("patch_height_coding", coding),
         ]
         .into_iter()
         .find_map(|(key, value)| value.map(|_| key))
@@ -389,6 +609,18 @@ pub(crate) fn patch_surface_keys(
                  has_patch_surface, and is null there"
             ));
         }
+        if let Some(key) = [
+            ("patch_surface_status_names", legend),
+            ("patch_height_coding", coding),
+        ]
+        .into_iter()
+        .find_map(|(key, value)| value.map(|_| key))
+        {
+            return Err(format!(
+                "points3d/metadata.json's {key} is present, and points3d/metadata.json does \
+                 not set has_patch_surface"
+            ));
+        }
         return Ok(PatchSurfaceKeys {
             flagged,
             resolution: None,
@@ -406,6 +638,15 @@ pub(crate) fn patch_surface_keys(
                 resolution.map_or("missing".to_string(), |v| v.to_string())
             )
         })?;
+    read_patch_surface_status_legend(points3d_meta)?;
+    if let Some(e) = coding_error(
+        "points3d/metadata.json",
+        "patch_height_coding",
+        coding,
+        &patch_height_coding(),
+    ) {
+        return Err(e);
+    }
     Ok(PatchSurfaceKeys {
         flagged,
         resolution: Some(r),
@@ -416,7 +657,7 @@ pub(crate) fn patch_surface_keys(
 /// they are the ones `keys` calls for.
 ///
 /// `names` is every entry name in the archive. With the flag set the file
-/// holds exactly `points3d/patch_heights_y_x.{N}.{R}.{R}.int8.zst`,
+/// holds exactly `points3d/patch_height_codes_y_x.{N}.{R}.{R}.int8.zst`,
 /// `points3d/patch_surface_status.{N}.uint8.zst` and
 /// `tracks/patch_visibility_y_x_bits.{M}.{B}.uint8.zst`, `R` the resolution
 /// key and `B = ⌈R² / 8⌉`; without it, no entry of any of the three names.
@@ -437,7 +678,7 @@ pub(crate) fn patch_surface_entries_error<'a>(
             .filter(|n| n.starts_with(prefix))
             .collect()
     };
-    let heights = found(HEIGHTS_PREFIX);
+    let heights = found(HEIGHT_CODES_PREFIX);
     let status = found(STATUS_PREFIX);
     let visibility = found(VISIBILITY_PREFIX);
     let gate = crate::PATCH_SURFACE_FORMAT_VERSION;
@@ -461,7 +702,7 @@ pub(crate) fn patch_surface_entries_error<'a>(
                 }
             });
     };
-    let expected_heights = crate::entries::points3d_patch_heights_y_x(point_count, r);
+    let expected_heights = crate::entries::points3d_patch_height_codes_y_x(point_count, r);
     let row_bytes = visibility_row_bytes(r).unwrap_or(0);
     let expected_visibility =
         crate::entries::tracks_patch_visibility_y_x_bits(observation_count, row_bytes);
@@ -539,10 +780,10 @@ pub fn validate_patch_surface(
     let row_bytes = visibility_row_bytes(r)
         .filter(|_| r > 0)
         .ok_or_else(|| format!("the patch surface's resolution is {r}, not a positive integer"))?;
-    if surface.heights_y_x.shape() != [point_count, r, r] {
+    if surface.height_codes_y_x.shape() != [point_count, r, r] {
         return Err(format!(
-            "points3d/patch_heights_y_x has shape {:?}, not [{point_count}, {r}, {r}]",
-            surface.heights_y_x.shape()
+            "points3d/patch_height_codes_y_x has shape {:?}, not [{point_count}, {r}, {r}]",
+            surface.height_codes_y_x.shape()
         ));
     }
     if surface.visibility_y_x_bits.shape() != [observation_count, row_bytes] {
@@ -580,7 +821,7 @@ pub fn validate_patch_surface(
         }
     }
     let texels = r * r;
-    let heights = surface.heights_y_x.as_standard_layout();
+    let heights = surface.height_codes_y_x.as_standard_layout();
     let heights = heights.as_slice().expect("standard layout");
     let row_of = |p: usize| &heights[p * texels..(p + 1) * texels];
     // Whether each point has a patch surface; without the frame (which a
@@ -602,7 +843,7 @@ pub fn validate_patch_surface(
                 .position(|&c| c != 0 && c != PATCH_HEIGHT_EXCLUDED)
             {
                 return Err(format!(
-                    "points3d/patch_heights_y_x point {p} is at infinity and holds {} at texel \
+                    "points3d/patch_height_codes_y_x point {p} is at infinity and holds {} at texel \
                      ({}, {}); a point at infinity holds only 0 and {PATCH_HEIGHT_EXCLUDED}",
                     row[i],
                     i / r,
@@ -621,7 +862,7 @@ pub fn validate_patch_surface(
         if has_patch && !measured {
             if let Some(i) = row.iter().position(|&c| c != 0) {
                 return Err(format!(
-                    "points3d/patch_heights_y_x point {p} is unmeasured and holds {} at texel \
+                    "points3d/patch_height_codes_y_x point {p} is unmeasured and holds {} at texel \
                      ({}, {}); an unmeasured point stores the default row, every code 0",
                     row[i],
                     i / r,
@@ -632,7 +873,7 @@ pub fn validate_patch_surface(
         if !has_patch {
             if let Some(i) = row.iter().position(|&c| c != 0) {
                 return Err(format!(
-                    "points3d/patch_heights_y_x point {p} has no patch surface (a zero u or \
+                    "points3d/patch_height_codes_y_x point {p} has no patch surface (a zero u or \
                      a degenerate patch frame) and holds {} at texel ({}, {}); such a point \
                      stores a zero row",
                     row[i],
@@ -647,7 +888,7 @@ pub fn validate_patch_surface(
             && !centre_texels(r).iter().any(included)
         {
             return Err(format!(
-                "points3d/patch_heights_y_x point {p} has included texels and no included \
+                "points3d/patch_height_codes_y_x point {p} has included texels and no included \
                  centre texel, so the point would not lie on its surface"
             ));
         }

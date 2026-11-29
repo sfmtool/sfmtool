@@ -173,7 +173,7 @@ pub struct RecordObservation {
     pub reading: Option<crate::reconstruction::ObservationReading>,
     /// The observation's packed visibility bits, `⌈R² / 8⌉` bytes, when the
     /// base carries the patch surface ([`PointSet::patch_surface`]). Stated
-    /// bits are stored as stated, as [`PointRecord::patch_heights_y_x`] says.
+    /// bits are stored as stated, as [`PointRecord::patch_height_codes_y_x`] says.
     /// `None` says nothing about them: an edit that replaces a point gives
     /// such an observation the bits of the point's observation of the same
     /// image and feature where it keeps or resamples the measured patch, and
@@ -215,10 +215,10 @@ pub struct PointRecord {
     /// caller that changes the patch frame of a record it read (its position,
     /// `w`, `u` or `v`) calls [`Self::clear_patch_surface`] before writing it
     /// back, or the old rows are stored against the new frame.
-    pub patch_heights_y_x: Option<Array2<i8>>,
+    pub patch_height_codes_y_x: Option<Array2<i8>>,
     /// The status of the patch surface, when the base carries it; what a
     /// record states is stored as stated or refused. Beside a stated
-    /// [`Self::patch_heights_y_x`], `None` and [`PatchSurfaceStatus::Measured`]
+    /// [`Self::patch_height_codes_y_x`], `None` and [`PatchSurfaceStatus::Measured`]
     /// state a measured surface, except for a point the record's patch frame
     /// gives no patch surface, which `None` leaves unmeasured;
     /// [`PatchSurfaceStatus::Unmeasured`] states an unmeasured one, whose
@@ -261,9 +261,9 @@ impl PointRecord {
     /// observation's bits become `None`, so an edit carries the patch's rows
     /// and status into its patch frame by the rule every edit follows. What a
     /// caller that changes the frame of a record it read calls
-    /// ([`Self::patch_heights_y_x`]).
+    /// ([`Self::patch_height_codes_y_x`]).
     pub fn clear_patch_surface(&mut self) {
-        self.patch_heights_y_x = None;
+        self.patch_height_codes_y_x = None;
         self.patch_surface_status = None;
         for observation in &mut self.observations {
             observation.patch_visibility_y_x_bits = None;
@@ -296,7 +296,7 @@ impl PointRecord {
             && halfvecs_agree(self.patch_u_halfvec, other.patch_u_halfvec)
             && halfvecs_agree(self.patch_v_halfvec, other.patch_v_halfvec)
             && self.patch_bitmap == other.patch_bitmap
-            && surface_rows_agree(&self.patch_heights_y_x, &other.patch_heights_y_x)
+            && surface_rows_agree(&self.patch_height_codes_y_x, &other.patch_height_codes_y_x)
             && surface_rows_agree(&self.patch_surface_status, &other.patch_surface_status)
             && self.normal_confidence == other.normal_confidence
             && constraint_triples_agree(self.constraint, other.constraint)
@@ -332,7 +332,7 @@ impl PointRecord {
 
 /// Whether two optional surface rows agree: equal where both are stated. A
 /// record that states none says nothing about them, and an edit keeps the
-/// point's own ([`PointRecord::patch_heights_y_x`]).
+/// point's own ([`PointRecord::patch_height_codes_y_x`]).
 fn surface_rows_agree<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> bool {
     match (a, b) {
         (Some(x), Some(y)) => x == y,
@@ -510,11 +510,11 @@ impl<'a> PointView<'a> {
 
     /// The `(R, R)` height field of this point's patch surface, when the
     /// base carries the patch surface ([`PointSet::patch_surface`]).
-    pub fn patch_heights_y_x(&self) -> Option<ndarray::ArrayView2<'a, i8>> {
+    pub fn patch_height_codes_y_x(&self) -> Option<ndarray::ArrayView2<'a, i8>> {
         self.set
             .patch_surface
             .as_deref()
-            .map(|s| s.heights_y_x.index_axis(Axis(0), self.local))
+            .map(|s| s.height_codes_y_x.index_axis(Axis(0), self.local))
     }
 
     /// The status of this point's patch surface, when the base carries the
@@ -597,7 +597,7 @@ impl<'a> PointView<'a> {
             patch_u_halfvec: self.patch_u_halfvec(),
             patch_v_halfvec: self.patch_v_halfvec(),
             patch_bitmap: self.patch_bitmap().map(|b| b.to_owned()),
-            patch_heights_y_x: self.patch_heights_y_x().map(|h| h.to_owned()),
+            patch_height_codes_y_x: self.patch_height_codes_y_x().map(|h| h.to_owned()),
             patch_surface_status: self.patch_surface_status(),
             normal_confidence: self.normal_confidence(),
             constraint: self.constraint(),
@@ -1355,7 +1355,7 @@ impl EditedReconstruction {
             // The addition set's surface is its own, as its bitmaps are.
             let surface = Arc::make_mut(surface);
             surface
-                .heights_y_x
+                .height_codes_y_x
                 .push(Axis(0), heights.view())
                 .expect("a height row of the surface's resolution");
             surface
@@ -1408,7 +1408,7 @@ impl EditedReconstruction {
         };
         let r = surface.resolution;
         let row_bytes = surface.visibility_y_x_bits.ncols();
-        if let Some(h) = &record.patch_heights_y_x {
+        if let Some(h) = &record.patch_height_codes_y_x {
             if h.shape() != [r, r] {
                 return Err(EditError::PatchSurface(format!(
                     "the record's height field is {:?}, and the base's is [{r}, {r}]",
@@ -1439,7 +1439,7 @@ impl EditedReconstruction {
             v: record.patch_v_halfvec.unwrap_or_default(),
         };
         let stated: Option<Vec<i8>> = record
-            .patch_heights_y_x
+            .patch_height_codes_y_x
             .as_ref()
             .map(|h| h.iter().copied().collect());
         let stated_bits = record
@@ -2030,7 +2030,7 @@ impl EditedReconstruction {
                     .enumerate()
                     .all(|(i, &(is_base, row))| is_base && row == i)
         };
-        if in_place(point_rows, base.heights_y_x.shape()[0])
+        if in_place(point_rows, base.height_codes_y_x.shape()[0])
             && in_place(obs_rows, base.visibility_y_x_bits.nrows())
         {
             return Some(Arc::clone(base));
@@ -2041,7 +2041,7 @@ impl EditedReconstruction {
             let src = if is_base { base } else { added };
             heights
                 .index_axis_mut(Axis(0), i)
-                .assign(&src.heights_y_x.index_axis(Axis(0), row));
+                .assign(&src.height_codes_y_x.index_axis(Axis(0), row));
         }
         let mut bits = Array2::<u8>::zeros((obs_rows.len(), base.visibility_y_x_bits.ncols()));
         for (i, &(is_base, row)) in obs_rows.iter().enumerate() {
@@ -2054,7 +2054,7 @@ impl EditedReconstruction {
             .collect();
         Some(Arc::new(sfmtool_sfmr_format::PatchSurfaceColumns {
             resolution: r,
-            heights_y_x: heights,
+            height_codes_y_x: heights,
             visibility_y_x_bits: bits,
             status,
         }))
@@ -2204,7 +2204,7 @@ impl OldPatch {
     /// The patch of the point `view` reads, or `None` where its set carries
     /// no patch surface or no patch frame.
     fn of(view: &PointView<'_>) -> Option<Self> {
-        let heights = view.patch_heights_y_x()?.iter().copied().collect();
+        let heights = view.patch_height_codes_y_x()?.iter().copied().collect();
         let status = view.patch_surface_status()?;
         let frame = view.stored_patch_frame()?;
         let features = view.feature_indexes();
@@ -2265,7 +2265,7 @@ fn check_one_patch(
     let row_bytes = sfmtool_sfmr_format::visibility_row_bytes(r).unwrap_or(0);
     let surface = sfmtool_sfmr_format::PatchSurfaceColumns {
         resolution: r,
-        heights_y_x: Array3::from_shape_vec((1, r, r), heights.to_vec())
+        height_codes_y_x: Array3::from_shape_vec((1, r, r), heights.to_vec())
             .map_err(|e| e.to_string())?,
         visibility_y_x_bits: Array2::from_shape_vec((bits.len(), row_bytes), bits.concat())
             .map_err(|e| e.to_string())?,
@@ -2468,7 +2468,7 @@ fn empty_like(base: &PointSet, image_count: usize) -> PointSet {
         patch_surface: base.patch_surface.as_ref().map(|s| {
             Arc::new(sfmtool_sfmr_format::PatchSurfaceColumns {
                 resolution: s.resolution,
-                heights_y_x: Array3::zeros((0, s.resolution, s.resolution)),
+                height_codes_y_x: Array3::zeros((0, s.resolution, s.resolution)),
                 visibility_y_x_bits: Array2::zeros((0, s.visibility_y_x_bits.ncols())),
                 status: Array1::zeros(0),
             })

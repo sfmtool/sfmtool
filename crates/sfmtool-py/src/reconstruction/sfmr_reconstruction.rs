@@ -1176,19 +1176,19 @@ impl PySfmrReconstruction {
     /// (no patch, or a degenerate frame) has a zero row.
     ///
     /// A read-only view of the column this object holds, like
-    /// :attr:`patch_bitmaps`. Set it with ``clone_with_changes(patch_heights_y_x=...,
+    /// :attr:`patch_bitmaps`. Set it with ``clone_with_changes(patch_height_codes_y_x=...,
     /// patch_visibility_y_x_bits=..., patch_surface_status=...)``. Every pass
     /// that drops or reorders points moves each row with its point; one that
     /// changes a patch frame carries a measured patch's row into the new
     /// frame or leaves the patch unmeasured, every texel included at height
     /// ``0`` (:attr:`patch_surface_status`).
     #[getter]
-    fn patch_heights_y_x<'py>(self_: &Bound<'py, Self>) -> Option<Bound<'py, PyArray3<i8>>> {
+    fn patch_height_codes_y_x<'py>(self_: &Bound<'py, Self>) -> Option<Bound<'py, PyArray3<i8>>> {
         view(self_, |r| {
             r.point_set
                 .patch_surface
                 .as_deref()
-                .map(|s| s.heights_y_x.view())
+                .map(|s| s.height_codes_y_x.view())
         })
     }
 
@@ -2175,7 +2175,7 @@ impl PySfmrReconstruction {
     /// ``reference_observations`` (an ``(N,)`` int32 array, each point's
     /// reference observation within its track or ``-1``; see
     /// :attr:`reference_observations` for what happens when it is not passed),
-    /// ``patch_heights_y_x``, ``patch_visibility_y_x_bits`` and
+    /// ``patch_height_codes_y_x``, ``patch_visibility_y_x_bits`` and
     /// ``patch_surface_status`` (the patch surface: an ``(N, R, R)`` int8
     /// array, an ``(M, ceil(R * R / 8))`` uint8 array and an ``(N,)`` uint8
     /// array of ``0`` unmeasured and ``1`` measured, passed together and

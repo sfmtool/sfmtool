@@ -486,7 +486,7 @@ pub struct PointRecord {
     pub patch_u_halfvec: Option<[f32; 3]>,
     pub patch_v_halfvec: Option<[f32; 3]>,
     pub patch_bitmap: Option<Array3<u8>>,
-    pub patch_heights_y_x: Option<Array2<i8>>, // optional whatever the base carries
+    pub patch_height_codes_y_x: Option<Array2<i8>>, // optional whatever the base carries
     pub normal_confidence: Option<u8>,
     pub constraint: Option<(u8, f64, u32)>,
     pub reference_observation: Option<i32>, // an index into `observations`, or -1
@@ -601,7 +601,7 @@ base outright when no row moves.
 Where the base holds a patch surface ([patch-surface.md](patch-surface.md)),
 the addition set holds one at the base's resolution, and each record is stored
 with the rows and status the rule of that spec leaves. A record's height row
-(`PointRecord::patch_heights_y_x`), its status
+(`PointRecord::patch_height_codes_y_x`), its status
 (`PointRecord::patch_surface_status`, a `PatchSurfaceStatus`) and each
 observation's bits (`RecordObservation::patch_visibility_y_x_bits`) are
 optional whatever the base carries, as its readings are: a record that states
@@ -664,7 +664,7 @@ measured, as a bench commit does, need not copy the rows it never read.
   records only to hash them. `PointRecord::agrees_with` compares the status
   where both records state it, as it compares the rows.
 
-`PointView::patch_heights_y_x` and `PointView::patch_visibility_y_x_bits` read a
+`PointView::patch_height_codes_y_x` and `PointView::patch_visibility_y_x_bits` read a
 point's rows through the overlay, and `PointView::to_record` states them, so a
 record read and written back unchanged keeps them. `PointRecord::agrees_with`
 compares the rows only where both records state them.

@@ -599,7 +599,7 @@ def _surfaced(path: Path, r: int, *, drop_bitmaps: bool) -> SfmrReconstruction:
         recon = DropPatchBitmapsTransform().apply(recon)
     heights, bits, status = mixed_patch_surface(read_sfmr(path), r)
     return recon.clone_with_changes(
-        patch_heights_y_x=heights,
+        patch_height_codes_y_x=heights,
         patch_visibility_y_x_bits=bits,
         patch_surface_status=status,
     )
@@ -607,7 +607,9 @@ def _surfaced(path: Path, r: int, *, drop_bitmaps: bool) -> SfmrReconstruction:
 
 def _assert_surface(out: SfmrReconstruction, recon: SfmrReconstruction) -> None:
     assert out.patch_surface_resolution == recon.patch_surface_resolution
-    np.testing.assert_array_equal(out.patch_heights_y_x, recon.patch_heights_y_x)
+    np.testing.assert_array_equal(
+        out.patch_height_codes_y_x, recon.patch_height_codes_y_x
+    )
     np.testing.assert_array_equal(
         out.patch_visibility_y_x_bits, recon.patch_visibility_y_x_bits
     )
@@ -628,7 +630,7 @@ def test_add_patch_bitmaps_renders_at_the_surface_s_resolution_and_keeps_it(
     at_8 = AddPatchBitmapsTransform(resolution=8).apply(recon)
     assert at_8.patch_bitmap_resolution == 8
     assert at_8.patch_surface_resolution == 8
-    assert not at_8.patch_heights_y_x.any()
+    assert not at_8.patch_height_codes_y_x.any()
     assert not at_8.patch_surface_status.any()
 
 
@@ -664,7 +666,7 @@ def test_localize_keypoints_keeps_the_surface_of_every_survivor(embedded_sfmr_on
             continue
         p = int(sources[0])
         np.testing.assert_array_equal(
-            out.patch_heights_y_x[q], recon.patch_heights_y_x[p]
+            out.patch_height_codes_y_x[q], recon.patch_height_codes_y_x[p]
         )
         assert out.patch_surface_status[q] == recon.patch_surface_status[p], q
         for k in np.flatnonzero(new_points == q):

@@ -26,7 +26,7 @@ def surfaced(seoul_bull_ground_truth_sfmr):
     data = read_sfmr(seoul_bull_ground_truth_sfmr)
     heights, bits, status = mixed_patch_surface(data, R)
     recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr).clone_with_changes(
-        patch_heights_y_x=heights,
+        patch_height_codes_y_x=heights,
         patch_visibility_y_x_bits=bits,
         patch_surface_status=status,
     )
@@ -56,7 +56,7 @@ def _default_rows(recon, data):
 def _surface(data):
     heights, bits, status = mixed_patch_surface(data, R)
     return {
-        "patch_heights_y_x": heights,
+        "patch_height_codes_y_x": heights,
         "patch_visibility_y_x_bits": bits,
         "patch_surface_status": status,
     }
@@ -69,7 +69,7 @@ class TestGettersAndClone:
         assert recon.patch_surface_resolution == R
         assert (status == 0).any() and (status == 1).any()
         for got, want in [
-            (recon.patch_heights_y_x, heights),
+            (recon.patch_height_codes_y_x, heights),
             (recon.patch_visibility_y_x_bits, bits),
             (recon.patch_surface_status, status),
         ]:
@@ -100,7 +100,7 @@ class TestGettersAndClone:
         with pytest.raises(ValueError, match="'patch_surface_status' as None"):
             recon.clone_with_changes(**dict(surface, patch_surface_status=None))
         dropped = recon.clone_with_changes(**{k: None for k in surface})
-        assert dropped.patch_heights_y_x is None
+        assert dropped.patch_height_codes_y_x is None
         assert dropped.patch_visibility_y_x_bits is None
         assert dropped.patch_surface_status is None
 
@@ -114,7 +114,10 @@ class TestGettersAndClone:
             recon.clone_with_changes(**dict(surface, patch_visibility_y_x_bits=bits))
         with pytest.raises(ValueError, match="shape"):
             recon.clone_with_changes(
-                **dict(surface, patch_heights_y_x=surface["patch_heights_y_x"][:-1])
+                **dict(
+                    surface,
+                    patch_height_codes_y_x=surface["patch_height_codes_y_x"][:-1],
+                )
             )
         status = surface["patch_surface_status"]
         with pytest.raises(ValueError, match="patch_surface_status"):
@@ -171,14 +174,16 @@ class TestEditsCarryTheStatus:
         moved = np.zeros(recon.point_count, dtype=bool)
         moved[np.concatenate([slid, far])] = True
         np.testing.assert_array_equal(
-            out.patch_heights_y_x[~moved], recon.patch_heights_y_x[~moved]
+            out.patch_height_codes_y_x[~moved], recon.patch_height_codes_y_x[~moved]
         )
         obs_kept = ~moved[out.track_point_indexes]
         np.testing.assert_array_equal(
             out.patch_visibility_y_x_bits[obs_kept],
             recon.patch_visibility_y_x_bits[obs_kept],
         )
-        np.testing.assert_array_equal(out.patch_heights_y_x[far], default_heights[far])
+        np.testing.assert_array_equal(
+            out.patch_height_codes_y_x[far], default_heights[far]
+        )
         obs_far = np.isin(out.track_point_indexes, far)
         np.testing.assert_array_equal(
             out.patch_visibility_y_x_bits[obs_far], default_bits[obs_far]
@@ -189,11 +194,11 @@ class TestEditsCarryTheStatus:
         assert (out.patch_surface_status[slid] == 1).all()
         assert (out.patch_surface_status[still_flat] == 0).all() and len(still_flat)
         np.testing.assert_array_equal(
-            out.patch_heights_y_x[still_flat], default_heights[still_flat]
+            out.patch_height_codes_y_x[still_flat], default_heights[still_flat]
         )
         for p in slid:
-            got = out.patch_heights_y_x[p]
-            assert not np.array_equal(got, recon.patch_heights_y_x[p]), p
+            got = out.patch_height_codes_y_x[p]
+            assert not np.array_equal(got, recon.patch_height_codes_y_x[p]), p
             assert not np.array_equal(got, default_heights[p]), p
             # The old column 0 has slid off the square's edge: column R - 1
             # lies past the old square and is excluded.
@@ -210,7 +215,9 @@ class TestEditsCarryTheStatus:
             keypoints_xy=recon.keypoints_xy[keep],
             reference_observations=np.full(recon.point_count, -1, dtype=np.int32),
         )
-        np.testing.assert_array_equal(out.patch_heights_y_x, recon.patch_heights_y_x)
+        np.testing.assert_array_equal(
+            out.patch_height_codes_y_x, recon.patch_height_codes_y_x
+        )
         np.testing.assert_array_equal(
             out.patch_surface_status, recon.patch_surface_status
         )
@@ -223,7 +230,7 @@ class TestEditsCarryTheStatus:
         mask = np.arange(recon.point_count) % 3 != 0
         filtered = recon.filter_points_by_mask(mask)
         np.testing.assert_array_equal(
-            filtered.patch_heights_y_x, recon.patch_heights_y_x[mask]
+            filtered.patch_height_codes_y_x, recon.patch_height_codes_y_x[mask]
         )
         np.testing.assert_array_equal(
             filtered.patch_surface_status, recon.patch_surface_status[mask]
@@ -236,7 +243,7 @@ class TestEditsCarryTheStatus:
     def test_dropping_the_patch_frames_drops_the_surface(self, surfaced):
         recon, _ = surfaced
         out = recon.clone_with_changes(patches=None)
-        assert out.patch_heights_y_x is None
+        assert out.patch_height_codes_y_x is None
         assert out.patch_surface_status is None
 
     def test_a_value_without_a_surface_gains_none(self, seoul_bull_ground_truth_sfmr):
@@ -244,7 +251,7 @@ class TestEditsCarryTheStatus:
         xyzw = recon.positions_xyzw.copy()
         xyzw[:, :3] += 0.01
         out = recon.clone_with_changes(positions=xyzw)
-        assert out.patch_heights_y_x is None
+        assert out.patch_height_codes_y_x is None
         assert out.patch_surface_status is None
 
 
@@ -257,7 +264,7 @@ class TestPointRecords:
         p, q = int(measured[0]), int(measured[1])
         record = edited.point(p)
         np.testing.assert_array_equal(
-            record["patch_heights_y_x"], recon.patch_heights_y_x[p]
+            record["patch_height_codes_y_x"], recon.patch_height_codes_y_x[p]
         )
         assert record["patch_surface_status"] == 1
         rows = recon.track_point_indexes == p
@@ -275,28 +282,29 @@ class TestPointRecords:
         moved["position"] = np.asarray(moved["position"]) + 10.0 * u
         stated = dict(moved)
         for key in (
-            "patch_heights_y_x",
+            "patch_height_codes_y_x",
             "patch_visibility_y_x_bits",
             "patch_surface_status",
         ):
             del moved[key]
         lost = edited.replace_point(q, moved)
         np.testing.assert_array_equal(
-            edited.point(kept)["patch_heights_y_x"], recon.patch_heights_y_x[p]
+            edited.point(kept)["patch_height_codes_y_x"],
+            recon.patch_height_codes_y_x[p],
         )
         np.testing.assert_array_equal(
-            edited.point(lost)["patch_heights_y_x"], np.zeros((R, R), np.int8)
+            edited.point(lost)["patch_height_codes_y_x"], np.zeros((R, R), np.int8)
         )
         assert (edited.point(lost)["patch_visibility_y_x_bits"] == 0xFF).all()
         assert edited.point(lost)["patch_surface_status"] == 0
-        stated["patch_heights_y_x"] = np.full((R, R), 3, np.int8)
+        stated["patch_height_codes_y_x"] = np.full((R, R), 3, np.int8)
         stated["patch_visibility_y_x_bits"] = np.full_like(
             stated["patch_visibility_y_x_bits"], 0xFF
         )
         del stated["patch_surface_status"]
         at = edited.replace_point(lost, stated)
         np.testing.assert_array_equal(
-            edited.point(at)["patch_heights_y_x"], np.full((R, R), 3, np.int8)
+            edited.point(at)["patch_height_codes_y_x"], np.full((R, R), 3, np.int8)
         )
         assert edited.point(at)["patch_surface_status"] == 1
 
@@ -313,13 +321,13 @@ class TestPointRecords:
 
         def without_rows(i, **changes):
             record = dict(edited.point(i))
-            del record["patch_heights_y_x"], record["patch_visibility_y_x_bits"]
+            del record["patch_height_codes_y_x"], record["patch_visibility_y_x_bits"]
             record.update(changes)
             return record
 
         at = edited.replace_point(p, without_rows(p, patch_surface_status=0))
         assert edited.point(at)["patch_surface_status"] == 0
-        assert not edited.point(at)["patch_heights_y_x"].any()
+        assert not edited.point(at)["patch_height_codes_y_x"].any()
         assert (edited.point(at)["patch_visibility_y_x_bits"] == 0xFF).all()
 
         record = without_rows(q, patch_surface_status=1)
@@ -334,7 +342,7 @@ class TestPointRecords:
         at = edited.replace_point(r, without_rows(r, patch_surface_status=1))
         assert edited.point(at)["patch_surface_status"] == 1
         np.testing.assert_array_equal(
-            edited.point(at)["patch_heights_y_x"], recon.patch_heights_y_x[r]
+            edited.point(at)["patch_height_codes_y_x"], recon.patch_height_codes_y_x[r]
         )
         with pytest.raises(ValueError, match="the point is new"):
             edited.add_point(without_rows(r, patch_surface_status=1))
@@ -352,7 +360,7 @@ class TestPointRecords:
         flat = dict(
             record,
             patch_surface_status=0,
-            patch_heights_y_x=np.zeros((R, R), np.int8),
+            patch_height_codes_y_x=np.zeros((R, R), np.int8),
             patch_visibility_y_x_bits=np.full_like(
                 record["patch_visibility_y_x_bits"], 0xFF
             ),
@@ -371,13 +379,15 @@ class TestSourcePointIndexes:
         recon, data = surfaced
         n = recon.point_count
         same = recon.clone_with_changes(source_point_indexes=np.arange(n))
-        np.testing.assert_array_equal(same.patch_heights_y_x, recon.patch_heights_y_x)
+        np.testing.assert_array_equal(
+            same.patch_height_codes_y_x, recon.patch_height_codes_y_x
+        )
         np.testing.assert_array_equal(
             same.patch_surface_status, recon.patch_surface_status
         )
         none = recon.clone_with_changes(source_point_indexes=np.full(n, -1))
         heights, bits = _default_rows(recon, data)
-        np.testing.assert_array_equal(none.patch_heights_y_x, heights)
+        np.testing.assert_array_equal(none.patch_height_codes_y_x, heights)
         np.testing.assert_array_equal(none.patch_visibility_y_x_bits, bits)
         assert not none.patch_surface_status.any()
 
@@ -464,7 +474,7 @@ class TestCommands:
         heights, bits = _default_rows(out, read_sfmr(out_path))
         unmeasured = after == 0
         np.testing.assert_array_equal(
-            out.patch_heights_y_x[unmeasured], heights[unmeasured]
+            out.patch_height_codes_y_x[unmeasured], heights[unmeasured]
         )
         obs = unmeasured[out.track_point_indexes]
         np.testing.assert_array_equal(out.patch_visibility_y_x_bits[obs], bits[obs])
@@ -475,5 +485,5 @@ class TestCommands:
         if args[0] in ("--scale", "--filter-by-reprojection-error"):
             np.testing.assert_array_equal(after, before)
             np.testing.assert_array_equal(
-                out.patch_heights_y_x, recon.patch_heights_y_x[sources]
+                out.patch_height_codes_y_x, recon.patch_height_codes_y_x[sources]
             )

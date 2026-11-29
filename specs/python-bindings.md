@@ -252,7 +252,7 @@ depends on how `sfmtool-core` stores the column:
   (`observation_counts`, `track_feature_indexes`, `keypoints_xy`,
   `observation_confidence`, `normal_confidence`, `reference_observations`, the
   three point-constraint columns, `patch_bitmaps`, the patch surface's
-  `patch_heights_y_x`, `patch_visibility_y_x_bits` and
+  `patch_height_codes_y_x`, `patch_visibility_y_x_bits` and
   `patch_surface_status`, and
   `thumbnails_y_x_rgb`) is returned as a numpy view of that block, whose base is the reconstruction
   object. It copies nothing, and the view keeps the object alive. Each read
@@ -298,12 +298,16 @@ a writeable view would let a Python write reach every sharer at once.
 
 ### The patch surface
 
-`SfmrReconstruction.patch_heights_y_x` (`(N, R, R)` `int8`, one height code
-per texel, `-128` excluded), `patch_visibility_y_x_bits` (`(M, ⌈R² / 8⌉)`
-`uint8`, packed bits) and `patch_surface_status` (`(N,)` `uint8`, `0`
-unmeasured and `1` measured) are named after the `sfmtool.fileio` keys and
-hold the columns as the format stores them; `patch_surface_resolution` is
-`R`. All four are `None` for a reconstruction without a patch surface. A render of patch
+`SfmrReconstruction.patch_height_codes_y_x` (`(N, R, R)` `int8`, one height
+code per texel, `-128` excluded), `patch_visibility_y_x_bits`
+(`(M, ⌈R² / 8⌉)` `uint8`, packed bits) and `patch_surface_status` (`(N,)`
+`uint8`, `0` unmeasured and `1` measured) are named after the `sfmtool.fileio`
+keys and hold the columns as the format stores them, the status in the
+canonical numbering a read resolves the file's `patch_surface_status_names`
+legend onto; `patch_surface_resolution` is `R`. All four are `None` for a
+reconstruction without a patch surface. The legend and the two coding objects
+are written and checked by the format crate, so neither `read_sfmr`'s dict
+nor `write_sfmr` carries them. A render of patch
 bitmaps that names no resolution, `PatchCloud.render_bitmaps` and
 `PatchCloud.refine_keypoints` with `resolution=None` (their default), runs at
 `SfmrReconstruction.default_bitmap_resolution`: the surface's `R` where the
@@ -312,7 +316,7 @@ reconstruction holds a surface, else 24, decided by
 too
 ([core/reconstruction/patch-surface.md](core/reconstruction/patch-surface.md)).
 
-`clone_with_changes(patch_heights_y_x=..., patch_visibility_y_x_bits=...,
+`clone_with_changes(patch_height_codes_y_x=..., patch_visibility_y_x_bits=...,
 patch_surface_status=...)` takes the three together: three arrays replace the
 surface, checked in Rust by the format crate's one validation
 (`sfmtool_sfmr_format::validate_patch_surface`) against the result's points,
@@ -336,7 +340,7 @@ unmeasured; with the patch frames dropped (`patches=None`) the surface goes
 with them. A value without a surface gains none.
 
 The record dicts of `EditedReconstruction` carry a point's height row as
-`patch_heights_y_x` (`(R, R)` `int8`), its status as `patch_surface_status`
+`patch_height_codes_y_x` (`(R, R)` `int8`), its status as `patch_surface_status`
 (an `int`, `0` or `1`) and its observations' bits as
 `patch_visibility_y_x_bits` (`(K, ⌈R² / 8⌉)` `uint8`) where the base holds a
 surface; all three are optional in a record handed back, as
@@ -346,7 +350,7 @@ states are stored as stated, measured unless its `patch_surface_status` is
 `0`, so a caller that changes the position, `w` or patch frame of a record it
 read deletes the three keys before handing it back, and the edit carries the
 patch's rows and status into its frame by the rule. A status stated without
-`patch_heights_y_x` is stored or refused: `0` makes the point unmeasured
+`patch_height_codes_y_x` is stored or refused: `0` makes the point unmeasured
 with the default rows, and `1` is accepted where the rule keeps or resamples
 the replaced point's measured rows and raises `ValueError` where the rule
 would leave the patch unmeasured, as for a new point.
@@ -458,7 +462,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_heights_y_x` and `patch_visibility_y_x_bits`, given together or both `None` | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
+| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None` | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
 | [fileio/sift.rs](../crates/sfmtool-py/src/fileio/sift.rs) | `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift`, `verify_sift`, `SiftFile`, `SiftWriteQueue` | [sift-file-format.md](formats/sift-file-format.md); `SiftWriteQueue` in [sift-command.md](cli/image-feature/sift-command.md#extraction-orchestration-pipelining) |
 | [fileio/matches.rs](../crates/sfmtool-py/src/fileio/matches.rs), [matches_file.rs](../crates/sfmtool-py/src/fileio/matches_file.rs) | `read_matches`, `read_matches_metadata`, `write_matches`, `write_clusters_matches`, `verify_matches`, `MatchesFile` | [matches-file-format.md](formats/matches-file-format.md) |
 | [fileio/camrig.rs](../crates/sfmtool-py/src/fileio/camrig.rs) | `read_camrig`, `read_camrig_metadata`, `write_camrig`, `verify_camrig`, and the image-pattern helpers `validate_camrig_pattern`, `camrig_pattern_to_glob`, `camrig_pattern_matches`, `camrig_pattern_matches_any_padding`, `camrig_pattern_frame_index` | [camrig-file-format.md](formats/camrig-file-format.md) |

@@ -91,7 +91,7 @@ pub(super) fn new_record(seed: u32, image_count: u32) -> PointRecord {
         patch_bitmap: Some(Array3::<u8>::from_shape_fn((2, 2, 4), |(y, x, c)| {
             ((seed as usize + y + x + c) % 256) as u8
         })),
-        patch_heights_y_x: None,
+        patch_height_codes_y_x: None,
         patch_surface_status: None,
         normal_confidence: Some(42),
         constraint: Some((POINT_CONSTRAINT_FREE, f64::NAN, NO_REFERENCE_IMAGE)),
@@ -846,7 +846,12 @@ fn surfaced_fixture(num_points: usize) -> SfmrReconstruction {
 
 /// A point's height row and its observations' bits, through a view.
 fn view_rows(view: &PointView<'_>) -> (Vec<i8>, Vec<Vec<u8>>) {
-    let heights = view.patch_heights_y_x().unwrap().iter().copied().collect();
+    let heights = view
+        .patch_height_codes_y_x()
+        .unwrap()
+        .iter()
+        .copied()
+        .collect();
     let bits = (0..view.observations().len())
         .map(|k| view.patch_visibility_y_x_bits(k).unwrap().to_vec())
         .collect();
@@ -914,7 +919,7 @@ fn a_replaced_point_keeps_or_resamples_its_surface_by_its_patch_frame() {
     // commit's does, keeps the point's own, each observation's bits found by
     // its image and feature even with the observations given in another order.
     let mut same = edited.point(3).unwrap().to_record();
-    same.patch_heights_y_x = None;
+    same.patch_height_codes_y_x = None;
     same.observations.reverse();
     for o in &mut same.observations {
         o.patch_visibility_y_x_bits = None;
@@ -1006,12 +1011,12 @@ fn a_record_states_its_status_with_its_rows() {
     let mut cleared = record.clone();
     cleared.clear_patch_surface();
     assert_eq!(cleared.patch_surface_status, None);
-    assert_eq!(cleared.patch_heights_y_x, None);
+    assert_eq!(cleared.patch_height_codes_y_x, None);
 
     // Stated default rows with no status are a measured flat patch.
     let mut flat = record.clone();
     flat.patch_surface_status = None;
-    flat.patch_heights_y_x = Some(Array2::zeros((2, 2)));
+    flat.patch_height_codes_y_x = Some(Array2::zeros((2, 2)));
     for o in &mut flat.observations {
         o.patch_visibility_y_x_bits = None;
     }
@@ -1026,7 +1031,7 @@ fn a_record_states_its_status_with_its_rows() {
         edited.replace_point(4, wrong.clone()),
         Err(EditError::PatchSurface(m)) if m.contains("is unmeasured and holds")
     ));
-    wrong.patch_heights_y_x = Some(Array2::zeros((2, 2)));
+    wrong.patch_height_codes_y_x = Some(Array2::zeros((2, 2)));
     assert!(matches!(
         edited.replace_point(4, wrong.clone()),
         Err(EditError::PatchSurface(m)) if m.contains("is unmeasured")
@@ -1168,7 +1173,7 @@ fn a_record_whose_surface_rows_break_the_rules_is_refused() {
     let record = edited.point(2).unwrap().to_record();
 
     let mut wide = record.clone();
-    wide.patch_heights_y_x = Some(Array2::zeros((3, 3)));
+    wide.patch_height_codes_y_x = Some(Array2::zeros((3, 3)));
     assert!(matches!(
         edited.replace_point(2, wide),
         Err(EditError::PatchSurface(m)) if m.contains("[3, 3]")
@@ -1191,7 +1196,8 @@ fn a_record_whose_surface_rows_break_the_rules_is_refused() {
 
     // A record's own rows are kept where its frame is the point's.
     let mut stated = record.clone();
-    stated.patch_heights_y_x = Some(Array2::from_shape_vec((2, 2), vec![1, -1, 2, -2]).unwrap());
+    stated.patch_height_codes_y_x =
+        Some(Array2::from_shape_vec((2, 2), vec![1, -1, 2, -2]).unwrap());
     stated.observations[1].patch_visibility_y_x_bits = Some(vec![0b0110]);
     let at = edited.replace_point(2, stated).unwrap();
     let (heights, bits) = view_rows(&edited.point(at).unwrap());
@@ -1203,9 +1209,9 @@ fn a_record_whose_surface_rows_break_the_rules_is_refused() {
 fn a_base_without_a_surface_gains_none_from_a_record_that_states_one() {
     let mut edited = EditedReconstruction::new(Arc::new(fixture(6)));
     let mut record = edited.point(2).unwrap().to_record();
-    record.patch_heights_y_x = Some(Array2::zeros((2, 2)));
+    record.patch_height_codes_y_x = Some(Array2::zeros((2, 2)));
     let at = edited.replace_point(2, record).unwrap();
-    assert!(edited.point(at).unwrap().patch_heights_y_x().is_none());
+    assert!(edited.point(at).unwrap().patch_height_codes_y_x().is_none());
     assert!(edited.materialize().0.point_set.patch_surface.is_none());
 }
 
@@ -1219,7 +1225,7 @@ fn rows_a_record_states_are_stored_whatever_its_frame() {
     let mut edited = EditedReconstruction::new(base);
     let mut resized = edited.point(3).unwrap().to_record();
     resized.patch_u_halfvec = resized.patch_u_halfvec.map(|u| u.map(|c| c * 1.5));
-    resized.patch_heights_y_x = Some(Array2::from_elem((2, 2), 3));
+    resized.patch_height_codes_y_x = Some(Array2::from_elem((2, 2), 3));
     resized.observations[0].patch_visibility_y_x_bits = Some(vec![0b0101]);
     resized.observations[1].patch_visibility_y_x_bits = None;
     let at = edited.replace_point(3, resized).unwrap();
@@ -1229,7 +1235,7 @@ fn rows_a_record_states_are_stored_whatever_its_frame() {
     );
 
     let mut added = edited.point(4).unwrap().to_record();
-    added.patch_heights_y_x = Some(Array2::from_shape_vec((2, 2), vec![-4, 0, 7, 1]).unwrap());
+    added.patch_height_codes_y_x = Some(Array2::from_shape_vec((2, 2), vec![-4, 0, 7, 1]).unwrap());
     let index = edited.add_point(added.clone()).unwrap();
     let expected_bits: Vec<Vec<u8>> = added
         .observations
@@ -1254,7 +1260,7 @@ fn stated_bits_stand_on_the_heights_the_edit_leaves() {
     let base = Arc::new(surfaced_fixture(6));
     let mut edited = EditedReconstruction::new(base);
     let mut kept = edited.point(2).unwrap().to_record();
-    let heights_2 = kept.patch_heights_y_x.take().unwrap();
+    let heights_2 = kept.patch_height_codes_y_x.take().unwrap();
     kept.observations[0].patch_visibility_y_x_bits = Some(vec![0b1001]);
     let at = edited.replace_point(2, kept).unwrap();
     let (heights, bits) = view_rows(&edited.point(at).unwrap());
@@ -1266,7 +1272,7 @@ fn stated_bits_stand_on_the_heights_the_edit_leaves() {
     // refused.
     let mut moved = edited.point(4).unwrap().to_record();
     moved.point.position.x += 100.0;
-    moved.patch_heights_y_x = None;
+    moved.patch_height_codes_y_x = None;
     moved.patch_surface_status = None;
     moved.observations[0].patch_visibility_y_x_bits = Some(vec![0b0011]);
     moved.observations[1].patch_visibility_y_x_bits = None;
@@ -1283,7 +1289,7 @@ fn stated_bits_stand_on_the_heights_the_edit_leaves() {
     let mut flat = edited.point(5).unwrap().to_record();
     flat.patch_u_halfvec = Some([0.0; 3]);
     flat.patch_v_halfvec = Some([0.0; 3]);
-    flat.patch_heights_y_x = Some(Array2::from_elem((2, 2), 1));
+    flat.patch_height_codes_y_x = Some(Array2::from_elem((2, 2), 1));
     for o in &mut flat.observations {
         o.patch_visibility_y_x_bits = None;
     }

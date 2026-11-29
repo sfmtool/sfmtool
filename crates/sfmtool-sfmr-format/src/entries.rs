@@ -275,15 +275,15 @@ pub(crate) fn points3d_patch_bitmaps_y_x_rgba(
     format!("points3d/patch_bitmaps_y_x_rgba.{point_count}.{r}.{r}.4.uint8.zst")
 }
 
-/// `points3d/patch_heights_y_x` — per point, one `int8` height code per texel
+/// `points3d/patch_height_codes_y_x` — per point, one `int8` height code per texel
 /// of its `r × r` patch square (optional, the patch surface).
 ///
 /// `r` appears **twice** in the name, as in the bitmaps'.
-pub(crate) fn points3d_patch_heights_y_x(
+pub(crate) fn points3d_patch_height_codes_y_x(
     point_count: impl std::fmt::Display,
     r: impl std::fmt::Display,
 ) -> String {
-    format!("points3d/patch_heights_y_x.{point_count}.{r}.{r}.int8.zst")
+    format!("points3d/patch_height_codes_y_x.{point_count}.{r}.{r}.int8.zst")
 }
 
 /// `points3d/patch_surface_status` — per point, one `uint8`

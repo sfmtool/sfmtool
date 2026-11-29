@@ -439,7 +439,7 @@ impl PointSet {
             return Ok(());
         };
         let same_resolution = r == old_r;
-        let old_heights = old_surface.heights_y_x.as_standard_layout();
+        let old_heights = old_surface.height_codes_y_x.as_standard_layout();
         let old_heights = old_heights.as_slice().expect("standard layout");
         let old_bits = old_surface.visibility_y_x_bits.as_standard_layout();
         let old_bits = old_bits.as_slice().expect("standard layout");
@@ -526,7 +526,7 @@ impl PointSet {
         }
         self.patch_surface = Some(Arc::new(PatchSurfaceColumns {
             resolution: r,
-            heights_y_x: Array3::from_shape_vec((n, r, r), heights)
+            height_codes_y_x: Array3::from_shape_vec((n, r, r), heights)
                 .expect("one row of R² codes per point"),
             visibility_y_x_bits: Array2::from_shape_vec((m, row_bytes), bits)
                 .expect("one row of visibility bytes per observation"),
@@ -685,7 +685,7 @@ pub(crate) mod test_support {
         }
         set.patch_surface = Some(Arc::new(PatchSurfaceColumns {
             resolution: r,
-            heights_y_x: Array3::from_shape_vec((n, r, r), heights).unwrap(),
+            height_codes_y_x: Array3::from_shape_vec((n, r, r), heights).unwrap(),
             visibility_y_x_bits: Array2::from_shape_vec((set.tracks.len(), row_bytes), bits)
                 .unwrap(),
             status: status.into(),
@@ -707,7 +707,7 @@ pub(crate) mod test_support {
     pub(crate) fn surface_rows(set: &PointSet, p: usize) -> (Vec<i8>, Vec<Vec<u8>>) {
         let s = set.patch_surface().expect("a patch surface");
         let heights = s
-            .heights_y_x
+            .height_codes_y_x
             .index_axis(ndarray::Axis(0), p)
             .iter()
             .copied()
