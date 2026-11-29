@@ -17,8 +17,17 @@ implemented. Decided:
   observation's photograph shows the surface there, and is `0` at every
   excluded texel. A new observation's bits are `1` at every included texel,
   and so are the bits a writer with no visibility information writes;
-- the field's grid resolution equals the patch bitmaps' resolution whenever a
-  file has bitmaps;
+- the field's grid resolution is the patch bitmaps' resolution: a file with
+  bitmaps holds both at one `R`;
+- the change is a new version, 18, not a change of version 17 in place;
+- a resampling edit whose result the format cannot hold stores the flat
+  default for that patch ([Fallback for a resampling edit](#fallback-for-a-resampling-edit));
+- turning the patch's normal resamples the field: the old field is formed
+  into a surface and read again along the new normal, and a new texel where
+  the old surface gives no value is excluded ([Turning the normal](#turning-the-normal));
+- the observation readings are redefined to be taken over the included,
+  visible texels of a render that follows the surface, as part of the change
+  that implements this version ([The observation readings](#the-observation-readings));
 - the pair cannot be regenerated cheaply from the photographs, so it is part
   of the reconstruction: it participates in the section hashes, and a minimal
   file keeps it.
@@ -354,8 +363,11 @@ refuse a file where:
 
 ### The resolution
 
-When a file has patch bitmaps, the field's resolution equals
-`patch_bitmap_resolution`: each texel of the field is a texel of the bitmap.
+The field's resolution is the bitmaps' resolution (decided): when a file
+has patch bitmaps, `patch_surface_resolution` equals
+`patch_bitmap_resolution`, and each texel of the field is a texel of the
+bitmap. The field's cost at that resolution is in
+[Measured size](#measured-size).
 A file holds every point's field at the one `R`, as it holds every bitmap at
 one `R`.
 
@@ -367,7 +379,7 @@ resolution resamples the height field to it by the
 exclusion and visibility bits as
 [Exclusion and bits from the old grid](#exclusion-and-bits-from-the-old-grid-proposed)
 says, and writes the new `R` to both keys, with the
-[fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
+[fallback for a resampling edit](#fallback-for-a-resampling-edit)
 where the result has an included texel but no included centre texel. The field's resolution is not tied to
 `tracks/metadata.json`'s `observation_reading_options.resolution`, which
 records the renders the readings were taken on.
@@ -412,9 +424,13 @@ which writes version 18 with `has_patch_surface` `false` and
 the reader and the writer.
 
 Version 17 has not been released (sfmtool 0.4.1 writes version 16), so no
-release's read window contains it. One checked-in file,
-`seattle_backyard_ground_truth_v01.sfmr`, is version 17; the others are
-version 16.
+release's read window contains it, and the format spec's § "Version 16 →
+Version 17" changed it in place twice for that reason. This change is a new
+version all the same: one checked-in file,
+`seattle_backyard_ground_truth_v01.sfmr`, is version 17 (the others are
+version 16), and a change in place would leave that file and the development
+builds that wrote version 17 reading the pair as absent and dropping it on a
+re-save.
 
 ## Rules for writers that edit
 
@@ -434,7 +450,7 @@ them true (proposed, except where marked decided):
   coordinates clamped to the old texel centres. Where the result has an
   included texel but no included centre texel, or a height that is not
   finite or whose magnitude is over `1`, the
-  [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
+  [fallback for a resampling edit](#fallback-for-a-resampling-edit)
   applies.
 - **Restoring the gauge after a slide** (proposed). A resize keeps the centre
   where it was, but a slide moves it to a place on the stored surface whose
@@ -448,7 +464,7 @@ them true (proposed, except where marked decided):
   resampled field has an included texel but no included centre texel, or a
   height after the subtraction that is not finite or whose magnitude is over
   `1`, the
-  [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
+  [fallback for a resampling edit](#fallback-for-a-resampling-edit)
   applies.
 - **Spinning the patch about its normal** turns the texel grid, and resamples
   the field and the bits the same way.
@@ -456,13 +472,11 @@ them true (proposed, except where marked decided):
   Since the normal is the frame's `u × v`, a reversal changes the frame's
   axes, and the texels move with them, so that each texel keeps its world
   position: negating `v` reverses the rows, for example.
-- **Tilting the normal** invalidates the field, unless the writer folds the
-  tilt into the heights (resamples the old surface into the new frame), with
-  the [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
-  where that leaves an included texel but no included centre texel, or a
-  height that is not finite or whose magnitude is over `1`. What an invalidated field stores is proposed: the flat default,
-  every texel included at height `0` and every bit `1`, which is what a
-  version 17 file reads as.
+- **Tilting the normal** resamples the field from the old surface along the
+  new normal (decided), as [Turning the normal](#turning-the-normal) says,
+  with the [fallback for a resampling edit](#fallback-for-a-resampling-edit)
+  where the result has an included texel but no included centre texel, or a
+  height that is not finite or whose magnitude is over `1`.
 - **Converting a point between finite and infinity** sets every included
   texel's height to `0`, keeps the exclusions and keeps the bits.
 - **Zeroing a point's patch frame** zeroes its rows in both arrays.
@@ -504,24 +518,90 @@ centre texel's centre is the corner of the four old centre texels), where
 `R` is halved, where the half-extent doubles at an even `R`, and at an even
 `R` under a spin of 45° plus a multiple of 90°.
 
-### Fallback for a resampling edit (proposed)
+### Fallback for a resampling edit
 
-An edit that resamples the field can produce a patch the format cannot hold:
+Decided. An edit that resamples the field can produce a patch the format cannot hold:
 one with an included texel and no included centre texel, which a reader
 refuses, or with an included height that is not finite or whose magnitude
 is over `1`, which the [encoder](#encoding) refuses. Where it would, the writer stores the
 flat default for that patch instead, every texel included at height `0`, and
 the default visibility rows for its observations, `1` at every texel. Either
 state says the resampled surface does not hold the point at the centre
-within the field's range, so the field no longer describes the patch, and
-the flat default is what an invalidated field stores under the tilt rule;
+within the field's range, so the field no longer describes the patch;
 excluding only the offending texels would state that they are not the
 surface, which nothing measured.
 
 After every resampling edit (a slide, a resize, a spin, a change of `R`, a
-folded tilt), the writer checks the result, and where it holds an included
+tilt), the writer checks the result, and where it holds an included
 texel but no included centre texel, or an included height that is not
 finite or whose magnitude is over `1`, this fallback applies.
+
+### Turning the normal
+
+A tilt turns the patch frame about the point, so the normal changes. The
+field is resampled from the surface it describes (decided): the old field is
+formed into a surface, each included texel displaced along the old normal by
+its height, and that surface is read again on the new frame's texel grid,
+along the new normal. A new texel where the old surface gives no value is
+excluded (decided). The details below are proposed.
+
+**The old surface.** With the old frame `u`, `v`, normal `n` and half-extent
+`e`, the old surface is the set of points `C + s·u + t·v + h(s, t) · e · n`,
+`C` the point's position and `h` the old field read by the
+[interpolation rule](#interpolation-proposed), defined where that rule puts
+`(s, t)` on the surface and `|s|, |t| ≤ 1`. It holds one height for each
+`(s, t)`.
+
+**A new texel's line.** With the new frame `u′`, `v′`, normal `n′` and
+half-extent `e′`, new texel `(y, x)` at `(s′, t′)` lies on the line
+`L(λ) = C + s′·u′ + t′·v′ + λ · e′ · n′`, and its new height is the `λ` at
+which the line meets the old surface. Written in the old frame,
+`L(λ) − C = s(λ)·u + t(λ)·v + η(λ)·e·n`, where `s`, `t` and `η` are affine in
+`λ` (a 3 × 3 solve, since `u`, `v`, `n` are independent for a frame that gives
+a normal). The line meets the surface where `g(λ) = h(s(λ), t(λ)) − η(λ)` is
+`0`.
+
+**Finding the intersection.** The writer computes in binary64 and starts at
+the flat intersection, the `λ₀` at which `η(λ₀) = 0`. It then iterates
+`λ₍ₖ₊₁₎ = λₖ + g(λₖ) / η′`, `η′` the constant rate at which `η` grows along the
+line, which is a fixed-point iteration on the height. It stops when
+`|λ₍ₖ₊₁₎ − λₖ|` is under `10⁻⁶`, and after at most 32 steps. The iteration
+converges where the line is steeper than the surface it crosses, which is
+where a single intersection near the flat one is well defined.
+
+**Excluded.** The new texel is excluded, with every bit `0`, where:
+
+- the iteration does not converge within its steps, or a step leaves
+  `(s, t)` outside the old square or off the old surface;
+- the converged `(s, t)` is outside the old square, or not on the old surface
+  by the interpolation rule;
+- the line meets the surface more than once: the writer samples `g` along the
+  line at the old texel spacing, over the part of the line inside the old
+  square with `|η| ≤ 1`, and a second change of sign excludes the texel, since
+  the surface is then not single-valued as seen along the new normal.
+
+**Included.** Otherwise the new texel's height is `λ`, in the new
+half-extents, and it takes its exclusion and its visibility bits from the old
+texel under the intersection point `(s, t)`, by the
+[nearest-texel rule and its ties](#exclusion-and-bits-from-the-old-grid-proposed).
+
+**The gauge.** The centre's line passes through the point, `λ₀ = 0` there,
+and the old surface's height at the centre is `0` when the old centre was on
+the surface, so the iteration stops at once: the centre stays where it is and
+its height stays `0`, to within the old field's rounding. A patch with no
+included texel stays all excluded. A patch whose resampled field has an
+included texel and no included centre texel takes the
+[fallback](#fallback-for-a-resampling-edit), as does one with a height that
+is not finite or over `1` in magnitude. A tilt by an angle `a` changes the
+height of a texel at distance `d` half-extents from the centre by about
+`d · tan a` half-extents, so a large tilt can take the corners past `1`.
+
+**What a tilt leaves excluded.** A tilt excludes where the old surface gives
+no value along the new normal: near the square's edge, where the turned grid
+reaches past the old square, and beside steep parts of the surface. A writer
+that measures the field again, such as a normal step run on the patch after
+its normal has turned, may include those texels again; nothing in the field
+records why a texel was excluded.
 
 ## Interpolation (proposed)
 
@@ -578,14 +658,17 @@ pressure on three things:
   needs a size derived from the included texels instead.
 - **Coarser texels and height steps.** A larger square at the same `R` has
   larger texels on the surface, and, since heights are in half-extents,
-  coarser height steps in world units. This bears on the resolution question
-  ([Open questions](#open-questions)).
+  coarser height steps in world units. The field's `R` is the bitmap's, so
+  such a square stores its surface more coarsely; that is a consequence of
+  the larger square, not a reason for the field to take another `R`.
 - **The centre texels stay included.** The square stays centred on the point,
   so however the included region is shaped, it must contain a centre texel
   ([Gauge](#gauge)): an asymmetric region can reach far to one side of the
   point, but not leave the point out.
 
-## Raw size
+## Size
+
+### Raw size
 
 The raw sizes are `R²` bytes per point for the field and `⌈R² / 8⌉` bytes per
 observation for the bits:
@@ -605,11 +688,70 @@ For scale, uncompressed:
 Both files hold no bitmaps (`patch_bitmap_resolution` `null`) and record
 their observation readings at resolution 24.
 
-The compressed sizes are not measured. A flat patch is a row of zeros and a
-fully visible observation a row of `0xFF` bytes, both of which compress to a
-few bytes; measured heights carry noise in the low codes and will not
-compress far. The cost at the bitmap's resolution has to be measured on real
-fields before the format is fixed.
+### Measured size
+
+**Conditions.** zstd at level 3, each array compressed whole, at `R = 24`.
+The fields are what one run of the
+[masked-plane normal](../core/bench/masked-plane-normal.md) step wrote for
+each point, mapped to texels by the class mapping in
+[Open questions](#open-questions) § "How a cell-based normal step would
+write the field", with the visibility bits `1` at every included texel. The
+numbers describe what that step writes today, not a limit of the format. The
+points are every point of four checked-in ground-truth files
+(`seoul_bull_sculpture_ground_truth_v02`, `kerry_park_ground_truth_v02`,
+`dino_dog_toy_ground_truth_v01` and `seattle_backyard_ground_truth_v01`), and a
+300-point sample of a reconstruction of 38,853 points with patch bitmaps,
+made from 4K photographs.
+
+| | seoul_bull | kerry_park | dino_dog_toy | seattle_backyard | 38,853-point reconstruction |
+|---|---|---|---|---|---|
+| Height array, bytes per point | 289 | 317 | 407 | 390 | 340 |
+| The current file, bytes per point | 201 (minimal) | 312 (minimal) | 496 (minimal) | 302 (minimal) | with bitmaps |
+| The pair, as a share of the current file | +154% | +110% | +89% | +137% | about +20% |
+
+- **Default patches.** A file whose every patch holds the flat default
+  stores the height array in under 0.1 byte per point.
+- **Exclusion alone.** With the measured exclusions and every height set to
+  `0`, the height array takes 28 to 52 bytes per point.
+- **Visibility.** With `1` at every included texel, the visibility array
+  takes 1.7 to 8.7 bytes per observation.
+- **Why the heights cost this much.** The height arrays are 67% to 84% of
+  their raw 576 bytes per point: the stored heights vary at the scale of a
+  texel, so they compress little. A reversible filter that predicts each code
+  from its neighbours, applied before zstd, made the array 17% to 26% smaller
+  on the four ground truths and about 3% smaller on the large reconstruction;
+  it is not proposed. A writer that stores smoother heights would pay less;
+  that is not measured.
+- **What the content did.** The fallback for a height out of range flattened
+  0.7% to 20% of the patches, and the centre rule (no included centre texel)
+  up to 18% on the large reconstruction. The curve's round-trip error on the
+  measured heights was at most 0.0069 half-extents, with an RMS of 0.0009 to
+  0.0015.
+
+At `R = 24` the pair roughly doubles a minimal file when every patch carries
+a measured field.
+
+## The observation readings
+
+The format spec defines each observation's readings (its ZNCC
+self-similarity ellipse, the angle, tilt and zoom of its render, and its plain
+and blur-matched scores against the stored bitmap) on its own `R × R` render,
+through the point's flat patch re-anchored on the observation's keypoint. It
+says the stored bitmap's alpha is `0` on the samples that fall off the
+reference observation's photograph, and it does not say which samples of an
+observation's render a reading covers where part of the patch falls outside
+that observation's photograph. The readings this repository writes leave out
+samples without data (off the photograph, or alpha `0` in the bitmap): the
+self-similarity reading reads only the samples with data, and the scores are
+taken over the samples with data in both the render and the bitmap
+([zncc-self-similarity-radius.md](../core/patch/zncc-self-similarity-radius.md),
+[blur-matched-zncc.md](../core/patch/blur-matched-zncc.md) § "Scores against
+the stored bitmap").
+
+With a patch surface the readings are redefined (decided), as part of the
+change that implements this version: each is taken over the included texels
+the observation's visibility bits mark visible, on a render that follows the
+surface. This draft does not design the new readings.
 
 ## What the implementing change owes
 
@@ -652,62 +794,35 @@ lists, landed together:
 8. The Python surface in `sfmtool.fileio` with the same I/O shape as the other
    columns, the in-memory reconstruction's columns and their read-only
    getters, `clone_with_changes`, and the writers' editing rules.
-9. Glossary entries for **patch surface**, **height field**, **excluded
+9. The observation readings redefined, in the format spec and in their
+   writers, to be taken over the included, visible texels against the render
+   that follows the surface, with the samples a reading covers stated in the
+   format spec, including those off the photograph, and with what
+   `observation_reading_options` records about the render
+   ([The observation readings](#the-observation-readings)).
+10. Glossary entries for **patch surface**, **height field**, **excluded
    texel** and **visibility bits**.
-10. The release notes line.
+11. The release notes line.
 
 ## Open questions
 
-- **Version 18, or version 17 changed in place.** Version 17 is unreleased,
-  and the format spec's § "Version 16 → Version 17" changed it in place
-  twice for that reason. Since then
-  `seattle_backyard_ground_truth_v01.sfmr` has been checked in at version 17,
-  so a change in place would leave a checked-in file and development builds
-  that read the pair as absent and would drop it on a re-save. This draft
-  uses 18.
-- **A reason for the field's resolution to differ from the bitmap's.** The
-  field's raw cost grows with `R²`, while the information a writer has may be
-  much coarser than the texture: the masked-plane normal measures heights on
-  cells, about 4 to 20 cell positions across the patch square (estimated
-  under "How a cell-based normal step would write the field" below). If the bitmaps become
-  sharper by a larger `R`, the field grows with them. The format spec holds
-  one `R` per file and lets it differ between files; the checked-in ground
-  truths store no bitmaps, and those that record observation readings record
-  them at 24; the project's fleet of cluster-patches files (`.matches`) is at
-  12, as two-tier-patch-density.md records, while `sfm cluster-patches`
-  defaults to 25;
-  [two-tier-patch-density.md](two-tier-patch-density.md) proposes a coarse
-  and a fine tier over the same half-extent, and
-  [sharper-patch-bitmap.md](sharper-patch-bitmap.md) lists choosing `R` per
-  track from its footprints as a separate change. Under the decided rule the
-  field follows the bitmap's `R` in each case. Squares made larger than their
-  surface (see [What the definition leads to](#what-the-definition-leads-to-squares-larger-than-their-surface))
-  push the other way: at the same `R` their texels and height steps are
-  coarser on the surface, so keeping the surface's own detail needs a larger
-  `R`.
-- **Compressed cost.** Not measured; owed at the bitmap's resolution, on real
-  fields, before the format is fixed.
 - **The interpolation rule.** Bilinear with clamped edges and renormalised
   weights beside excluded texels is proposed. A renderer whose Jacobian reads
   the derivative may want a surface whose derivative is continuous
   (bicubic, or a smoothed bilinear), and the rule beside an excluded texel
   decides how a render behaves at an occlusion edge.
-- **Edits that would leave a patch the format cannot hold.** After a slide,
-  subtracting the new centre height and moving the point along the normal is
-  proposed; the alternative there is to keep the field without restoring the
-  gauge and accept a centre height that is not `0`. For every edit that
-  resamples the field (a slide, a resize, a spin, a change of `R`, a folded
-  tilt), the flat default is proposed where the result has an included
-  texel but no included centre texel, or a height that is not finite or
-  whose magnitude is over `1`; the alternative is to refuse the edit
-  instead. For an edit that sets texels directly, refusal is proposed. The
-  choice for resampling edits is the maintainer's.
-- **What a tilt stores.** The flat default is proposed. The alternatives are
-  to keep the exclusions and the bits and reset only the heights, since an
-  occluder's place on the square moves little under a small tilt, or to
-  exclude every texel. The flat default makes every consumer see what it sees
-  in a version 17 file; keeping the exclusions keeps the information that is
-  costly to measure.
+- **The gauge after a slide.** Subtracting the new centre height and moving
+  the point along the normal is proposed; the alternative is to keep the
+  field without restoring the gauge and accept a centre height that is not
+  `0`. For an edit that sets texels directly, refusal is proposed.
+- **Excluding out-of-range texels instead of flattening the patch.** A tilt
+  by `a` changes a height `d` half-extents from the centre by about
+  `d · tan a`, so a tilt can take edge heights past `1`, and the decided
+  fallback then makes the whole patch flat. Whether a texel whose resampled
+  height is over `1` in magnitude should be excluded instead, keeping the
+  rest of the field, is open. On the measured fields the fallback for a
+  height out of range flattened 0.7% to 20% of the patches
+  ([Measured size](#measured-size)).
 - **No per-texel confidence.** A texel interpolated from its neighbours and a
   measured one look the same. Whether a consumer needs to tell them apart
   (to weight a fit, or to choose which texels to measure again) is open.
@@ -742,10 +857,6 @@ lists, landed together:
   bitmap is: the format spec defines it as the render of the reference
   observation alone. A fill needs that definition changed, and perhaps a way
   to mark the filled texels (the alpha channel, or the reference's bits).
-- **Readings on a surface render.** The observation readings are records of
-  a render, under `observation_reading_options`. Once renders follow the
-  surface, a reading taken on a flat render and one taken on a surface render
-  are not comparable, so the options may need to record which the render was.
 - **Rendering onto the stored surface.** A normal step could render the views
   onto the stored surface and measure only what remains. That is a change to
   the core steps, outside this format draft.
