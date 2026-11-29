@@ -371,9 +371,9 @@ accepts, and the format spec presents its versions in the shape that spec
 gives. A reader accepts the current version and every version the previous
 release wrote; an older version that some release wrote stops being read one
 release after the release notes announce it, and one that no release wrote
-may stop being read at any release. This exists because a file outlives the code that
-wrote it: without a version change an older reader misreads a newer file
-instead of refusing it, and without a fixed rule for keeping and dropping
+may stop being read at any release. This exists because a file outlives the
+code that wrote it: without a version change an older reader misreads a newer
+file instead of refusing it, and without a fixed rule for keeping and dropping
 versions a user cannot know which release still reads their files.
 
 Report a change to a format's entries, keys, legends, meanings or hash

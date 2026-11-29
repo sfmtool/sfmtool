@@ -7,9 +7,8 @@ needs a new version and when it does not, what a version change consists of
 (the constant, the writer, the reader, `sfm ws upgrade`, the tests, the
 format spec and the release notes), which older versions a reader accepts,
 how a version stops being read, when the checked-in test data is rewritten
-at the current version, and how a format
-spec presents its versions. It holds for all five formats; each format spec
-says what its own versions are.
+at the current version, and how a format spec presents its versions. It holds
+for all five formats; each format spec says what its own versions are.
 
 ## Where the versions are
 
