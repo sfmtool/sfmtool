@@ -467,12 +467,13 @@ fn a_file_with_a_patch_surface_opens_with_it_and_saves_it() {
         data.point_indexes.as_slice().unwrap(),
     )
     .unwrap();
-    // Measured: each finite point excludes its corner texel, whose bit goes
-    // to 0, and holds a height of its own at another texel. Every point at
-    // infinity stays unmeasured.
+    // Measured: each finite point but every fifth excludes its corner texel,
+    // whose bit goes to 0, and holds a height of its own at another texel.
+    // Every fifth point and every point at infinity stays unmeasured.
     let point_indexes = data.point_indexes.to_vec();
+    let measured = |p: usize| !p.is_multiple_of(5) && data.positions_xyzw[[p, 3]] != 0.0;
     for p in 0..surface.heights_y_x.shape()[0] {
-        if data.positions_xyzw[[p, 3]] != 0.0 {
+        if measured(p) {
             surface.heights_y_x[[p, 0, 0]] = sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED;
             surface.heights_y_x[[p, 1, 1]] = (p % 50) as i8 + 1;
             surface.status[p] = sfmtool_sfmr_format::PatchSurfaceStatus::Measured.code();
@@ -480,7 +481,7 @@ fn a_file_with_a_patch_surface_opens_with_it_and_saves_it() {
     }
     assert!(surface.status.iter().any(|&s| s == 0) && surface.status.iter().any(|&s| s == 1));
     for (j, &p) in point_indexes.iter().enumerate() {
-        if data.positions_xyzw[[p as usize, 3]] != 0.0 {
+        if measured(p as usize) {
             surface.visibility_y_x_bits[[j, 0]] &= !1;
         }
     }
