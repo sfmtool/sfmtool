@@ -138,9 +138,12 @@ rows are the old surface read from the new frame:
   observation's bits the default row) or keeping the rows moves the patch by
   less than `PATCH_SURFACE_KEEP_TEXELS`, a twentieth of a texel
   ([Resampling a moved patch](#resampling-a-moved-patch)). The default
-  surface is what a value with no surface means, in any frame, so it stays
-  the default of the new frame, and a value holding default rows comes out of
-  an edit as one holding none would. A similarity scales `u`, `v` and the half-extent `e = sqrt(|u × v|)` by one
+  surface is the one row the rule keeps for what it holds rather than for how
+  its frame moved: the format defines it as meaning the same as no surface, in
+  any frame, so it stays the default of the new frame, and a value holding
+  default rows comes out of an edit as one holding none would. A row that
+  differs from it in one code or one observation's bits is not the default
+  and is carried like any other. A similarity scales `u`, `v` and the half-extent `e = sqrt(|u × v|)` by one
   factor `s > 0` and turns them by one rotation, so `n = normalize(u × v)`
   turns with them and the place `C + s·u + t·v + h·e·n` of every texel moves
   with the map; the heights `h` are unchanged. A point at infinity holds only
@@ -159,9 +162,10 @@ rows are the old surface read from the new frame:
   its old rows describe read again from its new frame: each new texel's
   height is where the line along the new normal through its place on the new
   square meets the old surface, and a texel whose line meets no included part
-  of it is excluded. A patch whose every included code is `0` lies in its own
-  plane and stays flat: its new texels take their inclusion and bits from the
-  old texel under where their line meets that plane, at height `0`.
+  of it is excluded. Every row but the default surface is read this way,
+  whatever its codes hold: a flat patch with an excluded texel or bits other
+  than the default is a measured plane, and under a turn it becomes the tilted
+  plane its old rows describe.
 - **Reset.** A patch is reset to the default surface, every texel included at
   height `0` and every bit of its observations `1`, or the zero rows of a
   point with no patch surface (no patch, or a degenerate frame), where the
@@ -262,11 +266,14 @@ case the patch is reset; a patch that a resample would leave with no
 included texel at all is a patch with fewer than half. A later normal step
 decides again what is included; the resample fills no hole.
 
-**Points at infinity.** A patch at infinity is a region of directions, its
-codes `0` and excluded. Its keep test measures the directions
-`d + s·u + t·v`, and its resample carries each new texel's direction along its
-ray onto the old patch's tangent plane, where the old texel nearest its
-landing place gives its inclusion and its bits; every included code stays `0`.
+**Points at infinity.** A patch at infinity is a region of directions, and
+the format gives its codes only `0` and excluded, since a height along its
+normal has no meaning, so only its inclusion and bits can be carried. Its keep
+test measures the directions `d + s·u + t·v`, and its resample carries each
+new texel's direction along its ray onto the old patch's tangent plane, where
+the old texel nearest its landing place gives its inclusion and its bits;
+every included code stays `0`. This is the resample of every patch at
+infinity, whatever its mask.
 
 **Numerical hazards.**
 

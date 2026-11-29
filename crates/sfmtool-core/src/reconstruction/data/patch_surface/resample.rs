@@ -377,42 +377,6 @@ fn refine_root(
     None
 }
 
-/// The inclusion of a patch read from the new frame in the old patch's own
-/// plane, for a finite patch whose every included code is `0`: each new
-/// texel's place on the new square, carried along the new normal onto the old
-/// plane, takes the old texel nearest where it lands, at height `0`, so a
-/// flat patch stays flat in its new frame; `None` off the old square or
-/// nearest an excluded texel.
-pub(super) fn resample_flat(
-    old: &Frame,
-    old_heights: &[i8],
-    new: &Frame,
-    r: usize,
-    out: &mut [Reading],
-) {
-    out.fill(None);
-    let surface = OldSurface {
-        heights: &old_heights
-            .iter()
-            .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
-            .collect::<Vec<_>>(),
-        r,
-    };
-    let dc = new.centre - old.centre;
-    let step = new.normal * new.half_extent;
-    let zb = step.dot(&old.normal);
-    for (i, slot) in out.iter_mut().enumerate() {
-        let (s1, t1) = texel_centre(i, r);
-        let start = dc + new.u * s1 + new.v * t1;
-        let lambda = -start.dot(&old.normal) / zb;
-        if !lambda.is_finite() {
-            continue;
-        }
-        let (s, t) = old.plane_coordinates(&(start + step * lambda));
-        *slot = surface.height(s, t).map(|(_, j)| (0.0, j));
-    }
-}
-
 /// The inclusion of a point at infinity read from the new frame: each new
 /// texel's direction `d′ + s′·u′ + t′·v′`, carried along its ray onto the old
 /// patch's tangent plane, takes the old texel nearest where it lands, at

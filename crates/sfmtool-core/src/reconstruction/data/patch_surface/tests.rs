@@ -180,57 +180,111 @@ fn a_patch_keeps_its_rows_where_its_frame_moved_less_than_the_threshold() {
     }
 }
 
-/// A flat patch whose bits are not the default, or which excludes a texel,
-/// is not the default surface, so a moved frame reads it again; it lies in
-/// its own plane, so its heights stay `0` even under a turn, and its
-/// inclusion and bits follow the plane. Under one shift of three texels both
-/// lose the same three uncovered columns, and the excluded texel only itself.
+/// A flat patch that is not the default surface is a measured plane: it goes
+/// through the same rule as any other row, so it is not kept under a large
+/// move, and its result changes continuously with its codes. Under a 20°
+/// tilt, a 3-texel shift and a resize, a flat patch with one excluded texel
+/// and the same patch with one more texel at code 1 come out with the same
+/// excluded set and heights within two code steps, away from the texels the
+/// changed one is read into.
 #[test]
-fn a_flat_patch_that_is_not_the_default_stays_flat_and_follows_its_plane() {
-    let old = square();
-    let flat = vec![0i8; R * R];
-    let mut cornered = flat.clone();
-    cornered[7] = PATCH_HEIGHT_EXCLUDED;
-    let new = shifted(old, 3.0);
-    let excluded = |h: &[i8]| h.iter().filter(|&&c| c == PATCH_HEIGHT_EXCLUDED).count();
-    let (carry, heights) = carried(&old, &flat, &new);
-    assert!(
-        matches!(carry, PatchSurfaceCarry::Resample { .. }),
-        "{carry:?}"
-    );
-    assert_eq!(excluded(&heights), 3 * R, "the uncovered strip");
-    assert!(heights
-        .iter()
-        .all(|&c| c == 0 || c == PATCH_HEIGHT_EXCLUDED));
-    let (_, heights) = carried(&old, &cornered, &new);
-    assert_eq!(
-        excluded(&heights),
-        3 * R + 1,
-        "the strip and the corner, moved"
-    );
-    assert_eq!(heights[4], PATCH_HEIGHT_EXCLUDED);
-    // The bits follow the shift.
-    let old_bits: Vec<bool> = (0..R * R).map(|i| i % 3 != 0).collect();
-    let old_row = sfmtool_sfmr_format::pack_visibility_bits(&old_bits);
-    let (carry, heights) = carried(&old, &flat, &new);
-    let mut bits = vec![0u8; old_row.len()];
-    carry_visibility_row(&carry, &new, &heights, Some(&old_row), &mut bits);
-    let expected: Vec<bool> = (0..R * R)
-        .map(|i| i % R + 3 < R && old_bits[i + 3])
-        .collect();
-    assert_eq!(bits, sfmtool_sfmr_format::pack_visibility_bits(&expected));
-    // Turned by 20°: still flat, nothing invented.
+fn a_flat_patch_that_is_not_the_default_is_carried_like_any_other() {
+    let r = 24;
+    let mut flat = vec![0i8; r * r];
+    flat[r - 1] = PATCH_HEIGHT_EXCLUDED;
+    let changed = 16 * r + 16;
+    let mut bumped = flat.clone();
+    bumped[changed] = 1;
     let a = 20f32.to_radians();
-    let turned = StoredPatchFrame {
-        u: [0.125 * a.cos(), 0.0, 0.125 * a.sin()],
-        ..old
+    let moves = [
+        (
+            "tilt",
+            StoredPatchFrame {
+                v: [0.0, a.cos(), a.sin()],
+                ..unit()
+            },
+        ),
+        (
+            "shift",
+            StoredPatchFrame {
+                position: [3.0 * 2.0 / r as f64, 0.0, 0.0],
+                ..unit()
+            },
+        ),
+        (
+            "resize",
+            StoredPatchFrame {
+                u: [1.25, 0.0, 0.0],
+                v: [0.0, 1.25, 0.0],
+                ..unit()
+            },
+        ),
+    ];
+    let near = |j: u32| {
+        let j = j as usize;
+        (j % r).abs_diff(changed % r) <= 1 && (j / r).abs_diff(changed / r) <= 1
     };
-    let (carry, heights) = carried(&old, &flat, &turned);
+    for (name, new) in moves {
+        let (flat_carry, flat_heights) = carried(&unit(), &flat, &new);
+        let (bumped_carry, bumped_heights) = carried(&unit(), &bumped, &new);
+        let (PatchSurfaceCarry::Resample { sources }, PatchSurfaceCarry::Resample { .. }) =
+            (&flat_carry, &bumped_carry)
+        else {
+            panic!("{name}: {flat_carry:?}, {bumped_carry:?}");
+        };
+        let mut compared = 0;
+        for (i, ((&f, &b), source)) in flat_heights
+            .iter()
+            .zip(&bumped_heights)
+            .zip(sources)
+            .enumerate()
+        {
+            if source.is_some_and(near) {
+                continue;
+            }
+            assert_eq!(
+                f == PATCH_HEIGHT_EXCLUDED,
+                b == PATCH_HEIGHT_EXCLUDED,
+                "{name} texel {i}: {f} against {b}"
+            );
+            if f != PATCH_HEIGHT_EXCLUDED {
+                assert!(
+                    (i32::from(f) - i32::from(b)).abs() <= 2,
+                    "{name} texel {i}: {f} against {b}"
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > r * r / 2, "{name}: {compared}");
+        if name == "tilt" {
+            // Turned, the measured plane becomes a tilted one.
+            assert!(
+                flat_heights
+                    .iter()
+                    .any(|&c| c != 0 && c != PATCH_HEIGHT_EXCLUDED),
+                "the tilted flat patch reads the old plane's slope"
+            );
+        }
+    }
+    // A row of zeros whose bits are not all the default row is not the
+    // default surface either, and is not kept under a large move.
+    let zeros = vec![0i8; r * r];
+    let not_default = OldPatchRows {
+        frame: &unit(),
+        heights: &zeros,
+        default_visibility: false,
+    };
+    let mut heights = vec![99i8; r * r];
+    let carry = carry_patch_surface_rows(
+        Some(not_default),
+        &moves[0].1,
+        PatchFrameEdit::Compared,
+        &mut heights,
+    );
     assert!(
         matches!(carry, PatchSurfaceCarry::Resample { .. }),
         "{carry:?}"
     );
-    assert!(heights.iter().all(|&c| c == 0), "{heights:?}");
 }
 
 /// A move of two whole texels along `u` reads each new texel from the old

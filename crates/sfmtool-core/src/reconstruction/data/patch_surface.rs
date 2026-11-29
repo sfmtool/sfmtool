@@ -168,12 +168,11 @@ pub enum PatchSurfaceCarry {
 ///   [`PATCH_SURFACE_KEEP_TEXELS`] new texel widths from its old place;
 /// - otherwise, for [`PatchFrameEdit::Compared`], the surface the old rows
 ///   describe in space is read again from the new frame along its normal
-///   (directions onto the old patch's tangent plane at infinity, and the old
-///   plane itself for a patch whose every included code is `0`, which stays
-///   flat), a texel the old surface does not cover excluded and the heights
-///   measured from the new centre. The result is kept unless it has fewer
-///   than [`PATCH_SURFACE_MIN_RESAMPLED_SHARE`] of the old included texels or
-///   no included centre texel.
+///   (directions onto the old patch's tangent plane at infinity), a texel the
+///   old surface does not cover excluded and the heights measured from the
+///   new centre. The result is kept unless it has fewer than
+///   [`PATCH_SURFACE_MIN_RESAMPLED_SHARE`] of the old included texels or no
+///   included centre texel.
 ///
 /// Every other patch is reset: every code `0`, which is every texel included
 /// at height `0` for a point with a patch surface and the zero row for a
@@ -271,12 +270,6 @@ fn keep_or_resample(
     let mut readings = vec![None; row.len()];
     if new.w == 0.0 {
         resample::resample_at_infinity(&old_frame, row, &new_frame, r, &mut readings);
-    } else if row.iter().all(|&c| c == 0 || c == PATCH_HEIGHT_EXCLUDED) {
-        // A flat patch lies in its own plane: read from a turned frame as a
-        // measured surface, its square would become a tilted plane nothing
-        // measured, so its inclusion and bits follow the plane and its
-        // heights stay `0`.
-        resample::resample_flat(&old_frame, row, &new_frame, r, &mut readings);
     } else {
         resample::resample_finite(&old_frame, row, &new_frame, r, &mut readings);
     }
