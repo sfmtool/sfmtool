@@ -92,14 +92,40 @@ pub enum PatchFrameEdit {
     ///
     /// [`SfmrReconstruction::apply_se3_transform`]: super::SfmrReconstruction::apply_se3_transform
     PositiveSimilarity,
-    /// One map of space that the rows cannot follow moves every frame, as
-    /// [`SfmrReconstruction::apply_se3_transform`] does with a negative or
-    /// zero `scale`: the old frames are not in the new frames' space, so a
-    /// patch keeps its rows only where its frame is unchanged and is reset
-    /// otherwise.
+    /// One similarity of negative scale maps every patch's centre, `u` and `v`
+    /// alike, as [`SfmrReconstruction::apply_se3_transform`] does with a
+    /// negative `scale` `−k`: `C′ = −k·R·C + t`, `u′ = −k·R·u`, `v′ = −k·R·v`.
+    /// The normal `u′ × v′ = k²·R·(u × v)` turns with `R` while every place is
+    /// turned and negated, so texel `(s, t)` of the new frame is the image of
+    /// texel `(s, t)` of the old one with its height negated: every included
+    /// code is negated, `−128` stays, and every observation keeps its bits. A
+    /// point at infinity, which the transform only turns (`d′ = R·d`,
+    /// `u′ = R·u`, `v′ = R·v`), keeps its rows.
     ///
     /// [`SfmrReconstruction::apply_se3_transform`]: super::SfmrReconstruction::apply_se3_transform
     Reflection,
+}
+
+/// A patch's rows before an edit, as [`carry_patch_surface_rows`] reads them.
+#[derive(Debug, Clone, Copy)]
+pub struct OldPatchRows<'a> {
+    /// The patch frame before the edit.
+    pub frame: &'a StoredPatchFrame,
+    /// Its height row, `R²` codes.
+    pub heights: &'a [i8],
+    /// Whether every observation's visibility bits are the default row of
+    /// `heights` ([`sfmtool_sfmr_format::default_visibility_row`]): with every
+    /// code `0` as well, the rows are the default surface.
+    pub default_visibility: bool,
+}
+
+impl OldPatchRows<'_> {
+    /// Whether the rows are the default surface: every code `0` and every
+    /// observation's bits the default row, which a value with no surface
+    /// means too.
+    fn is_default_surface(&self) -> bool {
+        self.default_visibility && self.heights.iter().all(|&c| c == 0)
+    }
 }
 
 /// What [`carry_patch_surface_rows`] did with a patch.
@@ -107,6 +133,10 @@ pub enum PatchFrameEdit {
 pub enum PatchSurfaceCarry {
     /// The old rows describe the new patch, and were kept.
     Keep,
+    /// The patch was carried through a reflection
+    /// ([`PatchFrameEdit::Reflection`]): every height negated, and every
+    /// observation keeps its bits.
+    Reflected,
     /// The old surface was read again from the new frame. `sources[i]` is the
     /// old texel whose visibility bits new texel `i` takes, `None` at an
     /// excluded texel.
@@ -123,26 +153,27 @@ pub enum PatchSurfaceCarry {
 /// The height row of one patch after an edit, written into `heights` (`R²`
 /// codes), and what was done to its old rows.
 ///
-/// `old` is the patch's frame and height row before the edit, at the same
-/// resolution, or `None` where the edit cannot say which old patch the new one
-/// is (a new point, or a resolution that changed). Where the new patch has a
-/// patch surface, the old one had one, and both are finite or both at
-/// infinity:
+/// `old` is the patch's rows before the edit, at the same resolution, or
+/// `None` where the edit cannot say which old patch the new one is (a new
+/// point, or a resolution that changed). Where the new patch has a patch
+/// surface, the old one had one, and both are finite or both at infinity:
 ///
+/// - for [`PatchFrameEdit::Reflection`] a finite patch's codes are negated
+///   ([`PatchSurfaceCarry::Reflected`]) and a patch at infinity keeps them;
 /// - the rows are kept where the frames are equal, where `edit` is
 ///   [`PatchFrameEdit::PositiveSimilarity`], or, for
-///   [`PatchFrameEdit::Compared`], where every code is `0` (every texel
-///   included on the flat square, as the default surface and a value with no
-///   surface are, in any frame) or the old codes read in the new frame put
-///   every included texel less than [`PATCH_SURFACE_KEEP_TEXELS`] new texel
-///   widths from its old place;
+///   [`PatchFrameEdit::Compared`], where they are the default surface (which
+///   says the same in any frame, as a value with no surface does) or the old
+///   codes read in the new frame put every included texel less than
+///   [`PATCH_SURFACE_KEEP_TEXELS`] new texel widths from its old place;
 /// - otherwise, for [`PatchFrameEdit::Compared`], the surface the old rows
 ///   describe in space is read again from the new frame along its normal
-///   (directions onto the old patch's tangent plane at infinity), a texel the
-///   old surface does not cover excluded and the heights measured from the
-///   new centre. The result is kept unless it has fewer than
-///   [`PATCH_SURFACE_MIN_RESAMPLED_SHARE`] of the old included texels or no
-///   included centre texel.
+///   (directions onto the old patch's tangent plane at infinity, and the old
+///   plane itself for a patch whose every included code is `0`, which stays
+///   flat), a texel the old surface does not cover excluded and the heights
+///   measured from the new centre. The result is kept unless it has fewer
+///   than [`PATCH_SURFACE_MIN_RESAMPLED_SHARE`] of the old included texels or
+///   no included centre texel.
 ///
 /// Every other patch is reset: every code `0`, which is every texel included
 /// at height `0` for a point with a patch surface and the zero row for a
@@ -154,7 +185,8 @@ pub enum PatchSurfaceCarry {
 ///
 /// ```
 /// use sfmtool_core::reconstruction::{
-///     carry_patch_surface_rows, PatchFrameEdit, PatchSurfaceCarry, StoredPatchFrame,
+///     carry_patch_surface_rows, OldPatchRows, PatchFrameEdit, PatchSurfaceCarry,
+///     StoredPatchFrame,
 /// };
 /// let old = StoredPatchFrame {
 ///     position: [0.0, 0.0, 5.0],
@@ -163,37 +195,49 @@ pub enum PatchSurfaceCarry {
 ///     v: [0.0, 0.1, 0.0],
 /// };
 /// let rows = [-128i8, 3, 5, 0];
+/// let rows_of = |frame| OldPatchRows { frame, heights: &rows, default_visibility: false };
 /// let mut heights = [0i8; 4];
 /// // A move of a thousandth of a texel along `u` keeps the rows.
 /// let nudged = StoredPatchFrame { position: [0.0001, 0.0, 5.0], ..old };
-/// let carry = carry_patch_surface_rows(Some((&old, &rows)), &nudged, PatchFrameEdit::Compared, &mut heights);
+/// let carry = carry_patch_surface_rows(Some(rows_of(&old)), &nudged, PatchFrameEdit::Compared, &mut heights);
 /// assert_eq!((carry, heights), (PatchSurfaceCarry::Keep, rows));
 /// // A move off the patch's square leaves none of its surface: reset.
 /// let moved = StoredPatchFrame { position: [1.0, 0.0, 5.0], ..old };
-/// let carry = carry_patch_surface_rows(Some((&old, &rows)), &moved, PatchFrameEdit::Compared, &mut heights);
+/// let carry = carry_patch_surface_rows(Some(rows_of(&old)), &moved, PatchFrameEdit::Compared, &mut heights);
 /// assert_eq!((carry, heights), (PatchSurfaceCarry::Reset, [0; 4]));
 /// ```
 pub fn carry_patch_surface_rows(
-    old: Option<(&StoredPatchFrame, &[i8])>,
+    old: Option<OldPatchRows<'_>>,
     new: &StoredPatchFrame,
     edit: PatchFrameEdit,
     heights: &mut [i8],
 ) -> PatchSurfaceCarry {
-    let comparable = old.filter(|(frame, row)| {
-        row.len() == heights.len()
+    let comparable = old.filter(|old| {
+        old.heights.len() == heights.len()
             && new.has_patch_surface()
-            && frame.has_patch_surface()
-            && (frame.w == 0.0) == (new.w == 0.0)
+            && old.frame.has_patch_surface()
+            && (old.frame.w == 0.0) == (new.w == 0.0)
     });
-    let Some((frame, row)) = comparable else {
+    let Some(old) = comparable else {
         heights.fill(0);
         return PatchSurfaceCarry::Reset;
     };
-    // A height row of zeros says the surface is the flat square of whatever
-    // frame the patch has, as a value with no surface does, so a moved frame
-    // keeps it rather than reading the old square as a measured surface.
-    let flat = edit == PatchFrameEdit::Compared && row.iter().all(|&c| c == 0);
-    if edit == PatchFrameEdit::PositiveSimilarity || frame == new || flat {
+    let (frame, row) = (old.frame, old.heights);
+    if edit == PatchFrameEdit::Reflection {
+        if new.w == 0.0 {
+            heights.copy_from_slice(row);
+            return PatchSurfaceCarry::Keep;
+        }
+        for (code, &c) in heights.iter_mut().zip(row) {
+            *code = if c == PATCH_HEIGHT_EXCLUDED { c } else { -c };
+        }
+        return PatchSurfaceCarry::Reflected;
+    }
+    // The default surface says the same in any frame, as a value with no
+    // surface does, so a moved frame keeps it rather than reading the old
+    // square as a measured surface.
+    let default = edit == PatchFrameEdit::Compared && old.is_default_surface();
+    if edit == PatchFrameEdit::PositiveSimilarity || frame == new || default {
         heights.copy_from_slice(row);
         return PatchSurfaceCarry::Keep;
     }
@@ -227,6 +271,12 @@ fn keep_or_resample(
     let mut readings = vec![None; row.len()];
     if new.w == 0.0 {
         resample::resample_at_infinity(&old_frame, row, &new_frame, r, &mut readings);
+    } else if row.iter().all(|&c| c == 0 || c == PATCH_HEIGHT_EXCLUDED) {
+        // A flat patch lies in its own plane: read from a turned frame as a
+        // measured surface, its square would become a tilted plane nothing
+        // measured, so its inclusion and bits follow the plane and its
+        // heights stay `0`.
+        resample::resample_flat(&old_frame, row, &new_frame, r, &mut readings);
     } else {
         resample::resample_finite(&old_frame, row, &new_frame, r, &mut readings);
     }
@@ -261,7 +311,9 @@ pub fn carry_visibility_row(
     row: &mut [u8],
 ) {
     match (carry, old_row) {
-        (PatchSurfaceCarry::Keep, Some(old)) if old.len() == row.len() => {
+        (PatchSurfaceCarry::Keep | PatchSurfaceCarry::Reflected, Some(old))
+            if old.len() == row.len() =>
+        {
             row.copy_from_slice(old);
         }
         (PatchSurfaceCarry::Resample { sources }, Some(old)) if old.len() == row.len() => {
@@ -286,6 +338,30 @@ pub fn carry_visibility_row(
             }
         }
     }
+}
+
+/// Whether every observation of point `p` of `set` has the default row of
+/// `heights` in `bits` (`row_bytes` a row); read only for a height row of
+/// zeros, where it decides whether the rows are the default surface, and
+/// `false` for any other row.
+fn default_visibility_of(
+    set: &PointSet,
+    p: usize,
+    heights: &[i8],
+    bits: &[u8],
+    row_bytes: usize,
+) -> bool {
+    if heights.iter().any(|&c| c != 0) {
+        return false;
+    }
+    let (Some(&first), Some(&end)) = (
+        set.observation_offsets.get(p),
+        set.observation_offsets.get(p + 1),
+    ) else {
+        return false;
+    };
+    let default = sfmtool_sfmr_format::default_visibility_row(heights);
+    (first..end).all(|k| bits.get(k * row_bytes..(k + 1) * row_bytes) == Some(&default[..]))
 }
 
 impl PointSet {
@@ -408,10 +484,19 @@ impl PointSet {
                 }
                 let old_patch = point_row(q).filter(|_| same_resolution).and_then(|p| {
                     let row = &old_heights[p * texels..(p + 1) * texels];
-                    old.stored_patch_frame(p).map(|f| (f, row))
+                    let default_visibility =
+                        default_visibility_of(old, p, row, old_bits, row_bytes);
+                    old.stored_patch_frame(p)
+                        .map(|f| (f, row, default_visibility))
                 });
                 let carry = carry_patch_surface_rows(
-                    old_patch.as_ref().map(|(f, row)| (f, *row)),
+                    old_patch
+                        .as_ref()
+                        .map(|(frame, heights, default_visibility)| OldPatchRows {
+                            frame,
+                            heights,
+                            default_visibility: *default_visibility,
+                        }),
                     frame,
                     edit,
                     heights,
@@ -652,13 +737,29 @@ pub(crate) mod test_support {
 
     /// How [`assert_carried_in_place`] found an edit's patches with a patch
     /// surface: `unchanged` with the same frame, and of the rest how many
-    /// were kept, resampled and reset.
+    /// were kept, reflected, resampled and reset.
     #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
     pub(crate) struct CarryCounts {
         pub(crate) unchanged: usize,
         pub(crate) kept: usize,
+        pub(crate) reflected: usize,
         pub(crate) resampled: usize,
         pub(crate) reset: usize,
+    }
+
+    /// The rows of a patch with frame `frame`, height row `heights` and its
+    /// observations' bits `bits`, as [`carry_patch_surface_rows`] reads them.
+    pub(crate) fn old_rows<'a>(
+        frame: &'a StoredPatchFrame,
+        heights: &'a [i8],
+        bits: &[Vec<u8>],
+    ) -> OldPatchRows<'a> {
+        let default = sfmtool_sfmr_format::default_visibility_row(heights);
+        OldPatchRows {
+            frame,
+            heights,
+            default_visibility: bits.iter().all(|b| *b == default),
+        }
     }
 
     /// For an edit that keeps every point and observation in its place: each
@@ -688,7 +789,9 @@ pub(crate) mod test_support {
             let new = after.stored_patch_frame(p).unwrap();
             let (old_heights, old_bits) = surface_rows(before, p);
             let actual = surface_rows(after, p);
-            if edit == PatchFrameEdit::PositiveSimilarity || old == new {
+            if edit == PatchFrameEdit::PositiveSimilarity
+                || (old == new && edit == PatchFrameEdit::Compared)
+            {
                 assert_eq!(actual, (old_heights, old_bits), "point {p}: unchanged");
                 if new.has_patch_surface() {
                     counts.unchanged += 1;
@@ -696,8 +799,12 @@ pub(crate) mod test_support {
                 continue;
             }
             let mut heights = vec![0i8; old_heights.len()];
-            let carry =
-                carry_patch_surface_rows(Some((&old, &old_heights)), &new, edit, &mut heights);
+            let carry = carry_patch_surface_rows(
+                Some(old_rows(&old, &old_heights, &old_bits)),
+                &new,
+                edit,
+                &mut heights,
+            );
             let bits: Vec<Vec<u8>> = old_bits
                 .iter()
                 .map(|old_row| {
@@ -708,6 +815,7 @@ pub(crate) mod test_support {
                 .collect();
             let expected = match carry {
                 PatchSurfaceCarry::Keep => (old_heights, old_bits),
+                PatchSurfaceCarry::Reflected => (heights, old_bits),
                 PatchSurfaceCarry::Reset => default_rows(after, p),
                 PatchSurfaceCarry::Resample { .. } => (heights, bits),
             };
@@ -715,6 +823,7 @@ pub(crate) mod test_support {
             if new.has_patch_surface() {
                 match carry {
                     PatchSurfaceCarry::Keep => counts.kept += 1,
+                    PatchSurfaceCarry::Reflected => counts.reflected += 1,
                     PatchSurfaceCarry::Resample { .. } => counts.resampled += 1,
                     PatchSurfaceCarry::Reset => counts.reset += 1,
                 }

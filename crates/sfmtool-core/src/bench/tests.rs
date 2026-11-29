@@ -8522,7 +8522,9 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     assert_ne!(frame, old_frame, "the patch was turned");
     let mut expected = vec![0i8; old.0.len()];
     let carry = crate::reconstruction::carry_patch_surface_rows(
-        Some((&old_frame, &old.0)),
+        Some(crate::reconstruction::data::test_support::old_rows(
+            &old_frame, &old.0, &old.1,
+        )),
         &frame,
         crate::reconstruction::PatchFrameEdit::Compared,
         &mut expected,

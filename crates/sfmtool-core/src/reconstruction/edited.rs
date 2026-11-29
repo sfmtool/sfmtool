@@ -29,8 +29,9 @@ use crate::patch::cloud::{split_halfvec, OrientedPatch};
 
 use super::data::{
     carry_patch_surface_rows, carry_visibility_row, ImageSet, ObservationReading,
-    ObservationReadings, ObservationSource, PatchFrameEdit, PatchSurfaceCarry, Point3D,
-    PointConstraintColumns, PointSet, SfmrReconstruction, StoredPatchFrame, TrackObservation,
+    ObservationReadings, ObservationSource, OldPatchRows, PatchFrameEdit, PatchSurfaceCarry,
+    Point3D, PointConstraintColumns, PointSet, SfmrReconstruction, StoredPatchFrame,
+    TrackObservation,
 };
 
 mod row_map;
@@ -1406,7 +1407,14 @@ impl EditedReconstruction {
             None => {
                 let mut heights = vec![0i8; r * r];
                 let carry = carry_patch_surface_rows(
-                    old.map(|o| (&o.frame, o.heights.as_slice())),
+                    old.map(|o| OldPatchRows {
+                        frame: &o.frame,
+                        heights: &o.heights,
+                        default_visibility: {
+                            let default = sfmtool_sfmr_format::default_visibility_row(&o.heights);
+                            o.observations.iter().all(|(_, _, bits)| *bits == default)
+                        },
+                    }),
                     &new_frame,
                     PatchFrameEdit::Compared,
                     &mut heights,

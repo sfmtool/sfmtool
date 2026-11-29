@@ -66,12 +66,21 @@ fn carried(
 ) -> (PatchSurfaceCarry, Vec<i8>) {
     let mut heights = vec![99i8; row.len()];
     let carry = carry_patch_surface_rows(
-        Some((old, row)),
+        Some(rows(old, row)),
         new,
         PatchFrameEdit::Compared,
         &mut heights,
     );
     (carry, heights)
+}
+
+/// The rows of a patch whose observations' bits are not the default row.
+fn rows<'a>(frame: &'a StoredPatchFrame, heights: &'a [i8]) -> OldPatchRows<'a> {
+    OldPatchRows {
+        frame,
+        heights,
+        default_visibility: false,
+    }
 }
 
 /// Whether a height row keeps the format's rules for a finite patch: an
@@ -100,7 +109,7 @@ fn a_patch_keeps_its_rows_where_its_frame_moved_less_than_the_threshold() {
     let row = varied();
     let keep = |new: &StoredPatchFrame, edit| {
         let mut heights = vec![99i8; row.len()];
-        let carry = carry_patch_surface_rows(Some((&old, &row)), new, edit, &mut heights);
+        let carry = carry_patch_surface_rows(Some(rows(&old, &row)), new, edit, &mut heights);
         (carry, heights)
     };
     assert_eq!(
@@ -129,32 +138,99 @@ fn a_patch_keeps_its_rows_where_its_frame_moved_less_than_the_threshold() {
         keep(&moved, PatchFrameEdit::Compared).0,
         PatchSurfaceCarry::Resample { .. }
     ));
-    // A row of zeros is the flat square of any frame, as the default surface
-    // is, so even a turned and moved frame keeps it.
+    // The default surface says the same in any frame, so even a turned and
+    // moved frame keeps it.
     let flat = vec![0i8; R * R];
     let turned = StoredPatchFrame {
         u: [0.1, 0.0, 0.075],
         ..moved
     };
+    let default = OldPatchRows {
+        frame: &old,
+        heights: &flat,
+        default_visibility: true,
+    };
+    let mut heights = vec![99i8; R * R];
     assert_eq!(
-        carried(&old, &flat, &turned),
-        (PatchSurfaceCarry::Keep, flat.clone())
+        carry_patch_surface_rows(
+            Some(default),
+            &turned,
+            PatchFrameEdit::Compared,
+            &mut heights
+        ),
+        PatchSurfaceCarry::Keep
     );
+    assert_eq!(heights, flat);
     // A similarity of positive scale keeps them wherever it puts the frame,
-    // and under a reflection only an unchanged frame keeps them.
+    // and a reflection negates every included code wherever it puts it.
     let far = shifted(old, 3.0);
     assert_eq!(
         keep(&far, PatchFrameEdit::PositiveSimilarity),
         (PatchSurfaceCarry::Keep, row.clone())
     );
-    assert_eq!(
-        keep(&old, PatchFrameEdit::Reflection),
-        (PatchSurfaceCarry::Keep, row.clone())
+    let negated: Vec<i8> = row
+        .iter()
+        .map(|&c| if c == PATCH_HEIGHT_EXCLUDED { c } else { -c })
+        .collect();
+    for frame in [old, far] {
+        assert_eq!(
+            keep(&frame, PatchFrameEdit::Reflection),
+            (PatchSurfaceCarry::Reflected, negated.clone())
+        );
+    }
+}
+
+/// A flat patch whose bits are not the default, or which excludes a texel,
+/// is not the default surface, so a moved frame reads it again; it lies in
+/// its own plane, so its heights stay `0` even under a turn, and its
+/// inclusion and bits follow the plane. Under one shift of three texels both
+/// lose the same three uncovered columns, and the excluded texel only itself.
+#[test]
+fn a_flat_patch_that_is_not_the_default_stays_flat_and_follows_its_plane() {
+    let old = square();
+    let flat = vec![0i8; R * R];
+    let mut cornered = flat.clone();
+    cornered[7] = PATCH_HEIGHT_EXCLUDED;
+    let new = shifted(old, 3.0);
+    let excluded = |h: &[i8]| h.iter().filter(|&&c| c == PATCH_HEIGHT_EXCLUDED).count();
+    let (carry, heights) = carried(&old, &flat, &new);
+    assert!(
+        matches!(carry, PatchSurfaceCarry::Resample { .. }),
+        "{carry:?}"
     );
+    assert_eq!(excluded(&heights), 3 * R, "the uncovered strip");
+    assert!(heights
+        .iter()
+        .all(|&c| c == 0 || c == PATCH_HEIGHT_EXCLUDED));
+    let (_, heights) = carried(&old, &cornered, &new);
     assert_eq!(
-        keep(&nudged, PatchFrameEdit::Reflection),
-        (PatchSurfaceCarry::Reset, vec![0; R * R])
+        excluded(&heights),
+        3 * R + 1,
+        "the strip and the corner, moved"
     );
+    assert_eq!(heights[4], PATCH_HEIGHT_EXCLUDED);
+    // The bits follow the shift.
+    let old_bits: Vec<bool> = (0..R * R).map(|i| i % 3 != 0).collect();
+    let old_row = sfmtool_sfmr_format::pack_visibility_bits(&old_bits);
+    let (carry, heights) = carried(&old, &flat, &new);
+    let mut bits = vec![0u8; old_row.len()];
+    carry_visibility_row(&carry, &new, &heights, Some(&old_row), &mut bits);
+    let expected: Vec<bool> = (0..R * R)
+        .map(|i| i % R + 3 < R && old_bits[i + 3])
+        .collect();
+    assert_eq!(bits, sfmtool_sfmr_format::pack_visibility_bits(&expected));
+    // Turned by 20°: still flat, nothing invented.
+    let a = 20f32.to_radians();
+    let turned = StoredPatchFrame {
+        u: [0.125 * a.cos(), 0.0, 0.125 * a.sin()],
+        ..old
+    };
+    let (carry, heights) = carried(&old, &flat, &turned);
+    assert!(
+        matches!(carry, PatchSurfaceCarry::Resample { .. }),
+        "{carry:?}"
+    );
+    assert!(heights.iter().all(|&c| c == 0), "{heights:?}");
 }
 
 /// A move of two whole texels along `u` reads each new texel from the old
@@ -451,7 +527,7 @@ fn the_rule_never_panics_and_always_writes_a_storable_row() {
         );
         let mut heights = vec![99i8; R * R];
         let carry = carry_patch_surface_rows(
-            Some((&new, &row)),
+            Some(rows(&new, &row)),
             &old,
             PatchFrameEdit::Compared,
             &mut heights,
@@ -494,7 +570,7 @@ fn a_patch_that_loses_its_surface_or_crosses_to_infinity_is_reset() {
         // Even under a similarity, which never changes what kind of point it is.
         assert_eq!(
             carry_patch_surface_rows(
-                Some((&old, &ROW)),
+                Some(rows(&old, &ROW)),
                 &new,
                 PatchFrameEdit::PositiveSimilarity,
                 &mut heights
@@ -513,7 +589,7 @@ fn a_patch_that_loses_its_surface_or_crosses_to_infinity_is_reset() {
     let mut nine = [99i8; 9];
     assert_eq!(
         carry_patch_surface_rows(
-            Some((&old, &ROW)),
+            Some(rows(&old, &ROW)),
             &old,
             PatchFrameEdit::Compared,
             &mut nine
@@ -817,20 +893,95 @@ fn a_similarity_keeps_every_patch_and_a_reflection_resets_them() {
         scale: -1.0,
         ..transform.clone()
     });
-    // The reflected frames are not in the old frames' space, so none is
-    // resampled.
     let counts = assert_carried_in_place(
         &recon.point_set,
         &reflected.point_set,
         PatchFrameEdit::Reflection,
     );
+    let finite = (0..12)
+        .filter(|&p| {
+            let f = recon.point_set.stored_patch_frame(p).unwrap();
+            f.has_patch_surface() && f.w != 0.0
+        })
+        .count();
     assert_eq!(
         counts,
         CarryCounts {
-            reset: 11,
+            reflected: finite,
+            kept: 11 - finite,
             ..CarryCounts::default()
         }
     );
+}
+
+/// The place in space of every included texel of point `p` of `set`.
+fn texel_places(set: &PointSet, p: usize) -> Vec<Option<nalgebra::Vector3<f64>>> {
+    let f = set.stored_patch_frame(p).unwrap();
+    let (heights, _) = surface_rows(set, p);
+    let r = (heights.len() as f64).sqrt() as usize;
+    let v3 =
+        |a: [f32; 3]| nalgebra::Vector3::new(f64::from(a[0]), f64::from(a[1]), f64::from(a[2]));
+    let (u, v) = (v3(f.u), v3(f.v));
+    let n = u.cross(&v);
+    let e = n.norm().sqrt();
+    let n = n.normalize();
+    let c = nalgebra::Vector3::from(f.position);
+    heights
+        .iter()
+        .enumerate()
+        .map(|(i, &code)| {
+            let h = f64::from(sfmtool_sfmr_format::decode_patch_height(code)?);
+            let s = (2 * (i % r) + 1) as f64 / r as f64 - 1.0;
+            let t = 1.0 - (2 * (i / r) + 1) as f64 / r as f64;
+            Some(c + u * s + v * t + n * (h * e))
+        })
+        .collect()
+}
+
+/// A reflection carries each patch exactly: every included texel of the
+/// reflected patch lies where the transform puts the old texel, for a point
+/// near the origin and one far from it, and every bit is kept.
+#[test]
+fn a_reflection_carries_every_texel_to_its_image() {
+    let mut recon = surfaced(12);
+    recon.point_set.points[0].position = nalgebra::Point3::new(0.01, -0.02, 0.005);
+    recon.point_set.points[1].position = nalgebra::Point3::new(40.0, -25.0, 90.0);
+    let transform = Se3Transform {
+        rotation: crate::RotQuaternion::from_axis_angle(
+            nalgebra::Vector3::new(0.3, -0.2, 0.9),
+            1.1,
+        )
+        .unwrap(),
+        translation: nalgebra::Vector3::new(1.0, 2.0, -3.0),
+        scale: -1.7,
+    };
+    let reflected = recon.apply_se3_transform(&transform);
+    for p in [0, 1] {
+        let before = texel_places(&recon.point_set, p);
+        let after = texel_places(&reflected.point_set, p);
+        let reach = before
+            .iter()
+            .flatten()
+            .map(|x| x.norm())
+            .fold(1.0, f64::max);
+        for (i, (b, a)) in before.iter().zip(&after).enumerate() {
+            match (b, a) {
+                (Some(b), Some(a)) => {
+                    let image = transform.apply_to_point(&nalgebra::Point3::from(*b)).coords;
+                    assert!(
+                        (image - a).norm() <= 1e-5 * reach * 1.7,
+                        "point {p} texel {i}: {image} against {a}"
+                    );
+                }
+                (None, None) => {}
+                _ => panic!("point {p} texel {i} changed inclusion"),
+            }
+        }
+        assert_eq!(
+            surface_rows(&reflected.point_set, p).1,
+            surface_rows(&recon.point_set, p).1
+        );
+    }
 }
 
 #[test]
@@ -917,4 +1068,288 @@ fn a_cancelled_pass_leaves_no_surface() {
         Err(crate::progress::Cancelled)
     );
     assert!(out.patch_surface.is_none());
+}
+
+/// A dense reference for where the line through new texel `i` of `new` along
+/// its normal meets the old surface of `heights` over the unit frame at the
+/// origin (`u = (1,0,0)`, `v = (0,1,0)`): the line sampled every `1e-4` of a
+/// half-extent over `±3`, the old surface bilinear between included texel
+/// centres, clamped at the border, nearest texel included. Returns the `λ`
+/// of every crossing found, highest along the old normal first.
+fn dense_crossings(heights: &[i8], r: usize, new: &StoredPatchFrame, i: usize) -> Vec<f64> {
+    let h: Vec<f64> = heights
+        .iter()
+        .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
+        .collect();
+    let at = |s: f64, t: f64| -> Option<f64> {
+        if s.abs() > 1.0 || t.abs() > 1.0 {
+            return None;
+        }
+        let half = r as f64 / 2.0;
+        let (nx, ny) = (
+            (((s + 1.0) * half).floor() as usize).min(r - 1),
+            (((1.0 - t) * half).floor() as usize).min(r - 1),
+        );
+        if h[ny * r + nx].is_nan() {
+            return None;
+        }
+        let top = (r - 1) as f64;
+        let fx = ((s + 1.0) * half - 0.5).clamp(0.0, top);
+        let fy = ((1.0 - t) * half - 0.5).clamp(0.0, top);
+        let (x0, y0) = ((fx as usize).min(r - 2), (fy as usize).min(r - 2));
+        let (wx, wy) = (fx - x0 as f64, fy - y0 as f64);
+        let (mut sum, mut w) = (0.0, 0.0);
+        for (dy, ky) in [(0, 1.0 - wy), (1, wy)] {
+            for (dx, kx) in [(0, 1.0 - wx), (1, wx)] {
+                let v = h[(y0 + dy) * r + x0 + dx];
+                if !v.is_nan() {
+                    sum += kx * ky * v;
+                    w += kx * ky;
+                }
+            }
+        }
+        Some(sum / w)
+    };
+    let v3 =
+        |a: [f32; 3]| nalgebra::Vector3::new(f64::from(a[0]), f64::from(a[1]), f64::from(a[2]));
+    let (u, v) = (v3(new.u), v3(new.v));
+    let n = u.cross(&v);
+    let e = n.norm().sqrt();
+    let step = n.normalize() * e;
+    let s1 = (2 * (i % r) + 1) as f64 / r as f64 - 1.0;
+    let t1 = 1.0 - (2 * (i / r) + 1) as f64 / r as f64;
+    let start = nalgebra::Vector3::from(new.position) + u * s1 + v * t1;
+    let f = |l: f64| {
+        let p = start + step * l;
+        at(p.x, p.y).map(|hh| p.z - hh)
+    };
+    let mut roots = Vec::new();
+    let mut prev: Option<(f64, f64)> = None;
+    for k in 0..=60_000 {
+        let l = -3.0 + k as f64 * 1e-4;
+        match f(l) {
+            Some(fl) => {
+                if let Some((lp, fp)) = prev {
+                    if fp.signum() != fl.signum() || fl == 0.0 {
+                        roots.push(lp - fp * (l - lp) / (fl - fp));
+                    }
+                }
+                prev = Some((l, fl));
+            }
+            None => prev = None,
+        }
+    }
+    roots.sort_by(|a, b| (b * step.z).partial_cmp(&(a * step.z)).unwrap());
+    roots
+}
+
+/// The unit frame at the origin, at resolution `R = 24` for the dense tests.
+fn unit() -> StoredPatchFrame {
+    StoredPatchFrame {
+        position: [0.0; 3],
+        w: 1.0,
+        u: [1.0, 0.0, 0.0],
+        v: [0.0, 1.0, 0.0],
+    }
+}
+
+/// A fully included tilted plane read from a frame tilted by 20° about `u`:
+/// the texels the resample includes are exactly those whose line meets the
+/// old surface in a dense search, and their heights match its crossing to a
+/// code step. The search does not start from where the line crosses the flat
+/// square, so the rows at the top and bottom edge, whose flat crossing lies
+/// off the square, are not lost.
+#[test]
+fn a_tilted_plane_resamples_to_the_dense_reference() {
+    let r = 24;
+    let row: Vec<i8> = (0..r * r)
+        .map(|i| {
+            let s = (2 * (i % r) + 1) as f64 / r as f64 - 1.0;
+            let t = 1.0 - (2 * (i / r) + 1) as f64 / r as f64;
+            encode_patch_height(0.3 * s + 0.1 * t).unwrap()
+        })
+        .collect();
+    let a = 20f32.to_radians();
+    let new = StoredPatchFrame {
+        v: [0.0, a.cos(), a.sin()],
+        ..unit()
+    };
+    let old = unit();
+    let (carry, heights) = carried(&old, &row, &new);
+    assert!(
+        matches!(carry, PatchSurfaceCarry::Resample { .. }),
+        "{carry:?}"
+    );
+    let reference: Vec<Option<f64>> = (0..r * r)
+        .map(|i| dense_crossings(&row, r, &new, i).first().copied())
+        .collect();
+    let gauge = {
+        let c: Vec<f64> = sfmtool_sfmr_format::centre_texels(r)
+            .into_iter()
+            .filter_map(|(y, x)| reference[y * r + x])
+            .collect();
+        c.iter().sum::<f64>() / c.len() as f64
+    };
+    let mut included = 0;
+    for (i, (&code, want)) in heights.iter().zip(&reference).enumerate() {
+        let want = want.and_then(|l| encode_patch_height(l - gauge).ok());
+        assert_eq!(
+            code == PATCH_HEIGHT_EXCLUDED,
+            want.is_none(),
+            "texel {i}: {code} against {want:?}"
+        );
+        if let Some(w) = want {
+            assert!((i32::from(code) - i32::from(w)).abs() <= 1, "texel {i}");
+            included += 1;
+        }
+    }
+    // The edge rows the flat-crossing start lost are among them.
+    assert!(included > r * r - 2 * r, "{included}");
+}
+
+/// A hole under the point where a texel's line crosses the old flat square
+/// does not exclude the texel where the line meets included surface
+/// elsewhere.
+#[test]
+fn a_hole_under_the_flat_crossing_does_not_hide_the_surface() {
+    let r = 24;
+    let plane = |i: usize| 0.5 * ((2 * (i % r) + 1) as f64 / r as f64 - 1.0);
+    let mut row: Vec<i8> = (0..r * r)
+        .map(|i| encode_patch_height(plane(i)).unwrap())
+        .collect();
+    let a = 25f32.to_radians();
+    let new = StoredPatchFrame {
+        u: [a.cos(), 0.0, -a.sin()],
+        ..unit()
+    };
+    // New texel (6, 18): its line crosses the flat square over an old
+    // texel other than the one it meets the plane over; that one is made a
+    // hole.
+    let i = 6 * r + 18;
+    let v3 =
+        |a: [f32; 3]| nalgebra::Vector3::new(f64::from(a[0]), f64::from(a[1]), f64::from(a[2]));
+    let (u, v) = (v3(new.u), v3(new.v));
+    let n = u.cross(&v).normalize();
+    let start =
+        u * ((2 * 18 + 1) as f64 / r as f64 - 1.0) + v * (1.0 - (2 * 6 + 1) as f64 / r as f64);
+    let flat = start + n * (-start.z / n.z);
+    let texel_of = |p: nalgebra::Vector3<f64>| {
+        let half = r as f64 / 2.0;
+        (((1.0 - p.y) * half).floor() as usize) * r + ((p.x + 1.0) * half).floor() as usize
+    };
+    let hole = texel_of(flat);
+    let crossing = dense_crossings(&row, r, &new, i)[0];
+    let meet = texel_of(start + n * crossing);
+    assert_ne!(hole, meet, "the fixture separates the two");
+    row[hole] = PATCH_HEIGHT_EXCLUDED;
+    let (carry, heights) = carried(&unit(), &row, &new);
+    assert!(
+        matches!(carry, PatchSurfaceCarry::Resample { .. }),
+        "{carry:?}"
+    );
+    assert_ne!(
+        heights[i], PATCH_HEIGHT_EXCLUDED,
+        "texel {i} meets included surface"
+    );
+}
+
+/// Where a line meets the old surface more than once, the reading is the
+/// meeting farthest along the old normal: the first surface met coming from
+/// the side the surface faces.
+#[test]
+fn an_overhang_reads_the_surface_facing_the_observers() {
+    let r = 24;
+    // A step from +0.5 to -0.5 across the middle column, read along a line
+    // that falls steeply across it.
+    let row: Vec<i8> = (0..r * r)
+        .map(|i| encode_patch_height(if i % r < r / 2 { 0.5 } else { -0.5 }).unwrap())
+        .collect();
+    let a = 70f32.to_radians();
+    let new = StoredPatchFrame {
+        position: [0.0, 0.0, 0.3],
+        u: [a.cos(), 0.0, a.sin()],
+        ..unit()
+    };
+    let old = resample::Frame::new(&unit()).unwrap();
+    let frame = resample::Frame::new(&new).unwrap();
+    let mut readings = vec![None; r * r];
+    resample::resample_finite(&old, &row, &frame, r, &mut readings);
+    let mut checked = 0;
+    for (i, reading) in readings.iter().enumerate() {
+        let roots = dense_crossings(&row, r, &new, i);
+        if roots.len() < 2 {
+            continue;
+        }
+        let (lambda, _) = reading.expect("a line that meets the surface has a reading");
+        assert!(
+            (lambda - roots[0]).abs() < 1e-3,
+            "texel {i}: {lambda} against {roots:?}"
+        );
+        checked += 1;
+    }
+    assert!(
+        checked > 0,
+        "the fixture has lines that meet the surface twice"
+    );
+}
+
+/// The heights are measured from the mean of the included centre texels:
+/// where one centre reading falls outside `±1` once centred, it is excluded
+/// and the mean taken again over the rest, so the stored centre is `0`; where
+/// all of them do, nothing can be stored.
+#[test]
+fn the_centre_is_measured_again_when_a_centre_texel_falls_out_of_range() {
+    let r = 4;
+    let centre: Vec<usize> = sfmtool_sfmr_format::centre_texels(r)
+        .into_iter()
+        .map(|(y, x)| y * r + x)
+        .collect();
+    let mut readings: Vec<resample::Reading> = (0..r * r).map(|i| Some((0.2, i))).collect();
+    // Centred on their mean 0.5, the last reading would be 1.5: out.
+    readings[centre[3]] = Some((2.0, centre[3]));
+    let mut heights = vec![0i8; r * r];
+    let mut sources = vec![None; r * r];
+    assert!(resample::encode_readings(
+        &readings,
+        r,
+        &mut heights,
+        &mut sources
+    ));
+    assert_eq!(heights[centre[3]], PATCH_HEIGHT_EXCLUDED);
+    assert_eq!(sources[centre[3]], None);
+    for &c in &centre[..3] {
+        assert_eq!(heights[c], 0, "centre texel {c} measured from the rest");
+    }
+    // Centred on their mean 1.225 only 2.2 stays in range; centred on 2.2,
+    // 2.9 and 2.7 would be in range again, but a centre texel once dropped
+    // stays out, so the stored centre is the one texel left at `0`.
+    for (k, &h) in [-2.9, 2.2, 2.9, 2.7].iter().enumerate() {
+        readings[centre[k]] = Some((h, centre[k]));
+    }
+    assert!(resample::encode_readings(
+        &readings,
+        r,
+        &mut heights,
+        &mut sources
+    ));
+    let codes: Vec<i8> = centre.iter().map(|&c| heights[c]).collect();
+    assert_eq!(
+        codes,
+        [
+            PATCH_HEIGHT_EXCLUDED,
+            0,
+            PATCH_HEIGHT_EXCLUDED,
+            PATCH_HEIGHT_EXCLUDED
+        ]
+    );
+    // Every centre reading out of range once centred: nothing to store.
+    for (k, &c) in centre.iter().enumerate() {
+        readings[c] = Some((if k % 2 == 0 { 1.5 } else { -1.5 }, c));
+    }
+    assert!(!resample::encode_readings(
+        &readings,
+        r,
+        &mut heights,
+        &mut sources
+    ));
 }

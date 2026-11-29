@@ -17,19 +17,28 @@ use sfmtool_sfmr_format::{centre_texels, decode_patch_height, encode_patch_heigh
 
 use super::StoredPatchFrame;
 
-/// The secant iterations [`resample_finite`] spends on one texel's
-/// intersection before it calls the texel's line a miss.
-const MAX_INTERSECTION_STEPS: usize = 12;
+/// How many samples [`resample_finite`] takes on each piece of a line, a
+/// piece being the stretch between two neighbouring texel edges or texel
+/// centres it crosses. Within a piece the surface is one bilinear patch, so
+/// the gap between the line and the surface is a quadratic (a ratio of
+/// quadratics beside an excluded corner), and samples at both ends and two
+/// between see every crossing but a pair that enters and leaves within a
+/// third of a piece.
+const SAMPLES_PER_PIECE: usize = 4;
+
+/// The refinement steps [`refine_root`] spends on one bracketed crossing.
+const MAX_REFINE_STEPS: usize = 40;
 
 /// The residual, in old half-extents along the old normal, at which an
 /// intersection counts as found: about `1/1600` of the finest height code
 /// step (`0.00163` half-extents).
 const INTERSECTION_TOLERANCE: f64 = 1e-6;
 
-/// The smallest cosine between the old and the new normal that a resample
-/// reads along: below it (a turn of more than about 84°) the new normal's lines
-/// graze the old surface, and the patch has no included texel.
-const MIN_NORMAL_COSINE: f64 = 0.1;
+/// How far, in old half-extents, the height range a line is clipped to is
+/// widened past the lowest and highest included heights, so that a line that
+/// meets a flat part of the surface at the range's edge is not clipped away by
+/// rounding.
+const HEIGHT_SLACK: f64 = 1e-9;
 
 fn widen(a: [f32; 3]) -> Vector3<f64> {
     Vector3::new(f64::from(a[0]), f64::from(a[1]), f64::from(a[2]))
@@ -193,12 +202,34 @@ impl OldSurface<'_> {
 /// old texel whose bits it takes.
 pub(super) type Reading = Option<(f64, usize)>;
 
+/// Narrow `[lo, hi]` to the `λ` where `a + b·λ` lies in `[low, high]`.
+fn clip(range: &mut (f64, f64), a: f64, b: f64, low: f64, high: f64) {
+    if b == 0.0 {
+        if !(low <= a && a <= high) {
+            *range = (f64::INFINITY, f64::NEG_INFINITY);
+        }
+        return;
+    }
+    let (x, y) = ((low - a) / b, (high - a) / b);
+    range.0 = range.0.max(x.min(y));
+    range.1 = range.1.min(x.max(y));
+}
+
 /// The old finite surface read from the new frame: for each new texel the
 /// point where the line through its place on the new flat square, along the
-/// new normal, meets the surface the old rows describe in space, found by a
-/// secant iteration of at most [`MAX_INTERSECTION_STEPS`] steps. `None` where
-/// the line meets no part of the old surface (it leaves the old square, comes
-/// nearest an excluded texel, or the iteration does not converge).
+/// new normal, meets the surface the old rows describe in space. `None` where
+/// the line meets no included part of it.
+///
+/// The search is bounded. The line is clipped to the part of it that lies
+/// over the old square and between the lowest and highest included heights,
+/// where alone it can meet the surface, and cut into pieces where it crosses
+/// a texel edge or a texel centre (at most `4 R + 3` pieces). Each piece is
+/// sampled [`SAMPLES_PER_PIECE`] times, a piece over an excluded texel
+/// skipped, and a change of sign between two neighbouring samples is refined
+/// by [`refine_root`]. Where the line meets the surface more than once (an
+/// overhang seen along the new normal), the meeting farthest along the old
+/// normal is taken: the first surface met coming from the side the surface
+/// faces, where its observers are.
 pub(super) fn resample_finite(
     old: &Frame,
     old_heights: &[i8],
@@ -206,70 +237,180 @@ pub(super) fn resample_finite(
     r: usize,
     out: &mut [Reading],
 ) {
+    out.fill(None);
     let decoded: Vec<f64> = old_heights
         .iter()
         .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
         .collect();
+    let (low, high) = decoded
+        .iter()
+        .filter(|h| !h.is_nan())
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &x| {
+            (l.min(x), h.max(x))
+        });
+    if low > high {
+        return;
+    }
     let surface = OldSurface {
         heights: &decoded,
         r,
     };
-    out.fill(None);
-    if new.normal.dot(&old.normal).abs() < MIN_NORMAL_COSINE {
-        return;
-    }
     let dc = new.centre - old.centre;
     // Along the line, the old frame's coordinates are affine in λ, the
     // height along the new normal in new half-extents.
     let step = new.normal * new.half_extent;
     let (sb, tb) = old.plane_coordinates(&step);
     let zb = step.dot(&old.normal) / old.half_extent;
+    // A line crosses at most `2R + 1` grid lines in `s` and as many in `t`.
+    let max_breaks = 4 * r + 4;
+    let mut breaks: Vec<f64> = Vec::with_capacity(max_breaks + 2);
     for (i, slot) in out.iter_mut().enumerate() {
         let (s1, t1) = texel_centre(i, r);
         let start = dc + new.u * s1 + new.v * t1;
         let (sa, ta) = old.plane_coordinates(&start);
         let za = start.dot(&old.normal) / old.half_extent;
+        let mut range = (f64::NEG_INFINITY, f64::INFINITY);
+        clip(&mut range, sa, sb, -1.0, 1.0);
+        clip(&mut range, ta, tb, -1.0, 1.0);
+        clip(&mut range, za, zb, low - HEIGHT_SLACK, high + HEIGHT_SLACK);
+        let (lo, hi) = range;
+        if !(lo <= hi && lo.is_finite() && hi.is_finite()) {
+            continue;
+        }
         // f(λ): how far the line's point lies above the old surface, in old
         // half-extents along the old normal.
         let f = |lambda: f64| -> Option<(f64, usize)> {
             let (h, texel) = surface.height(sa + lambda * sb, ta + lambda * tb)?;
             Some((za + lambda * zb - h, texel))
         };
-        *slot = intersect(f, -za / zb, zb);
+        // The stretch cut where `s` or `t` crosses a texel edge or a texel
+        // centre: within a piece the nearest texel, and so the inclusion,
+        // is one, and the surface is one bilinear patch.
+        breaks.clear();
+        breaks.extend([lo, hi]);
+        for (a, b) in [(sa, sb), (ta, tb)] {
+            if b == 0.0 {
+                continue;
+            }
+            let (from, to) = ((a + lo * b).min(a + hi * b), (a + lo * b).max(a + hi * b));
+            let first = ((from + 1.0) * r as f64).ceil() as i64;
+            let last = ((to + 1.0) * r as f64).floor() as i64;
+            for m in first.max(0)..=last.min(2 * r as i64) {
+                breaks.push(((m as f64 / r as f64 - 1.0) - a) / b);
+            }
+        }
+        breaks.retain(|x| x.is_finite());
+        // Highest along the old normal first.
+        if zb >= 0.0 {
+            breaks.sort_by(|x, y| y.total_cmp(x));
+        } else {
+            breaks.sort_by(|x, y| x.total_cmp(y));
+        }
+        breaks.dedup();
+        breaks.truncate(max_breaks);
+        let mut previous: Option<(f64, f64)> = None;
+        'pieces: for piece in breaks.windows(2) {
+            let (a, b) = (piece[0], piece[1]);
+            for k in 0..SAMPLES_PER_PIECE {
+                // The ends taken just inside the piece, so that each sample
+                // reads the piece's own nearest texel.
+                let x = a
+                    + (b - a)
+                        * ((k as f64 / (SAMPLES_PER_PIECE - 1) as f64).clamp(1e-9, 1.0 - 1e-9));
+                let Some((fx, texel)) = f(x) else {
+                    previous = None;
+                    continue;
+                };
+                if fx.abs() <= INTERSECTION_TOLERANCE {
+                    *slot = Some((x, texel));
+                    break 'pieces;
+                }
+                if let Some((xp, fp)) = previous {
+                    if fp.signum() != fx.signum() {
+                        if let Some(root) = refine_root(&f, (xp, fp), (x, fx)) {
+                            *slot = Some(root);
+                            break 'pieces;
+                        }
+                    }
+                }
+                previous = Some((x, fx));
+            }
+        }
     }
 }
 
-/// The root of `f` near `start` by the secant method, with `slope` the
-/// derivative of `f` where the surface is flat (the first step's slope), or
-/// `None` where an evaluation leaves the surface or the iteration does not
-/// reach [`INTERSECTION_TOLERANCE`] in [`MAX_INTERSECTION_STEPS`] steps.
-fn intersect(
-    f: impl Fn(f64) -> Option<(f64, usize)>,
-    start: f64,
-    slope: f64,
+/// The root of `f` between `a` and `b`, where `f` changes sign, by the
+/// Illinois form of regula falsi in at most [`MAX_REFINE_STEPS`] steps, with
+/// the old texel nearest it; `None` where an evaluation leaves the surface
+/// or the steps run out before the residual reaches
+/// [`INTERSECTION_TOLERANCE`] or the bracket closes.
+fn refine_root(
+    f: &impl Fn(f64) -> Option<(f64, usize)>,
+    (mut xa, mut fa): (f64, f64),
+    (mut xb, mut fb): (f64, f64),
 ) -> Option<(f64, usize)> {
-    let (mut x0, (mut f0, mut texel)) = (start, f(start)?);
-    if f0.abs() <= INTERSECTION_TOLERANCE {
-        return Some((x0, texel));
-    }
-    let mut x1 = x0 - f0 / slope;
-    for _ in 0..MAX_INTERSECTION_STEPS {
-        let (f1, t1) = f(x1)?;
-        texel = t1;
-        if f1.abs() <= INTERSECTION_TOLERANCE {
-            return Some((x1, texel));
+    let mut side = 0i8;
+    for _ in 0..MAX_REFINE_STEPS {
+        let x = if fa == fb {
+            0.5 * (xa + xb)
+        } else {
+            xb - fb * (xb - xa) / (fb - fa)
+        };
+        let (fx, texel) = f(x)?;
+        if fx.abs() <= INTERSECTION_TOLERANCE || (xb - xa).abs() <= 1e-12 * xa.abs().max(1.0) {
+            return Some((x, texel));
         }
-        let denominator = f1 - f0;
-        if denominator == 0.0 || !denominator.is_finite() {
-            return None;
+        if fx.signum() == fb.signum() {
+            (xb, fb) = (x, fx);
+            if side == -1 {
+                fa *= 0.5;
+            }
+            side = -1;
+        } else {
+            (xa, fa) = (x, fx);
+            if side == 1 {
+                fb *= 0.5;
+            }
+            side = 1;
         }
-        let x2 = x1 - f1 * (x1 - x0) / denominator;
-        if !x2.is_finite() {
-            return None;
-        }
-        (x0, f0, x1) = (x1, f1, x2);
     }
     None
+}
+
+/// The inclusion of a patch read from the new frame in the old patch's own
+/// plane, for a finite patch whose every included code is `0`: each new
+/// texel's place on the new square, carried along the new normal onto the old
+/// plane, takes the old texel nearest where it lands, at height `0`, so a
+/// flat patch stays flat in its new frame; `None` off the old square or
+/// nearest an excluded texel.
+pub(super) fn resample_flat(
+    old: &Frame,
+    old_heights: &[i8],
+    new: &Frame,
+    r: usize,
+    out: &mut [Reading],
+) {
+    out.fill(None);
+    let surface = OldSurface {
+        heights: &old_heights
+            .iter()
+            .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
+            .collect::<Vec<_>>(),
+        r,
+    };
+    let dc = new.centre - old.centre;
+    let step = new.normal * new.half_extent;
+    let zb = step.dot(&old.normal);
+    for (i, slot) in out.iter_mut().enumerate() {
+        let (s1, t1) = texel_centre(i, r);
+        let start = dc + new.u * s1 + new.v * t1;
+        let lambda = -start.dot(&old.normal) / zb;
+        if !lambda.is_finite() {
+            continue;
+        }
+        let (s, t) = old.plane_coordinates(&(start + step * lambda));
+        *slot = surface.height(s, t).map(|(_, j)| (0.0, j));
+    }
 }
 
 /// The inclusion of a point at infinity read from the new frame: each new
@@ -285,9 +426,6 @@ pub(super) fn resample_at_infinity(
     out: &mut [Reading],
 ) {
     out.fill(None);
-    if new.normal.dot(&old.normal).abs() < MIN_NORMAL_COSINE {
-        return;
-    }
     let decoded: Vec<f64> = old_heights
         .iter()
         .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
@@ -315,40 +453,61 @@ pub(super) fn resample_at_infinity(
 /// The new height row of a resampled patch from its readings, written into
 /// `heights` with the old texel each new one takes its bits from in
 /// `sources`, or `false` where the result cannot be stored: no included
-/// centre texel. The heights are measured from the mean of the included
-/// centre texels' readings, so the new point lies on its surface as the
-/// format states; a texel whose height then lies outside `±1` is excluded.
+/// centre texel.
+///
+/// The heights are measured from the mean of the included centre texels'
+/// readings, so the new point lies on its surface as the format states, and a
+/// texel whose height then lies outside `±1` is excluded. Where that excludes
+/// a centre texel, the mean is taken again over the centre texels that stay
+/// included and the row encoded again, at most once per centre texel; a
+/// centre texel once dropped stays excluded even where a later mean would
+/// bring it back in range, so the centre height of the stored row is `0`.
 pub(super) fn encode_readings(
     readings: &[Reading],
     r: usize,
     heights: &mut [i8],
     sources: &mut [Option<u32>],
 ) -> bool {
-    let centre: Vec<f64> = centre_texels(r)
+    let centre: Vec<usize> = centre_texels(r)
         .into_iter()
-        .filter_map(|(y, x)| readings[y * r + x].map(|(h, _)| h))
+        .map(|(y, x)| y * r + x)
+        .filter(|&i| readings[i].is_some())
         .collect();
-    if centre.is_empty() {
-        return false;
-    }
-    let gauge = centre.iter().sum::<f64>() / centre.len() as f64;
-    for ((reading, code), source) in readings
-        .iter()
-        .zip(heights.iter_mut())
-        .zip(sources.iter_mut())
-    {
-        match reading.and_then(|(h, j)| Some((encode_patch_height(h - gauge).ok()?, j))) {
-            Some((c, j)) => {
-                *code = c;
-                *source = Some(j as u32);
-            }
-            None => {
-                *code = sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED;
-                *source = None;
-            }
+    let mut kept = centre.clone();
+    for _ in 0..=centre.len() {
+        if kept.is_empty() {
+            return false;
         }
+        let gauge = kept
+            .iter()
+            .filter_map(|&i| readings[i].map(|(h, _)| h))
+            .sum::<f64>()
+            / kept.len() as f64;
+        let encoded = |i: usize| {
+            readings[i].and_then(|(h, j)| Some((encode_patch_height(h - gauge).ok()?, j)))
+        };
+        let still: Vec<usize> = kept
+            .iter()
+            .copied()
+            .filter(|&i| encoded(i).is_some())
+            .collect();
+        if still.len() == kept.len() {
+            for (i, (code, source)) in heights.iter_mut().zip(sources.iter_mut()).enumerate() {
+                let dropped = centre.contains(&i) && !kept.contains(&i);
+                match encoded(i).filter(|_| !dropped) {
+                    Some((c, j)) => {
+                        *code = c;
+                        *source = Some(j as u32);
+                    }
+                    None => {
+                        *code = sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED;
+                        *source = None;
+                    }
+                }
+            }
+            return true;
+        }
+        kept = still;
     }
-    centre_texels(r)
-        .into_iter()
-        .any(|(y, x)| sources[y * r + x].is_some())
+    false
 }

@@ -868,7 +868,11 @@ fn rule_rows(base: &SfmrReconstruction, p: usize, record: &PointRecord) -> (Vec<
         crate::reconstruction::data::test_support::surface_rows(&base.point_set, p);
     let mut heights = vec![0i8; old_heights.len()];
     let carry = carry_patch_surface_rows(
-        Some((&old, &old_heights)),
+        Some(crate::reconstruction::data::test_support::old_rows(
+            &old,
+            &old_heights,
+            &old_bits,
+        )),
         &new,
         PatchFrameEdit::Compared,
         &mut heights,

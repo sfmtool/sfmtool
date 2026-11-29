@@ -268,18 +268,18 @@ impl SfmrReconstruction {
         };
         // A similarity of positive scale carries every patch's centre, u and v
         // alike, and with them its normal and half-extent, so the heights (in
-        // half-extents along that normal) and the bits still describe it. A
-        // reflection reverses the frame's normal relative to the surface, and
-        // a zero scale collapses the frames, so each changed patch is reset:
-        // the old frames are not in the new frames' space, so none is
-        // resampled.
+        // half-extents along that normal) and the bits still describe it. One
+        // of negative scale turns the normal with the rotation while it
+        // negates every place, so it carries each patch with its heights
+        // negated. A zero or non-finite scale leaves frames with no patch
+        // surface, which the comparison resets.
         let edit = if transform.scale > 0.0 {
             PatchFrameEdit::PositiveSimilarity
-        } else {
+        } else if transform.scale < 0.0 {
             PatchFrameEdit::Reflection
+        } else {
+            PatchFrameEdit::Compared
         };
-        // The pass stops only for a cancelled progress, and `Progress::none()`
-        // is never cancelled.
         let _ = out.point_set.carry_patch_surface_in_place(
             &self.point_set,
             edit,
