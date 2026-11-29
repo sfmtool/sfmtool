@@ -28,9 +28,10 @@ folded into the spec.
   fall on different samples of the texture, so the members and their
   information change, and the fit follows. Whether the grid's orientation and
   sampling should be fixed by a rule other than the reference camera's up
-  direction and one photograph pixel per sample, whether answers over a few
-  offset or rotated grids should be combined, and whether the σ the step
-  reports should include this spread, are open.
+  direction and one photograph pixel per sample (up to twice the patch
+  resolution), whether answers over a few offset or rotated grids should be
+  combined, and whether the σ the step reports should include this spread,
+  are open.
 - **Weakly textured sky as members.** A cell with little texture has a large
   height σ, so it is never off the plane: it is unknown when the σ is over the
   bar and a member when it is just under it. Behind a treetop, sky passes as a

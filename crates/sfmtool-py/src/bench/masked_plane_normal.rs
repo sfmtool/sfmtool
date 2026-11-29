@@ -167,8 +167,9 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// the masked fit renders up to ``max_views`` (default 8) ``in`` views on the current
 /// plane over a square of ``read_half_extents`` (default 3) half-extents a
 /// side-half, at about one photograph pixel of the finest view per sample
-/// within ``min_read_samples`` to ``max_read_samples`` (48 to 240) a side,
-/// and cuts it into cells of ``cell_side`` samples (8) half a cell apart.
+/// within ``min_read_samples`` to ``max_read_samples`` (48 to 144) a side,
+/// 144 being twice the patch resolution of 24 over the read square, and cuts
+/// it into cells of ``cell_side`` samples (8) half a cell apart.
 /// Each cell's shift in each view is searched for within ``cell_reach`` (4)
 /// samples beyond the view's own offset, kept where its ZNCC reaches
 /// ``min_view_zncc`` (0.5), with its information from the reference's

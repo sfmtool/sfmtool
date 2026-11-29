@@ -89,7 +89,7 @@ pub struct MaskedPlaneNormalOptions {
     pub max_view_angle_deg: f64,
     pub read_half_extents: f64,
     pub min_read_samples: u32,
-    pub max_read_samples: u32,
+    pub max_read_samples: u32,                 // twice the patch resolution over the read square
     pub cell_side: u32,
     pub cell_reach: u32,
     pub min_view_zncc: f64,
@@ -267,8 +267,18 @@ the patch over every `in` view, each measured on a square of the patch's
 half-extent facing that view (the square root of the area its half-vectors
 span in the photograph), and the square is `2 · read_half_extents · finest`
 samples a side, made even and kept within `min_read_samples` to
-`max_read_samples`. Its axes on each round's plane are the reference camera's
-up direction projected onto the plane and that direction crossed with the
+`max_read_samples`. The default `max_read_samples` is twice the patch
+resolution over the read square: the default fit renders a patch at 24
+samples a side (`fit.refine.resolution`), the read square is
+`read_half_extents` = 3 patch widths a side, and `2 · 24 · 3 = 144`. A patch
+the finest view sees at more photograph pixels than that is read at the cap,
+coarser than the photograph but at no more than twice the patch's own
+resolution; a smaller one is read at the photograph's resolution, never
+finer. The default is set from the default fit and read extent; a caller that
+changes `read_half_extents` or `fit` keeps the cap at 144 unless it sets
+`max_read_samples` too, and so does a reconstruction that stores patch
+bitmaps at another resolution. The square's axes on each round's plane are
+the reference camera's up direction projected onto the plane and that direction crossed with the
 normal, so that every round reads the same cells of the plane's own frame
 whatever the start's in-plane turn.
 
@@ -459,7 +469,7 @@ Defaults are `MaskedPlaneNormalOptions::default()` in
 | `max_views` | 8 | the most views read, the reference among them |
 | `max_view_angle_deg` | 85° | a view farther than this from a round's plane is not read in it |
 | `read_half_extents` | 3 | the read square's half side, in patch half-extents |
-| `min_read_samples`, `max_read_samples` | 48, 240 | the bounds on the read square's side; at most 1,024 |
+| `min_read_samples`, `max_read_samples` | 48, 144 | the bounds on the read square's side; at most 1,024; 144 is twice the default fit's patch resolution (24) over the read square (3 patch widths) |
 | `cell_side` | 8 samples | a cell's side, even; cells are half a cell apart |
 | `cell_reach` | 4 samples | how far a cell's shift is searched for: half a cell |
 | `min_view_zncc` | 0.5 | a cell's shift in a view is measured only where its best whole shift scores this |
@@ -487,8 +497,11 @@ Defaults are `MaskedPlaneNormalOptions::default()` in
 
 The pieces are tested on synthetic readings in
 [bench/normal/masked_plane/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/tests.rs):
-a corner of cells on another plane is classed off and left out of the mask; a
-height under the parallax bar stays a member; an untextured cell is unknown
+the default cap on the read square's side is twice the default fit's patch
+resolution over the read square, 144; a patch larger than the cap in
+photograph pixels is read at the cap, a smaller one at one sample per
+photograph pixel made even, and a tiny one at the floor; a corner of cells
+on another plane is classed off and left out of the mask; a height under the parallax bar stays a member; an untextured cell is unknown
 and joins the mask only where members enclose it; a ring of off cells cuts the
 members outside it off from the centre; a texture of stripes informs only the
 direction across them; a cell near a bar keeps its class at the reading

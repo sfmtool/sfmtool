@@ -74,6 +74,43 @@ fn at(grid: &CellGrid, row: usize, col: usize) -> usize {
     row * grid.per_side + col
 }
 
+/// The default cap on the read square's side is twice the patch resolution
+/// over it: the default fit's 24 samples a patch width, over a square three
+/// patch widths a side.
+#[test]
+fn the_default_read_cap_is_twice_the_patch_resolution_over_the_read_square() {
+    let options = MaskedPlaneNormalOptions::default();
+    assert_eq!(options.fit.refine.resolution, 24);
+    assert_eq!(options.read_half_extents, 3.0);
+    assert_eq!(options.max_read_samples, 144);
+    assert_eq!(
+        f64::from(options.max_read_samples),
+        2.0 * f64::from(options.fit.refine.resolution) * options.read_half_extents
+    );
+    assert_eq!(options.check(), Ok(()));
+}
+
+/// A patch the finest view sees at more photograph pixels than the cap is
+/// read at the cap; a smaller one at one sample per photograph pixel, made
+/// even; one smaller still at the floor.
+#[test]
+fn the_read_square_follows_the_photograph_up_to_the_cap() {
+    let options = MaskedPlaneNormalOptions::default();
+    // Half-sizes in photograph px; the square is six of them a side.
+    assert_eq!(read_side(44.0, &options), 144, "a 4K patch is capped");
+    assert_eq!(read_side(24.0, &options), 144, "exactly at the cap");
+    assert_eq!(read_side(20.0, &options), 120);
+    assert_eq!(read_side(12.25, &options), 74, "73.5 rounds to 74");
+    assert_eq!(read_side(12.1, &options), 74, "73 is made even");
+    assert_eq!(read_side(5.0, &options), 48, "the floor");
+    let wider = MaskedPlaneNormalOptions {
+        max_read_samples: 240,
+        ..MaskedPlaneNormalOptions::default()
+    };
+    assert_eq!(read_side(44.0, &wider), 240);
+    assert_eq!(read_side(30.0, &wider), 180);
+}
+
 #[test]
 fn a_cell_on_another_plane_is_classed_off_and_left_out_of_the_mask() {
     let grid = grid();
