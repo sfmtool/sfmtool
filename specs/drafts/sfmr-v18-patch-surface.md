@@ -242,8 +242,8 @@ decoded heights of the included centre texels, which is what the
 [interpolation rule](#interpolation-proposed) gives at `(0, 0)`: bilinear
 weights at the shared corner are equal, and the weights of excluded texels
 are dropped and the rest renormalised. With an even `R` the centre is equally
-near the four centre texels, so that rule's test of the nearest texel does
-not decide it; the centre is on the surface when any centre texel is
+near the four centre texels, and by that rule's handling of a point equally
+near several texels the centre is on the surface when any centre texel is
 included. After rounding, the centre height is
 `0` to within the coding step, and a reader does not refuse a file over its
 value. A reader and a verifier refuse a file in which a point with a stored,
@@ -430,9 +430,10 @@ them true (proposed, except where marked decided):
   `e_old / e_new`, so each texel keeps its world height. Each new texel takes
   its exclusion and its bits as
   [Exclusion and bits from the old grid](#exclusion-and-bits-from-the-old-grid-proposed)
-  says, and an included one its height by the interpolation rule, clamped at
-  the old square's edge. Where the result has no included centre texel or a height over `1`,
-  the [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
+  says, and an included one its height by the interpolation rule, with the
+  coordinates clamped to the old texel centres. Where the result has an
+  included texel but no included centre texel, or a height over `1`, the
+  [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
   applies.
 - **Restoring the gauge after a slide** (proposed). A resize keeps the centre
   where it was, but a slide moves it to a place on the stored surface whose
@@ -441,8 +442,10 @@ them true (proposed, except where marked decided):
   moves the point by `h_c · e · n` along the normal, so the point stays on the
   stored surface and the field keeps its world shape. The move changes where
   the point projects, and the writer treats the keypoints as it does for any
-  other move of the point. Where the resampled field has no included centre
-  texel, or a height after the subtraction has a magnitude over `1`, the
+  other move of the point. A patch with no included texel has no centre
+  height; its texels stay excluded and the point does not move. Where the
+  resampled field has an included texel but no included centre texel, or a
+  height after the subtraction has a magnitude over `1`, the
   [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
   applies.
 - **Spinning the patch about its normal** turns the texel grid, and resamples
@@ -454,8 +457,8 @@ them true (proposed, except where marked decided):
 - **Tilting the normal** invalidates the field, unless the writer folds the
   tilt into the heights (resamples the old surface into the new frame), with
   the [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
-  where that leaves no included centre texel or a height over `1`.
-  What an invalidated field stores is proposed: the flat default,
+  where that leaves an included texel but no included centre texel, or a
+  height over `1`. What an invalidated field stores is proposed: the flat default,
   every texel included at height `0` and every bit `1`, which is what a
   version 17 file reads as.
 - **Converting a point between finite and infinity** sets every included
@@ -496,15 +499,15 @@ among them, and among candidates that are equally preferred the one with the
 lowest row, then the lowest column, so that two writers produce the same
 bytes. Ties occur, for example, where an even `R` becomes an odd one (the new
 centre texel's centre is the corner of the four old centre texels), where
-`R` is halved, where the square grows by exactly 2, and at a spin of 45° plus
-a multiple of 90°.
+`R` is halved, where the half-extent doubles at an even `R`, and at an even
+`R` under a spin of 45° plus a multiple of 90°.
 
 ### Fallback for a resampling edit (proposed)
 
 An edit that resamples the field can produce a patch the format cannot hold:
 one with an included texel and no included centre texel, which a reader
-refuses, or with an included height whose magnitude is over `1`, which the
-[encoder](#encoding) refuses. Where it would, the writer stores the
+refuses, or with an included height that is not finite or whose magnitude
+is over `1`, which the [encoder](#encoding) refuses. Where it would, the writer stores the
 flat default for that patch instead, every texel included at height `0`, and
 the default visibility rows for its observations, `1` at every texel. Either
 state says the resampled surface does not hold the point at the centre
@@ -515,8 +518,8 @@ surface, which nothing measured.
 
 After every resampling edit (a slide, a resize, a spin, a change of `R`, a
 folded tilt), the writer checks the result, and where it holds an included
-texel but no included centre texel, or an included height whose magnitude is
-over `1`, this fallback applies.
+texel but no included centre texel, or an included height that is not
+finite or whose magnitude is over `1`, this fallback applies.
 
 ## Interpolation (proposed)
 
@@ -692,8 +695,8 @@ lists, landed together:
   proposed; the alternative there is to keep the field without restoring the
   gauge and accept a centre height that is not `0`. For every edit that
   resamples the field (a slide, a resize, a spin, a change of `R`, a folded
-  tilt), the flat default is proposed where the result has no included
-  centre texel or a height over `1`; the alternative is to refuse the edit
+  tilt), the flat default is proposed where the result has an included
+  texel but no included centre texel, or a height over `1`; the alternative is to refuse the edit
   instead. For an edit that sets texels directly, refusal is proposed. The
   choice for resampling edits is the maintainer's.
 - **What a tilt stores.** The flat default is proposed. The alternatives are
