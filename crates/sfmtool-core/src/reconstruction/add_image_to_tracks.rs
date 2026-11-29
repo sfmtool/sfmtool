@@ -1465,11 +1465,14 @@ fn insert_observations(
     out.reference_observations = references;
     // No patch frame moves: every patch keeps its rows and each existing
     // observation its bits, and a new observation gets the default row.
-    out.carry_patch_surface(
+    // The pass stops only for a cancelled progress, and `Progress::none()`
+    // is never cancelled.
+    let _ = out.carry_patch_surface(
         set,
         &(0..set.points.len()).map(Some).collect::<Vec<_>>(),
         &sources,
         crate::reconstruction::PatchFrameEdit::Compared,
+        &crate::progress::Progress::none(),
     );
     out.rebuild_derived_fields(source.image_count());
     next.metadata.observation_count = n as u32;

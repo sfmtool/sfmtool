@@ -2132,12 +2132,13 @@ fn a_pose_is_recovered_through_each_images_intrinsics() {
     );
 }
 
-/// A point the resection re-triangulated has its patch reset to the default
-/// surface, and a point the target image does not observe keeps its rows.
+/// A point the resection re-triangulated has its patch kept or resampled by
+/// the rule, here kept since each moved by less than the keep threshold, and
+/// a point the target image does not observe keeps its rows.
 #[test]
-fn a_re_triangulated_point_has_its_patch_surface_reset_and_an_unseen_one_keeps_it() {
+fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface_and_an_unseen_one_keeps_it() {
     use crate::reconstruction::data::test_support::{
-        assert_kept_or_reset_in_place, with_test_patch_surface,
+        assert_carried_in_place, with_test_patch_surface,
     };
     // The target image's sightings of the first ten points taken out, so the
     // resection does not touch those points.
@@ -2158,10 +2159,12 @@ fn a_re_triangulated_point_has_its_patch_surface_reset_and_an_unseen_one_keeps_i
     )
     .unwrap()
     .reconstruction;
-    let (kept, reset) = assert_kept_or_reset_in_place(
+    let counts = assert_carried_in_place(
         &source.point_set,
         &out.point_set,
         crate::reconstruction::PatchFrameEdit::Compared,
     );
-    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+    // The re-triangulated points moved by far less than the keep threshold.
+    assert!(counts.unchanged > 0 && counts.kept > 0, "{counts:?}");
+    assert_eq!(counts.resampled + counts.reset, 0, "{counts:?}");
 }

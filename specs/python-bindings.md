@@ -318,13 +318,16 @@ raising `ValueError`; two `None`s drop it; one without the other raises
 `ValueError`. When they are not passed, the result keeps the surface by the
 rule every edit follows: with the point count unchanged each point is the
 input's point of the same index, and keeps its rows where its patch frame
-(position, `w`, `u` and `v`) is unchanged and is reset to the default surface
-otherwise; with the tracks kept each observation keeps its bits, and with the
-tracks replaced each new observation takes the bits of the input's
-observation with the same point index and image name, each matched once, or
-the default row; with the point count changed every patch is reset; with the
-patch frames dropped (`patches=None`) the surface goes with them. A value
-without a surface gains none.
+(position, `w`, `u` and `v`) is unchanged or moved by less than the keep
+threshold, has its old surface read again from its new frame where it moved
+further, and is reset to the default surface where that leaves less than half
+of it ([core/reconstruction/patch-surface.md § The rule](core/reconstruction/patch-surface.md#the-rule));
+with the tracks kept each observation keeps or carries its bits, and with the
+tracks replaced each new observation takes the bits the rule carries from the
+input's observation with the same point index and image name, each matched
+once, or the default row; with the point count changed every patch is reset;
+with the patch frames dropped (`patches=None`) the surface goes with them. A
+value without a surface gains none.
 
 The record dicts of `EditedReconstruction` carry a point's height row as
 `patch_heights_y_x` (`(R, R)` `int8`) and its observations' bits as
@@ -333,14 +336,15 @@ surface; both are optional in a record handed back, as
 [edited-reconstruction.md § The patch surface](core/reconstruction/edited-reconstruction.md#the-patch-surface)
 says. Rows a record states are stored as stated, so a caller that changes the
 position, `w` or patch frame of a record it read deletes the two keys before
-handing it back, and the edit keeps or resets the patch by its frame.
+handing it back, and the edit keeps, resamples or resets the patch by its
+frame.
 
 `clone_with_changes(source_point_indexes=...)` (`(N,)` `int64`, one per point
 of the result) names the point of the input each point of the result is, `-1`
-for a new one, so a call that drops, reorders or adds points keeps the patch
-surface rows of each point it names whose patch frame is unchanged, its
-observations matched by image name. The compaction behind `sfm xform
---localize-keypoints` and `sfm embed-patches` passes it.
+for a new one, so a call that drops, reorders or adds points carries the
+patch surface rows of each point it names by the same rule, its observations
+matched by image name. The compaction behind `sfm xform --localize-keypoints`
+and `sfm embed-patches` passes it.
 
 ## Signal handlers during a run
 

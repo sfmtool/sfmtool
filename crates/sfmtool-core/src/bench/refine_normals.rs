@@ -802,12 +802,14 @@ pub(super) fn refine_normals_in(
             points.push(status);
         }
         write_in_place(&mut out, writes);
-        // A turned point's patch frame is another, so its patch is reset to
-        // the default surface; a point the run left as it was keeps its rows.
+        // A turned point's surface is read again from its new frame, or the
+        // patch reset where too little of it is left; a point the run left as
+        // it was keeps its rows.
         out.point_set.carry_patch_surface_in_place(
             &recon.point_set,
             crate::reconstruction::PatchFrameEdit::Compared,
-        );
+            progress,
+        )?;
     }
     let report = RefineNormalsReport { points };
     progress_info!(

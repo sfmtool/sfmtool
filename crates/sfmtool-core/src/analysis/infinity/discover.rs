@@ -760,9 +760,12 @@ impl SfmrReconstruction {
         recon.rebuild_derived_fields();
         // The existing points keep their rows; an appended bearing gets the
         // default surface, and so do its observations.
-        recon.point_set.carry_patch_surface_in_place(
+        // The pass stops only for a cancelled progress, and `Progress::none()`
+        // is never cancelled.
+        let _ = recon.point_set.carry_patch_surface_in_place(
             &self.point_set,
             crate::reconstruction::PatchFrameEdit::Compared,
+            &crate::progress::Progress::none(),
         );
         // The appended bearings change the count the metadata states as well.
         recon.metadata.infinity_point_count = recon.point_set.infinity_point_count as u32;

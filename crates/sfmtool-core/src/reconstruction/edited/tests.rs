@@ -850,8 +850,46 @@ fn default_rows_2(count: usize) -> (Vec<i8>, Vec<Vec<u8>>) {
     (vec![0; 4], vec![vec![0b1111]; count])
 }
 
+/// The rows the rule every edit follows leaves for point `p` of `base` in the
+/// patch frame of `record`, its observations those of `base` in their order.
+fn rule_rows(base: &SfmrReconstruction, p: usize, record: &PointRecord) -> (Vec<i8>, Vec<Vec<u8>>) {
+    let old = base.point_set.stored_patch_frame(p).unwrap();
+    let new = StoredPatchFrame {
+        position: [
+            record.point.position.x,
+            record.point.position.y,
+            record.point.position.z,
+        ],
+        w: record.point.w,
+        u: record.patch_u_halfvec.unwrap(),
+        v: record.patch_v_halfvec.unwrap(),
+    };
+    let (old_heights, old_bits) =
+        crate::reconstruction::data::test_support::surface_rows(&base.point_set, p);
+    let mut heights = vec![0i8; old_heights.len()];
+    let carry = carry_patch_surface_rows(
+        Some(crate::reconstruction::data::test_support::old_rows(
+            &old,
+            &old_heights,
+            &old_bits,
+        )),
+        &new,
+        PatchFrameEdit::Compared,
+        &mut heights,
+    );
+    let bits = old_bits
+        .iter()
+        .map(|b| {
+            let mut row = vec![0u8; b.len()];
+            carry_visibility_row(&carry, &new, &heights, Some(b), &mut row);
+            row
+        })
+        .collect();
+    (heights, bits)
+}
+
 #[test]
-fn a_replaced_point_keeps_its_surface_only_where_its_patch_frame_is_unchanged() {
+fn a_replaced_point_keeps_or_resamples_its_surface_by_its_patch_frame() {
     let base = Arc::new(surfaced_fixture(8));
     let mut edited = EditedReconstruction::new(Arc::clone(&base));
     let rows_of = |e: &EditedReconstruction, i: u32| view_rows(&e.point(i).unwrap());
@@ -875,19 +913,30 @@ fn a_replaced_point_keeps_its_surface_only_where_its_patch_frame_is_unchanged() 
     let at_3 = edited.replace_point(3, same).unwrap();
     assert_eq!(rows_of(&edited, at_3), kept_3);
 
-    // A moved point whose record states no rows gets the default.
+    // A moved point whose record states no rows has its old surface read
+    // again from its new frame, and one moved off its patch the default.
     let mut moved = edited.point(4).unwrap().to_record();
     moved.point.position.x += 0.5;
     moved.clear_patch_surface();
+    let expected = rule_rows(&base, 4, &moved);
+    assert_ne!(expected, default_rows_2(2), "the move resamples the patch");
     let at_4 = edited.replace_point(4, moved).unwrap();
-    assert_eq!(rows_of(&edited, at_4), default_rows_2(2));
+    assert_eq!(rows_of(&edited, at_4), expected);
+    let resampled_4 = expected;
+    let mut far = edited.point(2).unwrap().to_record();
+    far.point.position.x += 100.0;
+    far.clear_patch_surface();
+    let at_2 = edited.replace_point(2, far).unwrap();
+    assert_eq!(rows_of(&edited, at_2), default_rows_2(2));
 
-    // A turned frame is another patch too.
+    // So is a turned frame.
     let mut turned = edited.point(6).unwrap().to_record();
     turned.patch_v_halfvec = turned.patch_v_halfvec.map(|[x, y, z]| [x, y, z + 0.1]);
     turned.clear_patch_surface();
+    let expected = rule_rows(&base, 6, &turned);
     let at_6 = edited.replace_point(6, turned).unwrap();
-    assert_eq!(rows_of(&edited, at_6), default_rows_2(2));
+    assert_eq!(rows_of(&edited, at_6), expected);
+    let resampled_6 = expected;
 
     // An added point traces to no patch, so a record that states no rows
     // has the default.
@@ -903,8 +952,9 @@ fn a_replaced_point_keeps_its_surface_only_where_its_patch_frame_is_unchanged() 
     let mat = EditedReconstruction::new(Arc::new(mat));
     for (index, expected) in [
         (at_3, kept_3),
-        (at_4, default_rows_2(2)),
-        (at_6, default_rows_2(2)),
+        (at_4, resampled_4),
+        (at_2, default_rows_2(2)),
+        (at_6, resampled_6),
         (added, default_rows_2(2)),
         (5, old_5),
         (7, rows_of(&EditedReconstruction::new(Arc::clone(&base)), 7)),
@@ -1010,8 +1060,8 @@ fn rows_a_record_states_are_stored_whatever_its_frame() {
 }
 
 /// Bits stated without a height row stand on the heights the edit leaves:
-/// kept with a kept patch, and refused on a reset one unless they are its
-/// default row. Stated rows that break the format's rules for the record's
+/// kept with a kept or resampled patch, and refused on a reset one unless
+/// they are its default row. Stated rows that break the format's rules for the record's
 /// patch are refused, a point with no patch surface stating heights among
 /// them.
 #[test]
@@ -1026,8 +1076,9 @@ fn stated_bits_stand_on_the_heights_the_edit_leaves() {
     assert_eq!(heights, heights_2.iter().copied().collect::<Vec<_>>());
     assert_eq!(bits[0], [0b1001]);
 
+    // Moved off its patch, so reset.
     let mut moved = edited.point(4).unwrap().to_record();
-    moved.point.position.x += 0.5;
+    moved.point.position.x += 100.0;
     moved.patch_heights_y_x = None;
     moved.observations[0].patch_visibility_y_x_bits = Some(vec![0b0011]);
     moved.observations[1].patch_visibility_y_x_bits = None;

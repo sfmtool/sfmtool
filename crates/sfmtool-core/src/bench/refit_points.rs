@@ -556,12 +556,14 @@ pub(super) fn refit_points_in(
             points.push(status);
         }
         write_in_place(&mut out, writes);
-        // A refit point moved, so its patch is reset to the default surface;
-        // a point the run left as it was keeps its rows.
+        // A refit point moved, so its patch is kept, resampled into its new
+        // frame or reset by the rule; a point the run left as it was keeps its
+        // rows.
         out.point_set.carry_patch_surface_in_place(
             &recon.point_set,
             crate::reconstruction::PatchFrameEdit::Compared,
-        );
+            progress,
+        )?;
     }
     let report = RefitPointsReport { points };
     progress_info!(

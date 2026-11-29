@@ -329,12 +329,12 @@ fn the_conversion_keeps_the_references_and_drops_the_old_bitmaps() {
 }
 
 /// A value that holds a patch surface keeps it through the conversion, each
-/// patch whose frame the conversion built again kept as it was and every
-/// other reset to the default surface.
+/// patch whose frame the conversion built again kept as it was and the one
+/// it built otherwise resampled into its new frame.
 #[test]
-fn the_conversion_keeps_or_resets_each_patch_of_the_surface() {
+fn the_conversion_keeps_or_resamples_each_patch_of_the_surface() {
     use crate::reconstruction::data::test_support::{
-        assert_kept_or_reset_in_place, with_test_patch_surface,
+        assert_carried_in_place, with_test_patch_surface,
     };
     let dir = tempfile::tempdir().unwrap();
     let mut recon = fixture(&dir);
@@ -361,10 +361,17 @@ fn the_conversion_keeps_or_resets_each_patch_of_the_surface() {
     recon.point_set.patch_v_halfvec_xyz = Some(v);
     with_test_patch_surface(&mut recon, 4);
     let embedded = convert(&recon);
-    let (kept, reset) = assert_kept_or_reset_in_place(
+    let counts = assert_carried_in_place(
         &recon.point_set,
         &embedded.point_set,
         crate::reconstruction::PatchFrameEdit::Compared,
     );
-    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+    assert_eq!(
+        counts,
+        crate::reconstruction::data::test_support::CarryCounts {
+            unchanged: 11,
+            resampled: 1,
+            ..Default::default()
+        }
+    );
 }

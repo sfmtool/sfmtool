@@ -53,7 +53,8 @@ pub use data::{
     carry_patch_surface_rows, carry_visibility_row, observation_reading_options,
     patch_bitmap_is_stored, patch_frame_is_stored, unit_quaternion_preserving, DemoScene,
     DemoSceneError, DemoSceneOptions, ImageSet, ObservationReading, ObservationReadingOptions,
-    ObservationReadings, ObservationSource, PatchFrameEdit, PatchSurfaceCarry, PerImageAdjustments,
-    Point3D, PointConstraintColumns, PointSet, ReadingSampler, ReadingWindow, ReconstructionError,
-    SfmrImage, SfmrReconstruction, SiftKeypointFill, StoredPatchFrame, TrackObservation,
+    ObservationReadings, ObservationSource, OldPatchRows, PatchFrameEdit, PatchSurfaceCarry,
+    PerImageAdjustments, Point3D, PointConstraintColumns, PointSet, ReadingSampler, ReadingWindow,
+    ReconstructionError, SfmrImage, SfmrReconstruction, SiftKeypointFill, StoredPatchFrame,
+    TrackObservation, PATCH_SURFACE_KEEP_TEXELS, PATCH_SURFACE_MIN_RESAMPLED_SHARE,
 };

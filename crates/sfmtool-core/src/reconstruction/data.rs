@@ -22,7 +22,7 @@
 //! - [`select_rows`] — the value with some observation rows and points taken
 //!   out, every per-point and per-observation column kept in step.
 //! - [`patch_surface`] — the patch surface a point set holds, and the one rule
-//!   every edit keeps or resets each patch's rows by.
+//!   every edit keeps, resamples or resets each patch's rows by.
 //!
 //! The type itself is two owned halves: an [`ImageSet`] of the cameras, the
 //! posed images and the per-image columns, and a [`PointSet`] of the points,
@@ -67,8 +67,9 @@ pub use image_set::{ImageSet, PerImageAdjustments};
 #[cfg(test)]
 pub(crate) use patch_surface::test_support;
 pub use patch_surface::{
-    carry_patch_surface_rows, carry_visibility_row, PatchFrameEdit, PatchSurfaceCarry,
-    StoredPatchFrame,
+    carry_patch_surface_rows, carry_visibility_row, OldPatchRows, PatchFrameEdit,
+    PatchSurfaceCarry, StoredPatchFrame, PATCH_SURFACE_KEEP_TEXELS,
+    PATCH_SURFACE_MIN_RESAMPLED_SHARE,
 };
 pub(crate) use point_set::observation_confidence_byte;
 pub use point_set::{patch_bitmap_is_stored, ObservationSource, PointSet};

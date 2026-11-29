@@ -486,9 +486,12 @@ impl SfmrReconstruction {
         apply_patch_fixes(&mut recon, patch_fixes);
         // A changed point crossed between finite and infinite, so its patch
         // is reset to the default surface.
-        recon.point_set.carry_patch_surface_in_place(
+        // The pass stops only for a cancelled progress, and `Progress::none()`
+        // is never cancelled.
+        let _ = recon.point_set.carry_patch_surface_in_place(
             &self.point_set,
             crate::reconstruction::PatchFrameEdit::Compared,
+            &crate::progress::Progress::none(),
         );
         recon.point_set.infinity_point_count = count_points_at_infinity(&recon.point_set.points);
         // The metadata states the count too, and a consumer that reads the
@@ -676,9 +679,12 @@ impl SfmrReconstruction {
         apply_patch_fixes(&mut recon, patch_fixes);
         // A placed point is finite now, so its patch is reset to the default
         // surface.
-        recon.point_set.carry_patch_surface_in_place(
+        // The pass stops only for a cancelled progress, and `Progress::none()`
+        // is never cancelled.
+        let _ = recon.point_set.carry_patch_surface_in_place(
             &self.point_set,
             crate::reconstruction::PatchFrameEdit::Compared,
+            &crate::progress::Progress::none(),
         );
         recon.point_set.infinity_point_count = count_points_at_infinity(&recon.point_set.points);
         // The metadata states the count too, and a consumer that reads the
