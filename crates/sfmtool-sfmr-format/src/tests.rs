@@ -782,8 +782,8 @@ fn relabel_version(src: &std::path::Path, dst: &std::path::Path, version: u64) {
 }
 
 /// The default patch surface of `data` at resolution `r`: zero rows for the
-/// points with no patch surface and their observations, the default rows for the
-/// rest.
+/// points with no patch surface and their observations, the default rows for
+/// the rest.
 pub(crate) fn default_surface(data: &SfmrData, r: usize) -> Option<PatchSurfaceColumns> {
     let u = data.patch_u_halfvec_xyz.as_ref()?;
     let v = data.patch_v_halfvec_xyz.as_ref()?;

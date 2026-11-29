@@ -2590,9 +2590,8 @@ A writer refuses to write, and a reader and a verifier refuse, a file where:
   a padding bit is `1`, so that equal content has equal bytes;
 - a point with no patch surface holds a height code other than `0`, or one
   of its observations a visibility bit `1`: its rows are zero;
-- a point with a patch surface has an
-  included texel and no included centre texel, since the point would not lie
-  on its surface;
+- a point with a patch surface has an included texel and no included centre
+  texel, since the point would not lie on its surface;
 - a point at infinity holds a code other than `0` or `−128`, which has no
   meaning.
 

@@ -198,8 +198,8 @@ impl PatchSurfaceColumns {
     /// observation): a point with a patch surface has every texel included at
     /// height `0`, which is the default for a finite point and a point at
     /// infinity alike, and each of its observations every bit `1`; a point
-    /// with no patch surface, and its observations, zero rows. A file of default rows means
-    /// what a file without the pair means.
+    /// with no patch surface, and its observations, zero rows. A file of
+    /// default rows means what a file without the pair means.
     ///
     /// `None` where `r` is `0`, an observation names a point past
     /// `has_patch`, or a size (`r²`, `N · r²`, `M · ⌈r² / 8⌉`) does not fit a
@@ -419,10 +419,9 @@ pub(crate) struct PatchSurfaceContext<'a> {
 /// excluded texel of its point, and no padding bit is `1`; a point with no
 /// patch surface ([`point_has_patch_surface`]) and its observations store
 /// zero rows; a point with a patch surface that has an included texel has an
-/// included centre
-/// texel ([`centre_texels`]); and a point at
-/// infinity holds no code but `0` and [`PATCH_HEIGHT_EXCLUDED`]. The writer,
-/// the reader and the verifier all route through this.
+/// included centre texel ([`centre_texels`]); and a point at infinity holds no
+/// code but `0` and [`PATCH_HEIGHT_EXCLUDED`]. The writer, the reader and the
+/// verifier all route through this.
 pub(crate) fn validate_patch_surface(
     surface: &PatchSurfaceColumns,
     context: &PatchSurfaceContext<'_>,
