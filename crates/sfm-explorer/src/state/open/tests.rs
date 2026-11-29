@@ -450,8 +450,20 @@ fn a_file_with_a_patch_surface_fails_to_open_saying_why() {
     let mut data = sfmtool_sfmr_format::read_sfmr(&plain).unwrap();
     data.patch_surface = sfmtool_sfmr_format::PatchSurfaceColumns::default_rows(
         4,
-        data.metadata.point_count as usize,
-        data.metadata.observation_count as usize,
+        &sfmtool_sfmr_format::points_with_a_patch_surface(
+            data.patch_u_halfvec_xyz
+                .as_ref()
+                .unwrap()
+                .as_slice()
+                .unwrap(),
+            data.patch_v_halfvec_xyz
+                .as_ref()
+                .unwrap()
+                .as_slice()
+                .unwrap(),
+        )
+        .unwrap(),
+        data.point_indexes.as_slice().unwrap(),
     );
     let path = dir.join("surface.sfmr");
     sfmtool_sfmr_format::write_sfmr(&path, &mut data).unwrap();

@@ -1082,8 +1082,20 @@ fn a_file_with_a_patch_surface_is_refused_with_a_clear_error() {
         .map_or(4, |b| b.shape()[1]);
     data.patch_surface = sfmtool_sfmr_format::PatchSurfaceColumns::default_rows(
         resolution,
-        data.metadata.point_count as usize,
-        data.metadata.observation_count as usize,
+        &sfmtool_sfmr_format::points_with_a_patch_surface(
+            data.patch_u_halfvec_xyz
+                .as_ref()
+                .unwrap()
+                .as_slice()
+                .unwrap(),
+            data.patch_v_halfvec_xyz
+                .as_ref()
+                .unwrap()
+                .as_slice()
+                .unwrap(),
+        )
+        .unwrap(),
+        data.point_indexes.as_slice().unwrap(),
     );
     let path = dir.join("surface.sfmr");
     sfmtool_sfmr_format::write_sfmr(&path, &mut data).unwrap();

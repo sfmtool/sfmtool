@@ -69,10 +69,13 @@ pub fn decode_patch_height(code: i8) -> Option<f32> {
 /// The code a writer stores for a height `h` in half-extents: the nearest
 /// code on the curve, a tie going to the smaller magnitude.
 ///
-/// "Nearest" is exact in integers: the midpoint between `h(k)` and `h(k + 1)`,
-/// `k ≥ 0`, is `(2k² + 66k + 33) / 40386`, so the magnitude of the code is the
-/// number of `k` in `0 … 126` with `2k² + 66k + 33 < 40386 · |h|`, the product
-/// taken in `f64`, and its sign is the sign of `h` (`−0` gives `0`).
+/// The midpoint between `h(k)` and `h(k + 1)`, `k ≥ 0`, is
+/// `(2k² + 66k + 33) / 40386`, so the magnitude of the code is the number of
+/// `k` in `0 … 126` with `2k² + 66k + 33 < 40386 · |h|`, and its sign is the
+/// sign of `h` (`−0` gives `0`). The midpoints' numerators are exact integers;
+/// the product `40386 · |h|` is taken in `f64`, so for a height within an ulp
+/// of a midpoint the code can be the neighbour of the one exact arithmetic
+/// would give, and it is the same code on every platform.
 ///
 /// A height that is not finite, or whose magnitude is above `1`, cannot be
 /// stored, and is refused with a message naming it.
@@ -126,6 +129,29 @@ pub fn unpack_visibility_bits(row: &[u8], texel_count: usize) -> Vec<bool> {
         .collect()
 }
 
+/// Whether a point has a patch surface: its patch frame row stores a patch (a
+/// non-zero `u`, [`crate::patch_frame_is_stored`]) and `u × v` gives a normal
+/// ([`crate::patch_normal`]). A point without one stores zero rows in both
+/// arrays of the patch surface. The one definition the validation and
+/// [`PatchSurfaceColumns::default_rows`] read.
+pub fn point_has_patch_surface(u: [f32; 3], v: [f32; 3]) -> bool {
+    crate::patch_frame_is_stored(u) && crate::patch_normal(u, v).is_some()
+}
+
+/// [`point_has_patch_surface`] for every point of a `(N, 3)` patch frame,
+/// `u` and `v` row-major; `None` where either does not hold `3 · N` values for
+/// the same `N`.
+pub fn points_with_a_patch_surface(u: &[f32], v: &[f32]) -> Option<Vec<bool>> {
+    (u.len() == v.len() && u.len().is_multiple_of(3)).then(|| {
+        u.as_chunks::<3>()
+            .0
+            .iter()
+            .zip(v.as_chunks::<3>().0)
+            .map(|(&u, &v)| point_has_patch_surface(u, v))
+            .collect()
+    })
+}
+
 /// The **centre texels** of an `r × r` grid, as `(y, x)`: the four texels
 /// around the patch centre at an even `r` (rows and columns `r/2 − 1` and
 /// `r/2`), and the middle texel at an odd `r`. Empty for `r = 0`.
@@ -165,28 +191,55 @@ pub struct PatchSurfaceColumns {
 }
 
 impl PatchSurfaceColumns {
-    /// The default patch surface for `point_count` points and
-    /// `observation_count` observations at resolution `r`: every texel
-    /// included at height `0`, and every texel's visibility bit `1`. A
-    /// file of default rows means what a file without the pair means.
+    /// The default patch surface at resolution `r`, one height row per entry
+    /// of `has_patch` ([`point_has_patch_surface`] of each point) and one
+    /// visibility row per entry of `point_indexes` (the point of each
+    /// observation): a point with a patch has every texel included at height
+    /// `0`, which is the default for a finite point and a point at infinity
+    /// alike, and each of its observations every bit `1`; a point without a
+    /// patch, and its observations, zero rows. A file of default rows means
+    /// what a file without the pair means.
     ///
-    /// `None` where `r` is `0` or `r²` does not fit a `usize`.
+    /// `None` where `r` is `0`, an observation names a point past
+    /// `has_patch`, or a size (`r²`, `N · r²`, `M · ⌈r² / 8⌉`) does not fit a
+    /// `usize`.
     pub fn default_rows(
         resolution: usize,
-        point_count: usize,
-        observation_count: usize,
+        has_patch: &[bool],
+        point_indexes: &[u32],
     ) -> Option<Self> {
         if resolution == 0 {
             return None;
         }
+        let texels = resolution.checked_mul(resolution)?;
         let row_bytes = visibility_row_bytes(resolution)?;
-        let row = pack_visibility_bits(&vec![true; resolution * resolution]);
+        texels.checked_mul(has_patch.len())?;
+        row_bytes.checked_mul(point_indexes.len())?;
+        if point_indexes.iter().any(|&p| p as usize >= has_patch.len()) {
+            return None;
+        }
+        // Every texel's bit, the padding bits after them `0`.
+        let full: Vec<u8> = (0..row_bytes)
+            .map(|b| {
+                let bits = (texels - 8 * b).min(8);
+                (0xFFu16 >> (8 - bits)) as u8
+            })
+            .collect();
+        // Every height row is zero: included at height `0` for a point with a
+        // patch, and the zero row a point without one stores.
+        let heights = Array3::zeros((has_patch.len(), resolution, resolution));
+        let visibility_y_x_bits =
+            Array2::from_shape_fn((point_indexes.len(), row_bytes), |(j, b)| {
+                if has_patch[point_indexes[j] as usize] {
+                    full[b]
+                } else {
+                    0
+                }
+            });
         Some(Self {
             resolution,
-            heights_y_x: Array3::zeros((point_count, resolution, resolution)),
-            visibility_y_x_bits: Array2::from_shape_fn((observation_count, row_bytes), |(_, b)| {
-                row[b]
-            }),
+            heights_y_x: heights,
+            visibility_y_x_bits,
         })
     }
 }
@@ -362,9 +415,10 @@ pub(crate) struct PatchSurfaceContext<'a> {
 ///
 /// The arrays are `(N, R, R)` and `(M, ⌈R² / 8⌉)` with `R ≥ 1`; `R` is the
 /// bitmaps' `R` where the file stores bitmaps; no visibility bit is `1` at an
-/// excluded texel of its point, and no padding bit is `1`; a point with a
-/// patch (a non-zero `u` whose frame gives a normal) that has an included
-/// texel has an included centre texel ([`centre_texels`]); and a point at
+/// excluded texel of its point, and no padding bit is `1`; a point without a
+/// patch ([`point_has_patch_surface`]) and its observations store zero rows;
+/// a point with a patch that has an included texel has an included centre
+/// texel ([`centre_texels`]); and a point at
 /// infinity holds no code but `0` and [`PATCH_HEIGHT_EXCLUDED`]. The writer,
 /// the reader and the verifier all route through this.
 pub(crate) fn validate_patch_surface(
@@ -402,6 +456,16 @@ pub(crate) fn validate_patch_surface(
     let heights = surface.heights_y_x.as_standard_layout();
     let heights = heights.as_slice().expect("standard layout");
     let row_of = |p: usize| &heights[p * texels..(p + 1) * texels];
+    // Whether each point has a patch surface; without the frame (which a
+    // presence rule refuses beside a patch surface) none has.
+    let patched: Vec<bool> = match context.frame {
+        Some((u, v)) => points_with_a_patch_surface(u, v)
+            .filter(|p| p.len() == point_count)
+            .ok_or_else(|| {
+                format!("the patch frame does not hold {point_count} rows of u and v")
+            })?,
+        None => vec![false; point_count],
+    };
 
     for (p, &w) in context.w.iter().enumerate() {
         let row = row_of(p);
@@ -419,10 +483,18 @@ pub(crate) fn validate_patch_surface(
                 ));
             }
         }
-        let has_patch = context.frame.is_some_and(|(u, v)| {
-            let row3 = |a: &[f32]| [a[3 * p], a[3 * p + 1], a[3 * p + 2]];
-            crate::patch_frame_is_stored(row3(u)) && crate::patch_normal(row3(u), row3(v)).is_some()
-        });
+        let has_patch = patched[p];
+        if !has_patch {
+            if let Some(i) = row.iter().position(|&c| c != 0) {
+                return Err(format!(
+                    "points3d/patch_heights_y_x point {p} has no patch and holds {} at texel \
+                     ({}, {}); a point without a patch stores a zero row",
+                    row[i],
+                    i / r,
+                    i % r
+                ));
+            }
+        }
         let included = |&(y, x): &(usize, usize)| row[y * r + x] != PATCH_HEIGHT_EXCLUDED;
         if has_patch
             && row.iter().any(|&c| c != PATCH_HEIGHT_EXCLUDED)
@@ -459,6 +531,15 @@ pub(crate) fn validate_patch_surface(
                     return Err(format!(
                         "tracks/patch_visibility_y_x_bits row {j} sets padding bit {i}, past \
                          the {texels} texels; padding bits are 0"
+                    ));
+                }
+                if !patched[p] {
+                    return Err(format!(
+                        "tracks/patch_visibility_y_x_bits row {j} is 1 at texel ({}, {}), and \
+                         point {p} has no patch; an observation of a point without a patch \
+                         stores a zero row",
+                        i / r,
+                        i % r
                     ));
                 }
                 if point_row[i] == PATCH_HEIGHT_EXCLUDED {

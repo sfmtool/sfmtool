@@ -248,14 +248,17 @@ fn a_file_without_the_pair_writes_both_keys_and_reads_none() {
 fn default_rows_are_stored_as_handed() {
     let tmp = tempfile::tempdir().unwrap();
     let mut data = surfaced_test_data();
-    let default = PatchSurfaceColumns::default_rows(R, 5, 8).unwrap();
+    let default = super::default_surface(&data, R).unwrap();
     assert!(default.heights_y_x.iter().all(|&c| c == 0));
     assert!(default.visibility_y_x_bits.iter().all(|&b| b == 0xFF));
     data.patch_surface = Some(default.clone());
     let path = written(&mut data, tmp.path(), "default.sfmr");
     assert_eq!(read_sfmr(&path).unwrap().patch_surface, Some(default));
     assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
-    assert_eq!(PatchSurfaceColumns::default_rows(0, 5, 8), None);
+    assert_eq!(
+        PatchSurfaceColumns::default_rows(0, &[true; 5], &[0; 8]),
+        None
+    );
 }
 
 /// Handed unsorted tracks, the writer moves each visibility row with its
@@ -521,7 +524,7 @@ fn the_writer_refuses_what_the_format_refuses() {
 
     // The resolution is the bitmaps'.
     let mut data = surfaced_test_data();
-    data.patch_surface = PatchSurfaceColumns::default_rows(3, 5, 8);
+    data.patch_surface = super::default_surface(&data, 3);
     refused(
         data,
         "patch_surface_resolution 3 differs from patch_bitmap_resolution 4",
@@ -536,6 +539,9 @@ fn the_writer_refuses_what_the_format_refuses() {
         refused(data, expected);
     }
 }
+
+/// An edit to a patch surface, with the message its refusal holds.
+type RowEdit = (fn(&mut PatchSurfaceColumns), &'static str);
 
 type ValidityEdit = (fn(&mut PatchSurfaceColumns, &mut Array2<f64>), &'static str);
 
@@ -592,7 +598,7 @@ fn a_padding_bit_is_refused_by_the_writer_the_reader_and_the_verifier() {
     let tmp = tempfile::tempdir().unwrap();
     let mut data = surfaced_test_data();
     data.patch_bitmaps_y_x_rgba = None;
-    data.patch_surface = PatchSurfaceColumns::default_rows(3, 5, 8);
+    data.patch_surface = super::default_surface(&data, 3);
     let path = written(&mut data, tmp.path(), "r3.sfmr");
     assert_eq!(read_sfmr(&path).unwrap().patch_surface, data.patch_surface);
     assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
@@ -782,4 +788,137 @@ fn the_reader_and_the_verifier_refuse_keys_and_entries_that_disagree() {
         &bad,
         "patch_surface_resolution 4 differs from patch_bitmap_resolution 2",
     );
+}
+
+/// The default of a point with a patch, finite or at infinity, is every texel
+/// included at height `0` and every bit `1`; a point without a patch, and its
+/// observations, get zero rows.
+#[test]
+fn default_rows_give_zero_rows_to_points_without_a_patch() {
+    // Point 1 has no patch; point 2 is at infinity with one.
+    let default =
+        PatchSurfaceColumns::default_rows(3, &[true, false, true], &[0, 1, 1, 2]).unwrap();
+    assert_eq!(default.resolution, 3);
+    assert!(default.heights_y_x.iter().all(|&c| c == 0));
+    assert_eq!(default.heights_y_x.shape(), [3, 3, 3]);
+    let rows: Vec<Vec<u8>> = default
+        .visibility_y_x_bits
+        .rows()
+        .into_iter()
+        .map(|r| r.to_vec())
+        .collect();
+    assert_eq!(
+        rows,
+        vec![vec![0xFF, 0x01], vec![0, 0], vec![0, 0], vec![0xFF, 0x01]]
+    );
+    // An observation of a point past the list has no default.
+    assert_eq!(PatchSurfaceColumns::default_rows(3, &[true], &[1]), None);
+
+    // In a file: point 1 without a patch, point 3 at infinity with one.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut data = surfaced_test_data();
+    data.patch_u_halfvec_xyz
+        .as_mut()
+        .unwrap()
+        .row_mut(1)
+        .fill(0.0);
+    data.positions_xyzw[[3, 3]] = 0.0;
+    let surface = super::default_surface(&data, R).unwrap();
+    // Point 1's observations are 2, 3 and 4.
+    for j in 0..8 {
+        let expect = if (2..=4).contains(&j) { 0 } else { 0xFF };
+        assert!(
+            surface
+                .visibility_y_x_bits
+                .row(j)
+                .iter()
+                .all(|&b| b == expect),
+            "{j}"
+        );
+    }
+    data.patch_surface = Some(surface.clone());
+    let path = written(&mut data, tmp.path(), "mixed.sfmr");
+    assert_eq!(read_sfmr(&path).unwrap().patch_surface, Some(surface));
+    assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
+}
+
+/// A size that does not fit a `usize` gives no default rather than a panic.
+#[test]
+fn default_rows_refuse_sizes_that_overflow() {
+    // r² overflows.
+    assert_eq!(
+        PatchSurfaceColumns::default_rows(1 << 32, &[true], &[]),
+        None
+    );
+    // N · r² overflows: r² = 2⁶², four points.
+    assert_eq!(
+        PatchSurfaceColumns::default_rows(1 << 31, &[true; 4], &[]),
+        None
+    );
+    // M · ⌈r² / 8⌉ overflows: 2⁵⁹ bytes a row, 32 observations.
+    assert_eq!(
+        PatchSurfaceColumns::default_rows(1 << 31, &[true], &[0; 32]),
+        None
+    );
+}
+
+/// The rows of a point without a patch, and of its observations, are zero:
+/// a height code or a bit there is refused by the writer, the reader and the
+/// verifier, and the same file with zero rows is accepted.
+#[test]
+fn a_point_without_a_patch_stores_zero_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    // Point 2 has no patch; its one observation is observation 5.
+    let make = || {
+        let mut data = surfaced_test_data();
+        data.patch_u_halfvec_xyz
+            .as_mut()
+            .unwrap()
+            .row_mut(2)
+            .fill(0.0);
+        let mut surface = surface_for(&data);
+        surface
+            .heights_y_x
+            .index_axis_mut(ndarray::Axis(0), 2)
+            .fill(0);
+        surface.visibility_y_x_bits.row_mut(5).fill(0);
+        data.patch_surface = Some(surface);
+        data
+    };
+    let good = written(&mut make(), tmp.path(), "good.sfmr");
+    assert_eq!(verify_sfmr(&good).unwrap(), (true, vec![]));
+
+    let cases: [RowEdit; 2] = [
+        (
+            |s| s.heights_y_x[[2, 1, 1]] = 3,
+            "point 2 has no patch and holds 3 at texel (1, 1)",
+        ),
+        (
+            |s| s.visibility_y_x_bits[[5, 0]] |= 0b0001,
+            "row 5 is 1 at texel (0, 0), and point 2 has no patch",
+        ),
+    ];
+    for (k, (edit, expected)) in cases.into_iter().enumerate() {
+        let mut bad_data = make();
+        edit(bad_data.patch_surface.as_mut().unwrap());
+        let path = tmp.path().join(format!("refused{k}.sfmr"));
+        match write_sfmr(&path, &mut bad_data).err() {
+            Some(SfmrError::InvalidFormat(m)) => assert!(m.contains(expected), "{m}"),
+            other => panic!("expected InvalidFormat with {expected:?}, got {other:?}"),
+        }
+        let surface = bad_data.patch_surface.as_ref().unwrap();
+        let heights: Vec<u8> = surface.heights_y_x.iter().map(|&c| c as u8).collect();
+        let bits: Vec<u8> = surface.visibility_y_x_bits.iter().copied().collect();
+        let bad = tmp.path().join(format!("bad{k}.sfmr"));
+        rewrite_entries(&good, &bad, |name, _| {
+            if name.starts_with("points3d/patch_heights_y_x.") {
+                Some(heights.clone())
+            } else if name.starts_with("tracks/patch_visibility_y_x_bits.") {
+                Some(bits.clone())
+            } else {
+                None
+            }
+        });
+        assert_refused(&bad, expected);
+    }
 }

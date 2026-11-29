@@ -785,7 +785,8 @@ pub(crate) fn parse_sfmr_data_from_dict(
 /// (`patch_u_halfvec_xyz`, `patch_v_halfvec_xyz` and the optional
 /// `patch_bitmaps_y_x_rgba`), the patch surface (`patch_heights_y_x` and
 /// `patch_visibility_y_x_bits`, given together or not at all and stored as
-/// given, default rows included), and optional `measurements` (a dict with one
+/// given, default rows included; a point without a patch, and its
+/// observations, hold zero rows), and optional `measurements` (a dict with one
 /// key per kind present: `"distance"`, a dict with `distances`, `units`,
 /// `image_indexes`, `endpoints_xy` and `labels`, where `units` holds canonical
 /// codes indexing `LENGTH_UNIT_NAMES`).

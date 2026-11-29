@@ -2424,11 +2424,13 @@ no photograph and no viewing direction.
 
 **Encoding a height.** A writer stores the nearest code to the height it
 means, a tie going to the smaller magnitude; a height outside `[−1, 1]`, or
-one that is not finite, cannot be stored. "Nearest" is exact in integers: the
-midpoint between `h(k)` and `h(k + 1)`, `k ≥ 0`, is
-`(2k² + 66k + 33) / 40386`, so the magnitude of the code of `h` is the number
-of `k` in `0 … 126` with `2k² + 66k + 33 < 40386 · |h|`, the product taken in
-binary64, and its sign is the sign of `h`.
+one that is not finite, cannot be stored. The midpoint between `h(k)` and
+`h(k + 1)`, `k ≥ 0`, is `(2k² + 66k + 33) / 40386`, so the magnitude of the
+code of `h` is the number of `k` in `0 … 126` with
+`2k² + 66k + 33 < 40386 · |h|`, and its sign is the sign of `h`. The
+comparison is made on the product `40386 · |h|` taken in binary64, so for a
+height within an ulp of a midpoint the code can be the neighbour of the one
+exact arithmetic would give, and it is the same code on every platform.
 
 **Why this curve.** A height error `δ` moves a texel's render by about
 `δ · E · sin θ` pixels, `E` the half-extent in the photograph's pixels and `θ`
@@ -2501,7 +2503,8 @@ same texel grid:
 
 The bit is `0` at every excluded texel. The **default row**, which a writer
 with no visibility information writes and a new observation starts with, is
-`1` at every included texel.
+`1` at every included texel of a point with a patch, and the zero row for an
+observation of a point without one.
 
 **Packing.** Row `j` holds observation `j`'s bits in texel order
 `i = y · R + x`; bit `i` is bit `i mod 8` of byte `⌊i / 8⌋`, bit 0 the least
@@ -2516,16 +2519,21 @@ tracks it was handed moves each row with its observation.
   directions with its normal fixed at `−d`, texel `(y, x)` the direction
   `d + s·u + t·v` with `d` the point's `(x, y, z)`; a displacement along the
   normal has no meaning, so only exclusion carries meaning and every included
-  texel holds `0`.
+  texel holds `0`. Its default is the same as a finite point's: every texel
+  included at height `0`, every bit `1`.
 - **Points without a patch.** A point whose `u` is zero, or whose frame gives
-  no normal ([Derived normals](#derived-normals)), has no patch surface; it
-  stores zero rows in both arrays, which are not read.
+  no normal ([Derived normals](#derived-normals)), has no patch surface: its
+  height row and the visibility rows of its observations are all zero, and
+  are not read. A point at infinity without a patch is such a point too. The
+  rows are fixed so that equal content has equal bytes.
 
 ##### Beside the rest of the file
 
 - **The default.** A file without the pair, and a version 16 or 17 file,
-  means what a file whose every row is the default means: every texel
-  included at height `0`, every texel's bit `1`. A writer stores the pair it
+  means what a file whose every row is the default means: every texel of a
+  point with a patch included at height `0` and every bit of its
+  observations `1`, and zero rows for a point without a patch and its
+  observations. A writer stores the pair it
   is handed as it is handed it, a pair of default rows included; it does not
   leave out a pair because its rows are the default.
 - **The point and its frame.** The field is stated in the patch frame's
@@ -2579,6 +2587,9 @@ A writer refuses to write, and a reader and a verifier refuse, a file where:
   `patch_bitmap_resolution`;
 - a visibility bit is `1` at an excluded texel of its observation's point, or
   a padding bit is `1`, so that equal content has equal bytes;
+- a point without a patch (a zero `u`, or a frame that gives no normal)
+  holds a height code other than `0`, or one of its observations a
+  visibility bit `1`: its rows are zero;
 - a point with a patch (a non-zero `u` whose frame gives a normal) has an
   included texel and no included centre texel, since the point would not lie
   on its surface;
@@ -3547,8 +3558,9 @@ For the structure, a file fails verification when:
   `has_uv_frames`, an entry is missing, unflagged or named with another `N`,
   `R`, `M` or `B`, the resolution is not a positive integer or differs from
   the bitmaps', a visibility bit is `1` at an excluded texel or in the
-  padding, a point with a patch has included texels and no included centre
-  texel, or a point at infinity holds a height;
+  padding, a point without a patch or one of its observations holds a
+  non-zero row, a point with a patch has included texels and no included
+  centre texel, or a point at infinity holds a height;
 - `measurements_xxh128` disagrees with whether any kind of measurement is
   present; `measurements/distance/` entries appear without
   `measurements/distance/metadata.json.zst`, top-level
@@ -3598,7 +3610,9 @@ describes. Other parts of this spec are implemented by:
 - The patch surface: the columns are `PatchSurfaceColumns`
   (`SfmrData::patch_surface`), and the codec is `decode_patch_height`,
   `encode_patch_height`, `PATCH_HEIGHT_EXCLUDED`, `pack_visibility_bits`,
-  `unpack_visibility_bits`, `visibility_row_bytes` and `centre_texels`, in
+  `unpack_visibility_bits`, `visibility_row_bytes` and `centre_texels`, with
+  `point_has_patch_surface` and `points_with_a_patch_surface` for which points
+  have a patch and `PatchSurfaceColumns::default_rows` for the default, in
   [`patch_surface.rs`](../../crates/sfmtool-sfmr-format/src/patch_surface.rs),
   whose one validation read, write and verify all call. Python's `read_sfmr`
   and `write_sfmr` carry the pair as two flat keys, the `(N, R, R)` `int8`

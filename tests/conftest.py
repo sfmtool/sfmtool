@@ -97,6 +97,24 @@ def rewrite_sfmr_as_version_16_without_keypoints(src: Path, dst: Path) -> Path:
     return dst
 
 
+def points_with_a_patch_surface(data: dict) -> np.ndarray:
+    """Per point of a ``read_sfmr`` dict, whether it has a patch surface: a
+    non-zero ``u`` whose ``u x v`` gives a normal, the rule
+    `sfmr-file-format.md` § "Points at infinity and points without a patch"
+    states. A point without one stores zero rows in both arrays."""
+    u, v = data["patch_u_halfvec_xyz"], data["patch_v_halfvec_xyz"]
+    with np.errstate(all="ignore"):
+        n = np.cross(u, v).astype(np.float32)
+        length = np.sqrt((n * n).sum(axis=1))
+        normal = n / length[:, None]
+    return (
+        (u != 0).any(axis=1)
+        & np.isfinite(length)
+        & (length > 0)
+        & np.isfinite(normal).all(axis=1)
+    )
+
+
 def rewrite_sift_as_version_1(path: Path) -> None:
     """Rewrite the version 2 `.sift` file at ``path`` as a version 1 writer
     wrote it: ``metadata.json`` at version 1 without the readings, and the

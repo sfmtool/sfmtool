@@ -25,7 +25,7 @@ from sfmtool.fileio import (
 )
 from sfmtool.patches import PatchCloud
 from sfmtool.reconstruction import SfmrReconstruction
-from tests.conftest import without_odd_finite_frames
+from tests.conftest import points_with_a_patch_surface, without_odd_finite_frames
 
 # Every numpy-array key `read_sfmr` emits. Optional columns are `None` when the
 # file does not carry them.
@@ -504,8 +504,9 @@ _EXCLUDED = -128
 def _surface_columns(data: dict) -> tuple[np.ndarray, np.ndarray]:
     """A patch surface for ``data``'s points at its bitmaps' resolution: every
     even point excludes its four corner texels and holds a height code per
-    texel, the rest are default; each observation's bits are its point's
-    included texels, packed least significant bit first in texel order."""
+    texel, the rest are default, and a point without a patch has zero rows;
+    each observation's bits are its point's included texels, packed least
+    significant bit first in texel order."""
     n_pts = data["positions_xyzw"].shape[0]
     r = data["patch_bitmaps_y_x_rgba"].shape[1]
     heights = np.zeros((n_pts, r, r), dtype=np.int8)
@@ -513,7 +514,9 @@ def _surface_columns(data: dict) -> tuple[np.ndarray, np.ndarray]:
     heights[::2] = codes.reshape(r, r)
     for y, x in [(0, 0), (0, r - 1), (r - 1, 0), (r - 1, r - 1)]:
         heights[::2, y, x] = _EXCLUDED
+    heights[~points_with_a_patch_surface(data)] = 0
     included = (heights != _EXCLUDED).reshape(n_pts, r * r)
+    included[~points_with_a_patch_surface(data)] = False
     bits = np.packbits(included[data["point_indexes"]], axis=1, bitorder="little")
     return heights, bits
 
