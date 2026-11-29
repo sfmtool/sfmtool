@@ -9,8 +9,8 @@
 //! Plane Normal has run, each round of the masked fit renders every chosen
 //! view onto the current plane over a square of three half-extents a side-half, at
 //! about one photograph pixel of the finest view per sample up to twice the
-//! patch resolution, and cuts it into
-//! overlapping cells. In each view each cell's shift from the reference is
+//! patch resolution, and cuts it into overlapping cells. In each view each
+//! cell's shift from the reference is
 //! searched for, with its information from the reference's texture along the
 //! directions the texture locks; one height per cell is fitted across the
 //! views along their parallax directions, and each cell is classed as on the

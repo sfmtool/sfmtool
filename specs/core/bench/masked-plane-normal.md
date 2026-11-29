@@ -276,8 +276,9 @@ coarser than the photograph but at no more than twice the patch's own
 resolution; a smaller one is read at the photograph's resolution, never
 finer. The default is set from the default fit and read extent; a caller that
 changes `read_half_extents` or `fit` keeps the cap at 144 unless it sets
-`max_read_samples` too. Its axes on each round's plane are the reference camera's
-up direction projected onto the plane and that direction crossed with the
+`max_read_samples` too, and so does a reconstruction that stores patch
+bitmaps at another resolution. The square's axes on each round's plane are
+the reference camera's up direction projected onto the plane and that direction crossed with the
 normal, so that every round reads the same cells of the plane's own frame
 whatever the start's in-plane turn.
 
@@ -499,8 +500,8 @@ The pieces are tested on synthetic readings in
 the default cap on the read square's side is twice the default fit's patch
 resolution over the read square, 144; a patch larger than the cap in
 photograph pixels is read at the cap, a smaller one at one sample per
-photograph pixel made even, and a tiny one at the floor; a corner of cells on another plane is classed off and left out of the mask; a
-height under the parallax bar stays a member; an untextured cell is unknown
+photograph pixel made even, and a tiny one at the floor; a corner of cells
+on another plane is classed off and left out of the mask; a height under the parallax bar stays a member; an untextured cell is unknown
 and joins the mask only where members enclose it; a ring of off cells cuts the
 members outside it off from the centre; a texture of stripes informs only the
 direction across them; a cell near a bar keeps its class at the reading
