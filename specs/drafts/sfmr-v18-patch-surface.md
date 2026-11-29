@@ -364,10 +364,11 @@ When bitmaps are added to a file that has the patch surface but no bitmaps
 so the two agree with nothing resampled. A writer asked for another
 resolution resamples the height field to it by the
 [interpolation rule](#interpolation-proposed), takes each new texel's
-exclusion and visibility bits from the old texel nearest its centre, and
-writes the new `R` to both keys, with the
+exclusion and visibility bits as
+[Exclusion and bits from the old grid](#exclusion-and-bits-from-the-old-grid-proposed)
+says, and writes the new `R` to both keys, with the
 [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
-where the result has no included centre texel. The field's resolution is not tied to
+where the result has an included texel but no included centre texel. The field's resolution is not tied to
 `tracks/metadata.json`'s `observation_reading_options.resolution`, which
 records the renders the readings were taken on.
 
@@ -426,11 +427,11 @@ them true (proposed, except where marked decided):
   heights are fractions of the half-extent and follow the frame.
 - **Resizing or sliding the patch in its plane** resamples the field onto the
   new texel centres by the interpolation rule and rescales each height by
-  `e_old / e_new`, so each texel keeps its world height. A new
-  texel centre outside the old square takes the height of the clamped
-  interpolation and stays included, and its bits come from the nearest old
-  texel. Exclusion and bits elsewhere come from the old texel nearest the new
-  centre. Where the result has no included centre texel or a height over `1`,
+  `e_old / e_new`, so each texel keeps its world height. Each new texel takes
+  its exclusion and its bits as
+  [Exclusion and bits from the old grid](#exclusion-and-bits-from-the-old-grid-proposed)
+  says, and an included one its height by the interpolation rule, clamped at
+  the old square's edge. Where the result has no included centre texel or a height over `1`,
   the [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
   applies.
 - **Restoring the gauge after a slide** (proposed). A resize keeps the centre
@@ -477,6 +478,27 @@ them true (proposed, except where marked decided):
   asked. An edit that excludes every texel of a patch is allowed, since a
   reader accepts an all-excluded patch ([Gauge](#gauge)).
 
+### Exclusion and bits from the old grid (proposed)
+
+Every resampling edit gives each new texel its exclusion and its visibility
+bits from the old texel nearest the new texel's centre, measured by the
+distance between texel centres in the old patch coordinates `(s, t)`. This
+holds also for a new texel whose centre lies outside the old square: it takes
+its exclusion and its bits from the nearest old texel, which is one at the
+old square's edge, and when it is included it takes its height by the
+interpolation rule with the coordinates clamped to the old texel centres.
+
+**Ties.** Where a new texel's centre is equally near several old texels, it
+takes its exclusion and its bits from an included one among them if any is
+included, and is excluded, with every bit `0`, otherwise. Among several
+included candidates it takes an old centre texel ([Gauge](#gauge)) if one is
+among them, and among candidates that are equally preferred the one with the
+lowest row, then the lowest column, so that two writers produce the same
+bytes. Ties occur, for example, where an even `R` becomes an odd one (the new
+centre texel's centre is the corner of the four old centre texels), where
+`R` is halved, where the square grows by exactly 2, and at a spin of 45° plus
+a multiple of 90°.
+
 ### Fallback for a resampling edit (proposed)
 
 An edit that resamples the field can produce a patch the format cannot hold:
@@ -489,42 +511,12 @@ state says the resampled surface does not hold the point at the centre
 within the field's range, so the field no longer describes the patch, and
 the flat default is what an invalidated field stores under the tilt rule;
 excluding only the offending texels would state that they are not the
-surface, which nothing measured. The resampling edits, and which states each
-can reach:
+surface, which nothing measured.
 
-- **A slide** can reach both: the new centre can fall on excluded texels,
-  and subtracting the new centre height can take a height over `1`.
-- **A resize that grows the square** rescales heights by `e_old / e_new < 1`,
-  so no height leaves the range. With an even `R` the new centre texels'
-  centres lie farther from the centre in the old square's coordinates and,
-  when the square grows by a factor of 2 or more, can take their exclusion from old texels other than the centre texels, so
-  it can leave no included centre texel. With an odd `R` the new centre
-  texel's centre is the centre itself, which lies in the old centre texel,
-  so it cannot.
-- **A resize that shrinks the square** rescales heights by
-  `e_old / e_new > 1`, which can take a height over `1`. The new centre
-  texels' centres lie inside the old centre texels, so each takes its
-  exclusion from an old centre texel; with an even `R`, a centre texel that
-  was the only one included still gives its exclusion to the new centre
-  texel in its own quadrant, so the centre stays included.
-- **A spin** reaches neither. It does not rescale the heights, and each
-  resampled height is a weighted mean of old ones, so none leaves the range. With an odd `R` the
-  centre texel maps to itself. With an even `R` the four centre texels'
-  centres turn about the centre at a distance of `√2 / R`, so each lies in
-  one of the four old centre texels and the four map one to one onto them.
-  At a turn of 45° plus a multiple of 90° each lies on the edge between two
-  old centre texels, and the writer breaks each tie so that the four still
-  map one to one (proposed).
-- **A change of `R`** ([The resolution](#the-resolution)) does not rescale
-  the heights, so, as for a spin, none leaves the range.
-  A finer grid's centre texels lie inside the old centre texels, each in the
-  old centre texel of its own quadrant where the old `R` is even and in the
-  one old centre texel where it is odd, so the centre stays included. A coarser grid's centre texels
-  can lie in old texels other than the centre texels, so it can leave no
-  included centre texel.
-- **A tilt folded into the heights** resamples the surface into the new frame
-  and can reach both: the heights change with the tilt, and the new texel
-  centres move across the old texels.
+After every resampling edit (a slide, a resize, a spin, a change of `R`, a
+folded tilt), the writer checks the result, and where it holds an included
+texel but no included centre texel, or an included height whose magnitude is
+over `1`, this fallback applies.
 
 ## Interpolation (proposed)
 
@@ -537,7 +529,10 @@ reads it as follows:
   clamped to the outermost texel centres.
 - **Beside an excluded texel**, the surface exists only within the included
   texels' own cells: a point whose nearest texel is excluded is not on the
-  surface. Elsewhere the bilinear weights of excluded texels in the
+  surface, and a point equally near several texels is on it when any of them
+  is included, as the tie rule of
+  [Exclusion and bits from the old grid](#exclusion-and-bits-from-the-old-grid-proposed)
+  settles it. Elsewhere the bilinear weights of excluded texels in the
   `2 × 2` stencil are dropped and the others renormalised.
 - **The derivative** is the derivative of that piecewise bilinear surface,
   which is constant along each axis within a stencil cell and jumps at the
