@@ -1065,55 +1065,45 @@ fn test_current_file_loads_without_convention_conversion() {
     }
 }
 
-/// A file that stores a patch surface reads in the format crate, and a
-/// reconstruction refuses to load it with an error saying why, rather than
-/// loading it without the surface and dropping it on the next save.
+/// A file that stores a patch surface loads into a reconstruction that holds
+/// it, and a save of that reconstruction writes the same content, its content
+/// hash included.
 #[test]
-fn a_file_with_a_patch_surface_is_refused_with_a_clear_error() {
+fn a_file_with_a_patch_surface_loads_and_saves_it_unchanged() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     std::fs::write(dir.join(".sfm-workspace.json"), "{}").unwrap();
 
-    let recon = demo_embedded_projected(24);
+    let mut recon = demo_embedded_projected(24);
+    super::patch_surface::test_support::with_test_patch_surface(&mut recon, 4);
     let mut data = recon.to_sfmr_data();
-    let resolution = data
-        .patch_bitmaps_y_x_rgba
-        .as_ref()
-        .map_or(4, |b| b.shape()[1]);
-    data.patch_surface = sfmtool_sfmr_format::PatchSurfaceColumns::default_rows(
-        resolution,
-        &sfmtool_sfmr_format::points_with_a_patch_surface(
-            data.patch_u_halfvec_xyz
-                .as_ref()
-                .unwrap()
-                .as_slice()
-                .unwrap(),
-            data.patch_v_halfvec_xyz
-                .as_ref()
-                .unwrap()
-                .as_slice()
-                .unwrap(),
-        )
-        .unwrap(),
-        data.point_indexes.as_slice().unwrap(),
-    );
     let path = dir.join("surface.sfmr");
     sfmtool_sfmr_format::write_sfmr(&path, &mut data).unwrap();
-    assert!(sfmtool_sfmr_format::read_sfmr(&path)
+    let written = sfmtool_sfmr_format::read_sfmr(&path)
         .unwrap()
         .patch_surface
-        .is_some());
+        .expect("the file holds the pair");
+    assert_eq!(Some(&written), recon.point_set.patch_surface());
 
-    let expected = "cannot yet load it into a reconstruction";
-    match SfmrReconstruction::load(&path, &Progress::none()).err() {
-        Some(SfmrError::Unsupported(m)) => assert!(m.contains(expected), "{m}"),
-        other => panic!("expected Unsupported, got {other:?}"),
-    }
-    let data = sfmtool_sfmr_format::read_sfmr(&path).unwrap();
-    assert!(matches!(
-        SfmrReconstruction::from_sfmr_data(data),
-        Err(SfmrError::Unsupported(m)) if m.contains(expected)
-    ));
+    let loaded = SfmrReconstruction::load(&path, &Progress::none()).unwrap();
+    assert_eq!(loaded.point_set.patch_surface(), Some(&written));
+    let resaved = dir.join("resaved.sfmr");
+    loaded.save(&resaved, &Progress::none()).unwrap();
+    assert_eq!(
+        sfmtool_sfmr_format::read_sfmr(&resaved)
+            .unwrap()
+            .patch_surface,
+        Some(written)
+    );
+    let hashes = |path: &std::path::Path| {
+        let h = sfmtool_sfmr_format::read_sfmr_content_hash(path).unwrap();
+        (h.points3d_xxh128, h.tracks_xxh128, h.content_xxh128)
+    };
+    assert_eq!(
+        hashes(&resaved),
+        hashes(&path),
+        "a load and a save change no content"
+    );
 }
 
 /// A file that is loaded and saved again round-trips to the same geometry,

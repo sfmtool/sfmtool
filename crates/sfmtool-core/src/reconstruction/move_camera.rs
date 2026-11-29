@@ -283,6 +283,11 @@ pub fn move_camera(
         out.point_set.points[p].position = tri.point;
         report.retriangulated += 1;
     }
+    // A retriangulated point's patch is reset to the default surface.
+    out.point_set.carry_patch_surface_in_place(
+        &recon.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
 
     out.rebuild_derived_fields();
     // Every track this image observes projects through the moved pose, so

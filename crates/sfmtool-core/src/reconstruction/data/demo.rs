@@ -254,6 +254,7 @@ impl SfmrReconstruction {
                 point_constraints: None,
                 observation_confidence: None,
                 observation_readings: None,
+                patch_surface: None,
                 reference_observations: None,
                 display_only_references: None,
                 observations: ObservationSource::SiftFiles {

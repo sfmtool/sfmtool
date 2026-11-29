@@ -75,6 +75,7 @@ pub(super) fn new_record(seed: u32, image_count: u32) -> PointRecord {
                 keypoint_xy: Some([seed as f32, 7.0]),
                 confidence: Some(200),
                 reading: None,
+                patch_visibility_y_x_bits: None,
             },
             RecordObservation {
                 image_index: second,
@@ -82,6 +83,7 @@ pub(super) fn new_record(seed: u32, image_count: u32) -> PointRecord {
                 keypoint_xy: Some([3.0, seed as f32]),
                 confidence: Some(201),
                 reading: None,
+                patch_visibility_y_x_bits: None,
             },
         ],
         patch_u_halfvec: Some([1.0, 0.0, 0.0]),
@@ -89,6 +91,7 @@ pub(super) fn new_record(seed: u32, image_count: u32) -> PointRecord {
         patch_bitmap: Some(Array3::<u8>::from_shape_fn((2, 2, 4), |(y, x, c)| {
             ((seed as usize + y + x + c) % 256) as u8
         })),
+        patch_heights_y_x: None,
         normal_confidence: Some(42),
         constraint: Some((POINT_CONSTRAINT_FREE, f64::NAN, NO_REFERENCE_IMAGE)),
         reference_observation: Some(1),
@@ -823,4 +826,148 @@ fn a_record_given_out_of_image_order_is_stored_in_image_order() {
         let at = map.forward(index).unwrap();
         assert!(mat.point(at).unwrap().to_record().agrees_with(&sorted));
     }
+}
+
+/// [`fixture`] with the test patch surface at the bitmaps' resolution.
+fn surfaced_fixture(num_points: usize) -> SfmrReconstruction {
+    let mut recon = fixture(num_points);
+    crate::reconstruction::data::test_support::with_test_patch_surface(&mut recon, 2);
+    recon
+}
+
+/// A point's height row and its observations' bits, through a view.
+fn view_rows(view: &PointView<'_>) -> (Vec<i8>, Vec<Vec<u8>>) {
+    let heights = view.patch_heights_y_x().unwrap().iter().copied().collect();
+    let bits = (0..view.observations().len())
+        .map(|k| view.patch_visibility_y_x_bits(k).unwrap().to_vec())
+        .collect();
+    (heights, bits)
+}
+
+/// The default rows of a patch with a patch surface at `R = 2`, for `count`
+/// observations.
+fn default_rows_2(count: usize) -> (Vec<i8>, Vec<Vec<u8>>) {
+    (vec![0; 4], vec![vec![0b1111]; count])
+}
+
+#[test]
+fn a_replaced_point_keeps_its_surface_only_where_its_patch_frame_is_unchanged() {
+    let base = Arc::new(surfaced_fixture(8));
+    let mut edited = EditedReconstruction::new(Arc::clone(&base));
+    let rows_of = |e: &EditedReconstruction, i: u32| view_rows(&e.point(i).unwrap());
+    let kept_3 = rows_of(&edited, 3);
+    let old_5 = rows_of(&edited, 5);
+    assert_ne!(
+        kept_3,
+        default_rows_2(2),
+        "the test surface is not the default"
+    );
+
+    // A record that states no surface rows and keeps the frame, as a bench
+    // commit's does, keeps the point's own, each observation's bits found by
+    // its image and feature even with the observations given in another order.
+    let mut same = edited.point(3).unwrap().to_record();
+    same.patch_heights_y_x = None;
+    same.observations.reverse();
+    for o in &mut same.observations {
+        o.patch_visibility_y_x_bits = None;
+    }
+    let at_3 = edited.replace_point(3, same).unwrap();
+    assert_eq!(rows_of(&edited, at_3), kept_3);
+
+    // A moved point, whatever rows its record states, gets the default.
+    let mut moved = edited.point(4).unwrap().to_record();
+    moved.point.position.x += 0.5;
+    let at_4 = edited.replace_point(4, moved).unwrap();
+    assert_eq!(rows_of(&edited, at_4), default_rows_2(2));
+
+    // A turned frame is another patch too.
+    let mut turned = edited.point(6).unwrap().to_record();
+    turned.patch_v_halfvec = turned.patch_v_halfvec.map(|[x, y, z]| [x, y, z + 0.1]);
+    let at_6 = edited.replace_point(6, turned).unwrap();
+    assert_eq!(rows_of(&edited, at_6), default_rows_2(2));
+
+    // An added point traces to no patch, so it has the default, even with a
+    // copy of another point's frame and rows.
+    let added = edited
+        .add_point(edited.point(5).unwrap().to_record())
+        .unwrap();
+    assert_eq!(rows_of(&edited, added), default_rows_2(2));
+    edited.delete_point(1).unwrap();
+
+    // The materialisation puts every point's rows in its place.
+    let (mat, map) = edited.materialize();
+    mat.point_set.validate_patch_surface().unwrap();
+    let mat = EditedReconstruction::new(Arc::new(mat));
+    for (index, expected) in [
+        (at_3, kept_3),
+        (at_4, default_rows_2(2)),
+        (at_6, default_rows_2(2)),
+        (added, default_rows_2(2)),
+        (5, old_5),
+        (7, rows_of(&EditedReconstruction::new(Arc::clone(&base)), 7)),
+    ] {
+        let at = PointMap::Rows(map.clone()).forward(index).unwrap();
+        assert_eq!(rows_of(&mat, at), expected, "index {index}");
+    }
+    assert_eq!(mat.point_count(), 8);
+}
+
+#[test]
+fn a_materialisation_that_moves_no_row_shares_the_surface() {
+    let base = Arc::new(surfaced_fixture(6));
+    let edited = EditedReconstruction::new(Arc::clone(&base));
+    let (mat, _) = edited.materialize();
+    assert!(Arc::ptr_eq(
+        mat.point_set.patch_surface.as_ref().unwrap(),
+        base.point_set.patch_surface.as_ref().unwrap()
+    ));
+}
+
+#[test]
+fn a_record_whose_surface_rows_break_the_rules_is_refused() {
+    let base = Arc::new(surfaced_fixture(6));
+    let mut edited = EditedReconstruction::new(base);
+    let record = edited.point(2).unwrap().to_record();
+
+    let mut wide = record.clone();
+    wide.patch_heights_y_x = Some(Array2::zeros((3, 3)));
+    assert!(matches!(
+        edited.replace_point(2, wide),
+        Err(EditError::PatchSurface(m)) if m.contains("[3, 3]")
+    ));
+    let mut long = record.clone();
+    long.observations[0].patch_visibility_y_x_bits = Some(vec![0, 0]);
+    assert!(matches!(
+        edited.replace_point(2, long),
+        Err(EditError::PatchSurface(m)) if m.contains("2 bytes")
+    ));
+    // Kept rows the record states are checked: a padding bit is set.
+    let mut padded = record.clone();
+    padded.observations[0].patch_visibility_y_x_bits = Some(vec![0b1_0000]);
+    assert!(matches!(
+        edited.replace_point(2, padded),
+        Err(EditError::PatchSurface(m)) if m.contains("padding")
+    ));
+    // A refused record leaves the value as it was.
+    assert!(!edited.has_edits());
+
+    // A record's own rows are kept where its frame is the point's.
+    let mut stated = record.clone();
+    stated.patch_heights_y_x = Some(Array2::from_shape_vec((2, 2), vec![1, -1, 2, -2]).unwrap());
+    stated.observations[1].patch_visibility_y_x_bits = Some(vec![0b0110]);
+    let at = edited.replace_point(2, stated).unwrap();
+    let (heights, bits) = view_rows(&edited.point(at).unwrap());
+    assert_eq!(heights, [1, -1, 2, -2]);
+    assert_eq!(bits[1], [0b0110]);
+}
+
+#[test]
+fn a_base_without_a_surface_gains_none_from_a_record_that_states_one() {
+    let mut edited = EditedReconstruction::new(Arc::new(fixture(6)));
+    let mut record = edited.point(2).unwrap().to_record();
+    record.patch_heights_y_x = Some(Array2::zeros((2, 2)));
+    let at = edited.replace_point(2, record).unwrap();
+    assert!(edited.point(at).unwrap().patch_heights_y_x().is_none());
+    assert!(edited.materialize().0.point_set.patch_surface.is_none());
 }

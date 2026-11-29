@@ -661,6 +661,12 @@ pub fn resect_images(
         }
     }
     out.rescore_points_from_inline_keypoints(&touched);
+    // A moved point's patch is reset to the default surface, before the
+    // filter moves the rows of the points it keeps.
+    out.point_set.carry_patch_surface_in_place(
+        &recon.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
     let removed: HashSet<usize> = drop_mask
         .iter()
         .enumerate()

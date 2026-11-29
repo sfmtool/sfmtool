@@ -253,6 +253,12 @@ impl SfmrReconstruction {
             ]);
         }
         out.rebuild_derived_fields();
+        // A patch whose frame the cloud rebuilt as it was keeps its rows; any
+        // other is reset to the default surface.
+        out.point_set.carry_patch_surface_in_place(
+            &self.point_set,
+            crate::reconstruction::PatchFrameEdit::Compared,
+        );
         out.validate_observation_columns()
             .map_err(ReconstructionError::Unsupported)?;
         progress_note!(assembling, "{m} observations");

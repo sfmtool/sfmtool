@@ -166,6 +166,12 @@ struct DeferredChanges {
     /// the outer `Option` is "was the kwarg passed", the inner one "with a
     /// dict, or with `None` to drop the columns".
     observation_readings: Option<Option<sfmtool_core::reconstruction::ObservationReadings>>,
+    /// `patch_heights_y_x` and `patch_visibility_y_x_bits`, settled last of
+    /// the point and observation columns: the outer `Option` is "was the kwarg
+    /// passed", the inner one "with an array, or with `None` to drop the
+    /// patch surface".
+    patch_heights_y_x: Option<Option<ndarray::Array3<i8>>>,
+    patch_visibility_y_x_bits: Option<Option<ndarray::Array2<u8>>>,
     /// `focal_adjustments`, applied once the image count is settled: the
     /// outer `Option` is "was the kwarg passed", the inner one "with an
     /// array, or with `None` for every scale zero".
@@ -399,6 +405,28 @@ fn apply_point_field(
             } else {
                 let arr = extract_array1!(value, "reference_observations", i32)?;
                 Some(to_contiguous!(arr).into_owned())
+            });
+        }
+        "patch_heights_y_x" => {
+            deferred.patch_heights_y_x = Some(if value.is_none() {
+                None
+            } else {
+                let arr = extract_ndarray!(
+                    value,
+                    "patch_heights_y_x",
+                    numpy::PyReadonlyArray3<i8>,
+                    "a 3D contiguous ndarray",
+                    "int8 and shape (N, R, R)"
+                )?;
+                Some(arr.as_array().to_owned())
+            });
+        }
+        "patch_visibility_y_x_bits" => {
+            deferred.patch_visibility_y_x_bits = Some(if value.is_none() {
+                None
+            } else {
+                let arr = extract_array2!(value, "patch_visibility_y_x_bits", u8)?;
+                Some(arr.as_array().to_owned())
             });
         }
         _ => return Ok(false),
@@ -854,6 +882,8 @@ fn finalize(
         constraint_reference_images,
         reference_observations,
         observation_readings,
+        patch_heights_y_x,
+        patch_visibility_y_x_bits,
         focal_adjustments,
         principal_point_adjustments_xy,
         radial_bspline_adjustments,
@@ -989,6 +1019,14 @@ fn finalize(
         old_point_count,
         replacing_tracks,
         observation_readings,
+    )?;
+    settle_patch_surface(
+        inner,
+        &mut recon,
+        old_point_count,
+        replacing_tracks,
+        patch_heights_y_x,
+        patch_visibility_y_x_bits,
     )?;
 
     // The track arrays and the observation-source columns can be supplied in the
@@ -1470,6 +1508,112 @@ fn settle_reference_observations(
     // A point left with a zero frame keeps its reference: the frame is the
     // point's geometry, and the reference observation is still in its track,
     // so a later render that gives the point a frame renders from it.
+    Ok(())
+}
+
+/// Settle the patch surface once the points, the patch frames, the bitmaps
+/// and the tracks are.
+///
+/// Passed, `patch_heights_y_x` and `patch_visibility_y_x_bits` go together:
+/// two arrays replace the surface, checked against the format's rules for the
+/// settled columns, and two `None`s drop it. Otherwise `inner`'s surface is
+/// carried by the one rule every edit follows
+/// ([`sfmtool_core::PointSet::carry_patch_surface`]): with the point count
+/// unchanged, point `p` is `inner`'s point `p`; with the tracks kept, each
+/// observation is `inner`'s in its place; with the tracks replaced and the
+/// point count unchanged, each new observation is the observation of `inner`
+/// with the same point index and the same image name (each matched once), and
+/// any other is new. A patch keeps its rows where its patch frame is
+/// unchanged and is reset to the default otherwise; where the point count
+/// changed, no point can be matched, and every patch is reset. A new
+/// observation of a kept patch gets the default row.
+fn settle_patch_surface(
+    inner: &SfmrReconstruction,
+    recon: &mut SfmrReconstruction,
+    old_point_count: usize,
+    replacing_tracks: bool,
+    heights: Option<Option<ndarray::Array3<i8>>>,
+    bits: Option<Option<ndarray::Array2<u8>>>,
+) -> PyResult<()> {
+    use sfmtool_core::reconstruction::PatchFrameEdit;
+    let err = |message: String| pyo3::exceptions::PyValueError::new_err(message);
+    match (heights, bits) {
+        (None, None) => {}
+        (Some(None), Some(None)) => {
+            recon.point_set.patch_surface = None;
+            return Ok(());
+        }
+        (Some(Some(heights_y_x)), Some(Some(visibility_y_x_bits))) => {
+            let shape = heights_y_x.shape().to_vec();
+            if shape[1] != shape[2] || shape[1] == 0 {
+                return Err(err(format!(
+                    "clone_with_changes(): 'patch_heights_y_x' must have shape (N, R, R) with \
+                     R at least 1, got shape {shape:?}"
+                )));
+            }
+            recon.point_set.patch_surface =
+                Some(Arc::new(sfmtool_sfmr_format::PatchSurfaceColumns {
+                    resolution: shape[1],
+                    heights_y_x,
+                    visibility_y_x_bits,
+                }));
+            recon
+                .point_set
+                .validate_patch_columns()
+                .and_then(|()| recon.point_set.validate_patch_surface())
+                .map_err(|e| err(format!("clone_with_changes(): {e}")))?;
+            return Ok(());
+        }
+        (heights, _) => {
+            let (given, missing) = if heights.is_some() {
+                ("patch_heights_y_x", "patch_visibility_y_x_bits")
+            } else {
+                ("patch_visibility_y_x_bits", "patch_heights_y_x")
+            };
+            return Err(err(format!(
+                "clone_with_changes(): 'patch_heights_y_x' and 'patch_visibility_y_x_bits' \
+                 are passed together, each an array or each None; '{given}' was passed \
+                 without '{missing}'"
+            )));
+        }
+    }
+    if inner.point_set.patch_surface.is_none() {
+        recon.point_set.patch_surface = None;
+        return Ok(());
+    }
+    let same_points = recon.point_set.points.len() == old_point_count;
+    let point_rows: Vec<Option<usize>> = (0..recon.point_set.points.len())
+        .map(|p| same_points.then_some(p))
+        .collect();
+    let observation_rows: Vec<Option<usize>> = if !replacing_tracks {
+        (0..recon.point_set.tracks.len())
+            .map(|k| (k < inner.point_set.tracks.len()).then_some(k))
+            .collect()
+    } else if same_points {
+        // Each key's rows, last first, so a pop hands them out in track order.
+        let mut by_key: HashMap<(u32, &str), Vec<usize>> = HashMap::new();
+        for (j, t) in inner.point_set.tracks.iter().enumerate().rev() {
+            let name = inner.image_set.images[t.image_index as usize].name.as_str();
+            by_key.entry((t.point_index, name)).or_default().push(j);
+        }
+        recon
+            .point_set
+            .tracks
+            .iter()
+            .map(|t| {
+                let name = recon.image_set.images[t.image_index as usize].name.as_str();
+                by_key.get_mut(&(t.point_index, name)).and_then(Vec::pop)
+            })
+            .collect()
+    } else {
+        vec![None; recon.point_set.tracks.len()]
+    };
+    recon.point_set.carry_patch_surface(
+        &inner.point_set,
+        &point_rows,
+        &observation_rows,
+        PatchFrameEdit::Compared,
+    );
     Ok(())
 }
 

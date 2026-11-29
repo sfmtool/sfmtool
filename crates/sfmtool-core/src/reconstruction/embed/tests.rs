@@ -327,3 +327,29 @@ fn the_conversion_keeps_the_references_and_drops_the_old_bitmaps() {
     assert!(!embedded.point_set.patch_bitmaps_for_display);
     assert!(embedded.point_set.display_only_references.is_none());
 }
+
+/// A value that holds a patch surface keeps it through the conversion, each
+/// patch whose frame the conversion built again kept as it was and every
+/// other reset to the default surface.
+#[test]
+fn the_conversion_keeps_or_resets_each_patch_of_the_surface() {
+    use crate::reconstruction::data::test_support::{
+        assert_kept_or_reset_in_place, with_test_patch_surface,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut recon = fixture(&dir);
+    with_test_patch_surface(&mut recon, 4);
+    let embedded = recon
+        .to_embedded_patches(
+            PatchNormal::MeanViewing,
+            PatchExtent::default(),
+            &Progress::none(),
+        )
+        .expect("the fixture has a .sift file per image");
+    let (_, reset) = assert_kept_or_reset_in_place(
+        &recon.point_set,
+        &embedded.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
+    assert!(reset > 0, "the conversion built new patch frames");
+}

@@ -72,6 +72,7 @@ pub struct PointSet {
     pub observation_readings: Option<ObservationReadings>, // per observation, its render's readings
     pub reference_observations: Option<Vec<i32>>, // per point, within its track; -1 none
     pub display_only_references: Option<Vec<bool>>, // picks only the display render made
+    pub patch_surface: Option<Arc<PatchSurfaceColumns>>, // heights per point, visibility bits per observation
     // Derived from the fields above and the image count.
     pub observation_offsets: Vec<usize>,
     pub image_feature_to_point: Vec<HashMap<u32, u32>>,
@@ -450,6 +451,7 @@ impl EditedReconstruction {
     pub fn observation_reading_options(&self) -> Option<ObservationReadingOptions>; // the base's, or the first record's
     pub fn has_patch_frames(&self) -> bool;
     pub fn has_patch_bitmaps(&self) -> bool;
+    pub fn has_patch_surface(&self) -> bool;
     pub fn has_normal_confidence(&self) -> bool;
     pub fn has_point_constraints(&self) -> bool;
     pub fn has_reference_observations(&self) -> bool;
@@ -484,6 +486,7 @@ pub struct PointRecord {
     pub patch_u_halfvec: Option<[f32; 3]>,
     pub patch_v_halfvec: Option<[f32; 3]>,
     pub patch_bitmap: Option<Array3<u8>>,
+    pub patch_heights_y_x: Option<Array2<i8>>, // optional whatever the base carries
     pub normal_confidence: Option<u8>,
     pub constraint: Option<(u8, f64, u32)>,
     pub reference_observation: Option<i32>, // an index into `observations`, or -1
@@ -496,6 +499,7 @@ pub struct RecordObservation {
     pub keypoint_xy: Option<[f32; 2]>,
     pub confidence: Option<u8>,
     pub reading: Option<ObservationReading>, // optional whatever the base carries
+    pub patch_visibility_y_x_bits: Option<Vec<u8>>, // optional whatever the base carries
 }
 
 impl RowMap {
@@ -588,7 +592,38 @@ the deleted runs skipped and the modified ones swapped in at their place, then
 the new runs appended: never a re-sort of eight million rows. The patch bitmaps,
 which are the heaviest column, are shared with the base outright when the
 materialisation neither moves a row nor changes a patch, and are the base's with
-those rows replaced when only patches changed.
+those rows replaced when only patches changed. The patch surface's rows move
+with their points and observations, and are shared with the base outright when
+no row moves.
+
+## The patch surface
+
+Where the base holds a patch surface ([patch-surface.md](patch-surface.md)),
+the addition set holds one at the base's resolution, and each record is stored
+with the rows the rule of that spec leaves. A record's height row
+(`PointRecord::patch_heights_y_x`) and each observation's bits
+(`RecordObservation::patch_visibility_y_x_bits`) are optional whatever the
+base carries, as its readings are: a record that states none says nothing
+about them, so a caller that builds a record from what it measured, as a
+bench commit does, need not copy the rows it never read.
+
+- `replace_point` keeps the rows where the record's patch frame (its
+  position, `w`, `u` and `v`) equals the replaced point's: the record's own
+  height row where it states one, else the point's; for each observation, the
+  bits it states, else the bits of the point's observation of the same image
+  and feature (each matched once), else the default row. Where the frame
+  differs, the point is reset to the default surface, whatever rows the
+  record states.
+- `add_point` gives the new point the default surface, since nothing says
+  which patch's rows the record's would continue.
+- Rows a record states that are not the base's shape, or that break a rule of
+  the format for the record's patch where they are kept, refuse the edit with
+  `EditError::PatchSurface`, naming which.
+
+`PointView::patch_heights_y_x` and `PointView::patch_visibility_y_x_bits` read a
+point's rows through the overlay, and `PointView::to_record` states them, so a
+record read and written back keeps them. `PointRecord::agrees_with` compares the
+rows only where both records state them.
 
 Materialisation is deterministic (the same value materialises to the same value,
 with the same row map) and idempotent (materialising the result, whose overlay

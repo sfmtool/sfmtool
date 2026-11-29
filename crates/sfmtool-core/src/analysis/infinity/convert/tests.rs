@@ -869,3 +869,40 @@ fn a_demotion_measures_from_the_posed_cameras_alone() {
     assert!(ud.iter().all(|c| c.is_finite()), "{ud}");
     assert_eq!(ud, patch_row(&expected.point_set.patch_u_halfvec_xyz));
 }
+
+/// A point the classification demotes, and one the materialisation places,
+/// has its patch reset to the default surface; the rest keep their rows.
+#[test]
+fn a_point_that_crosses_has_its_patch_surface_reset() {
+    use crate::reconstruction::data::test_support::{
+        assert_kept_or_reset_in_place, with_test_patch_surface,
+    };
+    use crate::reconstruction::PatchFrameEdit;
+    // Point 5 observed as if a million units away, which the classification
+    // demotes, and point 9 stored as a bearing, which the materialisation
+    // places.
+    let mut recon = SfmrReconstruction::demo(30);
+    let far = far_point(&recon, 5, 1.0e6);
+    recon.point_set.points[5].position = far;
+    observe(&mut recon, [NOISE_PX, NOISE_PX], 2);
+    store_as_bearing(&mut recon, 9, Vector3::new(0.2, -0.3, 1.0));
+    with_test_patch_surface(&mut recon, 4);
+
+    let (classified, _) = recon.classify_points_at_infinity(None).unwrap();
+    assert!(classified.point_set.points[5].is_at_infinity());
+    let (kept, reset) = assert_kept_or_reset_in_place(
+        &recon.point_set,
+        &classified.point_set,
+        PatchFrameEdit::Compared,
+    );
+    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+
+    let placed = recon.materialize_points_at_infinity();
+    assert!(!placed.point_set.points[9].is_at_infinity());
+    let (kept, reset) = assert_kept_or_reset_in_place(
+        &recon.point_set,
+        &placed.point_set,
+        PatchFrameEdit::Compared,
+    );
+    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+}

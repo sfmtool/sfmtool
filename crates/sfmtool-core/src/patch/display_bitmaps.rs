@@ -43,6 +43,10 @@ use crate::{progress_note, SfmrReconstruction};
 /// was handed back and then fails fails the call: one whose tiles the cache
 /// evicted during the render and whose file is then gone or changed.
 ///
+/// The tiles are `R × R` at the patch surface's resolution where `recon` holds
+/// a patch surface ([`crate::PointSet::patch_surface`]), since a bitmap shares
+/// the height field's texel grid, and at the render's default `R` otherwise.
+///
 /// SfM Explorer passes its own cache, so the photographs this decodes stay
 /// for its panels and later operations; a caller with no cache to share
 /// passes one of its own, as `sfm web-export` does.
@@ -163,12 +167,24 @@ pub fn render_patch_bitmap_column(
         })
         .collect();
     let mut phase = render.phase("render");
+    // At the patch surface's resolution where `recon` holds one, since the
+    // bitmap and the height field share one texel grid; at the default
+    // otherwise.
+    let defaults = KeypointSubpixelParams::default();
+    let params = KeypointSubpixelParams {
+        resolution: recon
+            .point_set
+            .patch_surface()
+            .and_then(|s| u32::try_from(s.resolution).ok())
+            .unwrap_or(defaults.resolution),
+        ..defaults
+    };
     let rendered = render_patch_cloud_bitmaps(
         &cloud,
         recon,
         &views,
         pool,
-        &KeypointSubpixelParams::default(),
+        &params,
         UnreferencedPoints::Pick,
         None,
         &phase,

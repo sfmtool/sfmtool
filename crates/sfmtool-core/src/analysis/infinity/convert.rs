@@ -484,6 +484,12 @@ impl SfmrReconstruction {
         // reconstruction has moved out from under is not one to keep.
         release_touched_constraints(&mut recon, &patch_fixes);
         apply_patch_fixes(&mut recon, patch_fixes);
+        // A changed point crossed between finite and infinite, so its patch
+        // is reset to the default surface.
+        recon.point_set.carry_patch_surface_in_place(
+            &self.point_set,
+            crate::reconstruction::PatchFrameEdit::Compared,
+        );
         recon.point_set.infinity_point_count = count_points_at_infinity(&recon.point_set.points);
         // The metadata states the count too, and a consumer that reads the
         // value in memory (the viewer's counts) reads it there.
@@ -668,6 +674,12 @@ impl SfmrReconstruction {
         recon.rescore_points_from_inline_keypoints(&placed);
 
         apply_patch_fixes(&mut recon, patch_fixes);
+        // A placed point is finite now, so its patch is reset to the default
+        // surface.
+        recon.point_set.carry_patch_surface_in_place(
+            &self.point_set,
+            crate::reconstruction::PatchFrameEdit::Compared,
+        );
         recon.point_set.infinity_point_count = count_points_at_infinity(&recon.point_set.points);
         // The metadata states the count too, and a consumer that reads the
         // value in memory (the viewer's counts) reads it there.

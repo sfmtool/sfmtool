@@ -1401,3 +1401,33 @@ fn the_default_pooled_bar_is_the_median_minus_two_scaled_deviations() {
         other => panic!("the default rule is PooledOrTrack, got {other:?}"),
     }
 }
+
+/// The added observations get the default row, every patch keeps its height
+/// row, and every existing observation keeps its bits in its new place.
+#[test]
+fn an_added_observation_gets_the_default_visibility_row() {
+    use crate::reconstruction::data::test_support::{surface_rows, with_test_patch_surface};
+    let mut recon = SfmrReconstruction::demo(6);
+    let m = recon.point_set.tracks.len();
+    recon.point_set.keypoints_xy = Some(Array2::<f32>::zeros((m, 2)));
+    recon.point_set.observations = ObservationSource::EmbeddedPatches {
+        image_file_hashes: vec![[0u8; 16]; recon.image_count()],
+    };
+    with_test_patch_surface(&mut recon, 4);
+    // Image 0 lands before point 4's observations, image 7 after point 5's.
+    let out = insert_observations(&recon, 0, &[accepted(4)]);
+    let out = insert_observations(&out, 7, &[accepted(5)]);
+    out.point_set.validate_patch_surface().unwrap();
+    for p in 0..6 {
+        let (heights, bits) = surface_rows(&recon.point_set, p);
+        let (new_heights, new_bits) = surface_rows(&out.point_set, p);
+        assert_eq!(new_heights, heights, "point {p}");
+        let default = sfmtool_sfmr_format::default_visibility_row(&heights);
+        let expected: Vec<Vec<u8>> = match p {
+            4 => std::iter::once(default).chain(bits).collect(),
+            5 => bits.into_iter().chain(std::iter::once(default)).collect(),
+            _ => bits,
+        };
+        assert_eq!(new_bits, expected, "point {p}");
+    }
+}

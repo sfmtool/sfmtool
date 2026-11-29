@@ -2543,12 +2543,7 @@ tracks it was handed moves each row with its observation.
   means. Presence is a property of the file: it carries both arrays for every
   point, or neither. A writer that changes one point's frame in a file that
   carries the pair stores, in that point's row and its observations' rows,
-  either what the new frame's patch is or the default. No writer in this
-  repository changes a frame in such a file, since the in-memory
-  reconstruction those writers edit does not load one
-  ([Implementations](#implementations)); the writers that change frames, and
-  what they are to store, are in
-  [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md).
+  either what the new frame's patch is or the default.
 - **The patch bitmap.** A stored bitmap is the render through the flat square
   that [`patch_bitmaps_y_x_rgba`](#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)
   defines, whatever the patch surface holds. With every height `0` and every
@@ -3611,19 +3606,17 @@ describes. Other parts of this spec are implemented by:
   `encode_patch_height`, `PATCH_HEIGHT_EXCLUDED`, `pack_visibility_bits`,
   `unpack_visibility_bits`, `visibility_row_bytes` and `centre_texels`, with
   `point_has_patch_surface` and `points_with_a_patch_surface` for which points
-  have a patch and `PatchSurfaceColumns::default_rows` for the default, in
+  have a patch, `PatchSurfaceColumns::default_rows` for the default and
+  `default_visibility_row` for one observation's default row, in
   [`patch_surface.rs`](../../crates/sfmtool-sfmr-format/src/patch_surface.rs),
-  whose one validation read, write and verify all call. Python's `read_sfmr`
+  whose one validation, `validate_patch_surface` with the columns beside the
+  pair as a `PatchSurfaceContext`, read, write and verify all call, and so
+  does the in-memory reconstruction. Python's `read_sfmr`
   and `write_sfmr` carry the pair as two flat keys, the `(N, R, R)` `int8`
   `patch_heights_y_x` and the `(M, B)` `uint8` `patch_visibility_y_x_bits`,
-  given together or both `None`, as stored. `SfmrReconstruction` does not
-  carry the pair: `SfmrReconstruction::from_sfmr_data`, and so `load` in Rust
-  and Python, `from_data` and every command and the viewer that open a file
-  through it, refuse a value with a patch surface with
-  `SfmrError::Unsupported` (`ValueError` in Python), saying that this build
-  reads the patch surface in `sfmtool.fileio` and the format crate but cannot
-  yet load it into a reconstruction. The in-memory columns are specified in
-  [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md).
+  given together or both `None`, as stored. `SfmrReconstruction` holds the
+  pair as `PointSet::patch_surface`, and `SfmrReconstruction.patch_heights_y_x`
+  and `patch_visibility_y_x_bits` read it in Python.
 - The image readings: the columns are `ImageReadingColumns` and their rules
   `validate_image_readings`, which read, write and verify all call
   ([source](../../crates/sfmtool-sfmr-format/src/image_readings.rs)); the

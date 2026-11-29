@@ -153,6 +153,23 @@ pub fn points_with_a_patch_surface(u: &[f32], v: &[f32]) -> Option<Vec<bool>> {
     })
 }
 
+/// The **default row** of the visibility bits of an observation of a point
+/// with a patch surface whose height row is `heights_row` (`R²` codes in
+/// texel order): `1` at every included texel, `0` at every excluded texel
+/// and in the padding, packed as [`pack_visibility_bits`] packs. For a height
+/// row with no excluded texel, as the default height row is, every texel's bit
+/// is `1`. An observation of a point with no patch surface stores the zero
+/// row instead.
+pub fn default_visibility_row(heights_row: &[i8]) -> Vec<u8> {
+    let mut row = vec![0u8; heights_row.len().div_ceil(8)];
+    for (i, &code) in heights_row.iter().enumerate() {
+        if code != PATCH_HEIGHT_EXCLUDED {
+            row[i / 8] |= 1 << (i % 8);
+        }
+    }
+    row
+}
+
 /// The **centre texels** of an `r × r` grid, as `(y, x)`: the four texels
 /// around the patch centre at an even `r` (rows and columns `r/2 − 1` and
 /// `r/2`), and the middle texel at an odd `r`. Empty for `r = 0`.
@@ -398,17 +415,18 @@ pub(crate) fn patch_surface_entries_error<'a>(
 }
 
 /// What [`validate_patch_surface`] reads beside the patch surface: the
-/// columns of the file it belongs to.
-pub(crate) struct PatchSurfaceContext<'a> {
+/// columns of the file, or the in-memory reconstruction, it belongs to.
+#[derive(Debug, Clone, Copy)]
+pub struct PatchSurfaceContext<'a> {
     /// Each point's `w`.
-    pub(crate) w: &'a [f64],
+    pub w: &'a [f64],
     /// The `(N, 3)` row-major patch frame `u` and `v`, or `None` without the
     /// patch frame (which a presence rule refuses beside a patch surface).
-    pub(crate) frame: Option<(&'a [f32], &'a [f32])>,
+    pub frame: Option<(&'a [f32], &'a [f32])>,
     /// The point each observation belongs to.
-    pub(crate) point_indexes: &'a [u32],
+    pub point_indexes: &'a [u32],
     /// The patch bitmaps' `R`, where the file stores bitmaps.
-    pub(crate) bitmap_resolution: Option<usize>,
+    pub bitmap_resolution: Option<usize>,
 }
 
 /// Check a patch surface against the rules of the format, or say which one it
@@ -421,8 +439,9 @@ pub(crate) struct PatchSurfaceContext<'a> {
 /// zero rows; a point with a patch surface that has an included texel has an
 /// included centre texel ([`centre_texels`]); and a point at infinity holds no
 /// code but `0` and [`PATCH_HEIGHT_EXCLUDED`]. The writer, the reader and the
-/// verifier all route through this.
-pub(crate) fn validate_patch_surface(
+/// verifier all route through this, and so does the in-memory reconstruction
+/// of `sfmtool-core` wherever a caller hands it a patch surface.
+pub fn validate_patch_surface(
     surface: &PatchSurfaceColumns,
     context: &PatchSurfaceContext<'_>,
 ) -> Result<(), String> {

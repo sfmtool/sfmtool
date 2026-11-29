@@ -307,19 +307,13 @@ impl SfmrReconstruction {
 
     /// Convert from the raw columnar I/O representation.
     ///
-    /// A value that holds the patch surface ([`SfmrData::patch_surface`]) is
-    /// refused with [`SfmrError::Unsupported`]: a reconstruction does not carry
-    /// it, and loading one without it would drop it on the next save.
+    /// A value that holds the patch surface ([`SfmrData::patch_surface`])
+    /// gives a reconstruction that holds it ([`PointSet::patch_surface`]),
+    /// checked against the format's rules, since the raw PyO3 `from_data`
+    /// builder reaches here without the reader's checks.
+    ///
+    /// [`PointSet::patch_surface`]: super::PointSet::patch_surface
     pub fn from_sfmr_data(data: SfmrData) -> Result<Self, SfmrError> {
-        if data.patch_surface.is_some() {
-            return Err(SfmrError::Unsupported(
-                "this .sfmr file stores a patch surface (points3d/patch_heights_y_x and \
-                 tracks/patch_visibility_y_x_bits). This build reads the patch surface in \
-                 sfmtool.fileio and the sfmtool-sfmr-format crate, but cannot yet load it into \
-                 a reconstruction, which would drop it on the next save"
-                    .into(),
-            ));
-        }
         // Both observation sources load; the mode picks which columns the
         // `ObservationSource` enum carries (built at the end).
         let is_embedded = data.metadata.feature_source == FEATURE_SOURCE_EMBEDDED_PATCHES;
@@ -623,6 +617,7 @@ impl SfmrReconstruction {
                     || has_patch_frame.then(|| vec![NO_REFERENCE_OBSERVATION; point_count]),
                 ),
                 display_only_references: None,
+                patch_surface: data.patch_surface.map(Arc::new),
                 observations,
                 // Filled by `rebuild_derived_fields` below, once every track
                 // row is known to name an image of the image set.
@@ -642,6 +637,10 @@ impl SfmrReconstruction {
             .map_err(SfmrError::InvalidFormat)?;
         recon
             .validate_point_columns()
+            .map_err(SfmrError::InvalidFormat)?;
+        recon
+            .point_set
+            .validate_patch_surface()
             .map_err(SfmrError::InvalidFormat)?;
         recon.rebuild_derived_fields();
         Ok(recon)
@@ -839,9 +838,9 @@ impl SfmrReconstruction {
             } else {
                 self.point_set.patch_bitmaps_y_x_rgba.as_deref().cloned()
             },
-            // A reconstruction does not carry the patch surface, and
-            // `from_sfmr_data` refuses a value that holds one.
-            patch_surface: None,
+            // Kept within the format's rules by every edit
+            // (`PointSet::carry_patch_surface`), so a save writes it as held.
+            patch_surface: self.point_set.patch_surface.as_deref().cloned(),
             image_names,
             camera_indexes,
             quaternions_wxyz,

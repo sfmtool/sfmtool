@@ -28,8 +28,9 @@ use sfmtool_sfmr_format::{
 use crate::patch::cloud::{split_halfvec, OrientedPatch};
 
 use super::data::{
-    ImageSet, ObservationReading, ObservationReadings, ObservationSource, Point3D,
-    PointConstraintColumns, PointSet, SfmrReconstruction, TrackObservation,
+    carry_patch_surface_rows, carry_visibility_row, ImageSet, ObservationReading,
+    ObservationReadings, ObservationSource, PatchFrameEdit, PatchSurfaceCarry, Point3D,
+    PointConstraintColumns, PointSet, SfmrReconstruction, StoredPatchFrame, TrackObservation,
 };
 
 mod row_map;
@@ -69,6 +70,10 @@ pub enum EditError {
         /// The base's.
         expected: (usize, usize, usize),
     },
+    /// A record's patch surface rows that are not the base's shape, or that
+    /// break a rule of the format for the record's patch. The message names
+    /// which.
+    PatchSurface(String),
     /// A constraint code the format does not define.
     UnknownConstraint(u8),
     /// A constraint whose reference image the base's image set does not hold.
@@ -116,6 +121,7 @@ impl std::fmt::Display for EditError {
                 f,
                 "patch bitmap is {got:?}, and the base's bitmaps are {expected:?}"
             ),
+            EditError::PatchSurface(message) => write!(f, "patch surface: {message}"),
             EditError::UnknownConstraint(k) => write!(f, "constraint {k} is not defined"),
             EditError::ConstraintImageOutOfRange(i) => {
                 write!(
@@ -163,6 +169,12 @@ pub struct RecordObservation {
     /// The observation's readings on its own render, when the base carries
     /// them ([`PointSet::observation_readings`]).
     pub reading: Option<crate::reconstruction::ObservationReading>,
+    /// The observation's packed visibility bits, `⌈R² / 8⌉` bytes, when the
+    /// base carries the patch surface ([`PointSet::patch_surface`]). `None`
+    /// says nothing about them: an edit that replaces a point gives such an
+    /// observation the bits of the point's observation of the same image and
+    /// feature, and the default row where the point had none.
+    pub patch_visibility_y_x_bits: Option<Vec<u8>>,
 }
 
 /// A whole point: its geometry, its whole track, and every per-point column the
@@ -187,6 +199,12 @@ pub struct PointRecord {
     pub patch_v_halfvec: Option<[f32; 3]>,
     /// The `(R, R, 4)` patch bitmap, when the base carries the column.
     pub patch_bitmap: Option<Array3<u8>>,
+    /// The `(R, R)` height field of the patch surface, when the base carries
+    /// it ([`PointSet::patch_surface`]). `None` says nothing about it: an edit
+    /// that replaces a point keeps the point's own row. Either way the rows
+    /// are kept only where the record's patch frame is the point's, and reset
+    /// to the default otherwise ([`carry_patch_surface_rows`]).
+    pub patch_heights_y_x: Option<Array2<i8>>,
     /// Confidence in the normal, when the base carries the column.
     pub normal_confidence: Option<u8>,
     /// The constraint triple `(constraint, distance, reference image)`, when the
@@ -239,6 +257,7 @@ impl PointRecord {
             && halfvecs_agree(self.patch_u_halfvec, other.patch_u_halfvec)
             && halfvecs_agree(self.patch_v_halfvec, other.patch_v_halfvec)
             && self.patch_bitmap == other.patch_bitmap
+            && surface_rows_agree(&self.patch_heights_y_x, &other.patch_heights_y_x)
             && self.normal_confidence == other.normal_confidence
             && constraint_triples_agree(self.constraint, other.constraint)
             && self.reference_observation == other.reference_observation
@@ -268,6 +287,16 @@ impl PointRecord {
                 .map_or(r, |k| k as i32)
         });
         self
+    }
+}
+
+/// Whether two optional surface rows agree: equal where both are stated. A
+/// record that states none says nothing about them, and an edit keeps the
+/// point's own ([`PointRecord::patch_heights_y_x`]).
+fn surface_rows_agree<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => x == y,
+        _ => true,
     }
 }
 
@@ -306,6 +335,7 @@ fn observations_agree(a: &RecordObservation, b: &RecordObservation) -> bool {
         && a.confidence == b.confidence
         && a.reading.unwrap_or(ObservationReading::NOT_MEASURED)
             == b.reading.unwrap_or(ObservationReading::NOT_MEASURED)
+        && surface_rows_agree(&a.patch_visibility_y_x_bits, &b.patch_visibility_y_x_bits)
         && match (a.keypoint_xy, b.keypoint_xy) {
             (Some(x), Some(y)) => x
                 .iter()
@@ -438,6 +468,30 @@ impl<'a> PointView<'a> {
             .map(|b| b.index_axis(Axis(0), self.local))
     }
 
+    /// The `(R, R)` height field of this point's patch surface, when the
+    /// base carries the patch surface ([`PointSet::patch_surface`]).
+    pub fn patch_heights_y_x(&self) -> Option<ndarray::ArrayView2<'a, i8>> {
+        self.set
+            .patch_surface
+            .as_deref()
+            .map(|s| s.heights_y_x.index_axis(Axis(0), self.local))
+    }
+
+    /// The packed visibility bits of observation `k` of this track, when the
+    /// base carries the patch surface.
+    pub fn patch_visibility_y_x_bits(&self, k: usize) -> Option<ndarray::ArrayView1<'a, u8>> {
+        let row = self.set.observation_offsets[self.local] + k;
+        self.set
+            .patch_surface
+            .as_deref()
+            .map(|s| s.visibility_y_x_bits.index_axis(Axis(0), row))
+    }
+
+    /// This point's patch frame as stored, when the base carries the frame.
+    fn stored_patch_frame(&self) -> Option<StoredPatchFrame> {
+        self.set.stored_patch_frame(self.local)
+    }
+
     /// The confidence in this point's normal, when the column is carried.
     pub fn normal_confidence(&self) -> Option<u8> {
         self.set.normal_confidence.as_ref().map(|c| c[self.local])
@@ -485,6 +539,7 @@ impl<'a> PointView<'a> {
                 keypoint_xy: self.keypoint_xy(k),
                 confidence: self.observation_confidence().map(|c| c[k]),
                 reading: self.observation_readings().map(|r| r[k]),
+                patch_visibility_y_x_bits: self.patch_visibility_y_x_bits(k).map(|b| b.to_vec()),
             })
             .collect();
         PointRecord {
@@ -493,6 +548,7 @@ impl<'a> PointView<'a> {
             patch_u_halfvec: self.patch_u_halfvec(),
             patch_v_halfvec: self.patch_v_halfvec(),
             patch_bitmap: self.patch_bitmap().map(|b| b.to_owned()),
+            patch_heights_y_x: self.patch_heights_y_x().map(|h| h.to_owned()),
             normal_confidence: self.normal_confidence(),
             constraint: self.constraint(),
             reference_observation: self.reference_observation(),
@@ -623,6 +679,7 @@ fn point_sets_equal(a: &PointSet, b: &PointSet) -> bool {
         && constraints_agree(&a.point_constraints, &b.point_constraints)
         && a.reference_observations == b.reference_observations
         && a.display_only_references == b.display_only_references
+        && a.patch_surface.as_deref() == b.patch_surface.as_deref()
 }
 
 /// Whether two constraint columns say the same thing.
@@ -1008,6 +1065,11 @@ impl EditedReconstruction {
         self.base.point_set.patch_bitmaps_y_x_rgba.is_some()
     }
 
+    /// Whether points carry a patch surface ([`PointSet::patch_surface`]).
+    pub fn has_patch_surface(&self) -> bool {
+        self.base.point_set.patch_surface.is_some()
+    }
+
     /// Whether points carry a normal confidence.
     pub fn has_normal_confidence(&self) -> bool {
         self.base.point_set.normal_confidence.is_some()
@@ -1104,7 +1166,8 @@ impl EditedReconstruction {
         } else {
             self.replaces[(index - base_count) as usize]
         };
-        let new_index = self.push_record(record, replaces)?;
+        let old = self.point(index).and_then(|view| OldPatch::of(&view));
+        let new_index = self.push_record(record, replaces, old.as_ref())?;
         self.deleted_points.insert(index);
         Ok(new_index)
     }
@@ -1112,9 +1175,11 @@ impl EditedReconstruction {
     /// Add a point that the base does not hold, and give back its index.
     ///
     /// The record's observations are stored in image order, as in
-    /// [`Self::replace_point`].
+    /// [`Self::replace_point`]. Where the base carries the patch surface, the
+    /// new point has the default surface, since nothing says which patch's
+    /// rows the record's would continue.
     pub fn add_point(&mut self, record: PointRecord) -> Result<u32, EditError> {
-        self.push_record(record, None)
+        self.push_record(record, None, None)
     }
 
     /// Append `record` to the addition set and record what it replaces.
@@ -1127,13 +1192,18 @@ impl EditedReconstruction {
     /// The record's observations are stored in image order
     /// ([`PointRecord::into_image_order`]), whatever order they were given in,
     /// so the materialised tracks stay sorted by point then image.
+    ///
+    /// `old` is the patch of the point the record replaces, for the patch
+    /// surface ([`Self::surface_rows`]).
     fn push_record(
         &mut self,
         record: PointRecord,
         replaces: Option<u32>,
+        old: Option<&OldPatch>,
     ) -> Result<u32, EditError> {
         self.validate_record(&record)?;
         let record = record.into_image_order();
+        let surface_rows = self.surface_rows(&record, old)?;
 
         let image_count = self.base.image_count();
         let base_count = self.base.point_count();
@@ -1222,9 +1292,121 @@ impl EditedReconstruction {
         if let Some(m) = &mut set.display_only_references {
             m.push(record.display_only_reference);
         }
+        if let (Some(surface), Some((heights, bits))) = (&mut set.patch_surface, surface_rows) {
+            // The addition set's surface is its own, as its bitmaps are.
+            let surface = Arc::make_mut(surface);
+            surface
+                .heights_y_x
+                .push(Axis(0), heights.view())
+                .expect("a height row of the surface's resolution");
+            for row in &bits {
+                surface
+                    .visibility_y_x_bits
+                    .push_row(ndarray::ArrayView1::from(row.as_slice()))
+                    .expect("a visibility row of the surface's width");
+            }
+        }
         set.rebuild_derived_fields(image_count);
         self.replaces.push(replaces);
         Ok(base_count as u32 + local as u32)
+    }
+
+    /// The patch surface rows `record` is stored with, its observations in
+    /// image order, where the base carries the surface: its height row and one
+    /// visibility row per observation. `old` is the patch of the point it
+    /// replaces, `None` for a new point.
+    ///
+    /// The rows are the record's where it states them, and otherwise the old
+    /// point's: its height row, and for each observation the bits of the old
+    /// observation of the same image and feature, each old observation used
+    /// once. They are kept where the record's patch frame is the old point's,
+    /// and reset to the default otherwise ([`carry_patch_surface_rows`],
+    /// [`carry_visibility_row`]), so a new point gets the default; kept rows
+    /// the record stated are checked against the format's rules for its
+    /// patch.
+    #[allow(clippy::type_complexity)]
+    fn surface_rows(
+        &self,
+        record: &PointRecord,
+        old: Option<&OldPatch>,
+    ) -> Result<Option<(Array2<i8>, Vec<Vec<u8>>)>, EditError> {
+        let Some(surface) = self.base.point_set.patch_surface.as_deref() else {
+            return Ok(None);
+        };
+        let r = surface.resolution;
+        let row_bytes = surface.visibility_y_x_bits.ncols();
+        if let Some(h) = &record.patch_heights_y_x {
+            if h.shape() != [r, r] {
+                return Err(EditError::PatchSurface(format!(
+                    "the record's height field is {:?}, and the base's is [{r}, {r}]",
+                    h.shape()
+                )));
+            }
+        }
+        if let Some(bits) = record
+            .observations
+            .iter()
+            .filter_map(|o| o.patch_visibility_y_x_bits.as_ref())
+            .find(|b| b.len() != row_bytes)
+        {
+            return Err(EditError::PatchSurface(format!(
+                "a record observation's visibility bits are {} bytes, and the base's rows \
+                 are {row_bytes}",
+                bits.len()
+            )));
+        }
+        let new_frame = StoredPatchFrame {
+            position: [
+                record.point.position.x,
+                record.point.position.y,
+                record.point.position.z,
+            ],
+            w: record.point.w,
+            u: record.patch_u_halfvec.unwrap_or_default(),
+            v: record.patch_v_halfvec.unwrap_or_default(),
+        };
+        let stated: Option<Vec<i8>> = record
+            .patch_heights_y_x
+            .as_ref()
+            .map(|h| h.iter().copied().collect());
+        let source = stated
+            .as_deref()
+            .or_else(|| old.map(|o| o.heights.as_slice()));
+        let mut heights = vec![0i8; r * r];
+        let carry = carry_patch_surface_rows(
+            old.zip(source).map(|(o, s)| (&o.frame, s)),
+            &new_frame,
+            PatchFrameEdit::Compared,
+            &mut heights,
+        );
+        let mut used = vec![false; old.map_or(0, |o| o.observations.len())];
+        let mut bits = Vec::with_capacity(record.observations.len());
+        for obs in &record.observations {
+            let old_row = match &obs.patch_visibility_y_x_bits {
+                Some(b) => Some(b.as_slice()),
+                None => old.and_then(|o| {
+                    let k = (0..o.observations.len()).find(|&k| {
+                        let (image, feature, _) = &o.observations[k];
+                        !used[k] && *image == obs.image_index && *feature == obs.feature_index
+                    })?;
+                    used[k] = true;
+                    Some(o.observations[k].2.as_slice())
+                }),
+            };
+            let mut row = vec![0u8; row_bytes];
+            carry_visibility_row(carry, &new_frame, &heights, old_row, &mut row);
+            bits.push(row);
+        }
+        let stated_any = stated.is_some()
+            || record
+                .observations
+                .iter()
+                .any(|o| o.patch_visibility_y_x_bits.is_some());
+        if carry == PatchSurfaceCarry::Keep && stated_any {
+            check_one_patch(r, &new_frame, &heights, &bits).map_err(EditError::PatchSurface)?;
+        }
+        let heights = Array2::from_shape_vec((r, r), heights).expect("R² codes");
+        Ok(Some((heights, bits)))
     }
 
     /// Check a record against the base: its observations name images the base
@@ -1681,6 +1863,7 @@ impl EditedReconstruction {
                         .collect(),
                 }
             }),
+            patch_surface: self.merge_patch_surface(&point_rows, &obs_rows),
             // Restored below from everything above.
             observation_offsets: Vec::new(),
             image_feature_to_point: Vec::new(),
@@ -1688,6 +1871,52 @@ impl EditedReconstruction {
             infinity_point_count: 0,
         }
         .with_derived_fields(self.base.image_count())
+    }
+
+    /// The merged patch surface: each point's height row and each
+    /// observation's bits selected in `point_rows` and `obs_rows` order. An
+    /// added point's rows were settled when it was added
+    /// ([`Self::surface_rows`]), so nothing here keeps or resets a patch.
+    ///
+    /// The base's columns are shared outright when the materialisation moves
+    /// and replaces no row, as [`Self::merge_bitmaps`] shares the bitmaps.
+    fn merge_patch_surface(
+        &self,
+        point_rows: &[(bool, usize)],
+        obs_rows: &[(bool, usize)],
+    ) -> Option<Arc<sfmtool_sfmr_format::PatchSurfaceColumns>> {
+        let base = self.base.point_set.patch_surface.as_ref()?;
+        let added = self.added.patch_surface.as_ref().expect("column parity");
+        let in_place = |rows: &[(bool, usize)], count: usize| {
+            rows.len() == count
+                && rows
+                    .iter()
+                    .enumerate()
+                    .all(|(i, &(is_base, row))| is_base && row == i)
+        };
+        if in_place(point_rows, base.heights_y_x.shape()[0])
+            && in_place(obs_rows, base.visibility_y_x_bits.nrows())
+        {
+            return Some(Arc::clone(base));
+        }
+        let r = base.resolution;
+        let mut heights = Array3::<i8>::zeros((point_rows.len(), r, r));
+        for (i, &(is_base, row)) in point_rows.iter().enumerate() {
+            let src = if is_base { base } else { added };
+            heights
+                .index_axis_mut(Axis(0), i)
+                .assign(&src.heights_y_x.index_axis(Axis(0), row));
+        }
+        let mut bits = Array2::<u8>::zeros((obs_rows.len(), base.visibility_y_x_bits.ncols()));
+        for (i, &(is_base, row)) in obs_rows.iter().enumerate() {
+            let src = if is_base { base } else { added };
+            bits.row_mut(i).assign(&src.visibility_y_x_bits.row(row));
+        }
+        Some(Arc::new(sfmtool_sfmr_format::PatchSurfaceColumns {
+            resolution: r,
+            heights_y_x: heights,
+            visibility_y_x_bits: bits,
+        }))
     }
 
     /// The merged `(M, 2)` keypoint column, its rows selected in `obs_rows`
@@ -1818,6 +2047,72 @@ impl EditedReconstruction {
         }
         Some(Arc::new(out))
     }
+}
+
+/// A point's patch frame and surface rows, read before an edit replaces it.
+struct OldPatch {
+    frame: StoredPatchFrame,
+    heights: Vec<i8>,
+    /// Each observation's image, feature and visibility bits.
+    observations: Vec<(u32, Option<u32>, Vec<u8>)>,
+}
+
+impl OldPatch {
+    /// The patch of the point `view` reads, or `None` where its set carries
+    /// no patch surface or no patch frame.
+    fn of(view: &PointView<'_>) -> Option<Self> {
+        let heights = view.patch_heights_y_x()?.iter().copied().collect();
+        let frame = view.stored_patch_frame()?;
+        let features = view.feature_indexes();
+        let observations = view
+            .observations()
+            .iter()
+            .enumerate()
+            .map(|(k, o)| {
+                (
+                    o.image_index,
+                    features.map(|f| f[k]),
+                    view.patch_visibility_y_x_bits(k)
+                        .map(|b| b.to_vec())
+                        .unwrap_or_default(),
+                )
+            })
+            .collect();
+        Some(Self {
+            frame,
+            heights,
+            observations,
+        })
+    }
+}
+
+/// Check one patch's surface rows, `heights` and one visibility row per
+/// observation, against the format's rules
+/// ([`sfmtool_sfmr_format::validate_patch_surface`]) for its patch frame.
+fn check_one_patch(
+    r: usize,
+    frame: &StoredPatchFrame,
+    heights: &[i8],
+    bits: &[Vec<u8>],
+) -> Result<(), String> {
+    let row_bytes = sfmtool_sfmr_format::visibility_row_bytes(r).unwrap_or(0);
+    let surface = sfmtool_sfmr_format::PatchSurfaceColumns {
+        resolution: r,
+        heights_y_x: Array3::from_shape_vec((1, r, r), heights.to_vec())
+            .map_err(|e| e.to_string())?,
+        visibility_y_x_bits: Array2::from_shape_vec((bits.len(), row_bytes), bits.concat())
+            .map_err(|e| e.to_string())?,
+    };
+    let point_indexes = vec![0u32; bits.len()];
+    sfmtool_sfmr_format::validate_patch_surface(
+        &surface,
+        &sfmtool_sfmr_format::PatchSurfaceContext {
+            w: &[frame.w],
+            frame: Some((&frame.u, &frame.v)),
+            point_indexes: &point_indexes,
+            bitmap_resolution: None,
+        },
+    )
 }
 
 /// Where a materialised row comes from.
@@ -2001,6 +2296,14 @@ fn empty_like(base: &PointSet, image_count: usize) -> PointSet {
         reference_observations: base.reference_observations.as_ref().map(|_| Vec::new()),
         // Present with the base's marks, so a rewritten point keeps its own.
         display_only_references: base.display_only_references.as_ref().map(|_| Vec::new()),
+        // At the base's resolution, so an added point's rows join its columns.
+        patch_surface: base.patch_surface.as_ref().map(|s| {
+            Arc::new(sfmtool_sfmr_format::PatchSurfaceColumns {
+                resolution: s.resolution,
+                heights_y_x: Array3::zeros((0, s.resolution, s.resolution)),
+                visibility_y_x_bits: Array2::zeros((0, s.visibility_y_x_bits.ncols())),
+            })
+        }),
         observation_offsets: vec![0],
         image_feature_to_point: vec![HashMap::new(); image_count],
         max_track_feature_index: vec![0; image_count],

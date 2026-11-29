@@ -340,6 +340,7 @@ impl DemoScene {
                 point_constraints: None,
                 observation_confidence: None,
                 observation_readings: None,
+                patch_surface: None,
                 reference_observations: Some(vec![-1; point_count]),
                 display_only_references: None,
                 observations: ObservationSource::EmbeddedPatches { image_file_hashes },

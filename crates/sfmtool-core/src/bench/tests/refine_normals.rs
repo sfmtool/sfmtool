@@ -1138,3 +1138,30 @@ fn each_turned_bitmap_is_the_render_of_the_frame_the_value_stores() {
         "dropping and adding the bitmaps gives back the run's"
     );
 }
+
+/// A turned point's patch is reset to the default surface, and a point the
+/// run leaves as it was keeps its rows.
+#[test]
+fn a_turned_point_has_its_patch_surface_reset_and_an_unturned_one_keeps_it() {
+    use crate::reconstruction::data::test_support::{
+        assert_kept_or_reset_in_place, with_test_patch_surface,
+    };
+    use crate::reconstruction::PatchFrameEdit;
+    let scene = plane_scene();
+    let mut recon = tilted_value(&scene, &three_points(), 25.0);
+    with_test_patch_surface(&mut recon, BITMAP_R);
+    let (out, report) = refine_over(&scene, &recon);
+    assert_eq!(report.turned(), 3, "{report:?}");
+    let counts =
+        assert_kept_or_reset_in_place(&recon.point_set, &out.point_set, PatchFrameEdit::Compared);
+    assert_eq!(counts, (0, 3));
+
+    let flat = Scene::looking_at(&wide_centres(), WORLD, camera(), |_, _| 127.5);
+    let mut recon = tilted_value(&flat, &three_points(), 15.0);
+    with_test_patch_surface(&mut recon, BITMAP_R);
+    let (out, report) = refine_over(&flat, &recon);
+    assert_eq!(report.turned(), 0, "{report:?}");
+    let counts =
+        assert_kept_or_reset_in_place(&recon.point_set, &out.point_set, PatchFrameEdit::Compared);
+    assert_eq!(counts, (3, 0));
+}

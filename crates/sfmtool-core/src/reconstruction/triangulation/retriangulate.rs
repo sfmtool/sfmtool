@@ -941,6 +941,11 @@ fn write_in_place(
         point.w = w;
         moved[p] = true;
     }
+    // A moved point's patch is reset to the default surface.
+    out.point_set.carry_patch_surface_in_place(
+        &work.base.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
     out.rebuild_derived_fields();
     // Each moved point is scored again at its new position.
     out.rescore_points_from_inline_keypoints(&moved);

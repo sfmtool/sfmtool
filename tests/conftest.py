@@ -116,6 +116,28 @@ def points_with_a_patch_surface(data: dict) -> np.ndarray:
     )
 
 
+def nondefault_patch_surface(data: dict, r: int) -> tuple[np.ndarray, np.ndarray]:
+    """A patch surface for the points and observations of a ``read_sfmr``
+    dict at resolution ``r`` (at least 3) whose rows are not the default:
+    each finite point with a patch surface holds heights set from the texel
+    index, every point with a patch surface excludes its corner texel, and
+    each observation's bits leave out every third included texel, set from
+    its row; a point with no patch surface has zero rows. Returns the
+    ``(N, r, r)`` int8 heights and the packed ``(M, ceil(r * r / 8))`` bits."""
+    xyzw = data["positions_xyzw"]
+    n_pts = xyzw.shape[0]
+    has = points_with_a_patch_surface(data)
+    codes = (np.arange(r * r) * 5 % 61 - 30).astype(np.int8).reshape(r, r)
+    heights = np.zeros((n_pts, r, r), dtype=np.int8)
+    heights[has & (xyzw[:, 3] != 0.0)] = codes
+    heights[has, 0, 0] = -128
+    included = (heights != -128).reshape(n_pts, r * r) & has[:, None]
+    texels = included[data["point_indexes"]]
+    rows = np.arange(texels.shape[0])[:, None] + np.arange(r * r)[None, :]
+    texels &= rows % 3 != 0
+    return heights, np.packbits(texels, axis=1, bitorder="little")
+
+
 def rewrite_sift_as_version_1(path: Path) -> None:
     """Rewrite the version 2 `.sift` file at ``path`` as a version 1 writer
     wrote it: ``metadata.json`` at version 1 without the readings, and the

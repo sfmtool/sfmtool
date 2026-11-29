@@ -14,6 +14,7 @@ import pytest
 from sfmtool import THUMBNAIL_SIZE
 from sfmtool.fileio import read_sfmr
 from sfmtool.reconstruction import SfmrReconstruction
+from tests.conftest import nondefault_patch_surface
 
 # Gathered on the first read and kept: the same object on every read.
 GATHERED = [
@@ -47,6 +48,8 @@ VIEWS = [
     "constraint_distances",
     "constraint_reference_images",
     "patch_bitmaps",
+    "patch_heights_y_x",
+    "patch_visibility_y_x_bits",
     "thumbnails_y_x_rgb",
 ]
 
@@ -98,6 +101,7 @@ def every_column(seoul_bull_ground_truth_sfmr):
     distances[finite[1]] = 12.5
     references = np.full(n, _NO_REFERENCE_IMAGE, dtype=np.uint32)
     references[finite[1]] = 0
+    heights, bits = nondefault_patch_surface(data, 4)
 
     extra = {
         "normal_confidence": rng.integers(0, 256, n, dtype=np.uint8),
@@ -106,6 +110,8 @@ def every_column(seoul_bull_ground_truth_sfmr):
         "constraint_distances": distances,
         "constraint_reference_images": references,
         "patch_bitmaps": rng.integers(0, 256, (n, 4, 4, 4), dtype=np.uint8),
+        "patch_heights_y_x": heights,
+        "patch_visibility_y_x_bits": bits,
         "thumbnails_y_x_rgb": rng.integers(
             0, 256, (n_img, THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3), dtype=np.uint8
         ),

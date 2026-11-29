@@ -311,6 +311,7 @@ fn build_points(
             observation_readings: None,
             reference_observations: None,
             display_only_references: None,
+            patch_surface: None,
             observations: ObservationSource::EmbeddedPatches {
                 image_file_hashes: vec![[0u8; 16]; n_images],
             },
@@ -2129,4 +2130,29 @@ fn a_pose_is_recovered_through_each_images_intrinsics() {
         angle > 0.1,
         "rotation off by only {angle}° through the shared camera"
     );
+}
+
+/// A point the resection re-triangulated has its patch reset to the default
+/// surface, and the surface keeps its rules and its order.
+#[test]
+fn a_re_triangulated_point_has_its_patch_surface_reset() {
+    use crate::reconstruction::data::test_support::{
+        assert_kept_or_reset_in_place, with_test_patch_surface,
+    };
+    let mut source = orbit();
+    with_test_patch_surface(&mut source, 4);
+    let out = resect_image(
+        &source,
+        2,
+        ResectSource::Tracks,
+        &ResectImageOptions::default(),
+    )
+    .unwrap()
+    .reconstruction;
+    let (_, reset) = assert_kept_or_reset_in_place(
+        &source.point_set,
+        &out.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
+    assert!(reset > 0, "the resection moved points");
 }

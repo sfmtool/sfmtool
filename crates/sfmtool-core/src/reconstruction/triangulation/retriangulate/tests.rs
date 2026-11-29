@@ -1996,3 +1996,29 @@ fn rays_are_cast_through_each_images_intrinsics() {
         assert_eq!(a.intrinsic_adjustment, b.intrinsic_adjustment);
     }
 }
+
+/// A whole-value retriangulation resets the patch of every point it moved,
+/// and keeps the rows of the rest.
+#[test]
+fn a_moved_point_has_its_patch_surface_reset() {
+    use crate::reconstruction::data::test_support::{
+        assert_kept_or_reset_in_place, with_test_patch_surface,
+    };
+    let mut start = nudged();
+    with_test_patch_surface(&mut start, 4);
+    let start = edited(start);
+    let (next, _, report) = retriangulate_points(
+        &start,
+        RetriangulateWhich::All,
+        &RetriangulateOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the fixture retriangulates");
+    let (_, reset) = assert_kept_or_reset_in_place(
+        &start.base.point_set,
+        &next.base.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
+    assert_eq!(reset, report.moved());
+    assert!(reset > 0);
+}

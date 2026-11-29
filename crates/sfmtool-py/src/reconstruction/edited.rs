@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use nalgebra::Vector3;
 use ndarray::Array2;
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray3};
+use numpy::{IntoPyArray, PyArray1, PyReadonlyArray2, PyReadonlyArray3};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyDictMethods, PyList};
@@ -128,6 +128,21 @@ fn record_from_dict(d: &Bound<'_, PyDict>) -> PyResult<PointRecord> {
         Some(v) => crate::readings::readings_from_py(&v, Some(k))?,
         None => None,
     };
+    // Optional whatever the base carries: a record without them says nothing
+    // about the patch surface, and the edit keeps the point's own rows where
+    // its patch frame is unchanged.
+    let visibility: Option<Array2<u8>> = match get(d, "patch_visibility_y_x_bits")? {
+        Some(v) => Some(v.extract::<PyReadonlyArray2<u8>>()?.as_array().to_owned()),
+        None => None,
+    };
+    if let Some(bits) = &visibility {
+        if bits.nrows() != k {
+            return Err(PyValueError::new_err(format!(
+                "'patch_visibility_y_x_bits' holds {} rows and 'image_indexes' holds {k}",
+                bits.nrows()
+            )));
+        }
+    }
     for (name, len) in [
         ("feature_indexes", feature_indexes.as_ref().map(|v| v.len())),
         ("keypoints_xy", keypoints.as_ref().map(|v| v.len())),
@@ -155,12 +170,17 @@ fn record_from_dict(d: &Bound<'_, PyDict>) -> PyResult<PointRecord> {
                     .transpose()?,
                 confidence: confidence.as_ref().map(|c| c[i]),
                 reading: readings.as_ref().map(|r| r.rows[i]),
+                patch_visibility_y_x_bits: visibility.as_ref().map(|b| b.row(i).to_vec()),
             })
         })
         .collect::<PyResult<Vec<_>>>()?;
 
     let patch_bitmap = match get(d, "patch_bitmap")? {
         Some(b) => Some(b.extract::<PyReadonlyArray3<u8>>()?.as_array().to_owned()),
+        None => None,
+    };
+    let patch_heights_y_x = match get(d, "patch_heights_y_x")? {
+        Some(h) => Some(h.extract::<PyReadonlyArray2<i8>>()?.as_array().to_owned()),
         None => None,
     };
     let constraint: Option<(u8, f64, u32)> =
@@ -178,6 +198,7 @@ fn record_from_dict(d: &Bound<'_, PyDict>) -> PyResult<PointRecord> {
         patch_u_halfvec: halfvec("patch_u_halfvec")?,
         patch_v_halfvec: halfvec("patch_v_halfvec")?,
         patch_bitmap,
+        patch_heights_y_x,
         normal_confidence: get(d, "normal_confidence")?
             .map(|v| v.extract())
             .transpose()?,
@@ -277,6 +298,28 @@ fn record_to_dict<'py>(py: Python<'py>, r: &PointRecord) -> PyResult<Bound<'py, 
     }
     if let Some(b) = &r.patch_bitmap {
         d.set_item("patch_bitmap", b.clone().into_pyarray(py))?;
+    }
+    if let Some(h) = &r.patch_heights_y_x {
+        d.set_item("patch_heights_y_x", h.clone().into_pyarray(py))?;
+    }
+    if let Some(width) = r
+        .observations
+        .first()
+        .and_then(|o| o.patch_visibility_y_x_bits.as_ref())
+        .map(Vec::len)
+    {
+        let mut bits = Array2::<u8>::zeros((r.observations.len(), width));
+        for (i, o) in r.observations.iter().enumerate() {
+            if let Some(row) = o
+                .patch_visibility_y_x_bits
+                .as_ref()
+                .filter(|b| b.len() == width)
+            {
+                bits.row_mut(i)
+                    .assign(&ndarray::ArrayView1::from(row.as_slice()));
+            }
+        }
+        d.set_item("patch_visibility_y_x_bits", bits.into_pyarray(py))?;
     }
     if let Some(c) = r.normal_confidence {
         d.set_item("normal_confidence", c)?;

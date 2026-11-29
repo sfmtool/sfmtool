@@ -19,6 +19,7 @@ from sfmtool.fileio import (
     LENGTH_UNIT_NAMES,
     POINT_CONSTRAINT_NAMES,
     read_sfmr,
+    read_sfmr_content_hash,
     read_sfmr_metadata,
     verify_sfmr,
     write_sfmr,
@@ -524,7 +525,7 @@ def _surface_columns(data: dict) -> tuple[np.ndarray, np.ndarray]:
 class TestPatchSurface:
     """The patch surface reads and writes as two flat columns, given together
     or not at all; the format crate refuses what breaks its rules, and a
-    reconstruction refuses to load a file that holds it."""
+    reconstruction loads a file that holds it and saves it back."""
 
     def test_round_trip(self, embedded_patches_sfmr, tmp_path):
         data = read_sfmr(embedded_patches_sfmr)
@@ -606,17 +607,38 @@ class TestPatchSurface:
         assert not ok
         assert any("an excluded texel's bit is 0" in e for e in errors), errors
 
-    def test_a_reconstruction_refuses_to_load_it(self, embedded_patches_sfmr):
+    def test_a_reconstruction_loads_it_and_saves_it_back(
+        self, embedded_patches_sfmr, tmp_path
+    ):
         data = read_sfmr(embedded_patches_sfmr)
         heights, bits = _surface_columns(data)
         data["patch_heights_y_x"], data["patch_visibility_y_x_bits"] = heights, bits
         out = Path(embedded_patches_sfmr).with_name("surface.sfmr")
         write_sfmr(out, data)
-        message = "cannot yet load it into a reconstruction"
-        with pytest.raises(ValueError, match=message):
-            SfmrReconstruction.load(out)
-        with pytest.raises(ValueError, match=message):
-            SfmrReconstruction.from_data(out.parent, data)
+        recon = SfmrReconstruction.load(out)
+        assert recon.patch_surface_resolution == heights.shape[1]
+        for got, expected in [
+            (recon.patch_heights_y_x, heights),
+            (recon.patch_visibility_y_x_bits, bits),
+        ]:
+            np.testing.assert_array_equal(got, expected)
+            assert got.dtype == expected.dtype
+            assert not got.flags.writeable
+        # A load and a save change no content.
+        resaved = Path(embedded_patches_sfmr).with_name("resaved.sfmr")
+        recon.save(resaved)
+        assert read_sfmr_content_hash(resaved) == read_sfmr_content_hash(out)
+        again = read_sfmr(resaved)
+        np.testing.assert_array_equal(again["patch_heights_y_x"], heights)
+        np.testing.assert_array_equal(again["patch_visibility_y_x_bits"], bits)
+        built = SfmrReconstruction.from_data(out.parent, data)
+        np.testing.assert_array_equal(built.patch_heights_y_x, heights)
+
+    def test_a_reconstruction_without_it_has_none(self, embedded_patches_sfmr):
+        recon = SfmrReconstruction.load(embedded_patches_sfmr)
+        assert recon.patch_heights_y_x is None
+        assert recon.patch_visibility_y_x_bits is None
+        assert recon.patch_surface_resolution is None
 
 
 class TestPatchColumnValidation:

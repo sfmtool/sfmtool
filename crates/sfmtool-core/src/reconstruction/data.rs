@@ -6,7 +6,7 @@
 //! [`SfmrReconstruction`] holds all data from a `.sfmr` file using nalgebra
 //! geometric types — the in-memory side of the format's I/O boundary, described
 //! in `specs/formats/sfmr-file-format.md`. This file owns the type definitions
-//! and their accessors; the rest of the type's surface lives in seven children:
+//! and their accessors; the rest of the type's surface lives in eight children:
 //!
 //! - [`conversion`] — the `.sfmr` boundary: the [`sfmtool_sfmr_format::SfmrData`] round
 //!   trip (the raw columnar I/O representation) plus the `load`/`save` wrappers.
@@ -21,6 +21,8 @@
 //!   column, filled from its `.sift` files.
 //! - [`select_rows`] — the value with some observation rows and points taken
 //!   out, every per-point and per-observation column kept in step.
+//! - [`patch_surface`] — the patch surface a point set holds, and the one rule
+//!   every edit keeps or resets each patch's rows by.
 //!
 //! The type itself is two owned halves: an [`ImageSet`] of the cameras, the
 //! posed images and the per-image columns, and a [`PointSet`] of the points,
@@ -48,6 +50,7 @@ mod conversion;
 mod demo;
 mod demo_scene;
 mod image_set;
+mod patch_surface;
 mod point_set;
 mod readings;
 mod recompute;
@@ -61,6 +64,12 @@ pub(crate) use demo::rewrite_as_version_16_without_keypoints;
 pub(crate) use demo_scene::{default_demo_scene, value_noise};
 pub use demo_scene::{DemoScene, DemoSceneError, DemoSceneOptions};
 pub use image_set::{ImageSet, PerImageAdjustments};
+#[cfg(test)]
+pub(crate) use patch_surface::test_support;
+pub use patch_surface::{
+    carry_patch_surface_rows, carry_visibility_row, PatchFrameEdit, PatchSurfaceCarry,
+    StoredPatchFrame,
+};
 pub(crate) use point_set::observation_confidence_byte;
 pub use point_set::{patch_bitmap_is_stored, ObservationSource, PointSet};
 pub use readings::{
