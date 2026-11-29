@@ -300,6 +300,45 @@ class TestPointRecords:
         )
         assert edited.point(at)["patch_surface_status"] == 1
 
+    def test_a_status_stated_without_rows_is_stored_or_refused(self, surfaced):
+        """``patch_surface_status=0`` with no rows forgets a measured patch;
+        ``1`` with no rows is kept where the rule keeps the patch and refused
+        where the rule would leave it unmeasured, as for a far move or a new
+        point; no status leaves it to the rule."""
+        recon, _ = surfaced
+        edited = EditedReconstruction(recon)
+        status = recon.patch_surface_status
+        measured = np.flatnonzero((recon.positions_xyzw[:, 3] != 0.0) & (status == 1))
+        p, q, r = (int(i) for i in measured[:3])
+
+        def without_rows(i, **changes):
+            record = dict(edited.point(i))
+            del record["patch_heights_y_x"], record["patch_visibility_y_x_bits"]
+            record.update(changes)
+            return record
+
+        at = edited.replace_point(p, without_rows(p, patch_surface_status=0))
+        assert edited.point(at)["patch_surface_status"] == 0
+        assert not edited.point(at)["patch_heights_y_x"].any()
+        assert (edited.point(at)["patch_visibility_y_x_bits"] == 0xFF).all()
+
+        record = without_rows(q, patch_surface_status=1)
+        u = np.asarray(record["patch_u_halfvec"], dtype=np.float64)
+        record["position"] = np.asarray(record["position"]) + 10.0 * u
+        with pytest.raises(ValueError, match="cannot be carried"):
+            edited.replace_point(q, record)
+        del record["patch_surface_status"]
+        at = edited.replace_point(q, record)
+        assert edited.point(at)["patch_surface_status"] == 0
+
+        at = edited.replace_point(r, without_rows(r, patch_surface_status=1))
+        assert edited.point(at)["patch_surface_status"] == 1
+        np.testing.assert_array_equal(
+            edited.point(at)["patch_heights_y_x"], recon.patch_heights_y_x[r]
+        )
+        with pytest.raises(ValueError, match="the point is new"):
+            edited.add_point(without_rows(r, patch_surface_status=1))
+
     def test_a_record_s_status_is_checked(self, surfaced):
         recon, _ = surfaced
         edited = EditedReconstruction(recon)

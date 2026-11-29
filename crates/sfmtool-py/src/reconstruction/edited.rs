@@ -588,9 +588,11 @@ impl PyEditedReconstruction {
     /// default rows. A caller that changes the position, ``w`` or patch frame
     /// of a record it read from :meth:`point` deletes those three keys, so the
     /// patch's rows and status are carried into its frame by the rule every
-    /// edit follows rather than stored with the old rows; without
-    /// ``patch_heights_y_x`` the record's ``patch_surface_status`` is not
-    /// read.
+    /// edit follows rather than stored with the old rows. Without
+    /// ``patch_heights_y_x``, ``patch_surface_status=0`` makes the point
+    /// unmeasured with the default rows, and ``patch_surface_status=1`` is
+    /// accepted where the rule keeps or resamples the point's measured rows
+    /// and raises ``ValueError`` where the rule would leave it unmeasured.
     fn replace_point(&mut self, index: u32, record: &Bound<'_, PyDict>) -> PyResult<u32> {
         let record = record_from_dict(record)?;
         self.inner.replace_point(index, record).map_err(value_err)
@@ -598,7 +600,9 @@ impl PyEditedReconstruction {
 
     /// Add a point the base does not hold, and give back its index. The
     /// record's observations are stored in image order, as in
-    /// ``replace_point``.
+    /// ``replace_point``. A record that states no ``patch_heights_y_x`` gives
+    /// an unmeasured patch, and one that states ``patch_surface_status=1``
+    /// without it raises ``ValueError``.
     fn add_point(&mut self, record: &Bound<'_, PyDict>) -> PyResult<u32> {
         let record = record_from_dict(record)?;
         self.inner.add_point(record).map_err(value_err)

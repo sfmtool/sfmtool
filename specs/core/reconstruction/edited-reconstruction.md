@@ -618,8 +618,19 @@ measured, as a bench commit does, need not copy the rows it never read.
   which case its rows must be the default rows (every code `0` and every bit
   `1`). A record that states a height row and no status, for a patch frame
   that gives the point no patch surface, is unmeasured, as the format
-  requires of such a point. A record that states no height row leaves the
-  status to the rule with the rows, and its stated status is not read.
+  requires of such a point.
+- **A status stated without rows is stored or refused.** A record that states
+  the status unmeasured and no height row makes the point unmeasured, with the
+  default rows (zero rows where its patch frame gives it no patch surface):
+  that is how a caller forgets a patch's surface, and bits it states beside
+  must be the default rows. A record that states the status measured and no
+  height row is accepted where the rule below keeps, negates or resamples the
+  replaced point's measured rows, and refused with `EditError::PatchSurface`,
+  saying why, where the rule would leave the patch unmeasured: the replaced
+  patch is unmeasured, the point is new, the record's patch frame gives it no
+  patch surface, the point crossed between finite and infinite, or too little
+  of the old surface, or no centre, is left in the new frame. A record that
+  states neither leaves the status to the rule with the rows.
 - **Omitted rows are carried by the rule.** Where a record states no height
   row, `replace_point` carries the replaced point's rows and status by the
   rule every edit follows, from the point's patch frame to the record's (its
@@ -629,7 +640,8 @@ measured, as a bench commit does, need not copy the rows it never read.
   made unmeasured where that leaves too little
   ([patch-surface.md § The rule](patch-surface.md#the-rule)); `add_point`
   gives an unmeasured patch, since nothing says which patch's rows the record
-  would continue. Each observation's bits are then the bits it states, else,
+  would continue, and refuses a record that states it measured with no height
+  row. Each observation's bits are then the bits it states, else,
   with a kept or resampled patch, the bits the rule carries from the point's
   observation of the same image and feature (each matched once), else the
   default row. Bits stated on a patch that is unmeasured after the edit must
@@ -644,9 +656,11 @@ measured, as a bench commit does, need not copy the rows it never read.
   rows and status, so a caller that changes the patch frame of a record it
   read calls `PointRecord::clear_patch_surface`, which clears the status with
   the rows, before writing it back, or it states the old rows against the new
-  frame and they are stored. The writers in the tree that change a frame
-  either build a fresh record that states no rows (every bench commit) or
-  clear the rows they read (the overlay retriangulation); the viewer reads
+  frame and they are stored; one that drops only the height row and the bits
+  keeps stating the old status, which must then be one the rule can keep. The
+  writers in the tree that change a frame either build a fresh record that
+  states no rows and no status (every bench commit) or clear the rows and
+  status they read (the overlay retriangulation); the viewer reads
   records only to hash them. `PointRecord::agrees_with` compares the status
   where both records state it, as it compares the rows.
 

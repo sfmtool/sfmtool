@@ -216,14 +216,20 @@ pub struct PointRecord {
     /// `w`, `u` or `v`) calls [`Self::clear_patch_surface`] before writing it
     /// back, or the old rows are stored against the new frame.
     pub patch_heights_y_x: Option<Array2<i8>>,
-    /// The status of the patch surface, when the base carries it, read only
-    /// beside a stated [`Self::patch_heights_y_x`]. There `None` and
-    /// [`PatchSurfaceStatus::Measured`] state a measured surface, except for a
-    /// point the record's patch frame gives no patch surface, which `None`
-    /// leaves unmeasured; [`PatchSurfaceStatus::Unmeasured`] states an
-    /// unmeasured one, whose stated rows must then be the default rows. A
-    /// record that states no height row leaves the status, with the rows, to
-    /// the rule every edit follows.
+    /// The status of the patch surface, when the base carries it; what a
+    /// record states is stored as stated or refused. Beside a stated
+    /// [`Self::patch_heights_y_x`], `None` and [`PatchSurfaceStatus::Measured`]
+    /// state a measured surface, except for a point the record's patch frame
+    /// gives no patch surface, which `None` leaves unmeasured;
+    /// [`PatchSurfaceStatus::Unmeasured`] states an unmeasured one, whose
+    /// stated rows must then be the default rows. Without a height row,
+    /// [`PatchSurfaceStatus::Unmeasured`] makes the point unmeasured with the
+    /// default rows (zero rows where it has no patch surface), which is how a
+    /// caller forgets a patch's surface; [`PatchSurfaceStatus::Measured`] is
+    /// accepted where the rule every edit follows keeps, negates or resamples
+    /// the replaced point's measured rows, and refused with
+    /// [`EditError::PatchSurface`] where the rule would leave the patch
+    /// unmeasured; and `None` leaves the status, with the rows, to the rule.
     pub patch_surface_status: Option<PatchSurfaceStatus>,
     /// Confidence in the normal, when the base carries the column.
     pub normal_confidence: Option<u8>,
@@ -1200,6 +1206,11 @@ impl EditedReconstruction {
     ///
     /// The record's observations are stored in image order, the reference
     /// observation following the observation it names, as a stored track is.
+    ///
+    /// Where the base carries the patch surface, the record's rows and status
+    /// are stored as stated or refused ([`PointRecord::patch_surface_status`]);
+    /// rows it does not state are carried from the replaced point by the rule
+    /// every edit follows.
     pub fn replace_point(&mut self, index: u32, record: PointRecord) -> Result<u32, EditError> {
         let base_count = self.base.point_count() as u32;
         if self.point(index).is_none() {
@@ -1221,7 +1232,9 @@ impl EditedReconstruction {
     /// The record's observations are stored in image order, as in
     /// [`Self::replace_point`]. Where the base carries the patch surface, the
     /// new point has the rows the record states, and is unmeasured where it
-    /// states none, since nothing says which patch's rows it would continue.
+    /// states none, since nothing says which patch's rows it would continue;
+    /// a record that states the patch measured with no height row is refused
+    /// for that reason.
     pub fn add_point(&mut self, record: PointRecord) -> Result<u32, EditError> {
         self.push_record(record, None, None)
     }
@@ -1370,11 +1383,14 @@ impl EditedReconstruction {
     /// stored as stated whether or not the frame changed, with the status
     /// [`PointRecord::patch_surface_status`] gives them. A stated height row
     /// is stored with each observation's stated bits, and the default row for
-    /// an observation that states none. Where the record states no height
-    /// row, the old point's rows and status are carried into
-    /// the record's patch frame by the rule every edit follows
-    /// ([`carry_patch_surface_rows`], [`carry_visibility_row`]), so a new
-    /// point is unmeasured; each observation's bits are then its stated ones,
+    /// an observation that states none. A record that states no height row
+    /// and the status unmeasured gives the point the default rows. Where the
+    /// record states no height row and no status, or the status measured, the
+    /// old point's rows and status are carried into the record's patch frame
+    /// by the rule every edit follows ([`carry_patch_surface_rows`],
+    /// [`carry_visibility_row`]), so a new point is unmeasured; a stated
+    /// measured status the rule cannot keep is refused. Each observation's
+    /// bits are then its stated ones,
     /// or the bits the rule carries from the old observation of the same image
     /// and feature (each old observation used once), or the default row.
     /// Stated bits on a patch that is unmeasured must be the default row,
@@ -1441,9 +1457,17 @@ impl EditedReconstruction {
                 });
                 (heights, None, status)
             }
-            // No height row: the rule decides, whatever status the record
-            // states.
-            (None, _) => {
+            // No height row and unmeasured: the record forgets the patch's
+            // surface, and the point holds the default rows.
+            (None, Some(PatchSurfaceStatus::Unmeasured)) => (
+                vec![0i8; r * r],
+                Some(PatchSurfaceCarry::Unmeasured),
+                PatchSurfaceStatus::Unmeasured,
+            ),
+            // No height row: the rule carries the replaced point's rows. A
+            // record that states the patch measured is refused where the rule
+            // leaves it unmeasured, since nothing states its rows.
+            (None, stated_status) => {
                 let mut heights = vec![0i8; r * r];
                 let carry = carry_patch_surface_rows(
                     old.map(|o| OldPatchRows {
@@ -1455,6 +1479,14 @@ impl EditedReconstruction {
                     PatchFrameEdit::Compared,
                     &mut heights,
                 );
+                if stated_status == Some(PatchSurfaceStatus::Measured)
+                    && carry == PatchSurfaceCarry::Unmeasured
+                {
+                    return Err(EditError::PatchSurface(format!(
+                        "the record states a measured patch surface and no height field, and {},                          so the patch would be unmeasured",
+                        why_unmeasured(old, &new_frame)
+                    )));
+                }
                 let status = carry.status();
                 (heights, Some(carry), status)
             }
@@ -2196,6 +2228,27 @@ impl OldPatch {
             status,
             observations,
         })
+    }
+}
+
+/// Why the rule leaves a patch unmeasured that a record states measured with
+/// no height row: the first of the reasons [`carry_patch_surface_rows`] reads
+/// that holds.
+fn why_unmeasured(old: Option<&OldPatch>, new: &StoredPatchFrame) -> &'static str {
+    match old {
+        None => "the point is new, so no old patch surface can be carried",
+        Some(o) if o.status == PatchSurfaceStatus::Unmeasured => {
+            "the replaced point's patch is unmeasured"
+        }
+        Some(_) if !new.has_patch_surface() => {
+            "the record's patch frame gives the point no patch surface"
+        }
+        Some(o) if (o.frame.w == 0.0) != (new.w == 0.0) => {
+            "the point crossed between finite and infinite"
+        }
+        Some(_) => {
+            "the old surface cannot be carried into the record's patch frame (less than              half of it, or no centre texel, is left, or the frame is not finite)"
+        }
     }
 }
 

@@ -1038,16 +1038,113 @@ fn a_record_states_its_status_with_its_rows() {
     assert_eq!(view_rows(&edited.point(at).unwrap()), default_rows_2(2));
     assert_eq!(status_of(&edited, at), Some(PatchSurfaceStatus::Unmeasured));
 
-    // An unmeasured point moved and turned, its record stating no rows,
-    // stays unmeasured; a status the record states without rows is not read.
+    // An unmeasured point moved and turned, its record stating no rows and
+    // no status, stays unmeasured; stating it measured is refused, since
+    // nothing states its rows.
     let mut moved = edited.point(5).unwrap().to_record();
     moved.point.position.x += 0.01;
     moved.patch_v_halfvec = moved.patch_v_halfvec.map(|[x, y, z]| [x, y, z + 0.1]);
     moved.clear_patch_surface();
-    moved.patch_surface_status = Some(PatchSurfaceStatus::Measured);
+    let mut measured = moved.clone();
+    measured.patch_surface_status = Some(PatchSurfaceStatus::Measured);
+    assert!(matches!(
+        edited.replace_point(5, measured),
+        Err(EditError::PatchSurface(m)) if m.contains("the replaced point's patch is unmeasured")
+    ));
     let at = edited.replace_point(5, moved).unwrap();
     assert_eq!(view_rows(&edited.point(at).unwrap()), default_rows_2(2));
     assert_eq!(status_of(&edited, at), Some(PatchSurfaceStatus::Unmeasured));
+
+    let (mat, _) = edited.materialize();
+    mat.point_set.validate_patch_surface().unwrap();
+}
+
+/// A status a record states without a height row is stored as stated or
+/// refused: unmeasured forgets the patch's surface, whatever its frame;
+/// measured is accepted where the rule keeps or resamples the replaced
+/// point's measured rows, and refused, saying why, where the rule would
+/// leave the patch unmeasured.
+#[test]
+fn a_status_stated_without_rows_is_stored_or_refused() {
+    let base = Arc::new(surfaced_fixture(6));
+    let mut edited = EditedReconstruction::new(Arc::clone(&base));
+    let status_of = |e: &EditedReconstruction, i: u32| e.point(i).unwrap().patch_surface_status();
+    let without_rows = |e: &EditedReconstruction, i: u32, status| {
+        let mut record = e.point(i).unwrap().to_record();
+        record.clear_patch_surface();
+        record.patch_surface_status = status;
+        record
+    };
+    let refused = |result: Result<u32, EditError>, reason: &str| match result {
+        Err(EditError::PatchSurface(m)) => {
+            assert!(
+                m.contains("states a measured patch surface and no height field"),
+                "{m}"
+            );
+            assert!(m.contains(reason), "{m}");
+        }
+        other => panic!("expected a refusal for {reason:?}, got {other:?}"),
+    };
+    assert_eq!(status_of(&edited, 3), Some(PatchSurfaceStatus::Measured));
+
+    // Unmeasured, the frame unchanged: the measured patch is forgotten.
+    let forget = without_rows(&edited, 3, Some(PatchSurfaceStatus::Unmeasured));
+    let mut hidden = forget.clone();
+    hidden.observations[0].patch_visibility_y_x_bits = Some(vec![0b0111]);
+    assert!(matches!(
+        edited.replace_point(3, hidden),
+        Err(EditError::PatchSurface(m)) if m.contains("default row")
+    ));
+    let at = edited.replace_point(3, forget).unwrap();
+    assert_eq!(view_rows(&edited.point(at).unwrap()), default_rows_2(2));
+    assert_eq!(status_of(&edited, at), Some(PatchSurfaceStatus::Unmeasured));
+
+    // Unmeasured for a patch frame with no patch surface: zero rows.
+    let mut no_patch = without_rows(&edited, 2, Some(PatchSurfaceStatus::Unmeasured));
+    no_patch.patch_u_halfvec = Some([0.0; 3]);
+    let at = edited.replace_point(2, no_patch).unwrap();
+    let (heights, bits) = view_rows(&edited.point(at).unwrap());
+    assert_eq!(heights, vec![0; 4]);
+    assert!(bits.iter().all(|b| b == &vec![0u8]), "{bits:?}");
+
+    // Measured, the frame nudged: the rule resamples it and it stays measured.
+    let mut nudged = without_rows(&edited, 4, Some(PatchSurfaceStatus::Measured));
+    nudged.point.position.x += 0.01;
+    let expected = rule_rows(&base, 4, &nudged);
+    let at = edited.replace_point(4, nudged).unwrap();
+    assert_eq!(view_rows(&edited.point(at).unwrap()), expected);
+    assert_ne!(expected, default_rows_2(2));
+    assert_eq!(status_of(&edited, at), Some(PatchSurfaceStatus::Measured));
+
+    // Measured, moved off its patch: refused, and the value is as it was.
+    let mut far = without_rows(&edited, 1, Some(PatchSurfaceStatus::Measured));
+    far.point.position.x += 100.0;
+    let before = edited.clone();
+    refused(edited.replace_point(1, far), "cannot be carried");
+    assert!(edited
+        .point(1)
+        .unwrap()
+        .to_record()
+        .agrees_with(&before.point(1).unwrap().to_record()));
+    // Measured, a frame with no patch surface.
+    let mut flat = without_rows(&edited, 1, Some(PatchSurfaceStatus::Measured));
+    flat.patch_u_halfvec = Some([0.0; 3]);
+    refused(
+        edited.replace_point(1, flat),
+        "gives the point no patch surface",
+    );
+    // Measured, a point crossing to infinity.
+    let mut bearing = without_rows(&edited, 1, Some(PatchSurfaceStatus::Measured));
+    bearing.point.w = 0.0;
+    refused(
+        edited.replace_point(1, bearing),
+        "crossed between finite and infinite",
+    );
+    // Measured, a new point.
+    refused(
+        edited.add_point(without_rows(&edited, 1, Some(PatchSurfaceStatus::Measured))),
+        "the point is new",
+    );
 
     let (mat, _) = edited.materialize();
     mat.point_set.validate_patch_surface().unwrap();
@@ -1164,10 +1261,13 @@ fn stated_bits_stand_on_the_heights_the_edit_leaves() {
     assert_eq!(heights, heights_2.iter().copied().collect::<Vec<_>>());
     assert_eq!(bits[0], [0b1001]);
 
-    // Moved off its patch, so unmeasured.
+    // Moved off its patch, so unmeasured. The record states no status, which
+    // leaves it to the rule; stating the old status, measured, would be
+    // refused.
     let mut moved = edited.point(4).unwrap().to_record();
     moved.point.position.x += 100.0;
     moved.patch_heights_y_x = None;
+    moved.patch_surface_status = None;
     moved.observations[0].patch_visibility_y_x_bits = Some(vec![0b0011]);
     moved.observations[1].patch_visibility_y_x_bits = None;
     assert!(matches!(

@@ -345,7 +345,11 @@ says, and a status other than `0` or `1` raises `ValueError`. Rows a record
 states are stored as stated, measured unless its `patch_surface_status` is
 `0`, so a caller that changes the position, `w` or patch frame of a record it
 read deletes the three keys before handing it back, and the edit carries the
-patch's rows and status into its frame by the rule.
+patch's rows and status into its frame by the rule. A status stated without
+`patch_heights_y_x` is stored or refused: `0` makes the point unmeasured
+with the default rows, and `1` is accepted where the rule keeps or resamples
+the replaced point's measured rows and raises `ValueError` where the rule
+would leave the patch unmeasured, as for a new point.
 
 `clone_with_changes(source_point_indexes=...)` (`(N,)` `int64`, one per point
 of the result) names the point of the input each point of the result is, `-1`
