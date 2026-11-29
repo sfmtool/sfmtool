@@ -365,7 +365,9 @@ so the two agree with nothing resampled. A writer asked for another
 resolution resamples the height field to it by the
 [interpolation rule](#interpolation-proposed), takes each new texel's
 exclusion and visibility bits from the old texel nearest its centre, and
-writes the new `R` to both keys. The field's resolution is not tied to
+writes the new `R` to both keys, with the
+[fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
+where the result has no included centre texel. The field's resolution is not tied to
 `tracks/metadata.json`'s `observation_reading_options.resolution`, which
 records the renders the readings were taken on.
 
@@ -436,14 +438,10 @@ them true (proposed, except where marked decided):
   moves the point by `h_c · e · n` along the normal, so the point stays on the
   stored surface and the field keeps its world shape. The move changes where
   the point projects, and the writer treats the keypoints as it does for any
-  other move of the point. Where this cannot be done, because no centre
-  texel of the resampled field is included or because a height after the
-  subtraction has a magnitude over `1`, the writer writes the flat default
-  for the point (proposed: either case says the stored surface does not hold
-  the point at the new centre within the field's range, so the field no
-  longer describes this patch, and the flat default is what an invalidated
-  field stores under the tilt rule below; excluding only the texels out of
-  range would state that they are not the surface, which nothing measured).
+  other move of the point. Where the resampled field has no included centre
+  texel, or a height after the subtraction has a magnitude over `1`, the
+  [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
+  applies.
 - **Spinning the patch about its normal** turns the texel grid, and resamples
   the field and the bits the same way.
 - **Reversing the normal** negates every height and leaves the excluded code.
@@ -466,6 +464,60 @@ them true (proposed, except where marked decided):
   the writer measures a new field.
 - **Excluding a texel** clears that texel's bit in every observation of the
   point.
+- **Setting texels directly** (proposed): an edit that excludes texels or
+  writes heights, rather than resampling the field. The writer refuses an
+  edit whose result excludes every centre texel while another texel stays
+  included, or stores a height whose magnitude is over `1`. It refuses rather
+  than writing the flat default, because replacing a deliberate exclusion
+  with a fully included flat patch would store the opposite of what was
+  asked. An edit that excludes every texel of a patch is allowed, since a
+  reader accepts an all-excluded patch ([Gauge](#gauge)).
+
+### Fallback for a resampling edit (proposed)
+
+An edit that resamples the field can produce a patch a reader refuses: one
+with an included texel and no included centre texel, or with an included
+height whose magnitude is over `1`. Where it would, the writer stores the
+flat default for that patch instead, every texel included at height `0`, and
+the default visibility rows for its observations, `1` at every texel. Either
+state says the resampled surface does not hold the point at the centre
+within the field's range, so the field no longer describes the patch, and
+the flat default is what an invalidated field stores under the tilt rule;
+excluding only the offending texels would state that they are not the
+surface, which nothing measured. The resampling edits, and which states each
+can reach:
+
+- **A slide** can reach both: the new centre can fall on excluded texels,
+  and subtracting the new centre height can take a height over `1`.
+- **A resize that grows the square** rescales heights by `e_old / e_new < 1`,
+  so no height leaves the range. With an even `R` the new centre texels'
+  centres lie farther from the centre in the old square's coordinates and
+  can take their exclusion from old texels other than the centre texels, so
+  it can leave no included centre texel. With an odd `R` the new centre
+  texel's centre is the centre itself, which lies in the old centre texel,
+  so it cannot.
+- **A resize that shrinks the square** rescales heights by
+  `e_old / e_new > 1`, which can take a height over `1`. The new centre
+  texels' centres lie inside the old centre texels, so each takes its
+  exclusion from an old centre texel; with an even `R`, a centre texel that
+  was the only one included still gives its exclusion to the new centre
+  texel in its own quadrant, so the centre stays included.
+- **A spin** reaches neither. It keeps every height. With an odd `R` the
+  centre texel maps to itself. With an even `R` the four centre texels'
+  centres turn about the centre at a distance of `√2 / R`, so each lies in
+  one of the four old centre texels and the four map one to one onto them.
+  At a turn of 45° plus a multiple of 90° each lies on the edge between two
+  old centre texels, and the writer breaks each tie so that the four still
+  map one to one (proposed).
+- **A change of `R`** ([The resolution](#the-resolution)) keeps every height.
+  A finer grid's centre texels lie inside the old centre texels, each in the
+  old centre texel of its own quadrant where the old `R` is even and in the
+  one old centre texel where it is odd, so the centre stays included. A coarser grid's centre texels
+  can lie in old texels other than the centre texels, so it can leave no
+  included centre texel.
+- **A tilt folded into the heights** resamples the surface into the new frame
+  and can reach both: the heights change with the tilt, and the new texel
+  centres move across the old texels.
 
 ## Interpolation (proposed)
 
@@ -633,11 +685,15 @@ lists, landed together:
   the derivative may want a surface whose derivative is continuous
   (bicubic, or a smoothed bilinear), and the rule beside an excluded texel
   decides how a render behaves at an occlusion edge.
-- **The gauge after a slide.** Subtracting the new centre height and moving
-  the point along the normal is proposed, with the flat default where that
-  cannot be done (no included centre texel, or a height out of range). The
-  alternatives are to refuse the slide, or to keep the field without
-  restoring the gauge and accept a centre height that is not `0`.
+- **Edits that would leave a patch a reader refuses.** After a slide,
+  subtracting the new centre height and moving the point along the normal is
+  proposed; the alternative there is to keep the field without restoring the
+  gauge and accept a centre height that is not `0`. For every edit that
+  resamples the field (a slide, a resize, a spin, a change of `R`, a folded
+  tilt), the flat default is proposed where the result has no included
+  centre texel or a height over `1`; the alternative is to refuse the edit
+  instead. For an edit that sets texels directly, refusal is proposed. The
+  choice for resampling edits is the maintainer's.
 - **What a tilt stores.** The flat default is proposed. The alternatives are
   to keep the exclusions and the bits and reset only the heights, since an
   occluder's place on the square moves little under a small tilt, or to
