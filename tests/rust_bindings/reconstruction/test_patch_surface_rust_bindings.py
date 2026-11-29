@@ -345,7 +345,7 @@ class TestPointRecords:
             edited.point(at)["patch_height_codes_y_x"], recon.patch_height_codes_y_x[r]
         )
         with pytest.raises(ValueError, match="the point is new"):
-            edited.add_point(without_rows(r, patch_surface_status=1))
+            edited.add_point(without_rows(at, patch_surface_status=1))
 
     def test_a_record_s_status_is_checked(self, surfaced):
         recon, _ = surfaced

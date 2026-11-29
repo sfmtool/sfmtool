@@ -680,7 +680,11 @@ class TestPatchSurface:
                 set_bit,
                 "an excluded texel's bit is 0",
             ),
-            ("points3d/patch_surface_status.", set_two, "point 0 is 2, not 0"),
+            (
+                "points3d/patch_surface_status.",
+                set_two,
+                "point 0 is 2, past the 2 names its legend gives",
+            ),
             (
                 "tracks/patch_visibility_y_x_bits.",
                 clear_unmeasured,
