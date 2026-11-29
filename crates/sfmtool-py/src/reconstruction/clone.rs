@@ -172,6 +172,10 @@ struct DeferredChanges {
     /// patch surface".
     patch_heights_y_x: Option<Option<ndarray::Array3<i8>>>,
     patch_visibility_y_x_bits: Option<Option<ndarray::Array2<u8>>>,
+    /// `source_point_indexes`, one per point of the result: the point of the
+    /// input each one is, `-1` for one that is none of them. Read by
+    /// [`settle_patch_surface`] once the point count is settled.
+    source_point_indexes: Option<Vec<i64>>,
     /// `focal_adjustments`, applied once the image count is settled: the
     /// outer `Option` is "was the kwarg passed", the inner one "with an
     /// array, or with `None` for every scale zero".
@@ -420,6 +424,10 @@ fn apply_point_field(
                 )?;
                 Some(arr.as_array().to_owned())
             });
+        }
+        "source_point_indexes" => {
+            let arr = extract_array1!(value, "source_point_indexes", i64)?;
+            deferred.source_point_indexes = Some(arr.as_array().to_vec());
         }
         "patch_visibility_y_x_bits" => {
             deferred.patch_visibility_y_x_bits = Some(if value.is_none() {
@@ -884,6 +892,7 @@ fn finalize(
         observation_readings,
         patch_heights_y_x,
         patch_visibility_y_x_bits,
+        source_point_indexes,
         focal_adjustments,
         principal_point_adjustments_xy,
         radial_bspline_adjustments,
@@ -1027,6 +1036,7 @@ fn finalize(
         replacing_tracks,
         patch_heights_y_x,
         patch_visibility_y_x_bits,
+        source_point_indexes,
     )?;
 
     // The track arrays and the observation-source columns can be supplied in the
@@ -1527,6 +1537,11 @@ fn settle_reference_observations(
 /// unchanged and is reset to the default otherwise; where the point count
 /// changed, no point can be matched, and every patch is reset. A new
 /// observation of a kept patch gets the default row.
+///
+/// `source_point_indexes`, where passed, names the input's point each point
+/// of the result is (`-1` for none), so a call that drops, reorders or adds
+/// points keeps the rows of each point it names: its observations are then
+/// matched to the named point's by image name.
 fn settle_patch_surface(
     inner: &SfmrReconstruction,
     recon: &mut SfmrReconstruction,
@@ -1534,6 +1549,7 @@ fn settle_patch_surface(
     replacing_tracks: bool,
     heights: Option<Option<ndarray::Array3<i8>>>,
     bits: Option<Option<ndarray::Array2<u8>>>,
+    source_point_indexes: Option<Vec<i64>>,
 ) -> PyResult<()> {
     use sfmtool_core::reconstruction::PatchFrameEdit;
     let err = |message: String| pyo3::exceptions::PyValueError::new_err(message);
@@ -1581,15 +1597,38 @@ fn settle_patch_surface(
         recon.point_set.patch_surface = None;
         return Ok(());
     }
-    let same_points = recon.point_set.points.len() == old_point_count;
-    let point_rows: Vec<Option<usize>> = (0..recon.point_set.points.len())
-        .map(|p| same_points.then_some(p))
-        .collect();
+    let point_count = recon.point_set.points.len();
+    let point_rows: Vec<Option<usize>> = match &source_point_indexes {
+        Some(sources) => {
+            if sources.len() != point_count {
+                return Err(err(format!(
+                    "clone_with_changes(): 'source_point_indexes' has {} entries, one per \
+                     point of the result is {point_count}",
+                    sources.len()
+                )));
+            }
+            sources
+                .iter()
+                .map(|&s| match s {
+                    -1 => Ok(None),
+                    s if s >= 0 && (s as usize) < old_point_count => Ok(Some(s as usize)),
+                    s => Err(err(format!(
+                        "clone_with_changes(): 'source_point_indexes' names point {s}, \
+                         which is neither -1 nor one of the {old_point_count} points"
+                    ))),
+                })
+                .collect::<PyResult<_>>()?
+        }
+        None => {
+            let same_points = point_count == old_point_count;
+            (0..point_count).map(|p| same_points.then_some(p)).collect()
+        }
+    };
     let observation_rows: Vec<Option<usize>> = if !replacing_tracks {
         (0..recon.point_set.tracks.len())
             .map(|k| (k < inner.point_set.tracks.len()).then_some(k))
             .collect()
-    } else if same_points {
+    } else {
         // Each key's rows, last first, so a pop hands them out in track order.
         let mut by_key: HashMap<(u32, &str), Vec<usize>> = HashMap::new();
         for (j, t) in inner.point_set.tracks.iter().enumerate().rev() {
@@ -1601,12 +1640,11 @@ fn settle_patch_surface(
             .tracks
             .iter()
             .map(|t| {
+                let source = point_rows.get(t.point_index as usize).copied().flatten()?;
                 let name = recon.image_set.images[t.image_index as usize].name.as_str();
-                by_key.get_mut(&(t.point_index, name)).and_then(Vec::pop)
+                by_key.get_mut(&(source as u32, name)).and_then(Vec::pop)
             })
             .collect()
-    } else {
-        vec![None; recon.point_set.tracks.len()]
     };
     recon.point_set.carry_patch_surface(
         &inner.point_set,

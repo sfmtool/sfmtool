@@ -875,23 +875,25 @@ fn a_replaced_point_keeps_its_surface_only_where_its_patch_frame_is_unchanged() 
     let at_3 = edited.replace_point(3, same).unwrap();
     assert_eq!(rows_of(&edited, at_3), kept_3);
 
-    // A moved point, whatever rows its record states, gets the default.
+    // A moved point whose record states no rows gets the default.
     let mut moved = edited.point(4).unwrap().to_record();
     moved.point.position.x += 0.5;
+    moved.clear_patch_surface();
     let at_4 = edited.replace_point(4, moved).unwrap();
     assert_eq!(rows_of(&edited, at_4), default_rows_2(2));
 
     // A turned frame is another patch too.
     let mut turned = edited.point(6).unwrap().to_record();
     turned.patch_v_halfvec = turned.patch_v_halfvec.map(|[x, y, z]| [x, y, z + 0.1]);
+    turned.clear_patch_surface();
     let at_6 = edited.replace_point(6, turned).unwrap();
     assert_eq!(rows_of(&edited, at_6), default_rows_2(2));
 
-    // An added point traces to no patch, so it has the default, even with a
-    // copy of another point's frame and rows.
-    let added = edited
-        .add_point(edited.point(5).unwrap().to_record())
-        .unwrap();
+    // An added point traces to no patch, so a record that states no rows
+    // has the default.
+    let mut fresh = edited.point(5).unwrap().to_record();
+    fresh.clear_patch_surface();
+    let added = edited.add_point(fresh).unwrap();
     assert_eq!(rows_of(&edited, added), default_rows_2(2));
     edited.delete_point(1).unwrap();
 
@@ -970,4 +972,84 @@ fn a_base_without_a_surface_gains_none_from_a_record_that_states_one() {
     let at = edited.replace_point(2, record).unwrap();
     assert!(edited.point(at).unwrap().patch_heights_y_x().is_none());
     assert!(edited.materialize().0.point_set.patch_surface.is_none());
+}
+
+/// Rows a record states describe its own patch frame, so they are stored as
+/// stated, for a replaced point whose frame changed and for an added point
+/// alike; an observation that states no bits beside a stated height row gets
+/// the default row.
+#[test]
+fn rows_a_record_states_are_stored_whatever_its_frame() {
+    let base = Arc::new(surfaced_fixture(6));
+    let mut edited = EditedReconstruction::new(base);
+    let mut resized = edited.point(3).unwrap().to_record();
+    resized.patch_u_halfvec = resized.patch_u_halfvec.map(|u| u.map(|c| c * 1.5));
+    resized.patch_heights_y_x = Some(Array2::from_elem((2, 2), 3));
+    resized.observations[0].patch_visibility_y_x_bits = Some(vec![0b0101]);
+    resized.observations[1].patch_visibility_y_x_bits = None;
+    let at = edited.replace_point(3, resized).unwrap();
+    assert_eq!(
+        view_rows(&edited.point(at).unwrap()),
+        (vec![3; 4], vec![vec![0b0101], vec![0b1111]])
+    );
+
+    let mut added = edited.point(4).unwrap().to_record();
+    added.patch_heights_y_x = Some(Array2::from_shape_vec((2, 2), vec![-4, 0, 7, 1]).unwrap());
+    let index = edited.add_point(added.clone()).unwrap();
+    let expected_bits: Vec<Vec<u8>> = added
+        .observations
+        .iter()
+        .map(|o| o.patch_visibility_y_x_bits.clone().unwrap())
+        .collect();
+    assert_eq!(
+        view_rows(&edited.point(index).unwrap()),
+        (vec![-4, 0, 7, 1], expected_bits)
+    );
+    let (mat, _) = edited.materialize();
+    mat.point_set.validate_patch_surface().unwrap();
+}
+
+/// Bits stated without a height row stand on the heights the edit leaves:
+/// kept with a kept patch, and refused on a reset one unless they are its
+/// default row. Stated rows that break the format's rules for the record's
+/// patch are refused, a point with no patch surface stating heights among
+/// them.
+#[test]
+fn stated_bits_stand_on_the_heights_the_edit_leaves() {
+    let base = Arc::new(surfaced_fixture(6));
+    let mut edited = EditedReconstruction::new(base);
+    let mut kept = edited.point(2).unwrap().to_record();
+    let heights_2 = kept.patch_heights_y_x.take().unwrap();
+    kept.observations[0].patch_visibility_y_x_bits = Some(vec![0b1001]);
+    let at = edited.replace_point(2, kept).unwrap();
+    let (heights, bits) = view_rows(&edited.point(at).unwrap());
+    assert_eq!(heights, heights_2.iter().copied().collect::<Vec<_>>());
+    assert_eq!(bits[0], [0b1001]);
+
+    let mut moved = edited.point(4).unwrap().to_record();
+    moved.point.position.x += 0.5;
+    moved.patch_heights_y_x = None;
+    moved.observations[0].patch_visibility_y_x_bits = Some(vec![0b0011]);
+    moved.observations[1].patch_visibility_y_x_bits = None;
+    assert!(matches!(
+        edited.replace_point(4, moved.clone()),
+        Err(EditError::PatchSurface(m)) if m.contains("default row")
+    ));
+    moved.observations[0].patch_visibility_y_x_bits = Some(vec![0b1111]);
+    let at = edited.replace_point(4, moved).unwrap();
+    assert_eq!(view_rows(&edited.point(at).unwrap()), default_rows_2(2));
+
+    // A patch frame with no patch stores zero rows, so stated heights are
+    // refused.
+    let mut flat = edited.point(5).unwrap().to_record();
+    flat.patch_u_halfvec = Some([0.0; 3]);
+    flat.patch_v_halfvec = Some([0.0; 3]);
+    flat.patch_heights_y_x = Some(Array2::from_elem((2, 2), 1));
+    for o in &mut flat.observations {
+        o.patch_visibility_y_x_bits = None;
+    }
+    assert!(matches!(
+        edited.replace_point(5, flat),
+        Err(EditError::PatchSurface(m)) if m.contains("no patch surface")
+    ));
 }

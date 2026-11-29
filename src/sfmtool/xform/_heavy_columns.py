@@ -24,7 +24,7 @@ import numpy as np
 
 from .._sfmtool import THUMBNAIL_SIZE
 from .._sfmtool.reconstruction import SfmrReconstruction
-from ._patch_params import validate_patch_params
+from ._patch_params import patch_resolution_for, validate_patch_params
 
 
 class DropThumbnailsTransform:
@@ -250,11 +250,14 @@ class AddPatchBitmapsTransform:
     # `apply_transforms` passes these steps the run's photograph cache.
     reads_photographs = True
 
-    def __init__(self, *, resolution: int = 24, sampler: str = "per_view"):
-        if resolution < 2:
+    def __init__(self, *, resolution: int | None = None, sampler: str = "per_view"):
+        if resolution is not None and resolution < 2:
             raise ValueError(f"resolution must be >= 2, got {resolution}")
         validate_patch_params(window="gaussian_disk", window_sigma=1.0, sampler=sampler)
-        self.resolution = resolution
+        # The resolution asked for, `None` for the default: the patch
+        # surface's where the reconstruction holds one, else 24.
+        self.asked_resolution = resolution
+        self.resolution = 24 if resolution is None else resolution
         self.sampler = sampler
         # Set by the parser when an earlier --minimal dropped this column.
         self.restores_minimal = False
@@ -275,12 +278,13 @@ class AddPatchBitmapsTransform:
         from ..patches import ImagePyramidSet
 
         images = ImagePyramidSet.read(recon, cache=cache)
+        resolution = patch_resolution_for(recon, self.asked_resolution)
         print(
-            f"  Rendering {self.resolution}x{self.resolution} patch bitmaps for "
+            f"  Rendering {resolution}x{resolution} patch bitmaps for "
             f"{recon.point_count} points"
         )
         bitmaps, references = cloud.render_bitmaps(
-            recon, images, resolution=self.resolution, sampler=self.sampler
+            recon, images, resolution=resolution, sampler=self.sampler
         )
         # The stored readings describe renders at their own resolution and
         # sampler. Bitmaps rendered at another resolution make

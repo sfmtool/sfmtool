@@ -8472,3 +8472,53 @@ fn sightings_that_give_too_few_rays_are_refused_as_such() {
     );
     assert!(refused.to_string().contains("only 1 of the 2"), "{refused}");
 }
+
+/// A bench commit builds its record from the track, stating no patch surface
+/// rows: a commit that keeps the point's patch frame keeps its rows, and one
+/// of a track whose patch was grown and turned, as a normal step or a resize
+/// leaves it, does not carry the old rows over.
+#[test]
+fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resets_a_moved_one() {
+    use crate::reconstruction::data::test_support::{
+        default_rows, surface_rows, with_test_patch_surface,
+    };
+    let scene = Scene::new();
+    let mut recon = fixture_with_columns(&scene, WORLD, BITMAP_R);
+    with_test_patch_surface(&mut recon, BITMAP_R);
+    let edited = EditedReconstruction::new(Arc::new(recon));
+    let (bench, label) = bench_with_point(&edited, 0);
+    let rows_after = |next: &EditedReconstruction, point: u32| {
+        let (mat, map) = next.materialize();
+        let at = PointMap::Rows(map).forward(point).unwrap() as usize;
+        mat.point_set.validate_patch_surface().unwrap();
+        let frame = mat.point_set.stored_patch_frame(at).unwrap();
+        (
+            surface_rows(&mat.point_set, at),
+            default_rows(&mat.point_set, at),
+            frame,
+        )
+    };
+    let old = surface_rows(&edited.base.point_set, 0);
+    let old_frame = edited.base.point_set.stored_patch_frame(0).unwrap();
+
+    let (read, _) = evaluate_over(&scene, &edited, &track_of(&bench, &label)).expect("two in");
+    let (next, report) = commit(&edited, &read).expect("two in, with a position");
+    assert!(report.changed);
+    let (rows, _, frame) = rows_after(&next, report.point);
+    assert_eq!(frame, old_frame, "an evaluation moves no patch");
+    assert_eq!(rows, old);
+
+    let mut turned = read.clone();
+    let Stage::Track(payload) = &mut turned.stage else {
+        panic!("an evaluated track is at the track stage");
+    };
+    let patch = payload.patch_frame.as_mut().expect("a patch frame");
+    patch.half_extent = patch.half_extent.map(|h| h * 1.5);
+    patch.v_axis = -patch.v_axis;
+    patch.u_axis = -patch.u_axis;
+    let (next, report) = commit(&edited, &turned).expect("the turned track commits");
+    let (rows, default, frame) = rows_after(&next, report.point);
+    assert_ne!(frame, old_frame, "the patch was grown and turned");
+    assert_ne!(old, default);
+    assert_eq!(rows, default);
+}

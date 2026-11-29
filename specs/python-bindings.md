@@ -325,7 +325,16 @@ The record dicts of `EditedReconstruction` carry a point's height row as
 `patch_visibility_y_x_bits` (`(K, ⌈R² / 8⌉)` `uint8`) where the base holds a
 surface; both are optional in a record handed back, as
 [edited-reconstruction.md § The patch surface](core/reconstruction/edited-reconstruction.md#the-patch-surface)
-says.
+says. Rows a record states are stored as stated, so a caller that changes the
+position, `w` or patch frame of a record it read deletes the two keys before
+handing it back, and the edit keeps or resets the patch by its frame.
+
+`clone_with_changes(source_point_indexes=...)` (`(N,)` `int64`, one per point
+of the result) names the point of the input each point of the result is, `-1`
+for a new one, so a call that drops, reorders or adds points keeps the patch
+surface rows of each point it names whose patch frame is unchanged, its
+observations matched by image name. The compaction behind `sfm xform
+--localize-keypoints` and `sfm embed-patches` passes it.
 
 ## Signal handlers during a run
 

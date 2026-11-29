@@ -30,7 +30,9 @@ from sfmtool.xform import (
     AddThumbnailsTransform,
     DropPatchBitmapsTransform,
     DropThumbnailsTransform,
+    LocalizeKeypointsTransform,
     MinimalTransform,
+    RefineKeypointsTransform,
 )
 from sfmtool.xform._arg_parser import (
     parse_add_patch_bitmaps_params,
@@ -39,7 +41,10 @@ from sfmtool.xform._arg_parser import (
 )
 from sfmtool.patches import ImagePyramidSet
 
-from ..conftest import assert_references_name_track_observations
+from ..conftest import (
+    assert_references_name_track_observations,
+    nondefault_patch_surface,
+)
 
 
 def _run(args: list[str]):
@@ -577,3 +582,88 @@ def test_inspect_reports_the_heavy_columns(embedded_sfmr):
     verbose = _run(["inspect", "-v", str(minimal)]).output
     assert "Absolute path: (none recorded)" in verbose
     assert "Thumbnails: no" in verbose
+
+
+# ── The patch surface through the bitmap and keypoint steps ─────────────────
+
+
+def _surfaced(path: Path, r: int, *, drop_bitmaps: bool) -> SfmrReconstruction:
+    """The file at ``path`` with a patch surface at ``r`` that is not the
+    default, its bitmaps dropped first where asked (a surface shares the
+    bitmaps' resolution)."""
+    recon = SfmrReconstruction.load(path)
+    if drop_bitmaps:
+        recon = DropPatchBitmapsTransform().apply(recon)
+    heights, bits = nondefault_patch_surface(read_sfmr(path), r)
+    return recon.clone_with_changes(
+        patch_heights_y_x=heights, patch_visibility_y_x_bits=bits
+    )
+
+
+def _assert_surface(out: SfmrReconstruction, recon: SfmrReconstruction) -> None:
+    assert out.patch_surface_resolution == recon.patch_surface_resolution
+    np.testing.assert_array_equal(out.patch_heights_y_x, recon.patch_heights_y_x)
+    np.testing.assert_array_equal(
+        out.patch_visibility_y_x_bits, recon.patch_visibility_y_x_bits
+    )
+
+
+def test_add_patch_bitmaps_renders_at_the_surface_s_resolution_and_keeps_it(
+    embedded_sfmr_once,
+):
+    """With no resolution asked for, the bitmaps are rendered at the patch
+    surface's resolution and every row is kept; a resolution asked for that is
+    not the surface's resets every patch at it."""
+    recon = _surfaced(embedded_sfmr_once, 12, drop_bitmaps=True)
+    added = AddPatchBitmapsTransform().apply(recon)
+    assert added.patch_bitmap_resolution == 12
+    _assert_surface(added, recon)
+
+    at_8 = AddPatchBitmapsTransform(resolution=8).apply(recon)
+    assert at_8.patch_bitmap_resolution == 8
+    assert at_8.patch_surface_resolution == 8
+    assert not at_8.patch_heights_y_x.any()
+
+
+def test_refine_keypoints_runs_at_the_surface_s_resolution_and_keeps_it(
+    embedded_sfmr_once,
+):
+    """The refinement moves keypoints, not patch frames, so at the surface's
+    resolution every row is kept."""
+    recon = _surfaced(embedded_sfmr_once, 12, drop_bitmaps=True)
+    refined = RefineKeypointsTransform(max_gn_steps=2).apply(recon)
+    assert refined.patch_bitmap_resolution == 12
+    assert not np.array_equal(refined.keypoints_xy, recon.keypoints_xy)
+    _assert_surface(refined, recon)
+
+
+def test_localize_keypoints_keeps_the_surface_of_every_survivor(embedded_sfmr_once):
+    """The compaction culls points and rebuilds the tracks, and names each
+    survivor's source point, so each keeps its height row and each kept
+    observation its bits."""
+    recon = _surfaced(embedded_sfmr_once, 16, drop_bitmaps=False)
+    out = LocalizeKeypointsTransform(resolution=12).apply(recon)
+    old_xyzw = np.asarray(recon.positions_xyzw)
+    old_points = np.asarray(recon.track_point_indexes)
+    old_images = np.asarray(recon.track_image_indexes)
+    new_points = np.asarray(out.track_point_indexes)
+    new_images = np.asarray(out.track_image_indexes)
+    checked = 0
+    for q, xyzw in enumerate(np.asarray(out.positions_xyzw)):
+        # The survivors keep their positions; a position two points share
+        # does not say which one survived, so such a point is not read.
+        sources = np.flatnonzero((old_xyzw == xyzw).all(axis=1))
+        if len(sources) != 1:
+            continue
+        p = int(sources[0])
+        np.testing.assert_array_equal(
+            out.patch_heights_y_x[q], recon.patch_heights_y_x[p]
+        )
+        for k in np.flatnonzero(new_points == q):
+            (j,) = np.flatnonzero((old_points == p) & (old_images == new_images[k]))
+            np.testing.assert_array_equal(
+                out.patch_visibility_y_x_bits[k], recon.patch_visibility_y_x_bits[j]
+            )
+            checked += 1
+    assert checked > out.observation_count // 2, (checked, out.observation_count)
+    assert out.observation_count < recon.observation_count

@@ -379,7 +379,9 @@ a tenth of the download (0.2 MB compressed against 1.6 MB).
   [`web_export::atlas`](../../../crates/sfmtool-core/src/web_export/atlas.rs).
   The shared pieces it calls are the display thumbnail row
   (`reconstruction::thumbnail::display_thumbnail_row`), the display patch bitmap
-  render (`patch::display_bitmaps::render_display_patch_bitmaps`), the scene
+  render (`patch::display_bitmaps::render_display_patch_bitmaps`, at the patch
+  surface's resolution where the file holds a patch surface and at 24
+  otherwise), the scene
   statistics (`analysis::scene_scale`) and the frustum grid
   (`camera::frustum::compute_distorted_frustum_grid`), each the one SfM Explorer
   uses.

@@ -170,10 +170,12 @@ pub struct RecordObservation {
     /// them ([`PointSet::observation_readings`]).
     pub reading: Option<crate::reconstruction::ObservationReading>,
     /// The observation's packed visibility bits, `⌈R² / 8⌉` bytes, when the
-    /// base carries the patch surface ([`PointSet::patch_surface`]). `None`
-    /// says nothing about them: an edit that replaces a point gives such an
-    /// observation the bits of the point's observation of the same image and
-    /// feature, and the default row where the point had none.
+    /// base carries the patch surface ([`PointSet::patch_surface`]). Stated
+    /// bits are stored as stated, as [`PointRecord::patch_heights_y_x`] says.
+    /// `None` says nothing about them: an edit that replaces a point gives
+    /// such an observation the bits of the point's observation of the same
+    /// image and feature where it keeps the patch, and the default row
+    /// otherwise.
     pub patch_visibility_y_x_bits: Option<Vec<u8>>,
 }
 
@@ -200,10 +202,17 @@ pub struct PointRecord {
     /// The `(R, R, 4)` patch bitmap, when the base carries the column.
     pub patch_bitmap: Option<Array3<u8>>,
     /// The `(R, R)` height field of the patch surface, when the base carries
-    /// it ([`PointSet::patch_surface`]). `None` says nothing about it: an edit
-    /// that replaces a point keeps the point's own row. Either way the rows
-    /// are kept only where the record's patch frame is the point's, and reset
-    /// to the default otherwise ([`carry_patch_surface_rows`]).
+    /// it ([`PointSet::patch_surface`]). A stated row is the record's
+    /// statement about its own patch frame, and an edit stores it as stated.
+    /// `None` says nothing about it: an edit that replaces a point keeps the
+    /// point's own row where the record's patch frame is the point's, and
+    /// resets the patch to the default otherwise
+    /// ([`carry_patch_surface_rows`]).
+    ///
+    /// [`PointView::to_record`] states the point's rows, so a caller that
+    /// changes the patch frame of a record it read (its position, `w`, `u` or
+    /// `v`) calls [`Self::clear_patch_surface`] before writing it back, or the
+    /// old rows are stored against the new frame.
     pub patch_heights_y_x: Option<Array2<i8>>,
     /// Confidence in the normal, when the base carries the column.
     pub normal_confidence: Option<u8>,
@@ -231,6 +240,17 @@ pub struct PointRecord {
 }
 
 impl PointRecord {
+    /// Stop stating the patch surface: the height row and every
+    /// observation's bits become `None`, so an edit keeps or resets the
+    /// patch's rows by its patch frame. What a caller that changes the frame
+    /// of a record it read calls ([`Self::patch_heights_y_x`]).
+    pub fn clear_patch_surface(&mut self) {
+        self.patch_heights_y_x = None;
+        for observation in &mut self.observations {
+            observation.patch_visibility_y_x_bits = None;
+        }
+    }
+
     /// Whether this record and `other` say the same thing in every column.
     ///
     /// **Exact on the stored representation**, column for column: the `f64`
@@ -1176,8 +1196,9 @@ impl EditedReconstruction {
     ///
     /// The record's observations are stored in image order, as in
     /// [`Self::replace_point`]. Where the base carries the patch surface, the
-    /// new point has the default surface, since nothing says which patch's
-    /// rows the record's would continue.
+    /// new point has the rows the record states, and the default surface
+    /// where it states none, since nothing says which patch's rows it would
+    /// continue.
     pub fn add_point(&mut self, record: PointRecord) -> Result<u32, EditError> {
         self.push_record(record, None, None)
     }
@@ -1316,14 +1337,20 @@ impl EditedReconstruction {
     /// visibility row per observation. `old` is the patch of the point it
     /// replaces, `None` for a new point.
     ///
-    /// The rows are the record's where it states them, and otherwise the old
-    /// point's: its height row, and for each observation the bits of the old
-    /// observation of the same image and feature, each old observation used
-    /// once. They are kept where the record's patch frame is the old point's,
-    /// and reset to the default otherwise ([`carry_patch_surface_rows`],
-    /// [`carry_visibility_row`]), so a new point gets the default; kept rows
-    /// the record stated are checked against the format's rules for its
-    /// patch.
+    /// Rows the record states are its statement about its own patch frame,
+    /// stored as stated whether or not the frame changed. A stated height row
+    /// is stored with each observation's stated bits, and the default row for
+    /// an observation that states none. Where the record states no height row,
+    /// the old point's is kept where the record's patch frame is the old
+    /// point's and reset to the default otherwise
+    /// ([`carry_patch_surface_rows`], [`carry_visibility_row`]), so a new point
+    /// gets the default; each observation's bits are then its stated ones, or
+    /// the bits of the old observation of the same image and feature (each
+    /// old observation used once), or the default row. Stated bits on a patch
+    /// that was reset must be the default row, since nothing states what the
+    /// reset patch's texels are. Every row a record states is checked against
+    /// the format's rules for its patch, and a refusal is
+    /// [`EditError::PatchSurface`].
     #[allow(clippy::type_complexity)]
     fn surface_rows(
         &self,
@@ -1369,40 +1396,72 @@ impl EditedReconstruction {
             .patch_heights_y_x
             .as_ref()
             .map(|h| h.iter().copied().collect());
-        let source = stated
-            .as_deref()
-            .or_else(|| old.map(|o| o.heights.as_slice()));
-        let mut heights = vec![0i8; r * r];
-        let carry = carry_patch_surface_rows(
-            old.zip(source).map(|(o, s)| (&o.frame, s)),
-            &new_frame,
-            PatchFrameEdit::Compared,
-            &mut heights,
-        );
+        let stated_bits = record
+            .observations
+            .iter()
+            .any(|o| o.patch_visibility_y_x_bits.is_some());
+        let (heights, carry) = match stated {
+            // The record's own statement about its frame.
+            Some(heights) => (heights, None),
+            None => {
+                let mut heights = vec![0i8; r * r];
+                let carry = carry_patch_surface_rows(
+                    old.map(|o| (&o.frame, o.heights.as_slice())),
+                    &new_frame,
+                    PatchFrameEdit::Compared,
+                    &mut heights,
+                );
+                (heights, Some(carry))
+            }
+        };
         let mut used = vec![false; old.map_or(0, |o| o.observations.len())];
         let mut bits = Vec::with_capacity(record.observations.len());
         for obs in &record.observations {
-            let old_row = match &obs.patch_visibility_y_x_bits {
-                Some(b) => Some(b.as_slice()),
-                None => old.and_then(|o| {
-                    let k = (0..o.observations.len()).find(|&k| {
-                        let (image, feature, _) = &o.observations[k];
-                        !used[k] && *image == obs.image_index && *feature == obs.feature_index
-                    })?;
-                    used[k] = true;
-                    Some(o.observations[k].2.as_slice())
-                }),
-            };
             let mut row = vec![0u8; row_bytes];
-            carry_visibility_row(carry, &new_frame, &heights, old_row, &mut row);
+            match (&obs.patch_visibility_y_x_bits, carry) {
+                (Some(b), Some(PatchSurfaceCarry::Reset)) => {
+                    carry_visibility_row(
+                        PatchSurfaceCarry::Reset,
+                        &new_frame,
+                        &heights,
+                        None,
+                        &mut row,
+                    );
+                    if *b != row {
+                        return Err(EditError::PatchSurface(
+                            "the record states visibility bits other than the default row \
+                             for a patch whose height field it does not state and whose patch \
+                             frame is not the replaced point's, so the patch is reset to the \
+                             default surface"
+                                .to_string(),
+                        ));
+                    }
+                }
+                (Some(b), _) => row.copy_from_slice(b),
+                // A stated height row: the default for an observation that
+                // states no bits.
+                (None, None) => carry_visibility_row(
+                    PatchSurfaceCarry::Reset,
+                    &new_frame,
+                    &heights,
+                    None,
+                    &mut row,
+                ),
+                (None, Some(carry)) => {
+                    let old_row = old.and_then(|o| {
+                        let k = (0..o.observations.len()).find(|&k| {
+                            let (image, feature, _) = &o.observations[k];
+                            !used[k] && *image == obs.image_index && *feature == obs.feature_index
+                        })?;
+                        used[k] = true;
+                        Some(o.observations[k].2.as_slice())
+                    });
+                    carry_visibility_row(carry, &new_frame, &heights, old_row, &mut row);
+                }
+            }
             bits.push(row);
         }
-        let stated_any = stated.is_some()
-            || record
-                .observations
-                .iter()
-                .any(|o| o.patch_visibility_y_x_bits.is_some());
-        if carry == PatchSurfaceCarry::Keep && stated_any {
+        if carry.is_none() || stated_bits {
             check_one_patch(r, &new_frame, &heights, &bits).map_err(EditError::PatchSurface)?;
         }
         let heights = Array2::from_shape_vec((r, r), heights).expect("R² codes");

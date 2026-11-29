@@ -2151,7 +2151,11 @@ impl PySfmrReconstruction {
     /// rows where its point and its patch frame are unchanged and is reset to
     /// the default surface otherwise, a changed point count resetting every
     /// patch, and an observation keeps its bits where it is the observation
-    /// of the same point and image name),
+    /// of the same point and image name), ``source_point_indexes`` (an
+    /// ``(N,)`` int64 array naming, for each point of the result, the point of
+    /// this reconstruction it is, or ``-1`` for a new one, so that a call that
+    /// drops, reorders or adds points keeps the patch surface rows of each
+    /// point it names whose patch frame is unchanged),
     /// ``image_names``, ``camera_indexes``, ``cameras``,
     /// ``feature_tool_hashes``, ``sift_content_hashes``, ``thumbnails_y_x_rgb``,
     /// ``rig_frame_data``, ``measurements`` (a dict with ``distances``,

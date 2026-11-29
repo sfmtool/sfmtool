@@ -140,7 +140,12 @@ space carries it to along with the surface:
   surface. The display render that fills a value with frames and no bitmaps
   renders at the surface's resolution
   ([`display_bitmaps.rs`](../../../crates/sfmtool-core/src/patch/display_bitmaps.rs)),
-  so a bitmap column it makes and an edit saves fits the surface.
+  so a bitmap column it makes and an edit saves fits the surface: the viewer's
+  open and its Convert to Embedded Patches, and `sfm web-export`, render a
+  file that holds a surface at the surface's resolution rather than 24, and the
+  bench, which runs at the resolution of the value's bitmaps, then runs at it.
+  `sfm xform --add-patch-bitmaps` and `--refine-keypoints` default to it the
+  same way.
 
 ## The edits
 
@@ -156,11 +161,14 @@ Every edit that produces a reconstruction from another follows the rule:
 | `to_embedded_patches` | each patch whose frame the conversion built again as it was kept, every other reset |
 | `refit_points`, `refine_normals` (and so Refine All Normals) | each point the run wrote with another frame reset, the rest kept |
 | Add Image to Tracks | every patch kept; each added observation the default row |
-| `EditedReconstruction::replace_point` (every bench commit, after Fit or a normal step, the overlay retriangulation, every viewer point edit) | kept where the record's frame is the replaced point's, else reset ([edited-reconstruction.md](edited-reconstruction.md#the-patch-surface)) |
-| `EditedReconstruction::add_point` | the default, since nothing names the patch it continues |
+| `EditedReconstruction::replace_point` (every bench commit, after Fit or a normal step, the overlay retriangulation, every viewer point edit) | rows the record states stored as stated; omitted rows kept where the record's frame is the replaced point's, else reset ([edited-reconstruction.md](edited-reconstruction.md#the-patch-surface)) |
+| `EditedReconstruction::add_point` | rows the record states stored as stated; omitted rows the default, since nothing names the patch it continues |
 | `EditedReconstruction::materialize` | moved with their points and observations |
 | `drop_image_adjustments`, `switch_camera_model`, `recompute_*`, `to_minimal`, `fill_keypoints_from_sift` | untouched: no patch frame moves |
-| `clone_with_changes` from Python | as [python-bindings.md](../../python-bindings.md#the-patch-surface) says |
+| `clone_with_changes` from Python | as [python-bindings.md](../../python-bindings.md#the-patch-surface) says; a call that drops or reorders points names each new point's source with `source_point_indexes` |
+| `sfm xform --localize-keypoints`, and the compaction `sfm embed-patches` runs | survivors named by `source_point_indexes`: each keeps its rows where its patch frame is unchanged, its observations matched by image |
+| `sfm xform --add-patch-bitmaps`, `--refine-keypoints` | render at the surface's resolution unless `resolution` is given, so every patch keeps its rows (`--refine-keypoints` moves keypoints, not frames); a given `resolution` other than the surface's resets every patch at it |
+| `sfm xform --drop-patch-bitmaps`, `--minimal` | kept |
 
 `sfm merge` writes no patch frame, so a merged reconstruction holds no patch
 surface, whatever its inputs hold.

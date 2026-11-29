@@ -1998,13 +1998,14 @@ fn rays_are_cast_through_each_images_intrinsics() {
 }
 
 /// A whole-value retriangulation resets the patch of every point it moved,
-/// and keeps the rows of the rest.
+/// and keeps the rows of a point it holds.
 #[test]
-fn a_moved_point_has_its_patch_surface_reset() {
+fn a_moved_point_has_its_patch_surface_reset_and_a_held_one_keeps_it() {
     use crate::reconstruction::data::test_support::{
         assert_kept_or_reset_in_place, with_test_patch_surface,
     };
     let mut start = nudged();
+    constrain(&mut start, 0, POINT_CONSTRAINT_HELD, f64::NAN, u32::MAX);
     with_test_patch_surface(&mut start, 4);
     let start = edited(start);
     let (next, _, report) = retriangulate_points(
@@ -2014,11 +2015,50 @@ fn a_moved_point_has_its_patch_surface_reset() {
         &Progress::none(),
     )
     .expect("the fixture retriangulates");
-    let (_, reset) = assert_kept_or_reset_in_place(
+    let (kept, reset) = assert_kept_or_reset_in_place(
         &start.base.point_set,
         &next.base.point_set,
         crate::reconstruction::PatchFrameEdit::Compared,
     );
     assert_eq!(reset, report.moved());
-    assert!(reset > 0);
+    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+}
+
+/// The overlay form rewrites each point it moves from the record it read,
+/// and does not store that record's rows against the new position: a moved
+/// point has the default surface, and a point it was not asked about keeps
+/// its rows.
+#[test]
+fn the_overlay_form_resets_a_moved_point_and_keeps_the_others() {
+    use crate::reconstruction::data::test_support::{
+        default_rows, surface_rows, with_test_patch_surface,
+    };
+    let mut start = nudged();
+    with_test_patch_surface(&mut start, 4);
+    let start = edited(start);
+    let (next, map, report) = retriangulate_points(
+        &start,
+        RetriangulateWhich::These(&[1]),
+        &RetriangulateOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the fixture retriangulates");
+    assert_eq!(report.moved(), 1);
+    let (mat, rows) = next.materialize();
+    let at = PointMap::Chain(vec![map, PointMap::Rows(rows)])
+        .forward(1)
+        .unwrap() as usize;
+    assert_eq!(at, 1);
+    mat.point_set.validate_patch_surface().unwrap();
+    assert_eq!(
+        surface_rows(&mat.point_set, 1),
+        default_rows(&mat.point_set, 1)
+    );
+    for p in [0, 3, 4] {
+        assert_eq!(
+            surface_rows(&mat.point_set, p),
+            surface_rows(&start.base.point_set, p),
+            "point {p}"
+        );
+    }
 }

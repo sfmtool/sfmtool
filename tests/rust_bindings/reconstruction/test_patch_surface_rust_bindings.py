@@ -163,10 +163,14 @@ class TestPointRecords:
             record["patch_visibility_y_x_bits"], recon.patch_visibility_y_x_bits[rows]
         )
 
-        # The same record back keeps the rows; a moved one resets them.
+        # The same record back keeps the rows. A moved record that drops the
+        # two keys, as a caller that changes the frame does, is reset; one that
+        # states rows for its new frame stores them.
         kept = edited.replace_point(p, record)
         moved = dict(edited.point(q))
         moved["position"] = np.asarray(moved["position"]) + 0.01
+        stated = dict(moved)
+        del moved["patch_heights_y_x"], moved["patch_visibility_y_x_bits"]
         reset = edited.replace_point(q, moved)
         np.testing.assert_array_equal(
             edited.point(kept)["patch_heights_y_x"], recon.patch_heights_y_x[p]
@@ -175,3 +179,34 @@ class TestPointRecords:
             edited.point(reset)["patch_heights_y_x"], np.zeros((R, R), np.int8)
         )
         assert (edited.point(reset)["patch_visibility_y_x_bits"] == 0xFF).all()
+        stated["patch_heights_y_x"] = np.full((R, R), 3, np.int8)
+        stated["patch_visibility_y_x_bits"] = np.full_like(
+            stated["patch_visibility_y_x_bits"], 0xFF
+        )
+        at = edited.replace_point(reset, stated)
+        np.testing.assert_array_equal(
+            edited.point(at)["patch_heights_y_x"], np.full((R, R), 3, np.int8)
+        )
+
+
+class TestSourcePointIndexes:
+    def test_named_sources_keep_their_rows_in_their_new_places(self, surfaced):
+        """With the point count unchanged and the tracks kept, naming each
+        point's source as itself keeps every row; naming none resets every
+        patch."""
+        recon, data = surfaced
+        n = recon.point_count
+        same = recon.clone_with_changes(source_point_indexes=np.arange(n))
+        np.testing.assert_array_equal(same.patch_heights_y_x, recon.patch_heights_y_x)
+        none = recon.clone_with_changes(source_point_indexes=np.full(n, -1))
+        heights, bits = _default_rows(recon, data)
+        np.testing.assert_array_equal(none.patch_heights_y_x, heights)
+        np.testing.assert_array_equal(none.patch_visibility_y_x_bits, bits)
+
+    def test_a_bad_source_is_refused(self, surfaced):
+        recon, _ = surfaced
+        n = recon.point_count
+        with pytest.raises(ValueError, match="one per point"):
+            recon.clone_with_changes(source_point_indexes=np.arange(n - 1))
+        with pytest.raises(ValueError, match="neither -1 nor"):
+            recon.clone_with_changes(source_point_indexes=np.full(n, n))

@@ -976,6 +976,9 @@ fn write_overlay(
     for (slot, &index) in gathered.targets.iter().enumerate() {
         let view = next.point(index).expect("a live index");
         let mut record = view.to_record();
+        // The rewrite moves the point, so the rows read with it no longer
+        // describe its patch: the edit resets them by the frame.
+        record.clear_patch_surface();
         let decision = decide_point(&record.point, estimates, &pruned, slot);
         let Some((position, w)) = decision.write else {
             points.push(RetriangulatedPoint {

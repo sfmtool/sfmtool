@@ -406,6 +406,9 @@ def compact_to_embedded_patches(
     if new_bitmaps is not None:
         kwargs["patch_bitmaps"] = new_bitmaps
     kwargs["reference_observations"] = reference_observations
+    # Each survivor is the source point it was culled from, so a held patch
+    # surface keeps the rows of every survivor whose patch frame is unchanged.
+    kwargs["source_point_indexes"] = np.asarray(survivors, dtype=np.int64)
 
     out = recon.clone_with_changes(**kwargs)
     # The tracks and keypoints are new, so the input's stored errors describe

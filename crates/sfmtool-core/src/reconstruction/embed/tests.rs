@@ -338,18 +338,33 @@ fn the_conversion_keeps_or_resets_each_patch_of_the_surface() {
     };
     let dir = tempfile::tempdir().unwrap();
     let mut recon = fixture(&dir);
+    let convert = |recon: &SfmrReconstruction| {
+        recon
+            .to_embedded_patches(
+                PatchNormal::MeanViewing,
+                PatchExtent::default(),
+                &Progress::none(),
+            )
+            .expect("the fixture has a .sift file per image")
+    };
+    // The conversion builds every patch frame from the features, whatever
+    // frame the input held. Give the input the frames it builds, except point
+    // 4's, which is grown, so one patch is built again as it was and one is
+    // not.
+    let built = convert(&recon);
+    let mut u = built.point_set.patch_u_halfvec_xyz.clone().unwrap();
+    let v = built.point_set.patch_v_halfvec_xyz.clone().unwrap();
+    for c in 0..3 {
+        u[[4, c]] *= 1.5;
+    }
+    recon.point_set.patch_u_halfvec_xyz = Some(u);
+    recon.point_set.patch_v_halfvec_xyz = Some(v);
     with_test_patch_surface(&mut recon, 4);
-    let embedded = recon
-        .to_embedded_patches(
-            PatchNormal::MeanViewing,
-            PatchExtent::default(),
-            &Progress::none(),
-        )
-        .expect("the fixture has a .sift file per image");
-    let (_, reset) = assert_kept_or_reset_in_place(
+    let embedded = convert(&recon);
+    let (kept, reset) = assert_kept_or_reset_in_place(
         &recon.point_set,
         &embedded.point_set,
         crate::reconstruction::PatchFrameEdit::Compared,
     );
-    assert!(reset > 0, "the conversion built new patch frames");
+    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
 }
