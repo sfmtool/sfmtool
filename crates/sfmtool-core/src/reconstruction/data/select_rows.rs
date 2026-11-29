@@ -10,7 +10,9 @@ use ndarray::Axis;
 
 use sfmtool_sfmr_format::ContentHash;
 
-use super::{ObservationSource, Point3D, PointSet, SfmrReconstruction, TrackObservation};
+use super::{
+    ObservationSource, PatchFrameEdit, Point3D, PointSet, SfmrReconstruction, TrackObservation,
+};
 
 impl SfmrReconstruction {
     /// This value with the observation rows `keep_row` refuses and the points
@@ -120,12 +122,22 @@ impl SfmrReconstruction {
             // bitmap and loses its reference.
             reference_observations: set.select_reference_observations(&keep_idx, &kept_obs),
             display_only_references: set.select_display_only_references(&keep_idx),
+            // Settled below, once the rows are.
+            patch_surface: None,
             observation_offsets: Vec::new(),
             image_feature_to_point: Vec::new(),
             max_track_feature_index: Vec::new(),
             infinity_point_count: 0,
         };
         point_set.rebuild_derived_fields(self.image_count());
+        // No frame moves, so each surviving patch keeps its rows, and each
+        // surviving observation its bits.
+        point_set.carry_patch_surface(
+            set,
+            &keep_idx.iter().map(|&p| Some(p)).collect::<Vec<_>>(),
+            &kept_obs.iter().map(|&row| Some(row)).collect::<Vec<_>>(),
+            PatchFrameEdit::Compared,
+        );
 
         let lost_observation: Vec<bool> = keep_idx
             .iter()

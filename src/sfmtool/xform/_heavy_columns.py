@@ -250,10 +250,12 @@ class AddPatchBitmapsTransform:
     # `apply_transforms` passes these steps the run's photograph cache.
     reads_photographs = True
 
-    def __init__(self, *, resolution: int = 24, sampler: str = "per_view"):
-        if resolution < 2:
+    def __init__(self, *, resolution: int | None = None, sampler: str = "per_view"):
+        if resolution is not None and resolution < 2:
             raise ValueError(f"resolution must be >= 2, got {resolution}")
         validate_patch_params(window="gaussian_disk", window_sigma=1.0, sampler=sampler)
+        # `None` follows the reconstruction: the patch surface's resolution
+        # where it holds one, else 24 (`default_bitmap_resolution`).
         self.resolution = resolution
         self.sampler = sampler
         # Set by the parser when an earlier --minimal dropped this column.
@@ -275,8 +277,13 @@ class AddPatchBitmapsTransform:
         from ..patches import ImagePyramidSet
 
         images = ImagePyramidSet.read(recon, cache=cache)
+        resolution = (
+            recon.default_bitmap_resolution
+            if self.resolution is None
+            else self.resolution
+        )
         print(
-            f"  Rendering {self.resolution}x{self.resolution} patch bitmaps for "
+            f"  Rendering {resolution}x{resolution} patch bitmaps for "
             f"{recon.point_count} points"
         )
         bitmaps, references = cloud.render_bitmaps(
@@ -297,6 +304,7 @@ class AddPatchBitmapsTransform:
         )
 
     def description(self) -> str:
-        return (
-            f"Add patch bitmaps (resolution={self.resolution}, sampler={self.sampler})"
+        resolution = (
+            "the reconstruction's" if self.resolution is None else self.resolution
         )
+        return f"Add patch bitmaps (resolution={resolution}, sampler={self.sampler})"

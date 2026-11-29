@@ -1466,7 +1466,9 @@ tile = patch.render_view_tile(camera, pose, photo, keypoint=(812.4, 377.9))
 print(tile["coverage"], tile["clipped_share"], tile["viewing_angle_deg"])
 ```
 
-`PatchCloud.render_bitmaps(recon, images, *, resolution=24, sampler="per_view", referenced_only=False, progress=None)`
+`PatchCloud.render_bitmaps(recon, images, *, resolution=None, sampler="per_view", referenced_only=False, progress=None)`
+(`None` is `SfmrReconstruction.default_bitmap_resolution`: the patch
+surface's resolution where the reconstruction holds one, else 24)
 returns `(bitmaps, reference_observations)`: the `(P, R, R, 4)` bitmap column
 and the `(P,)` int32 reference observation of each point, which
 `clone_with_changes(patch_bitmaps=…, reference_observations=…)` takes. It

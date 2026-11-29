@@ -311,6 +311,7 @@ fn build_points(
             observation_readings: None,
             reference_observations: None,
             display_only_references: None,
+            patch_surface: None,
             observations: ObservationSource::EmbeddedPatches {
                 image_file_hashes: vec![[0u8; 16]; n_images],
             },
@@ -2129,4 +2130,38 @@ fn a_pose_is_recovered_through_each_images_intrinsics() {
         angle > 0.1,
         "rotation off by only {angle}° through the shared camera"
     );
+}
+
+/// A point the resection re-triangulated has its patch reset to the default
+/// surface, and a point the target image does not observe keeps its rows.
+#[test]
+fn a_re_triangulated_point_has_its_patch_surface_reset_and_an_unseen_one_keeps_it() {
+    use crate::reconstruction::data::test_support::{
+        assert_kept_or_reset_in_place, with_test_patch_surface,
+    };
+    // The target image's sightings of the first ten points taken out, so the
+    // resection does not touch those points.
+    let orbit = orbit();
+    let set = &orbit.point_set;
+    let keep_row: Vec<bool> = set
+        .tracks
+        .iter()
+        .map(|t| !(t.image_index == 2 && t.point_index < 10))
+        .collect();
+    let (mut source, _) = orbit.select_rows(&keep_row, &vec![true; set.points.len()]);
+    with_test_patch_surface(&mut source, 4);
+    let out = resect_image(
+        &source,
+        2,
+        ResectSource::Tracks,
+        &ResectImageOptions::default(),
+    )
+    .unwrap()
+    .reconstruction;
+    let (kept, reset) = assert_kept_or_reset_in_place(
+        &source.point_set,
+        &out.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
+    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
 }

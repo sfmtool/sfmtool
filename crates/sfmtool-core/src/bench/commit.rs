@@ -444,6 +444,10 @@ pub(crate) fn point_record(
                     crate::reconstruction::ObservationReading::NOT_MEASURED
                 },
             ),
+            // The bench measures no visibility: a point the commit replaces
+            // keeps its observations' bits where its patch frame is unchanged
+            // (`EditedReconstruction::replace_point`).
+            patch_visibility_y_x_bits: None,
         });
     }
 
@@ -486,6 +490,10 @@ pub(crate) fn point_record(
                 .cloned()
                 .expect("checked above")
         }),
+        // The bench holds no height field: a point the commit replaces keeps
+        // its own where its patch frame is unchanged, and is reset to the
+        // default surface where the commit moved, resized or turned it.
+        patch_heights_y_x: None,
         normal_confidence: edited.has_normal_confidence().then(|| {
             if at_infinity {
                 0

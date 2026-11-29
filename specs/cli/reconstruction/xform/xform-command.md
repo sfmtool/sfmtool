@@ -955,11 +955,18 @@ reconstruction with patch frames, like the other patch steps. A point with
 fewer than two observations that render in frame gets a zero row, as
 `--refine-keypoints` gives it.
 
-`resolution` defaults to 24, the default of `KeypointSubpixelParams::resolution`
+`resolution` defaults to that of `PatchCloud.render_bitmaps`,
+`SfmrReconstruction.default_bitmap_resolution`: the patch surface's resolution
+where the reconstruction holds a patch surface, since the bitmap shares the
+height field's texel grid, and the surface comes through the step unchanged.
+Without a patch surface it is 24, the default of
+`KeypointSubpixelParams::resolution`
 ([keypoint_subpixel/params.rs](../../../../crates/sfmtool-core/src/patch/keypoint_subpixel/params.rs))
 and of the `resolution` key of `--refine-keypoints`; it
 cannot default to the file's `patch_bitmap_resolution`, which is `null` whenever
-the step has anything to do. `sampler` takes the values and default of the
+the step has anything to do. A `resolution` other than the surface's renders
+at that resolution and resets every patch of the surface to the default
+surface at it. `sampler` takes the values and default of the
 `sampler` key of `--refine-keypoints`. Those are the only two keys: the other
 sub-pixel parameters tune a solve this step does not run.
 
@@ -990,8 +997,9 @@ an `Option`, leaving a `None` view out of every patch's views, and a
 `Progress` that counts `patches` and can cancel it, and an
 `UnreferencedPoints` that says whether a point at `-1` runs the rule (`Pick`)
 or gets a zero row (`Skip`). It is bound as
-`PatchCloud.render_bitmaps(recon, images, *, resolution=24, sampler="per_view",
-referenced_only=False, progress=None)`, which returns the `(P, R, R, 4)` array and the `(P,)` int32
+`PatchCloud.render_bitmaps(recon, images, *, resolution=None, sampler="per_view",
+referenced_only=False, progress=None)`, `None` being
+`SfmrReconstruction.default_bitmap_resolution`, which returns the `(P, R, R, 4)` array and the `(P,)` int32
 reference observations `clone_with_changes(patch_bitmaps=...,
 reference_observations=...)` takes. A bench render renders one track the same way:
 from its reference where the track holds one, and by the rule

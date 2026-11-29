@@ -2137,3 +2137,34 @@ fn a_solve_with_no_per_image_release_reports_no_spread() {
     assert!(report.cameras[0].image_adjustments.is_none());
     assert!(out.image_set.per_image_adjustments.is_empty());
 }
+
+/// A point the adjustment moved, or whose patch frame it rescaled, has its
+/// patch reset to the default surface; a point it leaves out of the solve
+/// keeps its rows, and every row keeps its place. A point the solve holds
+/// still has its frame rescaled to the new camera cloud, so the one left
+/// alone is a point seen only by an image with no pose.
+#[test]
+fn a_moved_point_has_its_patch_surface_reset_and_one_left_out_keeps_it() {
+    use crate::reconstruction::data::test_support::{
+        assert_kept_or_reset_in_place, with_test_patch_surface,
+    };
+    let mut source = perturbed();
+    source.image_set.images[5].translation_xyz = Vector3::new(f64::NAN, 0.0, 0.0);
+    let keep_row: Vec<bool> = source
+        .point_set
+        .tracks
+        .iter()
+        .map(|t| t.point_index != 0 || t.image_index == 5)
+        .collect();
+    let (mut source, _) = source.select_rows(&keep_row, &[true; POINTS]);
+    with_test_patch_surface(&mut source, 4);
+    let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
+        .expect("the fixture is well posed");
+    assert_eq!(report.points_deleted, 0);
+    let (kept, reset) = assert_kept_or_reset_in_place(
+        &source.point_set,
+        &out.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
+    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+}

@@ -780,9 +780,9 @@ impl History {
 ///
 /// Two values sharing a base share everything in it, so a point edit costs the
 /// overlay alone. A value with a base of its own costs that base's columns,
-/// less the thumbnail and patch-bitmap arrays when it points at the same
-/// allocations its predecessor did -- which is every bulk edit that does not
-/// refit patches.
+/// less the thumbnail, patch-bitmap and patch-surface arrays when it points at
+/// the same allocations its predecessor did -- which is every bulk edit that
+/// does not refit patches.
 fn value_bytes(value: &EditedReconstruction, previous: Option<&EditedReconstruction>) -> u64 {
     let overlay = (value.deleted_points.len() * std::mem::size_of::<u32>()
         + value.replaces.len() * std::mem::size_of::<Option<u32>>()
@@ -794,7 +794,7 @@ fn value_bytes(value: &EditedReconstruction, previous: Option<&EditedReconstruct
     let base = &*value.base;
     let mut bytes = point_set_bytes(&base.point_set) as u64;
     bytes += (base.image_set.images.len() * std::mem::size_of::<sfmtool_core::SfmrImage>()) as u64;
-    // The two heavy columns count only when this value does not point at the
+    // The heavy columns count only when this value does not point at the
     // same allocation its predecessor's base did.
     // A node's display thumbnails built by the open are the node's, not any
     // version's, so they are held once beside the history and never counted
@@ -821,6 +821,17 @@ fn value_bytes(value: &EditedReconstruction, previous: Option<&EditedReconstruct
         });
         if !shared {
             bytes += bitmaps.len() as u64;
+        }
+    }
+    if let Some(surface) = &base.point_set.patch_surface {
+        let shared = previous_base.is_some_and(|p| {
+            p.point_set
+                .patch_surface
+                .as_ref()
+                .is_some_and(|q| Arc::ptr_eq(q, surface))
+        });
+        if !shared {
+            bytes += (surface.heights_y_x.len() + surface.visibility_y_x_bits.len()) as u64;
         }
     }
     bytes + overlay

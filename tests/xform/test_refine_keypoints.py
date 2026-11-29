@@ -34,7 +34,8 @@ def test_parse_empty_runs_defaults():
     """No params yields a transform on the binding defaults."""
     t = parse_refine_keypoints_params("")
     assert isinstance(t, RefineKeypointsTransform)
-    assert t.resolution == 24
+    # The binding's default, which follows the reconstruction.
+    assert t.resolution is None
     assert t.window == "gaussian_disk"
     assert t.window_sigma == 0.6
     assert t.sampler == "per_view"
@@ -386,7 +387,7 @@ def test_cli_refine_keypoints_bare_before_other_option(seoul_bull_workspace):
     # bitmaps rendering on by default.
     assert len(captured) == 1
     t = captured[0]
-    assert (t.resolution, t.max_gn_steps) == (24, 10)
+    assert (t.resolution, t.max_gn_steps) == (None, 10)
     assert t.bitmaps is True
 
     original = SfmrReconstruction.load(input_sfmr)

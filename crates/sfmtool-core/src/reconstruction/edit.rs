@@ -196,7 +196,7 @@ impl SfmrReconstruction {
         }
 
         let infinity_point_count = count_points_at_infinity(&new_points);
-        SfmrReconstruction {
+        let mut out = SfmrReconstruction {
             // All other fields are unchanged
             workspace_dir: self.workspace_dir.clone(),
             metadata: self.metadata.clone(),
@@ -262,8 +262,23 @@ impl SfmrReconstruction {
                 observation_offsets: self.point_set.observation_offsets.clone(),
                 image_feature_to_point: self.point_set.image_feature_to_point.clone(),
                 max_track_feature_index: self.point_set.max_track_feature_index.clone(),
+                // Settled below.
+                patch_surface: None,
             },
-        }
+        };
+        // A similarity of positive scale carries every patch's centre, u and v
+        // alike, and with them its normal and half-extent, so the heights (in
+        // half-extents along that normal) and the bits still describe it. A
+        // reflection reverses the frame's normal relative to the surface, and
+        // a zero scale collapses the frames, so each changed patch is reset.
+        let edit = if transform.scale > 0.0 {
+            PatchFrameEdit::PositiveSimilarity
+        } else {
+            PatchFrameEdit::Compared
+        };
+        out.point_set
+            .carry_patch_surface_in_place(&self.point_set, edit);
+        out
     }
 
     /// Return a new reconstruction that retains only the images at
@@ -588,6 +603,19 @@ impl SfmrReconstruction {
         let mut metadata = self.metadata.clone();
         new_measurements.set_metadata_counts(&mut metadata);
 
+        // The point each output point is and the observation each output row
+        // is, for the patch surface.
+        let surface_point_rows: Vec<Option<usize>> = if drop_orphaned_points {
+            (0..self.point_set.points.len())
+                .filter(|&p| per_point_count[p] > 0)
+                .map(Some)
+                .collect()
+        } else {
+            (0..self.point_set.points.len()).map(Some).collect()
+        };
+        let surface_observation_rows: Vec<Option<usize>> =
+            kept_obs.iter().map(|&row| Some(row)).collect();
+
         let infinity_point_count = count_points_at_infinity(&new_points);
         let mut subset = SfmrReconstruction {
             workspace_dir: self.workspace_dir.clone(),
@@ -625,8 +653,17 @@ impl SfmrReconstruction {
                 keypoints_xy: new_keypoints_xy,
                 image_feature_to_point: new_image_feature_to_point,
                 max_track_feature_index: new_max_track_feature_index,
+                patch_surface: None,
             },
         };
+        // No frame moves: each surviving patch keeps its rows, and each kept
+        // observation its bits, in their new places.
+        subset.point_set.carry_patch_surface(
+            &self.point_set,
+            &surface_point_rows,
+            &surface_observation_rows,
+            PatchFrameEdit::Compared,
+        );
         subset.rescore_points_from_inline_keypoints(&lost_observation);
         Ok(subset)
     }
@@ -762,7 +799,7 @@ impl SfmrReconstruction {
         }
 
         let infinity_point_count = count_points_at_infinity(&new_points);
-        SfmrReconstruction {
+        let mut out = SfmrReconstruction {
             workspace_dir: self.workspace_dir.clone(),
             metadata: self.metadata.clone(),
             content_hash: self.content_hash.clone(),
@@ -794,8 +831,18 @@ impl SfmrReconstruction {
                 keypoints_xy: new_keypoints_xy,
                 image_feature_to_point: new_image_feature_to_point,
                 max_track_feature_index: new_max_track_feature_index,
+                patch_surface: None,
             },
-        }
+        };
+        // No frame moves: each surviving patch keeps its rows and its
+        // observations' bits.
+        out.point_set.carry_patch_surface(
+            &self.point_set,
+            &keep_idx.iter().map(|&p| Some(p)).collect::<Vec<_>>(),
+            &kept.iter().map(|&row| Some(row)).collect::<Vec<_>>(),
+            PatchFrameEdit::Compared,
+        );
+        out
     }
 }
 

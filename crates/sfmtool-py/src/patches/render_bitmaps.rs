@@ -53,7 +53,11 @@ impl PyPatchCloud {
     ///         keypoints.
     ///     images: One source image (HxWxC uint8 numpy array) per
     ///         reconstruction image, or an :class:`ImagePyramidSet`.
-    ///     resolution: The R×R grid of each bitmap.
+    ///     resolution: The R×R grid of each bitmap. ``None`` (the default) is
+    ///         the patch surface's resolution where ``recon`` holds a patch
+    ///         surface, so the bitmaps share its texel grid and
+    ///         ``clone_with_changes(patch_bitmaps=...)`` keeps it, and 24
+    ///         otherwise.
     ///     sampler: ``"per_view"`` (default: the sampler rule picks
     ///         ``"anisotropic"`` or ``"bilinear_mip"`` for each view from its
     ///         zoom), or one sampler for every view, ``"bilinear_mip"``,
@@ -83,7 +87,7 @@ impl PyPatchCloud {
     // indented code blocks, which rustdoc then tries to parse as Rust.
     #[allow(rustdoc::invalid_rust_codeblocks)]
     #[pyo3(signature = (
-        recon, images, *, resolution=24, sampler="per_view", referenced_only=false, progress=None
+        recon, images, *, resolution=None, sampler="per_view", referenced_only=false, progress=None
     ))]
     #[allow(clippy::too_many_arguments)]
     fn render_bitmaps<'py>(
@@ -91,12 +95,12 @@ impl PyPatchCloud {
         py: Python<'py>,
         recon: &Bound<'py, PyAny>,
         images: &Bound<'py, PyAny>,
-        resolution: u32,
+        resolution: Option<u32>,
         sampler: &str,
         referenced_only: bool,
         progress: Option<ProgressCounter>,
     ) -> PyResult<BitmapsAndReferences<'py>> {
-        if resolution < 2 {
+        if let Some(resolution) = resolution.filter(|&r| r < 2) {
             return Err(PyValueError::new_err(format!(
                 "resolution must be >= 2, got {resolution}"
             )));
@@ -104,6 +108,7 @@ impl PyPatchCloud {
         let (posed, recon_guard) =
             resolve_patch_reconstruction(recon, &self.inner, "render_bitmaps")?;
         let recon = recon_guard.inner();
+        let resolution = resolution.unwrap_or_else(|| recon.point_set.default_bitmap_resolution());
         let params = KeypointSubpixelParams {
             resolution,
             sampler: parse_sampler(sampler)?,

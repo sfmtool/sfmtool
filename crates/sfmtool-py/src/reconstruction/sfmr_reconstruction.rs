@@ -5,7 +5,9 @@
 
 use nalgebra::Point3;
 use numpy::ndarray::{Array, Array2, ArrayView, ArrayView1, Dimension};
-use numpy::{Element, IntoPyArray, PyArray, PyArray1, PyArray2, PyArray4, PyReadonlyArray1};
+use numpy::{
+    Element, IntoPyArray, PyArray, PyArray1, PyArray2, PyArray3, PyArray4, PyReadonlyArray1,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -1166,6 +1168,68 @@ impl PySfmrReconstruction {
         })
     }
 
+    /// The height field of the patch surface as an ``(N, R, R)`` int8 array,
+    /// one code per texel of each point's patch square: ``-128`` for an
+    /// excluded texel, otherwise a height along the patch frame's normal in
+    /// half-extents, ``h = code * (32 + |code|) / 20193``. ``None`` when the
+    /// reconstruction holds no patch surface. A point with no patch surface
+    /// (no patch, or a degenerate frame) has a zero row.
+    ///
+    /// A read-only view of the column this object holds, like
+    /// :attr:`patch_bitmaps`. Set it with
+    /// ``clone_with_changes(patch_heights_y_x=..., patch_visibility_y_x_bits=...)``.
+    /// Every pass that drops or reorders points moves each row with its
+    /// point; one that changes a patch frame resets that patch to the default
+    /// surface, every texel included at height ``0``, unless it maps every
+    /// frame by one similarity of positive scale.
+    #[getter]
+    fn patch_heights_y_x<'py>(self_: &Bound<'py, Self>) -> Option<Bound<'py, PyArray3<i8>>> {
+        view(self_, |r| {
+            r.point_set
+                .patch_surface
+                .as_deref()
+                .map(|s| s.heights_y_x.view())
+        })
+    }
+
+    /// The visibility bits of the patch surface as an ``(M, B)`` uint8 array,
+    /// ``B = ceil(R * R / 8)``: per observation, one bit per texel of its
+    /// point's patch square, ``1`` where its photograph shows the surface,
+    /// packed in texel order ``y * R + x``, least significant bit first.
+    /// ``None`` when the reconstruction holds no patch surface.
+    ///
+    /// A read-only view of the column this object holds. Every pass that
+    /// drops or reorders observations moves each row with its observation; a
+    /// new observation, and every observation of a patch that was reset, has
+    /// the default row, ``1`` at every included texel.
+    #[getter]
+    fn patch_visibility_y_x_bits<'py>(
+        self_: &Bound<'py, Self>,
+    ) -> Option<Bound<'py, PyArray2<u8>>> {
+        view(self_, |r| {
+            r.point_set
+                .patch_surface
+                .as_deref()
+                .map(|s| s.visibility_y_x_bits.view())
+        })
+    }
+
+    /// The edge ``R`` a render of the patch bitmaps uses where its caller
+    /// names no resolution, as ``PatchCloud.render_bitmaps`` and
+    /// ``PatchCloud.refine_keypoints`` take ``resolution=None``: the patch
+    /// surface's resolution where the reconstruction holds one, else 24.
+    #[getter]
+    fn default_bitmap_resolution(&self) -> u32 {
+        self.inner.point_set.default_bitmap_resolution()
+    }
+
+    /// The edge ``R`` of the patch surface's texel grid, or ``None`` when the
+    /// reconstruction holds no patch surface.
+    #[getter]
+    fn patch_surface_resolution(&self) -> Option<usize> {
+        self.inner.point_set.patch_surface().map(|s| s.resolution)
+    }
+
     /// The edge ``R`` of the stored ``(P, R, R, 4)`` patch bitmaps, or ``None``
     /// when the reconstruction carries none.
     #[getter]
@@ -2089,6 +2153,18 @@ impl PySfmrReconstruction {
     /// ``reference_observations`` (an ``(N,)`` int32 array, each point's
     /// reference observation within its track or ``-1``; see
     /// :attr:`reference_observations` for what happens when it is not passed),
+    /// ``patch_heights_y_x`` and ``patch_visibility_y_x_bits`` (the patch
+    /// surface: an ``(N, R, R)`` int8 array and an ``(M, ceil(R * R / 8))``
+    /// uint8 array passed together, checked against the format's rules, or
+    /// both ``None`` to drop it; when they are not passed, a patch keeps its
+    /// rows where its point and its patch frame are unchanged and is reset to
+    /// the default surface otherwise, a changed point count resetting every
+    /// patch, and an observation keeps its bits where it is the observation
+    /// of the same point and image name), ``source_point_indexes`` (an
+    /// ``(N,)`` int64 array naming, for each point of the result, the point of
+    /// this reconstruction it is, or ``-1`` for a new one, so that a call that
+    /// drops, reorders or adds points keeps the patch surface rows of each
+    /// point it names whose patch frame is unchanged),
     /// ``image_names``, ``camera_indexes``, ``cameras``,
     /// ``feature_tool_hashes``, ``sift_content_hashes``, ``thumbnails_y_x_rgb``,
     /// ``rig_frame_data``, ``measurements`` (a dict with ``distances``,

@@ -1362,6 +1362,9 @@ fn insert_observations(
         .as_ref()
         .map(|_| Vec::with_capacity(total));
     let mut counts = set.observation_counts.clone();
+    // The observation row of `source` each new row is, `None` for an added
+    // one, for the patch surface.
+    let mut sources: Vec<Option<usize>> = Vec::with_capacity(total);
     // A point's reference observation moves down one place where the new
     // observation lands before it; the bitmap is not re-rendered.
     let mut references = set.reference_observations.clone();
@@ -1385,7 +1388,9 @@ fn insert_observations(
              kp_flat: &mut Vec<f32>,
              confidence: &mut Option<Vec<u8>>,
              readings: &mut Vec<ObservationReading>,
+             sources: &mut Vec<Option<usize>>,
              (kp, z, reading): ([f64; 2], f64, ObservationReading)| {
+                sources.push(None);
                 tracks.push(TrackObservation {
                     image_index: image,
                     point_index: p as u32,
@@ -1405,11 +1410,13 @@ fn insert_observations(
                         &mut kp_flat,
                         &mut confidence,
                         &mut readings,
+                        &mut sources,
                         new,
                     );
                     pending = None;
                 }
             }
+            sources.push(Some(row));
             tracks.push(set.tracks[row]);
             kp_flat.push(keypoints_xy[[row, 0]]);
             kp_flat.push(keypoints_xy[[row, 1]]);
@@ -1429,6 +1436,7 @@ fn insert_observations(
                 &mut kp_flat,
                 &mut confidence,
                 &mut readings,
+                &mut sources,
                 new,
             );
         }
@@ -1455,6 +1463,14 @@ fn insert_observations(
         });
     }
     out.reference_observations = references;
+    // No patch frame moves: every patch keeps its rows and each existing
+    // observation its bits, and a new observation gets the default row.
+    out.carry_patch_surface(
+        set,
+        &(0..set.points.len()).map(Some).collect::<Vec<_>>(),
+        &sources,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
     out.rebuild_derived_fields(source.image_count());
     next.metadata.observation_count = n as u32;
     // The hashes on a value describe the file it came from, and this value is

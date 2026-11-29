@@ -327,3 +327,44 @@ fn the_conversion_keeps_the_references_and_drops_the_old_bitmaps() {
     assert!(!embedded.point_set.patch_bitmaps_for_display);
     assert!(embedded.point_set.display_only_references.is_none());
 }
+
+/// A value that holds a patch surface keeps it through the conversion, each
+/// patch whose frame the conversion built again kept as it was and every
+/// other reset to the default surface.
+#[test]
+fn the_conversion_keeps_or_resets_each_patch_of_the_surface() {
+    use crate::reconstruction::data::test_support::{
+        assert_kept_or_reset_in_place, with_test_patch_surface,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut recon = fixture(&dir);
+    let convert = |recon: &SfmrReconstruction| {
+        recon
+            .to_embedded_patches(
+                PatchNormal::MeanViewing,
+                PatchExtent::default(),
+                &Progress::none(),
+            )
+            .expect("the fixture has a .sift file per image")
+    };
+    // The conversion builds every patch frame from the features, whatever
+    // frame the input held. Give the input the frames it builds, except point
+    // 4's, which is grown, so one patch is built again as it was and one is
+    // not.
+    let built = convert(&recon);
+    let mut u = built.point_set.patch_u_halfvec_xyz.clone().unwrap();
+    let v = built.point_set.patch_v_halfvec_xyz.clone().unwrap();
+    for c in 0..3 {
+        u[[4, c]] *= 1.5;
+    }
+    recon.point_set.patch_u_halfvec_xyz = Some(u);
+    recon.point_set.patch_v_halfvec_xyz = Some(v);
+    with_test_patch_surface(&mut recon, 4);
+    let embedded = convert(&recon);
+    let (kept, reset) = assert_kept_or_reset_in_place(
+        &recon.point_set,
+        &embedded.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
+    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+}

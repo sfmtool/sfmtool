@@ -439,17 +439,18 @@ fn the_fill_in_keeps_the_files_identity_and_a_save_writes_its_own_columns() {
     );
 }
 
-/// A file that stores a patch surface, which a reconstruction does not carry
-/// yet, fails to open with the reason, in the words the Action Log shows.
+/// A file that stores a patch surface opens with it: the display bitmaps are
+/// rendered at its resolution, a plain Save writes the file's content back,
+/// and a save that folds a point edit moves the rows with their points.
 #[test]
-fn a_file_with_a_patch_surface_fails_to_open_saying_why() {
+fn a_file_with_a_patch_surface_opens_with_it_and_saves_it() {
+    const R: usize = 8;
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let recon = crate::state::edits::tests::projected_embedded_demo(12);
-    let plain = save_into(&dir, &recon, "plain.sfmr");
-    let mut data = sfmtool_sfmr_format::read_sfmr(&plain).unwrap();
-    data.patch_surface = sfmtool_sfmr_format::PatchSurfaceColumns::default_rows(
-        4,
+    let path = saved_with_photographs(&dir);
+    let mut data = sfmtool_sfmr_format::read_sfmr(&path).unwrap();
+    let mut surface = sfmtool_sfmr_format::PatchSurfaceColumns::default_rows(
+        R,
         &sfmtool_sfmr_format::points_with_a_patch_surface(
             data.patch_u_halfvec_xyz
                 .as_ref()
@@ -464,30 +465,75 @@ fn a_file_with_a_patch_surface_fails_to_open_saying_why() {
         )
         .unwrap(),
         data.point_indexes.as_slice().unwrap(),
-    );
-    let path = dir.join("surface.sfmr");
-    sfmtool_sfmr_format::write_sfmr(&path, &mut data).unwrap();
-
-    let photographs =
-        sfmtool_core::camera::PhotographCache::new(sfmtool_core::camera::PhotographCacheOptions {
-            budget_bytes: 0,
-            ..Default::default()
-        });
-    match super::load_for_display(
-        &path,
-        &photographs,
-        &sfmtool_core::progress::Progress::none(),
-    ) {
-        Err(super::Stop::Failed(message)) => {
-            assert!(message.starts_with("Failed to load "), "{message}");
-            assert!(
-                message.contains("cannot yet load it into a reconstruction"),
-                "{message}"
-            );
+    )
+    .unwrap();
+    // Not the default: each finite point excludes its corner texel, whose bit
+    // goes to 0, and holds a height of its own at another texel.
+    let point_indexes = data.point_indexes.to_vec();
+    for p in 0..surface.heights_y_x.shape()[0] {
+        if data.positions_xyzw[[p, 3]] != 0.0 {
+            surface.heights_y_x[[p, 0, 0]] = sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED;
+            surface.heights_y_x[[p, 1, 1]] = (p % 50) as i8 + 1;
         }
-        Err(super::Stop::Cancelled) => panic!("cancelled"),
-        Ok(_) => panic!("a file with a patch surface opened"),
     }
+    for (j, &p) in point_indexes.iter().enumerate() {
+        if data.positions_xyzw[[p as usize, 3]] != 0.0 {
+            surface.visibility_y_x_bits[[j, 0]] &= !1;
+        }
+    }
+    data.patch_surface = Some(surface.clone());
+    sfmtool_sfmr_format::write_sfmr(&path, &mut data).unwrap();
+    let file_hash = sfmtool_sfmr_format::read_sfmr(&path)
+        .unwrap()
+        .content_hash
+        .content_xxh128;
+
+    let mut state = AppState::new();
+    let id = state.open_now(&path).expect("the file opens");
+    let node = state.node(id).unwrap();
+    assert_eq!(node.recon().point_set.patch_surface(), Some(&surface));
+    // The display render shares the field's texel grid.
+    assert!(node.recon().point_set.patch_bitmaps_for_display);
+    assert_eq!(
+        node.recon()
+            .point_set
+            .patch_bitmaps_y_x_rgba
+            .as_ref()
+            .unwrap()
+            .shape()[1],
+        R
+    );
+
+    state.save_node(id).expect("a writable path");
+    let saved = sfmtool_sfmr_format::read_sfmr(&path).unwrap();
+    assert_eq!(saved.content_hash.content_xxh128, file_hash);
+    assert_eq!(saved.patch_surface.as_ref(), Some(&surface));
+
+    // A deleted point's rows go with it, and every other point keeps its own.
+    state
+        .delete_point(PointRef::new(id, 3))
+        .expect("a live point");
+    state.save_node(id).expect("a writable path");
+    let saved = sfmtool_sfmr_format::read_sfmr(&path)
+        .unwrap()
+        .patch_surface
+        .expect("the save keeps the surface");
+    let kept: Vec<usize> = (0..surface.heights_y_x.shape()[0])
+        .filter(|&p| p != 3)
+        .collect();
+    assert_eq!(
+        saved.heights_y_x,
+        surface.heights_y_x.select(ndarray::Axis(0), &kept)
+    );
+    let kept_rows: Vec<usize> = (0..point_indexes.len())
+        .filter(|&j| point_indexes[j] != 3)
+        .collect();
+    assert_eq!(
+        saved.visibility_y_x_bits,
+        surface
+            .visibility_y_x_bits
+            .select(ndarray::Axis(0), &kept_rows)
+    );
 }
 
 #[test]

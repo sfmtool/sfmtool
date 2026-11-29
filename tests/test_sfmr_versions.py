@@ -26,7 +26,7 @@ from sfmtool.fileio import (
     write_sfmr,
 )
 from sfmtool.reconstruction import SfmrReconstruction
-from tests.conftest import SEOUL_BULL_GROUND_TRUTH, points_with_a_patch_surface
+from tests.conftest import SEOUL_BULL_GROUND_TRUTH, nondefault_patch_surface
 
 
 def _rewrite(src: Path, dst: Path, version: int, widen: bool) -> Path:
@@ -141,27 +141,46 @@ def test_a_version_16_or_17_file_with_patch_surface_keys_is_refused(tmp_path, ve
     assert any(message in e for e in errors), errors
 
 
-def test_a_file_with_a_patch_surface_reports_why_it_does_not_load(tmp_path):
-    """`sfm inspect --strips`, which loads the reconstruction, reports that
-    this build reads the patch surface in `sfmtool.fileio` but cannot yet load
-    it."""
+def test_a_file_with_a_patch_surface_loads_saves_and_survives_the_commands(tmp_path):
+    """A reconstruction loads a file with a patch surface and a save writes
+    the same content; `sfm xform --scale`, a similarity of positive scale,
+    keeps every row; `sfm ws upgrade` leaves the current file as it is."""
     shutil.copy(
         SEOUL_BULL_GROUND_TRUTH.parent / ".sfm-workspace.json",
         tmp_path / ".sfm-workspace.json",
     )
     data = read_sfmr(SEOUL_BULL_GROUND_TRUTH)
-    n_pts, n_obs = data["positions_xyzw"].shape[0], data["point_indexes"].shape[0]
-    data["patch_heights_y_x"] = np.zeros((n_pts, 4, 4), dtype=np.int8)
-    bits = np.full((n_obs, 2), 0xFF, dtype=np.uint8)
-    # A point with no patch surface, and its observations, store zero rows.
-    bits[~points_with_a_patch_surface(data)[data["point_indexes"]]] = 0
-    data["patch_visibility_y_x_bits"] = bits
+    heights, bits = nondefault_patch_surface(data, 4)
+    data["patch_heights_y_x"], data["patch_visibility_y_x_bits"] = heights, bits
     path = tmp_path / "surface.sfmr"
     write_sfmr(path, data)
     assert verify_sfmr(path) == (True, [])
-    result = CliRunner().invoke(main, ["inspect", str(path), "--strips", "0"])
-    assert result.exit_code != 0
-    assert "cannot yet load it into a reconstruction" in result.output, result.output
+    content = read_sfmr_content_hash(path)
+
+    recon = SfmrReconstruction.load(path)
+    np.testing.assert_array_equal(recon.patch_heights_y_x, heights)
+    np.testing.assert_array_equal(recon.patch_visibility_y_x_bits, bits)
+    resaved = tmp_path / "resaved.sfmr"
+    recon.save(resaved)
+    assert read_sfmr_content_hash(resaved) == content
+
+    scaled = tmp_path / "scaled.sfmr"
+    result = CliRunner().invoke(
+        main, ["xform", str(path), str(scaled), "--scale", "2.5"]
+    )
+    assert result.exit_code == 0, result.output
+    out = read_sfmr(scaled)
+    np.testing.assert_array_equal(out["patch_heights_y_x"], heights)
+    np.testing.assert_array_equal(out["patch_visibility_y_x_bits"], bits)
+    finite = data["positions_xyzw"][:, 3] != 0.0
+    np.testing.assert_allclose(
+        out["positions_xyzw"][finite, :3], 2.5 * data["positions_xyzw"][finite, :3]
+    )
+
+    result = CliRunner().invoke(main, ["ws", "upgrade", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert read_sfmr_content_hash(path) == content
+    np.testing.assert_array_equal(read_sfmr(path)["patch_heights_y_x"], heights)
 
 
 def test_the_checked_in_file_is_read(tmp_path):

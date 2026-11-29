@@ -249,6 +249,23 @@ pub struct PointSet {
     /// since its reference is the edit's own; a pass that drops or replaces the
     /// bitmap column clears it.
     pub display_only_references: Option<Vec<bool>>,
+    /// Optional patch surface: per point (parallel to `points`) its height
+    /// field, and per observation (parallel to `tracks`) its visibility bits,
+    /// at one resolution `R`, persisted as `points3d/patch_heights_y_x` and
+    /// `tracks/patch_visibility_y_x_bits`. `None` where the reconstruction
+    /// holds none, which means what a surface of default rows means.
+    ///
+    /// Held as the format stores it, one `int8` code per texel and packed
+    /// bits, behind an [`Arc`] so that two values that agree on it share one
+    /// copy; nothing writes through it. Present only with the patch frame, at
+    /// the resolution of the bitmaps a save writes where there are any, and
+    /// always within the format's rules
+    /// ([`Self::validate_patch_surface`]), so a save never fails because of
+    /// it. Every edit that produces a reconstruction from another moves its
+    /// rows with their points and observations and keeps or resets each patch
+    /// by one rule ([`Self::carry_patch_surface`]); an edit never gives a
+    /// value without one a surface.
+    pub patch_surface: Option<Arc<sfmtool_sfmr_format::PatchSurfaceColumns>>,
 
     // --- Derived data (computed from the fields above, not stored in .sfmr) ---
     /// Prefix sum of `observation_counts`: `observation_offsets[i]` is the
@@ -586,6 +603,27 @@ impl PointSet {
                 ));
             }
         }
+        if let Some(surface) = self.patch_surface.as_deref() {
+            if self.patch_u_halfvec_xyz.is_none() {
+                return Err("the patch surface requires the patch frame".to_string());
+            }
+            let r = surface.resolution;
+            if surface.heights_y_x.shape() != [n, r, r] {
+                return Err(format!(
+                    "patch_heights_y_x has shape {:?}, not [{n}, {r}, {r}]: one row of R x R \
+                     codes per point, for {n} points",
+                    surface.heights_y_x.shape()
+                ));
+            }
+            if let Some(bitmap_r) = self.saved_patch_bitmap_resolution() {
+                if bitmap_r != r {
+                    return Err(format!(
+                        "the patch surface's resolution {r} differs from the patch bitmaps' \
+                         {bitmap_r}, and the two share one texel grid"
+                    ));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -710,6 +748,15 @@ impl PointSet {
                 return Err(format!(
                     "observation_readings length ({}) must match observation count ({n_obs})",
                     readings.rows.len()
+                ));
+            }
+        }
+        if let Some(surface) = self.patch_surface.as_deref() {
+            if surface.visibility_y_x_bits.nrows() != n_obs {
+                return Err(format!(
+                    "patch_visibility_y_x_bits row count ({}) must match observation count \
+                     ({n_obs})",
+                    surface.visibility_y_x_bits.nrows()
                 ));
             }
         }

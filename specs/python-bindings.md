@@ -251,8 +251,9 @@ depends on how `sfmtool-core` stores the column:
 - **A view.** A column already stored as one contiguous block
   (`observation_counts`, `track_feature_indexes`, `keypoints_xy`,
   `observation_confidence`, `normal_confidence`, `reference_observations`, the
-  three point-constraint columns, `patch_bitmaps` and `thumbnails_y_x_rgb`) is
-  returned as a numpy view of that block, whose base is the reconstruction
+  three point-constraint columns, `patch_bitmaps`, the patch surface's
+  `patch_heights_y_x` and `patch_visibility_y_x_bits`, and
+  `thumbnails_y_x_rgb`) is returned as a numpy view of that block, whose base is the reconstruction
   object. It copies nothing, and the view keeps the object alive. Each read
   makes a new view object of the same memory: the object does not keep its
   views, since a kept view would hold a reference back to the object and the
@@ -288,10 +289,58 @@ the new values and an array read before keeps the values it was read with.
 holds a view of every block across each of the three methods and checks that
 the views still read the same values from the same memory.
 
-The blocks behind `patch_bitmaps` and `thumbnails_y_x_rgb` sit in an `Arc` that
-every reconstruction made from this one without replacing them shares
+The blocks behind `patch_bitmaps`, the patch surface and `thumbnails_y_x_rgb`
+sit in an `Arc` that every reconstruction made from this one without replacing
+them shares
 ([edited-reconstruction.md](core/reconstruction/edited-reconstruction.md)), so
 a writeable view would let a Python write reach every sharer at once.
+
+### The patch surface
+
+`SfmrReconstruction.patch_heights_y_x` (`(N, R, R)` `int8`, one height code
+per texel, `-128` excluded) and `patch_visibility_y_x_bits` (`(M, ⌈R² / 8⌉)`
+`uint8`, packed bits) are named after the `sfmtool.fileio` keys and hold the
+codes as the format stores them; `patch_surface_resolution` is `R`. All three
+are `None` for a reconstruction without a patch surface. A render of patch
+bitmaps that names no resolution, `PatchCloud.render_bitmaps` and
+`PatchCloud.refine_keypoints` with `resolution=None` (their default), runs at
+`SfmrReconstruction.default_bitmap_resolution`: the surface's `R` where the
+reconstruction holds a surface, else 24, decided by
+`PointSet::default_bitmap_resolution`, which the viewer's display render reads
+too
+([core/reconstruction/patch-surface.md](core/reconstruction/patch-surface.md)).
+
+`clone_with_changes(patch_heights_y_x=..., patch_visibility_y_x_bits=...)`
+takes the two together: two arrays replace the surface, checked in Rust by the
+format crate's one validation (`sfmtool_sfmr_format::validate_patch_surface`)
+against the result's points, patch frames, tracks and bitmaps, a refusal
+raising `ValueError`; two `None`s drop it; one without the other raises
+`ValueError`. When they are not passed, the result keeps the surface by the
+rule every edit follows: with the point count unchanged each point is the
+input's point of the same index, and keeps its rows where its patch frame
+(position, `w`, `u` and `v`) is unchanged and is reset to the default surface
+otherwise; with the tracks kept each observation keeps its bits, and with the
+tracks replaced each new observation takes the bits of the input's
+observation with the same point index and image name, each matched once, or
+the default row; with the point count changed every patch is reset; with the
+patch frames dropped (`patches=None`) the surface goes with them. A value
+without a surface gains none.
+
+The record dicts of `EditedReconstruction` carry a point's height row as
+`patch_heights_y_x` (`(R, R)` `int8`) and its observations' bits as
+`patch_visibility_y_x_bits` (`(K, ⌈R² / 8⌉)` `uint8`) where the base holds a
+surface; both are optional in a record handed back, as
+[edited-reconstruction.md § The patch surface](core/reconstruction/edited-reconstruction.md#the-patch-surface)
+says. Rows a record states are stored as stated, so a caller that changes the
+position, `w` or patch frame of a record it read deletes the two keys before
+handing it back, and the edit keeps or resets the patch by its frame.
+
+`clone_with_changes(source_point_indexes=...)` (`(N,)` `int64`, one per point
+of the result) names the point of the input each point of the result is, `-1`
+for a new one, so a call that drops, reorders or adds points keeps the patch
+surface rows of each point it names whose patch frame is unchanged, its
+observations matched by image name. The compaction behind `sfm xform
+--localize-keypoints` and `sfm embed-patches` passes it.
 
 ## Signal handlers during a run
 
@@ -339,14 +388,6 @@ shared ones to the same table. The split is by who is at fault:
 | The ZIP container or a JSON entry could not be parsed or written (`Zip`, `Json`) | `OSError` | `OSError` |
 | The data breaks a rule of the format (`InvalidFormat`, `ShapeMismatch`, `.sift`'s `InvalidMetadata`, the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`, `.kdf`'s `Integrity`) | `OSError`: the file is damaged | `ValueError`: the caller's data cannot be stored |
 | The call asks for something the data cannot give (`.sfmr`'s `Unsupported`, `.kdf`'s `InvalidQuery` and `ScalarType`) | `ValueError` | `ValueError` |
-
-`SfmrReconstruction.load` and `from_data` raise `ValueError`, through
-`.sfmr`'s `Unsupported`, for a file or a dict that holds a patch surface: a
-reconstruction does not carry one yet, and `sfmtool.fileio` is where it is
-read and written
-([formats/sfmr-file-format.md § Implementations](formats/sfmr-file-format.md#implementations);
-what remains is in
-[drafts/sfmr-v18-patch-surface.md](drafts/sfmr-v18-patch-surface.md)).
 
 A write here also covers building an in-memory value from the caller's data,
 such as the constellation query's resident sources, and checking it before a

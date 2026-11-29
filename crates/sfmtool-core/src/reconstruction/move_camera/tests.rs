@@ -578,3 +578,26 @@ fn the_edited_gatherer_agrees_with_the_plain_one() {
         assert!(over_overlay.contains(sample), "missing {sample:?}");
     }
 }
+
+/// Every point the move re-triangulated has its patch reset to the default
+/// surface, and every point it kept keeps its rows.
+#[test]
+fn a_re_triangulated_point_has_its_patch_surface_reset() {
+    use crate::reconstruction::data::test_support::{
+        assert_kept_or_reset_in_place, with_test_patch_surface,
+    };
+    // Point 0 is not seen by image 0, which moves, so it is left alone.
+    let mut observed_by = all_seen(WORLD.len());
+    observed_by[0] = vec![1, 2, 3];
+    let truth_recon = truth(&observed_by, &[]);
+    let mut wrong = displaced(&truth_recon);
+    with_test_patch_surface(&mut wrong, TILE);
+    let (moved, report) = move_camera(&wrong, 0, &pose(&truth_recon, 0)).expect("a finite pose");
+    let (kept, reset) = assert_kept_or_reset_in_place(
+        &wrong.point_set,
+        &moved.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
+    assert_eq!(reset, report.retriangulated);
+    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+}

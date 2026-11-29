@@ -998,3 +998,47 @@ fn the_run_refuses_a_value_it_cannot_refit() {
         RefitPointsError::NoNoiseLevel(_)
     ));
 }
+
+/// A refit point that moved has its patch reset to the default surface, and
+/// one the run left as it was keeps its rows.
+#[test]
+fn a_refit_point_that_moved_has_its_patch_surface_reset() {
+    use crate::reconstruction::data::test_support::{
+        assert_kept_or_reset_in_place, with_test_patch_surface,
+    };
+    let scene = Scene::new();
+    let mut recon = with_columns(fixture_points(&scene, &three_points()), BITMAP_R);
+    // Point 0 is held, so the run leaves it as it was.
+    constrain(
+        &mut recon,
+        &[
+            (POINT_CONSTRAINT_HELD, f64::NAN, NO_REFERENCE_IMAGE),
+            (POINT_CONSTRAINT_FREE, f64::NAN, NO_REFERENCE_IMAGE),
+            (POINT_CONSTRAINT_FREE, f64::NAN, NO_REFERENCE_IMAGE),
+        ],
+    );
+    with_test_patch_surface(&mut recon, BITMAP_R);
+    let (out, report) = refit_over(&scene, &recon);
+    let (kept, reset) = assert_kept_or_reset_in_place(
+        &recon.point_set,
+        &out.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
+    assert_eq!(kept + reset, 3);
+    let left = report
+        .points
+        .iter()
+        .filter(|p| {
+            matches!(
+                p.outcome,
+                RefitOutcome::Held
+                    | RefitOutcome::Refit {
+                        unchanged: true,
+                        ..
+                    }
+            )
+        })
+        .count();
+    assert_eq!(kept, left, "{report:?}");
+    assert!(kept > 0 && reset > 0, "kept {kept}, reset {reset}");
+}

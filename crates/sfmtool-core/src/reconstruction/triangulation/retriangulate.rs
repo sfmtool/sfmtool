@@ -941,6 +941,11 @@ fn write_in_place(
         point.w = w;
         moved[p] = true;
     }
+    // A moved point's patch is reset to the default surface.
+    out.point_set.carry_patch_surface_in_place(
+        &work.base.point_set,
+        crate::reconstruction::PatchFrameEdit::Compared,
+    );
     out.rebuild_derived_fields();
     // Each moved point is scored again at its new position.
     out.rescore_points_from_inline_keypoints(&moved);
@@ -971,6 +976,9 @@ fn write_overlay(
     for (slot, &index) in gathered.targets.iter().enumerate() {
         let view = next.point(index).expect("a live index");
         let mut record = view.to_record();
+        // The rewrite moves the point, so the rows read with it no longer
+        // describe its patch: the edit resets them by the frame.
+        record.clear_patch_surface();
         let decision = decide_point(&record.point, estimates, &pruned, slot);
         let Some((position, w)) = decision.write else {
             points.push(RetriangulatedPoint {

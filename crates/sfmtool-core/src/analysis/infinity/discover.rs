@@ -758,6 +758,12 @@ impl SfmrReconstruction {
         }
 
         recon.rebuild_derived_fields();
+        // The existing points keep their rows; an appended bearing gets the
+        // default surface, and so do its observations.
+        recon.point_set.carry_patch_surface_in_place(
+            &self.point_set,
+            crate::reconstruction::PatchFrameEdit::Compared,
+        );
         // The appended bearings change the count the metadata states as well.
         recon.metadata.infinity_point_count = recon.point_set.infinity_point_count as u32;
         Ok((recon, summary))

@@ -70,8 +70,9 @@ class RefineKeypointsTransform:
         # per-point patch textures and can display them without re-rendering);
         # pass ``bitmaps=false`` on intermediate stages to skip the render.
         bitmaps: bool = True,
-        # forwarded to PatchCloud.refine_keypoints
-        resolution: int = 24,
+        # forwarded to PatchCloud.refine_keypoints; None is the
+        # reconstruction's default_bitmap_resolution
+        resolution: int | None = None,
         window: str = "gaussian_disk",
         window_sigma: float = 0.6,
         sampler: str = "per_view",
@@ -79,7 +80,7 @@ class RefineKeypointsTransform:
         convergence_px: float = 0.01,
         max_offset_px: float = 2.0,
     ):
-        if resolution < 2:
+        if resolution is not None and resolution < 2:
             raise ValueError(f"resolution must be >= 2, got {resolution}")
         validate_patch_params(window=window, window_sigma=window_sigma, sampler=sampler)
         if max_gn_steps < 1:
@@ -92,6 +93,8 @@ class RefineKeypointsTransform:
             raise ValueError(f"bitmaps must be a bool, got {bitmaps!r}")
 
         self.bitmaps = bitmaps
+        # `None` follows the reconstruction: the patch surface's resolution
+        # where it holds one, else 24 (`default_bitmap_resolution`).
         self.resolution = resolution
         self.window = window
         self.window_sigma = window_sigma
@@ -104,6 +107,13 @@ class RefineKeypointsTransform:
         from ..patches import ImagePyramidSet
 
         images = ImagePyramidSet.read(recon, cache=cache)
+        # The resolution the binding runs at for `self.resolution`, which the
+        # bitmaps and readings written below are sized by.
+        resolution = (
+            recon.default_bitmap_resolution
+            if self.resolution is None
+            else self.resolution
+        )
 
         # The reconstruction is embedded_patches (enforced by apply_transforms), so
         # the patch frame is already stored — read it back as the cloud rather than
@@ -225,9 +235,7 @@ class RefineKeypointsTransform:
         # recon consistent and lets the bitmaps attach to it.
         if self.bitmaps:
             npoints = recon.point_count
-            bitmaps = np.zeros(
-                (npoints, self.resolution, self.resolution, 4), dtype=np.uint8
-            )
+            bitmaps = np.zeros((npoints, resolution, resolution, 4), dtype=np.uint8)
             n_filled = 0
             for d in result:
                 bmp = d.get("bitmap")
@@ -252,7 +260,7 @@ class RefineKeypointsTransform:
                 images,
                 bitmaps,
                 references,
-                resolution=self.resolution,
+                resolution=resolution,
                 sampler=self.sampler,
             )
             # Every keypoint was rendered again, so every observation is read
@@ -262,7 +270,7 @@ class RefineKeypointsTransform:
                     patch_bitmaps=bitmaps, reference_observations=references
                 ),
                 images,
-                resolution=self.resolution,
+                resolution=resolution,
                 sampler=self.sampler,
             )
         # Stored bitmaps were rendered at the old keypoints, so they go, as
@@ -286,7 +294,7 @@ class RefineKeypointsTransform:
         return with_observation_readings(
             moved,
             images,
-            resolution=self.resolution,
+            resolution=resolution,
             sampler=self.sampler,
         )
 
