@@ -827,7 +827,7 @@ column parallel to `tracks` in either mode, selected and reordered with the
 tracks like `observation_confidence`. It is `Some` for every `embedded_patches`
 value, where it is the observation coordinate itself and
 `validate_observation_columns` refuses a value without it, and for every value
-read from a version 17 file. It is `None` only in a `sift_files` value read from
+read from a version 17 or 18 file. It is `None` only in a `sift_files` value read from
 a version 16 file written without the column whose `.sift` files could not
 supply it (`SfmrReconstruction::fill_keypoints_from_sift`), or one a caller
 built without it; `save` reads the column from the `.sift` files for such a

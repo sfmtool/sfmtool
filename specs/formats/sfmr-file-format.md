@@ -25,10 +25,11 @@ system: `.sfmr` data is stored in the canonical right-handed, Z-up world /
 ## Format versions
 
 `metadata.version` records the format version. The current version, which a
-conforming writer writes, is `17`, and the oldest version a reader reads is
-`16`: every entry and key below is that of version 17, with entries added in
-version 17 tagged `(Optional, version 17+)`. A reader refuses a file of any
-other version:
+conforming writer writes, is `18`, and the oldest version a reader reads is
+`16`: every entry and key below is that of version 18, with entries added in
+version 17 tagged `(Optional, version 17+)` and those added in version 18
+tagged `(Optional, version 18+)`. A reader refuses a file of any other
+version:
 
 - **Versions 1 to 15**, which releases before sfmtool 0.4 wrote, with a
   message that names the file, its version, the oldest version read and the
@@ -51,11 +52,11 @@ other version:
 - **Version 0**, which no version of the format has used, and a version newer
   than the current one, whose layout it cannot know, as an unsupported
   version: `unsupported .sfmr format version V (this build reads versions 16
-  to 17)`.
+  to 18)`.
 
 The format crate holds the current version as `SFMR_FORMAT_VERSION`, the
-measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the oldest version
-read as `SFMR_OLDEST_READ_VERSION` and the release the refusal names as
+measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the patch surface
+gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the oldest version read as `SFMR_OLDEST_READ_VERSION` and the release the refusal names as
 `SFMR_LAST_RELEASE_READING_OLDER_VERSIONS`
 ([`types.rs`](../../crates/sfmtool-sfmr-format/src/types.rs)). A writer
 always writes the current version, whatever optional columns a file carries.
@@ -84,8 +85,8 @@ them on re-save, and its `content_xxh128` check would fail because
 `measurements_xxh128` participates in the whole-file digest.
 
 A version 16 `sift_files` file without `tracks/keypoints_xy` reads with the
-column absent, and is written back as version 17 only once the column is
-supplied: `SfmrReconstruction::load` builds it from the `.sift` files when
+column absent, and is written back at the current version only once the
+column is supplied: `SfmrReconstruction::load` builds it from the `.sift` files when
 they match the file's `sift_content_hashes`, and `SfmrReconstruction::save`
 reads it from them for a value that still lacks it, refusing to write when
 they cannot supply it. The column became required while version 17 was the
@@ -98,6 +99,30 @@ each of its endpoints became optional, stored as `NaN` and as `0xFFFFFFFF`
 with `NaN` coordinates, and its label became required, neither empty nor only
 white space. A version 17 file written before the change that has an empty
 label is refused; no checked-in file stores measurements.
+
+### Version 17 → Version 18
+
+| Area | Version 17 | Version 18 |
+|------|------------|------------|
+| `points3d/patch_heights_y_x` | Not defined | Optional, with `tracks/patch_visibility_y_x_bits`: per point, one `int8` code per texel of its patch square, `−128` excluded, otherwise a height along the patch frame's normal ([Patch surface](#patch-surface-optional-version-18)) |
+| `tracks/patch_visibility_y_x_bits` | Not defined | Optional, with `points3d/patch_heights_y_x`: per observation, one bit per texel, packed |
+| `points3d/metadata.json.zst` | No `has_patch_surface` or `patch_surface_resolution` key | Both keys in every file, `false` and `null` without the patch surface |
+| `points3d_xxh128`, `tracks_xxh128` | | Each covers its entry of the patch surface, in its lexicographic slot |
+
+A version 16 or 17 file has no patch surface: it reads with none, and a
+consumer treats each of its patches as the default,
+every texel included at height `0` and every texel's visibility bit `1`.
+`sfm ws upgrade` rewrites it by loading and saving, which writes version 18
+without the pair. A reader and a verifier refuse a version 16 or 17 file that
+carries either entry, or either key in `points3d/metadata.json` (even `false`
+or `null`), since no writer of those versions wrote them; every reader refuses
+the entries, which their names show, and `read_sfmr` and `verify_sfmr` the
+keys. The version changed because a version 17 reader does not know the
+entries: it would read a file with a patch surface as one without, and drop
+the surface on a re-save. Version 17 is unreleased (sfmtool 0.4.1 writes
+version 16), but the checked-in `seattle_backyard_ground_truth_v01.sfmr` and
+the development builds that wrote it are at version 17, so the change took a
+new version rather than changing version 17 in place.
 
 ## Coordinate System Conventions
 
@@ -279,7 +304,8 @@ reconstruction.sfmr (ZIP archive)
 │   ├── constraint_reference_images.{N}.uint32.zst # (Optional) the image a finite distance is measured from
 │   ├── patch_u_halfvec_xyz.{N}.3.float32.zst          # (Optional) in-plane half-extent vector u
 │   ├── patch_v_halfvec_xyz.{N}.3.float32.zst          # (Optional) in-plane half-extent vector v
-│   └── patch_bitmaps_y_x_rgba.{N}.{R}.{R}.4.uint8.zst # (Optional) R×R RGBA patch textures, alpha = confidence
+│   ├── patch_bitmaps_y_x_rgba.{N}.{R}.{R}.4.uint8.zst # (Optional) R×R RGBA patch textures, alpha = confidence
+│   └── patch_heights_y_x.{N}.{R}.{R}.int8.zst         # (Optional, version 18+, with the patch frame) per-texel height codes, −128 excluded
 ├── tracks/
 │   ├── blur_matched_bitmap_zncc_deficit.{M}.float16.zst  # (Optional, readings) 1 − the blur-matched ZNCC against the stored bitmap
 │   ├── image_indexes.{M}.uint32.zst           # Image index per observation
@@ -289,6 +315,7 @@ reconstruction.sfmr (ZIP archive)
 │   ├── plain_bitmap_zncc_deficit.{M}.float16.zst      # (Optional, readings) 1 − the plain ZNCC against the stored bitmap
 │   ├── point_indexes.{M}.uint32.zst           # Point index per observation
 │   ├── observation_counts.{N}.uint32.zst      # Observations per point
+│   ├── patch_visibility_y_x_bits.{M}.{B}.uint8.zst    # (Optional, version 18+, with the height field) per-texel visibility bits, packed
 │   ├── reference_observations.{N}.int32.zst   # (with the patch frame) observation the bitmap is, or is to be, rendered from
 │   ├── zncc_self_similarity_cos_view_angle.{M}.float16.zst          # (Optional, readings) cos θ of the render
 │   ├── zncc_self_similarity_ellipse_axes.{M}.2.float16.zst          # (Optional, readings) self-similarity semi-axes, grid px
@@ -323,7 +350,9 @@ Where:
 - `{S}` = total number of sensors across all rigs
 - `{F}` = number of frames (temporal instants)
 - `{M}` = number of observations (track elements)
-- `{R}` = patch bitmap resolution (square)
+- `{R}` = patch bitmap resolution (square), and the patch surface's
+  resolution, which equals it where both are stored
+- `{B}` = bytes per row of the visibility bits, `⌈R² / 8⌉`
 
 ## File Format Details
 
@@ -333,7 +362,7 @@ JSON structure describing the reconstruction:
 
 ```json
 {
-  "version": 17,
+  "version": 18,
   "feature_source": "sift_files",
   "operation": "sfm_solve",
   "tool": "colmap",
@@ -370,7 +399,7 @@ JSON structure describing the reconstruction:
 ```
 
 **Field descriptions:**
-- `version`: Format version number, `17` (see [Format versions](#format-versions)).
+- `version`: Format version number, `18` (see [Format versions](#format-versions)).
 - `feature_source`: (required) How each observation's 2D coordinate is carried
   — `"sift_files"` (a reference into a per-image `.sift` file) or
   `"embedded_patches"` (an inline patch-derived keypoint). A file is wholly one
@@ -526,8 +555,8 @@ in the `content_xxh128` entry below.
 - `rigs_xxh128`: (Optional) The `rigs/` section hash. Present only when the `rigs/` section exists.
 - `frames_xxh128`: (Optional) The `frames/` section hash. Present only when the `frames/` section exists.
 - `images_xxh128`: The `images/` section hash. It does not cover the depth statistics and histogram files, which are the `derived/` section. The mode-dependent per-image hash files are included as present: `feature_tool_hashes` + `sift_content_hashes` for a `sift_files` file, or `image_file_hashes` for an `embedded_patches` file. The optional `thumbnails_y_x_rgb` participates only when present, in its lexicographic slot (after `sift_content_hashes`, before `translations_xyz`). The optional per-image intrinsic adjustment columns participate only when present, each in its lexicographic slot: `focal_adjustments` after `feature_tool_hashes` (in an `embedded_patches` file, after `camera_indexes`) and before `image_file_hashes` and `metadata.json`; `principal_point_adjustments_xy` after `names.json` and before `quaternions_wxyz`. The optional per-image radial B-spline correction and rolling-shutter rates participate the same way, `radial_bspline_adjustments` then `rolling_shutter_rates_xyz`, after `quaternions_wxyz` and before `sift_content_hashes` (in an `embedded_patches` file, before `thumbnails_y_x_rgb` and `translations_xyz`). The two image-reading columns (required) take their lexicographic slots: `gradient_structure_tensors_xx_yy_xy` after `focal_adjustments` (after `feature_tool_hashes` in a file without focal adjustments, after `camera_indexes` in an `embedded_patches` file without them) and before `image_file_hashes` and `metadata.json`; `sharpness` after `rolling_shutter_rates_xyz` (after `radial_bspline_adjustments` or `quaternions_wxyz` when those are absent) and before `sift_content_hashes` (in an `embedded_patches` file, before `thumbnails_y_x_rgb` and `translations_xyz`). The `images/metadata.json` bytes, which carry the `has_thumbnails` flag and the readings' `image_to_gray`, are always included, so two files that differ only in whether they carry thumbnails hash differently.
-- `points3d_xxh128`: The `points3d/` section hash. Includes the optional per-point arrays — `normals_xyz`, or in a file with the patch frame `underived_normals_xyz` (in its lexicographic slot, after `reprojection_errors`, the last), `normal_confidence`, the constraint triple `point_constraints` / `constraint_distances` / `constraint_reference_images` (in their lexicographic slots: `constraint_distances` and `constraint_reference_images` after `colors_rgb` and before `metadata.json`, `point_constraints` after the patch-frame files and before `positions_xyzw`), and the patch-frame files `patch_u_halfvec_xyz`, `patch_v_halfvec_xyz`, `patch_bitmaps_y_x_rgba` — only when they are present.
-- `tracks_xxh128`: The `tracks/` section hash. `feature_indexes` is present for a `sift_files` file and absent for an `embedded_patches` one. `keypoints_xy` participates in either mode (only a version 16 `sift_files` file may lack it) in its lexicographic slot (after `image_indexes`, before `metadata.json`). The optional `observation_confidence` column participates when present, in its lexicographic slot (after `metadata.json`, before `observation_counts`). `reference_observations` participates when present (exactly when `points3d/metadata.json` has `has_uv_frames`), in its lexicographic slot, after `point_indexes`. The eight observation-reading columns participate when `has_observation_readings` is set, each in its lexicographic slot: `blur_matched_bitmap_zncc_deficit` first, before `feature_indexes`; `plain_bitmap_zncc_deficit` after `observation_counts`, before `point_indexes`; and the six `zncc_self_similarity_*` columns last, after `reference_observations`, in the order `cos_view_angle`, `ellipse_axes`, `ellipse_axes_is_at_least`, `ellipse_major_angle`, `tilt_angle`, `zoom`.
+- `points3d_xxh128`: The `points3d/` section hash. Includes the optional per-point arrays — `normals_xyz`, or in a file with the patch frame `underived_normals_xyz` (in its lexicographic slot, after `reprojection_errors`, the last), `normal_confidence`, the constraint triple `point_constraints` / `constraint_distances` / `constraint_reference_images` (in their lexicographic slots: `constraint_distances` and `constraint_reference_images` after `colors_rgb` and before `metadata.json`, `point_constraints` after the patch-frame files and before `positions_xyzw`), the patch-frame files `patch_u_halfvec_xyz`, `patch_v_halfvec_xyz`, `patch_bitmaps_y_x_rgba`, and the patch surface's `patch_heights_y_x` (version 18+; after `patch_bitmaps_y_x_rgba`, or after `normal_confidence` or `metadata.json` when the bitmaps are absent, and before `patch_u_halfvec_xyz`) — only when they are present.
+- `tracks_xxh128`: The `tracks/` section hash. `feature_indexes` is present for a `sift_files` file and absent for an `embedded_patches` one. `keypoints_xy` participates in either mode (only a version 16 `sift_files` file may lack it) in its lexicographic slot (after `image_indexes`, before `metadata.json`). The optional `observation_confidence` column participates when present, in its lexicographic slot (after `metadata.json`, before `observation_counts`). `reference_observations` participates when present (exactly when `points3d/metadata.json` has `has_uv_frames`), in its lexicographic slot, after `point_indexes`. The patch surface's `patch_visibility_y_x_bits` (version 18+) participates when present, after `observation_counts` and before `plain_bitmap_zncc_deficit` (before `point_indexes` without the observation readings). The eight observation-reading columns participate when `has_observation_readings` is set, each in its lexicographic slot: `blur_matched_bitmap_zncc_deficit` first, before `feature_indexes`; `plain_bitmap_zncc_deficit` after `observation_counts`, before `point_indexes`; and the six `zncc_self_similarity_*` columns last, after `reference_observations`, in the order `cos_view_angle`, `ellipse_axes`, `ellipse_axes_is_at_least`, `ellipse_major_angle`, `tilt_angle`, `zoom`.
 - `measurements_xxh128`: (Optional, version 17+) The `measurements/` section hash, over the entries of every kind present in lexicographic path order: for the distance kind, `measurements/distance/distances`, `measurements/distance/endpoints_xy`, `measurements/distance/image_indexes`, `measurements/distance/labels.json`, `measurements/distance/metadata.json` and `measurements/distance/units`, in that order. Present if and only if the `measurements/` section exists, that is, if at least one kind is present.
 - `derived_xxh128`: (required) The `derived/` section hash, over `depth_statistics.json.zst` then `observed_depth_histogram_counts`. Verified like every other section hash, and **not** part of `content_xxh128`. A file without it is refused.
 - `content_xxh128`: The whole-file digest over the section hashes that say what the reconstruction *is*, in the order metadata, cameras, rigs (if present), frames (if present), images, points3d, tracks, measurements (if present). The `derived/` section is excluded (see "Derived data is verified but not identifying").
@@ -1761,7 +1790,9 @@ already normalised.
   "has_point_constraints": false,
   "has_uv_frames": true,
   "has_patch_bitmaps": true,
-  "patch_bitmap_resolution": 24
+  "patch_bitmap_resolution": 24,
+  "has_patch_surface": true,
+  "patch_surface_resolution": 24
 }
 ```
 
@@ -1807,10 +1838,21 @@ the flag:
   bitmaps, or `null` when `has_patch_bitmaps` is `false`. A file holds every
   point's bitmap at this one `R`; a coarse and a fine resolution over the same
   patch extent are proposed in [two-tier-patch-density.md](../drafts/two-tier-patch-density.md).
+- `has_patch_surface`: (version 18+) Whether the patch surface's two entries,
+  `points3d/patch_heights_y_x` and `tracks/patch_visibility_y_x_bits`, are
+  present: one flag for the pair, here, as `has_uv_frames` here decides
+  whether `tracks/reference_observations` is present. See
+  [Patch surface](#patch-surface-optional-version-18).
+- `patch_surface_resolution`: (version 18+) The patch surface's `R`, or `null`
+  when `has_patch_surface` is `false`. It is a key of its own because a file
+  without bitmaps, such as a minimal file, has `patch_bitmap_resolution`
+  `null`; where both are set they are equal.
 
 A writer writes every flag (`false` / `null` when the data is absent), and
 `point_constraint_names` whenever `has_point_constraints` is `true`. A reader
-takes a missing flag as `false` (a missing `has_normals` means no normals).
+takes a missing flag as `false` (a missing `has_normals` means no normals),
+and a missing `patch_surface_resolution` as `null`. A version 16 or 17 file
+carries neither patch surface key.
 
 #### `points3d/positions_xyzw.{N}.4.float64.zst`
 
@@ -2126,10 +2168,11 @@ its in-plane frame is stored here — two **half-extent vectors** `u` and `v` �
 because the centre is the point's own position and the outward normal is
 `normalize(u × v)`. The patch spans `center + s·u + t·v` for `(s, t) ∈ [-1, 1]²`,
 each vector carrying both its in-plane orientation and half-size (no separate unit
-axes or extents). A patch is flat, and the whole square is the patch; a
-per-texel height field and per-observation visibility bits, which would let a
-patch be curved and cover only part of its square, are proposed in
-[sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md).
+axes or extents). Without a [patch surface](#patch-surface-optional-version-18)
+the patch is flat and the whole square is the patch; a file with one states,
+for each patch, which texels of its square are the surface and how far each
+lies above or below the flat square, and, for each observation, which of them
+its photograph shows.
 
 The frame is right-handed (`u × v` is the outward normal, pointing back toward
 the observers for a front-facing patch), but a render's row index increases
@@ -2258,16 +2301,22 @@ Optional per-point data has five independent pieces, each flagged in
   `patch_v_halfvec_xyz` (the two always appear together; one without the other
   is not a frame).
 - **Patch bitmaps** (`has_patch_bitmaps`) — `patch_bitmaps_y_x_rgba`.
+- **Patch surface** (`has_patch_surface`, version 18+) — `patch_heights_y_x`
+  and, in `tracks/`, `patch_visibility_y_x_bits` (the two always appear
+  together).
 
 The **only** presence rules between them are: **patch bitmaps require the patch
 frame** (a texture is meaningless without the `u`/`v` it is parameterised over),
-and **normal confidence requires normals** (a confidence rates a stored claim;
-without `normals_xyz` there is nothing for it to rate). Every other combination
-is valid — normals without a frame, a frame without normals, constraints without
-either, or none of them. A writer refuses to write a combination that breaks one
-of these rules, and a reader and a verifier refuse a file whose
-`points3d/metadata.json` flags state one: `has_patch_bitmaps` without
-`has_uv_frames`, or `has_normal_confidence` without `has_normals`. The flags
+**the patch surface requires the patch frame** (its heights are along the
+frame's normal, in its half-extents), and **normal confidence requires
+normals** (a confidence rates a stored claim; without `normals_xyz` there is
+nothing for it to rate). Every other combination is valid — normals without a
+frame, a frame without normals, constraints without either, a patch surface
+with or without bitmaps, or none of them. A writer refuses to write a
+combination that breaks one of these rules, and a reader and a verifier refuse
+a file whose `points3d/metadata.json` flags state one: `has_patch_bitmaps` or
+`has_patch_surface` without `has_uv_frames`, or `has_normal_confidence`
+without `has_normals`. The flags
 decide what a reader and a verifier look at: an optional entry whose flag is
 `false` or absent is not read, so these rules are checked on the flags alone.
 
@@ -2306,6 +2355,247 @@ decide what a reader and a verifier look at: an optional entry whose flag is
   finds no eligible view for writes a zero row and `-1`
   ([../core/patch/reference-view.md](../core/patch/reference-view.md) § "The
   stored bitmap").
+
+#### Patch surface (Optional, version 18+)
+
+Without a **patch surface**, a patch's square is taken as flat and wholly part
+of the point's surface. Real patches are often neither: a patch on a
+fence post may extend past the post's edge onto the wall behind it, a patch on
+a sculpture is curved, and a branch in front of a wall may hide part of the
+square in some photographs. The patch surface stores, for each patch, which
+texels of its square are the surface and how far each lies above or below the
+flat square, the **height field**, and, for each observation, which of those
+texels its photograph shows, the **visibility bits**. The data is expensive
+to obtain and cannot be regenerated cheaply from the photographs, so it is
+kept wherever the patch frame is kept and is part of what `content_xxh128`
+identifies. The data is defined on the patch's own texel grid, with no
+reference to how a producer measures it.
+
+Two entries and two `points3d/metadata.json` keys, all four present in a
+file with the pair, the two entries absent and the keys `false` and `null` in
+one without:
+
+| Entry | Shape, type | Meaning |
+|---|---|---|
+| `points3d/patch_heights_y_x.{N}.{R}.{R}.int8.zst` | `(N, R, R)` `int8` | Per point, one code per texel of its patch square ([Codes](#codes)) |
+| `tracks/patch_visibility_y_x_bits.{M}.{B}.uint8.zst` | `(M, B)` `uint8`, `B = ⌈R² / 8⌉` | Per observation, one bit per texel of its point's patch square, packed ([The visibility bits](#the-visibility-bits)) |
+
+`N` is the point count, `M` the observation count and `R` the
+`patch_surface_resolution` key; `has_patch_surface` flags the pair
+([`points3d/metadata.json.zst`](#points3dmetadatajsonzst)).
+
+##### Texels
+
+A patch's square is cut into an `R × R` grid of **texels**, the grid of the
+patch bitmap. Texel `(y, x)`, row `y` and column `x` from `0` to `R − 1`, has
+its centre at the patch coordinates
+
+```
+s = (2x + 1) / R − 1        t = 1 − (2y + 1) / R
+```
+
+so columns step along `+u` and rows along `−v`, as the bitmap's do, and the
+texel covers the square of side `2 / R` around that centre. Field texel
+`(y, x)` and bitmap texel `(y, x)` are the same texel of the same square, so
+where a file stores both, `patch_surface_resolution` equals
+`patch_bitmap_resolution`.
+
+##### Codes
+
+- **`−128`: excluded.** The texel is not part of the patch, an **excluded
+  texel**.
+- **`−127` to `127`: included**, at height `h(code)` half-extents along the
+  patch frame's normal, where
+
+  ```
+  h(code) = code · (32 + |code|) / 20193
+  ```
+
+`h(±127) = ±1` exactly (`127 · 159 = 20193`). The step between neighbouring
+codes is `(33 + 2|code|) / 20193` half-extents, from the smaller code's
+magnitude: about `0.00163` between `0` and `1`, and `0.0141` between `126`
+and `127`. A decoder evaluates the formula, or a 256-entry table of it.
+
+The patch is its included texels, each displaced from the flat square by its
+height. They form one surface with one height at each texel. The height is
+measured along the frame's own normal and refers to nothing else: no camera,
+no photograph and no viewing direction.
+
+**Encoding a height.** A writer stores the nearest code to the height it
+means, a tie going to the smaller magnitude; a height outside `[−1, 1]`, or
+one that is not finite, cannot be stored. "Nearest" is exact in integers: the
+midpoint between `h(k)` and `h(k + 1)`, `k ≥ 0`, is
+`(2k² + 66k + 33) / 40386`, so the magnitude of the code of `h` is the number
+of `k` in `0 … 126` with `2k² + 66k + 33 < 40386 · |h|`, the product taken in
+binary64, and its sign is the sign of `h`.
+
+**Why this curve.** A height error `δ` moves a texel's render by about
+`δ · E · sin θ` pixels, `E` the half-extent in the photograph's pixels and `θ`
+the angle between the ray and the normal: 0.07 pixel for `δ = 0.005`,
+`E = 20` and 45°. Near zero, where a nearly flat patch's heights lie, the
+curve's step is 0.00163 half-extents, against 0.0079 for a linear code over
+`±1`. The range `±1` covers relief and moderate curvature: a sphere of radius
+two half-extents lies `2 − √2 ≈ 0.59` below the tangent plane at the patch's
+corner.
+
+##### Position in space
+
+For a finite point, with `C` its Euclidean position (`(x, y, z) / w` of
+`points3d/positions_xyzw`), and `u` and `v` its `patch_u_halfvec_xyz` and
+`patch_v_halfvec_xyz` rows, the centre of included texel `(y, x)` is
+
+```
+X(y, x) = C + s·u + t·v + h(code) · e · n
+n = normalize(u × v)        e = sqrt(|u × v|)
+```
+
+`n` is the outward normal the frame defines, computed as
+[Derived normals](#derived-normals) computes it, so positive heights lie on
+the side a front-facing patch shows its observers. `e`, the **half-extent**,
+is the square root of the area the half-vectors span; for a square frame,
+`u ⊥ v` and `|u| = |v|`, it is `|u|`.
+
+##### Between texel centres
+
+The codes are samples of the surface at the texel centres, and the surface
+between them is interpolated. Bilinear interpolation in `(s, t)` is the
+default reading; a consumer may sample with another reconstruction filter
+where that suits it, as it may when it samples the bitmap's colour. A point
+whose nearest texel is excluded is not on the surface.
+
+##### Which texels are included
+
+- **The centre.** The point is on its surface, so the height at the patch
+  centre `(s, t) = (0, 0)` is `0`, to within the coding step. The **centre
+  texels** are the four texels around the centre at an even `R` (rows and
+  columns `R/2 − 1` and `R/2`) and the middle texel at an odd `R`; at least
+  one is included in any patch that has an included texel, and the centre
+  height is the mean of the included centre texels' heights, which is what
+  bilinear interpolation gives there.
+- **An occluder or another surface** in front of or behind the patch is
+  excluded, even where its height is in range and it touches the included
+  region in the grid, unless it is the same surface, continuous with the
+  included region: it could hide the continuous surface that other views see
+  around it. Where some views see the continuous surface behind an occluder,
+  the field holds that surface's height there, and the visibility bits of the
+  views the occluder hides are `0` there.
+- **A texel that could not be measured** is stored as included, at a height
+  that continues its neighbours', or as excluded. No per-texel confidence is
+  stored.
+- **A patch whose every texel is excluded** says that no surface around the
+  point is known. A consumer draws and scores no texel of it.
+
+How a producer decides any of these, continuity among them, is its own
+choice.
+
+##### The visibility bits
+
+Each observation has one bit per texel of its point's patch square, on the
+same texel grid:
+
+- **`1`**: this observation's photograph shows the patch's surface at this
+  texel.
+- **`0`**: it does not: an occluder hides it, it falls outside the photograph,
+  or the view is unusable there for any other reason.
+
+The bit is `0` at every excluded texel. The **default row**, which a writer
+with no visibility information writes and a new observation starts with, is
+`1` at every included texel.
+
+**Packing.** Row `j` holds observation `j`'s bits in texel order
+`i = y · R + x`; bit `i` is bit `i mod 8` of byte `⌊i / 8⌋`, bit 0 the least
+significant. When `R²` is not a multiple of 8 the bits after `R² − 1` are
+padding and are `0`. The rows are parallel to the other `tracks/*` columns,
+sorted by `(point_indexes, image_indexes)`, and a writer that sorts the
+tracks it was handed moves each row with its observation.
+
+##### Points at infinity and points without a patch
+
+- **Points at infinity.** For `w = 0` the patch is a region of the sphere of
+  directions with its normal fixed at `−d`, texel `(y, x)` the direction
+  `d + s·u + t·v` with `d` the point's `(x, y, z)`; a displacement along the
+  normal has no meaning, so only exclusion carries meaning and every included
+  texel holds `0`.
+- **Points without a patch.** A point whose `u` is zero, or whose frame gives
+  no normal ([Derived normals](#derived-normals)), has no patch surface; it
+  stores zero rows in both arrays, which are not read.
+
+##### Beside the rest of the file
+
+- **The default.** A file without the pair, and a version 16 or 17 file,
+  means what a file whose every row is the default means: every texel
+  included at height `0`, every texel's bit `1`. A writer stores the pair it
+  is handed as it is handed it, a pair of default rows included; it does not
+  leave out a pair because its rows are the default.
+- **The point and its frame.** The field is stated in the patch frame's
+  coordinates, so a change to the frame (moving the point off its surface,
+  resizing, turning or reversing the frame) changes what every stored code
+  means. Presence is a property of the file: it carries both arrays for every
+  point, or neither. A writer that changes one point's frame in a file that
+  carries the pair stores, in that point's row and its observations' rows,
+  either what the new frame's patch is or the default. No writer in this
+  repository changes a frame in such a file yet, since the in-memory
+  reconstruction those writers edit does not load one
+  ([Implementations](#implementations)); the writers that change frames, and
+  what they are to store, are in
+  [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md).
+- **The patch bitmap.** A stored bitmap is the render through the flat square
+  that [`patch_bitmaps_y_x_rgba`](#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)
+  defines, whatever the patch surface holds. With every height `0` and every
+  texel included that is the colour of the patch's surface at each texel; a
+  bitmap that follows a surface with heights or excluded texels is specified
+  in [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md). The
+  bitmap's bytes are not checked against the field.
+- **Keypoints.** An observation's keypoint is where the patch centre is seen
+  in its photograph. The centre is on the surface at height `0`, so the
+  keypoint's meaning is unchanged.
+- **The observation readings** are taken on the render through the flat
+  square that [Observation readings](#observation-readings-optional) defines,
+  whatever the patch surface holds; readings over the included, visible
+  texels of a render that follows the surface are specified in
+  [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md).
+- **Minimal files.** A minimal file keeps the pair and its resolution key, and
+  drops the bitmaps, which a later render rebuilds at the field's resolution.
+- **Checked-in files.** Because the pair is part of the reconstruction, the
+  naming rule `AGENTS.md` gives for checked-in ground-truth files applies: a
+  ground truth whose patch surface changes is written as a new `_vNN` file,
+  while rewriting a file at version 18 with no patch surface keeps its name.
+
+##### Validity
+
+A writer refuses to write, and a reader and a verifier refuse, a file where:
+
+- `has_patch_surface` is `true` without `has_uv_frames`;
+- the flag is `true` and either entry is missing, or `false` and either is
+  present;
+- `has_patch_surface` is present and not a boolean; with the flag `true`,
+  `patch_surface_resolution` is not a positive integer equal to the `R` of the
+  height entry's name, the height entry's `N` is not the point count, or the
+  visibility entry's `M` is not the observation count or its `B` is not
+  `⌈R² / 8⌉`; with the flag `false`, `patch_surface_resolution` is present and
+  not `null`;
+- `has_patch_bitmaps` is `true` and `patch_surface_resolution` differs from
+  `patch_bitmap_resolution`;
+- a visibility bit is `1` at an excluded texel of its observation's point, or
+  a padding bit is `1`, so that equal content has equal bytes;
+- a point with a patch (a non-zero `u` whose frame gives a normal) has an
+  included texel and no included centre texel, since the point would not lie
+  on its surface;
+- a point at infinity holds a code other than `0` or `−128`, which has no
+  meaning.
+
+A version 16 or 17 file that carries either entry or either key is refused
+([Version 17 → Version 18](#version-17--version-18)). The bitmap's bytes are
+not checked against the field.
+
+##### Size
+
+Raw, `R²` bytes per point and `⌈R² / 8⌉` per observation: 576 and 72 at
+`R = 24`, 144 and 18 at `R = 12`. A file of default rows stores the height
+array, with zstd at level 3, in under 0.1 byte per point; measured fields
+take far more, about 290 to 410 bytes per point at `R = 24`, which roughly
+doubles a minimal file
+([sfmr-v18-patch-surface.md § Measured size](../drafts/sfmr-v18-patch-surface.md#measured-size)).
 
 ### 9. Tracks
 
@@ -2350,7 +2640,7 @@ alone, which the file holds.
   verifier checks the two agree.
 - `has_keypoints_xy`: whether the `keypoints_xy` column below is
   present. It is a presence flag, not a mode flag: `true` in every
-  version 17 file, of either mode. A version 16 `sift_files` file sets it
+  version 17 or 18 file, of either mode. A version 16 `sift_files` file sets it
   exactly when that file carries the column, and a missing flag is `false`
   there.
 - `has_observation_confidence`: whether the optional
@@ -2426,9 +2716,9 @@ The inline 2D keypoint for each observation:
   `sift[feature_indexes[j]]`, and the two need not agree: a producer may write a
   refined position that no `.sift` file holds. The `.sift` files stay the
   referenced source of the feature itself (descriptor, scale, affine shape).
-- **Presence**: `has_keypoints_xy = true`. Required in every version 17 file,
-  of either mode: a writer refuses a `sift_files` file without it, and a
-  reader and a verifier refuse a version 17 `sift_files` file whose
+- **Presence**: `has_keypoints_xy = true`. Required in every version 17 or
+  18 file, of either mode: a writer refuses a `sift_files` file without it, and
+  a reader and a verifier refuse a version 17 or 18 `sift_files` file whose
   `has_keypoints_xy` is `false` or absent, or that lacks the entry. A version
   16 `sift_files` file may lack it. A reader MAY build the column for such a
   file from `sift[feature_indexes[j]]`, but only when every `.sift` it reads
@@ -2436,7 +2726,7 @@ The inline 2D keypoint for each observation:
   `.sift` with another hash is a different extraction whose feature indexes
   name other features. The column is one row per observation, so a reader
   that cannot resolve every row leaves it absent, and such a file cannot be
-  written as version 17 until the column is supplied.
+  written at the current version until the column is supplied.
 
 The writer rejects a `sift_files` file that also carries the `embedded_patches`
 image-identity column (`images/image_file_hashes`), and an `embedded_patches`
@@ -2528,6 +2818,13 @@ Observations per point:
 - **Constraints**:
   - Sum must equal observation_count
   - Every value must be >= 1 (every 3D point must have at least one observation)
+
+#### `tracks/patch_visibility_y_x_bits.{M}.{B}.uint8.zst` (Optional, version 18+)
+
+Per observation, its visibility bits, one per texel of its point's patch
+square, packed `B = ⌈R² / 8⌉` bytes a row: the second half of the
+[patch surface](#patch-surface-optional-version-18), present exactly with
+`points3d/patch_heights_y_x`, where § "The visibility bits" defines it.
 
 #### `tracks/reference_observations.{N}.int32.zst` (with the patch frame)
 
@@ -3165,7 +3462,7 @@ Binary entry names follow the container's
 - `camera_indexes.18.uint32.zst` → 18 images, uint32 indices
 - `quaternions_wxyz.18.4.float64.zst` → 18 images, 4 components, float64
 
-A `.sfmr` file uses `uint8`, `uint32`, `int32`, `float16`, `float32`, `float64`, and `uint128` (a raw
+A `.sfmr` file uses `int8`, `uint8`, `uint32`, `int32`, `float16`, `float32`, `float64`, and `uint128` (a raw
 16-byte XXH128 digest per element).
 
 ## Integrity Verification
@@ -3221,7 +3518,7 @@ For the structure, a file fails verification when:
   states;
 - `has_feature_indexes` in `tracks/metadata.json` disagrees with
   `feature_source`, an `embedded_patches` file sets `has_keypoints_xy` to
-  `false`, or a version 17 `sift_files` file does not set it to `true`;
+  `false`, or a version 17 or 18 `sift_files` file does not set it to `true`;
 - `keypoints_xy` is not `observation_count` rows of 8 bytes, or a row is not
   finite or lies outside `[0, width) × [0, height)` of its image's camera, the
   constraint [`tracks/keypoints_xy`](#trackskeypoints_xym2float32zst) states;
@@ -3243,6 +3540,14 @@ For the structure, a file fails verification when:
   ([Derived normals](#derived-normals));
 - a version 16 file carries `distance_measurement_count`,
   `measurements_xxh128` or any `measurements/` entry;
+- the patch surface's keys or entries break a rule of
+  [Validity](#validity), or its rows do: a version 16 or 17 file carries
+  either key or either entry, `has_patch_surface` is set without
+  `has_uv_frames`, an entry is missing, unflagged or named with another `N`,
+  `R`, `M` or `B`, the resolution is not a positive integer or differs from
+  the bitmaps', a visibility bit is `1` at an excluded texel or in the
+  padding, a point with a patch has included texels and no included centre
+  texel, or a point at infinity holds a height;
 - `measurements_xxh128` disagrees with whether any kind of measurement is
   present; `measurements/distance/` entries appear without
   `measurements/distance/metadata.json.zst`, top-level
@@ -3289,6 +3594,22 @@ describes. Other parts of this spec are implemented by:
   section metadata are derived. The format crate asserts at compile time that
   it equals `sfmtool_sift_format::THUMBNAIL_SIZE`, and Python sees it as
   `sfmtool.THUMBNAIL_SIZE`, because the SIFT extractors produce the pixels.
+- The patch surface: the columns are `PatchSurfaceColumns`
+  (`SfmrData::patch_surface`), and the codec is `decode_patch_height`,
+  `encode_patch_height`, `PATCH_HEIGHT_EXCLUDED`, `pack_visibility_bits`,
+  `unpack_visibility_bits`, `visibility_row_bytes` and `centre_texels`, in
+  [`patch_surface.rs`](../../crates/sfmtool-sfmr-format/src/patch_surface.rs),
+  whose one validation read, write and verify all call. Python's `read_sfmr`
+  and `write_sfmr` carry the pair as two flat keys, the `(N, R, R)` `int8`
+  `patch_heights_y_x` and the `(M, B)` `uint8` `patch_visibility_y_x_bits`,
+  given together or both `None`, as stored. `SfmrReconstruction` does not
+  carry the pair: `SfmrReconstruction::from_sfmr_data`, and so `load` in Rust
+  and Python, `from_data` and every command and the viewer that open a file
+  through it, refuse a value with a patch surface with
+  `SfmrError::Unsupported` (`ValueError` in Python), saying that this build
+  reads the patch surface in `sfmtool.fileio` and the format crate but cannot
+  yet load it into a reconstruction. The in-memory columns are specified in
+  [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md).
 - The image readings: the columns are `ImageReadingColumns` and their rules
   `validate_image_readings`, which read, write and verify all call
   ([source](../../crates/sfmtool-sfmr-format/src/image_readings.rs)); the
@@ -3697,10 +4018,16 @@ appropriate units (e.g., "xyz: (1234.0, -567.0, 2891.0) mm" instead of bare numb
 ## Version History
 
 One line per version, newest first. sfmtool 0.4.1 is the last release that
-reads versions 1 to 15; this build reads versions 16 and 17
+reads versions 1 to 15; this build reads versions 16 to 18
 ([Format versions](#format-versions)).
 
-- **Version 17**: the current version. Adds the optional `measurements/`
+- **Version 18**: the current version. Adds the optional patch surface,
+  `points3d/patch_heights_y_x` (per-texel height codes on the curve
+  `h = code · (32 + |code|) / 20193`, `−128` excluded) and
+  `tracks/patch_visibility_y_x_bits` (per-observation, per-texel visibility
+  bits), present together, flagged by `has_patch_surface` with
+  `patch_surface_resolution` in `points3d/metadata.json`.
+- **Version 17**: adds the optional `measurements/`
   section, one subdirectory per kind of measurement, with its one kind,
   physical distance measurements between pairs of points observed in images,
   under `measurements/distance/` (`distances`, `endpoints_xy`,

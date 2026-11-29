@@ -5,7 +5,8 @@ versions. It rewrites each `.sfmr`, `.matches`, `.camrig` and `.kdf` file
 below the current version that the current reader reads, at its own path as
 the current version, so that a later release that stops reading that version
 reads every file in the workspace. Today the `.sfmr` reader reads versions 16
-and 17, so the command rewrites version 16 `.sfmr` files as version 17; the
+to 18, so the command rewrites version 16 and 17 `.sfmr` files as version 18,
+which stores no patch surface for them; the
 `.kdf` reader reads versions 3 and 4, so it rewrites version 3 `.kdf` indexes
 as version 4; the `.matches` and `.camrig` readers read only their current
 versions, 10 and 2, so no `.matches` or `.camrig` file is rewritten until one
@@ -88,8 +89,8 @@ The command then runs these phases in order.
    save would give, so a dry run reports it as a run does.
 3. **Rewrite the files**, each atomically at its own path (a temporary file
    beside the target, renamed over it):
-   - a `.sfmr` file below version 17 (version 16) is loaded and saved as
-     version 17. A version 16 `sift_files` file without `tracks/keypoints_xy`
+   - a `.sfmr` file below version 18 (version 16 or 17) is loaded and saved
+     as version 18. A version 16 `sift_files` file without `tracks/keypoints_xy`
      gets the column from its `.sift` files, which have to match the file's
      `sift_content_hashes`; when one is missing or is another extraction the
      file **fails**, with a reason that names that `.sift` file and says to
