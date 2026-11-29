@@ -44,9 +44,9 @@ pub use patch_surface::{
     centre_texels, decode_patch_height, default_visibility_row, encode_patch_height,
     pack_visibility_bits, point_has_patch_surface, points_with_a_patch_surface,
     unpack_visibility_bits, validate_patch_surface, visibility_row_bytes, PatchSurfaceColumns,
-    PatchSurfaceContext, PatchSurfaceStatus, PATCH_HEIGHT_CODING_EXCLUDED_CODE,
-    PATCH_HEIGHT_CODING_FORMULA, PATCH_HEIGHT_CODING_UNIT, PATCH_HEIGHT_EXCLUDED,
-    PATCH_VISIBILITY_CODING_BIT_INDEX, PATCH_VISIBILITY_CODING_BIT_ORDER,
+    PatchSurfaceContext, PatchSurfaceStatus, PATCH_HEIGHT_CODING_EXCLUDED,
+    PATCH_HEIGHT_CODING_EXCLUDED_CODE, PATCH_HEIGHT_CODING_FORMULA, PATCH_HEIGHT_CODING_UNIT,
+    PATCH_HEIGHT_EXCLUDED, PATCH_VISIBILITY_CODING_BIT_INDEX, PATCH_VISIBILITY_CODING_BIT_ORDER,
     PATCH_VISIBILITY_CODING_MEANING, PATCH_VISIBILITY_CODING_PADDING,
 };
 pub use read::{

@@ -117,15 +117,22 @@ pub const PATCH_HEIGHT_CODING_EXCLUDED_CODE: i8 = PATCH_HEIGHT_EXCLUDED;
 /// `points3d/metadata.json`'s `patch_height_coding.formula`: what every other
 /// code stands for.
 pub const PATCH_HEIGHT_CODING_FORMULA: &str =
-    "height = code * (32 + abs(code)) / 20193, for each code from -127 to 127";
+    "height = code * (32 + abs(code)) / 20193 as a real number, for each code from -127 to 127";
+/// `points3d/metadata.json`'s `patch_height_coding.excluded`: what the
+/// excluded code means.
+pub const PATCH_HEIGHT_CODING_EXCLUDED: &str =
+    "a texel holding excluded_code is not part of the patch and has no height";
 /// `points3d/metadata.json`'s `patch_height_coding.unit`: what a height is
-/// measured in, and along which direction.
+/// measured in, from where, and along which direction.
 pub const PATCH_HEIGHT_CODING_UNIT: &str =
-    "patch half-extents sqrt(|u x v|), along the patch normal normalize(u x v)";
+    "patch half-extents sqrt(|cross(u, v)|), measured from the flat patch square along the \
+     patch normal normalize(cross(u, v)), where u and v are the point's rows of \
+     patch_u_halfvec_xyz and patch_v_halfvec_xyz";
 
 /// `tracks/metadata.json`'s `patch_visibility_coding.bit_index`.
 pub const PATCH_VISIBILITY_CODING_BIT_INDEX: &str =
-    "bit i of a row is texel (y, x) of its point's patch, i = y * patch_surface_resolution + x";
+    "bit i of an observation's row is texel (y, x) of its point's patch, \
+     i = y * patch_surface_resolution + x";
 /// `tracks/metadata.json`'s `patch_visibility_coding.bit_order`.
 pub const PATCH_VISIBILITY_CODING_BIT_ORDER: &str =
     "bit i is bit (i mod 8) of byte floor(i / 8) of the row, bit 0 the least significant";
@@ -142,6 +149,7 @@ pub const PATCH_VISIBILITY_CODING_MEANING: &str =
 pub(crate) fn patch_height_coding() -> serde_json::Value {
     serde_json::json!({
         "excluded_code": PATCH_HEIGHT_CODING_EXCLUDED_CODE,
+        "excluded": PATCH_HEIGHT_CODING_EXCLUDED,
         "formula": PATCH_HEIGHT_CODING_FORMULA,
         "unit": PATCH_HEIGHT_CODING_UNIT,
     })
@@ -266,6 +274,19 @@ pub(crate) fn resolve_patch_surface_status(
             })
         })
         .collect()
+}
+
+/// Why `points3d/metadata.json`'s `patch_height_coding` is refused in a file
+/// that flags the patch surface, or `None` where it is exactly
+/// [`patch_height_coding`]. Its presence in a file that does not is
+/// [`patch_surface_keys`]'s to refuse.
+pub(crate) fn patch_height_coding_error(points3d_meta: &serde_json::Value) -> Option<String> {
+    coding_error(
+        "points3d/metadata.json",
+        "patch_height_coding",
+        points3d_meta.get("patch_height_coding"),
+        &patch_height_coding(),
+    )
 }
 
 /// Why `tracks/metadata.json`'s `patch_visibility_coding` is refused in a
@@ -562,10 +583,12 @@ pub(crate) struct PatchSurfaceKeys {
 /// A file before [`crate::PATCH_SURFACE_FORMAT_VERSION`] carries none of the
 /// keys, since no writer of those versions wrote them. From that version, a
 /// missing flag is `false` and a missing resolution `null`; with the flag
-/// `true` the resolution is a positive integer, `patch_surface_status_names`
-/// a legend [`read_patch_surface_status_legend`] reads and
-/// `patch_height_coding` exactly [`patch_height_coding`]; with it `false` the
-/// resolution is `null` and the legend and the coding are absent.
+/// `true` the resolution is a positive integer; with it `false` the
+/// resolution is `null` and the legend and the coding are absent. With the
+/// flag `true`, the legend is read where the status codes are
+/// ([`read_patch_surface_status_legend`]) and the coding is checked by
+/// [`patch_height_coding_error`], so a file whose legend or coding is refused
+/// is still one that holds a patch surface.
 pub(crate) fn patch_surface_keys(
     points3d_meta: &serde_json::Value,
     version: u32,
@@ -638,15 +661,6 @@ pub(crate) fn patch_surface_keys(
                 resolution.map_or("missing".to_string(), |v| v.to_string())
             )
         })?;
-    read_patch_surface_status_legend(points3d_meta)?;
-    if let Some(e) = coding_error(
-        "points3d/metadata.json",
-        "patch_height_coding",
-        coding,
-        &patch_height_coding(),
-    ) {
-        return Err(e);
-    }
     Ok(PatchSurfaceKeys {
         flagged,
         resolution: Some(r),

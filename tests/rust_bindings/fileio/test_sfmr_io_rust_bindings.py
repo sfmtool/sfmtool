@@ -591,10 +591,13 @@ class TestPatchSurface:
         assert points3d["patch_surface_status_names"] == ["unmeasured", "measured"]
         assert points3d["patch_height_coding"] == {
             "excluded_code": -128,
-            "formula": "height = code * (32 + abs(code)) / 20193, "
+            "excluded": "a texel holding excluded_code is not part of the patch "
+            "and has no height",
+            "formula": "height = code * (32 + abs(code)) / 20193 as a real number, "
             "for each code from -127 to 127",
-            "unit": "patch half-extents sqrt(|u x v|), "
-            "along the patch normal normalize(u x v)",
+            "unit": "patch half-extents sqrt(|cross(u, v)|), measured from the flat "
+            "patch square along the patch normal normalize(cross(u, v)), where u and v "
+            "are the point's rows of patch_u_halfvec_xyz and patch_v_halfvec_xyz",
         }
         assert set(tracks["patch_visibility_coding"]) == {
             "bit_index",

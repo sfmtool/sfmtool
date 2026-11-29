@@ -618,9 +618,10 @@ struct PointsVerified {
     has_uv_frames: bool,
     /// The patch surface's `R`, the raw height entry and the status entry
     /// resolved through its legend onto the canonical numbering, where the
-    /// section flags the patch surface, holds the entries its keys name and
-    /// its legend resolves every code.
-    surface: Option<(usize, Vec<u8>, Vec<u8>)>,
+    /// section flags the patch surface and holds the entries its keys name;
+    /// the statuses are `None` where the legend does not resolve every code,
+    /// which is reported where it is read.
+    surface: Option<(usize, Vec<u8>, Option<Vec<u8>>)>,
     /// Whether `points3d/metadata.json` flags the patch surface, which says
     /// whether `tracks/metadata.json` states the visibility coding.
     surface_flagged: bool,
@@ -648,7 +649,7 @@ fn check_patch_surface(
     points: &PointsVerified,
     tracks: &TracksVerified,
 ) -> Result<(), String> {
-    let (Some((r, heights_raw, status_raw)), Some(bits_raw)) =
+    let (Some((r, heights_raw, Some(status_raw))), Some(bits_raw)) =
         (&points.surface, &tracks.visibility_raw)
     else {
         return Ok(());
@@ -753,7 +754,10 @@ fn verify_points3d_section<R: Read + Seek>(
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
     // The patch surface's keys; keys that are refused are reported, and the
-    // file is then checked as one without a patch surface.
+    // file is then checked as one without a patch surface. A file that flags
+    // the surface stays flagged whatever its height coding and its status
+    // legend hold: each is reported once, where it is read, and only the
+    // checks that need it are skipped.
     let surface_keys = crate::patch_surface::patch_surface_keys(&points3d_meta, metadata.version)
         .unwrap_or_else(|e| {
             errors.push(e);
@@ -774,6 +778,11 @@ fn verify_points3d_section<R: Read + Seek>(
         }
         .presence_violations(),
     );
+    if surface_keys.flagged {
+        errors.extend(crate::patch_surface::patch_height_coding_error(
+            &points3d_meta,
+        ));
+    }
     let names: Vec<String> = archive
         .file_names()
         .map(|n| n.map(|n| n.into_owned()))
@@ -884,12 +893,12 @@ fn verify_points3d_section<R: Read + Seek>(
             match crate::patch_surface::read_patch_surface_status_legend(&points3d_meta).and_then(
                 |legend| crate::patch_surface::resolve_patch_surface_status(&status, &legend),
             ) {
-                Ok(status) => Some((r, raw, status)),
+                Ok(status) => Some((r, raw, Some(status))),
                 // Reported here; the rows are not checked against codes that
-                // say nothing.
+                // say nothing, and the rest of the surface is read as usual.
                 Err(e) => {
                     errors.push(e);
-                    None
+                    Some((r, raw, None))
                 }
             }
         }

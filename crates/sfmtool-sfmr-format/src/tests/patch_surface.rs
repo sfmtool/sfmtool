@@ -1249,16 +1249,20 @@ fn a_written_file_states_the_legend_and_the_codings() {
         points3d["patch_height_coding"],
         serde_json::json!({
             "excluded_code": -128,
-            "formula": "height = code * (32 + abs(code)) / 20193, for each code from -127 to 127",
-            "unit": "patch half-extents sqrt(|u x v|), along the patch normal normalize(u x v)",
+            "excluded": "a texel holding excluded_code is not part of the patch and has no height",
+            "formula": "height = code * (32 + abs(code)) / 20193 as a real number, \
+                        for each code from -127 to 127",
+            "unit": "patch half-extents sqrt(|cross(u, v)|), measured from the flat patch \
+                     square along the patch normal normalize(cross(u, v)), where u and v are \
+                     the point's rows of patch_u_halfvec_xyz and patch_v_halfvec_xyz",
         })
     );
     let tracks = super::read_json_entry_of(&path, "tracks/metadata.json.zst");
     assert_eq!(
         tracks["patch_visibility_coding"],
         serde_json::json!({
-            "bit_index": "bit i of a row is texel (y, x) of its point's patch, \
-                          i = y * patch_surface_resolution + x",
+            "bit_index": "bit i of an observation's row is texel (y, x) of its point's \
+                          patch, i = y * patch_surface_resolution + x",
             "bit_order": "bit i is bit (i mod 8) of byte floor(i / 8) of the row, \
                           bit 0 the least significant",
             "padding": "the bits of the last byte of a row after the last texel are 0",
@@ -1502,5 +1506,62 @@ fn a_version_16_or_17_file_with_the_legend_or_a_coding_is_refused() {
             );
             assert_refused(&bad, &format!("{key} (introduced in version 18)"));
         }
+    }
+}
+
+/// A refused legend or coding is reported once, by the verifier as the only
+/// error, and the file is still read as one that holds a patch surface: no
+/// line says its flag is unset or its entries are unflagged, and its hashes,
+/// restamped here, agree.
+#[test]
+fn a_refused_legend_or_coding_is_the_verifier_s_only_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let good = written(&mut surfaced_test_data(), tmp.path(), "good.sfmr");
+    type Edit = fn(&mut serde_json::Value);
+    let cases: [(&str, Edit, &str); 4] = [
+        (
+            "points3d/metadata.json.zst",
+            |m| {
+                m.as_object_mut()
+                    .unwrap()
+                    .remove("patch_surface_status_names");
+            },
+            "carries no patch_surface_status_names",
+        ),
+        (
+            "points3d/metadata.json.zst",
+            |m| m["patch_surface_status_names"] = serde_json::json!(["unmeasured", "guessed"]),
+            "patch_surface_status_names[1] is \"guessed\"",
+        ),
+        (
+            "points3d/metadata.json.zst",
+            |m| m["patch_height_coding"]["unit"] = "metres".into(),
+            "points3d/metadata.json's patch_height_coding.unit is \"metres\"",
+        ),
+        (
+            "tracks/metadata.json.zst",
+            |m| m["patch_visibility_coding"]["bit_order"] = "most significant first".into(),
+            "tracks/metadata.json's patch_visibility_coding.bit_order is",
+        ),
+    ];
+    for (k, (entry, edit, expected)) in cases.into_iter().enumerate() {
+        let mut entries = decompressed_entries(&good);
+        for (name, raw) in entries.iter_mut() {
+            if name == entry {
+                let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+                edit(&mut json);
+                *raw = serde_json::to_vec(&json).unwrap();
+            }
+        }
+        let bad = tmp.path().join(format!("bad{k}.sfmr"));
+        write_restamped(&entries, &bad);
+        let (valid, errors) = verify_sfmr(&bad).unwrap();
+        assert!(!valid, "{expected}");
+        assert_eq!(errors.len(), 1, "{expected}: {errors:?}");
+        assert!(errors[0].contains(expected), "{expected}: {errors:?}");
+        assert!(
+            !errors[0].contains("does not set has_patch_surface"),
+            "{errors:?}"
+        );
     }
 }

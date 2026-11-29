@@ -903,6 +903,11 @@ fn read_points_section(
     ) {
         return Err(SfmrError::InvalidFormat(e));
     }
+    if surface_keys.flagged {
+        if let Some(e) = crate::patch_surface::patch_height_coding_error(points3d_meta) {
+            return Err(SfmrError::InvalidFormat(e));
+        }
+    }
     // The patch surface's three entries, named by its resolution key; the
     // height field and the status are read here and the visibility bits with
     // the tracks.

@@ -1801,8 +1801,9 @@ already normalised.
   "patch_surface_status_names": ["unmeasured", "measured"],
   "patch_height_coding": {
     "excluded_code": -128,
-    "formula": "height = code * (32 + abs(code)) / 20193, for each code from -127 to 127",
-    "unit": "patch half-extents sqrt(|u x v|), along the patch normal normalize(u x v)"
+    "excluded": "a texel holding excluded_code is not part of the patch and has no height",
+    "formula": "height = code * (32 + abs(code)) / 20193 as a real number, for each code from -127 to 127",
+    "unit": "patch half-extents sqrt(|cross(u, v)|), measured from the flat patch square along the patch normal normalize(cross(u, v)), where u and v are the point's rows of patch_u_halfvec_xyz and patch_v_halfvec_xyz"
   }
 }
 ```
@@ -2490,8 +2491,9 @@ and `127`. A decoder evaluates the formula, or a 256-entry table of it.
 ```json
 {
   "excluded_code": -128,
-  "formula": "height = code * (32 + abs(code)) / 20193, for each code from -127 to 127",
-  "unit": "patch half-extents sqrt(|u x v|), along the patch normal normalize(u x v)"
+  "excluded": "a texel holding excluded_code is not part of the patch and has no height",
+  "formula": "height = code * (32 + abs(code)) / 20193 as a real number, for each code from -127 to 127",
+  "unit": "patch half-extents sqrt(|cross(u, v)|), measured from the flat patch square along the patch normal normalize(cross(u, v)), where u and v are the point's rows of patch_u_halfvec_xyz and patch_v_halfvec_xyz"
 }
 ```
 
@@ -2599,7 +2601,7 @@ padding and are `0`. `tracks/metadata.json` states the packing in the file as
 
 ```json
 {
-  "bit_index": "bit i of a row is texel (y, x) of its point's patch, i = y * patch_surface_resolution + x",
+  "bit_index": "bit i of an observation's row is texel (y, x) of its point's patch, i = y * patch_surface_resolution + x",
   "bit_order": "bit i is bit (i mod 8) of byte floor(i / 8) of the row, bit 0 the least significant",
   "padding": "the bits of the last byte of a row after the last texel are 0",
   "meaning": "1 where the observation's photograph shows the patch's surface at the texel, 0 elsewhere and at every excluded texel"
