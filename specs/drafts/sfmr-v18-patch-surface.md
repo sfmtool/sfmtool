@@ -432,7 +432,8 @@ them true (proposed, except where marked decided):
   [Exclusion and bits from the old grid](#exclusion-and-bits-from-the-old-grid-proposed)
   says, and an included one its height by the interpolation rule, with the
   coordinates clamped to the old texel centres. Where the result has an
-  included texel but no included centre texel, or a height over `1`, the
+  included texel but no included centre texel, or a height that is not
+  finite or whose magnitude is over `1`, the
   [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
   applies.
 - **Restoring the gauge after a slide** (proposed). A resize keeps the centre
@@ -445,7 +446,8 @@ them true (proposed, except where marked decided):
   other move of the point. A patch with no included texel has no centre
   height; its texels stay excluded and the point does not move. Where the
   resampled field has an included texel but no included centre texel, or a
-  height after the subtraction has a magnitude over `1`, the
+  height after the subtraction that is not finite or whose magnitude is over
+  `1`, the
   [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
   applies.
 - **Spinning the patch about its normal** turns the texel grid, and resamples
@@ -458,7 +460,7 @@ them true (proposed, except where marked decided):
   tilt into the heights (resamples the old surface into the new frame), with
   the [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
   where that leaves an included texel but no included centre texel, or a
-  height over `1`. What an invalidated field stores is proposed: the flat default,
+  height that is not finite or whose magnitude is over `1`. What an invalidated field stores is proposed: the flat default,
   every texel included at height `0` and every bit `1`, which is what a
   version 17 file reads as.
 - **Converting a point between finite and infinity** sets every included
@@ -696,7 +698,8 @@ lists, landed together:
   gauge and accept a centre height that is not `0`. For every edit that
   resamples the field (a slide, a resize, a spin, a change of `R`, a folded
   tilt), the flat default is proposed where the result has an included
-  texel but no included centre texel, or a height over `1`; the alternative is to refuse the edit
+  texel but no included centre texel, or a height that is not finite or
+  whose magnitude is over `1`; the alternative is to refuse the edit
   instead. For an edit that sets texels directly, refusal is proposed. The
   choice for resampling edits is the maintainer's.
 - **What a tilt stores.** The flat default is proposed. The alternatives are
