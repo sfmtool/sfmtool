@@ -78,9 +78,10 @@ impl PointSet {
 `carry_patch_surface_rows` and `carry_visibility_row` are the one place that
 decides what an edit does to a patch, given its frame before and after the
 edit and its old rows; everything else moves rows. They take the old and new
-frame rather than a flag because a later rule for a frame that changed a
-little resamples the old rows into the new frame, and the frames are what it
-needs. An edit that produces a reconstruction from another builds its new
+frame rather than a flag because resampling the old rows into a frame that
+changed a little, which
+[drafts/sfmr-v18-patch-surface.md § Resampling the rows of a moved patch](../../drafts/sfmr-v18-patch-surface.md#resampling-the-rows-of-a-moved-patch)
+proposes, needs the frames. An edit that produces a reconstruction from another builds its new
 point set, then calls `carry_patch_surface` with the old point each new point
 is and the old observation each new observation is (`None` for one the edit
 made), and the point set holds the surface the rule leaves. An edit that keeps
