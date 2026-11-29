@@ -557,9 +557,10 @@ impl PointSet {
     /// Make every patch unmeasured at the resolution of the bitmaps a save
     /// writes ([`Self::saved_patch_bitmap_resolution`]), where that differs
     /// from the surface's: the field and the bitmap share one texel grid, and
-    /// a grid of another size says nothing about the old field's texels. For a writer that replaces the bitmap column. Nothing
-    /// changes where the resolutions agree, where there are no saved bitmaps,
-    /// or where the set holds no surface.
+    /// a grid of another size says nothing about the old field's texels. For
+    /// a writer that replaces the bitmap column. Nothing changes where the
+    /// resolutions agree, where there are no saved bitmaps, or where the set
+    /// holds no surface.
     pub fn reset_patch_surface_to_bitmap_resolution(&mut self) {
         let (Some(surface), Some(r)) = (
             self.patch_surface.as_deref(),

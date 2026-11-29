@@ -119,9 +119,9 @@ frame, every texel included at height `0` and every texel's visibility bit
 17 file that carries any of the three entries, or either key in
 `points3d/metadata.json` (even `false` or `null`), since no writer of those
 versions wrote them; every reader refuses the entries, which their names
-show, and `read_sfmr` and `verify_sfmr` the keys. The version changed because a version 17 reader does not know the
-entries: it would read a file with a patch surface as one without, and drop
-the surface on a re-save. Version 17 is unreleased (sfmtool 0.4.1 writes
+show, and `read_sfmr` and `verify_sfmr` the keys. The version changed
+because a version 17 reader does not know the entries: it would read a file
+with a patch surface as one without, and drop the surface on a re-save. Version 17 is unreleased (sfmtool 0.4.1 writes
 version 16), but the checked-in `seattle_backyard_ground_truth_v01.sfmr` and
 the development builds that wrote it are at version 17, so the change took a
 new version rather than changing version 17 in place.
@@ -2559,7 +2559,7 @@ tracks it was handed moves each row with its observation.
   point, finite or at infinity, has a patch surface. It is unmeasured, and its
   height row and the visibility rows of its observations are all zero, and
   are not read. The rows are fixed so that equal content has equal bytes.
-  The rows of an unmeasured point are so the default rows where it has a
+  So the rows of an unmeasured point are the default rows where it has a
   patch surface and zero rows where it has none.
 
 ##### Beside the rest of the file
@@ -2574,8 +2574,8 @@ tracks it was handed moves each row with its observation.
 - **The point and its frame.** The field is stated in the patch frame's
   coordinates, so a change to the frame (moving the point off its surface,
   resizing, turning or reversing the frame) changes what every stored code
-  means. Presence is a property of the file: it carries both arrays for every
-  point, or neither. A writer that changes one point's frame in a file that
+  means. Presence is a property of the file: it carries the three entries
+  for every point, or none of them. A writer that changes one point's frame in a file that
   carries the patch surface stores, in that point's rows and status, either
   the measured surface the new frame's patch is or the point unmeasured, with
   its default rows.
@@ -2642,9 +2642,8 @@ not checked against the field.
 Raw, `R² + 1` bytes per point and `⌈R² / 8⌉` per observation: 577 and 72 at
 `R = 24`, 145 and 18 at `R = 12`. A file whose every point is unmeasured
 stores the height array, with zstd at level 3, in under 0.1 byte per point;
-measured fields
-take far more, about 290 to 410 bytes per point at `R = 24`, which roughly
-doubles a minimal file
+measured fields take far more, about 290 to 410 bytes per point at `R = 24`,
+which roughly doubles a minimal file
 ([sfmr-v18-patch-surface.md § Measured size](../drafts/sfmr-v18-patch-surface.md#measured-size)).
 
 ### 9. Tracks

@@ -9,10 +9,9 @@ which says how the in-memory reconstruction holds it and keeps, resamples or
 leaves unmeasured each patch through every edit. This draft holds what that
 version still owes and is not built. Decided:
 - in a file that carries the patch surface, bitmap texel `(y, x)` is the
-  colour of the
-  patch's surface at field texel `(y, x)`: the reference observation's
-  photograph where that texel's place on the surface projects. With every
-  height `0` this is the bitmap the format defines today;
+  colour of the patch's surface at field texel `(y, x)`: the reference
+  observation's photograph where that texel's place on the surface projects.
+  With every height `0` this is the bitmap the format defines today;
 - the observation readings are redefined over the included, visible texels
   of a render that follows the surface.
 
@@ -70,8 +69,9 @@ with its height, on the patch re-anchored on the reference's keypoint as the
 format spec re-anchors the square; not where the flat square's point at
 `(s, t)` projects. With every height `0` that is the bitmap the format spec
 defines, so a file without the patch surface, or a patch with the default
-rows (every unmeasured patch among them), holds the bitmaps it holds today. A writer that fills the bitmap by rendering through the flat
-square stores an approximation of it. At an excluded texel no colour is
+rows (every unmeasured patch among them), holds the bitmaps it holds today.
+A writer that fills the bitmap by rendering through the flat square stores an
+approximation of it. At an excluded texel no colour is
 defined: a writer stores alpha `0` there, the format's mark for a sample that
 carries no data, and a reader reads no colour there whatever the bytes hold
 (proposed); no file is refused for those bytes. This defines a bitmap that is
@@ -135,8 +135,8 @@ made from 4K photographs.
   Smoother heights would cost less; that is not measured.
 - In the mapping, 0.7% to 20% of the patches had a height out of range, and
   up to 18% on the large reconstruction no included centre texel; those were
-  stored with the default rows. The curve's round-trip error on the measured heights
-  was at most 0.0069 half-extents (RMS 0.0009 to 0.0015).
+  stored with the default rows. The curve's round-trip error on the measured
+  heights was at most 0.0069 half-extents (RMS 0.0009 to 0.0015).
 
 At `R = 24` the patch surface roughly doubles a minimal file when every patch
 carries a measured field.

@@ -178,6 +178,14 @@ fn a_record_agrees_with_itself_and_with_nothing_that_moved() {
     let mut moved = record.clone();
     moved.patch_bitmap.as_mut().expect("the column")[[0, 0, 0]] ^= 1;
     assert!(!moved.agrees_with(&record), "the bitmap");
+    let mut measured = record.clone();
+    measured.patch_surface_status = Some(PatchSurfaceStatus::Measured);
+    let mut unmeasured = record.clone();
+    unmeasured.patch_surface_status = Some(PatchSurfaceStatus::Unmeasured);
+    assert!(
+        !unmeasured.agrees_with(&measured),
+        "the patch surface status"
+    );
     let mut moved = record.clone();
     moved.normal_confidence = Some(41);
     assert!(!moved.agrees_with(&record), "the normal confidence");

@@ -254,7 +254,8 @@ impl SfmrReconstruction {
         }
         out.rebuild_derived_fields();
         // A patch whose frame the cloud rebuilt as it was keeps its rows; any
-        // other is kept, resampled into its new frame or reset by the rule.
+        // other is carried by the rule (kept, resampled into its new frame or
+        // left unmeasured).
         out.point_set
             .carry_patch_surface_in_place(
                 &self.point_set,

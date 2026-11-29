@@ -97,6 +97,14 @@ definition, or retiring an optional key that current readers skip at every
 version, as `.sfmr` retired the version 9 `lineage` key with no version change
 ([sfmr-file-format.md § The retired `lineage` key](sfmr-file-format.md#the-retired-lineage-key)).
 
+A version no release wrote may change in place, keeping its number, where no
+file under `test-data/` holds what the change affects: no release reads that
+version ([The read window](#the-read-window)), so the only files a reader of
+the changed version refuses are ones development builds wrote. Where a
+checked-in file holds it, the change takes a new version, as `.sfmr` version
+18 did rather than changing version 17
+([sfmr-file-format.md § Version 17 → Version 18](sfmr-file-format.md#version-17--version-18)).
+
 ## What a version change consists of
 
 One change, landed together:

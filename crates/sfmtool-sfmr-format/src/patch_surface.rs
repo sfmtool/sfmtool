@@ -188,8 +188,8 @@ pub fn unpack_visibility_bits(row: &[u8], texel_count: usize) -> Vec<bool> {
 /// non-zero `u`, [`crate::patch_frame_is_stored`]) and `u × v` gives a normal
 /// ([`crate::patch_normal`]). A **point with no patch surface**, one that
 /// stores no patch or whose patch frame is degenerate, is unmeasured and
-/// stores zero rows in the height and visibility arrays. The one definition the validation and
-/// [`PatchSurfaceColumns::default_rows`] read.
+/// stores zero rows in the height and visibility arrays. The one definition
+/// the validation and [`PatchSurfaceColumns::default_rows`] read.
 pub fn point_has_patch_surface(u: [f32; 3], v: [f32; 3]) -> bool {
     crate::patch_frame_is_stored(u) && crate::patch_normal(u, v).is_some()
 }
