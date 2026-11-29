@@ -269,7 +269,7 @@ fn a_file_without_the_pair_writes_both_keys_and_reads_none() {
 fn default_rows_are_stored_as_handed() {
     let tmp = tempfile::tempdir().unwrap();
     let mut data = surfaced_test_data();
-    let default = super::default_surface(&data, R).unwrap();
+    let default = super::unmeasured_surface(&data, R).unwrap();
     assert!(default.heights_y_x.iter().all(|&c| c == 0));
     assert!(default.visibility_y_x_bits.iter().all(|&b| b == 0xFF));
     assert!(default.status.iter().all(|&s| s == UNMEASURED));
@@ -289,7 +289,7 @@ fn default_rows_are_stored_as_handed() {
 fn a_measured_point_with_the_default_rows_round_trips_as_measured() {
     let tmp = tempfile::tempdir().unwrap();
     let mut data = surfaced_test_data();
-    let mut surface = super::default_surface(&data, R).unwrap();
+    let mut surface = super::unmeasured_surface(&data, R).unwrap();
     surface.status[3] = MEASURED;
     data.patch_surface = Some(surface.clone());
     let path = written(&mut data, tmp.path(), "measured_default.sfmr");
@@ -629,7 +629,7 @@ fn the_writer_refuses_what_the_format_refuses() {
 
     // The resolution is the bitmaps'.
     let mut data = surfaced_test_data();
-    data.patch_surface = super::default_surface(&data, 3);
+    data.patch_surface = super::unmeasured_surface(&data, 3);
     refused(
         data,
         "patch_surface_resolution 3 differs from patch_bitmap_resolution 4",
@@ -727,7 +727,7 @@ fn a_padding_bit_is_refused_by_the_writer_the_reader_and_the_verifier() {
     let tmp = tempfile::tempdir().unwrap();
     let mut data = surfaced_test_data();
     data.patch_bitmaps_y_x_rgba = None;
-    data.patch_surface = super::default_surface(&data, 3);
+    data.patch_surface = super::unmeasured_surface(&data, 3);
     let path = written(&mut data, tmp.path(), "r3.sfmr");
     assert_eq!(read_sfmr(&path).unwrap().patch_surface, data.patch_surface);
     assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
@@ -990,7 +990,7 @@ fn default_rows_give_zero_rows_to_points_with_no_patch_surface() {
         .row_mut(1)
         .fill(0.0);
     data.positions_xyzw[[3, 3]] = 0.0;
-    let surface = super::default_surface(&data, R).unwrap();
+    let surface = super::unmeasured_surface(&data, R).unwrap();
     // Point 1's observations are 2, 3 and 4.
     for j in 0..8 {
         let expect = if (2..=4).contains(&j) { 0 } else { 0xFF };
@@ -1083,7 +1083,7 @@ fn a_point_with_no_patch_surface_stores_zero_rows() {
         )
         .unwrap();
         assert_eq!(has_patch, vec![true, true, false, true, true], "{f}");
-        let default = super::default_surface(&data, R).unwrap();
+        let default = super::unmeasured_surface(&data, R).unwrap();
         assert!(
             default.visibility_y_x_bits.row(5).iter().all(|&b| b == 0),
             "{f}"

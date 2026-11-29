@@ -784,7 +784,7 @@ fn relabel_version(src: &std::path::Path, dst: &std::path::Path, version: u64) {
 /// The patch surface of `data` at resolution `r` whose every point is
 /// unmeasured: zero rows for the points with no patch surface and their
 /// observations, the default rows for the rest.
-pub(crate) fn default_surface(data: &SfmrData, r: usize) -> Option<PatchSurfaceColumns> {
+pub(crate) fn unmeasured_surface(data: &SfmrData, r: usize) -> Option<PatchSurfaceColumns> {
     let u = data.patch_u_halfvec_xyz.as_ref()?;
     let v = data.patch_v_halfvec_xyz.as_ref()?;
     let has_patch = points_with_a_patch_surface(u.as_slice()?, v.as_slice()?)?;
@@ -3600,7 +3600,7 @@ fn archive_entry_names_pin_call_sites() {
     data.patch_u_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.1, 0.0, 0.0][c]));
     data.patch_v_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.0, 0.1, 0.0][c]));
     data.reference_observations = Some(Array1::from_vec(vec![0; 5]));
-    data.patch_surface = default_surface(&data, 9);
+    data.patch_surface = unmeasured_surface(&data, 9);
     write_sfmr(&path, &mut data).unwrap();
 
     let f = std::fs::File::open(&path).unwrap();
@@ -3681,7 +3681,7 @@ fn data_with_every_optional_column() -> SfmrData {
             ((p * 17 + y * 5 + x * 3 + c) % 256) as u8
         }));
     data.reference_observations = Some(Array1::from_vec(vec![0, 1, 0, -1, 0]));
-    data.patch_surface = default_surface(&data, 2);
+    data.patch_surface = unmeasured_surface(&data, 2);
     with_point_constraints(&mut data);
     // The per-image adjustment columns, at zero.
     data.cameras[0].per_image_adjustments = vec!["focal".into(), "principal_point".into()];

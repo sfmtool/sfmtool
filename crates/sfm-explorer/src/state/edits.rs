@@ -2083,7 +2083,7 @@ impl AppState {
                     // grid.
                     converted
                         .point_set
-                        .reset_patch_surface_to_bitmap_resolution();
+                        .make_patch_surface_unmeasured_at_bitmap_resolution();
                 }
                 Ok(None) => {}
                 Err(PhotographReadError::Cancelled) => return Finished::Cancelled,

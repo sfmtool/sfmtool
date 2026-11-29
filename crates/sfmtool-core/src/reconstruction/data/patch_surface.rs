@@ -561,7 +561,7 @@ impl PointSet {
     /// a writer that replaces the bitmap column. Nothing changes where the
     /// resolutions agree, where there are no saved bitmaps, or where the set
     /// holds no surface.
-    pub fn reset_patch_surface_to_bitmap_resolution(&mut self) {
+    pub fn make_patch_surface_unmeasured_at_bitmap_resolution(&mut self) {
         let (Some(surface), Some(r)) = (
             self.patch_surface.as_deref(),
             self.saved_patch_bitmap_resolution(),

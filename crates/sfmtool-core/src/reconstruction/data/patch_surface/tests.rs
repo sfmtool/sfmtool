@@ -890,7 +890,7 @@ fn bitmaps_at_another_resolution_leave_every_patch_unmeasured_at_theirs() {
     assert_eq!(out.patch_surface().unwrap().resolution, 4);
     out.patch_bitmaps_for_display = false;
     out.validate_patch_columns().unwrap_err();
-    out.reset_patch_surface_to_bitmap_resolution();
+    out.make_patch_surface_unmeasured_at_bitmap_resolution();
     let surface = out.patch_surface().unwrap();
     assert_eq!(surface.resolution, 3);
     for p in 0..n {

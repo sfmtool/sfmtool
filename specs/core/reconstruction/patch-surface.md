@@ -89,7 +89,7 @@ impl PointSet {
         edit: PatchFrameEdit,
         progress: &Progress<'_>,
     ) -> Result<(), Cancelled>;
-    pub fn reset_patch_surface_to_bitmap_resolution(&mut self);
+    pub fn make_patch_surface_unmeasured_at_bitmap_resolution(&mut self);
 }
 ```
 
@@ -199,8 +199,8 @@ to decide that:
   new point is.
 - **Resolution.** The field and the bitmap share one texel grid, so a writer
   that replaces the bitmaps a save writes with ones at another resolution
-  calls `reset_patch_surface_to_bitmap_resolution`, which leaves every patch
-  unmeasured at the bitmaps' resolution. `carry_patch_surface` does the same
+  calls `make_patch_surface_unmeasured_at_bitmap_resolution`, which leaves
+  every patch unmeasured at the bitmaps' resolution. `carry_patch_surface` does the same
   when the new value's saved bitmaps are at another resolution than the old
   surface. The display render that fills a value with frames and no bitmaps
   renders at the surface's resolution
