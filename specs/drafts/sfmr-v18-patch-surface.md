@@ -16,7 +16,7 @@ implemented. Decided:
 - the visibility bit of an observation at a texel says whether that
   observation's photograph shows the surface there, and is `0` at every
   excluded texel. A new observation's bits are `1` at every included texel,
-  and so is every bit a writer with no visibility information writes;
+  and so are the bits a writer with no visibility information writes;
 - the field's grid resolution equals the patch bitmaps' resolution whenever a
   file has bitmaps;
 - the pair cannot be regenerated cheaply from the photographs, so it is part
@@ -77,7 +77,7 @@ proposed):
 
 `N` is the point count, `M` the observation count and `R` the
 `patch_surface_resolution` key below. The file-structure tree of the format
-spec gains the two lines in their sorted places:
+spec gains two lines:
 
 ```
 ├── points3d/
@@ -191,15 +191,22 @@ against the two neighbouring midpoints; step 3 defines the answer. Over `10^5`
 random heights in `[−1, 1]` the count, the nearest code with ties to the
 smaller magnitude, and the closed form agree.
 
+No midpoint is a binary64 value, so the rule gives the nearest code exactly
+only when the product of step 2 is exact. It is for a `float32` height (24
+bits of significand times a 16-bit integer). For a `binary64` height just
+above a midpoint, within half a unit in the last place of `a`, the product
+can round onto the midpoint's integer and step 3 then gives the smaller
+code; this happens at the `binary64` value nearest many of the midpoints. The result is still the same on every platform.
+
 ### Why a curve, and why these numbers
 
 These are estimates from the geometry, not measurements.
 
 - **Precision near zero.** A height error `δ` half-extents moves a texel's
-  render in a photograph by about `δ · E · tan θ` pixels, `E` the patch's
-  half-extent in that photograph's pixels and `θ` the view angle. For a
-  20-pixel half-extent seen at 45°, an error of 0.005 half-extents is 0.1
-  pixel. The heights of a nearly flat patch, the common case, lie near zero,
+  render in a photograph by about `δ · E · sin θ` pixels, `E` the patch's
+  half-extent in that photograph's pixels across the line of sight and `θ`
+  the angle between the view's ray and the normal. For a 20-pixel
+  half-extent seen at 45°, an error of 0.005 half-extents is 0.07 pixel. The heights of a nearly flat patch, the common case, lie near zero,
   where the curve's step is 0.00163 half-extents, so its rounding error is
   under 0.0009. A linear code over `±1` would have a step of
   `2 / 254 ≈ 0.0079` everywhere.
@@ -308,7 +315,8 @@ refuse a file where:
 
 - the flag is `true` and either entry is missing, or the flag is `false` and
   either entry is present;
-- `patch_surface_resolution` is missing, not a positive integer, or does not
+- with the flag `true`, `patch_surface_resolution` is missing, not a
+  positive integer, or does not
   match the `R` in the height field's entry name, or `B` in the visibility
   entry's name is not `⌈R² / 8⌉`;
 - `has_patch_bitmaps` is `true` and `patch_surface_resolution` differs from
@@ -340,8 +348,9 @@ Both entries participate in their section hashes when present, each in its
 lexicographic slot (proposed names, so proposed slots):
 
 - **`points3d_xxh128`**: `patch_heights_y_x` after `patch_bitmaps_y_x_rgba`
-  (after `normals_xyz`, `normal_confidence` or `metadata.json`, whichever is
-  last present, when the bitmaps are absent) and before `patch_u_halfvec_xyz`.
+  (after `normal_confidence`, or `metadata.json` without it, when the bitmaps
+  are absent; `normals_xyz` is never present beside the patch frame) and
+  before `patch_u_halfvec_xyz`.
 - **`tracks_xxh128`**: `patch_visibility_y_x_bits` after `observation_counts`
   and before `plain_bitmap_zncc_deficit` (before `point_indexes` when the
   readings are absent).
@@ -396,9 +405,9 @@ them true (proposed, except where marked decided):
 - **Spinning the patch about its normal** turns the texel grid, and resamples
   the field and the bits the same way.
 - **Reversing the normal** negates every height and leaves the excluded code.
-  A reversal that changes the frame's axes also moves the texels
-  with them, so that each texel keeps its world position: negating `v`
-  reverses the rows, for example.
+  Since the normal is the frame's `u × v`, a reversal changes the frame's
+  axes, and the texels move with them, so that each texel keeps its world
+  position: negating `v` reverses the rows, for example.
 - **Tilting the normal** invalidates the field, unless the writer folds the
   tilt into the heights (resamples the old surface into the new frame).
   What an invalidated field stores is proposed: the flat default,
@@ -408,7 +417,7 @@ them true (proposed, except where marked decided):
   texel's height to `0`, keeps the exclusions and keeps the bits.
 - **Zeroing a point's patch frame** zeroes its rows in both arrays.
 - **Adding an observation** gives it a row of `1` at every included texel
-  (decided). **Removing an observation** removes its row (decided).
+  (decided). **Removing an observation** removes its row.
   **Reordering** moves each row with its observation.
 - **Removing a point** removes its height row and its observations' rows.
   **Merging two points** writes the flat default for the merged point unless
@@ -499,7 +508,9 @@ lists, landed together:
    keeping their names, since a file with no patch surface holds the same
    reconstruction.
 7. The format spec: the tree lines, the two entries, the two keys, the
-   presence rule, the hash slots, the minimal-file rule, a
+   presence rule, the hash slots, the minimal-file rule, the current version
+   in § "Format versions" and in the table of
+   [format-versions.md § Where the versions are](../formats/format-versions.md#where-the-versions-are), a
    "Version 17 → Version 18" subsection, `int8` in the list of element types,
    and a Version History line:
 
@@ -532,8 +543,10 @@ lists, landed together:
   measures about six cells across the patch square. If the bitmaps become
   sharper by a larger `R`, the field grows with them. The format spec holds
   one `R` per file and lets it differ between files; the checked-in ground
-  truths store no bitmaps and record their observation readings at 24, and
-  the project's cluster-patches files (`.matches`) are at 12;
+  truths store no bitmaps, and those that record observation readings record
+  them at 24; the project's fleet of cluster-patches files (`.matches`) is at
+  12, as two-tier-patch-density.md records, while `sfm cluster-patches`
+  defaults to 25;
   [two-tier-patch-density.md](two-tier-patch-density.md) proposes a coarse
   and a fine tier over the same half-extent, and
   [sharper-patch-bitmap.md](sharper-patch-bitmap.md) lists choosing `R` per
@@ -556,7 +569,7 @@ lists, landed together:
   measured one look the same. Whether a consumer needs to tell them apart
   (to weight a fit, or to choose which texels to measure again) is open.
 - **Only the patch's own square is stored.** The masked-plane normal reads a
-  square three half-extents wide, so a later run of it gets back only the
+  square three times as wide as the patch, so a later run of it gets back only the
   central ninth of what it read. Whether that makes repeated runs steadier is
   not measured.
 - **How a cell-based normal step would write the field.** A step such as
