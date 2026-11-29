@@ -69,7 +69,8 @@ where
 ///   colors_rgb, reprojection_errors, normals_xyz, normal_confidence,
 ///   point_constraints, constraint_distances, constraint_reference_images,
 ///   patch_u_halfvec_xyz, patch_v_halfvec_xyz, patch_bitmaps_y_x_rgba,
-///   image_indexes, feature_indexes, keypoints_xy, observation_confidence,
+///   patch_heights_y_x, patch_visibility_y_x_bits, image_indexes,
+///   feature_indexes, keypoints_xy, observation_confidence,
 ///   observation_readings (a dict of the eight reading columns and their
 ///   `"options"`, or `None`), point_indexes, observation_counts, reference_observations,
 ///   observed_depth_histogram_counts, thumbnails_y_x_rgb (numpy arrays;
@@ -120,10 +121,13 @@ where
 /// `points3d/point_constraints`, `points3d/constraint_distances` and
 /// `points3d/constraint_reference_images`), the per-point patch frame
 /// (`(P, 3)` float32 `patch_u_halfvec_xyz` / `patch_v_halfvec_xyz` and the
-/// `(P, R, R, 4)` uint8 `patch_bitmaps_y_x_rgba`), the mode-dependent
-/// observation columns, the `(M,)` uint8 `observation_confidence`, and the
-/// `(P,)` int32 `reference_observations`, which is present exactly with the
-/// patch frame.
+/// `(P, R, R, 4)` uint8 `patch_bitmaps_y_x_rgba`), the patch surface (the
+/// `(P, R, R)` int8 `patch_heights_y_x`, one height code per texel with `-128`
+/// for an excluded texel, and the `(M, B)` uint8 `patch_visibility_y_x_bits`,
+/// each observation's visibility bits packed `B = ceil(R² / 8)` bytes a row,
+/// which are present together), the mode-dependent observation columns, the
+/// `(M,)` uint8 `observation_confidence`, and the `(P,)` int32
+/// `reference_observations`, which is present exactly with the patch frame.
 ///
 /// Everything `write_sfmr` stores is emitted here, so
 /// `write_sfmr(out, read_sfmr(path))` round-trips a file of either observation
@@ -244,6 +248,21 @@ pub fn read_sfmr(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
     match data.patch_bitmaps_y_x_rgba {
         Some(b) => dict.set_item("patch_bitmaps_y_x_rgba", b.into_pyarray(py))?,
         None => dict.set_item("patch_bitmaps_y_x_rgba", py.None())?,
+    }
+    // The patch surface: the height codes and the packed visibility bits,
+    // present together or absent together.
+    match data.patch_surface {
+        Some(s) => {
+            dict.set_item("patch_heights_y_x", s.heights_y_x.into_pyarray(py))?;
+            dict.set_item(
+                "patch_visibility_y_x_bits",
+                s.visibility_y_x_bits.into_pyarray(py),
+            )?;
+        }
+        None => {
+            dict.set_item("patch_heights_y_x", py.None())?;
+            dict.set_item("patch_visibility_y_x_bits", py.None())?;
+        }
     }
     dict.set_item("image_indexes", data.image_indexes.into_pyarray(py))?;
     // feature_indexes is the sift_files column; keypoints_xy is in every file
@@ -605,6 +624,41 @@ pub(crate) fn parse_sfmr_data_from_dict(
         }
     }
 
+    // The patch surface: `(P, R, R)` int8 height codes and `(M, B)` uint8
+    // packed visibility bits, given together or not at all. Their rules are
+    // the format writer's to enforce.
+    let patch_heights_y_x =
+        optional_array::<i8, ndarray::Ix3>(data, "patch_heights_y_x", "a 3D int8 array")?;
+    let patch_visibility_y_x_bits =
+        optional_array::<u8, ndarray::Ix2>(data, "patch_visibility_y_x_bits", "a 2D uint8 array")?;
+    let patch_surface = match (patch_heights_y_x, patch_visibility_y_x_bits) {
+        (None, None) => None,
+        (Some(heights_y_x), Some(visibility_y_x_bits)) => {
+            let shape = heights_y_x.shape();
+            if shape[1] != shape[2] {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "'patch_heights_y_x' must have shape (P, R, R), got shape {shape:?}"
+                )));
+            }
+            Some(sfmtool_sfmr_format::PatchSurfaceColumns {
+                resolution: shape[1],
+                heights_y_x,
+                visibility_y_x_bits,
+            })
+        }
+        (heights, _) => {
+            let (given, missing) = if heights.is_some() {
+                ("patch_heights_y_x", "patch_visibility_y_x_bits")
+            } else {
+                ("patch_visibility_y_x_bits", "patch_heights_y_x")
+            };
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "the patch surface 'patch_heights_y_x' and 'patch_visibility_y_x_bits' is \
+                 given together or not at all; '{given}' was given without '{missing}'"
+            )));
+        }
+    };
+
     // The reference observations, present exactly with the patch frame. A dict
     // with a frame and no column states that no point names one, so every row
     // is `-1`; the range checks are the format writer's.
@@ -698,6 +752,7 @@ pub(crate) fn parse_sfmr_data_from_dict(
         patch_u_halfvec_xyz,
         patch_v_halfvec_xyz,
         patch_bitmaps_y_x_rgba,
+        patch_surface,
         image_indexes: image_indexes.as_array().as_standard_layout().into_owned(),
         feature_indexes,
         keypoints_xy,
@@ -728,7 +783,11 @@ pub(crate) fn parse_sfmr_data_from_dict(
 /// free, since an all-free set is the same statement as none at all), the
 /// per-point patch frame
 /// (`patch_u_halfvec_xyz`, `patch_v_halfvec_xyz` and the optional
-/// `patch_bitmaps_y_x_rgba`), and optional `measurements` (a dict with one
+/// `patch_bitmaps_y_x_rgba`), the patch surface (`patch_heights_y_x` and
+/// `patch_visibility_y_x_bits`, given together or not at all and stored as
+/// given, default rows included; a point with no patch surface, one with a
+/// zero `u` or a degenerate patch frame, and its observations hold zero
+/// rows), and optional `measurements` (a dict with one
 /// key per kind present: `"distance"`, a dict with `distances`, `units`,
 /// `image_indexes`, `endpoints_xy` and `labels`, where `units` holds canonical
 /// codes indexing `LENGTH_UNIT_NAMES`).

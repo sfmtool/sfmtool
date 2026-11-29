@@ -306,7 +306,20 @@ impl SfmrReconstruction {
     }
 
     /// Convert from the raw columnar I/O representation.
+    ///
+    /// A value that holds the patch surface ([`SfmrData::patch_surface`]) is
+    /// refused with [`SfmrError::Unsupported`]: a reconstruction does not carry
+    /// it, and loading one without it would drop it on the next save.
     pub fn from_sfmr_data(data: SfmrData) -> Result<Self, SfmrError> {
+        if data.patch_surface.is_some() {
+            return Err(SfmrError::Unsupported(
+                "this .sfmr file stores a patch surface (points3d/patch_heights_y_x and \
+                 tracks/patch_visibility_y_x_bits). This build reads the patch surface in \
+                 sfmtool.fileio and the sfmtool-sfmr-format crate, but cannot yet load it into \
+                 a reconstruction, which would drop it on the next save"
+                    .into(),
+            ));
+        }
         // Both observation sources load; the mode picks which columns the
         // `ObservationSource` enum carries (built at the end).
         let is_embedded = data.metadata.feature_source == FEATURE_SOURCE_EMBEDDED_PATCHES;
@@ -453,7 +466,7 @@ impl SfmrReconstruction {
 
         // Build the observation-source columns from the mode-appropriate arrays.
         // Both modes state each observation's pixel inline, an `embedded_patches`
-        // file always and a `sift_files` one in every version 17 file; a version
+        // file always and a `sift_files` one in every version 17 or 18 file; a version
         // 16 `sift_files` file may not, and its `None` rides straight through.
         if is_embedded && data.keypoints_xy.is_none() {
             return Err(SfmrError::InvalidFormat(
@@ -826,6 +839,9 @@ impl SfmrReconstruction {
             } else {
                 self.point_set.patch_bitmaps_y_x_rgba.as_deref().cloned()
             },
+            // A reconstruction does not carry the patch surface, and
+            // `from_sfmr_data` refuses a value that holds one.
+            patch_surface: None,
             image_names,
             camera_indexes,
             quaternions_wxyz,

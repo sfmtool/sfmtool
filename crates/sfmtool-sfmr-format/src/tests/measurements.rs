@@ -12,7 +12,7 @@ use sfmtool_archive_io::{format_hash, read_zst_entry, SectionDigests};
 
 use super::{
     archive_names, make_embedded_test_data, make_test_data, read_json_entry_of, relabel_version,
-    rewrite_entries,
+    rewrite_as_version_before_patch_surface, rewrite_entries,
 };
 use crate::*;
 
@@ -271,6 +271,7 @@ impl SfmrData {
             patch_u_halfvec_xyz: self.patch_u_halfvec_xyz.clone(),
             patch_v_halfvec_xyz: self.patch_v_halfvec_xyz.clone(),
             patch_bitmaps_y_x_rgba: self.patch_bitmaps_y_x_rgba.clone(),
+            patch_surface: self.patch_surface.clone(),
             image_indexes: self.image_indexes.clone(),
             feature_indexes: self.feature_indexes.clone(),
             keypoints_xy: self.keypoints_xy.clone(),
@@ -1072,13 +1073,12 @@ fn version_16_reads_and_verifies_without_measurements_and_refuses_measurements()
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
 
-    // A valid version 16 file (no measurements) reads, verifies, and rewrites as version 17.
-    let v17_plain = dir.join("v17_plain.sfmr");
-    let v16_raw = dir.join("v16_raw.sfmr");
+    // A valid version 16 file (no measurements) reads, verifies, and rewrites
+    // at the current version.
+    let current_plain = dir.join("current_plain.sfmr");
     let v16_plain = dir.join("v16_plain.sfmr");
-    write_sfmr(&v17_plain, &mut make_test_data()).unwrap();
-    relabel_version(&v17_plain, &v16_raw, 16);
-    restamp_metadata_and_measurements_hashes(&v16_raw, &v16_plain);
+    write_sfmr(&current_plain, &mut make_test_data()).unwrap();
+    rewrite_as_version_before_patch_surface(&current_plain, &v16_plain, 16);
 
     assert_eq!(read_sfmr_metadata(&v16_plain).unwrap().version, 16);
     assert_eq!(read_sfmr_image_names(&v16_plain).unwrap().0.version, 16);
@@ -1092,10 +1092,13 @@ fn version_16_reads_and_verifies_without_measurements_and_refuses_measurements()
     assert!(loaded.measurements.is_empty());
     assert_eq!(verify_sfmr(&v16_plain).unwrap(), (true, vec![]));
 
-    // Writing what was read produces version 17.
+    // Writing what was read produces the current version.
     let upgraded = dir.join("upgraded.sfmr");
     write_sfmr(&upgraded, &mut loaded).unwrap();
-    assert_eq!(read_sfmr_metadata(&upgraded).unwrap().version, 17);
+    assert_eq!(
+        read_sfmr_metadata(&upgraded).unwrap().version,
+        SFMR_FORMAT_VERSION
+    );
     assert_eq!(verify_sfmr(&upgraded).unwrap(), (true, vec![]));
 
     // 1. A version 16 file carrying measurements/ entries (relabelled from a v17 with measurements)

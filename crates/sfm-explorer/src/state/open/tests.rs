@@ -439,6 +439,57 @@ fn the_fill_in_keeps_the_files_identity_and_a_save_writes_its_own_columns() {
     );
 }
 
+/// A file that stores a patch surface, which a reconstruction does not carry
+/// yet, fails to open with the reason, in the words the Action Log shows.
+#[test]
+fn a_file_with_a_patch_surface_fails_to_open_saying_why() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let recon = crate::state::edits::tests::projected_embedded_demo(12);
+    let plain = save_into(&dir, &recon, "plain.sfmr");
+    let mut data = sfmtool_sfmr_format::read_sfmr(&plain).unwrap();
+    data.patch_surface = sfmtool_sfmr_format::PatchSurfaceColumns::default_rows(
+        4,
+        &sfmtool_sfmr_format::points_with_a_patch_surface(
+            data.patch_u_halfvec_xyz
+                .as_ref()
+                .unwrap()
+                .as_slice()
+                .unwrap(),
+            data.patch_v_halfvec_xyz
+                .as_ref()
+                .unwrap()
+                .as_slice()
+                .unwrap(),
+        )
+        .unwrap(),
+        data.point_indexes.as_slice().unwrap(),
+    );
+    let path = dir.join("surface.sfmr");
+    sfmtool_sfmr_format::write_sfmr(&path, &mut data).unwrap();
+
+    let photographs =
+        sfmtool_core::camera::PhotographCache::new(sfmtool_core::camera::PhotographCacheOptions {
+            budget_bytes: 0,
+            ..Default::default()
+        });
+    match super::load_for_display(
+        &path,
+        &photographs,
+        &sfmtool_core::progress::Progress::none(),
+    ) {
+        Err(super::Stop::Failed(message)) => {
+            assert!(message.starts_with("Failed to load "), "{message}");
+            assert!(
+                message.contains("cannot yet load it into a reconstruction"),
+                "{message}"
+            );
+        }
+        Err(super::Stop::Cancelled) => panic!("cancelled"),
+        Ok(_) => panic!("a file with a patch surface opened"),
+    }
+}
+
 #[test]
 fn a_path_that_is_not_a_file_is_refused_before_anything_starts() {
     let tmp = tempfile::tempdir().unwrap();

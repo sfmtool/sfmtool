@@ -76,7 +76,9 @@ pub enum SfmrError {
     /// The data holds something the format allows but a reader of it cannot
     /// apply: `SfmrReconstruction::from_sfmr_data` in `sfmtool-core` returns
     /// it for an image whose adjustment its camera cannot take, such as
-    /// non-zero rolling-shutter rates on a model other than `SFMTOOL_PINHOLE`.
+    /// non-zero rolling-shutter rates on a model other than `SFMTOOL_PINHOLE`,
+    /// and for a value that holds the patch surface, which a reconstruction
+    /// does not carry.
     #[error("Unsupported: {0}")]
     Unsupported(String),
 }
@@ -806,6 +808,9 @@ pub(crate) struct OptionalPresence {
     pub(crate) patch_frame: bool,
     /// `points3d/patch_bitmaps_y_x_rgba` is present.
     pub(crate) patch_bitmaps: bool,
+    /// The patch surface (`points3d/patch_heights_y_x` and
+    /// `tracks/patch_visibility_y_x_bits`) is present.
+    pub(crate) patch_surface: bool,
 }
 
 impl OptionalPresence {
@@ -813,8 +818,9 @@ impl OptionalPresence {
     /// order; empty when it breaks none.
     ///
     /// The rules are: normal confidence requires normals, patch bitmaps
-    /// require the patch frame, and an `embedded_patches` file requires the
-    /// patch frame. Every other combination is valid.
+    /// require the patch frame, the patch surface requires the patch frame,
+    /// and an `embedded_patches` file requires the patch frame. Every other
+    /// combination is valid.
     pub(crate) fn presence_violations(&self) -> Vec<String> {
         let mut violations = Vec::new();
         if self.normal_confidence && !self.normals {
@@ -827,6 +833,14 @@ impl OptionalPresence {
             violations.push(
                 "patch_bitmaps_y_x_rgba requires the patch frame (patch_u_halfvec_xyz and \
                  patch_v_halfvec_xyz)"
+                    .to_string(),
+            );
+        }
+        if self.patch_surface && !self.patch_frame {
+            violations.push(
+                "the patch surface (has_patch_surface) requires the patch frame \
+                 (patch_u_halfvec_xyz and patch_v_halfvec_xyz), since its heights are along \
+                 the frame's normal"
                     .to_string(),
             );
         }
@@ -853,11 +867,17 @@ impl OptionalPresence {
 /// version; [`crate::read_sfmr`] accepts every version from
 /// [`SFMR_OLDEST_READ_VERSION`] to this one. See
 /// `specs/formats/sfmr-file-format.md` § "Format versions".
-pub const SFMR_FORMAT_VERSION: u32 = 17;
+pub const SFMR_FORMAT_VERSION: u32 = 18;
 
 /// First `.sfmr` format version that defines the optional `measurements/`
 /// section, top-level `distance_measurement_count` and `measurements_xxh128`.
 pub const MEASUREMENTS_FORMAT_VERSION: u32 = 17;
+
+/// First `.sfmr` format version that defines the optional patch surface:
+/// `points3d/patch_heights_y_x`, `tracks/patch_visibility_y_x_bits` and the
+/// `has_patch_surface` and `patch_surface_resolution` keys of
+/// `points3d/metadata.json` ([`crate::PatchSurfaceColumns`]).
+pub const PATCH_SURFACE_FORMAT_VERSION: u32 = 18;
 
 /// First `.sfmr` format version in which a `sift_files` file must carry
 /// `tracks/keypoints_xy`. A `sift_files` file of an older version may lack it.
@@ -1221,6 +1241,19 @@ pub struct SfmrData {
     /// like image thumbnails. The alpha channel holds a per-pixel confidence.
     /// `None` when no patch bitmaps.
     pub patch_bitmaps_y_x_rgba: Option<Array4<u8>>,
+    /// The optional patch surface: per point, which texels of its patch square
+    /// are the surface and their heights along the frame's normal, and per
+    /// observation, which of them its photograph shows. `None` for a file
+    /// without it, which every version 16 or 17 file is; a consumer then
+    /// treats each patch as the default, every texel included at height `0`
+    /// and every texel's bit `1`.
+    ///
+    /// On disk these are `points3d/patch_heights_y_x` and
+    /// `tracks/patch_visibility_y_x_bits`, flagged by `points3d/metadata.json`'s
+    /// `has_patch_surface` (version 18+). They require the patch frame. The
+    /// visibility rows are per observation: the writer permutes them with the
+    /// other per-observation columns when it sorts the tracks.
+    pub patch_surface: Option<crate::PatchSurfaceColumns>,
 
     // Tracks
     /// `(M,)` image index per observation.

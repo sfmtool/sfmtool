@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The `.sfmr` versions this build reads: versions 16 and 17. A file of an older
+"""The `.sfmr` versions this build reads: versions 16 to 18. A file of an older
 version some release wrote is refused by every reader with one message,
 raised as `OSError`, naming sfmtool 0.4.1 as the last release that reads it,
 and a version above the current one is refused as unsupported. See
@@ -23,9 +23,10 @@ from sfmtool.fileio import (
     read_sfmr_content_hash,
     read_sfmr_metadata,
     verify_sfmr,
+    write_sfmr,
 )
 from sfmtool.reconstruction import SfmrReconstruction
-from tests.conftest import SEOUL_BULL_GROUND_TRUTH
+from tests.conftest import SEOUL_BULL_GROUND_TRUTH, points_with_a_patch_surface
 
 
 def _rewrite(src: Path, dst: Path, version: int, widen: bool) -> Path:
@@ -86,35 +87,81 @@ def test_a_version_15_file_is_refused_naming_the_last_release_that_reads_it(
 def test_a_version_above_the_current_one_is_refused_as_unsupported(tmp_path):
     """A version this build does not know yet is refused as unsupported,
     naming no release."""
-    path = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "v18.sfmr", 18, widen=False)
+    path = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "v19.sfmr", 19, widen=False)
     for read in _READERS:
-        with pytest.raises(OSError, match="unsupported .sfmr format version 18"):
+        with pytest.raises(OSError, match="unsupported .sfmr format version 19"):
             read(path)
     ok, errors = verify_sfmr(path)
     assert not ok
     assert errors == [
-        "Invalid format: unsupported .sfmr format version 18 (this build reads "
-        "versions 16 to 17)"
+        "Invalid format: unsupported .sfmr format version 19 (this build reads "
+        "versions 16 to 18)"
     ]
 
 
-def test_a_version_16_file_is_read(tmp_path):
-    """A version 16 file (no measurements) is accepted by every reader and
-    rewritten at version 17 on save."""
+@pytest.mark.parametrize("version", [16, 17])
+def test_a_version_16_or_17_file_is_read(tmp_path, version):
+    """A version 16 or 17 file (no patch surface) is accepted by every reader
+    and rewritten at version 18 on save, without a patch surface."""
     shutil.copy(
         SEOUL_BULL_GROUND_TRUTH.parent / ".sfm-workspace.json",
         tmp_path / ".sfm-workspace.json",
     )
-    path = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "v16.sfmr", 16, widen=False)
-    assert read_sfmr_metadata(path)["version"] == 16
-    assert read_sfmr(path)["metadata"]["version"] == 16
+    path = _rewrite(
+        SEOUL_BULL_GROUND_TRUTH, tmp_path / f"v{version}.sfmr", version, widen=False
+    )
+    assert read_sfmr_metadata(path)["version"] == version
+    data = read_sfmr(path)
+    assert data["metadata"]["version"] == version
+    assert data["patch_heights_y_x"] is None
+    assert data["patch_visibility_y_x_bits"] is None
     assert len(read_sfmr_content_hash(path)) == 32
     recon = SfmrReconstruction.load(path)
-    assert recon.metadata()["version"] == 16
-    out = tmp_path / "v17.sfmr"
+    assert recon.metadata()["version"] == version
+    out = tmp_path / "v18.sfmr"
     recon.save(out)
-    assert read_sfmr_metadata(out)["version"] == 17
+    assert read_sfmr_metadata(out)["version"] == 18
+    assert read_sfmr(out)["patch_heights_y_x"] is None
     assert verify_sfmr(out) == (True, [])
+
+
+@pytest.mark.parametrize("version", [16, 17])
+def test_a_version_16_or_17_file_with_patch_surface_keys_is_refused(tmp_path, version):
+    """A version 18 file relabelled 16 or 17 carries the patch surface keys
+    (`false` and `null` here), which no writer of those versions wrote, and is
+    refused for them."""
+    current = tmp_path / "current.sfmr"
+    write_sfmr(current, read_sfmr(SEOUL_BULL_GROUND_TRUTH))
+    path = _rewrite(current, tmp_path / f"v{version}.sfmr", version, widen=False)
+    message = f"version {version} .sfmr file must not carry points3d/metadata.json's"
+    with pytest.raises(OSError, match=message):
+        read_sfmr(path)
+    ok, errors = verify_sfmr(path)
+    assert not ok
+    assert any(message in e for e in errors), errors
+
+
+def test_a_file_with_a_patch_surface_reports_why_it_does_not_load(tmp_path):
+    """`sfm inspect --strips`, which loads the reconstruction, reports that
+    this build reads the patch surface in `sfmtool.fileio` but cannot yet load
+    it."""
+    shutil.copy(
+        SEOUL_BULL_GROUND_TRUTH.parent / ".sfm-workspace.json",
+        tmp_path / ".sfm-workspace.json",
+    )
+    data = read_sfmr(SEOUL_BULL_GROUND_TRUTH)
+    n_pts, n_obs = data["positions_xyzw"].shape[0], data["point_indexes"].shape[0]
+    data["patch_heights_y_x"] = np.zeros((n_pts, 4, 4), dtype=np.int8)
+    bits = np.full((n_obs, 2), 0xFF, dtype=np.uint8)
+    # A point with no patch surface, and its observations, store zero rows.
+    bits[~points_with_a_patch_surface(data)[data["point_indexes"]]] = 0
+    data["patch_visibility_y_x_bits"] = bits
+    path = tmp_path / "surface.sfmr"
+    write_sfmr(path, data)
+    assert verify_sfmr(path) == (True, [])
+    result = CliRunner().invoke(main, ["inspect", str(path), "--strips", "0"])
+    assert result.exit_code != 0
+    assert "cannot yet load it into a reconstruction" in result.output, result.output
 
 
 def test_the_checked_in_file_is_read(tmp_path):

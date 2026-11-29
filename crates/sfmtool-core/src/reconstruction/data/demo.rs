@@ -285,11 +285,11 @@ impl SfmrReconstruction {
     }
 }
 
-/// Rewrite the version 17 `sift_files` `.sfmr` at `path` in place as a version
-/// 16 file written without `tracks/keypoints_xy`, which version 16 allowed:
-/// the entry left out, `has_keypoints_xy` false and `metadata.json` at version
-/// 16. The readers do not check the content hashes, so they are left as they
-/// are.
+/// Rewrite the current-version `sift_files` `.sfmr` at `path` in place as a
+/// version 16 file written without `tracks/keypoints_xy`, which version 16
+/// allowed: the entry left out, `has_keypoints_xy` false, no patch surface
+/// keys in `points3d/metadata.json` and `metadata.json` at version 16. The
+/// readers do not check the content hashes, so they are left as they are.
 #[cfg(test)]
 pub(crate) fn rewrite_as_version_16_without_keypoints(path: &std::path::Path) {
     use std::io::{Read, Write};
@@ -319,6 +319,15 @@ pub(crate) fn rewrite_as_version_16_without_keypoints(path: &std::path::Path) {
             "metadata.json.zst" => edit_json(&compressed, "version", serde_json::json!(16)),
             "tracks/metadata.json.zst" => {
                 edit_json(&compressed, "has_keypoints_xy", serde_json::json!(false))
+            }
+            // The patch surface keys, which version 16 does not define.
+            "points3d/metadata.json.zst" => {
+                let raw = zstd::stream::decode_all(&compressed[..]).unwrap();
+                let mut json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+                let keys = json.as_object_mut().unwrap();
+                keys.remove("has_patch_surface");
+                keys.remove("patch_surface_resolution");
+                zstd::bulk::compress(&serde_json::to_vec(&json).unwrap(), 3).unwrap()
             }
             _ => compressed,
         };

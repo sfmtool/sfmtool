@@ -6,7 +6,7 @@
 //!
 //! A `sift_files` reconstruction names each observation by a feature index into
 //! its image's `.sift` file, and also carries each observation's pixel inline,
-//! which a `.sfmr` file of version 17 must store. Consumers that read pixels
+//! which a `.sfmr` file of version 17 or later must store. Consumers that read pixels
 //! (the bench's points source, bundle adjustment, reprojection errors) answer
 //! from the inline column. A version 16 file may lack it, so
 //! [`SfmrReconstruction::load`] fills it in when a file lacks it, and
