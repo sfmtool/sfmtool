@@ -39,15 +39,15 @@ bitmap is.
 
 A reconstruction's 3D points can each carry a **patch**: a small square of
 surface centred on the point, given by two half-extent vectors `u` and `v` in
-the plane of the square, whose cross product is the outward normal. Version
-17 treats that square as flat and wholly part of the point's surface. Real
-patches are often neither: a patch on a fence post may extend past the post's
-edge onto the wall behind it, a patch on a sculpture is curved, and a branch
-in front of a wall may hide part of the square in some photographs. Version
-18 can store, for each patch, which texels of its square are the surface and
-how far each lies above or below the flat square, and, for each observation,
-which of those texels its photograph shows. The data is expensive to obtain
-and cannot be regenerated cheaply from the photographs, so it is kept
+the plane of the square, whose cross product points along the outward normal.
+Version 17 treats that square as flat and wholly part of the point's surface.
+Real patches are often neither: a patch on a fence post may extend past the
+post's edge onto the wall behind it, a patch on a sculpture is curved, and a
+branch in front of a wall may hide part of the square in some photographs.
+Version 18 can store, for each patch, which texels of its square are the
+surface and how far each lies above or below the flat square, and, for each
+observation, which of those texels its photograph shows. The data is expensive
+to obtain and cannot be regenerated cheaply from the photographs, so it is kept
 wherever the patch frame is kept and is part of what the content hash
 identifies.
 
@@ -225,24 +225,29 @@ sorted by `(point_indexes, image_indexes)`.
   resizing, turning or reversing the frame) changes what every stored code
   means, so a writer that changes the frame writes arrays that hold what the
   new frame's patch is, or the default (every texel included at height `0`,
-  every bit `1`), or omits the pair where nothing in the file carries it. For
-  example, reversing the normal negates every height, keeps `−128`, and moves
-  the texels with the reversed axes so each keeps its place in space. How a
-  writer computes new arrays is not part of the format.
-- **The patch bitmap.** Field texel `(y, x)` is bitmap texel `(y, x)`. The
-  bitmap's definition is unchanged: the render of the reference observation
-  through the flat patch re-anchored on its keypoint.
-- **The reference observation.** Its visibility bits say which texels of the
-  stored bitmap show the patch's surface.
+  every texel's bit `1`), or omits the pair where nothing in the file carries
+  it. For example, reversing the normal negates every height, keeps `−128`,
+  and moves the texels with the reversed axes so each keeps its place in
+  space. How a writer computes new arrays is not part of the format.
+- **The patch bitmap.** Field texel `(y, x)` and bitmap texel `(y, x)` are
+  the same cell of the grid. The bitmap's definition is unchanged: the render
+  of the reference observation through the flat patch re-anchored on its
+  keypoint, so where a texel's height is not `0` the bitmap's sample there is
+  the photograph along the ray to the flat square, not to the texel's place
+  on the surface.
+- **The reference observation.** Its visibility bits, like any
+  observation's, say at which texels its photograph shows the patch's
+  surface.
 - **Keypoints.** An observation's keypoint is where the patch centre is seen
   in its photograph. The centre is on the surface at height `0`, so the
   keypoint's meaning is unchanged.
 - **The observation readings.** See
   [The observation readings](#the-observation-readings).
 - **Points at infinity.** For `w = 0` the patch is a region of the sphere of
-  directions with its normal fixed at `−d`, and a displacement along it has no
-  meaning, so only exclusion carries meaning and every included texel holds
-  `0`.
+  directions with its normal fixed at `−d`, texel `(y, x)` the direction
+  `d + s·u + t·v` with `d` the point's `(x, y, z)`; a displacement along the
+  normal has no meaning, so only exclusion carries meaning and every included
+  texel holds `0`.
 - **Points without a patch.** A point whose `u` is zero, or whose frame gives
   no normal, has no patch surface; it stores zero rows in both arrays, which
   are not read (proposed).
@@ -295,8 +300,9 @@ version 18 with no patch surface keeps its name.
 The current version becomes 18 and the oldest version read stays 16. A
 version 16 or 17 file has no patch surface: it reads with `has_patch_surface`
 `false`, and a consumer treats each patch as the default, every texel
-included at height `0` and every visibility bit `1`. `sfm ws upgrade`
-rewrites it by loading and saving, which writes version 18 without the pair.
+included at height `0` and every texel's visibility bit `1`.
+`sfm ws upgrade` rewrites it by loading and saving, which writes version 18
+without the pair.
 
 Version 17 is unreleased (sfmtool 0.4.1 writes version 16), but one
 checked-in file, `seattle_backyard_ground_truth_v01.sfmr`, and the
@@ -368,7 +374,7 @@ is the included texels of its square, so its square need not fit inside its
 surface: a larger square with excluded texels can describe an oblong or
 asymmetric region of the surface. Producing such masks depends on generating
 masks and normals together well enough, which does not exist yet. Nothing in
-the arrays changes for it. It puts pressure on three things:
+the arrays changes for it. It affects three things:
 
 - **The half-extent no longer measures the patch's size.** A consumer that
   uses `e` as the patch's scale needs a size derived from the included
@@ -407,9 +413,9 @@ lists, landed together:
    without the pair, and validates a version 18 file in the format crate;
    `verify_sfmr` checks the same.
 4. `sfm ws upgrade` converts version 16 and 17 files by load and save.
-5. Tests: reading version 16 and 17 files; refusing version 19; each refusal
-   in [Validity](#validity); the encoder's codes at the midpoints, `0` and
-   `±1`; a round trip of the pair; the bit order and padding.
+5. Tests: reading version 16 and 17 files; refusing versions 15 and 19; each
+   refusal in [Validity](#validity); the encoder's codes at the midpoints, `0`
+   and `±1`; a round trip of the pair; the bit order and padding.
 6. The checked-in `.sfmr` files rewritten at version 18, keeping their names.
 7. The format spec: the tree lines, the entries, the keys, the presence
    rule, the hash slots, the minimal-file rule, the current version in
