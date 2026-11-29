@@ -223,10 +223,12 @@ sorted by `(point_indexes, image_indexes)`.
 - **The point and its frame.** The field is stated in the patch frame's
   coordinates. A change to the frame (moving the point off its surface,
   resizing, turning or reversing the frame) changes what every stored code
-  means, so a writer that changes the frame writes arrays that hold what the
-  new frame's patch is, or the default (every texel included at height `0`,
-  every texel's bit `1`), or omits the pair where nothing in the file carries
-  it. For example, reversing the normal negates every height, keeps `−128`,
+  means. Presence is a property of the file: it carries both arrays for every
+  point, or neither. In a file that carries them, a writer that changes one
+  point's frame stores, in that point's row and its observations' rows,
+  either what the new frame's patch is or the default (every texel included
+  at height `0`, every texel's bit `1`); a file that carries no pair is
+  unaffected. For example, reversing the normal negates every height, keeps `−128`,
   and moves the texels with the reversed axes so each keeps its place in
   space. How a writer computes new arrays is not part of the format.
 - **The patch bitmap.** Field texel `(y, x)` and bitmap texel `(y, x)` are

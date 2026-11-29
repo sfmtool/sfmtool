@@ -90,8 +90,8 @@ they match the file's `sift_content_hashes`, and `SfmrReconstruction::save`
 reads it from them for a value that still lacks it, refusing to write when
 they cannot supply it. The column became required while version 17 was the
 current version, after the last release, sfmtool 0.4.1, which writes version
-16. No released build and no checked-in file writes version 17, so version 17
-changed in place, with no new version.
+16. No released build writes version 17, so version 17 changed in place,
+with no new version.
 
 The distance kind changed in place the same way: a row's stated distance and
 each of its endpoints became optional, stored as `NaN` and as `0xFFFFFFFF`
