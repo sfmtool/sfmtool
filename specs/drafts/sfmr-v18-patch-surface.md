@@ -15,6 +15,8 @@ implemented. Decided:
 - an observation's visibility bit at a texel says whether its photograph
   shows the patch's surface there, and is `0` at every excluded texel; the
   default row is `1` at every included texel;
+- the codes are samples of the surface at the texel centres, and the surface
+  between them is interpolated, bilinearly by default;
 - the field's resolution is the patch bitmaps' resolution;
 - the pair is part of the reconstruction: it participates in the section
   hashes, and a minimal file keeps it;
@@ -23,8 +25,7 @@ implemented. Decided:
   this version.
 
 Entry names, metadata keys, hash slots, the bit packing, the half-extent's
-definition, the surface between texel centres and the refusals marked
-proposed are proposals. Open questions are at the end.
+definition, and the rules and refusals marked proposed are proposals. Open questions are at the end.
 
 Amends: [formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
 (version 17), under [formats/format-versions.md](../formats/format-versions.md).
@@ -146,15 +147,13 @@ front-facing patch shows its observers. `e`, the **half-extent**, is the
 square root of the area the half-vectors span (proposed); for a square frame,
 `u ⊥ v` and `|u| = |v|`, it is `|u|`.
 
-### Between texel centres (proposed)
+### Between texel centres
 
-A consumer that needs a continuous surface, and its derivative, reads it as
-bilinear in `(s, t)` over the four texel centres around a point, with the
-coordinates clamped to the outermost texel centres within half a texel of
-the square's edge. A point whose nearest texel is excluded is not on the
-surface; a point equally near several texels is on it when any of them is
-included. Elsewhere the weights of excluded texels are dropped and the rest
-renormalised. The derivative is that of the piecewise bilinear surface.
+The codes are samples of the surface at the texel centres, and the surface
+between them is interpolated. Bilinear interpolation in `(s, t)` is the
+default reading; a consumer may sample with another reconstruction filter
+where that suits it, as it may when it samples the bitmap's colour. A point
+whose nearest texel is excluded is not on the surface (proposed).
 
 ### Which texels are included
 
@@ -164,7 +163,7 @@ renormalised. The derivative is that of the piecewise bilinear surface.
   columns `R/2 − 1` and `R/2`) and the middle texel at an odd `R`; at least
   one is included in any patch that has an included texel, and the centre
   height is the mean of the included centre texels' heights, which is what
-  the surface between texel centres gives there.
+  bilinear interpolation gives there.
 - **An occluder or another surface** in front of or behind the patch is
   excluded, even where its height is in range and it touches the included
   region in the grid, unless it is the same surface, continuous with the
@@ -455,6 +454,3 @@ lists, landed together:
   square, as the masked-plane normal reads one three times as wide, gets back
   only the central part on a later run. Whether that matters is not
   measured.
-- **The surface between texel centres.** Whether the bilinear surface is
-  part of the data's meaning or a consumer's choice, and whether a consumer
-  that reads the derivative needs a smoother surface, is open.
