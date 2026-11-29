@@ -1483,7 +1483,8 @@ impl EditedReconstruction {
                     && carry == PatchSurfaceCarry::Unmeasured
                 {
                     return Err(EditError::PatchSurface(format!(
-                        "the record states a measured patch surface and no height field, and {},                          so the patch would be unmeasured",
+                        "the record states a measured patch surface and no height field, and {}, \
+                         so the patch would be unmeasured",
                         why_unmeasured(old, &new_frame)
                     )));
                 }
@@ -2236,7 +2237,7 @@ impl OldPatch {
 /// that holds.
 fn why_unmeasured(old: Option<&OldPatch>, new: &StoredPatchFrame) -> &'static str {
     match old {
-        None => "the point is new, so no old patch surface can be carried",
+        None => "the point is new and has no old patch surface to carry",
         Some(o) if o.status == PatchSurfaceStatus::Unmeasured => {
             "the replaced point's patch is unmeasured"
         }
@@ -2247,7 +2248,8 @@ fn why_unmeasured(old: Option<&OldPatch>, new: &StoredPatchFrame) -> &'static st
             "the point crossed between finite and infinite"
         }
         Some(_) => {
-            "the old surface cannot be carried into the record's patch frame (less than              half of it, or no centre texel, is left, or the frame is not finite)"
+            "the old surface cannot be carried into the record's patch frame (less than \
+             half of it, or no centre texel, is left, or the frame is not finite)"
         }
     }
 }

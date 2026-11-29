@@ -106,7 +106,7 @@ label is refused; no checked-in file stores measurements.
 | Area | Version 17 | Version 18 |
 |------|------------|------------|
 | `points3d/patch_height_codes_y_x` | Not defined | Optional, with the other two entries of the patch surface: per point, one `int8` code per texel of its patch square, `−128` excluded, otherwise a height along the patch frame's normal ([Patch surface](#patch-surface-optional-version-18)) |
-| `points3d/patch_surface_status` | Not defined | Optional, with the other two: per point, `0` unmeasured or `1` measured |
+| `points3d/patch_surface_status` | Not defined | Optional, with the other two: per point, a code into the `patch_surface_status_names` legend, `unmeasured` or `measured` |
 | `tracks/patch_visibility_y_x_bits` | Not defined | Optional, with the other two: per observation, one bit per texel, packed |
 | `points3d/metadata.json.zst` | No `has_patch_surface`, `patch_surface_resolution`, `patch_surface_status_names` or `patch_height_coding` key | `has_patch_surface` and `patch_surface_resolution` in every file, `false` and `null` without the patch surface; the legend and the coding with it |
 | `tracks/metadata.json.zst` | No `patch_visibility_coding` key | `patch_visibility_coding` with the patch surface |
@@ -310,7 +310,7 @@ reconstruction.sfmr (ZIP archive)
 │   ├── patch_v_halfvec_xyz.{N}.3.float32.zst          # (Optional) in-plane half-extent vector v
 │   ├── patch_bitmaps_y_x_rgba.{N}.{R}.{R}.4.uint8.zst # (Optional) R×R RGBA patch textures, alpha = confidence
 │   ├── patch_height_codes_y_x.{N}.{R}.{R}.int8.zst         # (Optional, version 18+, with the patch frame) per-texel height codes, −128 excluded
-│   └── patch_surface_status.{N}.uint8.zst             # (Optional, version 18+, with the patch heights) 0 unmeasured, 1 measured
+│   └── patch_surface_status.{N}.uint8.zst             # (Optional, version 18+, with the height codes) code into patch_surface_status_names
 ├── tracks/
 │   ├── blur_matched_bitmap_zncc_deficit.{M}.float16.zst  # (Optional, readings) 1 − the blur-matched ZNCC against the stored bitmap
 │   ├── image_indexes.{M}.uint32.zst           # Image index per observation
@@ -2404,7 +2404,7 @@ one without, the three entries, the legend and the two codings are absent and
 | Entry | Shape, type | Meaning |
 |---|---|---|
 | `points3d/patch_height_codes_y_x.{N}.{R}.{R}.int8.zst` | `(N, R, R)` `int8` | Per point, one code per texel of its patch square ([Codes](#codes)) |
-| `points3d/patch_surface_status.{N}.uint8.zst` | `(N,)` `uint8` | Per point, `0` unmeasured or `1` measured ([The status](#the-status)) |
+| `points3d/patch_surface_status.{N}.uint8.zst` | `(N,)` `uint8` | Per point, a code into `patch_surface_status_names`, `unmeasured` or `measured` ([The status](#the-status)) |
 | `tracks/patch_visibility_y_x_bits.{M}.{B}.uint8.zst` | `(M, B)` `uint8`, `B = ⌈R² / 8⌉` | Per observation, one bit per texel of its point's patch square, packed ([The visibility bits](#the-visibility-bits)) |
 
 `N` is the point count, `M` the observation count and `R` the
