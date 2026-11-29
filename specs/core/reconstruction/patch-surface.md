@@ -233,9 +233,9 @@ its old `(s, t)` and its height above the old flat square are affine in `λ`,
 and `λ` is found where that height equals the old surface's height at
 `(s, t)`. The line can meet the surface only where it lies over the old square
 and between the lowest and highest included heights, so the search is
-clipped to that stretch of `λ`. The stretch is sampled four times per texel it
-crosses (at least twice, at most `8R + 1` times), samples off the surface
-skipped, and a change of sides between two neighbouring samples is refined by
+clipped to that stretch of `λ`. The stretch is cut wherever it crosses a texel edge
+or a texel centre (at most `4R + 3` pieces) and each piece sampled four
+times, samples off the surface skipped, and a change of sides between two neighbouring samples is refined by
 regula falsi (the Illinois form, at most 40 steps) to within `10⁻⁶` old
 half-extents of the surface, about a sixteen-hundredth of the finest code
 step. A texel is excluded only where no such meeting lies on included
