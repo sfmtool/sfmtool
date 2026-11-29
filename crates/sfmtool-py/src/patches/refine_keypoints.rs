@@ -45,7 +45,11 @@ impl PyPatchCloud {
     ///     patch_views: Optional mapping ``point_index -> [image_index, ...]`` giving the
     ///         patch views to refine per point. Points absent fall back to their track;
     ///         ``None`` (default) uses the track for every point.
-    ///     resolution: The R×R patch grid the template and the ECC are scored on.
+    ///     resolution: The R×R patch grid the template and the ECC are scored on,
+    ///         and of the bitmaps ``render_bitmaps`` renders. ``None`` (the
+    ///         default) is the patch surface's resolution where ``recon`` is a
+    ///         reconstruction that holds a patch surface, so the bitmaps share
+    ///         its texel grid, and 24 otherwise.
     ///     window: ``"gaussian_disk"`` (default), ``"gaussian"``, or ``"uniform"``.
     ///     window_sigma: Window sigma for the gaussian windows.
     ///     sampler: ``"per_view"`` (default: the sampler rule picks
@@ -131,7 +135,7 @@ impl PyPatchCloud {
     // indented code blocks, which rustdoc then tries to parse as Rust.
     #[allow(rustdoc::invalid_rust_codeblocks)]
     #[pyo3(signature = (
-        recon, images, *, patch_views=None, resolution=24, window="gaussian_disk",
+        recon, images, *, patch_views=None, resolution=None, window="gaussian_disk",
         window_sigma=0.6, sampler="per_view", max_gn_steps=10,
         convergence_px=0.01, max_offset_px=2.0, min_grazing_cos=0.1, point_indexes=None,
         patch_keypoints=None, render_bitmaps=false, reference_images=None,
@@ -144,7 +148,7 @@ impl PyPatchCloud {
         recon: &Bound<'py, PyAny>,
         images: &Bound<'py, PyAny>,
         patch_views: Option<std::collections::HashMap<u32, Vec<u32>>>,
-        resolution: u32,
+        resolution: Option<u32>,
         window: &str,
         window_sigma: f64,
         sampler: &str,
@@ -185,6 +189,13 @@ impl PyPatchCloud {
 
         let window = parse_patch_window(window, window_sigma)?;
         let sampler = parse_sampler(sampler)?;
+        // Unnamed: the patch surface's resolution where the reconstruction
+        // holds one, else the default; a set of camera views holds none.
+        let resolution = resolution.unwrap_or_else(|| {
+            recon_opt.map_or(KeypointSubpixelParams::default().resolution, |r| {
+                r.point_set.default_bitmap_resolution()
+            })
+        });
         let params = KeypointSubpixelParams {
             resolution,
             window,

@@ -197,6 +197,21 @@ impl PointSet {
         })
     }
 
+    /// The `R` a render of this set's patch bitmaps uses where its caller
+    /// names none: the patch surface's resolution where the set holds a patch
+    /// surface, since a bitmap shares the height field's texel grid, and the
+    /// render's own default (`KeypointSubpixelParams::default().resolution`,
+    /// 24) otherwise. The display render, `PatchCloud.render_bitmaps` and
+    /// `PatchCloud.refine_keypoints` all read it, so a render that names no
+    /// resolution keeps the surface.
+    pub fn default_bitmap_resolution(&self) -> u32 {
+        self.patch_surface()
+            .and_then(|s| u32::try_from(s.resolution).ok())
+            .unwrap_or_else(|| {
+                crate::patch::keypoint_subpixel::KeypointSubpixelParams::default().resolution
+            })
+    }
+
     /// The `R` of the patch bitmaps a save writes, or `None` where there are
     /// none or the column is rendered for display
     /// ([`Self::patch_bitmaps_for_display`]), which no save writes.

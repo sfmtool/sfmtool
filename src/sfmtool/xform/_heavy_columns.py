@@ -24,7 +24,7 @@ import numpy as np
 
 from .._sfmtool import THUMBNAIL_SIZE
 from .._sfmtool.reconstruction import SfmrReconstruction
-from ._patch_params import patch_resolution_for, validate_patch_params
+from ._patch_params import validate_patch_params
 
 
 class DropThumbnailsTransform:
@@ -254,10 +254,9 @@ class AddPatchBitmapsTransform:
         if resolution is not None and resolution < 2:
             raise ValueError(f"resolution must be >= 2, got {resolution}")
         validate_patch_params(window="gaussian_disk", window_sigma=1.0, sampler=sampler)
-        # The resolution asked for, `None` for the default: the patch
-        # surface's where the reconstruction holds one, else 24.
-        self.asked_resolution = resolution
-        self.resolution = 24 if resolution is None else resolution
+        # `None` follows the reconstruction: the patch surface's resolution
+        # where it holds one, else 24 (`default_bitmap_resolution`).
+        self.resolution = resolution
         self.sampler = sampler
         # Set by the parser when an earlier --minimal dropped this column.
         self.restores_minimal = False
@@ -278,13 +277,17 @@ class AddPatchBitmapsTransform:
         from ..patches import ImagePyramidSet
 
         images = ImagePyramidSet.read(recon, cache=cache)
-        resolution = patch_resolution_for(recon, self.asked_resolution)
+        resolution = (
+            recon.default_bitmap_resolution
+            if self.resolution is None
+            else self.resolution
+        )
         print(
             f"  Rendering {resolution}x{resolution} patch bitmaps for "
             f"{recon.point_count} points"
         )
         bitmaps, references = cloud.render_bitmaps(
-            recon, images, resolution=resolution, sampler=self.sampler
+            recon, images, resolution=self.resolution, sampler=self.sampler
         )
         # The stored readings describe renders at their own resolution and
         # sampler. Bitmaps rendered at another resolution make
@@ -301,6 +304,7 @@ class AddPatchBitmapsTransform:
         )
 
     def description(self) -> str:
-        return (
-            f"Add patch bitmaps (resolution={self.resolution}, sampler={self.sampler})"
+        resolution = (
+            "the reconstruction's" if self.resolution is None else self.resolution
         )
+        return f"Add patch bitmaps (resolution={resolution}, sampler={self.sampler})"

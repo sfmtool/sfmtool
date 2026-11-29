@@ -85,13 +85,11 @@ runs the binding defaults.
 
 These pass straight through to `PatchCloud.refine_keypoints`, reusing the
 binding's own defaults — the "Default" column matches each binding default
-exactly, so the CLI re-specifies nothing and the two layers cannot drift. The
-one exception is `resolution` on a reconstruction with a patch surface, which
-defaults to the surface's resolution rather than the binding's 24.
+exactly, so the CLI re-specifies nothing and the two layers cannot drift.
 
 | Key                    | Default         | Forwards to                                    |
 |------------------------|-----------------|------------------------------------------------|
-| `resolution`           | the patch surface's `R`, else `24` | `refine_keypoints` (R×R patch grid); where the reconstruction holds a patch surface and the key is not given, the step runs and renders at the surface's resolution and keeps the surface; a `resolution` other than the surface's renders bitmaps at it and resets every patch of the surface at it |
+| `resolution`           | the patch surface's `R`, else `24` | `refine_keypoints` (R×R patch grid); the binding's default, `None`, is `SfmrReconstruction.default_bitmap_resolution`, so where the reconstruction holds a patch surface the step runs and renders at its resolution and keeps it; a `resolution` other than the surface's renders bitmaps at it and resets every patch of the surface at it |
 | `window`               | `gaussian_disk` | `refine_keypoints` (`gaussian_disk`/`gaussian`/`uniform`) |
 | `window_sigma`         | `0.6`           | `refine_keypoints`                             |
 | `sampler`              | `per_view`      | `refine_keypoints` (`per_view`/`bilinear`/`bilinear_mip`/`anisotropic`; `per_view` applies the sampler rule to each view, `anisotropic` where `bilinear_mip` would read its less compressed axis at least 1.5× too coarsely and `bilinear_mip` otherwise; `bilinear_mip` takes one bilinear tap from the mip level nearest the warp's compression, bounding the aliasing `bilinear` suffers on cross-scale views at the same cost; `anisotropic` resolves oblique footprints; the value+gradient render this step reads has no AVX2 kernel and costs 2.8–7× the `bilinear_mip` one) |

@@ -170,14 +170,9 @@ pub fn render_patch_bitmap_column(
     // At the patch surface's resolution where `recon` holds one, since the
     // bitmap and the height field share one texel grid; at the default
     // otherwise.
-    let defaults = KeypointSubpixelParams::default();
     let params = KeypointSubpixelParams {
-        resolution: recon
-            .point_set
-            .patch_surface()
-            .and_then(|s| u32::try_from(s.resolution).ok())
-            .unwrap_or(defaults.resolution),
-        ..defaults
+        resolution: recon.point_set.default_bitmap_resolution(),
+        ..KeypointSubpixelParams::default()
     };
     let rendered = render_patch_cloud_bitmaps(
         &cloud,

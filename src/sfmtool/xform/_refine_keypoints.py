@@ -39,7 +39,7 @@ from .._patch_compaction import (
     stored_reference_images,
     with_observation_readings,
 )
-from ._patch_params import patch_resolution_for, validate_patch_params
+from ._patch_params import validate_patch_params
 
 
 class RefineKeypointsTransform:
@@ -70,8 +70,8 @@ class RefineKeypointsTransform:
         # per-point patch textures and can display them without re-rendering);
         # pass ``bitmaps=false`` on intermediate stages to skip the render.
         bitmaps: bool = True,
-        # forwarded to PatchCloud.refine_keypoints; None is the patch surface's
-        # resolution where the reconstruction holds one, else 24
+        # forwarded to PatchCloud.refine_keypoints; None is the
+        # reconstruction's default_bitmap_resolution
         resolution: int | None = None,
         window: str = "gaussian_disk",
         window_sigma: float = 0.6,
@@ -93,10 +93,9 @@ class RefineKeypointsTransform:
             raise ValueError(f"bitmaps must be a bool, got {bitmaps!r}")
 
         self.bitmaps = bitmaps
-        # The resolution asked for, `None` for the default: the patch
-        # surface's where the reconstruction holds one, else 24.
-        self.asked_resolution = resolution
-        self.resolution = 24 if resolution is None else resolution
+        # `None` follows the reconstruction: the patch surface's resolution
+        # where it holds one, else 24 (`default_bitmap_resolution`).
+        self.resolution = resolution
         self.window = window
         self.window_sigma = window_sigma
         self.sampler = sampler
@@ -108,7 +107,13 @@ class RefineKeypointsTransform:
         from ..patches import ImagePyramidSet
 
         images = ImagePyramidSet.read(recon, cache=cache)
-        resolution = patch_resolution_for(recon, self.asked_resolution)
+        # The resolution the binding runs at for `self.resolution`, which the
+        # bitmaps and readings written below are sized by.
+        resolution = (
+            recon.default_bitmap_resolution
+            if self.resolution is None
+            else self.resolution
+        )
 
         # The reconstruction is embedded_patches (enforced by apply_transforms), so
         # the patch frame is already stored — read it back as the cloud rather than
@@ -131,7 +136,7 @@ class RefineKeypointsTransform:
         result = cloud.refine_keypoints(
             recon,
             images,
-            resolution=resolution,
+            resolution=self.resolution,
             window=self.window,
             window_sigma=self.window_sigma,
             sampler=self.sampler,

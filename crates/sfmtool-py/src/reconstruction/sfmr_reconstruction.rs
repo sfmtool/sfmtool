@@ -1214,6 +1214,15 @@ impl PySfmrReconstruction {
         })
     }
 
+    /// The edge ``R`` a render of the patch bitmaps uses where its caller
+    /// names no resolution, as ``PatchCloud.render_bitmaps`` and
+    /// ``PatchCloud.refine_keypoints`` take ``resolution=None``: the patch
+    /// surface's resolution where the reconstruction holds one, else 24.
+    #[getter]
+    fn default_bitmap_resolution(&self) -> u32 {
+        self.inner.point_set.default_bitmap_resolution()
+    }
+
     /// The edge ``R`` of the patch surface's texel grid, or ``None`` when the
     /// reconstruction holds no patch surface.
     #[getter]

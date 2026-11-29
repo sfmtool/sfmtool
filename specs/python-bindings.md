@@ -301,7 +301,13 @@ a writeable view would let a Python write reach every sharer at once.
 per texel, `-128` excluded) and `patch_visibility_y_x_bits` (`(M, ⌈R² / 8⌉)`
 `uint8`, packed bits) are named after the `sfmtool.fileio` keys and hold the
 codes as the format stores them; `patch_surface_resolution` is `R`. All three
-are `None` for a reconstruction without a patch surface
+are `None` for a reconstruction without a patch surface. A render of patch
+bitmaps that names no resolution, `PatchCloud.render_bitmaps` and
+`PatchCloud.refine_keypoints` with `resolution=None` (their default), runs at
+`SfmrReconstruction.default_bitmap_resolution`: the surface's `R` where the
+reconstruction holds a surface, else 24, decided by
+`PointSet::default_bitmap_resolution`, which the viewer's display render reads
+too
 ([core/reconstruction/patch-surface.md](core/reconstruction/patch-surface.md)).
 
 `clone_with_changes(patch_heights_y_x=..., patch_visibility_y_x_bits=...)`

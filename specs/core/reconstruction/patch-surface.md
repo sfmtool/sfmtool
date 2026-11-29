@@ -144,8 +144,9 @@ space carries it to along with the surface:
   open and its Convert to Embedded Patches, and `sfm web-export`, render a
   file that holds a surface at the surface's resolution rather than 24, and the
   bench, which runs at the resolution of the value's bitmaps, then runs at it.
-  `sfm xform --add-patch-bitmaps` and `--refine-keypoints` default to it the
-  same way.
+  `PointSet::default_bitmap_resolution` is that rule, and the
+  `PatchCloud.render_bitmaps` and `refine_keypoints` bindings, and so
+  `sfm xform --add-patch-bitmaps` and `--refine-keypoints`, default to it.
 
 ## The edits
 

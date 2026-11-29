@@ -955,10 +955,11 @@ reconstruction with patch frames, like the other patch steps. A point with
 fewer than two observations that render in frame gets a zero row, as
 `--refine-keypoints` gives it.
 
-`resolution` defaults to the patch surface's resolution where the
-reconstruction holds a patch surface, since the bitmap shares the height
-field's texel grid, and the surface comes through the step unchanged. Without
-a patch surface it defaults to 24, the default of
+`resolution` defaults to that of `PatchCloud.render_bitmaps`,
+`SfmrReconstruction.default_bitmap_resolution`: the patch surface's resolution
+where the reconstruction holds a patch surface, since the bitmap shares the
+height field's texel grid, and the surface comes through the step unchanged.
+Without a patch surface it is 24, the default of
 `KeypointSubpixelParams::resolution`
 ([keypoint_subpixel/params.rs](../../../../crates/sfmtool-core/src/patch/keypoint_subpixel/params.rs))
 and of the `resolution` key of `--refine-keypoints`; it

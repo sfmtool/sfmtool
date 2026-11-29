@@ -1553,6 +1553,35 @@ fn settle_patch_surface(
 ) -> PyResult<()> {
     use sfmtool_core::reconstruction::PatchFrameEdit;
     let err = |message: String| pyo3::exceptions::PyValueError::new_err(message);
+    // Checked first, so a bad column is refused whether or not there is a
+    // surface to carry.
+    let point_count = recon.point_set.points.len();
+    let point_rows: Vec<Option<usize>> = match &source_point_indexes {
+        Some(sources) => {
+            if sources.len() != point_count {
+                return Err(err(format!(
+                    "clone_with_changes(): 'source_point_indexes' has {} entries, one per \
+                     point of the result is {point_count}",
+                    sources.len()
+                )));
+            }
+            sources
+                .iter()
+                .map(|&s| match s {
+                    -1 => Ok(None),
+                    s if s >= 0 && (s as usize) < old_point_count => Ok(Some(s as usize)),
+                    s => Err(err(format!(
+                        "clone_with_changes(): 'source_point_indexes' names point {s}, \
+                         which is neither -1 nor one of the {old_point_count} points"
+                    ))),
+                })
+                .collect::<PyResult<_>>()?
+        }
+        None => {
+            let same_points = point_count == old_point_count;
+            (0..point_count).map(|p| same_points.then_some(p)).collect()
+        }
+    };
     match (heights, bits) {
         (None, None) => {}
         (Some(None), Some(None)) => {
@@ -1597,33 +1626,6 @@ fn settle_patch_surface(
         recon.point_set.patch_surface = None;
         return Ok(());
     }
-    let point_count = recon.point_set.points.len();
-    let point_rows: Vec<Option<usize>> = match &source_point_indexes {
-        Some(sources) => {
-            if sources.len() != point_count {
-                return Err(err(format!(
-                    "clone_with_changes(): 'source_point_indexes' has {} entries, one per \
-                     point of the result is {point_count}",
-                    sources.len()
-                )));
-            }
-            sources
-                .iter()
-                .map(|&s| match s {
-                    -1 => Ok(None),
-                    s if s >= 0 && (s as usize) < old_point_count => Ok(Some(s as usize)),
-                    s => Err(err(format!(
-                        "clone_with_changes(): 'source_point_indexes' names point {s}, \
-                         which is neither -1 nor one of the {old_point_count} points"
-                    ))),
-                })
-                .collect::<PyResult<_>>()?
-        }
-        None => {
-            let same_points = point_count == old_point_count;
-            (0..point_count).map(|p| same_points.then_some(p)).collect()
-        }
-    };
     let observation_rows: Vec<Option<usize>> = if !replacing_tracks {
         (0..recon.point_set.tracks.len())
             .map(|k| (k < inner.point_set.tracks.len()).then_some(k))

@@ -135,7 +135,10 @@ def test_add_after_minimal_is_marked_as_restoring():
 
 def test_add_patch_bitmaps_params():
     t = parse_add_patch_bitmaps_params("")
-    assert (t.resolution, t.sampler) == (24, "per_view")
+    # No resolution: the render follows the reconstruction
+    # (`default_bitmap_resolution`).
+    assert (t.resolution, t.sampler) == (None, "per_view")
+    assert "resolution=the reconstruction's" in t.description()
     t = parse_add_patch_bitmaps_params("resolution=32,sampler=anisotropic")
     assert (t.resolution, t.sampler) == (32, "anisotropic")
     with pytest.raises(Exception, match="Unknown --add-patch-bitmaps key"):
@@ -170,7 +173,7 @@ def test_minimal_takes_no_value_a_bare_one_or_a_joined_one():
 
 def test_add_patch_bitmaps_takes_a_bare_or_joined_value():
     bare = parse_transform_args(["--add-patch-bitmaps", "--drop-thumbnails"])
-    assert bare[0].resolution == 24
+    assert bare[0].resolution is None
     assert isinstance(bare[1], DropThumbnailsTransform)
     joined = parse_transform_args(["--add-patch-bitmaps=resolution=12"])
     assert joined[0].resolution == 12

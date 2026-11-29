@@ -52,6 +52,14 @@ class TestGettersAndClone:
             assert not got.flags.writeable
             assert got.base is recon
 
+    def test_a_render_that_names_no_resolution_follows_the_surface(
+        self, surfaced, seoul_bull_ground_truth_sfmr
+    ):
+        recon, _ = surfaced
+        assert recon.default_bitmap_resolution == R
+        plain = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+        assert plain.default_bitmap_resolution == 24
+
     def test_the_pair_is_passed_together_or_dropped(self, surfaced):
         recon, data = surfaced
         heights, bits = nondefault_patch_surface(data, R)
@@ -210,3 +218,13 @@ class TestSourcePointIndexes:
             recon.clone_with_changes(source_point_indexes=np.arange(n - 1))
         with pytest.raises(ValueError, match="neither -1 nor"):
             recon.clone_with_changes(source_point_indexes=np.full(n, n))
+
+    def test_a_bad_source_is_refused_without_a_surface(
+        self, seoul_bull_ground_truth_sfmr
+    ):
+        recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+        n = recon.point_count
+        with pytest.raises(ValueError, match="one per point"):
+            recon.clone_with_changes(source_point_indexes=np.arange(n)[:3])
+        with pytest.raises(ValueError, match="neither -1 nor"):
+            recon.clone_with_changes(source_point_indexes=np.full(n, -2))
