@@ -20,14 +20,19 @@ implemented. Decided:
 - the field's grid resolution equals the patch bitmaps' resolution whenever a
   file has bitmaps;
 - the pair cannot be regenerated cheaply from the photographs, so it is part
-  of the reconstruction: it participates in the section hashes, a minimal file
-  keeps it, and a changed value in a checked-in ground truth means a new
-  `_vNN` file.
+  of the reconstruction: it participates in the section hashes, and a minimal
+  file keeps it.
+
+Because the pair is part of the reconstruction, the naming rule `AGENTS.md`
+gives for the checked-in ground-truth files applies to it: the `_vNN` in such
+a file's name versions the reconstruction it holds, so a ground truth whose
+patch surface changes is written as a new `_vNN` file, while rewriting a file
+at version 18 with no patch surface keeps its name.
 
 Everything else below is proposed, and marked so where it is a detail of the
 format: entry names, metadata keys, hash slots, the encoding's refusal and
-tie rule, the editing rules, the interpolation rule and the treatment of
-points at infinity. The questions still open are in
+tie rule, the centre rule, the editing rules, the interpolation rule and the
+treatment of points at infinity. The questions still open are in
 [Open questions](#open-questions).
 
 Amends: [formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
@@ -142,8 +147,11 @@ For a point at infinity (`w = 0`) the patch is a region of the sphere of
 directions and its normal is fixed at `−d`, so a displacement along the
 normal changes the length of a direction rather than where it points, and
 has no meaning for the scene. A writer stores height `0` at every included
-texel of such a point, and a consumer ignores its heights; only which texels
-are excluded carries meaning there (proposed).
+texel of such a point; only which texels are excluded carries meaning there.
+A reader and a verifier refuse a file where a point at infinity has a code
+other than `0` or `−128` (proposed: refusing rather than ignoring keeps one
+set of bytes for one meaning, as the rule on visibility bits at excluded
+texels does, and the check reads only the rows of points at infinity).
 
 ### The curve
 
@@ -222,10 +230,23 @@ These are estimates from the geometry, not measurements.
 ### Gauge
 
 The height is `0` at the patch centre, since the patch's plane passes through
-the point. With an even `R` no texel is centred there, so the statement is
-about the surface interpolated between texel centres
-([Interpolation](#interpolation-proposed)); after rounding it holds to within
-the coding step. A reader does not refuse a file over it (proposed).
+the point.
+
+**The centre texels (proposed).** The patch centre is `(s, t) = (0, 0)`. With
+an even `R` it lies on the corner shared by four texels, rows and columns
+`R/2 − 1` and `R/2`; with an odd `R` it is the centre of texel
+`((R − 1)/2, (R − 1)/2)`, and that one texel is the centre texel. The point
+lies on its patch, so in every stored patch that has any included texel at
+least one centre texel is included. The **centre height** is the mean of the
+decoded heights of the included centre texels, which is what the
+[interpolation rule](#interpolation-proposed) gives at `(0, 0)`: bilinear
+weights at the shared corner are equal, and the weights of excluded texels
+are dropped and the rest renormalised. After rounding, the centre height is
+`0` to within the coding step, and a reader does not refuse a file over its
+value. A reader and a verifier refuse a file in which a point with a stored,
+non-degenerate patch has an included texel and no included centre texel. A
+point whose every texel is excluded is accepted; it says the writer found no
+surface around the point, and a consumer draws and scores no texel of it.
 
 No rule constrains the tilt of the included texels: the heights may have a
 net slope across the square. Which texels constrain the patch's normal is
@@ -319,6 +340,9 @@ refuse a file where:
   positive integer, or does not
   match the `R` in the height field's entry name, or `B` in the visibility
   entry's name is not `⌈R² / 8⌉`;
+- with the flag `false` or missing, `patch_surface_resolution` is present
+  and not `null` (proposed: a missing key is accepted there and read as
+  `null`, as a missing flag is read as `false`);
 - `has_patch_bitmaps` is `true` and `patch_surface_resolution` differs from
   `patch_bitmap_resolution`;
 - a visibility bit is `1` at a texel the height field excludes, or a padding
@@ -402,6 +426,21 @@ them true (proposed, except where marked decided):
   interpolation and stays included, and its bits come from the nearest old
   texel. Exclusion and bits elsewhere come from the old texel nearest the new
   centre.
+- **Restoring the gauge after a slide** (proposed). A resize keeps the centre
+  where it was, but a slide moves it to a place on the stored surface whose
+  height `h_c`, the centre height of the resampled field, is in general not
+  `0`. The writer subtracts `h_c` from every included texel's height and
+  moves the point by `h_c · e · n` along the normal, so the point stays on the
+  stored surface and the field keeps its world shape. The move changes where
+  the point projects, and the writer treats the keypoints as it does for any
+  other move of the point. Where this cannot be done, because no centre
+  texel of the resampled field is included or because a height after the
+  subtraction has a magnitude over `1`, the writer writes the flat default
+  for the point (proposed: either case says the stored surface does not hold
+  the point at the new centre within the field's range, so the field no
+  longer describes this patch, and the flat default is what an invalidated
+  field stores under the tilt rule below; excluding only the texels out of
+  range would state that they are not the surface, which nothing measured).
 - **Spinning the patch about its normal** turns the texel grid, and resamples
   the field and the bits the same way.
 - **Reversing the normal** negates every height and leaves the excluded code.
@@ -458,6 +497,31 @@ These are uses, not rules of the format:
   ([Open questions](#open-questions)).
 - A viewer draws only the included texels of a patch.
 
+## What the definition leads to: squares larger than their surface
+
+This is a consequence of the definition, not a rule of the format and not a
+plan. A patch is the included texels of its square, so a patch's square need
+not fit inside its surface. A writer could later make squares larger and let
+the excluded texels shape the patch within them, an oblong or an asymmetric
+region of the surface, instead of fitting a square inside the surface. That
+depends on generating masks and normals together well enough to produce such
+shapes, which does not exist yet.
+
+Nothing in the two arrays changes for it: the field already excludes any
+texel of the square, and the visibility bits are already per texel. It puts
+pressure on three things:
+
+- **The half-extent no longer measures the patch's size.** A consumer that
+  uses `e` as the patch's scale (to size a render, a search or a footprint)
+  needs a size derived from the included texels instead.
+- **Coarser texels and height steps.** A larger square at the same `R` has
+  larger texels on the surface, and, since heights are in half-extents,
+  coarser height steps in world units. This bears on the resolution question
+  ([Open questions](#open-questions)).
+- **The centre texels stay included.** The square stays centred on the point,
+  so however the included region is shaped, it contains a centre texel
+  ([Gauge](#gauge)).
+
 ## Raw size
 
 The raw sizes are `R²` bytes per point for the field and `⌈R² / 8⌉` bytes per
@@ -500,7 +564,8 @@ lists, landed together:
    checks the same.
 4. `sfm ws upgrade` converts version 16 and 17 files by load and save.
 5. Tests: reading a version 16 and a version 17 file; refusing version 19;
-   each refusal of the presence rules; the encoder's exact codes at the
+   each refusal of the presence rules, of a non-zero height at a point at
+   infinity and of a patch with no included centre texel; the encoder's exact codes at the
    midpoints, at `±1` and at `0`, and its refusals; a round trip of the
    pair; the bit order and padding; each editing rule a writer in the
    repository applies.
@@ -539,8 +604,9 @@ lists, landed together:
   uses 18.
 - **A reason for the field's resolution to differ from the bitmap's.** The
   field's raw cost grows with `R²`, while the information a writer has may be
-  much coarser than the texture: a normal step that measures heights on cells
-  measures about six cells across the patch square. If the bitmaps become
+  much coarser than the texture: the masked-plane normal measures heights on
+  cells, at from about 4 to about 20 cell positions across the patch square
+  (estimated below). If the bitmaps become
   sharper by a larger `R`, the field grows with them. The format spec holds
   one `R` per file and lets it differ between files; the checked-in ground
   truths store no bitmaps, and those that record observation readings record
@@ -551,7 +617,11 @@ lists, landed together:
   and a fine tier over the same half-extent, and
   [sharper-patch-bitmap.md](sharper-patch-bitmap.md) lists choosing `R` per
   track from its footprints as a separate change. Under the decided rule the
-  field follows the bitmap's `R` in each case.
+  field follows the bitmap's `R` in each case. Squares made larger than their
+  surface (see [What the definition leads to](#what-the-definition-leads-to-squares-larger-than-their-surface))
+  push the other way: at the same `R` their texels and height steps are
+  coarser on the surface, so keeping the surface's own detail needs a larger
+  `R`.
 - **Compressed cost.** Not measured; owed at the bitmap's resolution, on real
   fields, before the format is fixed.
 - **The interpolation rule.** Bilinear with clamped edges and renormalised
@@ -559,6 +629,11 @@ lists, landed together:
   the derivative may want a surface whose derivative is continuous
   (bicubic, or a smoothed bilinear), and the rule beside an excluded texel
   decides how a render behaves at an occlusion edge.
+- **The gauge after a slide.** Subtracting the new centre height and moving
+  the point along the normal is proposed, with the flat default where that
+  cannot be done (no included centre texel, or a height out of range). The
+  alternatives are to refuse the slide, or to keep the field without
+  restoring the gauge and accept a centre height that is not `0`.
 - **What a tilt stores.** The flat default is proposed. The alternatives are
   to keep the exclusions and the bits and reset only the heights, since an
   occluder's place on the square moves little under a small tilt, or to
@@ -573,9 +648,14 @@ lists, landed together:
   central ninth of what it read. Whether that makes repeated runs steadier is
   not measured.
 - **How a cell-based normal step would write the field.** A step such as
-  the [masked-plane normal](../core/bench/masked-plane-normal.md), which
-  measures about six cells across the patch square, writes a smooth field
-  upsampled from them. Its classes map as follows: a member cell is included
+  the [masked-plane normal](../core/bench/masked-plane-normal.md) writes a
+  smooth field upsampled from its cells. Its read square is 48 to 240 samples
+  a side by default, set from the finest view's pixels, and the patch square
+  is the middle third of it, 16 to 80 samples; cells start every 4 samples
+  (half the 8-sample cell side), so the patch square holds about 4 to 20 cell
+  positions across, an estimate from the defaults rather than a measurement.
+  A read square of 76 to 82 samples, which a patch whose finest view shows a
+  half-extent of about 13 photograph pixels gets, gives about 6 or 7. Its classes map as follows: a member cell is included
   at its height; a cell off the plane but continuous in height with the
   included region is included at its height; a cell off the plane otherwise,
   or with no consistent height, is excluded; an unknown cell enclosed by
