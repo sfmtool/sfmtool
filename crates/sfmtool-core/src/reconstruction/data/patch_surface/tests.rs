@@ -1253,6 +1253,86 @@ fn a_hole_under_the_flat_crossing_does_not_hide_the_surface() {
     );
 }
 
+/// The search goes on past a stretch of the line with no surface under it:
+/// where the part of a texel's line that is searched first, highest along
+/// the old normal, lies over an excluded texel, the meeting below it is still
+/// found, at the code a dense search gives. (The stretch searched is clipped
+/// to the old square, so no part of it lies off the square.)
+#[test]
+fn the_search_goes_on_past_a_stretch_over_an_excluded_texel() {
+    let r = 24;
+    let plane = |i: usize| 0.5 * ((2 * (i % r) + 1) as f64 / r as f64 - 1.0);
+    let mut row: Vec<i8> = (0..r * r)
+        .map(|i| encode_patch_height(plane(i)).unwrap())
+        .collect();
+    let a = 25f32.to_radians();
+    let new = StoredPatchFrame {
+        u: [a.cos(), 0.0, -a.sin()],
+        ..unit()
+    };
+    let v3 =
+        |a: [f32; 3]| nalgebra::Vector3::new(f64::from(a[0]), f64::from(a[1]), f64::from(a[2]));
+    let (u, v) = (v3(new.u), v3(new.v));
+    let step = u.cross(&v).normalize();
+    let texel_of = |p: nalgebra::Vector3<f64>| {
+        let half = r as f64 / 2.0;
+        (((1.0 - p.y) * half).floor() as usize) * r + ((p.x + 1.0) * half).floor() as usize
+    };
+    let i = 6 * r + 10;
+    let start =
+        u * ((2 * 10 + 1) as f64 / r as f64 - 1.0) + v * (1.0 - (2 * 6 + 1) as f64 / r as f64);
+    let meeting = dense_crossings(&row, r, &new, i)[0];
+    let meet = texel_of(start + step * meeting);
+    // The first old texel the line passes over above the meeting, still
+    // within the heights the old field holds and two texels from the meeting's
+    // (so the bilinear cell the meeting lies in keeps every corner), is made a
+    // hole.
+    let high = row
+        .iter()
+        .filter_map(|&c| decode_patch_height(c))
+        .fold(f32::MIN, f32::max);
+    let apart = |a: usize, b: usize| (a % r).abs_diff(b % r).max((a / r).abs_diff(b / r)) >= 2;
+    let hole = (1..4000)
+        .map(|k| start + step * (meeting + k as f64 * 1e-3))
+        .take_while(|p| p.z <= f64::from(high))
+        .map(texel_of)
+        .find(|&t| apart(t, meet))
+        .expect("the line crosses another texel above the meeting");
+    assert!(
+        !sfmtool_sfmr_format::centre_texels(r)
+            .into_iter()
+            .any(|(y, x)| y * r + x == hole),
+        "the hole is not a centre texel"
+    );
+    row[hole] = PATCH_HEIGHT_EXCLUDED;
+    let crossings = dense_crossings(&row, r, &new, i);
+    assert!(
+        (crossings[0] - meeting).abs() < 1e-3,
+        "the hole lies above the meeting, not on it"
+    );
+    let (carry, heights) = carried(&unit(), &row, &new);
+    let PatchSurfaceCarry::Resample { .. } = carry else {
+        panic!("{carry:?}");
+    };
+    let gauge = {
+        let c: Vec<f64> = sfmtool_sfmr_format::centre_texels(r)
+            .into_iter()
+            .filter_map(|(y, x)| dense_crossings(&row, r, &new, y * r + x).first().copied())
+            .collect();
+        c.iter().sum::<f64>() / c.len() as f64
+    };
+    let want = encode_patch_height(meeting - gauge).unwrap();
+    assert_ne!(
+        heights[i], PATCH_HEIGHT_EXCLUDED,
+        "texel {i} meets included surface"
+    );
+    assert!(
+        (i32::from(heights[i]) - i32::from(want)).abs() <= 1,
+        "texel {i}: {} against {want}",
+        heights[i]
+    );
+}
+
 /// Where a line meets the old surface more than once, the reading is the
 /// meeting farthest along the old normal: the first surface met coming from
 /// the side the surface faces.
