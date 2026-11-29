@@ -183,8 +183,8 @@ midpoint between `h(k)` and `h(k + 1)`, for `k ≥ 0`, is
 `(2k² + 66k + 33) / 40386`:
 
 1. Refuse `h` that is not finite, or whose magnitude is over `1`
-   (proposed: an encoder does not clamp, so a writer decides for itself
-   whether a height out of range is stored as `±1` or as an excluded texel).
+   (proposed: an encoder does not clamp; what a writer that edits does with
+   a height out of range is in [Rules for writers that edit](#rules-for-writers-that-edit)).
 2. Compute `a = 40386 · |h|` in IEEE binary64, from `h` converted exactly to
    binary64. The product is correctly rounded, so it is the same on every
    platform.
@@ -430,7 +430,9 @@ them true (proposed, except where marked decided):
   texel centre outside the old square takes the height of the clamped
   interpolation and stays included, and its bits come from the nearest old
   texel. Exclusion and bits elsewhere come from the old texel nearest the new
-  centre.
+  centre. Where the result has no included centre texel or a height over `1`,
+  the [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
+  applies.
 - **Restoring the gauge after a slide** (proposed). A resize keeps the centre
   where it was, but a slide moves it to a place on the stored surface whose
   height `h_c`, the centre height of the resampled field, is in general not
@@ -449,7 +451,9 @@ them true (proposed, except where marked decided):
   axes, and the texels move with them, so that each texel keeps its world
   position: negating `v` reverses the rows, for example.
 - **Tilting the normal** invalidates the field, unless the writer folds the
-  tilt into the heights (resamples the old surface into the new frame).
+  tilt into the heights (resamples the old surface into the new frame), with
+  the [fallback for a resampling edit](#fallback-for-a-resampling-edit-proposed)
+  where that leaves no included centre texel or a height over `1`.
   What an invalidated field stores is proposed: the flat default,
   every texel included at height `0` and every bit `1`, which is what a
   version 17 file reads as.
@@ -475,9 +479,10 @@ them true (proposed, except where marked decided):
 
 ### Fallback for a resampling edit (proposed)
 
-An edit that resamples the field can produce a patch a reader refuses: one
-with an included texel and no included centre texel, or with an included
-height whose magnitude is over `1`. Where it would, the writer stores the
+An edit that resamples the field can produce a patch the format cannot hold:
+one with an included texel and no included centre texel, which a reader
+refuses, or with an included height whose magnitude is over `1`, which the
+[encoder](#encoding) refuses. Where it would, the writer stores the
 flat default for that patch instead, every texel included at height `0`, and
 the default visibility rows for its observations, `1` at every texel. Either
 state says the resampled surface does not hold the point at the centre
@@ -491,8 +496,8 @@ can reach:
   and subtracting the new centre height can take a height over `1`.
 - **A resize that grows the square** rescales heights by `e_old / e_new < 1`,
   so no height leaves the range. With an even `R` the new centre texels'
-  centres lie farther from the centre in the old square's coordinates and
-  can take their exclusion from old texels other than the centre texels, so
+  centres lie farther from the centre in the old square's coordinates and,
+  when the square grows by a factor of 2 or more, can take their exclusion from old texels other than the centre texels, so
   it can leave no included centre texel. With an odd `R` the new centre
   texel's centre is the centre itself, which lies in the old centre texel,
   so it cannot.
@@ -502,14 +507,16 @@ can reach:
   exclusion from an old centre texel; with an even `R`, a centre texel that
   was the only one included still gives its exclusion to the new centre
   texel in its own quadrant, so the centre stays included.
-- **A spin** reaches neither. It keeps every height. With an odd `R` the
+- **A spin** reaches neither. It does not rescale the heights, and each
+  resampled height is a weighted mean of old ones, so none leaves the range. With an odd `R` the
   centre texel maps to itself. With an even `R` the four centre texels'
   centres turn about the centre at a distance of `√2 / R`, so each lies in
   one of the four old centre texels and the four map one to one onto them.
   At a turn of 45° plus a multiple of 90° each lies on the edge between two
   old centre texels, and the writer breaks each tie so that the four still
   map one to one (proposed).
-- **A change of `R`** ([The resolution](#the-resolution)) keeps every height.
+- **A change of `R`** ([The resolution](#the-resolution)) does not rescale
+  the heights, so, as for a spin, none leaves the range.
   A finer grid's centre texels lie inside the old centre texels, each in the
   old centre texel of its own quadrant where the old `R` is even and in the
   one old centre texel where it is odd, so the centre stays included. A coarser grid's centre texels
@@ -685,7 +692,7 @@ lists, landed together:
   the derivative may want a surface whose derivative is continuous
   (bicubic, or a smoothed bilinear), and the rule beside an excluded texel
   decides how a render behaves at an occlusion edge.
-- **Edits that would leave a patch a reader refuses.** After a slide,
+- **Edits that would leave a patch the format cannot hold.** After a slide,
   subtracting the new centre height and moving the point along the normal is
   proposed; the alternative there is to keep the field without restoring the
   gauge and accept a centre height that is not `0`. For every edit that
