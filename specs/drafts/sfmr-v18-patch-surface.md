@@ -18,6 +18,10 @@ implemented. Decided:
 - the codes are samples of the surface at the texel centres, and the surface
   between them is interpolated, bilinearly by default;
 - the field's resolution is the patch bitmaps' resolution;
+- in a file that carries the pair, bitmap texel `(y, x)` is the colour of the
+  patch's surface at field texel `(y, x)`: the reference observation's
+  photograph where that texel's place on the surface projects. With every
+  height `0` this is the bitmap the format defines today;
 - the pair is part of the reconstruction: it participates in the section
   hashes, and a minimal file keeps it;
 - the observation readings are redefined over the included, visible texels
@@ -232,14 +236,23 @@ sorted by `(point_indexes, image_indexes)`.
   and moves the texels with the reversed axes so each keeps its place in
   space. How a writer computes new arrays is not part of the format.
 - **The patch bitmap.** Field texel `(y, x)` and bitmap texel `(y, x)` are
-  the same cell of the grid. The bitmap's definition is unchanged: the render
-  of the reference observation through the flat patch re-anchored on its
-  keypoint, so where a texel's height is not `0` the bitmap's sample there is
-  the photograph along the ray to the flat square, not to the texel's place
-  on the surface.
+  the same texel of the same surface. Bitmap texel `(y, x)` is the colour of
+  the patch's surface there: the reference observation's photograph sampled
+  where the texel's place in space projects, the position
+  [Position in space](#position-in-space) gives, with its height, on the
+  patch re-anchored on the reference's keypoint as the format spec re-anchors
+  the square; not where the flat square's point at `(s, t)` projects. With
+  every height `0` that is the bitmap the format spec defines, so a file
+  without the pair, or with default rows, holds the bitmaps it holds today. A
+  writer that fills the bitmap by rendering through the flat square stores an
+  approximation of it. At an excluded texel no colour is defined: a writer
+  stores alpha `0` there, the format's mark for a sample that carries no
+  data, and a reader reads no colour there whatever the bytes hold
+  (proposed); no file is refused for those bytes.
 - **The reference observation.** Its visibility bits, like any
   observation's, say at which texels its photograph shows the patch's
-  surface.
+  surface, and so at which texels the bitmap has a colour from it
+  ([Filling the stored bitmap](#open-questions)).
 - **Keypoints.** An observation's keypoint is where the patch centre is seen
   in its photograph. The centre is on the surface at height `0`, so the
   keypoint's meaning is unchanged.
@@ -276,7 +289,9 @@ and a reader and a verifier refuse, a file where:
   meaning (proposed).
 
 A version 16 or 17 file that carries either entry or either key is refused,
-since no writer of those versions wrote them.
+since no writer of those versions wrote them. The bitmap's bytes are not
+checked against the field: its value at an excluded texel is not read, and
+no rule refuses it (proposed).
 
 ## Hashes and minimal files
 
@@ -326,8 +341,10 @@ photograph. This repository's readers leave out samples without data
 [blur-matched-zncc.md](../core/patch/blur-matched-zncc.md) § "Scores against
 the stored bitmap"). With the patch surface the readings are redefined
 (decided) to be taken over the included texels the observation's bits mark
-visible, on a render that follows the surface. This draft does not design
-them.
+visible, on a render that follows the surface. Their scores are against the
+stored bitmap, which in such a file is the surface's colour as the reference
+observation shows it ([Within a `.sfmr` file](#within-a-sfmr-file)). This
+draft does not design them.
 
 ## Size
 
@@ -436,24 +453,33 @@ lists, landed together:
 8. The Python surface in `sfmtool.fileio` with the same I/O shape as the
    other columns, the in-memory reconstruction's columns and read-only
    getters, and `clone_with_changes`.
-9. The observation readings redefined, in the format spec and their writers,
+9. The format spec's § "`points3d/patch_bitmaps_y_x_rgba`" and
+   § "`tracks/reference_observations`": the bitmap redefined as the colour of
+   the patch's surface at each texel, as
+   [Within a `.sfmr` file](#within-a-sfmr-file) says, with alpha `0` at an
+   excluded texel. A version 16 or 17 file's bitmaps are unaffected, since
+   its fields read as the default.
+10. The observation readings redefined, in the format spec and their writers,
    over the included, visible texels against the render that follows the
    surface, with the samples a reading covers stated in the format spec,
    including those off the photograph, and what
    `observation_reading_options` records about the render.
-10. Every writer in the repository that changes a patch frame writes arrays
+11. Every writer in the repository that changes a patch frame writes arrays
     that hold the new frame's patch, the default, or no pair
     ([Within a `.sfmr` file](#within-a-sfmr-file)).
-11. Glossary entries for **patch surface**, **height field**, **excluded
+12. Glossary entries for **patch surface**, **height field**, **excluded
     texel** and **visibility bits**, and the release notes line.
 
 ## Open questions
 
-- **Filling the stored bitmap.** Filling the texels of the bitmap that the
-  reference observation does not see from an observation that does changes
-  what the bitmap is, which the format spec defines as the reference
-  observation's render alone. A fill needs that definition changed, and
-  perhaps a way to mark the filled texels (the alpha channel, or the
+- **Filling the stored bitmap.** The bitmap is the patch's surface as the
+  reference observation's photograph shows it, and the included texels the
+  reference does not see, where its visibility bit is `0`, have no colour
+  from it. What the bitmap holds there is open: no colour (alpha `0`, as off
+  the photograph), or a colour from an observation that does see the texel.
+  A fill changes what the bitmap is, which the format spec defines as the
+  reference observation's render alone, so it needs that definition changed,
+  and perhaps a way to mark the filled texels (the alpha channel, or the
   reference's bits).
 - **No per-texel confidence.** A texel that continues its neighbours and a
   measured one look the same. Whether a consumer needs to tell them apart is
