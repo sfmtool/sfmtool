@@ -997,8 +997,9 @@ an `Option`, leaving a `None` view out of every patch's views, and a
 `Progress` that counts `patches` and can cancel it, and an
 `UnreferencedPoints` that says whether a point at `-1` runs the rule (`Pick`)
 or gets a zero row (`Skip`). It is bound as
-`PatchCloud.render_bitmaps(recon, images, *, resolution=24, sampler="per_view",
-referenced_only=False, progress=None)`, which returns the `(P, R, R, 4)` array and the `(P,)` int32
+`PatchCloud.render_bitmaps(recon, images, *, resolution=None, sampler="per_view",
+referenced_only=False, progress=None)`, `None` being
+`SfmrReconstruction.default_bitmap_resolution`, which returns the `(P, R, R, 4)` array and the `(P,)` int32
 reference observations `clone_with_changes(patch_bitmaps=...,
 reference_observations=...)` takes. A bench render renders one track the same way:
 from its reference where the track holds one, and by the rule
