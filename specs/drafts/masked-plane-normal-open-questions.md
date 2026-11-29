@@ -67,7 +67,10 @@ folded into the spec.
   second call on the same patch starts from it only within one session.
   Whether the heights, or the mask, should be stored with a point, as a new
   optional entry of the file format (which changes the format's version), is
-  open; nothing reads them yet.
+  open; nothing reads them yet. A general per-texel height field and
+  per-observation visibility bits, which the step could write and read, are
+  proposed for `.sfmr` version 18 in
+  [sfmr-v18-patch-surface.md](sfmr-v18-patch-surface.md).
 - **The defaults.** The bars (`height_sigmas` 3, `max_chi2` 4,
   `max_height_sigma` 0.5, `off_parallax_px` 1, `hysteresis_sigmas` 1), the
   overlap divisor 4, the cell side 8 and reach 4, and the rounds' damping 0.6,

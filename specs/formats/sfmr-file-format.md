@@ -90,8 +90,8 @@ they match the file's `sift_content_hashes`, and `SfmrReconstruction::save`
 reads it from them for a value that still lacks it, refusing to write when
 they cannot supply it. The column became required while version 17 was the
 current version, after the last release, sfmtool 0.4.1, which writes version
-16. No released build and no checked-in file writes version 17, so version 17
-changed in place, with no new version.
+16. No released build writes version 17, so version 17 changed in place,
+with no new version.
 
 The distance kind changed in place the same way: a row's stated distance and
 each of its endpoints became optional, stored as `NaN` and as `0xFFFFFFFF`
@@ -2126,7 +2126,10 @@ its in-plane frame is stored here — two **half-extent vectors** `u` and `v` �
 because the centre is the point's own position and the outward normal is
 `normalize(u × v)`. The patch spans `center + s·u + t·v` for `(s, t) ∈ [-1, 1]²`,
 each vector carrying both its in-plane orientation and half-size (no separate unit
-axes or extents).
+axes or extents). A patch is flat, and the whole square is the patch; a
+per-texel height field and per-observation visibility bits, which would let a
+patch be curved and cover only part of its square, are proposed in
+[sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md).
 
 The frame is right-handed (`u × v` is the outward normal, pointing back toward
 the observers for a front-facing patch), but a render's row index increases
