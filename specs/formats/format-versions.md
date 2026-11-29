@@ -5,8 +5,9 @@ Each of sfmtool's five on-disk formats (`.sfmr`, `.matches`, `.sift`,
 this spec says how that version changes. It says when a change to a format
 needs a new version and when it does not, what a version change consists of
 (the constant, the writer, the reader, `sfm ws upgrade`, the tests, the
-checked-in test data, the format spec and the release notes), which older
-versions a reader accepts, how a version stops being read, and how a format
+format spec and the release notes), which older versions a reader accepts,
+how a version stops being read, when the checked-in test data is rewritten
+at the current version, and how a format
 spec presents its versions. It holds for all five formats; each format spec
 says what its own versions are.
 
@@ -130,9 +131,14 @@ One change, landed together:
    converts to, and check that the reader refuses a version newer than the
    current one and, where the oldest version read is above 1, a version below
    it.
-6. **The checked-in files** under `test-data/` are rewritten at the current
-   version, keeping their names: the `_vNN` in a file's name versions the
-   reconstruction it holds, not its format (`AGENTS.md`, under `test-data/`).
+6. **The checked-in files** under `test-data/` are not rewritten. Each stays
+   at the version it holds, which the reader still accepts, until the reader
+   is about to stop accepting that version
+   ([Dropping a version](#dropping-a-version)) or the file needs something
+   only a newer version stores, such as new metadata. Then it is rewritten at
+   the current version, keeping its name: the `_vNN` in a file's name versions
+   the reconstruction it holds, not its format (`AGENTS.md`, under
+   `test-data/`).
 7. **The format spec** is updated as
    [How a format spec presents its versions](#how-a-format-spec-presents-its-versions)
    says.
@@ -157,7 +163,10 @@ in time to upgrade the files that release wrote. A version no release wrote
 has no such users, so any release may stop reading it with no announcement.
 Removing a version deletes its read path and conversion, its tests, and its
 subsection of the format spec's Format versions section, and raises the
-oldest version read. A reader refuses a file of a dropped version that some
+oldest version read. Before a reader stops accepting a version, every
+checked-in file under `test-data/` at that version is rewritten at the
+current version, keeping its name, so no checked-in file is ever at a version
+the reader refuses. A reader refuses a file of a dropped version that some
 release read with a message that names the file, its version, the oldest
 version it reads, and the last sfmtool release that reads the file's version,
 so the user can install that release and run `sfm ws upgrade` with it. A
