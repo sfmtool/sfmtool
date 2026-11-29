@@ -439,7 +439,12 @@ lists, landed together:
 5. Tests: reading version 16 and 17 files; refusing versions 15 and 19; each
    refusal in [Validity](#validity); the encoder's codes at the midpoints, `0`
    and `±1`; a round trip of the pair; the bit order and padding.
-6. The checked-in `.sfmr` files rewritten at version 18, keeping their names.
+6. The checked-in `.sfmr` files stay at the version they hold, which the
+   reader in item 3 still reads. They are rewritten at version 18,
+   keeping their names, when the next sfmtool release is prepared, or one file
+   earlier when there is a need to update that file. By the maintainer's
+   decision this differs from format-versions.md's item 6, which rewrites the
+   checked-in files at the current version as part of the version change.
 7. The format spec: the tree lines, the entries, the keys, the presence
    rule, the hash slots, the minimal-file rule, the current version in
    § "Format versions" and in
