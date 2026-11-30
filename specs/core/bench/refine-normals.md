@@ -681,8 +681,9 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   degree of that normal and measured; a per-cell state in the options, which
   would end the fit with too few cells were it read, is not passed on; and on
   the flat wall the point is `NoMaskedFit` and keeps its record. A masked fit
-  made to end with too few cells measures no surface and turns the patch to
-  the masked fit's answer. In a value given patch surfaces with a point at
+  made to end with too few cells, before its first step or after one,
+  measures no surface and turns the patch to the masked fit's answer. In a
+  value given patch surfaces with a point at
   infinity among three, the two finite points are measured and the point at
   infinity is skipped and unmeasured with every code 0; a run cancelled part
   way returns `Cancelled`. The surfaces written: a point measured holds its

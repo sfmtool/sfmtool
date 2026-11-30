@@ -754,8 +754,10 @@ bitmap's reference, is turned to within 7.5° of the ridge's bisector, its
 heights falling away from the ridge at 0.8 to 1.2 of the true slope, and its
 reference sees every included texel. Each run there is over a value given
 patch surfaces, every point unmeasured. A masked fit made to end with too few
-member cells, by a per-cell state that selects no cell, measures no surface
-and turns the patch to the masked fit's answer
+member cells measures no surface and turns the patch to the masked fit's
+answer, both before its first step (a per-cell state that selects no cell)
+and after a step (one that selects every cell, with a bar on a height's σ
+that no later round's cell clears)
 ([bench/tests/refine_normals.rs](../../../crates/sfmtool-core/src/bench/tests/refine_normals.rs)).
 
 The binding is tested in
