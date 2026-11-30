@@ -212,7 +212,10 @@ one fills pages of `4096 / tile` cells a side, and the last page is cut to the
 rows it uses. Every page has the same `cols`, so a cell index finds its texel on
 any page. Pages are baseline JPEG. The patch bitmaps' alpha channel is left out:
 it is per-pixel cross-view confidence, not transparency, and SfM Explorer's
-default edge cutoff of 0 draws every texel opaque anyway.
+default edge cutoff of 0 draws every texel opaque anyway. A texel whose alpha
+is `0` carries no colour, and its colour bytes, `0`, are written as a black
+texel, which `--patch-size` averages into the texels around it
+([drafts/sfmr-v18-patch-surface.md § Alpha 0 texels in the consumers](../../drafts/sfmr-v18-patch-surface.md#alpha-0-texels-in-the-consumers)).
 
 Pages are at most 4096 by 4096, the texture size every current phone's WebGL2
 supports. A decoded page takes 64 MB of GPU memory whatever its JPEG size, which

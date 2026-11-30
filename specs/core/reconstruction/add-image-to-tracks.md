@@ -181,7 +181,10 @@ For a point `p` with existing observations in images `J`, and the target image
    `too_few_references`. The template (`TemplateKind`) is the first of these
    that applies:
    - with `TemplateSource::StoredBitmap`, the point's stored bitmap where it has
-     a textured one, on the bitmap's own grid (`StoredBitmap`);
+     a textured one, on the bitmap's own grid (`StoredBitmap`). Its colour
+     bytes are read and its alpha is not, so a texel whose alpha is `0`, which
+     carries no colour, enters the template as black
+     ([drafts/sfmr-v18-patch-surface.md § Alpha 0 texels in the consumers](../../drafts/sfmr-v18-patch-surface.md#alpha-0-texels-in-the-consumers));
    - the render of the point's reference observation at its own keypoint, which
      is the bitmap the point would store: its `reference_observations` entry
      where that observation rendered, else the [reference-view

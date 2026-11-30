@@ -47,9 +47,20 @@ remains:
    follows the surface, with the samples a reading covers stated in the
    format spec, including those off the photograph, and what
    `observation_reading_options` records about the render.
-2. **The viewer** ([A consumer: the viewer's point
+2. **The flat renders compared with the stored bitmap.** Besides the
+   readings, Add Image to Tracks with the stored-bitmap template
+   (`TemplateSource::StoredBitmap`, `template="stored_bitmap"` in Python; the
+   default is the rendered template) searches and refines the new view's flat
+   render against the stored bitmap, which for a measured point follows its
+   surface ([Alpha 0 texels in the
+   consumers](#alpha-0-texels-in-the-consumers)). Redefining those
+   comparisons over the included, visible texels of a render that follows the
+   surface is the same work as the readings'.
+3. **The consumers that read alpha-0 texels as colour**, listed in [Alpha 0
+   texels in the consumers](#alpha-0-texels-in-the-consumers).
+4. **The viewer** ([A consumer: the viewer's point
    style](#a-consumer-the-viewers-point-style)).
-3. **The release notes line**, in the release that ships version 18: the
+5. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is
@@ -74,6 +85,42 @@ stored bitmap, which for a measured point is the surface's colour as the
 reference observation shows it
 ([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)).
 This draft does not design them.
+
+## Alpha 0 texels in the consumers
+
+A texel of a stored bitmap whose alpha is `0` carries no colour
+([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)),
+and the writers store `0` in its colour bytes. Off the photograph that was
+always so; a measured patch adds its excluded texels and the texels its
+reference observation does not see, which can be a large share of a patch.
+These consumers read such a texel's colour bytes, so for a measured patch
+with excluded or unseen texels they see black there:
+
+- **SfM Explorer's patch draw**
+  ([gui/patch-rendering.md](../gui/patch-rendering.md)) discards a texel only
+  where its alpha is below the Edge cutoff, which is `0` by default, so at
+  the default every alpha-0 texel is drawn black, and the patch sampler's
+  linear filtering blends that black into the neighbouring texels as a dark
+  fringe.
+- **`sfm web-export`**
+  ([cli/visualization/web-export-command.md](../cli/visualization/web-export-command.md))
+  leaves the alpha channel out of the patch atlas, so an alpha-0 texel is a
+  black texel, and with `--patch-size` the area resampling (`resize_area`)
+  averages that black into the texels around it.
+- **Add Image to Tracks with the stored-bitmap template**
+  ([core/reconstruction/add-image-to-tracks.md](../core/reconstruction/add-image-to-tracks.md)):
+  the localizer's `Template::from_bitmap` and the sub-pixel refiner's
+  `bitmap_core`, which `refine_view_against_reference` reads a
+  `ReferenceTemplate::Bitmap` through
+  ([core/patch/keypoint-subpixel-refinement.md](../core/patch/keypoint-subpixel-refinement.md)),
+  read the colour bytes and not the alpha, so the black texels enter the
+  template the new view is searched and refined against. No other caller
+  passes a stored bitmap as the template; `--refine-keypoints` aligns to the
+  reference observation's render.
+
+The scores against the stored bitmap (`BitmapScorer`, through
+`bitmap_planes` and `stored_bitmap_planes`) and the Python patch renderer
+already leave alpha-0 texels out.
 
 ## Measured size
 

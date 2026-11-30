@@ -2384,15 +2384,22 @@ decide what a reader and a verifier look at: an optional entry whose flag is
   sampled where the texel's place in space ([Position in
   space](#position-in-space)) projects, on the patch re-anchored on the
   reference's keypoint, not where the flat square's point at that texel
-  projects. Its alpha is `0`, and its colour bytes `0`, at an excluded texel,
-  at an included texel whose visibility bit in the reference observation's
-  row is `0` (the reference's photograph does not show the surface there), and
-  at a texel whose place is off the photograph. A reader reads no colour at a
-  texel whose alpha is `0`, whatever its other bytes hold. The bitmap of an
-  unmeasured point, and every bitmap of a file without the patch surface, is
-  the render through the flat square, which is the same render with every
-  height `0` and every texel seen. A writer that renders a measured point's
-  bitmap through the flat square stores an approximation of it. A point whose
+  projects. A texel whose alpha is `0` carries no colour: in such a bitmap
+  that is an excluded texel, an included texel whose visibility bit in the
+  reference observation's row is `0` (the reference's photograph does not
+  show the patch's surface there), and a texel whose place is off the
+  photograph. The writers in this repository store `0` in the colour bytes of
+  every texel whose alpha is `0`; that is their convention, not a rule of the
+  format, and no reader or verifier checks it, as the bitmap's bytes are not
+  checked against the patch surface. A bitmap written by rendering a measured
+  point through the flat square is an approximation of its surface's colour,
+  and may carry colour (alpha above `0`) at texels the surface excludes or the
+  reference observation does not see: the height codes and the visibility
+  bits, not the bitmap's alpha, say which texels are part of the patch and
+  which the reference observation sees. The bitmap of an unmeasured point,
+  and every bitmap of a file without the patch surface, is the render through
+  the flat square, which is the same render with every height `0` and every
+  texel seen. A point whose
   reference is `-1` has no
   reference observation in use, so its bitmap is not the render of one of its
   observations, and none of this applies to it. It is a fused mean of its

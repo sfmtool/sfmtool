@@ -711,8 +711,9 @@ impl WarpMap {
     /// Cheaper than [`Self::compute_svd`] when the caller only needs `J`
     /// (e.g. the bilinear photometric subpixel refiner path).
     ///
-    /// Same central-difference scheme as `compute_svd`: at image boundaries or
-    /// where any neighbour is NaN, the identity Jacobian is stored.
+    /// Same difference scheme as `compute_svd`: central in the interior,
+    /// one-sided at the map's boundary and beside a pixel off a patch
+    /// surface, and the identity where a neighbour it needs is NaN.
     pub fn compute_jacobians(&mut self) {
         if self.jacobians.is_some() {
             return;

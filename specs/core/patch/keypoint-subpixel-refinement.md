@@ -97,7 +97,10 @@ pub fn refine_view_against_reference(
   template already, either the point's stored bitmap or its reference
   observation, and only the new view's keypoint is in question.
   `ReferenceTemplate` names those two cases, so the caller does not render the
-  reference itself. It returns `None` when the bitmap is not on the
+  reference itself. A `ReferenceTemplate::Bitmap` is read by its colour bytes
+  alone, its alpha unread, so a texel whose alpha is `0` enters the template
+  as black
+  ([drafts/sfmr-v18-patch-surface.md § Alpha 0 texels in the consumers](../../drafts/sfmr-v18-patch-surface.md#alpha-0-texels-in-the-consumers)). It returns `None` when the bitmap is not on the
   refinement's grid, the reference does not render in frame or has a different
   channel count from the target, the target does not project into its frame,
   or the target's core is out of frame at its seed.
