@@ -400,7 +400,10 @@ point has been fitted. The fits read the copy before anything is written to it.
   The fit rendered and read each point through the flat square; each written
   point the carry leaves measured then has its bitmap rendered again from its
   reference observation through its surface in its stored frame, its colour
-  set from that bitmap's centre, and its observations read again on their
+  set from that bitmap's centre texel (row and column `R / 2`, the texel a
+  commit reads) where that texel's alpha is above `0`, and the record's colour
+  kept where the bitmap holds no colour there (the reference does not see it, or
+  it is excluded), and its observations read again on their
   tiles through the surface against that bitmap, under the readings column's
   own options (`follow_measured_surfaces`), as every other writer of the
   readings stores a measured point

@@ -322,8 +322,9 @@ fn sampler_of_options(options: &ObservationReadingOptions) -> SamplerChoice {
 /// A point is rendered from the reference observation `recon` stores for it
 /// ([`render_patch_cloud_bitmaps`](crate::patch::stored_bitmap::render_patch_cloud_bitmaps)),
 /// at the bitmap column's resolution, and its row of the column, and the
-/// point's colour, the centre of that bitmap, are replaced; a point with no
-/// stored reference keeps its row. Then each of its observations is read on
+/// point's colour, the centre texel of that bitmap where it carries colour
+/// (alpha above `0`), are replaced, the colour kept where that texel
+/// carries none; a point with no stored reference keeps its row. Then each of its observations is read on
 /// its tile through the surface ([`read_cloud_observations`]) and its row of
 /// the readings column replaced. Both use the sampler the readings column
 /// records, or `sampler` where `recon` has no readings, and the readings are
@@ -436,8 +437,14 @@ pub(crate) fn follow_measured_surfaces(
             for &p in &written {
                 let row = rendered.bitmaps.index_axis(ndarray::Axis(0), p);
                 column.index_axis_mut(ndarray::Axis(0), p).assign(&row);
-                for c in 0..3 {
-                    set.points[p].color[c] = row[[centre, centre, c]];
+                // The colour is the centre texel's, as a commit reads it,
+                // where that texel carries colour; where the reference does
+                // not see it, or it is excluded, the bitmap holds no colour
+                // there and the point keeps the colour it had.
+                if row[[centre, centre, 3]] > 0 {
+                    for c in 0..3 {
+                        set.points[p].color[c] = row[[centre, centre, c]];
+                    }
                 }
             }
         }

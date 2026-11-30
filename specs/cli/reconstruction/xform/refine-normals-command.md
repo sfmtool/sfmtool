@@ -119,7 +119,10 @@ stored one, is rewritten:
   them; `--add-patch-bitmaps` renders them at the stored frames;
 - its reference observation, where the reconstruction has that column: the
   stored one, or the reference-view rule's pick for a point stored at `-1`;
-- its colour, the colour at the centre of the bitmap rendered for it;
+- its colour, the colour at the centre of the bitmap rendered for it; for a
+  point whose patch surface stays measured, where that texel carries no colour
+  (alpha `0`, a texel its reference observation does not see or that is
+  excluded), the colour the step's own bitmap gave it;
 - the readings and the blur-matched score of each of its observations, read
   again on the turned patch. A reconstruction with no readings column gains
   one, in which only the rewritten points' observations are measured.

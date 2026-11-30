@@ -498,3 +498,62 @@ fn refit_points_stores_a_measured_points_bitmap_and_readings_through_its_surface
         );
     }
 }
+
+//// A measured point whose reference observation does not see the centre
+/// texels has no colour there in its bitmap, so a run that renders it again
+/// through its surface keeps the colour the step's record gave it, the one a
+/// run without the surface stores, rather than storing black.
+#[test]
+fn a_measured_point_whose_reference_does_not_see_its_centre_keeps_its_colour() {
+    use crate::bench::{refine_normals, RefineNormalsOptions};
+
+    let mut plain = seoul_bull();
+    let photographs = Photographs::of(&plain);
+    let views = photographs.views();
+    plain.point_set.observation_readings = Some(read(&plain, &photographs));
+    let p = a_point(&plain);
+    let half = not_the_reference(&plain, p);
+    let reference = plain.point_set.reference_observations.as_ref().unwrap()[p] as usize;
+    let options = RefineNormalsOptions {
+        point_indexes: Some(vec![p as u32]),
+        ..Default::default()
+    };
+    let run = |recon: &SfmrReconstruction| {
+        refine_normals(recon, &views, test_pool(), &options, &Progress::none())
+            .unwrap()
+            .0
+    };
+    let colour = run(&plain).point_set.points[p].color;
+    assert_ne!(colour, [0, 0, 0]);
+    let recon = edit_surface(with_unmeasured_surface(plain), |columns, set| {
+        measure(columns, set, p, half);
+        let j = set.observation_offsets[p] + reference;
+        for (y, x) in [(11, 11), (11, 12), (12, 11), (12, 12)] {
+            let i = y * R + x;
+            columns.visibility_y_x_bits[[j, i / 8]] &= !(1 << (i % 8));
+        }
+    });
+    let out = run(&recon);
+    let set = &out.point_set;
+    assert_eq!(
+        set.patch_surface().unwrap().status_of(p),
+        Some(PatchSurfaceStatus::Measured)
+    );
+    let bitmaps = set.patch_bitmaps_y_x_rgba.as_ref().unwrap();
+    assert_eq!(
+        bitmaps[[p, R / 2, R / 2, 3]],
+        0,
+        "the centre carries no colour"
+    );
+    assert_ne!(
+        bitmaps.index_axis(ndarray::Axis(0), p),
+        recon
+            .point_set
+            .patch_bitmaps_y_x_rgba
+            .as_ref()
+            .unwrap()
+            .index_axis(ndarray::Axis(0), p),
+        "the bitmap was rendered again"
+    );
+    assert_eq!(set.points[p].color, colour);
+}
