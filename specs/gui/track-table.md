@@ -314,7 +314,9 @@ The column, the *Size* dropdown and the texture cache are in
   `stored_patch_image` in
   [patch_pictures.rs](../../crates/sfm-explorer/src/patch_pictures.rs)
   ([track-view.md](track-view.md) § "The header"), and drawn with
-  nearest filtering. It is not Track View's per-row *Patch* tile, which is
+  nearest filtering. A texel whose alpha is `0` carries no colour and is
+  transparent, so the row's background shows through it, as it does through
+  a crop's texels off the photograph (§ "The Crop column"). It is not Track View's per-row *Patch* tile, which is
   rendered again from each observation's own photograph. A point whose bitmap
   is all zero, which is how a point with no stored patch is written, shows
   *no patch*.

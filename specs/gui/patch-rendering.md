@@ -31,7 +31,7 @@ as columnar per-3D-point arrays parallel to `points`:
 |-------|------|---------|
 | `patch_u_halfvec_xyz` | `Option<Array2<f32>>` `(P, 3)` | in-plane axis **u** × half-extent, world space |
 | `patch_v_halfvec_xyz` | `Option<Array2<f32>>` `(P, 3)` | in-plane axis **v** × half-extent, world space |
-| `patch_bitmaps_y_x_rgba` | `Option<Array4<u8>>` `(P, R, R, 4)` | per-point RGBA tile; **alpha = per-pixel cross-view agreement confidence** |
+| `patch_bitmaps_y_x_rgba` | `Option<Array4<u8>>` `(P, R, R, 4)` | per-point RGBA tile; **alpha = per-pixel cross-view agreement confidence**, and alpha `0` = no colour |
 | `points[i].position` | `Point3<f64>` | patch **center** (not stored on the patch — it *is* the point) |
 | `points[i].w` | `f64` | `1.0` finite, `0.0` at infinity |
 | `points[i].normal` | `Vector3<f32>` | outward normal (`= normalize(u × v)`) |
@@ -138,23 +138,40 @@ instead.
    `edge_px`: each patch coordinate's distance to its nearer edge over the
    length of its screen-space gradient (`dpdx`, `dpdy`). It comes first because
    WGSL allows derivatives only in uniform control flow, before any `discard`.
-2. Sample the atlas layer at `uv` → `texel` (RGBA).
+2. Read the bitmap at `uv` → `texel` (`patch_texel`). A texel whose alpha is
+   `0` carries no colour, whatever its colour bytes hold
+   ([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)):
+   off the photograph, or a measured patch's excluded texel or one its
+   reference observation does not see. The shader loads the four texels a
+   linear sampler would blend at `uv` (`textureLoad`, each clamped to the
+   patch's own cell), weights each by its bilinear weight where its alpha is
+   above `0` and by nothing where it is `0`, and divides the summed colour and
+   alpha by the summed weight, `coverage`. So a hole does not darken the
+   texels beside it, as blending its black colour bytes would, and colour
+   bytes another writer left at alpha `0` never show. Where every texel
+   carries colour the read is the linear sampler's blend. The noop device
+   runs no shader, so
+   [pipelines/patch/tests.rs](../../crates/sfm-explorer/src/scene_renderer/pipelines/patch/tests.rs)
+   pins `patch_texel`'s lines and mirrors them on the CPU, and checks the
+   mirror on tiles with holes.
 3. **Outline.** A fragment of a highlighted surfel (its point selected, hovered
    or called out) with `edge_px` under 2.5 points, in pixels by
    `PatchUniforms::pixels_per_point`, is in the outline band; see
    [Picking, hover, selection](#picking-hover-selection).
-4. **Coverage from bitmap alpha.** `texel.a` is per-pixel cross-view confidence,
-   not opacity. Treat it as coverage: `discard` when `texel.a < alpha_cutoff`
-   so ragged patch edges and unfilled corners can drop out and the quad reads as
-   a fitted surfel, not a hard rectangle. **The default is `0.0`** — discard
-   nothing, render every texel opaque — which reads better in practice than a
-   carved edge; raise the slider to trim ragged borders. A fragment in the
-   outline band is never discarded, so the outline traces the whole square.
-   At the default a texel whose alpha is `0`, which carries no colour (off the
-   photograph, or a measured patch's excluded or unseen texel), is drawn
-   black, and the linear patch sampler blends it into its neighbours
-   ([drafts/sfmr-v18-patch-surface.md § Alpha 0 texels in the consumers](../drafts/sfmr-v18-patch-surface.md#alpha-0-texels-in-the-consumers))
-   Every fragment outside the band of a back-facing surfel is discarded, so a
+4. **Texels without colour, and the edge cutoff.** A fragment whose
+   `coverage` is under one half (`PATCH_COVERAGE_TO_DRAW`) is discarded at
+   every edge cutoff, so what is behind a hole shows through it. Along a
+   straight edge of a hole that cut is the boundary between its texels and
+   their neighbours; at a hole's corner the bilinear weights round it. The
+   alpha of the texels that carry colour, `texel.alpha`, is per-pixel
+   cross-view confidence, not opacity. The edge cutoff treats it as coverage:
+   `discard` when `texel.alpha < alpha_cutoff`, so ragged patch edges and
+   unfilled corners can drop out and the quad reads as a fitted surfel, not a
+   hard rectangle. **The default is `0.0`** — discard no texel that carries
+   colour, render each opaque — which reads better in practice than a carved
+   edge; raise the slider to trim ragged borders. A fragment in the outline
+   band is never discarded, so the outline traces the whole square. Every
+   fragment outside the band of a back-facing surfel is discarded, so a
    highlighted surfel seen from behind shows its outline and no texels.
 5. Colour: the texel, tinted, then the brush's red or pale red for mask word
    `3` or `4`, else the highlight colour in the outline band. Output
@@ -253,8 +270,10 @@ frame arrays **and** the bitmaps being `Some`):
    rather than a whole page, because a page is bounded only by the GPU's 2D
    texture limit while a band is `atlas_width` by `R`. See
    `upload/atlas.rs`.
-3. Build the bind group (uniform + `texture_2d_array` + sampler), mirroring
-   `rebuild_frustum_bind_group` (`upload/frustums.rs`).
+3. Build the bind group (uniform + `texture_2d_array` + the node's
+   `ReconUniforms`), mirroring `rebuild_frustum_bind_group`
+   (`upload/frustums.rs`). There is no sampler: the fragment shader loads the
+   texels it blends ([Fragment shader](#fragment-shader) step 2).
 
 Called from `App::prepare_uploads` (`app.rs:224-388`) beside `upload_thumbnails`.
 
@@ -365,7 +384,7 @@ is *hidden* while no node draws patches.
 |---------|---------|--------|
 | **Patch opacity** (slider 0–1) | 1.0 | global multiply on patch color alpha; at 0 the patch pass is skipped and the points that have a patch are drawn as dots |
 | **Patch size** (`patch_size_log2`, −3…+3) | 0 | scale factor on `u/v` half-vecs, mirroring `point_size_log2`; lets you shrink surfels to see between them or grow them to close the surface |
-| **Edge cutoff** (slider 0–1) | 0.0 | `alpha_cutoff` for the coverage discard (0 = fully opaque, nothing discarded) |
+| **Edge cutoff** (slider 0–1) | 0.0 | `alpha_cutoff` for the coverage discard of the texels that carry colour (0 = every such texel drawn opaque); a texel with alpha `0` is never drawn |
 
 A shrunk surfel, or one the edge cutoff carves, leaves no dot behind it: the
 point is drawn as its patch, and what the patch does not cover shows what is
@@ -522,10 +541,6 @@ frame where a drawn surfel is highlighted
 
 Known limitations (inherited or minor, not yet addressed):
 
-- **Atlas cell bleed.** Tiles are packed edge-to-edge with no gutter (same as the
-  thumbnail atlas), so under linear filtering the outermost half-texel of a
-  magnified patch blends with its neighbor's tile (color and alpha). A half-texel
-  UV inset or a 1 px gutter would fix it.
 - **Infinity patches at the clip plane.** The `w = 0` cull is per corner, so an
   infinity patch straddling the camera's side plane (only reachable at large
   `patch_size_log2`) can smear toward screen center for a frame instead of

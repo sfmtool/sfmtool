@@ -179,7 +179,6 @@ pub(crate) struct SceneRenderer {
     /// is recorded on.
     outlined_surfel: bool,
     patch_bind_group_layout: Option<wgpu::BindGroupLayout>,
-    patch_sampler: Option<wgpu::Sampler>,
 
     // ── Background image (camera view mode) ──
     bg_image_distorted_pipeline: Option<wgpu::RenderPipeline>,
@@ -298,7 +297,6 @@ impl SceneRenderer {
             patch_hidden_outline_preview_pipeline: None,
             outlined_surfel: false,
             patch_bind_group_layout: None,
-            patch_sampler: None,
             bg_image_distorted_pipeline: None,
             bg_image_distorted_vertex_buffer: None,
             bg_image_distorted_index_buffer: None,
@@ -656,16 +654,11 @@ impl SceneRenderer {
         self.patch_hidden_outline_preview_pipeline = Some(pa.hidden_outline_preview_pipeline);
         self.patch_bind_group_layout = Some(pa.bind_group_layout);
 
-        // Atlas samplers are shared: every node's thumbnail / patch atlas is
-        // sampled the same way, so only the textures are per-recon.
+        // The thumbnail sampler is shared: every node's thumbnail atlas is
+        // sampled the same way, so only the textures are per-recon. The patch
+        // atlas has none; its shader loads the texels it blends.
         self.image_quad_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("thumbnail sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        }));
-        self.patch_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("patch sampler"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()

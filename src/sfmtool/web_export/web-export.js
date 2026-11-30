@@ -84,9 +84,21 @@ void main(){
   vec2 st = vec2(position.x * 0.5 + 0.5, 1.0 - (position.y * 0.5 + 0.5));
   vUv = (vec2(c, r) * tile + border + st * size) / atlasSize;
 }`;
+// A page with a coverage page has tiles with texels that carry no colour: a
+// fragment where less than half the blended area carries colour is not drawn,
+// so a hole in a patch shows what is behind it. The colour page holds the
+// nearest colour in a hole, so the blend beside one is not darkened.
 const PATCH_FS = `
 uniform sampler2D atlas; varying vec2 vUv;
-void main(){ gl_FragColor = vec4(texture2D(atlas, vUv).rgb, 1.0); }`;
+#ifdef HAS_COVERAGE
+uniform sampler2D coverage;
+#endif
+void main(){
+#ifdef HAS_COVERAGE
+  if (texture2D(coverage, vUv).r < 0.5) discard;
+#endif
+  gl_FragColor = vec4(texture2D(atlas, vUv).rgb, 1.0);
+}`;
 
 const SPLAT_VS = `
 attribute vec3 aColor; attribute float aW; attribute float aHasPatch;
@@ -275,6 +287,21 @@ export async function mount(el, source, opts = {}) {
         tex.generateMipmaps = false;
         tex.minFilter = THREE.LinearFilter;
         tex.needsUpdate = true;
+        const uniforms = { atlas: { value: tex }, atlasSize: { value: new THREE.Vector2(pg.width, pg.height) },
+          cols: { value: pa.cols }, tile: { value: pa.tile }, border: { value: pa.border }, size: { value: pa.size } };
+        const defines = {};
+        if (pg.coverage) {
+          // One byte a texel on the GPU, the share of the texel that carries colour.
+          const cov = await loadTexture(new URL(pg.coverage, base).href);
+          cov.flipY = false;
+          cov.colorSpace = THREE.NoColorSpace;
+          cov.format = THREE.RedFormat;
+          cov.generateMipmaps = false;
+          cov.minFilter = THREE.LinearFilter;
+          cov.needsUpdate = true;
+          uniforms.coverage = { value: cov };
+          defines.HAS_COVERAGE = "";
+        }
         const g = new THREE.InstancedBufferGeometry();
         g.setAttribute("position", new THREE.Float32BufferAttribute(quad, 3));
         g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -291,9 +318,7 @@ export async function mount(el, source, opts = {}) {
         g.setAttribute("iCell", new THREE.InstancedBufferAttribute(k, 1));
         g.instanceCount = idx.length;
         const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
-          vertexShader: PATCH_VS, fragmentShader: PATCH_FS, side: THREE.DoubleSide,
-          uniforms: { atlas: { value: tex }, atlasSize: { value: new THREE.Vector2(pg.width, pg.height) },
-            cols: { value: pa.cols }, tile: { value: pa.tile }, border: { value: pa.border }, size: { value: pa.size } },
+          vertexShader: PATCH_VS, fragmentShader: PATCH_FS, side: THREE.DoubleSide, uniforms, defines,
         }));
         mesh.frustumCulled = false;
         patchGroup.add(mesh);

@@ -5,7 +5,8 @@
 //! them: Track View's header slot and recent items strip, and the Track
 //! Table's *Patch* and *Crop* columns.
 //!
-//! [`stored_patch_image`] turns a patch bitmap into an opaque picture, and
+//! [`stored_patch_image`] turns a patch bitmap into a picture, transparent
+//! where a texel carries no colour, and
 //! [`STORED_PATCH_HOVER`] is what both panels say over a point's stored patch,
 //! so the same bitmap is drawn and described the same way in each. [`crop`]
 //! cuts a photograph around a patch's outline: Track View's crop beside each
@@ -143,26 +144,31 @@ pub(crate) fn show_building_mipmap(ui: &mut egui::Ui) {
     });
 }
 
-/// A patch bitmap, `(rows, columns, channels)`, as an opaque RGBA image, or
-/// `None` when it is all zero, which is how a point with no stored patch is
-/// written.
+/// A patch bitmap, `(rows, columns, channels)`, as an RGBA image, or `None`
+/// when it is all zero, which is how a point with no stored patch is written.
 ///
-/// One channel is repeated across RGB, three are RGB, and a fourth, the
-/// alpha (on the photograph for a view's tile, the cross-view confidence for
-/// a fused mean an older file stores), is dropped for an opaque alpha. What
-/// Track View's header slot draws at the track stage, the patch bitmap, which
-/// for a track read from a point is that point's stored patch and which a
-/// commit writes as it; and what a Track Table *Patch* cell draws.
+/// One channel is repeated across RGB, three are RGB, and with two or four
+/// the last is the alpha (on the photograph for a view's tile, the cross-view
+/// confidence for a fused mean an older file stores). A texel whose alpha is
+/// `0` carries no colour, whatever its colour bytes hold, and is transparent,
+/// so the panel shows through it as it does through a crop's texels off the
+/// photograph; every other texel is opaque. What Track View's header slot
+/// draws at the track stage, the patch bitmap, which for a track read from a
+/// point is that point's stored patch and which a commit writes as it; and
+/// what a Track Table *Patch* cell draws.
 pub(crate) fn stored_patch_image(bitmap: ndarray::ArrayView3<'_, u8>) -> Option<egui::ColorImage> {
     let [h, w, channels] = [bitmap.shape()[0], bitmap.shape()[1], bitmap.shape()[2]];
     if channels == 0 || !sfmtool_core::reconstruction::patch_bitmap_is_stored(bitmap) {
         return None;
     }
+    let has_alpha = channels == 2 || channels == 4;
     let mut rgba = Vec::with_capacity(h * w * 4);
     for row in 0..h {
         for col in 0..w {
             let level = |c: usize| bitmap[[row, col, c.min(channels - 1)]];
-            if channels >= 3 {
+            if has_alpha && level(channels - 1) == 0 {
+                rgba.extend_from_slice(&[0, 0, 0, 0]);
+            } else if channels >= 3 {
                 rgba.extend_from_slice(&[level(0), level(1), level(2), 255]);
             } else {
                 rgba.extend_from_slice(&[level(0), level(0), level(0), 255]);

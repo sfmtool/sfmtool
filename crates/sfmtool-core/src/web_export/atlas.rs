@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Atlas packing: square RGB tiles laid out in a grid over one or more pages,
-//! each tile ringed by a one-texel border copied from its own edge.
+//! each tile ringed by a one-texel border copied from its own edge, and the
+//! one-byte coverage pages of the same grid.
 
 use image::codecs::jpeg::JpegEncoder;
-use image::ExtendedColorType;
+use image::codecs::png::PngEncoder;
+use image::{ExtendedColorType, ImageEncoder};
 
 /// Where the tiles of one atlas go: the same grid on every page, the last page
 /// cut short to the rows it uses.
@@ -114,7 +116,45 @@ impl AtlasLayout {
             let AtlasCell { page, cell } = self.place(k);
             let (x0, y0) = self.origin(cell);
             let rgb = tile_rgb(k);
-            write_bordered_tile(&mut pages[page], x0, y0, &rgb, self.size);
+            let page = &mut pages[page];
+            write_bordered_tile(&mut page.pixels, page.width, 3, x0, y0, &rgb, self.size);
+        }
+        pages
+    }
+
+    /// The one-byte pages of the same grid, with tile `k` taken from
+    /// `tile_coverage(k)`, `size * size` bytes row major: where each tile's
+    /// texels are, page for page and cell for cell as [`Self::pack`] lays
+    /// them out, ringed by the same copied border. Texels no tile covers are
+    /// 0.
+    pub fn pack_coverage<'a>(
+        &self,
+        tile_coverage: impl Fn(usize) -> &'a [u8],
+    ) -> Vec<CoveragePage> {
+        let mut pages: Vec<CoveragePage> = (0..self.page_count())
+            .map(|page| {
+                let (width, height) = self.page_dims(page);
+                CoveragePage {
+                    width,
+                    height,
+                    pixels: vec![0; width * height],
+                }
+            })
+            .collect();
+        for k in 0..self.count {
+            let AtlasCell { page, cell } = self.place(k);
+            let (x0, y0) = self.origin(cell);
+            let page = &mut pages[page];
+            let width = page.width;
+            write_bordered_tile(
+                &mut page.pixels,
+                width,
+                1,
+                x0,
+                y0,
+                tile_coverage(k),
+                self.size,
+            );
         }
         pages
     }
@@ -145,21 +185,57 @@ impl RgbPage {
     }
 }
 
-/// Copy a `size` x `size` RGB tile into `page` with its top-left bordered
-/// corner at `(x0, y0)`: the tile at `(x0 + 1, y0 + 1)`, and the ring around it
-/// a copy of the tile's nearest edge texel, so bilinear sampling at the tile's
-/// edge reads the tile and never its neighbour.
-fn write_bordered_tile(page: &mut RgbPage, x0: usize, y0: usize, rgb: &[u8], size: usize) {
-    debug_assert_eq!(rgb.len(), size * size * 3);
+/// One page of a patch atlas's coverage before encoding: for each texel of
+/// the colour page at the same place, the share of its area that carries
+/// colour, 0 to 255.
+#[derive(Debug, Clone)]
+pub struct CoveragePage {
+    /// Width in texels.
+    pub width: usize,
+    /// Height in texels.
+    pub height: usize,
+    /// `height` rows of `width` bytes.
+    pub pixels: Vec<u8>,
+}
+
+impl CoveragePage {
+    /// The page as an 8-bit greyscale PNG, which keeps every byte.
+    pub fn to_png(&self) -> Result<Vec<u8>, image::ImageError> {
+        let mut bytes = Vec::new();
+        PngEncoder::new(&mut bytes).write_image(
+            &self.pixels,
+            self.width as u32,
+            self.height as u32,
+            ExtendedColorType::L8,
+        )?;
+        Ok(bytes)
+    }
+}
+
+/// Copy a `size` x `size` tile of `channels` bytes a texel into `pixels`, a
+/// page `width` texels wide, with its top-left bordered corner at `(x0, y0)`:
+/// the tile at `(x0 + 1, y0 + 1)`, and the ring around it a copy of the
+/// tile's nearest edge texel, so bilinear sampling at the tile's edge reads
+/// the tile and never its neighbour.
+fn write_bordered_tile(
+    pixels: &mut [u8],
+    width: usize,
+    channels: usize,
+    x0: usize,
+    y0: usize,
+    texels: &[u8],
+    size: usize,
+) {
+    debug_assert_eq!(texels.len(), size * size * channels);
     let tile = size + 2;
     for ty in 0..tile {
         let sy = ty.saturating_sub(1).min(size - 1);
-        let row = (y0 + ty) * page.width;
+        let row = (y0 + ty) * width;
         for tx in 0..tile {
             let sx = tx.saturating_sub(1).min(size - 1);
-            let src = (sy * size + sx) * 3;
-            let dst = (row + x0 + tx) * 3;
-            page.pixels[dst..dst + 3].copy_from_slice(&rgb[src..src + 3]);
+            let src = (sy * size + sx) * channels;
+            let dst = (row + x0 + tx) * channels;
+            pixels[dst..dst + channels].copy_from_slice(&texels[src..src + channels]);
         }
     }
 }

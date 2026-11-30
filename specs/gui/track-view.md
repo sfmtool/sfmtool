@@ -733,9 +733,13 @@ The bitmap is converted by `stored_patch_image`, in
 [patch_pictures.rs](../../crates/sfm-explorer/src/patch_pictures.rs), which the
 Track Table's *Patch* column draws its pictures with too
 ([track-table.md](track-table.md) § "The Patch column"): one channel repeated
-across RGB, three as RGB, and a fourth, the confidence, dropped for an opaque
-alpha, and an all-zero bitmap, which is how a point with no stored patch is
-written, is not drawn. The viewed point's hover text over it is the one the
+across RGB, three as RGB, and with two or four channels the last is the alpha.
+A texel whose alpha is `0` carries no colour, whatever its colour bytes hold
+([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)),
+and is drawn transparent, so the panel shows through it as it does through a
+crop's texels off the photograph; every other texel is drawn opaque. An
+all-zero bitmap, which is how a point with no stored patch is written, is not
+drawn. The viewed point's hover text over it is the one the
 Track Table's *Patch* cell shows (`patch_pictures::STORED_PATCH_HOVER`). The
 upload is kept against the track's `Arc` and dropped with the tiles.
 
@@ -1830,6 +1834,9 @@ the patch's width:
    carry the bitmap's sharpness reading, so the last note names both;
 3. the row's own tile, captioned *This row*.
 
+In the first two a texel whose alpha is `0`, which carries no colour, is
+transparent, as the header slot draws it (§ "The header").
+
 Under the tiles a monospace table sets the plain and the blur-matched scores
 side by side for the whole tile and the middle, in percent to one decimal, and
 then each ninth as two 3×3 grids of whole-percent numbers side by side
@@ -2501,7 +2508,8 @@ texels, so their geometry is checked without reading pixels off the screen.
     with the infinity mark on a bearing alone, and the track's own patch slot:
     empty before a fit, filled after it with the toolbar to its right,
     following the template at the cluster stage, opaque for a bitmap of one,
-    three or four channels, and not drawn for an all-zero bitmap; a bitmap
+    three or four channels but transparent at a texel whose alpha is `0`, and
+    not drawn for an all-zero bitmap; a bitmap
     kept only for judging drawn dimmed, its hover saying it is not the track's
     patch and a commit does not write it, and the hover of a bitmap the next
     render replaces saying so.

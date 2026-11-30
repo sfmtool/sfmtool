@@ -221,9 +221,12 @@ fn captioned(ui: &mut egui::Ui, texture: Option<egui::TextureId>, side: egui::Ve
 }
 
 /// The stored bitmap, `(R, R, channels)`, blurred by `sigma` grid px with the
-/// kernel its blur-matched score is read on, as an opaque RGBA image. A
-/// sample the bitmap has no data at (alpha `0` with two or four channels)
-/// carries none into the blur and is drawn black. `None` for an empty bitmap.
+/// kernel its blur-matched score is read on, as an RGBA image. A sample the
+/// bitmap has no data at (alpha `0` with two or four channels) carries none
+/// into the blur and is transparent, as [`stored_patch_image`] draws it; every
+/// other sample is opaque. `None` for an empty bitmap.
+///
+/// [`stored_patch_image`]: crate::patch_pictures::stored_patch_image
 pub(super) fn blurred_bitmap_image(
     bitmap: ndarray::ArrayView3<'_, u8>,
     sigma: f64,
@@ -233,16 +236,18 @@ pub(super) fn blurred_bitmap_image(
     let blurred = planes.blurred(sigma, &mut BlurScratch::default());
     let n = h * w;
     let level = |c: usize, k: usize| -> u8 {
-        if blurred.data[k] {
-            blurred.values[c.min(blurred.channels - 1) * n + k]
-                .round()
-                .clamp(0.0, 255.0) as u8
-        } else {
-            0
-        }
+        blurred.values[c.min(blurred.channels - 1) * n + k]
+            .round()
+            .clamp(0.0, 255.0) as u8
     };
     let rgba: Vec<u8> = (0..n)
-        .flat_map(|k| [level(0, k), level(1, k), level(2, k), 255])
+        .flat_map(|k| {
+            if blurred.data[k] {
+                [level(0, k), level(1, k), level(2, k), 255]
+            } else {
+                [0, 0, 0, 0]
+            }
+        })
         .collect();
     Some(egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba))
 }

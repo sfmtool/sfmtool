@@ -377,12 +377,11 @@ impl SceneRenderer {
         });
 
         let layout = self.patch_bind_group_layout.as_ref();
-        let sampler = self.patch_sampler.as_ref();
         let bundle = self
             .recons
             .get_mut(&id)
             .expect("the caller ensured the bundle");
-        let (Some(layout), Some(sampler)) = (layout, sampler) else {
+        let Some(layout) = layout else {
             return None;
         };
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -396,10 +395,6 @@ impl SceneRenderer {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(&texture_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,

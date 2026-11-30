@@ -926,3 +926,271 @@ fn an_export_makes_a_missing_mipmap_and_reads_the_thumbnail_from_it() {
     assert_eq!(whole.report.thumbnails.photographs, paths.len());
     assert!(thumbs(&whole) != thumbs(&made));
 }
+
+/// A `side` x `side` bitmap row of one colour, alpha 200, with the texels in
+/// rows and columns `hole` at alpha 0 and colour bytes `hole_bytes`.
+fn bitmap_with_hole(
+    side: usize,
+    colour: [u8; 3],
+    hole: std::ops::Range<usize>,
+    hole_bytes: [u8; 3],
+) -> ndarray::Array3<u8> {
+    ndarray::Array3::from_shape_fn((side, side, 4), |(y, x, c)| {
+        let in_hole = hole.contains(&x) && hole.contains(&y);
+        match (in_hole, c) {
+            (true, 3) => 0,
+            (true, c) => hole_bytes[c],
+            (false, 3) => 200,
+            (false, c) => colour[c],
+        }
+    })
+}
+
+/// The RGB bytes of a bitmap row, its alpha left out.
+fn without_alpha(bitmap: &ndarray::Array3<u8>) -> Vec<u8> {
+    bitmap
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| i % 4 != 3)
+        .map(|(_, &b)| b)
+        .collect()
+}
+
+/// A bitmap whose every texel carries colour gives its RGB texels, or
+/// `resize_area` of them, and no coverage: its tile is what the atlas held
+/// before coverage was written, whatever the alpha above 0.
+#[test]
+fn a_tile_with_no_hole_is_its_colour_and_has_no_coverage() {
+    let bitmap = ndarray::Array3::from_shape_fn((6, 6, 4), |(y, x, c)| {
+        if c == 3 {
+            (1 + x * 40) as u8
+        } else {
+            (y * 30 + x * 7 + c) as u8
+        }
+    });
+    let rgb = without_alpha(&bitmap);
+    let same = atlas_patch_tile(bitmap.view(), 6);
+    assert_eq!(same.rgb, rgb);
+    assert_eq!(same.coverage, None);
+    let smaller = atlas_patch_tile(bitmap.view(), 4);
+    assert_eq!(smaller.rgb, resize_area(&rgb, 6, 6, 3, 4, 4));
+    assert_eq!(smaller.coverage, None);
+}
+
+/// Resampled, a hole does not darken the texels around it: every output
+/// texel is the bitmap's colour, a block of texels with no colour stays
+/// without colour, and the coverage is the share of each output texel the
+/// colour takes. The hole's colour bytes, black or a red another writer could
+/// leave, never reach the tile.
+#[test]
+fn a_resampled_hole_does_not_darken_its_neighbours() {
+    let grey = [100, 120, 140];
+    for hole_bytes in [[0, 0, 0], [255, 0, 0]] {
+        // 8 texels to 4: the hole, texels 2 and 3, is output texel 1 whole.
+        let aligned = atlas_patch_tile(bitmap_with_hole(8, grey, 2..4, hole_bytes).view(), 4);
+        let coverage = aligned.coverage.as_ref().expect("a tile with a hole");
+        for y in 0..4 {
+            for x in 0..4 {
+                let k = y * 4 + x;
+                let hole = x == 1 && y == 1;
+                assert_eq!(coverage[k], if hole { 0 } else { 255 }, "({x}, {y})");
+                // The hole is filled with its neighbours' colour.
+                assert_eq!(aligned.rgb[k * 3..k * 3 + 3], grey, "({x}, {y})");
+            }
+        }
+        // 8 texels to 4: the hole, texels 3 and 4, takes half of output
+        // texels 1 and 2 on each axis, so a quarter of each of the four.
+        let straddling = atlas_patch_tile(bitmap_with_hole(8, grey, 3..5, hole_bytes).view(), 4);
+        let coverage = straddling.coverage.as_ref().expect("a tile with a hole");
+        for y in 0..4 {
+            for x in 0..4 {
+                let k = y * 4 + x;
+                let share = if (1..3).contains(&x) && (1..3).contains(&y) {
+                    191
+                } else {
+                    255
+                };
+                assert_eq!(coverage[k], share, "({x}, {y})");
+                assert_eq!(straddling.rgb[k * 3..k * 3 + 3], grey, "({x}, {y})");
+            }
+        }
+    }
+    // A plain area average beside the black hole is darker than the grey.
+    let plain = without_alpha(&bitmap_with_hole(8, grey, 3..5, [0; 3]));
+    let plain = resize_area(&plain, 8, 8, 3, 4, 4);
+    assert!(plain[(4 + 1) * 3] < grey[0] - 20, "{}", plain[(4 + 1) * 3]);
+}
+
+/// At the bitmap's own size, the coverage marks the texels that carry
+/// colour, and each texel without colour takes the colour of the nearest
+/// ones that have it, ring by ring, whatever its colour bytes were.
+#[test]
+fn a_hole_at_full_size_is_filled_from_its_nearest_colour() {
+    // Two greys side by side, left and right, and a hole across the middle
+    // rows of the right half whose colour bytes are green.
+    let side = 8;
+    let mut bitmap = ndarray::Array3::from_shape_fn((side, side, 4), |(_, x, c)| match c {
+        3 => 255,
+        _ if x < 4 => 40,
+        _ => 220,
+    });
+    for y in 2..6 {
+        for x in 4..8 {
+            for (c, b) in [9u8, 250, 9, 0].into_iter().enumerate() {
+                bitmap[[y, x, c]] = b;
+            }
+        }
+    }
+    let tile = atlas_patch_tile(bitmap.view(), side);
+    let coverage = tile.coverage.expect("a tile with a hole");
+    for y in 0..side {
+        for x in 0..side {
+            let k = y * side + x;
+            let hole = (2..6).contains(&y) && (4..8).contains(&x);
+            assert_eq!(coverage[k], if hole { 0 } else { 255 }, "({x}, {y})");
+            let level = tile.rgb[k * 3];
+            assert_eq!(tile.rgb[k * 3 + 1], level, "a grey texel at ({x}, {y})");
+            if hole {
+                // Between the greys of the texels around it, never black and
+                // never the bytes the hole held.
+                assert!((40..=220).contains(&level), "({x}, {y}): {level}");
+            } else {
+                assert_eq!(level, if x < 4 { 40 } else { 220 }, "({x}, {y})");
+            }
+        }
+    }
+    // A hole texel under the right half's grey and away from the left half
+    // takes that grey.
+    let k = 2 * side + 6;
+    assert_eq!(tile.rgb[k * 3], 220);
+}
+
+/// The coverage pages share the colour pages' grid: each tile's coverage at
+/// its cell, ringed by a copy of its edge, and 0 where no tile is.
+#[test]
+fn coverage_pages_lay_the_tiles_out_as_the_colour_pages_do() {
+    let layout = AtlasLayout::new(3, 2, 64).unwrap();
+    let tiles: Vec<Vec<u8>> = (0..3).map(|k| vec![10 * k as u8 + 1, 0, 255, 7]).collect();
+    let pages = layout.pack_coverage(|k| &tiles[k]);
+    assert_eq!(pages.len(), 1);
+    let page = &pages[0];
+    assert_eq!((page.width, page.height), layout.page_dims(0));
+    let at = |x: usize, y: usize| page.pixels[y * page.width + x];
+    for (k, tile) in tiles.iter().enumerate() {
+        let (x0, y0) = layout.origin(layout.place(k).cell);
+        // The tile, and its border copied from the nearest edge texel.
+        assert_eq!(at(x0 + 1, y0 + 1), tile[0]);
+        assert_eq!(at(x0 + 2, y0 + 1), 0);
+        assert_eq!(at(x0 + 1, y0 + 2), 255);
+        assert_eq!(at(x0 + 2, y0 + 2), 7);
+        assert_eq!(at(x0, y0), tile[0]);
+        assert_eq!(at(x0 + 3, y0 + 3), 7);
+    }
+    // The fourth cell of the 2 x 2 grid holds no tile.
+    let (x0, y0) = layout.origin(3);
+    assert_eq!(at(x0 + 1, y0 + 1), 0);
+    let png = page.to_png().unwrap();
+    let decoded = image::load_from_memory(&png).unwrap().to_luma8();
+    assert_eq!(decoded.as_raw(), &page.pixels);
+}
+
+/// End to end: a point whose bitmap has a hole gets a coverage page beside
+/// its colour page, named in the page's `scene.json` entry, with 0 over the
+/// hole and 255 elsewhere, and its colour page holds the patch's grey there
+/// rather than the hole's bytes; with `patch_size` the coverage is resampled
+/// with the colour. An export of bitmaps without holes writes no coverage
+/// page and names none.
+#[test]
+fn a_patch_with_a_hole_exports_a_coverage_page() {
+    let mut recon = far_demo(6);
+    let options = WebExportOptions {
+        thumbnails: false,
+        jpeg_quality: 100,
+        ..WebExportOptions::default()
+    };
+    let clean = build_export(&recon, &options).unwrap();
+    assert!(clean.files.iter().all(|f| !f.name.contains("coverage")));
+    for page in scene_of(&clean)["atlases"]["patches"]["pages"]
+        .as_array()
+        .unwrap()
+    {
+        assert!(page.get("coverage").is_none(), "{page}");
+    }
+
+    // Point 2's 8 x 8 bitmap loses its texels in rows and columns 2 to 5,
+    // their colour bytes left at a bright value.
+    let mut bitmaps = (**recon.point_set.patch_bitmaps_y_x_rgba.as_ref().unwrap()).clone();
+    let grey = bitmaps[[2, 0, 0, 0]];
+    for y in 2..6 {
+        for x in 2..6 {
+            for (c, b) in [250u8, 250, 250, 0].into_iter().enumerate() {
+                bitmaps[[2, y, x, c]] = b;
+            }
+        }
+    }
+    recon.point_set.patch_bitmaps_y_x_rgba = Some(Arc::new(bitmaps));
+    for (patch_size, hole) in [(None, 2..6), (Some(4), 1..3)] {
+        let options = WebExportOptions {
+            patch_size,
+            ..options.clone()
+        };
+        let export = build_export(&recon, &options).unwrap();
+        let scene = scene_of(&export);
+        let patches = &scene["atlases"]["patches"];
+        let page = &patches["pages"][0];
+        assert_eq!(page["coverage"], "patches-coverage-0.png");
+        let file = |name: &str| {
+            export
+                .files
+                .iter()
+                .find(|f| f.name == name)
+                .unwrap()
+                .bytes
+                .clone()
+        };
+        let coverage = image::load_from_memory(&file("patches-coverage-0.png"))
+            .unwrap()
+            .to_luma8();
+        let (width, height) = (
+            page["width"].as_u64().unwrap() as usize,
+            page["height"].as_u64().unwrap() as usize,
+        );
+        assert_eq!(
+            (coverage.width() as usize, coverage.height() as usize),
+            (width, height)
+        );
+        let colour = ImageU8::decode_rgb(&file(page["file"].as_str().unwrap())).unwrap();
+        let size = patches["size"].as_u64().unwrap() as usize;
+        let tile = patches["tile"].as_u64().unwrap() as usize;
+        let cols = patches["cols"].as_u64().unwrap() as usize;
+        for (p, &cell) in patch_cells(&export).iter().enumerate().take(5) {
+            let cell = (cell & 0x00ff_ffff) as usize;
+            let (x0, y0) = ((cell % cols) * tile + 1, (cell / cols) * tile + 1);
+            for y in 0..size {
+                for x in 0..size {
+                    let in_hole = p == 2 && hole.contains(&x) && hole.contains(&y);
+                    let share = coverage.get_pixel((x0 + x) as u32, (y0 + y) as u32)[0];
+                    assert_eq!(share, if in_hole { 0 } else { 255 }, "point {p} ({x}, {y})");
+                    if p == 2 {
+                        let level = colour.data()[((y0 + y) * width + x0 + x) * 3];
+                        assert!(
+                            level.abs_diff(grey) <= 2,
+                            "point 2 ({x}, {y}) at {patch_size:?}: {level} for {grey}"
+                        );
+                    }
+                }
+            }
+        }
+        // The colour page decodes to four bytes a texel and the coverage
+        // page to one.
+        assert_eq!(
+            export.report.decoded_atlas_bytes,
+            (width * height * 5) as u64
+        );
+        assert!(export
+            .report
+            .files
+            .iter()
+            .any(|(name, _)| name == "patches-coverage-0.png"));
+    }
+}

@@ -227,7 +227,8 @@ fn description(field: Field) -> &'static str {
         }
         Field::PatchSizeLog2 => "Patch size as log2 of a multiplier on the stored size.",
         Field::PatchAlphaCutoff => {
-            "Patch texels with coverage below this are discarded (Edge cutoff)."
+            "Patch texels whose alpha is below this are not drawn (Edge cutoff). A texel whose \
+             alpha is 0 carries no colour and is not drawn at any cutoff."
         }
         Field::MaintainZUp => {
             "Turn the view back to +Z up whenever it is not looking through a camera (Maintain \

@@ -54,12 +54,9 @@ pub(in crate::scene_renderer) fn create(device: &wgpu::Device) -> PatchPipelineR
                 },
                 count: None,
             },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
+            // No sampler: `patch_texel` in patch.wgsl loads the four texels
+            // of a bilinear blend itself, to leave out those that carry no
+            // colour and to keep to the tile's own cell.
             // 3: this reconstruction's ReconUniforms
             wgpu::BindGroupLayoutEntry {
                 binding: 3,
@@ -245,3 +242,6 @@ pub(in crate::scene_renderer) fn create(device: &wgpu::Device) -> PatchPipelineR
         bind_group_layout,
     }
 }
+
+#[cfg(test)]
+mod tests;

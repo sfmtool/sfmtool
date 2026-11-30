@@ -424,7 +424,7 @@ fn a_highlighted_point_with_a_surfel_shows_as_its_outline_and_not_its_dot() {
         "if !is_outlined(in) {",
         "out.back_facing = 1u;",
         "let outline = (selected || hovered) && edge_px < outline_width_px();",
-        "if !outline && (texel.a < uniforms.alpha_cutoff || in.back_facing != 0u) {",
+        "if !outline && (!drawn || in.back_facing != 0u) {",
         "let opacity = select(uniforms.patch_opacity * in.alpha, 1.0, outline);",
     ] {
         assert!(

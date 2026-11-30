@@ -27,7 +27,7 @@ Registered under the Visualization category, beside `sfm render-patches` and
 | Option | Default | Meaning |
 |--------|---------|---------|
 | `-o, --output DIR` | required | Directory to write. Created if missing; refused if it exists and is not empty, unless `--overwrite`. |
-| `--overwrite` | off | Remove the files this command writes (`scene.json`, `index.html`, `web-export.js`, `patches-<n>.jpg`, `thumbs-<n>.jpg`) from an existing directory, then write. Other files there are kept. |
+| `--overwrite` | off | Remove the files this command writes (`scene.json`, `index.html`, `web-export.js`, `patches-<n>.jpg`, `patches-coverage-<n>.png`, `thumbs-<n>.jpg`) from an existing directory, then write. Other files there are kept. |
 | `--no-patches` | off | Leave out the patch atlas; points are drawn as round splats in their stored colour. |
 | `--no-thumbnails` | off | Leave out the thumbnail atlas; frustums are drawn as wireframes only. |
 | `--patch-size PX` | the file's bitmap size | Resample patch tiles to this many texels a side (for example 12) by area averaging, to shrink the atlas. |
@@ -134,6 +134,8 @@ OUT_DIR/
   web-export.js     the viewer, an ES module: mount(element, scene, options)
   scene.json        what the scene holds, the per-point arrays included
   patches-0.jpg …   patch colour atlas pages, 4096 by 4096 at most
+  patches-coverage-0.png …  a patch page's coverage, only for a page with texels
+                    that carry no colour
   thumbs-0.jpg …    thumbnail atlas pages, 4096 by 4096 at most
 ```
 
@@ -167,7 +169,7 @@ third more bytes before compression and little after it, and saves a fetch.
 | `points_b64` | the point arrays, one base64 byte block |
 | `cameras` | per image: `name`, `center`, `rotation_wxyz` (world from camera), `grid` (`[first vertex, vertices per edge]` in `frustums_b64`) and `thumb` (`[page, cell]` in the thumbnail atlas, absent without one) |
 | `frustum_arrays`, `frustums_b64` | the cameras' far-surface grid vertices, one base64 byte block |
-| `atlases` | `patches` and `thumbnails`, each `null` or `pages` (`file`, `width`, `height`), `size` (tile texels), `tile` (with border), `border` (1), `cols` and `per_page` |
+| `atlases` | `patches` and `thumbnails`, each `null` or `pages` (`file`, `width`, `height`, and for a patch page with texels that carry no colour `coverage`, its coverage page), `size` (tile texels), `tile` (with border), `border` (1), `cols` and `per_page` |
 
 Every coordinate is in the reconstruction's frame (Z up, a camera looking down
 its own −Z) with `center` subtracted, so a georeferenced scene far from the
@@ -210,16 +212,43 @@ bilinear sampling at a tile's edge never reads its neighbour. A set that fits on
 page is laid out close to square, so a small scene writes a small page; a larger
 one fills pages of `4096 / tile` cells a side, and the last page is cut to the
 rows it uses. Every page has the same `cols`, so a cell index finds its texel on
-any page. Pages are baseline JPEG. The patch bitmaps' alpha channel is left out:
-it is per-pixel cross-view confidence, not transparency, and SfM Explorer's
-default edge cutoff of 0 draws every texel opaque anyway. A texel whose alpha
-is `0` carries no colour, and its colour bytes, `0`, are written as a black
-texel, which `--patch-size` averages into the texels around it
-([drafts/sfmr-v18-patch-surface.md § Alpha 0 texels in the consumers](../../drafts/sfmr-v18-patch-surface.md#alpha-0-texels-in-the-consumers)).
+any page. Pages are baseline JPEG. The patch bitmaps' alpha above `0` is left
+out: it is per-pixel cross-view confidence, not transparency, and SfM
+Explorer's default edge cutoff of 0 draws every texel that carries colour
+opaque anyway.
+
+**Texels without colour.** A texel whose alpha is `0` carries no colour,
+whatever its colour bytes hold
+([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)):
+off the photograph, or a measured patch's excluded texel or one its reference
+observation does not see. A patch page holding a tile with such a texel gets a
+**coverage page** beside it, `patches-coverage-<n>.png`, named by the page's
+`coverage` key in `scene.json`: an 8-bit greyscale PNG of the same size and
+grid, each texel the share of its area that carries colour (`255` for a whole
+texel, `0` for none; the cells and borders laid out as on the colour page).
+The tile's colour is the area average of only the texels that carry colour,
+so with `--patch-size` a hole does not darken the texels around it and a block
+of texels without colour stays one, its coverage the share it takes; and in
+the colour page each texel without colour holds the colour of the nearest
+texels that carry it, filled ring by ring outward, so neither the page's
+bilinear sampling nor its JPEG coding puts black beside a hole. The viewer
+draws a patch fragment only where the bilinear read of the coverage page is
+at least one half, as SfM Explorer draws its surfels
+([gui/patch-rendering.md § Fragment shader](../../gui/patch-rendering.md#fragment-shader)),
+so a hole shows what is behind it. A tile whose every texel carries colour is
+its colour bytes, or their `resize_area` at `--patch-size`, as before coverage
+pages were written, so the `scene.json` and pages of a file without such
+texels are the same bytes they were; only the copied `web-export.js` differs.
+Of the six checked-in ground truths, the three whose rendered bitmaps run off
+their photographs at a few texels (two to five patches each) write one
+coverage page of 2.3 to 6.5 KB at 24 texels and 1.3 to 2.3 KB at 12, beside
+patch pages of 69 to 293 KB, which change by under 30 bytes; the other three
+write none.
 
 Pages are at most 4096 by 4096, the texture size every current phone's WebGL2
-supports. A decoded page takes 64 MB of GPU memory whatever its JPEG size, which
-is what the 256 MB warning counts.
+supports. A decoded page takes 64 MB of GPU memory whatever its JPEG size, and a
+coverage page, which the viewer uploads at one byte a texel, 16 MB; that is
+what the 256 MB warning counts.
 
 ### Sizes
 
@@ -281,7 +310,7 @@ element; the second keeps the view in the page's own layout. A page that
 iframes views calls `hostFrames()` from the module once, so their Expand works
 (§ "On a phone"). A `--single-file`
 page carries the scene in a `<script type="application/json" id="wx-scene">`
-element, with the atlas pages as data URIs, and the viewer in a
+element, with the atlas and coverage pages as data URIs, and the viewer in a
 `<script type="text/plain" id="wx-module">` element that `index.html` imports
 through a blob URL.
 
@@ -290,7 +319,8 @@ Patches point style, with its Patches button off matching the Dots style
 ([gui/scene-graph.md](../../gui/scene-graph.md#point-style)):
 
 - **Patches**: one instanced mesh per atlas page, corners `centre ± u ± v`,
-  textured from the atlas, a patch seen from behind not drawn.
+  textured from the atlas, a patch seen from behind not drawn, and with a
+  coverage page a fragment where it reads under one half not drawn.
 - **Patches at infinity**: the same quad around the point's unit direction,
   its corners directions projected with `w = 0`, so it keeps its direction
   and angular size as the camera moves and is drawn behind everything finite.
@@ -432,6 +462,11 @@ a tenth of the download (0.2 MB compressed against 1.6 MB).
   plane, a fisheye grid on the frustum sphere, byte-block offsets and the
   origin shift back to `f64`, a point at infinity exported with its patch and
   one without a patch as a splat, `--max-points` selection, patch resampling,
+  a patch tile with a hole (no darkening beside it, at the bitmap's size or
+  resampled, whatever its colour bytes hold; a block without colour stays
+  one; a tile with no hole its colour bytes and no coverage), the coverage
+  pages' grid, an export of a patch with a hole writing its coverage page and
+  one without holes writing none,
   the start view and an unknown start image, and an export making the
   missing mipmaps of out-of-core photographs through the cache it is given,
   counted in that cache, with a second export through it making none.

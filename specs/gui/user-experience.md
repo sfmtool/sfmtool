@@ -180,7 +180,7 @@ otherwise claims entirely.
 | Size | Scene | 0.001–100, log scale | Scene length scale (affects target indicator, frustum size) |
 | Patches | Opacity | 0–1, default 1.0 | Global multiply on patch color alpha; at 0 the points drawn as patches are drawn as dots |
 | Patches | Size | −3…+3, default 0 | Multiplier on stored patch half-extents (log₂) |
-| Patches | Edge cutoff | 0–1, default 0.0 | Coverage alpha below which patch texels are discarded |
+| Patches | Edge cutoff | 0–1, default 0.0 | Coverage alpha below which patch texels are discarded; a texel with alpha 0 carries no colour and is never drawn |
 | Camera | Maintain Z-up | on | Turn the view back to +Z up whenever it is not looking through a camera; Q and E turn it off |
 | Camera | FOV ° | 10°–120°, default 45° | Viewport FOV |
 | Camera | Reset FOV | — | Return FOV to 45° |
