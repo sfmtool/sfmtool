@@ -74,11 +74,9 @@ Nothing in the tree yet produces a measured patch. What remains:
    surface, and reads its alpha-0 texels as black ([Alpha 0 texels in the
    consumers](#alpha-0-texels-in-the-consumers)). The new view's stored row is
    read through the surface; the search is not.
-4. **The consumers that read alpha-0 texels as colour**, listed in [Alpha 0
-   texels in the consumers](#alpha-0-texels-in-the-consumers).
-5. **The viewer** ([A consumer: the viewer's point
+4. **The viewer** ([A consumer: the viewer's point
    style](#a-consumer-the-viewers-point-style)).
-6. **The release notes line**, in the release that ships version 18: the
+5. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is
@@ -91,34 +89,27 @@ A texel of a stored bitmap whose alpha is `0` carries no colour
 and the writers store `0` in its colour bytes. Off the photograph that was
 always so; a measured patch adds its excluded texels and the texels its
 reference observation does not see, which can be a large share of a patch.
-These consumers read such a texel's colour bytes, so for a measured patch
-with excluded or unseen texels they see black there:
-
-- **SfM Explorer's patch draw**
-  ([gui/patch-rendering.md](../gui/patch-rendering.md)) discards a texel only
-  where its alpha is below the Edge cutoff, which is `0` by default, so at
-  the default every alpha-0 texel is drawn black, and the patch sampler's
-  linear filtering blends that black into the neighbouring texels as a dark
-  fringe.
-- **`sfm web-export`**
-  ([cli/visualization/web-export-command.md](../cli/visualization/web-export-command.md))
-  leaves the alpha channel out of the patch atlas, so an alpha-0 texel is a
-  black texel, and with `--patch-size` the area resampling (`resize_area`)
-  averages that black into the texels around it.
-- **Add Image to Tracks with the stored-bitmap template**
-  ([core/reconstruction/add-image-to-tracks.md](../core/reconstruction/add-image-to-tracks.md)), in its search:
-  the localizer's `Template::from_bitmap` and the sub-pixel refiner's
-  `bitmap_core`, which `refine_view_against_reference` reads a
-  `ReferenceTemplate::Bitmap` through
-  ([core/patch/keypoint-subpixel-refinement.md](../core/patch/keypoint-subpixel-refinement.md)),
-  read the colour bytes and not the alpha, so the black texels enter the
-  template the new view is searched and refined against. No other caller
-  passes a stored bitmap as the template; `--refine-keypoints` aligns to the
-  reference observation's render.
+One consumer reads such a texel's colour bytes, so for a measured patch with
+excluded or unseen texels it sees black there: **Add Image to Tracks with the
+stored-bitmap template**
+([core/reconstruction/add-image-to-tracks.md](../core/reconstruction/add-image-to-tracks.md)),
+in its search. The localizer's `Template::from_bitmap` and the sub-pixel
+refiner's `bitmap_core`, which `refine_view_against_reference` reads a
+`ReferenceTemplate::Bitmap` through
+([core/patch/keypoint-subpixel-refinement.md](../core/patch/keypoint-subpixel-refinement.md)),
+read the colour bytes and not the alpha, so the black texels enter the
+template the new view is searched and refined against. No other caller
+passes a stored bitmap as the template; `--refine-keypoints` aligns to the
+reference observation's render.
 
 The scores against the stored bitmap (`BitmapScorer`, through
-`bitmap_planes` and `stored_bitmap_planes`), and so every stored reading, and
-the Python patch renderer leave alpha-0 texels out. Leaving them out of the
+`bitmap_planes` and `stored_bitmap_planes`), and so every stored reading, the
+Python patch renderer, SfM Explorer's patch draw and pictures of a stored
+bitmap ([gui/patch-rendering.md](../gui/patch-rendering.md),
+[gui/track-view.md § The header](../gui/track-view.md#the-header)) and `sfm
+web-export`'s patch atlas
+([cli/visualization/web-export-command.md § Atlases](../cli/visualization/web-export-command.md#atlases))
+leave alpha-0 texels out. Leaving them out of the
 localizer's and the refiner's template is not the same masking applied to the
 same code: both z-normalise the template and every candidate's core over one
 support, the window's pixels, fixed for a call and shared by the template and

@@ -185,7 +185,7 @@ fn the_tiles_are_drawn_at_the_tile_hover_size() {
 
 /// The blurred bitmap is the stored bitmap through core's kernel: no blur
 /// leaves a textured bitmap as it was, a blur flattens it, and a sample
-/// without data is drawn black.
+/// without data, whose colour bytes here are not 0, is transparent.
 #[test]
 fn the_blurred_bitmap_is_the_bitmap_through_the_kernel() {
     let side = 12;
@@ -207,5 +207,6 @@ fn the_blurred_bitmap_is_the_bitmap_through_the_kernel() {
     assert_eq!(sharp.pixels[side + 2].r(), 220);
     let soft = blurred_bitmap_image(rgba.view(), 1.5).expect("an image");
     assert!(spread(&soft) < spread(&sharp) / 4, "{}", spread(&soft));
-    assert_eq!(soft.pixels[0], egui::Color32::BLACK);
+    assert_eq!(soft.pixels[0], egui::Color32::TRANSPARENT);
+    assert_eq!(sharp.pixels[0], egui::Color32::TRANSPARENT);
 }

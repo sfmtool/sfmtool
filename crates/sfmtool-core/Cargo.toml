@@ -17,7 +17,7 @@ gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
 base64 = "0.23"
 half = "2"
 # Photograph decoding (display thumbnails, display patch bitmaps) and the JPEG
-# atlas pages `web_export` writes.
+# atlas pages and PNG coverage pages `web_export` writes.
 image = "0.25"
 # JPEG encoding for `ImageU8::write`: with 4:2:0 chroma subsampling a JPEG
 # matches the size of OpenCV's at the same quality, and one thread writes it at

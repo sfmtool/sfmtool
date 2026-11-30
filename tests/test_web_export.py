@@ -72,6 +72,13 @@ def test_scene_json_matches_the_files_written(tmp_path):
             image = cv2.imread(str(out / page["file"]))
             assert image.shape[:2] == (page["height"], page["width"])
             assert page["width"] <= 4096 and page["height"] <= 4096
+            if "coverage" in page:
+                named.append(page["coverage"])
+                coverage = cv2.imread(str(out / page["coverage"]), cv2.IMREAD_UNCHANGED)
+                assert coverage.shape == (page["height"], page["width"])
+    # The rendered bitmaps run off their photographs at some patches, whose
+    # texels there carry no colour, so the patch pages have coverage pages.
+    assert all("coverage" in page for page in patches["pages"])
     assert written == sorted(["scene.json", "index.html", "web-export.js", *named])
     cells = block_array(scene, "patch_cell", "<u4")[:, 0]
     with_patch = cells != 0xFFFFFFFF
@@ -100,9 +107,11 @@ def test_a_non_empty_directory_needs_overwrite(tmp_path):
 
     # With --overwrite, a stale page from a larger export goes, other files stay.
     (out / "patches-7.jpg").write_bytes(b"stale")
+    (out / "patches-coverage-7.png").write_bytes(b"stale")
     result = run("-o", str(out), "--overwrite")
     assert result.exit_code == 0, result.output
     assert not (out / "patches-7.jpg").exists()
+    assert not (out / "patches-coverage-7.png").exists()
     assert (out / "notes.txt").read_text() == "keep me"
 
 
@@ -146,6 +155,8 @@ def test_single_file_inlines_everything(tmp_path):
     page = (out / "index.html").read_text(encoding="utf-8")
     assert 'id="wx-scene"' in page and 'id="wx-module"' in page
     assert "data:image/jpeg;base64," in page
+    # The patch pages' coverage pages are inlined too.
+    assert '"coverage":"data:image/png;base64,' in page
     assert (
         "</script" not in page.split('id="wx-module">', 1)[1].split("</script>", 1)[0]
     )

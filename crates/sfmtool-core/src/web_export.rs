@@ -4,7 +4,8 @@
 //! A reconstruction as static web files: the data half of `sfm web-export`.
 //!
 //! See `specs/cli/visualization/web-export-command.md`. [`build_web_export`]
-//! turns a reconstruction into the `scene.json` text and the JPEG atlas pages a
+//! turns a reconstruction into the `scene.json` text, the JPEG atlas pages and
+//! the PNG coverage pages of patches with texels that carry no colour that a
 //! browser viewer draws, with every camera-model computation done here: each
 //! camera's lens is sampled into a grid of far-surface points, so the browser
 //! draws triangles, lines and points and never evaluates a lens.
@@ -51,6 +52,7 @@ use crate::analysis::scene_scale::{
     compute_auto_point_size, compute_camera_nn_scale, compute_scene_bounds, length_scale,
 };
 use crate::camera::frustum::compute_distorted_frustum_grid;
+use crate::camera::image::area_resize::area_resize;
 use crate::camera::{PhotographCache, PhotographReadError};
 use crate::numeric::quantile_in_place;
 use crate::patch::display_bitmaps::render_display_patch_bitmaps;
@@ -163,7 +165,8 @@ pub struct WebExportReport {
     pub cameras: usize,
     /// Where the thumbnail rows came from; all zero without a thumbnail atlas.
     pub thumbnails: ThumbnailCounts,
-    /// Bytes the atlas pages take once decoded to RGBA, as a GPU holds them.
+    /// Bytes the atlas pages take once decoded to RGBA, and the coverage
+    /// pages at one byte a texel, as a GPU holds them.
     pub decoded_atlas_bytes: u64,
     /// Every file written or to be written, by name, with its size in bytes.
     pub files: Vec<(String, u64)>,
@@ -443,32 +446,17 @@ pub fn build_web_export(
                 let cell = layout.place(k);
                 patch_cell[slot_of_kept[&p]] = ((cell.page as u32) << 24) | cell.cell as u32;
             }
-            let pages = layout.pack(|k| {
-                // The row's texels in (y, x, channel) order, alpha left out:
-                // it is cross-view confidence, not transparency.
-                let rgb: Vec<u8> = bitmaps
-                    .index_axis(ndarray::Axis(0), patch_source[k])
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| i % 4 != 3)
-                    .map(|(_, &b)| b)
-                    .collect();
-                if patch_size == bitmap_size {
-                    rgb
-                } else {
-                    resize_area(&rgb, bitmap_size, bitmap_size, 3, patch_size, patch_size)
-                }
-            });
+            let tiles: Vec<PatchTile> = patch_source
+                .par_iter()
+                .map(|&p| atlas_patch_tile(bitmaps.index_axis(ndarray::Axis(0), p), patch_size))
+                .collect();
+            let pages = layout.pack(|k| tiles[k].rgb.clone());
             report.patches = patch_source.len();
             report.patch_size = patch_size;
-            Some(encode_atlas(
-                "patches",
-                &layout,
-                &pages,
-                options,
-                &mut files,
-                &mut report,
-            )?)
+            let mut entry =
+                encode_atlas("patches", &layout, &pages, options, &mut files, &mut report)?;
+            encode_coverage_pages(&layout, &tiles, &mut entry, &mut files, &mut report)?;
+            Some(entry)
         }
         _ => None,
     };
@@ -787,6 +775,189 @@ fn encode_atlas(
         "cols": layout.cols,
         "per_page": layout.per_page(),
     }))
+}
+
+/// One patch tile as the atlas holds it.
+#[derive(Debug, Clone, PartialEq)]
+struct PatchTile {
+    /// `size * size` RGB texels, row major. Where a texel carries no colour
+    /// it holds the colour of the nearest texels that do
+    /// ([`fill_uncovered`]), so a bilinear read beside a hole and the page's
+    /// JPEG coding see no black there.
+    rgb: Vec<u8>,
+    /// `size * size` bytes, the share of each texel's area that carries
+    /// colour, 0 to 255; `None` when every texel of the bitmap carries
+    /// colour, as in a bitmap that runs nowhere off its photograph.
+    coverage: Option<Vec<u8>>,
+}
+
+/// One stored bitmap row, `(R, R, 4)`, as a `size`-texel atlas tile.
+///
+/// A texel whose alpha is `0` carries no colour, whatever its colour bytes
+/// hold (`specs/formats/sfmr-file-format.md`, the bitmaps' entry); the alpha
+/// of every other texel is cross-view confidence, not transparency,
+/// and is left out. A bitmap whose every texel carries colour gives its RGB
+/// texels, resized by [`resize_area`] when `size` is not `R`, and no coverage,
+/// so its tile is what it was before coverage was written. Otherwise each
+/// output texel is the area average of the texels under it that carry colour,
+/// and its coverage the share of its area they take: a hole does not darken
+/// the texels around it, and a block of texels with no colour stays one.
+fn atlas_patch_tile(bitmap: ndarray::ArrayView3<'_, u8>, size: usize) -> PatchTile {
+    let side = bitmap.shape()[0];
+    let rgba: Vec<u8> = bitmap.iter().copied().collect();
+    let texels = rgba.as_chunks::<4>().0;
+    if texels.iter().all(|t| t[3] > 0) {
+        let rgb: Vec<u8> = texels.iter().flat_map(|t| [t[0], t[1], t[2]]).collect();
+        let rgb = if size == side {
+            rgb
+        } else {
+            resize_area(&rgb, side, side, 3, size, size)
+        };
+        return PatchTile {
+            rgb,
+            coverage: None,
+        };
+    }
+    let (mut rgb, coverage) = if size == side {
+        let rgb = texels
+            .iter()
+            .flat_map(|t| if t[3] > 0 { [t[0], t[1], t[2]] } else { [0; 3] })
+            .collect();
+        let coverage = texels
+            .iter()
+            .map(|t| if t[3] > 0 { 255 } else { 0 })
+            .collect();
+        (rgb, coverage)
+    } else {
+        // The colour weighted by whether each texel carries it, and that
+        // weight, averaged over each output texel's area; their quotient is
+        // the mean of the texels that carry colour.
+        let sums = area_resize(
+            (side, side),
+            4,
+            (size, size),
+            || (),
+            |y, row, _| {
+                for (out, t) in row
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(texels[y * side..(y + 1) * side].iter())
+                {
+                    let carries = if t[3] > 0 { 1.0 } else { 0.0 };
+                    *out = [
+                        f32::from(t[0]) * carries,
+                        f32::from(t[1]) * carries,
+                        f32::from(t[2]) * carries,
+                        carries,
+                    ];
+                }
+            },
+        );
+        let mut rgb = Vec::with_capacity(size * size * 3);
+        let mut coverage = Vec::with_capacity(size * size);
+        for s in sums.as_chunks::<4>().0 {
+            let share = (s[3] * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+            if share == 0 {
+                rgb.extend_from_slice(&[0; 3]);
+            } else {
+                rgb.extend(
+                    s[..3]
+                        .iter()
+                        .map(|&c| (c / s[3] + 0.5).clamp(0.0, 255.0) as u8),
+                );
+            }
+            coverage.push(share);
+        }
+        (rgb, coverage)
+    };
+    fill_uncovered(&mut rgb, &coverage, size);
+    PatchTile {
+        rgb,
+        coverage: Some(coverage),
+    }
+}
+
+/// Give each texel of `rgb` whose `coverage` is 0 the mean colour of its
+/// neighbours, of the eight around it, that carry colour or were filled in an
+/// earlier ring, ring by ring outward from the texels that carry colour, so a
+/// texel without colour takes the colour of the nearest ones that have it. A
+/// tile with no texel that carries colour is left as it is.
+fn fill_uncovered(rgb: &mut [u8], coverage: &[u8], size: usize) {
+    let mut known: Vec<bool> = coverage.iter().map(|&c| c > 0).collect();
+    if !known.contains(&true) {
+        return;
+    }
+    loop {
+        let mut ring = Vec::new();
+        for y in 0..size {
+            for x in 0..size {
+                if known[y * size + x] {
+                    continue;
+                }
+                let mut sum = [0u32; 3];
+                let mut n = 0;
+                for ny in y.saturating_sub(1)..(y + 2).min(size) {
+                    for nx in x.saturating_sub(1)..(x + 2).min(size) {
+                        let k = ny * size + nx;
+                        if known[k] {
+                            for c in 0..3 {
+                                sum[c] += u32::from(rgb[k * 3 + c]);
+                            }
+                            n += 1;
+                        }
+                    }
+                }
+                if n > 0 {
+                    ring.push((y * size + x, sum.map(|s| ((s + n / 2) / n) as u8)));
+                }
+            }
+        }
+        if ring.is_empty() {
+            return;
+        }
+        for (k, colour) in ring {
+            rgb[k * 3..k * 3 + 3].copy_from_slice(&colour);
+            known[k] = true;
+        }
+    }
+}
+
+/// Write a coverage page, `patches-coverage-<page>.png`, for each patch atlas
+/// page holding a tile with a texel that carries no colour, and name it in
+/// that page's `scene.json` entry as `coverage`. A page whose every tile
+/// carries colour throughout gets none, so the export of a file whose bitmaps
+/// have no such texel is what it was before coverage pages were written.
+fn encode_coverage_pages(
+    layout: &AtlasLayout,
+    tiles: &[PatchTile],
+    entry: &mut Value,
+    files: &mut Vec<WebExportFile>,
+    report: &mut WebExportReport,
+) -> Result<(), WebExportError> {
+    if tiles.iter().all(|t| t.coverage.is_none()) {
+        return Ok(());
+    }
+    let full = vec![255u8; layout.size * layout.size];
+    let pages = layout.pack_coverage(|k| tiles[k].coverage.as_deref().unwrap_or(&full));
+    let per_page = layout.per_page();
+    let pages_json = entry["pages"]
+        .as_array_mut()
+        .expect("the atlas lists its pages");
+    for (index, page) in pages.iter().enumerate() {
+        let on_page = &tiles[index * per_page..((index + 1) * per_page).min(tiles.len())];
+        if on_page.iter().all(|t| t.coverage.is_none()) {
+            continue;
+        }
+        let bytes = page.to_png().map_err(WebExportError::Encode)?;
+        let name = format!("patches-coverage-{index}.png");
+        report.files.push((name.clone(), bytes.len() as u64));
+        // One byte a texel, as the viewer uploads it.
+        report.decoded_atlas_bytes += (page.width * page.height) as u64;
+        pages_json[index]["coverage"] = json!(name);
+        files.push(WebExportFile { name, bytes });
+    }
+    Ok(())
 }
 
 /// A camera's far-surface grid, relative to the scene centre.

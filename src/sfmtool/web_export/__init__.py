@@ -3,7 +3,8 @@
 
 """A reconstruction as static web files, for ``sfm web-export``.
 
-The data files (``scene.json`` and the JPEG atlas pages) are written by the
+The data files (``scene.json``, the JPEG atlas pages and any PNG coverage
+pages) are written by the
 Rust core through :func:`sfmtool._sfmtool.fileio.write_web_export`. This package
 holds the other two files, ``index.html`` and ``web-export.js``, which are the
 same for every scene, and copies them in beside the data. ``--single-file``
@@ -29,7 +30,8 @@ SINGLE_FILE_LIMIT = 16 * 1024 * 1024
 
 #: Names of the files an export writes, which ``overwrite`` replaces.
 _WRITTEN = re.compile(
-    r"^(scene\.json|index\.html|web-export\.js|(patches|thumbs)-\d+\.jpg)$"
+    r"^(scene\.json|index\.html|web-export\.js|(patches|thumbs)-\d+\.jpg"
+    r"|patches-coverage-\d+\.png)$"
 )
 
 #: Where a single-file page's inline scene and viewer go in ``index.html``.
@@ -82,17 +84,21 @@ def _script_safe(text: str) -> str:
 def single_file_page(data_dir: Path) -> str:
     """One self-contained ``index.html`` for the export in ``data_dir``.
 
-    The scene goes in a JSON script element with each atlas page as a data URI,
-    and the viewer module goes in a text script element that ``index.html``
-    imports through a blob URL.
+    The scene goes in a JSON script element with each atlas page, and each
+    coverage page, as a data URI, and the viewer module goes in a text script
+    element that ``index.html`` imports through a blob URL.
     """
     scene = json.loads((data_dir / "scene.json").read_text(encoding="utf-8"))
+
+    def data_uri(name: str, media_type: str) -> str:
+        data = base64.b64encode((data_dir / name).read_bytes()).decode("ascii")
+        return f"data:{media_type};base64,{data}"
+
     for atlas in (scene.get("atlases") or {}).values():
         for page in (atlas or {}).get("pages", []):
-            data = base64.b64encode((data_dir / page["file"]).read_bytes()).decode(
-                "ascii"
-            )
-            page["file"] = f"data:image/jpeg;base64,{data}"
+            page["file"] = data_uri(page["file"], "image/jpeg")
+            if "coverage" in page:
+                page["coverage"] = data_uri(page["coverage"], "image/png")
     scene_text = json.dumps(scene, separators=(",", ":")).replace("</", "<\\/")
     module = _script_safe(_static("web-export.js").read_text(encoding="utf-8"))
     inline = (

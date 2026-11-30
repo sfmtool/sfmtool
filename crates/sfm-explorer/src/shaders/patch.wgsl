@@ -25,7 +25,7 @@ struct Uniforms {
     patches_per_page: u32,
     patch_scale: f32,      // user scale multiplier on the stored half-vecs
     patch_opacity: f32,    // global opacity multiplier
-    alpha_cutoff: f32,     // coverage discard threshold on bitmap alpha
+    alpha_cutoff: f32,     // edge cutoff on the alpha of texels that carry colour
     // Global pick indices of the selected and hovered points, 0xFFFFFFFF =
     // none: their surfels are outlined, never culled as back faces, and never
     // dimmed or hidden by the Track Table's filter.
@@ -51,8 +51,55 @@ fn outline_width_px() -> f32 {
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var patch_texture: texture_2d_array<f32>;
-@group(0) @binding(2) var patch_sampler: sampler;
 @group(0) @binding(3) var<uniform> recon: ReconUniforms;
+
+// The share of a fragment's bilinear weight that must fall on texels carrying
+// colour for the fragment to be drawn. At one half, the edge of a hole in a
+// bitmap is drawn along the boundary between its texels and their neighbours.
+const PATCH_COVERAGE_TO_DRAW: f32 = 0.5;
+
+// A patch bitmap read at one fragment.
+struct PatchTexel {
+    // The bilinear blend of the texels that carry colour, divided by
+    // `coverage`, in linear light.
+    rgb: vec3<f32>,
+    // Their alpha, blended and divided the same way.
+    alpha: f32,
+    // The share of the bilinear weight on texels that carry colour, 0 to 1.
+    coverage: f32,
+}
+
+// The bitmap in atlas cell `cell` of page `page` at `uv`, in [0, 1] across
+// the cell: the bilinear blend of the four texels around `uv`, as a linear
+// sampler blends them, but of only those that carry colour. A texel whose
+// alpha is 0 carries none, whatever its colour bytes hold, so it adds nothing
+// to the blend, and dividing by the weight of the texels that do keeps a hole
+// from darkening the texels beside it. Each tap is clamped to the cell, so a
+// neighbouring tile in the atlas never enters the blend.
+fn patch_texel(page: u32, cell: vec2<u32>, uv: vec2<f32>) -> PatchTexel {
+    let side = i32(textureDimensions(patch_texture).x / uniforms.atlas_cols);
+    let p = uv * f32(side) - 0.5;
+    let first = vec2<i32>(floor(p));
+    let f = p - floor(p);
+    let origin = vec2<i32>(cell) * side;
+    var sum = vec4<f32>(0.0);
+    var coverage = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let tap = vec2<i32>(k & 1, k >> 1u);
+        let at = clamp(first + tap, vec2<i32>(0), vec2<i32>(side - 1));
+        let value = textureLoad(patch_texture, origin + at, page, 0);
+        let wx = select(1.0 - f.x, f.x, tap.x == 1);
+        let wy = select(1.0 - f.y, f.y, tap.y == 1);
+        let weight = select(0.0, wx * wy, value.a > 0.0);
+        sum += value * weight;
+        coverage += weight;
+    }
+    if coverage <= 0.0 {
+        return PatchTexel(vec3<f32>(0.0), 0.0, 0.0);
+    }
+    let mean = sum / coverage;
+    return PatchTexel(mean.rgb, mean.a, coverage);
+}
 
 struct VertexInput {
     @location(0) quad_pos: vec2<f32>,     // patch coordinate (s, t) in [-1, 1]
@@ -312,14 +359,12 @@ fn outline_color(mark: u32, selected: bool) -> vec3<f32> {
 fn fs_main(in: VertexOutput) -> FragOutput {
     let edge_px = edge_distance_px(in.uv);
 
-    // Compute atlas UV and layer from grid position
+    // The atlas page and cell from the instance's slot.
     let page = in.atlas_layer / uniforms.patches_per_page;
     let idx_in_page = in.atlas_layer % uniforms.patches_per_page;
     let col = idx_in_page % uniforms.atlas_cols;
     let row = idx_in_page / uniforms.atlas_cols;
-    let cell_size = vec2<f32>(1.0 / f32(uniforms.atlas_cols), 1.0 / f32(uniforms.atlas_rows));
-    let atlas_uv = (vec2<f32>(f32(col), f32(row)) + in.uv) * cell_size;
-    let texel = textureSample(patch_texture, patch_sampler, atlas_uv, page);
+    let texel = patch_texel(page, vec2<u32>(col, row), in.uv);
 
     // A selected, hovered or called-out surfel draws a band along its quad's
     // edge in the highlight colour.
@@ -327,13 +372,16 @@ fn fs_main(in: VertexOutput) -> FragOutput {
     let hovered = in.point_index == uniforms.hovered_point_index || in.mark == MASK_HIGHLIGHTED;
     let outline = (selected || hovered) && edge_px < outline_width_px();
 
-    // The bitmap alpha is per-pixel cross-view confidence, not opacity — treat
-    // it as coverage so ragged edges and unfilled corners drop out and the quad
-    // reads as a fitted surfel, not a hard rectangle. The outline is exempt, so
-    // it traces the whole square whatever the edge cutoff carves from it. A
-    // surfel seen from behind, which only a highlighted one is drawn as, keeps
-    // its outline and none of its texels.
-    if !outline && (texel.a < uniforms.alpha_cutoff || in.back_facing != 0u) {
+    // A fragment mostly over texels that carry no colour is not drawn, at any
+    // edge cutoff, so what is behind a hole shows through it. The alpha of the
+    // texels that do carry colour is per-pixel cross-view confidence, not
+    // opacity; the edge cutoff treats it as coverage, so ragged edges and
+    // unfilled corners drop out and the quad reads as a fitted surfel, not a
+    // hard rectangle. The outline is exempt from both, so it traces the whole
+    // square. A surfel seen from behind, which only a highlighted one is drawn
+    // as, keeps its outline and none of its texels.
+    let drawn = texel.coverage >= PATCH_COVERAGE_TO_DRAW && texel.alpha >= uniforms.alpha_cutoff;
+    if !outline && (!drawn || in.back_facing != 0u) {
         discard;
     }
 
