@@ -210,7 +210,8 @@ patch is unmeasured draws the same under both.
   observation's and the bitmap's ellipses, and blurs the bitmap, each over its
   own samples with data, while the correlation covers the samples both carry.
   On the four checked-in ground truths, whose partly-off-photograph
-  observations cover at least about 95% of their tiles, reading the bitmap's
+  observations cover at least 95% of their tiles but for four that cover 51%
+  to 60% (three in `dino_dog_toy`, one in `seattle_backyard`), reading the bitmap's
   ellipse and blur over the pair's common samples instead moved the
   blur-matched score of 16 of the 143 pairs whose sample sets differ, by at
   most 0.0027. A measured patch's masks can differ far more between an
@@ -224,13 +225,13 @@ patch is unmeasured draws the same under both.
   strip of the left 12, 5 or 2 of 24 columns changes the plain score by a mean
   of −0.016, −0.085 and −0.17, with a 90th percentile change of 0.086, 0.28 and
   0.49; with only eight texels counted, 11.5% of rows read above 0.95. The
-  window is a Gaussian disk of σ = 0.6 half-extents: it gives the texel at the
-  middle of each edge about a quarter of the centre's weight (0.28 at
-  `R = 24`) and the corners outside the disk none, so the samples a tile loses
+  window is a Gaussian disk of σ = 0.6 half-extents: at `R = 24` it gives the
+  texel at the middle of each edge 0.28 of the centre's weight and the corners
+  outside the disk none, so the samples a tile loses
   at its edge weigh less than those at its centre but are not left out. The
   partly-off-photograph observations of the four checked-in ground truths keep
-  at least about 95% of their samples, which is why their scores moved so
-  little under those masks. Whether the floor should be a weighted share of
+  at least 95% of their samples but for those four, which is why their scores
+  moved so little at the 90th percentile under those masks. Whether the floor should be a weighted share of
   the window rather than a count of samples, and whether the ellipse needs
   one, is deferred: it is to be evaluated on the output of a producer of
   measured surfaces, the masked-plane machinery, once that works, since
