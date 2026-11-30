@@ -421,10 +421,10 @@ turns the surface its plane ends on, and stores it as the point's measured
 patch surface ([refine-normals.md](refine-normals.md) § "Writing the
 answers"). Over a reconstruction that holds none, it measures none, reads no
 view beyond the masked fit's, gives the reconstruction no surface, and turns
-each patch to the masked fit's answer, as the bench's step does. A step that
-puts a reconstruction into the mode, giving it patch surfaces with every point
-unmeasured, is not built yet
-([../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)).
+each patch to the masked fit's answer, as the bench's step does. A
+reconstruction enters the mode by being given patch surface columns with
+every point unmeasured; the steps that convert one are listed in
+[../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md).
 The callers of the run are: the viewer's *Refine All Normals ▸ Masked Plane*, the wire's
 `refine_all_normals` with `method` `masked_plane`,
 `sfmtool.bench.refine_normals(method="masked_plane")` and `sfm xform
@@ -457,14 +457,15 @@ from. Read against an oblique view instead, a face of the surface steep to the
 read plane is foreshortened in that view differently from the others within
 each cell, and the per-cell shift comes out biased toward zero height. The
 reading costs one more round of renders, over every view rather than the
-`max_views` the masked fit chooses. Where the masked fit fitted no round (no
-per-cell state) or its reference does not see the plane, there are no cells,
-and the point is stored unmeasured (`MaskedPlaneSurface::NoCellReading` in
-the run's report). Where the masked fit ended with too few member cells
-(`MaskedPlaneOutcome::TooFewCells`), its plane is one fewer than four member
-cells supported, and a surface read at it would be the few cells left on it:
-it is not read, and the point is stored unmeasured, turned to the masked
-fit's answer (`MaskedPlaneSurface::TooFewCells`).
+`max_views` the masked fit chooses. Where the masked fit ended with too few
+member cells (`MaskedPlaneOutcome::TooFewCells`), whether before or after a
+step, its last round had fewer than four member cells to fit, and a surface
+read at its plane would be the few cells left on it: it is not read, and the
+point is stored unmeasured, turned to the masked fit's answer
+(`MaskedPlaneSurface::TooFewCells` in the run's report). Otherwise, where the
+masked fit fitted no round (no per-cell state) or its reference does not see
+the plane, there are no cells, and the point is stored unmeasured
+(`MaskedPlaneSurface::NoCellReading`).
 
 ### Which cells are the surface
 

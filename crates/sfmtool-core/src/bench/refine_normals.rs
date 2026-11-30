@@ -926,13 +926,20 @@ pub(super) fn refine_normals_in(
         )?;
     }
     let report = RefineNormalsReport { points };
+    // Only a run that measures surfaces says how many it measured.
+    let measured = match (&options.step, resolution) {
+        (RefineNormalsStep::MaskedPlane(_), Some(_)) => format!(
+            ", {} with a measured patch surface",
+            report.measured_surfaces()
+        ),
+        _ => String::new(),
+    };
     progress_info!(
         progress,
-        "{} of {} finite points turned, {} with a measured patch surface, {} unchanged, {} left \
-         as they were, {} at infinity",
+        "{} of {} finite points turned{measured}, {} unchanged, {} left as they were, {} at \
+         infinity",
         report.turned(),
         report.read(),
-        report.measured_surfaces(),
         report.none_joined()
             + report.weak_turn()
             + report.undetermined()

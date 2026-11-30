@@ -1039,7 +1039,11 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
 /// A masked fit that ends with too few member cells measures no patch
 /// surface: its plane is not one the cells were fitted to, so no surface is
 /// read from it, and the patch is turned to the masked-plane normal's answer.
-/// The fit is made to end so by a per-cell state that selects no cell.
+/// The fit is made to end so by a per-cell state: one that selects no cell
+/// ends it before its first step, and one that selects every cell, with a
+/// bar on a height's σ that no cell clears so that no later round has a
+/// member, ends it after a step, holding the per-cell state a surface would
+/// be read from.
 #[test]
 fn a_masked_fit_with_too_few_cells_measures_no_surface() {
     use crate::bench::normal::{masked_plane_surface, NoSurface};
@@ -1057,45 +1061,55 @@ fn a_masked_fit_with_too_few_cells_measures_no_surface() {
         .expect("a framed track")
         .squared()
         .half_extent[0];
-    let options = MaskedPlaneNormalOptions {
-        warm_start: Some(MaskedPlaneState {
-            half_extent: half,
-            spacing: 6.0 * half / 48.0,
-            side: 48,
-            cells_per_side: 11,
-            classes: vec![MaskedPlaneCellClass::Off; 121],
-            heights: vec![0.0; 121],
-            selected: vec![false; 121],
-        }),
+    let state = |selected: bool| MaskedPlaneState {
+        half_extent: half,
+        spacing: 6.0 * half / 48.0,
+        side: 48,
+        cells_per_side: 11,
+        classes: vec![MaskedPlaneCellClass::Off; 121],
+        heights: vec![0.0; 121],
+        selected: vec![selected; 121],
+    };
+    let before_a_step = MaskedPlaneNormalOptions {
+        warm_start: Some(state(false)),
+        ..MaskedPlaneNormalOptions::default()
+    };
+    let after_a_step = MaskedPlaneNormalOptions {
+        warm_start: Some(state(true)),
+        max_height_sigma: 1e-12,
         ..MaskedPlaneNormalOptions::default()
     };
     let views = scene.views();
     let pool = RegionPool::for_kernel_call();
-    let (turned, report, rows) = masked_plane_surface(
-        &track,
-        &edited,
-        &views,
-        &pool,
-        &options,
-        BITMAP_R,
-        &Progress::none(),
-    )
-    .expect("the step runs");
-    let NormalEstimate::MaskedPlane(fit) = &report.estimate else {
-        panic!("a masked-plane estimate");
-    };
-    assert_eq!(fit.outcome, MaskedPlaneOutcome::TooFewCells, "{fit}");
-    assert_eq!(rows.err(), Some(NoSurface::TooFewCells));
-    let (answer, _) =
-        masked_plane_normal(&track, &edited, &views, &pool, &options, &Progress::none())
-            .expect("the step runs");
-    let normal = |t: &EditableTrack| {
-        t.track()
-            .and_then(|payload| payload.patch_frame.as_ref())
-            .expect("a framed track")
-            .normal()
-    };
-    assert_eq!(normal(&turned), normal(&answer));
+    for (options, stepped) in [(before_a_step, false), (after_a_step, true)] {
+        let (turned, report, rows) = masked_plane_surface(
+            &track,
+            &edited,
+            &views,
+            &pool,
+            &options,
+            BITMAP_R,
+            &Progress::none(),
+        )
+        .expect("the step runs");
+        let NormalEstimate::MaskedPlane(fit) = &report.estimate else {
+            panic!("a masked-plane estimate");
+        };
+        assert_eq!(fit.outcome, MaskedPlaneOutcome::TooFewCells, "{fit}");
+        assert_eq!(fit.rounds > 0, stepped, "{fit}");
+        assert_eq!(fit.state.is_some(), stepped, "{fit}");
+        assert_eq!(rows.err(), Some(NoSurface::TooFewCells));
+        let (answer, _) =
+            masked_plane_normal(&track, &edited, &views, &pool, &options, &Progress::none())
+                .expect("the step runs");
+        let normal = |t: &EditableTrack| {
+            t.track()
+                .and_then(|payload| payload.patch_frame.as_ref())
+                .expect("a framed track")
+                .normal()
+        };
+        assert_eq!(normal(&turned), normal(&answer));
+    }
 }
 
 /// Whether the masked-plane normal turned a point is read from the rounds its
