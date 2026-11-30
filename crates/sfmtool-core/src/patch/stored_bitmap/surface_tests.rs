@@ -631,3 +631,70 @@ fn a_patch_at_infinity_leaves_out_only_its_excluded_and_unseen_texels() {
     let row = crate::patch::observation_reading::read_view_tile(&along, None, false);
     assert!(row.is_measured() && row.zoom.iter().all(|z| z.is_finite()));
 }
+
+/// The scores leave out the stored bitmap's texels without colour: where the
+/// reference does not see a block of texels, a photograph of another
+/// observation that differs only under that block, more than a texel inside
+/// it, scores the same against the bitmap, through `bitmap_planes` and
+/// `stored_bitmap_planes` alike, while its own ellipse reads the difference.
+#[test]
+fn scores_leave_out_the_texels_the_bitmap_has_no_colour_at() {
+    let scene = Scene {
+        depth: |x, _| CENTRE[2] + 0.6 * x,
+    };
+    let surface = measured(&scene);
+    // Rows and columns 3 to 8 unseen by the reference.
+    let in_block = |k: usize| (3..9).contains(&(k / R)) && (3..9).contains(&(k % R));
+    let reference = looking_at_patch(REFERENCE);
+    let bitmap = bitmap(
+        &scene.photograph(&reference),
+        &reference,
+        Some(&with_unseen(&surface, in_block)),
+    );
+    for k in 0..R * R {
+        assert_eq!(bitmap[4 * k + 3] == 0, in_block(k), "texel {k}");
+    }
+    // The block covers s in [-0.625, 0.125] and t in [-0.125, 0.625]; the
+    // stain covers it less a texel (about 5 px in the photograph) on every
+    // side, so no counted texel's sampler footprint reaches it.
+    let stained = |x: f64, y: f64| {
+        let (s, t) = (x / E, -y / E);
+        (-0.5..=0.0).contains(&s) && (0.0..=0.5).contains(&t)
+    };
+    let pose = looking_at_patch(OTHERS[0]);
+    let clean = observation_tile(&scene.photograph(&pose), &pose, Some(&surface));
+    let dirty = observation_tile(
+        &scene.photograph_with(&pose, stained),
+        &pose,
+        Some(&surface),
+    );
+    assert_ne!(clean.samples, dirty.samples, "the stain is in the tile");
+    let stored = ndarray::Array3::from_shape_vec((R, R, 4), bitmap.clone()).unwrap();
+    let window = crate::patch::member_coherence::MemberCoherenceParams::default().window;
+    for planes in [
+        bitmap_planes(&bitmap, R),
+        stored_bitmap_planes(stored.view()).unwrap(),
+    ] {
+        let score = |tile: &ViewTile| {
+            let mut scorer = BitmapScorer::new(&planes, window);
+            crate::patch::observation_reading::read_view_tile(tile, Some(&mut scorer), false)
+        };
+        let (a, b) = (score(&clean), score(&dirty));
+        println!(
+            "plain {} / {}, blur-matched {} / {}, axes {:?} / {:?}",
+            a.plain_bitmap_zncc,
+            b.plain_bitmap_zncc,
+            a.blur_matched_bitmap_zncc,
+            b.blur_matched_bitmap_zncc,
+            a.ellipse_axes,
+            b.ellipse_axes
+        );
+        assert!(a.plain_bitmap_zncc.is_finite());
+        assert_eq!(a.plain_bitmap_zncc, b.plain_bitmap_zncc);
+        assert_eq!(a.blur_matched_bitmap_zncc, b.blur_matched_bitmap_zncc);
+        assert_ne!(
+            a.ellipse_axes, b.ellipse_axes,
+            "the ellipse reads the stain"
+        );
+    }
+}

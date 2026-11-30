@@ -176,3 +176,107 @@ def test_replaced_tracks_with_a_moved_reference_clear_its_scores(
         got["zncc_self_similarity_ellipse_axes"],
         _tagged(m)["zncc_self_similarity_ellipse_axes"],
     )
+
+
+def _with_measured_surface(recon, measured, centre_unseen, half_unseen):
+    """``recon`` with a patch surface at 24: the points ``measured`` on the
+    plane ``h = 0.1·s``, the reference observation of each point in
+    ``centre_unseen`` not seeing the four centre texels, and the observation
+    ``half_unseen`` not seeing the right half of its point's patch; every
+    other point unmeasured."""
+    r = 24
+
+    def encode_patch_height(h):
+        # The format's encoder: the count of code midpoints below |h|.
+        k = np.arange(127)
+        return int(np.sign(h)) * int(np.sum(2 * k * k + 66 * k + 33 < 40386 * abs(h)))
+
+    n, m = recon.point_count, recon.observation_count
+    s = (2 * np.arange(r) + 1) / r - 1
+    plane = np.array([encode_patch_height(0.1 * v) for v in s], dtype=np.int8)
+    codes = np.zeros((n, r, r), np.int8)
+    status = np.zeros(n, np.uint8)
+    codes[measured] = np.tile(plane, (r, 1))
+    status[measured] = 1
+    bits = np.ones((m, r * r), bool)
+    offsets = np.concatenate([[0], np.cumsum(recon.observation_counts)]).astype(
+        np.int64
+    )
+    references = np.asarray(recon.reference_observations)
+    for p in centre_unseen:
+        j = offsets[p] + references[p]
+        for y, x in [(11, 11), (11, 12), (12, 11), (12, 12)]:
+            bits[j, y * r + x] = False
+    if half_unseen >= 0:
+        row = bits[half_unseen].reshape(r, r)
+        row[:, r // 2 :] = False
+        bits[half_unseen] = row.reshape(-1)
+    packed = np.packbits(bits, axis=1, bitorder="little")
+    return recon.clone_with_changes(
+        patch_height_codes_y_x=codes,
+        patch_visibility_y_x_bits=packed,
+        patch_surface_status=status,
+    )
+
+
+def test_a_measured_points_readings_follow_its_surface_and_its_bits(
+    seoul_bull_ground_truth_sfmr,
+):
+    """Through the extension: a measured point's observations are read on
+    their tiles through its surface, so an observation that sees only half
+    the patch reads otherwise than the same observation seeing all of it,
+    while every unmeasured point reads as it does without a surface; and
+    ``--refine-normals`` keeps the colour of a measured point whose reference
+    does not see its centre instead of storing black."""
+    from sfmtool.patches import ImagePyramidSet
+    from sfmtool.xform import RefineNormalsTransform
+
+    recon = AddPatchBitmapsTransform().apply(
+        SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    )
+    counts = np.asarray(recon.observation_counts)
+    offsets = np.concatenate([[0], np.cumsum(counts)]).astype(np.int64)
+    references = np.asarray(recon.reference_observations)
+    candidates = [
+        p for p in range(recon.point_count) if counts[p] >= 4 and references[p] >= 0
+    ]
+    measured = candidates[:12]
+    centre_unseen = measured[:6]
+    p = measured[6]
+    half_unseen = int(offsets[p]) + (1 if references[p] == 0 else 0)
+    flat = _with_measured_surface(recon, [], [], -1)
+    surfaced = _with_measured_surface(recon, measured, centre_unseen, half_unseen)
+    whole = _with_measured_surface(recon, measured, centre_unseen, -1)
+
+    images = ImagePyramidSet.read(recon)
+    read = lambda r: r.patches.read_observations(r, images)  # noqa: E731
+    plain = read(recon)
+    for key in ("zncc_self_similarity_ellipse_axes", "plain_bitmap_zncc"):
+        np.testing.assert_array_equal(read(flat)[key], plain[key])
+    got, seen_whole = read(surfaced), read(whole)
+    rows = np.zeros(recon.observation_count, bool)
+    for q in measured:
+        rows[offsets[q] : offsets[q + 1]] = True
+    zoom = "zncc_self_similarity_zoom"
+    np.testing.assert_array_equal(got[zoom][~rows], plain[zoom][~rows])
+    assert not np.array_equal(got[zoom][rows], plain[zoom][rows])
+    # Half the patch unseen: another sample set, so other readings.
+    assert (
+        got["plain_bitmap_zncc"][half_unseen]
+        != seen_whole["plain_bitmap_zncc"][half_unseen]
+    )
+    axes = "zncc_self_similarity_ellipse_axes"
+    np.testing.assert_array_equal(
+        np.delete(got[axes], half_unseen, 0),
+        np.delete(seen_whole[axes], half_unseen, 0),
+    )
+
+    turned = RefineNormalsTransform().apply(surfaced)
+    without = RefineNormalsTransform().apply(recon)
+    colors, expected = np.asarray(turned.colors), np.asarray(without.colors)
+    status = np.asarray(turned.patch_surface_status)
+    for q in centre_unseen:
+        assert status[q] == 1
+        assert np.asarray(turned.patch_bitmaps)[q, 12, 12, 3] == 0
+        assert tuple(colors[q]) != (0, 0, 0)
+        np.testing.assert_array_equal(colors[q], expected[q])
