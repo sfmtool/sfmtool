@@ -14,12 +14,13 @@ use crate::camera::sampler::{
 use crate::camera::tiled_photograph::{
     PhotographReadError, PhotographTile, TileKey, TiledPhotograph,
 };
-use crate::camera::warp_map::patch_grid_jacobian;
+use crate::camera::warp_map::patch_surface_grid_jacobian;
 use crate::camera::WarpMap;
 use crate::patch::blur_matched::TilePlanes;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::{viewing_angle, ProjectedImage, ViewingAngle};
 use crate::progress::Progress;
+use crate::reconstruction::PatchSurfaceHeights;
 
 /// One view's `R×R` tile of a patch, rendered as the bench and every stored
 /// patch bitmap render it, with what was read alongside it.
@@ -40,7 +41,9 @@ pub struct ViewTile {
     /// itself where there is no keypoint or the slide refuses it.
     pub patch_frame: OrientedPatch,
     /// The Jacobian of the warp at the tile's centre, in image px per grid px
-    /// ([`patch_grid_jacobian`]), where the centre projects.
+    /// ([`patch_grid_jacobian`](crate::camera::warp_map::patch_grid_jacobian),
+    /// or [`patch_surface_grid_jacobian`] for a tile through a patch surface),
+    /// where the centre projects.
     pub jacobian: Option<[[f64; 2]; 2]>,
     /// The sampler the tile is rendered with.
     pub sampler: Sampler,
@@ -134,13 +137,52 @@ pub fn render_view_tile(
     sampler: SamplerChoice,
     progress: &Progress<'_>,
 ) -> Result<ViewTile, PhotographReadError> {
+    render_view_tile_on_surface(
+        patch, None, view, regions, keypoint, resolution, sampler, progress,
+    )
+}
+
+/// [`render_view_tile`] through the patch's surface: each sample is the
+/// photograph where its place on `surface` projects, on the patch frame
+/// re-anchored on `keypoint` ([`WarpMap::from_patch_surface`]), and the
+/// sampler is the one the sampler rule picks from that map's Jacobian at the
+/// tile's centre ([`patch_surface_grid_jacobian`]). A sample off the surface
+/// carries no image data, like one off the photograph: it is black and not
+/// [`ViewTile::valid`], and counts against the coverage.
+///
+/// `None`, or a flat surface (every texel included at height `0`), renders
+/// exactly the tile [`render_view_tile`] renders, byte for byte. A stored
+/// bitmap of a measured patch is this tile of its reference observation
+/// ([`crate::patch::stored_bitmap::render_bitmap_on_surface`]).
+///
+/// # Errors
+///
+/// As [`render_view_tile`].
+#[allow(clippy::too_many_arguments)]
+pub fn render_view_tile_on_surface(
+    patch: &OrientedPatch,
+    surface: Option<&PatchSurfaceHeights>,
+    view: &ProjectedImage<'_>,
+    regions: &mut ViewRegions<'_>,
+    keypoint: Option<[f64; 2]>,
+    resolution: usize,
+    sampler: SamplerChoice,
+    progress: &Progress<'_>,
+) -> Result<ViewTile, PhotographReadError> {
     let resolution = resolution.max(2);
     let patch_frame = patch.seen_at_keypoint(view.camera, view.cam_from_world, keypoint);
-    let jacobian = patch_grid_jacobian(&patch_frame, view.camera, view.cam_from_world, resolution);
+    let jacobian = patch_surface_grid_jacobian(
+        &patch_frame,
+        surface,
+        view.camera,
+        view.cam_from_world,
+        resolution,
+    );
     let sampler = sampler.for_jacobian(jacobian);
     let channels = view.source.channels() as usize;
-    let mut map = WarpMap::from_patch(
+    let mut map = WarpMap::from_patch_surface(
         &patch_frame,
+        surface,
         view.camera,
         view.cam_from_world,
         resolution as u32,

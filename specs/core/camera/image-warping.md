@@ -129,7 +129,12 @@ The Jacobian at each pixel is estimated from the warp map using central
 differences, then decomposed via 2x2 SVD (closed-form, no iteration needed).
 At the edge of the map the difference is one-sided; where a neighbour it needs
 is NaN, values are set to `(1, 1, (1, 0))` — the identity, causing the
-resampler to fall back to a single bilinear sample.
+resampler to fall back to a single bilinear sample. A map built through a
+patch surface (`WarpMap::from_patch_surface`) also marks the pixels off the
+surface, its excluded texels; a neighbour of one is differenced one-sided
+toward the pixel on its other side, as at the edge of the map, and only a
+pixel with no neighbour on the surface along an axis gets the identity
+([../patch/patch-cloud.md § Through a patch surface](../patch/patch-cloud.md#through-a-patch-surface)).
 
 With `J = U·S·Vᵀ`, the stored direction is `u`, the column of `U` for
 `sigma_major`: the direction in the **source** image along which one

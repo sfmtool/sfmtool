@@ -616,6 +616,55 @@ def _assert_surface(out: SfmrReconstruction, recon: SfmrReconstruction) -> None:
     np.testing.assert_array_equal(out.patch_surface_status, recon.patch_surface_status)
 
 
+def _without_surface(recon: SfmrReconstruction) -> SfmrReconstruction:
+    return recon.clone_with_changes(
+        patch_height_codes_y_x=None,
+        patch_visibility_y_x_bits=None,
+        patch_surface_status=None,
+    )
+
+
+def _assert_bitmaps_follow_the_surface(
+    out: SfmrReconstruction, flat: SfmrReconstruction
+) -> None:
+    """``out``'s bitmaps are those of a value with a patch surface, ``flat``'s
+    those the same step wrote for the same value without one. An unmeasured
+    point's row is the flat render's, byte for byte. A measured point's row
+    holds no colour (``[0, 0, 0, 0]``) at its excluded texels and at the
+    included texels its reference observation's bits mark unseen, and its
+    colour moves with the heights."""
+    np.testing.assert_array_equal(
+        out.reference_observations, flat.reference_observations
+    )
+    r = out.patch_surface_resolution
+    bitmaps = np.asarray(out.patch_bitmaps)
+    flat_bitmaps = np.asarray(flat.patch_bitmaps)
+    heights = np.asarray(out.patch_height_codes_y_x).reshape(-1, r * r)
+    status = np.asarray(out.patch_surface_status)
+    bits = np.unpackbits(
+        np.asarray(out.patch_visibility_y_x_bits), axis=1, bitorder="little"
+    )[:, : r * r].astype(bool)
+    offsets = np.searchsorted(
+        np.asarray(out.track_point_indexes), np.arange(out.point_count)
+    )
+    references = np.asarray(out.reference_observations)
+    unmeasured = np.flatnonzero(status == 0)
+    np.testing.assert_array_equal(bitmaps[unmeasured], flat_bitmaps[unmeasured])
+    moved = 0
+    for p in np.flatnonzero((status == 1) & (references >= 0)):
+        row = bitmaps[p].reshape(r * r, 4)
+        if not row.any():
+            continue
+        seen = bits[offsets[p] + references[p]]
+        dark = (heights[p] == -128) | ~seen
+        assert dark.any(), p
+        assert not row[dark].any(), p
+        moved += not np.array_equal(
+            row[:, :3], flat_bitmaps[p].reshape(r * r, 4)[:, :3]
+        )
+    assert moved > 10, moved
+
+
 def test_add_patch_bitmaps_renders_at_the_surface_s_resolution_and_keeps_it(
     embedded_sfmr_once,
 ):
@@ -626,6 +675,9 @@ def test_add_patch_bitmaps_renders_at_the_surface_s_resolution_and_keeps_it(
     added = AddPatchBitmapsTransform().apply(recon)
     assert added.patch_bitmap_resolution == 12
     _assert_surface(added, recon)
+    # The bitmaps follow the surface (``PatchCloud.render_bitmaps``).
+    flat = AddPatchBitmapsTransform(resolution=12).apply(_without_surface(recon))
+    _assert_bitmaps_follow_the_surface(added, flat)
 
     at_8 = AddPatchBitmapsTransform(resolution=8).apply(recon)
     assert at_8.patch_bitmap_resolution == 8
@@ -638,12 +690,18 @@ def test_refine_keypoints_runs_at_the_surface_s_resolution_and_keeps_it(
     embedded_sfmr_once,
 ):
     """The refinement moves keypoints, not patch frames, so at the surface's
-    resolution every row is kept."""
+    resolution every row is kept, and the bitmaps it writes follow the
+    surface."""
     recon = _surfaced(embedded_sfmr_once, 12, drop_bitmaps=True)
     refined = RefineKeypointsTransform(max_gn_steps=2).apply(recon)
     assert refined.patch_bitmap_resolution == 12
     assert not np.array_equal(refined.keypoints_xy, recon.keypoints_xy)
     _assert_surface(refined, recon)
+    flat = RefineKeypointsTransform(max_gn_steps=2, resolution=12).apply(
+        _without_surface(recon)
+    )
+    np.testing.assert_array_equal(flat.keypoints_xy, refined.keypoints_xy)
+    _assert_bitmaps_follow_the_surface(refined, flat)
 
 
 def test_localize_keypoints_keeps_the_surface_of_every_survivor(embedded_sfmr_once):
@@ -677,3 +735,48 @@ def test_localize_keypoints_keeps_the_surface_of_every_survivor(embedded_sfmr_on
             checked += 1
     assert checked > out.observation_count // 2, (checked, out.observation_count)
     assert out.observation_count < recon.observation_count
+
+
+def test_a_moved_frame_keeps_its_bitmap_until_a_render_follows_the_new_surface(
+    embedded_sfmr_once,
+):
+    """An edit that moves patch frames without rendering keeps every bitmap,
+    the render as of the last render, while the carry rule resamples a
+    measured patch moved by a texel and leaves one moved far unmeasured. The
+    next render follows the surface each point then holds: the resampled one
+    through its new rows, the unmeasured one flat."""
+    r = 16
+    recon = _surfaced(embedded_sfmr_once, r, drop_bitmaps=True)
+    rendered = AddPatchBitmapsTransform().apply(recon)
+    data = read_sfmr(embedded_sfmr_once)
+    u, v = data["patch_u_halfvec_xyz"], data["patch_v_halfvec_xyz"]
+    u_axis = u / np.linalg.norm(u, axis=1, keepdims=True).clip(1e-30)
+    half_extent = np.sqrt(np.linalg.norm(np.cross(u, v), axis=1))
+    status = np.asarray(rendered.patch_surface_status)
+    references = np.asarray(rendered.reference_observations)
+    finite = np.asarray(rendered.positions_xyzw)[:, 3] != 0.0
+    measured = np.flatnonzero(finite & (status == 1) & (references >= 0))
+    slid, far = measured[0::2][:10], measured[1::2][:10]
+    xyzw = np.asarray(rendered.positions_xyzw).copy()
+    xyzw[slid, :3] += (2.0 / r) * half_extent[slid, None] * u_axis[slid]
+    xyzw[far, :3] += 10.0 * half_extent[far, None] * u_axis[far]
+    moved = rendered.clone_with_changes(positions=xyzw)
+    # The bitmaps are kept as they were rendered.
+    np.testing.assert_array_equal(moved.patch_bitmaps, rendered.patch_bitmaps)
+    assert (np.asarray(moved.patch_surface_status)[slid] == 1).all()
+    assert (np.asarray(moved.patch_surface_status)[far] == 0).all()
+    # A render after it follows the carried surface.
+    again = AddPatchBitmapsTransform().apply(DropPatchBitmapsTransform().apply(moved))
+    flat = AddPatchBitmapsTransform(resolution=r).apply(
+        _without_surface(DropPatchBitmapsTransform().apply(moved))
+    )
+    _assert_bitmaps_follow_the_surface(again, flat)
+    np.testing.assert_array_equal(
+        np.asarray(again.patch_bitmaps)[far], np.asarray(flat.patch_bitmaps)[far]
+    )
+    heights = np.asarray(again.patch_height_codes_y_x)
+    for p in slid:
+        row = np.asarray(again.patch_bitmaps)[p]
+        assert not np.array_equal(row, np.asarray(rendered.patch_bitmaps)[p]), p
+        # The texels the resample excluded carry no colour.
+        assert not row[heights[p] == -128].any(), p

@@ -17,6 +17,7 @@ use crate::camera::CameraIntrinsics;
 use crate::geometry::RigidTransform;
 use crate::geometry::RotQuaternion;
 use crate::patch::cloud::OrientedPatch;
+use crate::reconstruction::PatchSurfaceHeights;
 
 /// A dense pixel-to-pixel warp map from a destination image to a source image.
 ///
@@ -46,6 +47,14 @@ pub struct WarpMap {
     /// Jacobian rather than one the panorama's width across. `None` for every
     /// other source and for [`WarpMap::new`].
     x_period: Option<f64>,
+    /// Per pixel, row-major, whether it is off the patch's surface: an
+    /// excluded texel of a map built through a patch surface
+    /// ([`WarpMap::from_patch_surface`]). Such a pixel is `(NaN, NaN)` like
+    /// one off the photograph, but `jacobian_at` reads a neighbour of it as
+    /// at the edge of the grid, differencing one-sided across the surface
+    /// that is there, rather than falling back to the identity. `None` for
+    /// every other map.
+    off_surface: Option<Vec<bool>>,
 }
 
 /// The source `x` period of `camera`'s image, if it wraps: `2π·fx` for an
@@ -182,6 +191,7 @@ impl WarpMap {
             svd: None,
             jacobians: None,
             x_period: None,
+            off_surface: None,
         }
     }
 
@@ -245,6 +255,7 @@ impl WarpMap {
             svd: None,
             jacobians: None,
             x_period: source_x_period(src_camera),
+            off_surface: None,
         }
     }
 
@@ -370,6 +381,7 @@ impl WarpMap {
             svd: None,
             jacobians: None,
             x_period: source_x_period(src_camera),
+            off_surface: None,
         }
     }
 
@@ -399,30 +411,7 @@ impl WarpMap {
         resolution: u32,
     ) -> Self {
         let r = resolution.max(1);
-
-        // Stage 1 — geometry (no camera model). The patch → camera-frame map is
-        // affine in `(s, t)`: `Q(s, t) = q0 + s·qu + t·qv`. A finite patch
-        // (`w = 1`) gets `R·x + t`; a point at infinity (`w = 0`) is rotated only
-        // — the weight is folded into `q0` exactly as
-        // [`RigidTransform::transform_point_homogeneous`] would. Building the
-        // affine basis once replaces the per-pixel corner build + pose multiply.
-        let rot = cam_from_world.rotation.to_rotation_matrix();
-        let q0 = rot * patch.center.coords + cam_from_world.translation * patch.w;
-        let qu = (rot * patch.u_axis) * patch.half_extent[0];
-        // The row index increases *downward*, so we step along `−v_axis`: the
-        // patch frame is right-handed (outward normal `u × v`), and walking
-        // `−v` for the raster row is what renders the front face un-mirrored —
-        // walking `+v` would bake a mirror image. See `OrientedPatch`.
-        let qv = (rot * patch.v_axis) * (-patch.half_extent[1]);
-
-        // Re-express on the integer `(col, row)` grid: pixel centers sit at
-        // `s = (col + 0.5)·step − 1`, `step = 2/r`, so the ray at `(col, row)` is
-        // `origin + col·col_step + row·row_step`.
-        let step = 2.0 / r as f64;
-        let s0 = 0.5 * step - 1.0;
-        let origin = q0 + (qu + qv) * s0;
-        let col_step = qu * step;
-        let row_step = qv * step;
+        let [origin, col_step, row_step] = patch_grid_rays(patch, cam_from_world, r);
 
         // Stage 2 — projection (camera-owned; exact for perspective, bounded
         // coarse-grid interpolation for fisheye/equirectangular). Invalid pixels
@@ -444,6 +433,131 @@ impl WarpMap {
             svd: None,
             jacobians: None,
             x_period: source_x_period(camera),
+            off_surface: None,
+        }
+    }
+
+    /// [`Self::from_patch`] through the patch's surface: each pixel is where
+    /// its place on `surface` projects, the flat square's point at its
+    /// `(s, t)` moved along the patch normal by the surface's height there,
+    /// rather than where the flat point projects.
+    ///
+    /// The surface's heights are in half-extents `e = sqrt(|u × v|)` along the
+    /// normal `normalize(u × v)`, as an `.sfmr` patch surface states them
+    /// ([`PatchSurfaceHeights`]), so pixel `(col, row)` samples
+    /// `C + s·u + t·v + h(s, t)·e·n` (`u` and `v` the half-extent vectors).
+    /// With `resolution` equal to the surface's `R` each pixel is texel
+    /// `(row, col)` and takes that texel's height; at another resolution it
+    /// takes the surface's height at its `(s, t)`, read as
+    /// [`PatchSurfaceHeights::height_at`] reads it. A pixel off the surface
+    /// (an excluded texel, or nearest one) is `(NaN, NaN)`, as a pixel off the
+    /// photograph is, and the per-pixel Jacobian of its neighbours is
+    /// differenced across the surface on their other side
+    /// ([`Self::compute_svd`]). A point at infinity (`w = 0`) has no height
+    /// along its normal, so only the pixels off its surface differ from
+    /// [`Self::from_patch`].
+    ///
+    /// Each pixel is projected exactly, with the same ray arithmetic as the
+    /// exact path of [`CameraIntrinsics::ray_to_pixel_grid`]; a perspective
+    /// model's grid takes that path too, so at height `0` a pixel here is the
+    /// same pixel [`Self::from_patch`] gives, bit for bit. A fisheye or
+    /// equirectangular grid of 16 pixels or more a side is interpolated on a
+    /// coarse grid there, within `0.02` px of the exact projection, so the two
+    /// differ by at most that at height `0`. `None`, or a flat surface (every
+    /// texel included at height `0`, [`PatchSurfaceHeights::is_flat`]),
+    /// returns [`Self::from_patch`]'s map itself, as does a patch whose frame
+    /// gives no normal.
+    ///
+    /// ```
+    /// use nalgebra::{Point3, Vector3};
+    /// use sfmtool_core::camera::{CameraIntrinsics, CameraModel, WarpMap};
+    /// use sfmtool_core::geometry::RigidTransform;
+    /// use sfmtool_core::patch::cloud::OrientedPatch;
+    /// use sfmtool_core::reconstruction::PatchSurfaceHeights;
+    ///
+    /// let camera = CameraIntrinsics {
+    ///     model: CameraModel::Pinhole {
+    ///         focal_length_x: 100.0,
+    ///         focal_length_y: 100.0,
+    ///         principal_point_x: 50.0,
+    ///         principal_point_y: 50.0,
+    ///     },
+    ///     width: 100,
+    ///     height: 100,
+    ///     rolling_shutter: None,
+    /// };
+    /// // A camera at the origin looking down +z, and a patch at z = 5 facing it.
+    /// let pose = RigidTransform::from_wxyz_translation([0.0, 1.0, 0.0, 0.0], [0.0; 3]);
+    /// let patch = OrientedPatch::new(
+    ///     Point3::new(0.0, 0.0, 5.0),
+    ///     Vector3::x(),
+    ///     -Vector3::y(),
+    ///     [0.5, 0.5],
+    /// );
+    /// // A 2 x 2 field: the left column raised a quarter half-extent toward
+    /// // the camera, the right column excluded.
+    /// let surface = PatchSurfaceHeights::from_codes(&[54, -128, 54, -128], 2).unwrap();
+    /// let flat = WarpMap::from_patch(&patch, &camera, &pose, 2);
+    /// let map = WarpMap::from_patch_surface(&patch, Some(&surface), &camera, &pose, 2);
+    /// assert!(!map.is_valid(1, 0));
+    /// // Nearer the camera, the raised texel lands farther from the centre.
+    /// assert!(map.get(0, 0).0 < flat.get(0, 0).0 && flat.get(0, 0).0 < 50.0);
+    /// ```
+    pub fn from_patch_surface(
+        patch: &OrientedPatch,
+        surface: Option<&PatchSurfaceHeights>,
+        camera: &CameraIntrinsics,
+        cam_from_world: &RigidTransform,
+        resolution: u32,
+    ) -> Self {
+        let surface = surface.filter(|surface| !surface.is_flat());
+        // A point at infinity has no height along its normal; only its
+        // excluded texels change the map.
+        let normal_step = if patch.w == 0.0 {
+            Some(Vector3::zeros())
+        } else {
+            surface_normal_step(patch, cam_from_world)
+        };
+        let (Some(surface), Some(normal_step)) = (surface, normal_step) else {
+            return Self::from_patch(patch, camera, cam_from_world, resolution);
+        };
+        let r = resolution.max(1);
+        let [origin, col_step, row_step] = patch_grid_rays(patch, cam_from_world, r);
+        let same_grid = surface.resolution() == r as usize;
+        let step = 2.0 / r as f64;
+        let n = r as usize * r as usize;
+        let mut data = vec![f32::NAN; 2 * n];
+        let mut off_surface = vec![false; n];
+        let project = camera.ray_to_pixel_in_image();
+        for row in 0..r as usize {
+            let row_origin = origin + row_step * row as f64;
+            for col in 0..r as usize {
+                let k = row * r as usize + col;
+                let height = if same_grid {
+                    surface.texel_height(k)
+                } else {
+                    let s = (col as f64 + 0.5) * step - 1.0;
+                    let t = 1.0 - (row as f64 + 0.5) * step;
+                    surface.height_at(s, t).map(|(h, _)| h)
+                };
+                let Some(height) = height else {
+                    off_surface[k] = true;
+                    continue;
+                };
+                let ray = row_origin + col_step * col as f64 + normal_step * height;
+                let [x, y] = project([ray.x, ray.y, ray.z]);
+                data[2 * k] = x;
+                data[2 * k + 1] = y;
+            }
+        }
+        WarpMap {
+            width: r,
+            height: r,
+            data,
+            svd: None,
+            jacobians: None,
+            x_period: source_x_period(camera),
+            off_surface: Some(off_surface),
         }
     }
 
@@ -597,8 +711,10 @@ impl WarpMap {
     /// Cheaper than [`Self::compute_svd`] when the caller only needs `J`
     /// (e.g. the bilinear photometric subpixel refiner path).
     ///
-    /// Same central-difference scheme as `compute_svd`: at image boundaries or
-    /// where any neighbour is NaN, the identity Jacobian is stored.
+    /// Same difference scheme as `compute_svd`: central in the interior,
+    /// one-sided at the map's boundary and beside a pixel off a patch
+    /// surface, and the identity where a neighbour it needs is NaN or an axis
+    /// has no neighbour on the grid and the surface.
     pub fn compute_jacobians(&mut self) {
         if self.jacobians.is_some() {
             return;
@@ -683,22 +799,32 @@ impl WarpMap {
         }
 
         let idx = |c: usize, r: usize| -> usize { 2 * (r * w + c) };
-
-        // Per-axis difference: central in the interior, one-sided at the boundary.
-        // (denominator: 2 for the central case, 1 for the one-sided case.)
-        let (xl_col, xr_col, col_denom) = if col == 0 {
-            (col, col + 1, 1.0)
-        } else if col == w - 1 {
-            (col - 1, col, 1.0)
-        } else {
-            (col - 1, col + 1, 2.0)
+        let off = |c: usize, r: usize| {
+            self.off_surface
+                .as_ref()
+                .is_some_and(|off_surface| off_surface[r * w + c])
         };
-        let (xt_row, xb_row, row_denom) = if row == 0 {
-            (row, row + 1, 1.0)
-        } else if row == h - 1 {
-            (row - 1, row, 1.0)
-        } else {
-            (row - 1, row + 1, 2.0)
+
+        // Per-axis difference: central where both neighbours are on the grid
+        // and on the surface, one-sided toward the one that is where only one
+        // is (the grid's boundary, or the edge of a patch surface), and none
+        // where neither is. (Denominator: 2 for the central case, 1 for the
+        // one-sided case.)
+        let axis = |at: usize, len: usize, is_off: &dyn Fn(usize) -> bool| {
+            let before = at > 0 && !is_off(at - 1);
+            let after = at + 1 < len && !is_off(at + 1);
+            match (before, after) {
+                (true, true) => Some((at - 1, at + 1, 2.0f32)),
+                (false, true) => Some((at, at + 1, 1.0)),
+                (true, false) => Some((at - 1, at, 1.0)),
+                (false, false) => None,
+            }
+        };
+        let (Some((xl_col, xr_col, col_denom)), Some((xt_row, xb_row, row_denom))) = (
+            axis(col, w, &|c| off(c, row)),
+            axis(row, h, &|r| off(col, r)),
+        ) else {
+            return identity;
         };
 
         let xl = self.data[idx(xl_col, row)];
@@ -737,6 +863,41 @@ impl WarpMap {
     }
 }
 
+/// The camera-frame rays of a `r × r` grid over `patch`: the ray at grid
+/// pixel `(col, row)` is `origin + col·col_step + row·row_step`, its centre at
+/// `s = (col + 0.5)·2/r − 1` along `+u` and `t` along `−v` as
+/// [`WarpMap::from_patch`] steps them. Returns `[origin, col_step, row_step]`.
+fn patch_grid_rays(
+    patch: &OrientedPatch,
+    cam_from_world: &RigidTransform,
+    r: u32,
+) -> [Vector3<f64>; 3] {
+    // Stage 1 — geometry (no camera model). The patch → camera-frame map is
+    // affine in `(s, t)`: `Q(s, t) = q0 + s·qu + t·qv`. A finite patch
+    // (`w = 1`) gets `R·x + t`; a point at infinity (`w = 0`) is rotated only
+    // — the weight is folded into `q0` exactly as
+    // [`RigidTransform::transform_point_homogeneous`] would. Building the
+    // affine basis once replaces the per-pixel corner build + pose multiply.
+    let rot = cam_from_world.rotation.to_rotation_matrix();
+    let q0 = rot * patch.center.coords + cam_from_world.translation * patch.w;
+    let qu = (rot * patch.u_axis) * patch.half_extent[0];
+    // The row index increases *downward*, so we step along `−v_axis`: the
+    // patch frame is right-handed (outward normal `u × v`), and walking
+    // `−v` for the raster row is what renders the front face un-mirrored —
+    // walking `+v` would bake a mirror image. See `OrientedPatch`.
+    let qv = (rot * patch.v_axis) * (-patch.half_extent[1]);
+
+    // Re-express on the integer `(col, row)` grid: pixel centers sit at
+    // `s = (col + 0.5)·step − 1`, `step = 2/r`, so the ray at `(col, row)` is
+    // `origin + col·col_step + row·row_step`.
+    let step = 2.0 / r as f64;
+    let s0 = 0.5 * step - 1.0;
+    let origin = q0 + (qu + qv) * s0;
+    let col_step = qu * step;
+    let row_step = qv * step;
+    [origin, col_step, row_step]
+}
+
 /// The Jacobian of the map from a tile rendered through `patch_frame` at
 /// `resolution` texels a side to the source image, at the tile's centre, in
 /// image px per grid px: `[[dx/dcol, dx/drow], [dy/dcol, dy/drow]]`, `col`
@@ -769,6 +930,37 @@ pub fn patch_grid_jacobian(
         let [x, y] = camera.project_homogeneous(cam_from_world, xyz, w)?;
         (x.is_finite() && y.is_finite()).then_some([x, y])
     };
+    centre_differences(camera, at)
+}
+
+/// [`patch_grid_jacobian`] with each of the four points moved by
+/// `displacement(s, t)` before it is projected.
+fn grid_jacobian(
+    patch_frame: &OrientedPatch,
+    camera: &CameraIntrinsics,
+    cam_from_world: &RigidTransform,
+    resolution: usize,
+    displacement: impl Fn(f64, f64) -> Vector3<f64>,
+) -> Option<[[f64; 2]; 2]> {
+    if resolution == 0 {
+        return None;
+    }
+    let step = 2.0 / resolution as f64;
+    let at = |gx: f64, gy: f64| -> Option<[f64; 2]> {
+        let (s, t) = (gx * step, -gy * step);
+        let (xyz, w) = patch_frame.corner_homogeneous(s, t);
+        let [x, y] = camera.project_homogeneous(cam_from_world, xyz + displacement(s, t), w)?;
+        (x.is_finite() && y.is_finite()).then_some([x, y])
+    };
+    centre_differences(camera, at)
+}
+
+/// The Jacobian at a tile's centre from `at`, the projections of the points
+/// half a grid px either side of it, as [`patch_grid_jacobian`] reads it.
+fn centre_differences(
+    camera: &CameraIntrinsics,
+    at: impl Fn(f64, f64) -> Option<[f64; 2]>,
+) -> Option<[[f64; 2]; 2]> {
     let (p00, p10, p01, p11) = (
         at(-0.5, -0.5)?,
         at(0.5, -0.5)?,
@@ -786,6 +978,53 @@ pub fn patch_grid_jacobian(
     let by_col = |k: usize| (difference(p10, p00, k) + difference(p11, p01, k)) / 2.0;
     let by_row = |k: usize| (difference(p01, p00, k) + difference(p11, p10, k)) / 2.0;
     Some([[by_col(0), by_row(0)], [by_col(1), by_row(1)]])
+}
+
+/// [`patch_grid_jacobian`] through the patch's surface: the four points
+/// half a grid px either side of the tile's centre are each moved along the
+/// patch normal by the surface's height there
+/// ([`PatchSurfaceHeights::height_at`]) before they are projected, so the
+/// Jacobian is that of the map [`WarpMap::from_patch_surface`] builds. A point
+/// off the surface is taken at height `0`, the height of the patch centre. A
+/// point at infinity has no height along its normal. `None` for the surface,
+/// a flat surface, or a patch whose frame gives no normal returns
+/// [`patch_grid_jacobian`] itself.
+pub fn patch_surface_grid_jacobian(
+    patch_frame: &OrientedPatch,
+    surface: Option<&PatchSurfaceHeights>,
+    camera: &CameraIntrinsics,
+    cam_from_world: &RigidTransform,
+    resolution: usize,
+) -> Option<[[f64; 2]; 2]> {
+    let surface = surface.filter(|surface| !surface.is_flat());
+    let (Some(surface), Some(displacement)) = (surface, surface_displacement(patch_frame)) else {
+        return patch_grid_jacobian(patch_frame, camera, cam_from_world, resolution);
+    };
+    grid_jacobian(patch_frame, camera, cam_from_world, resolution, |s, t| {
+        displacement * surface.height_at(s, t).map_or(0.0, |(h, _)| h)
+    })
+}
+
+/// The world displacement of one half-extent of height along the patch
+/// normal, `e·n` with `e = sqrt(|u × v|)` and `n = normalize(u × v)`, for a
+/// finite patch whose frame gives a normal; `None` for a point at infinity,
+/// whose heights have no meaning, and for a degenerate frame.
+fn surface_displacement(patch: &OrientedPatch) -> Option<Vector3<f64>> {
+    if patch.w == 0.0 {
+        return None;
+    }
+    let uv = (patch.u_axis * patch.half_extent[0]).cross(&(patch.v_axis * patch.half_extent[1]));
+    let area = uv.norm();
+    (area > 0.0 && area.is_finite()).then(|| uv / area.sqrt())
+}
+
+/// [`surface_displacement`] in the camera frame of `cam_from_world`.
+fn surface_normal_step(
+    patch: &OrientedPatch,
+    cam_from_world: &RigidTransform,
+) -> Option<Vector3<f64>> {
+    let rot = cam_from_world.rotation.to_rotation_matrix();
+    surface_displacement(patch).map(|d| rot * d)
 }
 
 /// The two singular values of a 2×2 matrix `[[a, b], [c, d]]`, larger first:
@@ -874,5 +1113,7 @@ pub(crate) fn svd_2x2(a: f32, b: f32, c: f32, d: f32) -> (f32, f32, f32, f32) {
     }
 }
 
+#[cfg(test)]
+mod surface_tests;
 #[cfg(test)]
 mod tests;

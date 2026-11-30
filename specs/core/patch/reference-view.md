@@ -1155,6 +1155,40 @@ while the step's own frame stays `f64`, and the commit stores that same
 rounding. `sfm embed-patches` and `--refine-keypoints` do the second
 (`render_from_references`); `--localize-keypoints` drops the bitmaps.
 
+**A measured patch's bitmap follows its surface.** In a reconstruction that
+holds a patch surface at the bitmaps' resolution, a measured point's bitmap
+is its reference observation's tile through the surface: each texel the
+photograph where the texel's place on the surface projects, with the sampler
+the rule picks from the displaced map's Jacobian
+([patch-cloud.md § Through a patch surface](patch-cloud.md#through-a-patch-surface)),
+and `[0, 0, 0, 0]` at an excluded texel and at an included texel the
+reference observation's visibility bit marks unseen
+([sfmr-file-format.md](../../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)).
+What the bitmap holds at such a texel is no colour from the reference; it is
+not filled from another observation that sees it. `BitmapSurface::of_point`
+reads what the render follows, the point's height row and its reference
+observation's bits, and is `None` for an unmeasured point, a reconstruction
+without a surface, a render at another resolution than the surface's (whose
+writer leaves every patch unmeasured at it,
+[../reconstruction/patch-surface.md § The rule](../reconstruction/patch-surface.md#the-rule)),
+and a measured point with the default rows; `render_bitmap_on_surface`
+renders the bitmap ([`stored_bitmap.rs`](../../../crates/sfmtool-core/src/patch/stored_bitmap.rs)),
+and with `None` it is `render_view_tile` and `bitmap_from_tile` exactly, so
+every such point renders byte for byte as it did before the surface existed.
+`render_patch_cloud_bitmaps` renders a point with a stored reference through
+it, and for a point at `-1` runs the rule over the flat tiles, as for any
+point, and renders its pick's tile again through the surface, so the pick
+does not depend on the surface. So every writer that stores what
+`render_patch_cloud_bitmaps` renders follows the surface: `--add-patch-bitmaps`,
+`--refine-keypoints` and `sfm embed-patches` (through `render_from_references`;
+the sub-pixel refiner's own `render_bitmaps` tile is flat, and is replaced for
+every point with a reference), the viewer's display
+bitmaps and its conversion to embedded patches, and `sfm web-export`. The
+bench's renders (a fit's bitmap,
+`render_bitmap_in_place`, `evaluate_rendering_bitmap`, and so the commits of
+`--refine-normals` and Refine All Normals) render through the flat square,
+the approximation the format allows.
+
 - **Why not a mean.** The photographs differ in exposure and white balance.
   The ZNCC is blind to those differences, but a mean of the tiles is not:
   without a model of each photograph's brightness and colour shift, a mean over

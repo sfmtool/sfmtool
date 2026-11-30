@@ -886,6 +886,128 @@ Notes:
   the surfel. `from_patch` itself does not cull — it has no occlusion model and
   renders whatever projects into frame.
 
+### Through a patch surface
+
+A patch whose `.sfmr` [patch
+surface](../../formats/sfmr-file-format.md#patch-surface-optional-version-18)
+is measured is not the flat square: each texel lies at a height along the
+patch normal, or is excluded from the patch. A render that follows the surface
+samples the photograph where each texel's place on the surface projects. It is
+the same render as `from_patch` with one change, where each pixel's sample
+position is computed, so the samplers, the regions they read and the tile
+readings all take it as they take any map:
+
+```rust
+impl WarpMap {
+    pub fn from_patch_surface(
+        patch: &OrientedPatch,
+        surface: Option<&PatchSurfaceHeights>,
+        camera: &CameraIntrinsics,
+        cam_from_world: &RigidTransform,
+        resolution: u32,
+    ) -> Self;
+}
+pub fn patch_surface_grid_jacobian(
+    patch_frame: &OrientedPatch,
+    surface: Option<&PatchSurfaceHeights>,
+    camera: &CameraIntrinsics,
+    cam_from_world: &RigidTransform,
+    resolution: usize,
+) -> Option<[[f64; 2]; 2]>;
+pub fn render_view_tile_on_surface(
+    patch: &OrientedPatch,
+    surface: Option<&PatchSurfaceHeights>,
+    view: &ProjectedImage<'_>,
+    regions: &mut ViewRegions<'_>,
+    keypoint: Option<[f64; 2]>,
+    resolution: usize,
+    sampler: SamplerChoice,
+    progress: &Progress<'_>,
+) -> Result<ViewTile, PhotographReadError>;
+```
+
+[`from_patch_surface`](../../../crates/sfmtool-core/src/camera/warp_map.rs)
+and `patch_surface_grid_jacobian` are in `camera::warp_map`;
+[`render_view_tile_on_surface`](../../../crates/sfmtool-core/src/patch/reference_view/tile.rs)
+is `render_view_tile` with the surface, which `render_view_tile` calls with
+`None`. The surface is a
+[`PatchSurfaceHeights`](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/heights.rs),
+the decoded heights of one patch's codes and the surface between their
+centres, which the resample that carries a moved patch reads too
+([../reconstruction/patch-surface.md](../reconstruction/patch-surface.md#resampling-a-moved-patch)),
+so the two agree on where the surface is. The surface is an `Option` so one
+call serves both kinds of patch, and `None`, or a flat surface (every texel
+included at height `0`), returns `from_patch`'s map and `patch_grid_jacobian`'s
+Jacobian themselves: an unmeasured patch, a patch of a reconstruction with no
+surface, and a measured patch with the default rows render byte for byte as
+they did before the surface existed. A stored bitmap is rendered through this
+([reference-view.md § The stored bitmap](reference-view.md#the-stored-bitmap)):
+
+```rust
+let heights = PatchSurfaceHeights::from_codes(&codes, r).unwrap();
+let tile = render_view_tile_on_surface(
+    &patch, Some(&heights), &view, &mut regions, Some(keypoint), r, SamplerChoice::per_view(),
+    &Progress::none(),
+)?;
+```
+
+**The mapping.** With `u = u_axis·half_extent[0]`, `v = v_axis·half_extent[1]`,
+`n = normalize(u × v)` and `e = sqrt(|u × v|)`, pixel `(col, row)` of an
+`r × r` grid samples the place `C + s·u + t·v + h(s, t)·e·n` at its centre
+`s = (col + 0.5)·2/r − 1`, `t = 1 − (row + 0.5)·2/r`, `C` the centre of the
+patch frame passed in. For a bitmap that is the patch re-anchored on the
+keypoint, so the surface slides with the square, as the format spec defines.
+With `r` equal to the surface's `R` the pixel is texel `(row, col)` and `h` is
+that texel's decoded height. At another `r`, `h` is the format's default
+reading between texel centres, the bilinear interpolation of the four centres
+around `(s, t)` with an excluded corner's weight dropped, and a pixel whose
+nearest texel is excluded is off the surface
+([sfmr-file-format.md § Between texel centres](../../formats/sfmr-file-format.md#between-texel-centres)).
+In the camera frame the place is the flat square's ray, computed as the exact
+path of `ray_to_pixel_grid` computes it, plus `h` times the camera-frame
+`e·n`, and it is projected through the camera model, distortion, per-image
+adjustments and rolling shutter included, and tested against the image's
+bounds, as every grid node is. A pixel off the surface, behind the camera,
+outside the model's domain or off the photograph is `(NaN, NaN)` and carries
+no image data. A patch at infinity has no height along its normal, so only
+its excluded texels change its map.
+
+**The Jacobian.** The samplers' footprint comes from the map's per-pixel
+Jacobian, central differences of the sample positions
+([../camera/image-warping.md § Jacobian / SVD Data](../camera/image-warping.md#jacobian--svd-data)),
+so taking it from the displaced positions makes it the Jacobian of the
+displaced mapping: a surface turned away from a view reads compressed along
+its turn, and the mip level and anisotropic walk follow it. The map records
+which pixels are off the surface, and a neighbour of one is differenced
+one-sided toward its other neighbour, as at the grid's edge, rather than
+taking the identity a NaN neighbour gives elsewhere; a pixel with no
+neighbour on the surface along an axis gets the identity. The sampler rule
+reads the Jacobian at the tile's centre, which `patch_surface_grid_jacobian`
+takes over the four points half a grid px around it, each moved by the
+surface's height there before it is projected, so the rule picks the sampler
+for the displaced mapping too; a point of the four off the surface is taken at
+height `0`, the centre's.
+
+**Numerical hazards.**
+
+- Each pixel is projected exactly. For a perspective model `from_patch`'s
+  grid also projects exactly, by the same arithmetic, so a pixel at height `0`
+  is the same pixel bit for bit. For a fisheye or equirectangular model a
+  grid of 16 or more pixels a side is interpolated by `from_patch` on a coarse
+  grid within `0.02` px of the exact projection, so a height-`0` pixel of a
+  surface map differs from it by at most that. A flat surface never takes
+  this path.
+- The heights are quantised, so a texel's place is within half a code step of
+  the surface its producer meant, `0.0008` half-extents near height `0`
+  (`0.0016` per step, [sfmr-file-format.md § Codes](../../formats/sfmr-file-format.md#codes)).
+- The one-sided difference beside an excluded texel is first-order: on a
+  smooth surface seen in perspective it is within a few percent of the
+  central one. An isolated included texel reads the identity footprint, as a
+  pixel beside the photograph's edge does, and is sampled as a single
+  bilinear tap.
+- A surface whose heights carry a texel behind the camera leaves that texel
+  without data; nothing extrapolates.
+
 ### One patch across many views
 
 Rendering a patch across the cameras that observe it is the common case, and it

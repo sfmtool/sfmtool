@@ -115,6 +115,15 @@ impl CameraIntrinsics {
         }
     }
 
+    /// The projection the exact grid path applies to each of its rays, for a
+    /// caller whose rays are not an affine grid: a camera-frame ray to its
+    /// source pixel, `(NaN, NaN)` where the model rejects it or it falls
+    /// outside the image rectangle, with the intrinsics fetched once.
+    pub(crate) fn ray_to_pixel_in_image(&self) -> impl Fn([f64; 3]) -> [f32; 2] + '_ {
+        let gp = self.grid_proj();
+        move |ray| self.project_ray_node(ray, gp)
+    }
+
     /// Exact, per-node version of [`ray_to_pixel_grid`](Self::ray_to_pixel_grid):
     /// projects every grid node through the full camera model. Used directly for
     /// perspective models (where it is the fast path — the affine ray basis

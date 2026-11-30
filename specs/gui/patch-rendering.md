@@ -150,6 +150,10 @@ instead.
    nothing, render every texel opaque — which reads better in practice than a
    carved edge; raise the slider to trim ragged borders. A fragment in the
    outline band is never discarded, so the outline traces the whole square.
+   At the default a texel whose alpha is `0`, which carries no colour (off the
+   photograph, or a measured patch's excluded or unseen texel), is drawn
+   black, and the linear patch sampler blends it into its neighbours
+   ([drafts/sfmr-v18-patch-surface.md § Alpha 0 texels in the consumers](../drafts/sfmr-v18-patch-surface.md#alpha-0-texels-in-the-consumers))
    Every fragment outside the band of a back-facing surfel is discarded, so a
    highlighted surfel seen from behind shows its outline and no texels.
 5. Colour: the texel, tinted, then the brush's red or pale red for mask word

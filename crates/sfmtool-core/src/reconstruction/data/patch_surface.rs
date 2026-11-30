@@ -33,7 +33,10 @@ use sfmtool_sfmr_format::{
 use super::PointSet;
 use crate::progress::{Cancelled, Progress};
 
+mod heights;
 mod resample;
+
+pub use heights::PatchSurfaceHeights;
 
 /// The largest displacement, in texel widths of the new frame, at which a
 /// patch whose frame changed keeps its rows unchanged rather than being

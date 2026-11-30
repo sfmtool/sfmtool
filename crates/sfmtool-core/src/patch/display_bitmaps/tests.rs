@@ -610,3 +610,166 @@ fn a_photograph_removed_after_its_tiles_were_evicted_fails_the_render() {
         "{error}"
     );
 }
+
+// ---- The patch surface -------------------------------------------------------
+
+/// `recon` with a patch surface at `r` whose every point is unmeasured with
+/// the default rows, as a file holding one states it.
+fn with_unmeasured_surface(recon: &mut SfmrReconstruction, r: usize) {
+    use std::sync::Arc;
+    let set = &mut recon.point_set;
+    let (u, v) = (
+        set.patch_u_halfvec_xyz.as_ref().unwrap(),
+        set.patch_v_halfvec_xyz.as_ref().unwrap(),
+    );
+    let has: Vec<bool> = (0..set.points.len())
+        .map(|p| {
+            sfmtool_sfmr_format::point_has_patch_surface(
+                [u[[p, 0]], u[[p, 1]], u[[p, 2]]],
+                [v[[p, 0]], v[[p, 1]], v[[p, 2]]],
+            )
+        })
+        .collect();
+    let points: Vec<u32> = set.tracks.iter().map(|t| t.point_index).collect();
+    set.patch_surface = Some(Arc::new(
+        sfmtool_sfmr_format::PatchSurfaceColumns::default_rows(r, &has, &points).unwrap(),
+    ));
+    set.validate_patch_surface().unwrap();
+}
+
+fn render_column(recon: &SfmrReconstruction) -> crate::patch::stored_bitmap::PatchBitmapColumn {
+    let cache = PhotographCache::new(PhotographCacheOptions {
+        budget_bytes: 1 << 30,
+        ..Default::default()
+    });
+    render_patch_bitmap_column(
+        recon,
+        &cache,
+        crate::camera::sampler::test_pool(),
+        &Progress::none(),
+    )
+    .expect("not cancelled")
+    .expect("the photographs are readable")
+}
+
+/// An unmeasured patch, and a measured one whose every texel is included at
+/// height 0 and seen by its reference, render the bitmap of a reconstruction
+/// with no patch surface byte for byte.
+#[test]
+fn unmeasured_and_flat_measured_patches_render_the_bitmaps_of_no_surface() {
+    use sfmtool_sfmr_format::PatchSurfaceStatus;
+    let plain = seoul_bull();
+    let want = render_column(&plain);
+    let mut unmeasured = seoul_bull();
+    with_unmeasured_surface(&mut unmeasured, 24);
+    let got = render_column(&unmeasured);
+    assert_eq!(got.bitmaps, want.bitmaps);
+    assert_eq!(got.reference_observations, want.reference_observations);
+    // Every patch measured, with the default rows: the flat square, wholly
+    // seen.
+    let mut measured = unmeasured.clone();
+    let set = &mut measured.point_set;
+    let mut columns = (**set.patch_surface.as_ref().unwrap()).clone();
+    let mut count = 0;
+    for p in 0..set.points.len() {
+        if set
+            .stored_patch_frame(p)
+            .is_some_and(|f| f.has_patch_surface())
+        {
+            columns.status[p] = PatchSurfaceStatus::Measured.code();
+            count += 1;
+        }
+    }
+    assert!(count > 100, "{count}");
+    set.patch_surface = Some(std::sync::Arc::new(columns));
+    set.validate_patch_surface().unwrap();
+    let got = render_column(&measured);
+    assert_eq!(got.bitmaps, want.bitmaps);
+    assert_eq!(got.reference_observations, want.reference_observations);
+}
+
+/// A measured patch's bitmap follows its surface: only its row changes, with
+/// alpha 0 at its excluded texel and at the texel its reference does not
+/// see. That holds for a point rendered from its stored reference and for one
+/// that names none, which gets the rule's pick, the flat render's pick,
+/// rendered through its surface.
+#[test]
+fn a_measured_patchs_bitmap_follows_its_surface_and_no_other_row_changes() {
+    use sfmtool_sfmr_format::{encode_patch_height, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED};
+    let r = 24;
+    let mut flat = seoul_bull();
+    let base = render_column(&flat);
+    // The first two points whose flat bitmap is wholly on the photograph.
+    // The file names no reference for any point; the first is given the
+    // rule's pick as its stored reference, and the second still names none.
+    let picks: Vec<usize> = (0..flat.point_count())
+        .filter(|&p| {
+            base.reference_observations[p] >= 0
+                && base
+                    .bitmaps
+                    .slice(ndarray::s![p, .., .., 3])
+                    .iter()
+                    .all(|&a| a == 255)
+        })
+        .take(2)
+        .collect();
+    let (p, q) = (picks[0], picks[1]);
+    let stored = flat.point_set.reference_observations.as_mut().unwrap();
+    assert_eq!((stored[p], stored[q]), (-1, -1));
+    stored[p] = base.reference_observations[p];
+    let want = render_column(&flat);
+    let mut recon = flat.clone();
+    with_unmeasured_surface(&mut recon, r);
+    let set = &mut recon.point_set;
+    let mut columns = (**set.patch_surface.as_ref().unwrap()).clone();
+    let (excluded, unseen) = ((2, 3), (5, 7));
+    for point in [p, q] {
+        columns.status[point] = PatchSurfaceStatus::Measured.code();
+        for y in 0..r {
+            for x in 0..r {
+                let s = (2 * x + 1) as f64 / r as f64 - 1.0;
+                columns.height_codes_y_x[[point, y, x]] = if (y, x) == excluded {
+                    PATCH_HEIGHT_EXCLUDED
+                } else {
+                    encode_patch_height(0.5 * s).unwrap()
+                };
+            }
+        }
+        let offset = set.observation_offsets[point];
+        for j in offset..set.observation_offsets[point + 1] {
+            let i = excluded.0 * r + excluded.1;
+            columns.visibility_y_x_bits[[j, i / 8]] &= !(1 << (i % 8));
+        }
+        // The reference's bit at `unseen` (p's stored one, q's the pick).
+        let k = want.reference_observations[point] as usize;
+        let i = unseen.0 * r + unseen.1;
+        columns.visibility_y_x_bits[[offset + k, i / 8]] &= !(1 << (i % 8));
+    }
+    set.patch_surface = Some(std::sync::Arc::new(columns));
+    set.validate_patch_surface().unwrap();
+    let got = render_column(&recon);
+    assert_eq!(got.reference_observations, want.reference_observations);
+    for point in 0..recon.point_count() {
+        let (a, b) = (
+            got.bitmaps.slice(ndarray::s![point, .., .., ..]),
+            want.bitmaps.slice(ndarray::s![point, .., .., ..]),
+        );
+        if point != p && point != q {
+            assert_eq!(a, b, "point {point}");
+            continue;
+        }
+        for (y, x) in [excluded, unseen] {
+            assert_eq!(a.slice(ndarray::s![y, x, ..]).to_vec(), [0, 0, 0, 0]);
+        }
+        let opaque = a
+            .slice(ndarray::s![.., .., 3])
+            .iter()
+            .filter(|&&v| v == 255)
+            .count();
+        assert_eq!(opaque, r * r - 2, "point {point}");
+        let differ = (0..r * r)
+            .filter(|&k| a[[k / r, k % r, 0]] != b[[k / r, k % r, 0]])
+            .count();
+        assert!(differ > r * r / 2, "point {point}: {differ} texels moved");
+    }
+}
