@@ -41,7 +41,9 @@ pub struct ViewTile {
     /// itself where there is no keypoint or the slide refuses it.
     pub patch_frame: OrientedPatch,
     /// The Jacobian of the warp at the tile's centre, in image px per grid px
-    /// ([`patch_grid_jacobian`](crate::camera::warp_map::patch_grid_jacobian), or [`patch_surface_grid_jacobian`] for a tile through a patch surface), where the centre projects.
+    /// ([`patch_grid_jacobian`](crate::camera::warp_map::patch_grid_jacobian),
+    /// or [`patch_surface_grid_jacobian`] for a tile through a patch surface),
+    /// where the centre projects.
     pub jacobian: Option<[[f64; 2]; 2]>,
     /// The sampler the tile is rendered with.
     pub sampler: Sampler,

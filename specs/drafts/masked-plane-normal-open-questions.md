@@ -71,7 +71,8 @@ folded into the spec.
   per-observation visibility bits, which the step could write and read, are
   `.sfmr` version 18's optional patch surface
   ([formats/sfmr-file-format.md § Patch surface](../formats/sfmr-file-format.md#patch-surface-optional-version-18));
-  what remains to build for it, such as carrying it in a reconstruction, is in
+  the in-memory reconstruction carries it, and what remains to build for it,
+  such as the observation readings over it, is in
   [sfmr-v18-patch-surface.md](sfmr-v18-patch-surface.md).
 - **The defaults.** The bars (`height_sigmas` 3, `max_chi2` 4,
   `max_height_sigma` 0.5, `off_parallax_px` 1, `hysteresis_sigmas` 1), the
