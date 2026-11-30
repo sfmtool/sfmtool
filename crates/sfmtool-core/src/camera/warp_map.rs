@@ -713,7 +713,8 @@ impl WarpMap {
     ///
     /// Same difference scheme as `compute_svd`: central in the interior,
     /// one-sided at the map's boundary and beside a pixel off a patch
-    /// surface, and the identity where a neighbour it needs is NaN.
+    /// surface, and the identity where a neighbour it needs is NaN or an axis
+    /// has no neighbour on the grid and the surface.
     pub fn compute_jacobians(&mut self) {
         if self.jacobians.is_some() {
             return;
