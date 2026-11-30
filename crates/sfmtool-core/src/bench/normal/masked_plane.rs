@@ -25,7 +25,9 @@
 //! - `cells`: the renders cut into cells, each view's reading of them, the
 //!   heights, the classes and the mask;
 //! - `fit`: the tilt fitted to the selected cells;
-//! - `report`: the report's public types.
+//! - `report`: the report's public types;
+//! - `surface`: the patch surface measured from the last plane's cells, for
+//!   a run over a reconstruction ([`masked_plane_surface`]).
 
 use std::sync::Mutex;
 
@@ -40,10 +42,12 @@ use crate::reconstruction::edited::EditedReconstruction;
 
 use super::super::evaluate::{check_observation_views, check_views};
 use super::super::fit::FitOptions;
+use super::super::steps::tilt_patch;
 use super::super::track::EditableTrack;
 use super::grown_plane::solve::angle_deg;
 use super::grown_plane::{grown_plane_normal, GrownPlaneNormalOptions};
 use super::pairwise_flow::crops::{render_crops, CropGrid};
+use super::pairwise_flow::model::CommonPlane;
 use super::{
     in_views_once, mean_view_direction, normal_preconditions, patch_frame_of, turn_and_read,
     view_directions, NormalError, NormalEstimate, NormalReport,
@@ -52,6 +56,7 @@ use super::{
 mod cells;
 mod fit;
 mod report;
+pub(crate) mod surface;
 
 #[cfg(test)]
 mod tests;
@@ -350,7 +355,7 @@ impl MaskedPlaneNormalOptions {
 /// is read as any other.
 ///
 /// The patch is turned from the normal it was given to the answer with
-/// [`tilt_patch`](crate::bench::tilt_patch) and read back, its bitmap
+/// [`tilt_patch`] and read back, its bitmap
 /// rendered. No keypoint is read or written and the centre does not move.
 /// The report carries the Grown Plane stage's report, the masked fit's
 /// outcome, rounds, σ, member cells, the class shares over the patch's
@@ -394,6 +399,75 @@ pub fn masked_plane_normal(
     options: &MaskedPlaneNormalOptions,
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, NormalReport), NormalError> {
+    masked_plane(track, edited, images, pool, options, None, progress)
+        .map(|(turned, report, _)| (turned, report))
+}
+
+/// [`masked_plane_normal`] that also measures the patch surface its plane
+/// ends on, at `resolution` texels a side: the plane read once more against
+/// every `in` view, its cells made into a surface, the patch turned to the
+/// surface's normal at the centre rather than to the masked fit's answer,
+/// and the surface's rows in the frame the turned track holds
+/// (`specs/core/bench/masked-plane-normal.md` § "The measured patch
+/// surface"). The rows are [`surface::NoSurface`] where the surface has no
+/// included centre texel, or the masked fit gives no cells to read; the
+/// patch is then turned to the masked fit's answer, as
+/// [`masked_plane_normal`] turns it.
+///
+/// The visibility bits are for the images of the turned track's `in`
+/// observations, each once; the stored bitmap's reference observation is the
+/// one the turned track's render holds.
+pub(crate) fn masked_plane_surface(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+    images: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    options: &MaskedPlaneNormalOptions,
+    resolution: usize,
+    progress: &Progress<'_>,
+) -> Result<
+    (
+        EditableTrack,
+        NormalReport,
+        Result<surface::MeasuredRows, surface::NoSurface>,
+    ),
+    NormalError,
+> {
+    let (turned, report, rows) = masked_plane(
+        track,
+        edited,
+        images,
+        pool,
+        options,
+        Some(resolution),
+        progress,
+    )?;
+    Ok((
+        turned,
+        report,
+        rows.unwrap_or(Err(surface::NoSurface::CellsNotRead)),
+    ))
+}
+
+/// The masked-plane normal, measuring its surface at `surface_resolution`
+/// texels a side where that is given.
+#[allow(clippy::type_complexity)]
+fn masked_plane(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+    images: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    options: &MaskedPlaneNormalOptions,
+    surface_resolution: Option<usize>,
+    progress: &Progress<'_>,
+) -> Result<
+    (
+        EditableTrack,
+        NormalReport,
+        Option<Result<surface::MeasuredRows, surface::NoSurface>>,
+    ),
+    NormalError,
+> {
     check_views(edited, images)?;
     normal_preconditions(track)?;
     check_observation_views(track, images)?;
@@ -465,6 +539,63 @@ pub fn masked_plane_normal(
     } else {
         fitted.normal
     };
+    // The surface's reading: the answer's plane read once more, against
+    // every `in` view with a direction, the masked fit's reference first,
+    // and the patch turned to the surface's normal at the centre.
+    let cells = match (&fitted.state, fitted.grid, chosen.first()) {
+        (Some(state), Some(grid), Some(&reference)) if surface_resolution.is_some() => {
+            let mut order = vec![reference];
+            order.extend(
+                (0..attempted.len()).filter(|&k| k != reference && directions[k].is_some()),
+            );
+            let all_views: Vec<ProjectedImage<'_>> = order
+                .iter()
+                .map(|&k| images[attempted[k].1 as usize])
+                .collect();
+            let all = Reader {
+                views: &all_views,
+                regions: all_views
+                    .iter()
+                    .map(|view| Mutex::new(ViewRegions::new(view.source, pool)))
+                    .collect(),
+                ..reader
+            };
+            let facing = if fitted.normal.dot(&mean_view) < 0.0 {
+                -fitted.normal
+            } else {
+                fitted.normal
+            };
+            let mut cost = (0u32, 0u64);
+            all.read(facing, &grid, Some(&state.classes), &mut cost, progress)?
+                .map(|reading| surface::SurfaceCells {
+                    grid,
+                    plane: reading.plane,
+                    max_angle_deg: reading.max_angle_deg,
+                    slot_images: reading
+                        .slots
+                        .iter()
+                        .map(|&j| attempted[order[j]].1)
+                        .collect(),
+                    analysis: reading.analysis,
+                    max_chi2: options.max_chi2,
+                })
+        }
+        _ => None,
+    };
+    let measuring = cells.map(|cells| {
+        let surface = cells.cell_surface();
+        (cells, surface)
+    });
+    let centre = measuring
+        .as_ref()
+        .and_then(|(cells, surface)| cells.centre_plane(surface));
+    let turn_to = centre.map_or(answer, |plane| {
+        if plane.normal.dot(&given) < 0.0 {
+            -plane.normal
+        } else {
+            plane.normal
+        }
+    });
     let report = MaskedPlaneFit {
         start: options.start,
         grown_plane,
@@ -493,16 +624,63 @@ pub fn masked_plane_normal(
         warm_start: fitted.warm_start,
         state: fitted.state,
     };
-    turn_and_read(
+    // The surface's heights in the frame the turn to its normal gives. A
+    // surface with no included centre texel there leaves the patch
+    // unmeasured, turned to the masked fit's answer.
+    let heights = match (surface_resolution, &measuring) {
+        (None, _) => None,
+        (Some(_), None) => Some(Err(surface::NoSurface::CellsNotRead)),
+        (Some(resolution), Some((cells, cell_surface))) => {
+            let (tilted, _) = tilt_patch(track, edited, turn_to)?;
+            Some(
+                cells
+                    .heights(cell_surface, centre, &patch_frame_of(&tilted), resolution)
+                    .map(|heights| (cells, cell_surface, heights)),
+            )
+        }
+    };
+    let turn_to = match heights {
+        Some(Err(_)) => answer,
+        _ => turn_to,
+    };
+    let (turned, report) = turn_and_read(
         track,
         edited,
         images,
         pool,
-        answer,
+        turn_to,
         NormalEstimate::MaskedPlane(Box::new(report)),
         &options.fit,
         progress,
-    )
+    )?;
+    // The bits, in that frame, which the turned track holds, for the
+    // reference observation its render holds.
+    let rows = heights.map(|heights| {
+        let (cells, cell_surface, heights) = heights?;
+        Ok(cells.bits(cell_surface, heights, &observed_images(&turned), images))
+    });
+    Ok((turned, report, rows))
+}
+
+/// The images of `track`'s `in` observations, each once, with whether it is
+/// the image of the observation the track's bitmap is the render of.
+fn observed_images(track: &EditableTrack) -> Vec<(u32, bool)> {
+    let reference = track
+        .track()
+        .and_then(|payload| payload.reference)
+        .and_then(|k| track.observations.get(k))
+        .map(|o| o.image);
+    let mut images: Vec<u32> = track
+        .in_observations()
+        .iter()
+        .map(|&k| track.observations[k].image)
+        .collect();
+    images.sort_unstable();
+    images.dedup();
+    images
+        .into_iter()
+        .map(|image| (image, Some(image) == reference))
+        .collect()
 }
 
 /// Whether `state` is one this step can start from on a patch of
@@ -649,6 +827,14 @@ struct Reading {
     normal: Vector3<f64>,
     x_axis: Vector3<f64>,
     y_axis: Vector3<f64>,
+    /// The plane read, whole.
+    plane: CommonPlane,
+    /// The view each of the analysis's per-view entries is, an index into
+    /// the reader's views (the reference, `0`, has none).
+    slots: Vec<usize>,
+    /// The largest angle between the plane's normal and a rendered view's
+    /// line of sight, degrees.
+    max_angle_deg: f64,
 }
 
 /// The round before, as the read-back and the next round need it.
@@ -823,6 +1009,12 @@ impl Reader<'_, '_> {
             return Ok(None);
         };
         let cells = ReferenceCells::new(reference, grid);
+        let slots: Vec<usize> = (1..crops.len()).filter(|&j| crops[j].is_some()).collect();
+        let max_angle_deg = crops
+            .iter()
+            .flatten()
+            .map(|c| c.angle_deg)
+            .fold(0.0, f64::max);
         let others: Vec<_> = crops.iter().skip(1).flatten().collect();
         let plane = crop_grid.plane;
         let read = read_views(
@@ -839,6 +1031,9 @@ impl Reader<'_, '_> {
             normal: plane.normal,
             x_axis: plane.x_axis,
             y_axis: plane.y_axis,
+            plane,
+            slots,
+            max_angle_deg,
         }))
     }
 

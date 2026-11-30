@@ -27,7 +27,8 @@ class RefineNormalsTransform:
     every observation kept (``sfmtool.bench.refine_normals`` with that
     ``method`` and the step's default settings), so a turned point gets a new
     normal, patch frame, colour and readings, and a new bitmap where the
-    reconstruction stores bitmaps. Requires an ``embedded_patches``
+    reconstruction stores bitmaps; the masked-plane normal also gives it the
+    patch surface it measured. Requires an ``embedded_patches``
     reconstruction (enforced by ``apply_transforms``).
     """
 
@@ -88,7 +89,8 @@ def _summary(report: dict, method: str) -> str:
         if report["turned"]:
             line += (
                 f" (median turn {report['median_turn_deg']:.1f}°; "
-                f"{report['grown_plane_only']} with no masked fit)"
+                f"{report['grown_plane_only']} with no masked fit; "
+                f"{report['measured_surfaces']} with a measured patch surface)"
             )
         line += f"; left unchanged: {report['no_masked_fit']} with no plane found"
     elif method == "pairwise_flow":

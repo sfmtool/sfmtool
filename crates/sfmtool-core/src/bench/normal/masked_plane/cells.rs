@@ -488,7 +488,7 @@ pub(super) fn read_views(
 }
 
 /// How many directions `w` carries information along.
-fn rank(w: Sym2) -> usize {
+pub(super) fn rank(w: Sym2) -> usize {
     let ([l1, l2], _) = eigen(w);
     usize::from(l1 > RANK_EPS) + usize::from(l2 > RANK_EPS)
 }
@@ -515,6 +515,9 @@ pub(super) struct Analysis {
     pub(super) scale: f64,
     /// Each cell's height above the plane, half-extents; `NaN` with no view.
     pub(super) height: Vec<f64>,
+    /// Each cell's height σ, half-extents, inflated by the noise scale;
+    /// infinite with no information.
+    pub(super) sigma: Vec<f64>,
     /// Each cell's class.
     pub(super) classes: Vec<MaskedPlaneCellClass>,
     /// The mask: the member cells connected to the centre and the unknown
@@ -691,6 +694,7 @@ pub(super) fn summarise(
         parallax: views.iter().map(|v| v.parallax.clone()).collect(),
         scale,
         height: height.iter().map(|x| x / h).collect(),
+        sigma: sigma.iter().map(|s| s * scale / h).collect(),
         classes,
         mask,
         in_patch,
@@ -700,7 +704,7 @@ pub(super) fn summarise(
 
 /// The 4-connected components of the cells `passable` says, as one label per
 /// cell (`0` for a cell not passable, components from 1).
-fn components(passable: &[bool], per_side: usize) -> Vec<usize> {
+pub(super) fn components(passable: &[bool], per_side: usize) -> Vec<usize> {
     let mut label = vec![0usize; passable.len()];
     let mut next = 0;
     let mut stack = Vec::new();

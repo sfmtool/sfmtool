@@ -58,6 +58,10 @@ pub use masked_plane::{
     MaskedPlaneOutcome, MaskedPlaneShares, MaskedPlaneStart, MaskedPlaneState,
     MaskedPlaneWarmStart, MASKED_PLANE_NORMAL,
 };
+pub(crate) use masked_plane::{
+    masked_plane_surface,
+    surface::{MeasuredRows, NoSurface},
+};
 pub use pairwise_flow::{
     pairwise_flow_normal, PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions,
     PairwiseFlowOutcome, PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound,

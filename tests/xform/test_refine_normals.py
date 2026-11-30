@@ -157,6 +157,7 @@ def _report(**counts) -> dict:
         "unstable": 0,
         "grown_plane_only": 0,
         "no_masked_fit": 0,
+        "measured_surfaces": 0,
         "kept": 0,
         "at_infinity": 0,
         "not_asked": 0,
@@ -238,6 +239,7 @@ def test_masked_plane_summary_reports_its_own_outcomes():
             read=20,
             turned=17,
             grown_plane_only=2,
+            measured_surfaces=14,
             no_masked_fit=1,
             kept=2,
             median_turn_deg=3.26,
@@ -249,7 +251,8 @@ def test_masked_plane_summary_reports_its_own_outcomes():
         "masked_plane",
     )
     assert line == (
-        "  Turned 17 of 20 normals (median turn 3.3°; 2 with no masked fit); "
+        "  Turned 17 of 20 normals (median turn 3.3°; 2 with no masked fit; "
+        "14 with a measured patch surface); "
         "left unchanged: 1 with no plane found, 2 refused or with no bitmap"
     )
 

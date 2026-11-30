@@ -78,13 +78,20 @@ That of `Masked Plane` names the masked-plane normal and Track View's Masked
 Plane Normal, and ends:
 
 > It runs Grown Plane, then fits a plane to only the parts of a square three
-> patch half-extents wide that lie on it, so it takes several times longer
-> than Grown Plane.
+> patch half-extents wide that lie on it, and stores the surface it measures
+> there with each point, so it takes several times longer than Grown Plane.
 
 The masked-plane run passes no per-cell state from one point to the next, nor
 the states Track View keeps for bench tracks: a state belongs to the patch it
 was read on ([../../core/bench/refine-normals.md](../../core/bench/refine-normals.md)
-§ "Choosing the step").
+§ "Choosing the step"). It also measures each turned point's patch surface and
+turns the patch to that surface's normal at its centre, which Track View's
+entry does not: the version holds each surface measured, the point's bitmap
+following it, with no colour at its excluded texels and at the texels its
+reference observation does not see, and a point it measured none of is
+unmeasured ([../../core/bench/masked-plane-normal.md](../../core/bench/masked-plane-normal.md)
+§ "The measured patch surface"). A reconstruction with no patch surface gains
+one.
 
 When the refinement cannot run, `Refine All Normals` is drawn as a greyed entry
 rather than a submenu, as `Align to` is, since a submenu that does not open
@@ -226,8 +233,9 @@ unchanged (2 undetermined, 1 unstable), median turn 6.0° (v3 → v4)
 
 ```text
 Refined the normals of seoul_bull with the masked-plane normal: 3 of 4 finite
-points turned, 2 of them by Grown Plane alone, 1 point left its normal
-unchanged (1 with no plane found), median turn 4.0° (v3 → v4)
+points turned, 1 of them by Grown Plane alone, 2 of them with a measured patch
+surface, 1 point left its normal unchanged (1 with no plane found), median
+turn 4.0° (v3 → v4)
 ```
 
 In order: the points turned out of the finite points; how many of them agree
@@ -236,7 +244,8 @@ were turned to a plane the grown-plane normal found with low confidence, which
 the step turns to rather than rejecting; how many the pairwise-flow normal
 read from a single pair, a point with two observations whose one pair had no
 agreement to check; how many the masked-plane normal turned by its Grown
-Plane stage alone, its masked fit having taken no step; the points whose
+Plane stage alone, its masked fit having taken no step; how many it gave a
+measured patch surface; the points whose
 normal the step kept, with why (for the grown-plane normal, no view joined or
 a large turn on weak evidence; for the pairwise-flow normal, undetermined or
 unstable, in the glossary's words for those outcomes; for the masked-plane
@@ -283,8 +292,8 @@ over Refit All Points' fixture, and beside the other entries' tests.
 - **The entry's counts**: over a report holding one point of each kind, the
   sentence names every count; over one holding the pairwise-flow normal's
   outcomes, it names the single pair, undetermined and unstable counts; over
-  one holding the masked-plane normal's, the Grown Plane alone and no plane
-  found counts; a run
+  one holding the masked-plane normal's, the Grown Plane alone, measured
+  patch surface and no plane found counts; a run
   that turned nothing says so.
 - **The Scene tree entry**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))

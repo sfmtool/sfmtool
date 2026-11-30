@@ -335,7 +335,8 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
                     "Turn every finite point's patch to its masked-plane normal, as Track \
                      View's Masked Plane Normal does {REFINE_HOVER_TAIL} It runs Grown Plane, \
                      then fits a plane to only the parts of a square three patch half-extents \
-                     wide that lie on it, so it takes several times longer than Grown Plane."
+                     wide that lie on it, and stores the surface it measures there with each \
+                     point, so it takes several times longer than Grown Plane."
                 ),
             ),
         ];

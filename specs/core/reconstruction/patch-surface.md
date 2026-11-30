@@ -125,6 +125,10 @@ which is never cancelled.
 
 Where the old value holds no surface, or the new one has no patch frame, the
 new one holds none, so an edit never gives a value a surface it did not hold.
+A value gains one only from a run that measures surfaces: `bench::refine_normals`
+with the masked-plane normal as its step writes each surface it measures after
+this carry, and gives a value with no surface one where it measures a point
+([../bench/masked-plane-normal.md § The measured patch surface](../bench/masked-plane-normal.md#the-measured-patch-surface)).
 Where every row and status comes out as it was, the new value shares the old
 one's columns.
 

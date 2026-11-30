@@ -13,7 +13,8 @@ one status per point and, for each point turned, how well its views agree at
 the plane. It moves no camera and no lens, and leaves points at infinity and
 points not on the list as they are. An option runs the pairwise-flow normal
 or the masked-plane normal as the per-point step instead (§ "Choosing the
-step").
+step"); the masked-plane normal also measures each turned point's patch
+surface, which the point then holds.
 
 It is what a reviewer wants when the patches of a reconstruction face the wrong
 way, for instance after a solve that stored each patch facing its cameras
@@ -100,7 +101,19 @@ pub enum NormalTurned {
         masked_rounds: u32, // the masked fit's rounds that stepped
         member_cells: usize,
         sigma_deg: f64,
+        surface: MaskedPlaneSurface,
     },
+}
+
+pub enum MaskedPlaneSurface {
+    Measured { included_texels: u32 },
+    NoCellReading,
+    NoCentreTexel,
+    NoIncludedTexel,
+}
+
+impl MaskedPlaneSurface {
+    pub fn name(&self) -> &'static str; // "measured", "no_cell_reading", ...
 }
 
 pub enum NormalLeftUnchanged {
@@ -224,7 +237,13 @@ pairwise-flow normal's
 ([`masked-plane-normal.md`](masked-plane-normal.md) § "Implementation
 notes"). The viewer's submenu offers it as *Masked Plane*, the wire as
 `method` `masked_plane`, and `sfm xform` as `--refine-normals
-method=masked_plane`, each at its default options.
+method=masked_plane`, each at its default options. For each point it turns it
+also measures the patch surface its plane ends on, reading the plane once
+more against every view, and turns the patch to that surface's normal at its
+centre rather than to the masked fit's answer
+([`masked-plane-normal.md`](masked-plane-normal.md) § "The measured patch
+surface"); the point then holds that surface (§ "Writing the answers"). That
+reading adds one round of renders over every view of the point to its cost.
 
 ### The report
 
@@ -251,8 +270,12 @@ method=masked_plane`, each at its default options.
     none the answer is the Grown Plane stage's; a fit can stop with
     `TooFewCells` or `NoReference` after it has stepped, and then keeps where
     its steps left the plane), `member_cells` the cells the last fitted
-    round read and `sigma_deg` the masked fit's `σ` along its weakest
-    direction.
+    round read, `sigma_deg` the masked fit's `σ` along its weakest
+    direction, and `surface` what it measured of the patch surface:
+    `MaskedPlaneSurface::Measured` with the surface's included texels, or why
+    it measured none, `NoCellReading` (the masked fit fitted no round, or its
+    reference does not see the plane it ends on), `NoCentreTexel` or
+    `NoIncludedTexel`.
 - `LeftUnchanged(NoneJoined)`: no view joined the plane, or the reference-view
   rule found no reference, so there is no plane and no agreement. The point
   keeps every column it had.
@@ -287,7 +310,9 @@ The counts are read off the statuses: `read` (every status but `AtInfinity`
 and `NotAsked`), `turned`, `unchanged`, `low_confidence` (of the points the
 grown plane turned), `single_pair` (of the points the pairwise-flow normal
 turned), `grown_plane_only` (of the points the masked-plane normal turned,
-those whose masked fit took no step), `none_joined`, `weak_turn`,
+those whose masked fit took no step), `measured_surfaces` (of the points the
+masked-plane normal turned, those it gave a measured patch surface),
+`none_joined`, `weak_turn`,
 `undetermined`, `unstable`, `no_masked_fit`, `kept`
 (`NotRefined` and `NoBitmap`), `at_infinity`, `not_asked`, `with_error(is)`,
 `median_turn_deg` (over every turned point, whichever step turned it; `NaN` where none
@@ -330,8 +355,11 @@ else. With the pairwise-flow normal as the step, step 2 is
 `pairwise_flow_normal` instead, which also turns the patch about its centre,
 renders the bitmap again and reads the track back, writing no keypoint
 ([`pairwise-flow-normal.md`](pairwise-flow-normal.md)); with the
-masked-plane normal it is `masked_plane_normal`, which does the same
-([`masked-plane-normal.md`](masked-plane-normal.md)):
+masked-plane normal it is the masked-plane normal measuring the point's patch
+surface, which does the same at the normal of that surface at the centre and
+hands back the surface's rows
+([`masked-plane-normal.md`](masked-plane-normal.md) § "The measured patch
+surface"):
 
 1. **The track.** `bench::track_of_point` builds the point's track-stage
    `EditableTrack` as for the refit: its own patch frame, bitmap, colour,
@@ -409,6 +437,28 @@ patch surface the carry into its turned frame leaves measured has its bitmap
 and readings rendered and read again through its surface, as there; the
 sampler of the step's `fit.refine` renders the bitmap where the value has no
 readings column, and the column's own sampler where it has one.
+
+**The masked-plane normal's surfaces.** After the carry, each point the
+masked-plane normal turned holds the patch surface it measured: its height
+row, each observation's row of visibility bits (the row of its image) and the
+status measured; or, where it measured none, the default rows (every code 0
+and every bit 1) and the status unmeasured, whatever the point held before.
+A value with no patch surface gains one where a point is measured, every
+other point unmeasured, at the resolution of the value's patch bitmaps, saved
+or rendered for display, which share the surface's texel grid, and of the
+default bitmap render where it has none
+(`PointSet::default_bitmap_resolution`); a value that holds a surface keeps
+its resolution. A run in which no point is measured gives the value no
+surface. The written points whose surface is measured then have their bitmap
+and readings rendered and read again through it, as above. In a value with no
+patch bitmaps, a minimal file, those readings carry no scores, since the
+scores are against the point's stored bitmap and there is none
+([`../../formats/sfmr-file-format.md` § Observation
+readings](../../formats/sfmr-file-format.md#observation-readings-optional)),
+as every turned point's readings in such a value carry none. Whether a
+measured point is rewritten is decided with its surface: a point whose record
+agrees with the stored one is rewritten all the same where its stored
+surface's rows or status differ from what the step measured.
 
 ## The run
 
@@ -552,7 +602,7 @@ It returns the new `SfmrReconstruction` and a report dict, as `refit_points`'
 binding does ([`refit-points.md`](refit-points.md) § "Python binding"), with
 the counts `read`, `turned`, `unchanged`, `low_confidence`, `single_pair`,
 `none_joined`, `weak_turn`, `undetermined`, `unstable`, `grown_plane_only`,
-`no_masked_fit`, `kept`, `at_infinity`
+`no_masked_fit`, `measured_surfaces`, `kept`, `at_infinity`
 and `not_asked`, `median_turn_deg`, `mean_agreement`, and `points`, one dict
 per point in index order with its `index` and `outcome`: `"turned"`,
 `"none_joined"`, `"weak_turn"`, `"undetermined"`, `"unstable"`,
@@ -562,8 +612,9 @@ names its outcomes. A turned point's dict adds `turn_deg` and `unchanged`,
 and `joined`, `low_confidence` and `agreement` where the grown plane turned
 it, `single_pair`, `chosen_radius` and `sigma_deg` where the pairwise-flow
 normal did, or `grown_plane_turned`, `masked_outcome` (the masked fit's
-outcome word), `masked_rounds`, `member_cells` and `sigma_deg` where the
-masked-plane normal
+outcome word), `masked_rounds`, `member_cells`, `sigma_deg` and `surface`
+(`MaskedPlaneSurface::name`), with `included_texels` beside a `"measured"`
+one, where the masked-plane normal
 did; a `"weak_turn"` one adds `turn_deg` and `agreement`; a refused
 one adds `error`, the `NormalError`'s name in snake case, and `reason`, its
 sentence. There is no point map, since no index moves.
@@ -615,10 +666,21 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   `Unstable`; each keeps its record and no readings column is added.
 - **The masked-plane normal as the step** turns a point listed alone onto the
   textured plane to within 2 degrees by both stages, its masked fit
-  converged, its record the one the bench's `masked_plane_normal` and
-  `commit` write for that point alone; a per-cell state in the options, which
+  converged, to within a degree of the normal the bench's
+  `masked_plane_normal` and `commit` write for that point alone, and with a
+  measured patch surface; a per-cell state in the options, which
   would end the fit with too few cells were it read, is not passed on; and on
-  the flat wall the point is `NoMaskedFit` and keeps its record. Whether a
+  the flat wall the point is `NoMaskedFit` and keeps its record. With a point
+  at infinity among three, the two finite points are measured, the value
+  gains a patch surface at its bitmaps' resolution, and the point at infinity
+  is skipped and unmeasured with every code 0; a run cancelled part way
+  returns `Cancelled`. The surfaces written: a point measured holds its rows
+  and the status measured, one the step measured none of is unmeasured with
+  the default rows though it was measured before, and a point not written
+  keeps its rows; a value with no surface gains one where a point is
+  measured, every other point unmeasured, and none where no point is. The
+  surface itself is tested in
+  [`masked-plane-normal.md`](masked-plane-normal.md) § "Testing". Whether a
   masked-plane report is a turn is read from the rounds its masked fit
   stepped: a fit that stepped and then stopped with too few cells or no
   reference is the masked fit's turn without the Grown Plane stage, one that
@@ -649,8 +711,9 @@ point is counted, and raises what the test's own handler raised; and `method="pa
 point 2 is turned with the step's numbers and, with the bar on the mean
 viewing direction lowered to 20 degrees, about half its normal's angle from
 that direction, is `"unstable"` and keeps its normal; `method="masked_plane"`
-on the same point, turned with the masked fit's numbers and no other point
-touched; a flow keyword
+on the same point, turned with the masked fit's numbers and a measured patch
+surface, which the returned value holds and a saved file of it verifies, and
+no other point touched; a flow keyword
 reaching the step (a flow patch wider than every crop makes point 2
 `"undetermined"`), every keyword of the step taken, and an unknown method, a
 keyword of the other step and the step's own refusals raised as `ValueError`.
