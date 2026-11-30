@@ -99,7 +99,8 @@ The distance kind changed in place the same way: a row's stated distance and
 each of its endpoints became optional, stored as `NaN` and as `0xFFFFFFFF`
 with `NaN` coordinates, and its label became required, neither empty nor only
 white space. A version 17 file written before the change that has an empty
-label is refused; no checked-in file stores measurements.
+label is refused; the one checked-in file that stores measurements,
+`seattle_backyard_ground_truth_v01.sfmr`, labels every distance.
 
 ### Version 17 → Version 18
 
@@ -3310,8 +3311,8 @@ every reading, so no reading depends on what a writer puts in it:
   template is correlated with the moved window over only the samples where
   both the sample and the moved sample carry data
   ([zncc-self-similarity-radius.md](../core/patch/zncc-self-similarity-radius.md)
-  § "The overlap reading"). A render with no sample that carries data is not
-  measured: its row has `NaN` axes, angles, zoom and scores and `0` flags.
+  § "The overlap reading"). A render whose ellipse has no reading, as one
+  with no sample that carries data has none, is not measured: its row has `NaN` axes, angles, zoom and scores and `0` flags.
 - **The angle, tilt and zoom** are those of the render's mapping at the
   patch centre, the patch re-anchored on the keypoint; they read no sample.
 - **The scores** are the windowed ZNCC of the render and the stored bitmap
@@ -3339,10 +3340,11 @@ keypoint's ray. The samples that carry data are those of the included texels
 the observation's visibility bits mark `1`, on the photograph; at a render
 resolution other than the surface's, a sample takes the height the format's
 default reading gives at its place ([Between texel centres](#between-texel-centres))
-and the inclusion and bit of its nearest texel. The angle, tilt and zoom are
-those of the displaced mapping: the zoom is the Jacobian at the patch centre
-of the map from the patch grid, through the surface's heights, into the
-photograph. The scores are against the stored bitmap, which for such a point
+and the inclusion and bit of its nearest texel. The viewing angle and the
+tilt are those of the re-anchored patch frame's normal, as their columns
+define them, not of the surface's tangent at the centre. The zoom is that of
+the displaced mapping: the Jacobian at the patch centre of the map from the
+patch grid, through the surface's heights, into the photograph. The scores are against the stored bitmap, which for such a point
 is its surface as the reference observation shows it, alpha `0` at the texels
 the reference does not see, so a score covers the included texels both the
 observation and the reference see. An unmeasured point, and every point of a
@@ -3351,11 +3353,14 @@ square, which is the same render with every height `0` and every bit `1`. A
 measured point at infinity has no heights, so only its excluded texels and
 its observations' bits change its render.
 
-The status says which of the two renders a row was read on; no key of
-`observation_reading_options` records it. As with a moved frame, a row is a
-record of the render it was read on: an edit that resamples a measured
-patch's rows, or leaves it unmeasured, carries the rows it does not read
-again.
+No key of `observation_reading_options` and no other entry records which of
+the two renders a row was read on, and the point's status does not say it
+either: a commit from the bench writes a measured point's rows from the
+render through the flat square ([Observation
+readings](#observation-readings-optional)), and, as with a moved frame, a row
+is a record of the render it was read on, so an edit that resamples a
+measured patch's rows, or leaves it unmeasured, carries the rows it does not
+read again.
 
 ### 10. Measurements (Optional, version 17+)
 
