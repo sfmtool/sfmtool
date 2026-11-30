@@ -149,11 +149,13 @@ fn the_centre_texels_are_the_four_around_the_centre_or_the_middle_one() {
 const R: usize = 4;
 
 /// `make_test_data` with a patch frame whose every finite point's frame gives
-/// a normal, `R × R` bitmaps, references, and a patch surface: point 0 has
-/// distinct codes and excludes its corner texels, point 1 excludes every
-/// texel, and the rest are default. Each observation's row is the default
-/// for its point except that observation `j` hides texel `(0, 1 + j % 3)` of
-/// a point where that texel is included, so a row that moved would show it.
+/// a normal, `R × R` bitmaps, references, and a patch surface: points 0, 1
+/// and 2 are measured, point 0 with distinct codes and its corner texels
+/// excluded, point 1 with every texel excluded and point 2 flat with every
+/// texel included; points 3 and 4 are unmeasured, with the default rows. Each
+/// observation of a measured point has the default row for its point except
+/// that observation `j` hides texel `(0, 1 + j % 3)` where that texel is
+/// included, so a row that moved would show it.
 fn surfaced_test_data() -> SfmrData {
     let mut data = make_test_data();
     data.patch_u_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.1, 0.0, 0.0][c]));
@@ -188,16 +190,30 @@ fn surface_for(data: &SfmrData) -> PatchSurfaceColumns {
             .iter()
             .map(|&c| c != PATCH_HEIGHT_EXCLUDED)
             .collect();
-        row[1 + j % 3] = false;
+        if p < 3 {
+            row[1 + j % 3] = false;
+        }
         for (b, byte) in pack_visibility_bits(&row).into_iter().enumerate() {
             bits[[j, b]] = byte;
         }
     }
     PatchSurfaceColumns {
         resolution: R,
-        heights_y_x: heights,
+        height_codes_y_x: heights,
         visibility_y_x_bits: bits,
+        status: Array1::from_vec(vec![MEASURED, MEASURED, MEASURED, UNMEASURED, UNMEASURED]),
     }
+}
+
+const MEASURED: u8 = PatchSurfaceStatus::Measured.code();
+const UNMEASURED: u8 = PatchSurfaceStatus::Unmeasured.code();
+
+/// `m`, a `points3d/metadata.json`, without the status legend and the
+/// height coding, which a file without the patch surface does not carry.
+fn without_surface_legend_and_coding(m: &mut serde_json::Value) {
+    let object = m.as_object_mut().unwrap();
+    object.remove("patch_surface_status_names");
+    object.remove("patch_height_coding");
 }
 
 fn written(data: &mut SfmrData, dir: &Path, name: &str) -> std::path::PathBuf {
@@ -218,6 +234,17 @@ fn a_patch_surface_round_trips_and_verifies() {
     assert_eq!(meta["patch_surface_resolution"], serde_json::json!(R));
     let loaded = read_sfmr(&path).unwrap();
     assert_eq!(loaded.patch_surface, expected);
+    let surface = loaded.patch_surface.as_ref().unwrap();
+    assert_eq!(
+        (0..5).map(|p| surface.status_of(p)).collect::<Vec<_>>(),
+        [
+            Some(PatchSurfaceStatus::Measured),
+            Some(PatchSurfaceStatus::Measured),
+            Some(PatchSurfaceStatus::Measured),
+            Some(PatchSurfaceStatus::Unmeasured),
+            Some(PatchSurfaceStatus::Unmeasured),
+        ]
+    );
     assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
 
     // Written again as it was read, the file is the same reconstruction.
@@ -239,18 +266,21 @@ fn a_file_without_the_pair_writes_both_keys_and_reads_none() {
     assert!(read_sfmr(&path).unwrap().patch_surface.is_none());
     assert!(!archive_names(&path)
         .iter()
-        .any(|n| n.contains("patch_heights") || n.contains("patch_visibility")));
+        .any(|n| n.contains("patch_height_codes")
+            || n.contains("patch_visibility")
+            || n.contains("patch_surface_status")));
 }
 
-/// A pair whose every row is the default is the same statement as no pair,
-/// and a writer stores it as it is handed it all the same.
+/// A surface whose every point is unmeasured is the same statement as no
+/// surface, and a writer stores it as it is handed it all the same.
 #[test]
 fn default_rows_are_stored_as_handed() {
     let tmp = tempfile::tempdir().unwrap();
     let mut data = surfaced_test_data();
-    let default = super::default_surface(&data, R).unwrap();
-    assert!(default.heights_y_x.iter().all(|&c| c == 0));
+    let default = super::unmeasured_surface(&data, R).unwrap();
+    assert!(default.height_codes_y_x.iter().all(|&c| c == 0));
     assert!(default.visibility_y_x_bits.iter().all(|&b| b == 0xFF));
+    assert!(default.status.iter().all(|&s| s == UNMEASURED));
     data.patch_surface = Some(default.clone());
     let path = written(&mut data, tmp.path(), "default.sfmr");
     assert_eq!(read_sfmr(&path).unwrap().patch_surface, Some(default));
@@ -259,6 +289,44 @@ fn default_rows_are_stored_as_handed() {
         PatchSurfaceColumns::default_rows(0, &[true; 5], &[0; 8]),
         None
     );
+}
+
+/// A measured point may hold the default rows, a flat patch that every
+/// observation sees whole: it is written, read and verified as measured.
+#[test]
+fn a_measured_point_with_the_default_rows_round_trips_as_measured() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut data = surfaced_test_data();
+    let mut surface = super::unmeasured_surface(&data, R).unwrap();
+    surface.status[3] = MEASURED;
+    data.patch_surface = Some(surface.clone());
+    let path = written(&mut data, tmp.path(), "measured_default.sfmr");
+    let loaded = read_sfmr(&path).unwrap().patch_surface.unwrap();
+    assert_eq!(loaded, surface);
+    assert_eq!(loaded.status_of(3), Some(PatchSurfaceStatus::Measured));
+    assert_eq!(loaded.status_of(2), Some(PatchSurfaceStatus::Unmeasured));
+    assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
+}
+
+/// The status codes the format defines, and the refusal of every other code.
+#[test]
+fn a_status_code_converts_to_the_enum_or_is_refused() {
+    assert_eq!(
+        PatchSurfaceStatus::try_from(0),
+        Ok(PatchSurfaceStatus::Unmeasured)
+    );
+    assert_eq!(
+        PatchSurfaceStatus::try_from(1),
+        Ok(PatchSurfaceStatus::Measured)
+    );
+    for code in 2..=u8::MAX {
+        assert_eq!(PatchSurfaceStatus::from_code(code), None, "{code}");
+        assert!(PatchSurfaceStatus::try_from(code)
+            .unwrap_err()
+            .contains(&format!("{code} is not")));
+    }
+    assert_eq!(PatchSurfaceStatus::Measured.code(), 1);
+    assert_eq!(PatchSurfaceStatus::Unmeasured.code(), 0);
 }
 
 /// Handed unsorted tracks, the writer moves each visibility row with its
@@ -295,7 +363,7 @@ fn the_sort_moves_each_visibility_row_with_its_observation() {
     assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
 }
 
-/// The two entries take their lexicographic slots: the stored section hashes
+/// The three entries take their lexicographic slots: the stored section hashes
 /// are the format's rule over the sorted entries, computed here rather than
 /// by the writer, and each entry sorts where the spec says.
 #[test]
@@ -334,9 +402,16 @@ fn the_entries_take_their_hash_slots() {
         (names[i - 1].as_str(), names[i + 1].as_str())
     };
     assert_eq!(
-        neighbours("points3d/patch_heights_y_x.5.4.4.int8.zst"),
+        neighbours("points3d/patch_height_codes_y_x.5.4.4.int8.zst"),
         (
             "points3d/patch_bitmaps_y_x_rgba.5.4.4.4.uint8.zst",
+            "points3d/patch_surface_status.5.uint8.zst"
+        )
+    );
+    assert_eq!(
+        neighbours("points3d/patch_surface_status.5.uint8.zst"),
+        (
+            "points3d/patch_height_codes_y_x.5.4.4.int8.zst",
             "points3d/patch_u_halfvec_xyz.5.3.float32.zst"
         )
     );
@@ -349,22 +424,31 @@ fn the_entries_take_their_hash_slots() {
     );
 }
 
-/// One code or one bit moves its section's hash and the content hash, and
-/// leaves the other section's hash where it was.
+/// One code, one status or one bit moves its section's hash and the content
+/// hash, and leaves the other section's hash where it was.
 #[test]
 fn a_changed_code_or_bit_changes_the_hash() {
     let options = WriteOptions::default();
     let base = content_hash_of(&mut surfaced_test_data(), &options).unwrap();
 
     let mut code = surfaced_test_data();
-    code.patch_surface.as_mut().unwrap().heights_y_x[[2, 1, 1]] = 1;
+    code.patch_surface.as_mut().unwrap().height_codes_y_x[[2, 1, 1]] = 1;
     let code = content_hash_of(&mut code, &options).unwrap();
     assert_ne!(code.points3d_xxh128, base.points3d_xxh128);
     assert_eq!(code.tracks_xxh128, base.tracks_xxh128);
     assert_ne!(code.content_xxh128, base.content_xxh128);
 
+    // Point 4 measured, its rows the default.
+    let mut status = surfaced_test_data();
+    status.patch_surface.as_mut().unwrap().status[4] = MEASURED;
+    let status = content_hash_of(&mut status, &options).unwrap();
+    assert_ne!(status.points3d_xxh128, base.points3d_xxh128);
+    assert_eq!(status.tracks_xxh128, base.tracks_xxh128);
+    assert_ne!(status.content_xxh128, base.content_xxh128);
+
+    // Observation 5, of measured point 2.
     let mut bit = surfaced_test_data();
-    bit.patch_surface.as_mut().unwrap().visibility_y_x_bits[[6, 1]] ^= 0b0100;
+    bit.patch_surface.as_mut().unwrap().visibility_y_x_bits[[5, 1]] ^= 0b0100;
     let bit = content_hash_of(&mut bit, &options).unwrap();
     assert_eq!(bit.points3d_xxh128, base.points3d_xxh128);
     assert_ne!(bit.tracks_xxh128, base.tracks_xxh128);
@@ -460,11 +544,36 @@ fn a_version_16_or_17_file_with_a_patch_surface_key_or_entry_is_refused() {
             &with_entries,
         );
         let expected = format!(
-            "version {version} .sfmr file must not carry points3d/patch_heights_y_x.5.4.4.int8.zst \
+            "version {version} .sfmr file must not carry points3d/patch_height_codes_y_x.5.4.4.int8.zst \
              (introduced in version 18)"
         );
         assert_refused(&with_entries, &expected);
         for (reader, error) in super::every_reader_error(&with_entries) {
+            match error {
+                Some(SfmrError::InvalidFormat(m)) => {
+                    assert!(m.contains(&expected), "{reader}: {m}")
+                }
+                other => panic!("{reader} gave {other:?}"),
+            }
+        }
+
+        // The status entry alone, the keys and the other two entries left out.
+        let status_only = dir.join(format!("status_v{version}.sfmr"));
+        let entries: Vec<(String, Vec<u8>)> =
+            super::as_version_before_patch_surface(decompressed_entries(&surfaced), version)
+                .into_iter()
+                .filter(|(name, _)| {
+                    !name.starts_with("points3d/patch_height_codes_y_x.")
+                        && !name.starts_with("tracks/patch_visibility_y_x_bits.")
+                })
+                .collect();
+        write_restamped(&entries, &status_only);
+        let expected = format!(
+            "version {version} .sfmr file must not carry points3d/patch_surface_status.5.uint8.zst \
+             (introduced in version 18)"
+        );
+        assert_refused(&status_only, &expected);
+        for (reader, error) in super::every_reader_error(&status_only) {
             match error {
                 Some(SfmrError::InvalidFormat(m)) => {
                     assert!(m.contains(&expected), "{reader}: {m}")
@@ -502,10 +611,10 @@ fn the_writer_refuses_what_the_format_refuses() {
 
     // The shapes.
     let mut data = surfaced_test_data();
-    data.patch_surface.as_mut().unwrap().heights_y_x = Array3::zeros((4, R, R));
+    data.patch_surface.as_mut().unwrap().height_codes_y_x = Array3::zeros((4, R, R));
     refused(
         data,
-        "points3d/patch_heights_y_x has shape [4, 4, 4], not [5, 4, 4]",
+        "points3d/patch_height_codes_y_x has shape [4, 4, 4], not [5, 4, 4]",
     );
     let mut data = surfaced_test_data();
     data.patch_surface.as_mut().unwrap().visibility_y_x_bits = Array2::zeros((8, 3));
@@ -514,17 +623,21 @@ fn the_writer_refuses_what_the_format_refuses() {
         "tracks/patch_visibility_y_x_bits has shape [8, 3], not [8, 2]",
     );
     let mut data = surfaced_test_data();
+    data.patch_surface.as_mut().unwrap().status = Array1::zeros(4);
+    refused(data, "points3d/patch_surface_status has shape [4], not [5]");
+    let mut data = surfaced_test_data();
     data.patch_surface = Some(PatchSurfaceColumns {
         resolution: 0,
-        heights_y_x: Array3::zeros((5, 0, 0)),
+        height_codes_y_x: Array3::zeros((5, 0, 0)),
         visibility_y_x_bits: Array2::zeros((8, 0)),
+        status: Array1::zeros(5),
     });
     data.patch_bitmaps_y_x_rgba = None;
     refused(data, "resolution is 0, not a positive integer");
 
     // The resolution is the bitmaps'.
     let mut data = surfaced_test_data();
-    data.patch_surface = super::default_surface(&data, 3);
+    data.patch_surface = super::unmeasured_surface(&data, 3);
     refused(
         data,
         "patch_surface_resolution 3 differs from patch_bitmap_resolution 4",
@@ -563,7 +676,7 @@ fn validity_edits() -> Vec<ValidityEdit> {
         (
             |s, _| {
                 for (y, x) in centre_texels(R) {
-                    s.heights_y_x[[2, y, x]] = PATCH_HEIGHT_EXCLUDED;
+                    s.height_codes_y_x[[2, y, x]] = PATCH_HEIGHT_EXCLUDED;
                 }
                 for j in [5] {
                     let mut row = unpack_visibility_bits(
@@ -580,13 +693,37 @@ fn validity_edits() -> Vec<ValidityEdit> {
             },
             "point 2 has included texels and no included centre texel",
         ),
-        // Point 3 at infinity, holding a height.
+        // Point 3 at infinity, measured and holding a height.
         (
             |s, positions| {
                 positions[[3, 3]] = 0.0;
-                s.heights_y_x[[3, 0, 2]] = 5;
+                s.status[3] = MEASURED;
+                s.height_codes_y_x[[3, 0, 2]] = 5;
             },
             "point 3 is at infinity and holds 5 at texel (0, 2)",
+        ),
+        // A status code the format does not define.
+        (
+            |s, _| s.status[0] = 2,
+            "points3d/patch_surface_status point 0 is 2",
+        ),
+        // Unmeasured point 3 holding a code other than 0.
+        (
+            |s, _| s.height_codes_y_x[[3, 1, 1]] = 4,
+            "point 3 is unmeasured and holds 4 at texel (1, 1)",
+        ),
+        // Unmeasured point 4 excluding a texel, its observation's bit there 0.
+        (
+            |s, _| {
+                s.height_codes_y_x[[4, 0, 0]] = PATCH_HEIGHT_EXCLUDED;
+                s.visibility_y_x_bits[[7, 0]] &= !0b0001;
+            },
+            "point 4 is unmeasured and holds -128 at texel (0, 0)",
+        ),
+        // Observation 6 of unmeasured point 3 with a bit 0.
+        (
+            |s, _| s.visibility_y_x_bits[[6, 0]] &= !0b0010,
+            "row 6 is 0 at texel (0, 1), and point 3 is unmeasured",
         ),
     ]
 }
@@ -598,7 +735,7 @@ fn a_padding_bit_is_refused_by_the_writer_the_reader_and_the_verifier() {
     let tmp = tempfile::tempdir().unwrap();
     let mut data = surfaced_test_data();
     data.patch_bitmaps_y_x_rgba = None;
-    data.patch_surface = super::default_surface(&data, 3);
+    data.patch_surface = super::unmeasured_surface(&data, 3);
     let path = written(&mut data, tmp.path(), "r3.sfmr");
     assert_eq!(read_sfmr(&path).unwrap().patch_surface, data.patch_surface);
     assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
@@ -639,12 +776,15 @@ fn the_reader_and_the_verifier_refuse_rows_that_break_a_rule() {
             .iter()
             .flat_map(|v| v.to_le_bytes())
             .collect();
-        let heights: Vec<u8> = surface.heights_y_x.iter().map(|&c| c as u8).collect();
+        let heights: Vec<u8> = surface.height_codes_y_x.iter().map(|&c| c as u8).collect();
         let bits: Vec<u8> = surface.visibility_y_x_bits.iter().copied().collect();
+        let status = surface.status.to_vec();
         let bad = tmp.path().join(format!("bad{k}.sfmr"));
         rewrite_entries(&path, &bad, |name, _| {
-            if name.starts_with("points3d/patch_heights_y_x.") {
+            if name.starts_with("points3d/patch_height_codes_y_x.") {
                 Some(heights.clone())
+            } else if name.starts_with("points3d/patch_surface_status.") {
+                Some(status.clone())
             } else if name.starts_with("tracks/patch_visibility_y_x_bits.") {
                 Some(bits.clone())
             } else if name.starts_with("points3d/positions_xyzw.") {
@@ -666,7 +806,8 @@ fn the_reader_and_the_verifier_refuse_keys_and_entries_that_disagree() {
     let dir = tmp.path();
     let mut data = surfaced_test_data();
     let path = written(&mut data, dir, "good.sfmr");
-    let heights_name = "points3d/patch_heights_y_x.5.4.4.int8.zst";
+    let heights_name = "points3d/patch_height_codes_y_x.5.4.4.int8.zst";
+    let status_name = "points3d/patch_surface_status.5.uint8.zst";
     let bits_name = "tracks/patch_visibility_y_x_bits.8.2.uint8.zst";
     let n = std::cell::Cell::new(0);
     let next = || {
@@ -692,8 +833,9 @@ fn the_reader_and_the_verifier_refuse_keys_and_entries_that_disagree() {
     rewrite_points3d_metadata(&path, &bad, |m| m["has_patch_surface"] = "yes".into());
     assert_refused(&bad, "has_patch_surface is \"yes\", not a boolean");
 
-    // Flag `true`, an entry missing.
-    for missing in [heights_name, bits_name] {
+    // Flag `true`, an entry missing: each of the three, so every two of the
+    // three are refused.
+    for missing in [heights_name, status_name, bits_name] {
         let bad = next();
         rewrite_renaming(&path, &bad, |name, raw| {
             (name == missing).then(|| (format!("unrelated/{name}"), raw.to_vec()))
@@ -711,6 +853,7 @@ fn the_reader_and_the_verifier_refuse_keys_and_entries_that_disagree() {
     rewrite_points3d_metadata(&path, &bad, |m| {
         m["has_patch_surface"] = false.into();
         m["patch_surface_resolution"] = serde_json::Value::Null;
+        without_surface_legend_and_coding(m);
     });
     assert_refused(
         &bad,
@@ -751,6 +894,40 @@ fn the_reader_and_the_verifier_refuse_keys_and_entries_that_disagree() {
     assert_refused(
         &bad,
         &format!("{heights_name} does not match the 5 points and the patch_surface_resolution 5"),
+    );
+
+    // A status entry whose N is not the point count.
+    let bad = next();
+    rewrite_renaming(&path, &bad, |name, raw| {
+        (name == status_name).then(|| {
+            (
+                "points3d/patch_surface_status.6.uint8.zst".to_string(),
+                [raw, &[0u8][..]].concat(),
+            )
+        })
+    });
+    assert_refused(
+        &bad,
+        "points3d/patch_surface_status.6.uint8.zst does not match the 5 points",
+    );
+
+    // Flag `false`, only the status entry present.
+    let bad = next();
+    let staged = next();
+    rewrite_renaming(&path, &staged, |name, raw| {
+        (name == heights_name || name == bits_name)
+            .then(|| (format!("unrelated/{name}"), raw.to_vec()))
+    });
+    rewrite_points3d_metadata(&staged, &bad, |m| {
+        m["has_patch_surface"] = false.into();
+        m["patch_surface_resolution"] = serde_json::Value::Null;
+        without_surface_legend_and_coding(m);
+    });
+    assert_refused(
+        &bad,
+        &format!(
+            "{status_name} is present, and points3d/metadata.json does not set has_patch_surface"
+        ),
     );
 
     // A visibility entry whose B is not ⌈R² / 8⌉.
@@ -799,8 +976,8 @@ fn default_rows_give_zero_rows_to_points_with_no_patch_surface() {
     let default =
         PatchSurfaceColumns::default_rows(3, &[true, false, true], &[0, 1, 1, 2]).unwrap();
     assert_eq!(default.resolution, 3);
-    assert!(default.heights_y_x.iter().all(|&c| c == 0));
-    assert_eq!(default.heights_y_x.shape(), [3, 3, 3]);
+    assert!(default.height_codes_y_x.iter().all(|&c| c == 0));
+    assert_eq!(default.height_codes_y_x.shape(), [3, 3, 3]);
     let rows: Vec<Vec<u8>> = default
         .visibility_y_x_bits
         .rows()
@@ -823,7 +1000,7 @@ fn default_rows_give_zero_rows_to_points_with_no_patch_surface() {
         .row_mut(1)
         .fill(0.0);
     data.positions_xyzw[[3, 3]] = 0.0;
-    let surface = super::default_surface(&data, R).unwrap();
+    let surface = super::unmeasured_surface(&data, R).unwrap();
     // Point 1's observations are 2, 3 and 4.
     for j in 0..8 {
         let expect = if (2..=4).contains(&j) { 0 } else { 0xFF };
@@ -893,10 +1070,11 @@ fn a_point_with_no_patch_surface_stores_zero_rows() {
             }
             let mut surface = surface_for(&data);
             surface
-                .heights_y_x
+                .height_codes_y_x
                 .index_axis_mut(ndarray::Axis(0), 2)
                 .fill(0);
             surface.visibility_y_x_bits.row_mut(5).fill(0);
+            surface.status[2] = UNMEASURED;
             data.patch_surface = Some(surface);
             data
         };
@@ -915,7 +1093,7 @@ fn a_point_with_no_patch_surface_stores_zero_rows() {
         )
         .unwrap();
         assert_eq!(has_patch, vec![true, true, false, true, true], "{f}");
-        let default = super::default_surface(&data, R).unwrap();
+        let default = super::unmeasured_surface(&data, R).unwrap();
         assert!(
             default.visibility_y_x_bits.row(5).iter().all(|&b| b == 0),
             "{f}"
@@ -932,15 +1110,19 @@ fn a_point_with_no_patch_surface_stores_zero_rows() {
         let good = written(&mut make(), tmp.path(), &format!("good{f}.sfmr"));
         assert_eq!(verify_sfmr(&good).unwrap(), (true, vec![]), "{f}");
 
-        let cases: [RowEdit; 2] = [
+        let cases: [RowEdit; 3] = [
             (
-                |s| s.heights_y_x[[2, 1, 1]] = 3,
+                |s| s.height_codes_y_x[[2, 1, 1]] = 3,
                 "point 2 has no patch surface (a zero u or a degenerate patch frame) and \
                  holds 3 at texel (1, 1)",
             ),
             (
                 |s| s.visibility_y_x_bits[[5, 0]] |= 0b0001,
                 "row 5 is 1 at texel (0, 0), and point 2 has no patch surface",
+            ),
+            (
+                |s| s.status[2] = MEASURED,
+                "point 2 is measured and the point has no patch surface",
             ),
         ];
         for (k, (edit, expected)) in cases.into_iter().enumerate() {
@@ -952,12 +1134,15 @@ fn a_point_with_no_patch_surface_stores_zero_rows() {
                 other => panic!("{f}: expected InvalidFormat with {expected:?}, got {other:?}"),
             }
             let surface = bad_data.patch_surface.as_ref().unwrap();
-            let heights: Vec<u8> = surface.heights_y_x.iter().map(|&c| c as u8).collect();
+            let heights: Vec<u8> = surface.height_codes_y_x.iter().map(|&c| c as u8).collect();
             let bits: Vec<u8> = surface.visibility_y_x_bits.iter().copied().collect();
+            let status = surface.status.to_vec();
             let bad = tmp.path().join(format!("bad{f}_{k}.sfmr"));
             rewrite_entries(&good, &bad, |name, _| {
-                if name.starts_with("points3d/patch_heights_y_x.") {
+                if name.starts_with("points3d/patch_height_codes_y_x.") {
                     Some(heights.clone())
+                } else if name.starts_with("points3d/patch_surface_status.") {
+                    Some(status.clone())
                 } else if name.starts_with("tracks/patch_visibility_y_x_bits.") {
                     Some(bits.clone())
                 } else {
@@ -1033,4 +1218,350 @@ fn a_short_frame_and_a_resolution_mismatch_are_both_reported() {
         !errors.iter().any(|e| e.contains("has no patch surface")),
         "{errors:?}"
     );
+}
+
+// === The status legend and the codings ===
+
+/// Copy `src` to `dst` with `tracks/metadata.json` passed through `edit`.
+fn rewrite_tracks_metadata(src: &Path, dst: &Path, edit: impl Fn(&mut serde_json::Value)) {
+    rewrite_entries(src, dst, |name, raw| {
+        (name == "tracks/metadata.json.zst").then(|| {
+            let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+            edit(&mut json);
+            serde_json::to_vec(&json).unwrap()
+        })
+    });
+}
+
+/// A written file states the canonical status legend, the height coding and
+/// the visibility coding, verbatim; a file without the patch surface states
+/// none of them.
+#[test]
+fn a_written_file_states_the_legend_and_the_codings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = written(&mut surfaced_test_data(), tmp.path(), "surface.sfmr");
+    let points3d = read_points3d_metadata(&path);
+    assert_eq!(
+        points3d["patch_surface_status_names"],
+        serde_json::json!(["unmeasured", "measured"])
+    );
+    assert_eq!(
+        points3d["patch_height_coding"],
+        serde_json::json!({
+            "excluded_code": -128,
+            "excluded": "a texel holding excluded_code is not part of the patch and has no height",
+            "formula": "height = code * (32 + abs(code)) / 20193 as a real number, \
+                        for each code from -127 to 127",
+            "unit": "patch half-extents sqrt(|cross(u, v)|), measured from the flat patch \
+                     square along the patch normal normalize(cross(u, v)), where u and v are \
+                     the point's rows of patch_u_halfvec_xyz and patch_v_halfvec_xyz",
+        })
+    );
+    let tracks = super::read_json_entry_of(&path, "tracks/metadata.json.zst");
+    assert_eq!(
+        tracks["patch_visibility_coding"],
+        serde_json::json!({
+            "bit_index": "bit i of an observation's row is texel (y, x) of its point's \
+                          patch, i = y * patch_surface_resolution + x",
+            "bit_order": "bit i is bit (i mod 8) of byte floor(i / 8) of the row, \
+                          bit 0 the least significant",
+            "padding": "the bits of the last byte of a row after the last texel are 0",
+            "meaning": "1 where the observation's photograph shows the patch's surface at the \
+                        texel, 0 elsewhere and at every excluded texel",
+        })
+    );
+
+    let plain = written(&mut make_test_data(), tmp.path(), "plain.sfmr");
+    let points3d = read_points3d_metadata(&plain);
+    for key in ["patch_surface_status_names", "patch_height_coding"] {
+        assert!(points3d.get(key).is_none(), "{key}");
+    }
+    let tracks = super::read_json_entry_of(&plain, "tracks/metadata.json.zst");
+    assert!(tracks.get("patch_visibility_coding").is_none());
+}
+
+/// A file may list the statuses in any order, or only those it uses: every
+/// code is resolved through its own legend onto the canonical numbering.
+#[test]
+fn the_status_codes_are_read_through_the_file_s_legend() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut data = surfaced_test_data();
+    let expected = data.patch_surface.clone().unwrap();
+    let good = written(&mut data, tmp.path(), "good.sfmr");
+
+    // Reordered: every stored code swapped, the legend reversed.
+    let with_legend = |src: &Path, dst: &Path, legend: serde_json::Value, swap: bool| {
+        let mut entries = decompressed_entries(src);
+        for (name, raw) in entries.iter_mut() {
+            if swap && name.starts_with("points3d/patch_surface_status.") {
+                *raw = raw.iter().map(|&c| 1 - c).collect();
+            } else if name == "points3d/metadata.json.zst" {
+                let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+                json["patch_surface_status_names"] = legend.clone();
+                *raw = serde_json::to_vec(&json).unwrap();
+            }
+        }
+        write_restamped(&entries, dst);
+    };
+    let reordered = tmp.path().join("reordered.sfmr");
+    with_legend(
+        &good,
+        &reordered,
+        serde_json::json!(["measured", "unmeasured"]),
+        true,
+    );
+    assert_eq!(read_sfmr(&reordered).unwrap().patch_surface, Some(expected));
+    assert_eq!(verify_sfmr(&reordered).unwrap(), (true, vec![]));
+
+    // A legend of only the status every point has.
+    let mut all_unmeasured = surfaced_test_data();
+    all_unmeasured.patch_surface = super::unmeasured_surface(&all_unmeasured, R);
+    let expected = all_unmeasured.patch_surface.clone();
+    let full = written(&mut all_unmeasured, tmp.path(), "unmeasured.sfmr");
+    let subset = tmp.path().join("subset.sfmr");
+    with_legend(&full, &subset, serde_json::json!(["unmeasured"]), false);
+    assert_eq!(read_sfmr(&subset).unwrap().patch_surface, expected);
+    assert_eq!(verify_sfmr(&subset).unwrap(), (true, vec![]));
+}
+
+/// The legend's refusals: an undefined name, a repeat, an empty list, a
+/// value that is not a list of names, a code past the legend's end, and a
+/// legend missing beside the patch surface or present without it.
+#[test]
+fn a_legend_that_cannot_explain_the_codes_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let good = written(&mut surfaced_test_data(), tmp.path(), "good.sfmr");
+    let n = std::cell::Cell::new(0);
+    let next = || {
+        n.set(n.get() + 1);
+        tmp.path().join(format!("bad{}.sfmr", n.get()))
+    };
+    for (legend, expected) in [
+        (
+            serde_json::json!(["unmeasured", "guessed"]),
+            "patch_surface_status_names[1] is \"guessed\", not one of",
+        ),
+        (
+            serde_json::json!(["measured", "measured"]),
+            "patch_surface_status_names[1] repeats \"measured\"",
+        ),
+        (serde_json::json!([]), "patch_surface_status_names is empty"),
+        (
+            serde_json::json!("unmeasured"),
+            "patch_surface_status_names is \"unmeasured\", not a list of names",
+        ),
+        // Points 0 to 2 store code 1, past a one-name legend.
+        (
+            serde_json::json!(["unmeasured"]),
+            "points3d/patch_surface_status point 0 is 1, past the 1 names its legend gives",
+        ),
+    ] {
+        let bad = next();
+        rewrite_points3d_metadata(&good, &bad, |m| {
+            m["patch_surface_status_names"] = legend.clone()
+        });
+        assert_refused(&bad, expected);
+    }
+
+    let bad = next();
+    rewrite_points3d_metadata(&good, &bad, |m| {
+        m.as_object_mut()
+            .unwrap()
+            .remove("patch_surface_status_names");
+    });
+    assert_refused(&bad, "carries no patch_surface_status_names");
+
+    // Present in a file without the patch surface.
+    let plain = written(&mut make_test_data(), tmp.path(), "plain.sfmr");
+    let bad = next();
+    rewrite_points3d_metadata(&plain, &bad, |m| {
+        m["patch_surface_status_names"] = serde_json::json!(PatchSurfaceStatus::NAMES)
+    });
+    assert_refused(
+        &bad,
+        "patch_surface_status_names is present, and points3d/metadata.json does not set \
+         has_patch_surface",
+    );
+}
+
+/// The coding objects are checked documentation: each key of each object
+/// changed, missing or joined by an extra key is refused by the reader and
+/// the verifier, as is an object missing beside the patch surface or present
+/// without it.
+#[test]
+fn the_codings_must_be_exactly_the_format_s() {
+    let tmp = tempfile::tempdir().unwrap();
+    let good = written(&mut surfaced_test_data(), tmp.path(), "good.sfmr");
+    let plain = written(&mut make_test_data(), tmp.path(), "plain.sfmr");
+    let n = std::cell::Cell::new(0);
+    let next = || {
+        n.set(n.get() + 1);
+        tmp.path().join(format!("bad{}.sfmr", n.get()))
+    };
+    let cases = [
+        (
+            "points3d/metadata.json",
+            "patch_height_coding",
+            crate::patch_surface::patch_height_coding(),
+        ),
+        (
+            "tracks/metadata.json",
+            "patch_visibility_coding",
+            crate::patch_surface::patch_visibility_coding(),
+        ),
+    ];
+    for (section, key, expected) in cases {
+        let rewrite = |src: &Path, dst: &Path, edit: &dyn Fn(&mut serde_json::Value)| {
+            if section == "tracks/metadata.json" {
+                rewrite_tracks_metadata(src, dst, edit)
+            } else {
+                rewrite_points3d_metadata(src, dst, edit)
+            }
+        };
+        for field in expected.as_object().unwrap().keys() {
+            // Changed: a string gets a trailing space, the code another code.
+            let bad = next();
+            rewrite(&good, &bad, &|m| {
+                let value = &mut m[key][field.as_str()];
+                *value = match value {
+                    serde_json::Value::String(s) => format!("{s} ").into(),
+                    _ => (-127).into(),
+                };
+            });
+            assert_refused(&bad, &format!("{section}'s {key}.{field} is"));
+            // Missing.
+            let bad = next();
+            rewrite(&good, &bad, &|m| {
+                m[key].as_object_mut().unwrap().remove(field.as_str());
+            });
+            assert_refused(&bad, &format!("{section}'s {key} has no {field}"));
+        }
+        // An extra key.
+        let bad = next();
+        rewrite(&good, &bad, &|m| m[key]["version"] = 2.into());
+        assert_refused(
+            &bad,
+            &format!("{section}'s {key} has the key version, which the format does not define"),
+        );
+        // Not an object, and missing.
+        let bad = next();
+        rewrite(&good, &bad, &|m| m[key] = "see the spec".into());
+        assert_refused(
+            &bad,
+            &format!("{section}'s {key} is \"see the spec\", not an object"),
+        );
+        let bad = next();
+        rewrite(&good, &bad, &|m| {
+            m.as_object_mut().unwrap().remove(key);
+        });
+        assert_refused(
+            &bad,
+            &format!("{section} sets the patch surface and carries no {key}"),
+        );
+        // Present without the patch surface.
+        let bad = next();
+        rewrite(&plain, &bad, &|m| m[key] = expected.clone());
+        assert_refused(&bad, &format!("{key} is present"));
+    }
+}
+
+/// A version 16 or 17 file that carries the legend or either coding is
+/// refused, as one that carries the other patch surface keys is.
+#[test]
+fn a_version_16_or_17_file_with_the_legend_or_a_coding_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let plain = written(&mut make_test_data(), tmp.path(), "plain.sfmr");
+    for version in [16u32, 17] {
+        for (entry, key, value) in [
+            (
+                "points3d/metadata.json.zst",
+                "patch_surface_status_names",
+                serde_json::json!(PatchSurfaceStatus::NAMES),
+            ),
+            (
+                "points3d/metadata.json.zst",
+                "patch_height_coding",
+                crate::patch_surface::patch_height_coding(),
+            ),
+            (
+                "tracks/metadata.json.zst",
+                "patch_visibility_coding",
+                crate::patch_surface::patch_visibility_coding(),
+            ),
+        ] {
+            let mut entries =
+                super::as_version_before_patch_surface(decompressed_entries(&plain), version);
+            for (name, raw) in entries.iter_mut() {
+                if name == entry {
+                    let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+                    json[key] = value.clone();
+                    *raw = serde_json::to_vec(&json).unwrap();
+                }
+            }
+            let bad = tmp.path().join(format!("{key}_v{version}.sfmr"));
+            write_restamped(&entries, &bad);
+            assert_refused(
+                &bad,
+                &format!("version {version} .sfmr file must not carry"),
+            );
+            assert_refused(&bad, &format!("{key} (introduced in version 18)"));
+        }
+    }
+}
+
+/// A refused legend or coding is reported once, by the verifier as the only
+/// error, and the file is still read as one that holds a patch surface: no
+/// line says its flag is unset or its entries are unflagged, and its hashes,
+/// restamped here, agree.
+#[test]
+fn a_refused_legend_or_coding_is_the_verifier_s_only_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let good = written(&mut surfaced_test_data(), tmp.path(), "good.sfmr");
+    type Edit = fn(&mut serde_json::Value);
+    let cases: [(&str, Edit, &str); 4] = [
+        (
+            "points3d/metadata.json.zst",
+            |m| {
+                m.as_object_mut()
+                    .unwrap()
+                    .remove("patch_surface_status_names");
+            },
+            "carries no patch_surface_status_names",
+        ),
+        (
+            "points3d/metadata.json.zst",
+            |m| m["patch_surface_status_names"] = serde_json::json!(["unmeasured", "guessed"]),
+            "patch_surface_status_names[1] is \"guessed\"",
+        ),
+        (
+            "points3d/metadata.json.zst",
+            |m| m["patch_height_coding"]["unit"] = "metres".into(),
+            "points3d/metadata.json's patch_height_coding.unit is \"metres\"",
+        ),
+        (
+            "tracks/metadata.json.zst",
+            |m| m["patch_visibility_coding"]["bit_order"] = "most significant first".into(),
+            "tracks/metadata.json's patch_visibility_coding.bit_order is",
+        ),
+    ];
+    for (k, (entry, edit, expected)) in cases.into_iter().enumerate() {
+        let mut entries = decompressed_entries(&good);
+        for (name, raw) in entries.iter_mut() {
+            if name == entry {
+                let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+                edit(&mut json);
+                *raw = serde_json::to_vec(&json).unwrap();
+            }
+        }
+        let bad = tmp.path().join(format!("bad{k}.sfmr"));
+        write_restamped(&entries, &bad);
+        let (valid, errors) = verify_sfmr(&bad).unwrap();
+        assert!(!valid, "{expected}");
+        assert_eq!(errors.len(), 1, "{expected}: {errors:?}");
+        assert!(errors[0].contains(expected), "{expected}: {errors:?}");
+        assert!(
+            !errors[0].contains("does not set has_patch_surface"),
+            "{errors:?}"
+        );
+    }
 }

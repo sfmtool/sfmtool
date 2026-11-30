@@ -1176,19 +1176,19 @@ impl PySfmrReconstruction {
     /// (no patch, or a degenerate frame) has a zero row.
     ///
     /// A read-only view of the column this object holds, like
-    /// :attr:`patch_bitmaps`. Set it with
-    /// ``clone_with_changes(patch_heights_y_x=..., patch_visibility_y_x_bits=...)``.
-    /// Every pass that drops or reorders points moves each row with its
-    /// point; one that changes a patch frame resets that patch to the default
-    /// surface, every texel included at height ``0``, unless it maps every
-    /// frame by one similarity of positive scale.
+    /// :attr:`patch_bitmaps`. Set it with ``clone_with_changes(patch_height_codes_y_x=...,
+    /// patch_visibility_y_x_bits=..., patch_surface_status=...)``. Every pass
+    /// that drops or reorders points moves each row with its point; one that
+    /// changes a patch frame carries a measured patch's row into the new
+    /// frame or leaves the patch unmeasured, every texel included at height
+    /// ``0`` (:attr:`patch_surface_status`).
     #[getter]
-    fn patch_heights_y_x<'py>(self_: &Bound<'py, Self>) -> Option<Bound<'py, PyArray3<i8>>> {
+    fn patch_height_codes_y_x<'py>(self_: &Bound<'py, Self>) -> Option<Bound<'py, PyArray3<i8>>> {
         view(self_, |r| {
             r.point_set
                 .patch_surface
                 .as_deref()
-                .map(|s| s.heights_y_x.view())
+                .map(|s| s.height_codes_y_x.view())
         })
     }
 
@@ -1200,7 +1200,7 @@ impl PySfmrReconstruction {
     ///
     /// A read-only view of the column this object holds. Every pass that
     /// drops or reorders observations moves each row with its observation; a
-    /// new observation, and every observation of a patch that was reset, has
+    /// new observation, and every observation of an unmeasured patch, has
     /// the default row, ``1`` at every included texel.
     #[getter]
     fn patch_visibility_y_x_bits<'py>(
@@ -1211,6 +1211,28 @@ impl PySfmrReconstruction {
                 .patch_surface
                 .as_deref()
                 .map(|s| s.visibility_y_x_bits.view())
+        })
+    }
+
+    /// The status of the patch surface as an ``(N,)`` uint8 array: ``1``
+    /// where a point's rows state a measured surface, ``0`` where the point
+    /// is unmeasured, its patch the flat square of its frame with the default
+    /// rows (every code ``0`` and every bit ``1``, or zero rows for a point
+    /// with no patch surface). ``None`` when the reconstruction holds no
+    /// patch surface.
+    ///
+    /// A read-only view of the column this object holds. Every pass that
+    /// drops or reorders points moves each status with its point; one that
+    /// changes a patch frame keeps an unmeasured patch unmeasured, and leaves
+    /// a measured one unmeasured only where its surface cannot be carried
+    /// into the new frame.
+    #[getter]
+    fn patch_surface_status<'py>(self_: &Bound<'py, Self>) -> Option<Bound<'py, PyArray1<u8>>> {
+        view(self_, |r| {
+            r.point_set
+                .patch_surface
+                .as_deref()
+                .map(|s| s.status.view())
         })
     }
 
@@ -2153,16 +2175,19 @@ impl PySfmrReconstruction {
     /// ``reference_observations`` (an ``(N,)`` int32 array, each point's
     /// reference observation within its track or ``-1``; see
     /// :attr:`reference_observations` for what happens when it is not passed),
-    /// ``patch_heights_y_x`` and ``patch_visibility_y_x_bits`` (the patch
-    /// surface: an ``(N, R, R)`` int8 array and an ``(M, ceil(R * R / 8))``
-    /// uint8 array passed together, checked against the format's rules, or
-    /// both ``None`` to drop it; when they are not passed, a patch keeps its
-    /// rows where its point and its patch frame are unchanged or moved by
-    /// less than the keep threshold, has its old surface read again from its
-    /// new frame where they moved further, and is reset to the default
-    /// surface where that leaves less than half of it, a changed point count
-    /// resetting every patch, and an observation keeps or carries its bits
-    /// where it is the observation of the same point and image name),
+    /// ``patch_height_codes_y_x``, ``patch_visibility_y_x_bits`` and
+    /// ``patch_surface_status`` (the patch surface: an ``(N, R, R)`` int8
+    /// array, an ``(M, ceil(R * R / 8))`` uint8 array and an ``(N,)`` uint8
+    /// array of ``0`` unmeasured and ``1`` measured, passed together and
+    /// checked against the format's rules, or all three ``None`` to drop it;
+    /// when they are not passed, an unmeasured patch stays unmeasured, and a
+    /// measured patch keeps its rows where its point and its patch frame are
+    /// unchanged or moved by less than the keep threshold, has its old
+    /// surface read again from its new frame where they moved further, and
+    /// becomes unmeasured where that leaves less than half of it, a changed
+    /// point count leaving every patch unmeasured, and an observation keeps or
+    /// carries its bits where it is the observation of the same point and
+    /// image name),
     /// ``source_point_indexes`` (an ``(N,)`` int64 array naming, for each
     /// point of the result, the point of this reconstruction it is, or ``-1``
     /// for a new one, so that a call that drops, reorders or adds points

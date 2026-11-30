@@ -101,8 +101,8 @@ def points_with_a_patch_surface(data: dict) -> np.ndarray:
     """Per point of a ``read_sfmr`` dict, whether it has a patch surface: a
     non-zero ``u`` whose ``u x v`` gives a normal, the rule
     `sfmr-file-format.md` § "Points at infinity and points with no patch
-    surface" states. A point with no patch surface stores zero rows in both
-    arrays."""
+    surface" states. A point with no patch surface is unmeasured and stores
+    zero rows in the height and visibility arrays."""
     u, v = data["patch_u_halfvec_xyz"], data["patch_v_halfvec_xyz"]
     with np.errstate(all="ignore"):
         n = np.cross(u, v).astype(np.float32)
@@ -116,26 +116,36 @@ def points_with_a_patch_surface(data: dict) -> np.ndarray:
     )
 
 
-def nondefault_patch_surface(data: dict, r: int) -> tuple[np.ndarray, np.ndarray]:
+def mixed_patch_surface(
+    data: dict, r: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """A patch surface for the points and observations of a ``read_sfmr``
-    dict at resolution ``r`` (at least 3) whose rows are not the default:
-    each finite point with a patch surface holds heights set from the texel
-    index, every point with a patch surface excludes its corner texel, and
-    each observation's bits leave out every third included texel, set from
-    its row; a point with no patch surface has zero rows. Returns the
-    ``(N, r, r)`` int8 heights and the packed ``(M, ceil(r * r / 8))`` bits."""
+    dict at resolution ``r`` (at least 3) with measured and unmeasured
+    points. Every fourth point with a patch surface (the fourth, the eighth,
+    ...) is unmeasured, with the default rows: every code ``0`` and every bit
+    ``1``. Every other point with a patch surface is measured, with rows that
+    are not the default: a finite one holds heights set from the texel index,
+    each excludes its corner texel, and each observation's bits leave out
+    every third included texel, set from its row. A point with no patch
+    surface is unmeasured with zero rows. Returns the ``(N, r, r)`` int8
+    heights, the packed ``(M, ceil(r * r / 8))`` bits and the ``(N,)`` uint8
+    statuses, ``1`` measured and ``0`` unmeasured."""
     xyzw = data["positions_xyzw"]
     n_pts = xyzw.shape[0]
     has = points_with_a_patch_surface(data)
+    unmeasured = np.zeros(n_pts, dtype=bool)
+    unmeasured[np.flatnonzero(has)[3::4]] = True
+    measured = has & ~unmeasured
     codes = (np.arange(r * r) * 5 % 61 - 30).astype(np.int8).reshape(r, r)
     heights = np.zeros((n_pts, r, r), dtype=np.int8)
-    heights[has & (xyzw[:, 3] != 0.0)] = codes
-    heights[has, 0, 0] = -128
+    heights[measured & (xyzw[:, 3] != 0.0)] = codes
+    heights[measured, 0, 0] = -128
     included = (heights != -128).reshape(n_pts, r * r) & has[:, None]
     texels = included[data["point_indexes"]]
     rows = np.arange(texels.shape[0])[:, None] + np.arange(r * r)[None, :]
-    texels &= rows % 3 != 0
-    return heights, np.packbits(texels, axis=1, bitorder="little")
+    texels &= (rows % 3 != 0) | unmeasured[data["point_indexes"]][:, None]
+    bits = np.packbits(texels, axis=1, bitorder="little")
+    return heights, bits, measured.astype(np.uint8)
 
 
 def rewrite_sift_as_version_1(path: Path) -> None:

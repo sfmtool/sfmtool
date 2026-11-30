@@ -616,9 +616,15 @@ struct PointsVerified {
     /// Whether the section carries the patch frame, which is what says
     /// whether the tracks section has reference observations.
     has_uv_frames: bool,
-    /// The patch surface's `R` and the raw height entry, where the section
-    /// flags the patch surface and holds the entry its keys name.
-    surface: Option<(usize, Vec<u8>)>,
+    /// The patch surface's `R`, the raw height entry and the status entry
+    /// resolved through its legend onto the canonical numbering, where the
+    /// section flags the patch surface and holds the entries its keys name;
+    /// the statuses are `None` where the legend does not resolve every code,
+    /// which is reported where it is read.
+    surface: Option<(usize, Vec<u8>, Option<Vec<u8>>)>,
+    /// Whether `points3d/metadata.json` flags the patch surface, which says
+    /// whether `tracks/metadata.json` states the visibility coding.
+    surface_flagged: bool,
     /// Each point's `w`, where `positions_xyzw` holds `point_count` rows.
     w: Option<Vec<f64>>,
     /// The patch frame `u` and `v`, row-major, where the section carries it.
@@ -643,7 +649,9 @@ fn check_patch_surface(
     points: &PointsVerified,
     tracks: &TracksVerified,
 ) -> Result<(), String> {
-    let (Some((r, heights_raw)), Some(bits_raw)) = (&points.surface, &tracks.visibility_raw) else {
+    let (Some((r, heights_raw, Some(status_raw))), Some(bits_raw)) =
+        (&points.surface, &tracks.visibility_raw)
+    else {
         return Ok(());
     };
     let Some(w) = &points.w else {
@@ -661,9 +669,14 @@ fn check_patch_surface(
         )),
     };
     expect(
-        "points3d/patch_heights_y_x",
+        "points3d/patch_height_codes_y_x",
         heights_raw.len(),
         r.checked_mul(r).and_then(|t| t.checked_mul(point_count)),
+    )?;
+    expect(
+        "points3d/patch_surface_status",
+        status_raw.len(),
+        Some(point_count),
     )?;
     expect(
         "tracks/patch_visibility_y_x_bits",
@@ -679,7 +692,7 @@ fn check_patch_surface(
     }
     let surface = crate::PatchSurfaceColumns {
         resolution: r,
-        heights_y_x: ndarray::Array3::from_shape_vec(
+        height_codes_y_x: ndarray::Array3::from_shape_vec(
             (point_count, r, r),
             bytemuck::cast_slice::<u8, i8>(heights_raw).to_vec(),
         )
@@ -689,6 +702,7 @@ fn check_patch_surface(
             bits_raw.clone(),
         )
         .expect("length checked above"),
+        status: ndarray::Array1::from_vec(status_raw.clone()),
     };
     crate::patch_surface::validate_patch_surface(
         &surface,
@@ -740,7 +754,10 @@ fn verify_points3d_section<R: Read + Seek>(
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
     // The patch surface's keys; keys that are refused are reported, and the
-    // file is then checked as one without a patch surface.
+    // file is then checked as one without a patch surface. A file that flags
+    // the surface stays flagged whatever its height coding and its status
+    // legend hold: each is reported once, where it is read, and only the
+    // checks that need it are skipped.
     let surface_keys = crate::patch_surface::patch_surface_keys(&points3d_meta, metadata.version)
         .unwrap_or_else(|e| {
             errors.push(e);
@@ -761,6 +778,11 @@ fn verify_points3d_section<R: Read + Seek>(
         }
         .presence_violations(),
     );
+    if surface_keys.flagged {
+        errors.extend(crate::patch_surface::patch_height_coding_error(
+            &points3d_meta,
+        ));
+    }
     let names: Vec<String> = archive
         .file_names()
         .map(|n| n.map(|n| n.into_owned()))
@@ -849,7 +871,7 @@ fn verify_points3d_section<R: Read + Seek>(
         }
     }
     // Optional patch frame, in lexicographic order: bitmaps, the patch
-    // surface's heights, u, v.
+    // surface's heights and status, u, v.
     if has_uv_frames && has_patch_bitmaps {
         points3d_hasher.update(&read_zst_entry(
             archive,
@@ -860,10 +882,25 @@ fn verify_points3d_section<R: Read + Seek>(
         Some(r) => {
             let raw = read_zst_entry(
                 archive,
-                &entries::points3d_patch_heights_y_x(point_count, r),
+                &entries::points3d_patch_height_codes_y_x(point_count, r),
             )?;
             points3d_hasher.update(&raw);
-            Some((r, raw))
+            let status = read_zst_entry(
+                archive,
+                &entries::points3d_patch_surface_status(point_count),
+            )?;
+            points3d_hasher.update(&status);
+            match crate::patch_surface::read_patch_surface_status_legend(&points3d_meta).and_then(
+                |legend| crate::patch_surface::resolve_patch_surface_status(&status, &legend),
+            ) {
+                Ok(status) => Some((r, raw, Some(status))),
+                // Reported here; the rows are not checked against codes that
+                // say nothing, and the rest of the surface is read as usual.
+                Err(e) => {
+                    errors.push(e);
+                    Some((r, raw, None))
+                }
+            }
         }
         None => None,
     };
@@ -1081,6 +1118,7 @@ fn verify_points3d_section<R: Read + Seek>(
         PointsVerified {
             has_uv_frames,
             surface,
+            surface_flagged: surface_keys.flagged,
             w,
             frame: frame_raw.map(|(u, v)| (floats(&u), floats(&v))),
             bitmap_resolution: has_patch_bitmaps.then_some(patch_bitmap_r as usize),
@@ -1101,7 +1139,7 @@ fn verify_tracks_section<R: Read + Seek>(
     // there are reference observations, and the patch surface's `R`, which
     // says whether there are visibility bits.
     let has_uv_frames = points.has_uv_frames;
-    let patch_surface_resolution = points.surface.as_ref().map(|(r, _)| *r);
+    let patch_surface_resolution = points.surface.as_ref().map(|(r, _, _)| *r);
     // === Tracks hash (lexicographic path order) ===
     let point_count = metadata.point_count as usize;
     let observation_count = metadata.observation_count as usize;
@@ -1114,6 +1152,13 @@ fn verify_tracks_section<R: Read + Seek>(
     let tracks_meta_raw = read_zst_entry(archive, entries::tracks_metadata())?;
     let tracks_meta: serde_json::Value =
         serde_json::from_slice(&tracks_meta_raw).unwrap_or(serde_json::Value::Null);
+    if let Some(e) = crate::patch_surface::patch_visibility_coding_error(
+        &tracks_meta,
+        points.surface_flagged,
+        metadata.version,
+    ) {
+        errors.push(e);
+    }
     // The inline keypoint column is every observation's pixel, in either mode.
     // Only a `sift_files` file older than `SIFT_FILES_KEYPOINTS_FORMAT_VERSION`
     // may lack it, and `has_keypoints_xy` is what says whether the entry exists;

@@ -232,14 +232,21 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
         &images.camera_indexes,
         &cameras,
         points.patch_u_halfvec_xyz.is_some(),
-        points.patch_heights_y_x.as_ref().map(|h| h.shape()[1]),
+        points
+            .patch_height_codes_y_x
+            .as_ref()
+            .map(|(h, _)| h.shape()[1]),
     )?;
-    let patch_surface = match (points.patch_heights_y_x, tracks.patch_visibility_y_x_bits) {
-        (Some(heights_y_x), Some(visibility_y_x_bits)) => {
+    let patch_surface = match (
+        points.patch_height_codes_y_x,
+        tracks.patch_visibility_y_x_bits,
+    ) {
+        (Some((height_codes_y_x, status)), Some(visibility_y_x_bits)) => {
             let surface = PatchSurfaceColumns {
-                resolution: heights_y_x.shape()[1],
-                heights_y_x,
+                resolution: height_codes_y_x.shape()[1],
+                height_codes_y_x,
                 visibility_y_x_bits,
+                status,
             };
             let w = points.positions_xyzw.column(3).to_vec();
             let frame = match (&points.patch_u_halfvec_xyz, &points.patch_v_halfvec_xyz) {
@@ -676,9 +683,9 @@ struct PointsSection {
     patch_u_halfvec_xyz: Option<Array2<f32>>,
     patch_v_halfvec_xyz: Option<Array2<f32>>,
     patch_bitmaps_y_x_rgba: Option<Array4<u8>>,
-    /// The patch surface's height field, where the file flags the patch
-    /// surface; its visibility bits are read with the tracks.
-    patch_heights_y_x: Option<Array3<i8>>,
+    /// The patch surface's height field and status, where the file flags the
+    /// patch surface; its visibility bits are read with the tracks.
+    patch_height_codes_y_x: Option<(Array3<i8>, Array1<u8>)>,
 }
 
 fn read_points_section(
@@ -896,8 +903,14 @@ fn read_points_section(
     ) {
         return Err(SfmrError::InvalidFormat(e));
     }
-    // The patch surface's two entries, named by its resolution key; the
-    // height field is read here and the visibility bits with the tracks.
+    if surface_keys.flagged {
+        if let Some(e) = crate::patch_surface::patch_height_coding_error(points3d_meta) {
+            return Err(SfmrError::InvalidFormat(e));
+        }
+    }
+    // The patch surface's three entries, named by its resolution key; the
+    // height field and the status are read here and the visibility bits with
+    // the tracks.
     if let Some(e) = crate::patch_surface::patch_surface_entries_error(
         surface_keys,
         metadata.version,
@@ -907,7 +920,7 @@ fn read_points_section(
     ) {
         return Err(SfmrError::InvalidFormat(e));
     }
-    let patch_heights_y_x = match surface_keys.resolution {
+    let patch_height_codes_y_x = match surface_keys.resolution {
         Some(r) => {
             let len = r
                 .checked_mul(r)
@@ -919,13 +932,24 @@ fn read_points_section(
                 })?;
             let codes: Vec<i8> = read_binary_array(
                 archive,
-                &entries::points3d_patch_heights_y_x(point_count, r),
+                &entries::points3d_patch_height_codes_y_x(point_count, r),
                 len,
             )?;
-            Some(
-                Array3::from_shape_vec((point_count, r, r), codes)
-                    .map_err(|e| SfmrError::ShapeMismatch(format!("patch heights reshape: {e}")))?,
-            )
+            let heights = Array3::from_shape_vec((point_count, r, r), codes)
+                .map_err(|e| SfmrError::ShapeMismatch(format!("patch heights reshape: {e}")))?;
+            let stored: Vec<u8> = read_binary_array(
+                archive,
+                &entries::points3d_patch_surface_status(point_count),
+                point_count,
+            )?;
+            // Every code resolved through the file's own legend, onto the
+            // canonical numbering.
+            let status = crate::patch_surface::read_patch_surface_status_legend(points3d_meta)
+                .and_then(|legend| {
+                    crate::patch_surface::resolve_patch_surface_status(&stored, &legend)
+                })
+                .map_err(SfmrError::InvalidFormat)?;
+            Some((heights, Array1::from_vec(status)))
         }
         None => None,
     };
@@ -954,7 +978,7 @@ fn read_points_section(
         patch_u_halfvec_xyz,
         patch_v_halfvec_xyz,
         patch_bitmaps_y_x_rgba,
-        patch_heights_y_x,
+        patch_height_codes_y_x,
     })
 }
 
@@ -987,6 +1011,13 @@ fn read_tracks_section(
     let observation_count = metadata.observation_count as usize;
     let point_count = metadata.point_count as usize;
     let is_embedded = metadata.feature_source == FEATURE_SOURCE_EMBEDDED_PATCHES;
+    if let Some(e) = crate::patch_surface::patch_visibility_coding_error(
+        tracks_meta,
+        patch_surface_resolution.is_some(),
+        metadata.version,
+    ) {
+        return Err(SfmrError::InvalidFormat(e));
+    }
     // Tracks
     let image_indexes_vec: Vec<u32> = read_binary_array(
         archive,

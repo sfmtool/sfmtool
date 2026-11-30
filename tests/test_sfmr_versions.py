@@ -26,7 +26,7 @@ from sfmtool.fileio import (
     write_sfmr,
 )
 from sfmtool.reconstruction import SfmrReconstruction
-from tests.conftest import SEOUL_BULL_GROUND_TRUTH, nondefault_patch_surface
+from tests.conftest import SEOUL_BULL_GROUND_TRUTH, mixed_patch_surface
 
 
 def _rewrite(src: Path, dst: Path, version: int, widen: bool) -> Path:
@@ -113,15 +113,16 @@ def test_a_version_16_or_17_file_is_read(tmp_path, version):
     assert read_sfmr_metadata(path)["version"] == version
     data = read_sfmr(path)
     assert data["metadata"]["version"] == version
-    assert data["patch_heights_y_x"] is None
+    assert data["patch_height_codes_y_x"] is None
     assert data["patch_visibility_y_x_bits"] is None
+    assert data["patch_surface_status"] is None
     assert len(read_sfmr_content_hash(path)) == 32
     recon = SfmrReconstruction.load(path)
     assert recon.metadata()["version"] == version
     out = tmp_path / "v18.sfmr"
     recon.save(out)
     assert read_sfmr_metadata(out)["version"] == 18
-    assert read_sfmr(out)["patch_heights_y_x"] is None
+    assert read_sfmr(out)["patch_height_codes_y_x"] is None
     assert verify_sfmr(out) == (True, [])
 
 
@@ -150,16 +151,18 @@ def test_a_file_with_a_patch_surface_loads_saves_and_survives_the_commands(tmp_p
         tmp_path / ".sfm-workspace.json",
     )
     data = read_sfmr(SEOUL_BULL_GROUND_TRUTH)
-    heights, bits = nondefault_patch_surface(data, 4)
-    data["patch_heights_y_x"], data["patch_visibility_y_x_bits"] = heights, bits
+    heights, bits, status = mixed_patch_surface(data, 4)
+    data["patch_height_codes_y_x"], data["patch_visibility_y_x_bits"] = heights, bits
+    data["patch_surface_status"] = status
     path = tmp_path / "surface.sfmr"
     write_sfmr(path, data)
     assert verify_sfmr(path) == (True, [])
     content = read_sfmr_content_hash(path)
 
     recon = SfmrReconstruction.load(path)
-    np.testing.assert_array_equal(recon.patch_heights_y_x, heights)
+    np.testing.assert_array_equal(recon.patch_height_codes_y_x, heights)
     np.testing.assert_array_equal(recon.patch_visibility_y_x_bits, bits)
+    np.testing.assert_array_equal(recon.patch_surface_status, status)
     resaved = tmp_path / "resaved.sfmr"
     recon.save(resaved)
     assert read_sfmr_content_hash(resaved) == content
@@ -170,8 +173,9 @@ def test_a_file_with_a_patch_surface_loads_saves_and_survives_the_commands(tmp_p
     )
     assert result.exit_code == 0, result.output
     out = read_sfmr(scaled)
-    np.testing.assert_array_equal(out["patch_heights_y_x"], heights)
+    np.testing.assert_array_equal(out["patch_height_codes_y_x"], heights)
     np.testing.assert_array_equal(out["patch_visibility_y_x_bits"], bits)
+    np.testing.assert_array_equal(out["patch_surface_status"], status)
     finite = data["positions_xyzw"][:, 3] != 0.0
     np.testing.assert_allclose(
         out["positions_xyzw"][finite, :3], 2.5 * data["positions_xyzw"][finite, :3]
@@ -180,7 +184,7 @@ def test_a_file_with_a_patch_surface_loads_saves_and_survives_the_commands(tmp_p
     result = CliRunner().invoke(main, ["ws", "upgrade", str(tmp_path)])
     assert result.exit_code == 0, result.output
     assert read_sfmr_content_hash(path) == content
-    np.testing.assert_array_equal(read_sfmr(path)["patch_heights_y_x"], heights)
+    np.testing.assert_array_equal(read_sfmr(path)["patch_height_codes_y_x"], heights)
 
 
 def test_the_checked_in_file_is_read(tmp_path):

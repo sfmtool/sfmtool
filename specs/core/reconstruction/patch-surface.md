@@ -1,25 +1,31 @@
 # The Patch Surface of a Reconstruction
 
 A reconstruction can hold, beside each point's patch, a **patch surface**: for
-every point a height field over the texels of its patch square, and for every
-observation the visibility bits that say which of those texels its photograph
-shows. The `.sfmr` format defines the data
+every point a height field over the texels of its patch square and a status,
+measured or unmeasured, and for every observation the visibility bits that say
+which of those texels its photograph shows. The `.sfmr` format defines the
+data
 ([formats/sfmr-file-format.md § Patch surface](../../formats/sfmr-file-format.md#patch-surface-optional-version-18)).
 This spec says how the in-memory reconstruction holds it, how Rust and Python
 read and replace it, and the one rule every edit follows so that the surface a
-reconstruction holds always describes the patches it holds: a patch keeps its
-rows where the edit leaves its patch frame as it was, moves every frame by one
-similarity of positive scale, or moves the patch by less than a twentieth of a
-texel; otherwise the surface its old rows describe is read again from its new
-frame, and the patch is reset to the default surface only where that leaves
-less than half of it or no centre.
+reconstruction holds always describes the patches it holds. An unmeasured
+patch stays unmeasured whatever the edit does to its frame. A measured patch
+keeps its rows where the edit leaves its patch frame as it was, moves every
+frame by one similarity of positive scale, or moves the patch by less than a
+twentieth of a texel; otherwise the surface its old rows describe is read
+again from its new frame, and the patch becomes unmeasured only where that
+leaves less than half of it or no centre.
 
 ## Interface
 
 **The columns.** [`PointSet::patch_surface`](../../../crates/sfmtool-core/src/reconstruction/data/point_set.rs)
 is an `Option<Arc<PatchSurfaceColumns>>`, the format crate's own value: the
-resolution `R`, the `(N, R, R)` `int8` height codes and the `(M, ⌈R² / 8⌉)`
-`uint8` packed visibility bits, parallel to `points` and `tracks`. It is held
+resolution `R`, the `(N, R, R)` `int8` height codes, the `(N,)` `uint8`
+statuses and the `(M, ⌈R² / 8⌉)` `uint8` packed visibility bits, parallel to
+`points` and `tracks`. A status is read as a `PatchSurfaceStatus`
+(`Unmeasured`, `Measured`) through `PatchSurfaceColumns::status_of`, which
+gives `None` for a code the format does not define rather than panicking.
+It is held
 as stored, with no decoded heights, because the codes are the smallest form of
 the data and every consumer so far moves rows rather than reading heights; the
 `Arc` lets two values that agree on the surface share one copy, as the patch
@@ -48,8 +54,9 @@ it, so a save never fails because of it:
 ```rust
 pub struct StoredPatchFrame { pub position: [f64; 3], pub w: f64, pub u: [f32; 3], pub v: [f32; 3] }
 pub enum PatchFrameEdit { Compared, PositiveSimilarity, Reflection }
-pub struct OldPatchRows<'a> { pub frame: &'a StoredPatchFrame, pub heights: &'a [i8], pub default_visibility: bool }
-pub enum PatchSurfaceCarry { Keep, Reflected, Resample { sources: Vec<Option<u32>> }, Reset }
+pub struct OldPatchRows<'a> { pub frame: &'a StoredPatchFrame, pub heights: &'a [i8], pub status: PatchSurfaceStatus }
+pub enum PatchSurfaceCarry { Keep, Reflected, Resample { sources: Vec<Option<u32>> }, Unmeasured }
+impl PatchSurfaceCarry { pub fn status(&self) -> PatchSurfaceStatus; }
 pub const PATCH_SURFACE_KEEP_TEXELS: f64 = 0.05;
 pub const PATCH_SURFACE_MIN_RESAMPLED_SHARE: f64 = 0.5;
 
@@ -82,19 +89,21 @@ impl PointSet {
         edit: PatchFrameEdit,
         progress: &Progress<'_>,
     ) -> Result<(), Cancelled>;
-    pub fn reset_patch_surface_to_bitmap_resolution(&mut self);
+    pub fn make_patch_surface_unmeasured_at_bitmap_resolution(&mut self);
 }
 ```
 
 `carry_patch_surface_rows` and `carry_visibility_row` are the one place that
 decides what an edit does to a patch, given its frame before and after the
-edit and its old rows (`OldPatchRows`, which also says whether every
-observation's bits are the default row); everything else moves rows. They take the old and new
-frame rather than a flag because a frame that changed is resampled from the
-two frames alone ([Resampling a moved patch](#resampling-a-moved-patch)), so
-every edit that moves points, whatever moved them, is treated alike.
-`PatchSurfaceCarry::Resample` carries, for each new texel, the old texel whose
-visibility bits it takes, which `carry_visibility_row` reads. An edit that
+edit and its old rows and status (`OldPatchRows`); everything else moves rows
+and statuses. They take the old and new frame rather than a flag because a
+frame that changed is resampled from the two frames alone ([Resampling a
+moved patch](#resampling-a-moved-patch)), so every edit that moves points,
+whatever moved them, is treated alike. `PatchSurfaceCarry::Resample` carries,
+for each new texel, the old texel whose visibility bits it takes, which
+`carry_visibility_row` reads, and `PatchSurfaceCarry::status` is the patch's
+status after the edit: unmeasured for `Unmeasured`, measured for every other
+carry. An edit that
 produces a reconstruction from another builds its new point set, then calls `carry_patch_surface` with the old point each new point
 is and the old observation each new observation is (`None` for one the edit
 made), and the point set holds the surface the rule leaves. An edit that keeps
@@ -116,8 +125,8 @@ which is never cancelled.
 
 Where the old value holds no surface, or the new one has no patch frame, the
 new one holds none, so an edit never gives a value a surface it did not hold.
-Where every row comes out as it was, the new value shares the old one's
-columns.
+Where every row and status comes out as it was, the new value shares the old
+one's columns.
 
 ## The rule
 
@@ -127,29 +136,31 @@ only while the frame is the one they were stated against, or one a map of
 space carries it to along with the surface. A patch whose old and new frames
 are compared (`PatchFrameEdit::Compared`, every edit but a whole-value
 transform) has both frames in one space, where its surface stays, so its new
-rows are the old surface read from the new frame:
+rows are the old surface read from the new frame. The status decides which
+patches have a surface to carry; the rule never reads a patch's codes or bits
+to decide that:
 
-- **Keep.** A patch keeps its height row, and each of its observations its
-  bits, where its new patch frame (its point's position and `w`, and its `u`
-  and `v`) equals the old one exactly; where the edit maps every patch frame
-  by one similarity with positive scale applied to the centre, `u` and `v`
-  alike (`PatchFrameEdit::PositiveSimilarity`); or, for a compared frame,
-  where the rows are the default surface (every code `0` and every
-  observation's bits the default row) or keeping the rows moves the patch by
-  less than `PATCH_SURFACE_KEEP_TEXELS`, a twentieth of a texel
-  ([Resampling a moved patch](#resampling-a-moved-patch)). The default
-  surface is the one row the rule keeps for what it holds rather than for how
-  its frame moved: the format defines it as meaning the same as no surface, in
-  any frame, so it stays the default of the new frame, and a value holding
-  default rows comes out of an edit as one holding none would. A row that
-  differs from it in one code or one observation's bits is not the default
-  and is carried like any other. A similarity scales `u`, `v` and the half-extent `e = sqrt(|u × v|)` by one
-  factor `s > 0` and turns them by one rotation, so `n = normalize(u × v)`
-  turns with them and the place `C + s·u + t·v + h·e·n` of every texel moves
-  with the map; the heights `h` are unchanged. A point at infinity holds only
-  `0` and excluded codes, which no map changes.
+- **Unmeasured.** An unmeasured patch stays unmeasured under any edit,
+  whatever it does to the frame, with the default rows of its new frame:
+  every code `0` and every bit of its observations `1`, a new observation's
+  as well, or the zero rows of a point with no patch surface. It describes
+  no measured surface, so there is nothing to carry.
+- **Keep.** A measured patch keeps its height row, and each of its
+  observations its bits, where its new patch frame (its point's position and
+  `w`, and its `u` and `v`) equals the old one exactly; where the edit maps
+  every patch frame by one similarity with positive scale applied to the
+  centre, `u` and `v` alike (`PatchFrameEdit::PositiveSimilarity`); or, for a
+  compared frame, where keeping the rows moves the patch by less than
+  `PATCH_SURFACE_KEEP_TEXELS`, a twentieth of a texel ([Resampling a moved
+  patch](#resampling-a-moved-patch)). It stays measured. A similarity scales
+  `u`, `v` and the half-extent `e = sqrt(|u × v|)` by one factor `s > 0` and
+  turns them by one rotation, so `n = normalize(u × v)` turns with them and
+  the place `C + s·u + t·v + h·e·n` of every texel moves with the map; the
+  heights `h` are unchanged. A point at infinity holds only `0` and excluded
+  codes, which no map changes.
 - **Reflect.** Under `PatchFrameEdit::Reflection`, which `apply_se3_transform`
-  uses for a negative scale `−k`, every patch is carried exactly. The
+  uses for a negative scale `−k`, every measured patch is carried exactly and
+  stays measured. The
   transform maps `C`, `u` and `v` to `−k·R·C + t`, `−k·R·u` and `−k·R·v`, so
   `n′ = R·n` turns with the rotation while every place is turned and negated:
   texel `(s, t)` of the new frame is the image of texel `(s, t)` of the old
@@ -157,36 +168,39 @@ rows are the old surface read from the new frame:
   −h(c)`, so `±127` stay valid), `−128` stays, and every observation keeps
   its bits. A point at infinity, which the transform only turns, keeps its
   rows. A zero or non-finite scale leaves frames with no patch surface and is
-  compared, which resets them.
-- **Resample.** A compared patch whose frame moved further has the surface
-  its old rows describe read again from its new frame: each new texel's
-  height is where the line along the new normal through its place on the new
-  square meets the old surface, and a texel whose line meets no included part
-  of it is excluded. Every row but the default surface is read this way,
-  whatever its codes hold: a flat patch with an excluded texel or bits other
-  than the default is a measured plane, and under a turn it becomes the tilted
-  plane its old rows describe.
-- **Reset.** A patch is reset to the default surface, every texel included at
-  height `0` and every bit of its observations `1`, or the zero rows of a
-  point with no patch surface (no patch, or a degenerate frame), where the
-  resample keeps fewer than half of the old included texels
-  (`PATCH_SURFACE_MIN_RESAMPLED_SHARE`, counted against the old row's
-  included texels, not the square's) or no centre texel, which the format
-  refuses beside any other included texel. So is a point that crossed between
-  finite and infinite, a patch that gained or lost its frame, a frame with a
-  number that is not finite, and a point the edit cannot trace to an old one.
-- **Observations.** Each observation keeps its own bits where its patch is
-  kept or reflected. Where its patch is resampled, its bit at each included new texel is
-  its old bit at the old texel nearest where that texel's line met the old
-  surface, and `0` at every excluded texel. A new observation of a kept or
-  resampled patch gets the default row, `1` at every included texel and `0`
-  at every excluded one. A removed observation's row goes with it, and a
-  removed point's rows with it. An observation counts as its point's old one
-  only where the old value gives it to the old point its new point is.
+  compared, which leaves them unmeasured.
+- **Resample.** A compared measured patch whose frame moved further has the
+  surface its old rows describe read again from its new frame: each new
+  texel's height is where the line along the new normal through its place on
+  the new square meets the old surface, and a texel whose line meets no
+  included part of it is excluded. Every measured patch is read this way,
+  whatever its codes hold: a measured flat patch, even one whose rows are the
+  default rows, is a measured plane, and under a turn it becomes the tilted
+  plane its old rows describe. It stays measured.
+- **Becomes unmeasured.** A measured patch becomes unmeasured, with the
+  default rows (every texel included at height `0` and every bit of its
+  observations `1`) or the zero rows of a point with no patch surface (no
+  patch, or a degenerate frame), where the resample keeps fewer than half of
+  the old included texels (`PATCH_SURFACE_MIN_RESAMPLED_SHARE`, counted
+  against the old row's included texels, not the square's) or no centre
+  texel, which the format refuses beside any other included texel. So does a
+  point that crossed between finite and infinite, a patch that gained or lost
+  its frame, a frame with a number that is not finite, and a point the edit
+  cannot trace to an old one.
+- **Observations.** Each observation keeps its own bits where its measured
+  patch is kept or reflected. Where its patch is resampled, its bit at each
+  included new texel is its old bit at the old texel nearest where that
+  texel's line met the old surface, and `0` at every excluded texel. A new
+  observation of a kept or resampled patch gets the default row, `1` at every
+  included texel and `0` at every excluded one. Every observation of an
+  unmeasured patch has the default row. A removed observation's row goes with
+  it, and a removed point's rows and status with it. An observation counts as
+  its point's old one only where the old value gives it to the old point its
+  new point is.
 - **Resolution.** The field and the bitmap share one texel grid, so a writer
   that replaces the bitmaps a save writes with ones at another resolution
-  calls `reset_patch_surface_to_bitmap_resolution`, which resets every patch
-  at the bitmaps' resolution. `carry_patch_surface` applies the same reset
+  calls `make_patch_surface_unmeasured_at_bitmap_resolution`, which leaves
+  every patch unmeasured at the bitmaps' resolution. `carry_patch_surface` does the same
   when the new value's saved bitmaps are at another resolution than the old
   surface. The display render that fills a value with frames and no bitmaps
   renders at the surface's resolution
@@ -228,8 +242,8 @@ costs an error that grows with that distance, while one resample costs a
 fixed error from interpolation and re-coding, and on the height fields of the
 four checked-in ground truths keeping stays within a tenth of one resample's
 error up to between a fiftieth and a twentieth of a texel, by the kind of
-move. A whole-value similarity of positive scale keeps every row without
-the test, and an unchanged frame and the default surface keep them before it.
+move. A whole-value similarity of positive scale keeps every measured row without
+the test, and an unchanged frame keeps it before the test.
 
 **The resample.** For each new texel `(s′, t′)` the line
 `C′ + s′·u′ + t′·v′ + λ·e′·n′` is written in the old frame's coordinates, where
@@ -262,8 +276,8 @@ texel, and a centre texel once dropped stays excluded even where the new mean
 would bring it back in range, so the stored centre height is `0`. The new texel takes its visibility bits from the old
 texel nearest where its line met the surface. The result is kept unless fewer
 than half the old included texels remain or no centre texel does, in which
-case the patch is reset; a patch that a resample would leave with no
-included texel at all is a patch with fewer than half. A later normal step
+case the patch becomes unmeasured; a patch that a resample would leave with
+no included texel at all is a patch with fewer than half. A later normal step
 decides again what is included; the resample fills no hole.
 
 **Points at infinity.** A patch at infinity is a region of directions, and
@@ -285,7 +299,7 @@ infinity, whatever its mask.
   next lower crossing is tried.
 - A new normal nearly in the old plane needs no guard: its lines cross the
   square in a short stretch of `λ` and meet the surface or not like any other,
-  and the loss rule resets a patch that keeps too little.
+  and the loss rule leaves a patch that keeps too little unmeasured.
 - The arithmetic is `f64`: a centre is an `f64` world position and the keep
   test compares a difference of two nearby positions against a twentieth of a
   texel.
@@ -297,25 +311,28 @@ infinity, whatever its mask.
 
 ## The edits
 
-Every edit that produces a reconstruction from another follows the rule:
+Every edit that produces a reconstruction from another follows the rule. In
+the table, *carried by the rule* means an unmeasured patch stays unmeasured
+and a measured one is kept, resampled or made unmeasured; every status moves
+with its point:
 
-| Edit | Rows |
+| Edit | Rows and status |
 |---|---|
-| `filter_points_by_mask`, `subset_by_image_indices`, `select_rows` (and through it `drop_repeat_observations` and `prune_covered_observations`) | moved with their points and observations, every patch kept |
-| `apply_se3_transform`, and so `sfm xform --scale`, `--rotate`, `--translate`, `--align-to` and `sfm align` | every patch kept for a positive scale; for a negative scale every finite patch reflected, its codes negated, and every patch at infinity kept (`PatchFrameEdit::Reflection`); for a zero scale every patch reset |
-| `bundle_adjust`, `move_camera`, `resect_images`, the whole-value `retriangulate_points` | each point it moved or whose frame it rescaled kept, resampled or reset by the rule, the rest kept, before any filter moves the rows |
-| `classify_points_at_infinity`, `materialize_points_at_infinity` | each point that crossed reset |
-| `find_points_at_infinity` | every existing patch kept; an appended bearing and its observations default |
-| `to_embedded_patches` | each patch whose frame the conversion built again as it was kept, every other kept, resampled or reset by the rule |
-| `refit_points`, `refine_normals` (and so Refine All Normals) | each point the run wrote with another frame kept, resampled or reset by the rule, the rest kept |
+| `filter_points_by_mask`, `subset_by_image_indices`, `select_rows` (and through it `drop_repeat_observations` and `prune_covered_observations`) | moved with their points and observations, every patch kept with its status |
+| `apply_se3_transform`, and so `sfm xform --scale`, `--rotate`, `--translate`, `--align-to` and `sfm align` | every patch kept with its status for a positive scale; for a negative scale every measured finite patch reflected, its codes negated, and every other patch kept with its status (`PatchFrameEdit::Reflection`); for a zero scale every patch unmeasured |
+| `bundle_adjust`, `move_camera`, `resect_images`, the whole-value `retriangulate_points` | each point it moved or whose frame it rescaled carried by the rule, the rest kept, before any filter moves the rows |
+| `classify_points_at_infinity`, `materialize_points_at_infinity` | each point that crossed unmeasured |
+| `find_points_at_infinity` | every existing patch kept; an appended bearing unmeasured, with the default rows for it and its observations |
+| `to_embedded_patches` | each patch whose frame the conversion built again as it was kept, every other carried by the rule |
+| `refit_points`, `refine_normals` (and so Refine All Normals) | each point the run wrote with another frame carried by the rule, the rest kept |
 | Add Image to Tracks | every patch kept; each added observation the default row |
-| `EditedReconstruction::replace_point` (every bench commit, after Fit or a normal step, the overlay retriangulation, every viewer point edit) | rows the record states stored as stated; omitted rows kept, resampled or reset by the rule from the replaced point's ([edited-reconstruction.md](edited-reconstruction.md#the-patch-surface)) |
-| `EditedReconstruction::add_point` | rows the record states stored as stated; omitted rows the default, since nothing names the patch it continues |
+| `EditedReconstruction::replace_point` (every bench commit, after Fit or a normal step, the overlay retriangulation, every viewer point edit) | rows the record states stored as stated, with the status it states ([edited-reconstruction.md](edited-reconstruction.md#the-patch-surface)); omitted rows carried by the rule from the replaced point's |
+| `EditedReconstruction::add_point` | rows the record states stored as stated, with the status it states; omitted rows unmeasured, since nothing names the patch it continues |
 | `EditedReconstruction::materialize` | moved with their points and observations |
 | `drop_image_adjustments`, `switch_camera_model`, `recompute_*`, `to_minimal`, `fill_keypoints_from_sift` | untouched: no patch frame moves |
-| `clone_with_changes` from Python | as [python-bindings.md](../../python-bindings.md#the-patch-surface) says; a call that drops or reorders points names each new point's source with `source_point_indexes` |
+| `clone_with_changes` from Python | as [python-bindings.md](../../python-bindings.md#the-patch-surface) says; a call that drops or reorders points names each new point's source with `source_point_indexes`, and one that changes the point count without it leaves every patch unmeasured |
 | `sfm xform --localize-keypoints`, and the compaction `sfm embed-patches` runs | survivors named by `source_point_indexes`: each carried by the rule from its source, its observations matched by image |
-| `sfm xform --add-patch-bitmaps`, `--refine-keypoints` | render at the surface's resolution unless `resolution` is given, so every patch keeps its rows (`--refine-keypoints` moves keypoints, not frames); a given `resolution` other than the surface's resets every patch at it |
+| `sfm xform --add-patch-bitmaps`, `--refine-keypoints` | render at the surface's resolution unless `resolution` is given, so every patch keeps its rows and status (`--refine-keypoints` moves keypoints, not frames); a given `resolution` other than the surface's leaves every patch unmeasured at it |
 | `sfm xform --drop-patch-bitmaps`, `--minimal` | kept |
 
 `sfm merge` writes no patch frame, so a merged reconstruction holds no patch
@@ -337,3 +354,6 @@ surface, whatever its inputs hold.
 - `carry_patch_surface` checks an observation's old row against the old
   value's tracks, so a caller that maps an observation to a row of another
   point gets the default row rather than another point's bits.
+- A status the old value holds that `status_of` cannot read is taken as
+  unmeasured; the value's own validation refuses such a code where it
+  enters, so the pass never meets one.

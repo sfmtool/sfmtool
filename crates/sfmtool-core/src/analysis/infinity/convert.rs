@@ -485,7 +485,7 @@ impl SfmrReconstruction {
         release_touched_constraints(&mut recon, &patch_fixes);
         apply_patch_fixes(&mut recon, patch_fixes);
         // A changed point crossed between finite and infinite, so its patch
-        // is reset to the default surface.
+        // is unmeasured.
         // The pass stops only for a cancelled progress, and `Progress::none()`
         // is never cancelled.
         let _ = recon.point_set.carry_patch_surface_in_place(
@@ -677,8 +677,7 @@ impl SfmrReconstruction {
         recon.rescore_points_from_inline_keypoints(&placed);
 
         apply_patch_fixes(&mut recon, patch_fixes);
-        // A placed point is finite now, so its patch is reset to the default
-        // surface.
+        // A placed point is finite now, so its patch is unmeasured.
         // The pass stops only for a cancelled progress, and `Progress::none()`
         // is never cancelled.
         let _ = recon.point_set.carry_patch_surface_in_place(

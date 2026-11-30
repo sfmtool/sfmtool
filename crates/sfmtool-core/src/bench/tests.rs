@@ -8476,13 +8476,15 @@ fn sightings_that_give_too_few_rays_are_refused_as_such() {
 /// A bench commit builds its record from the track, stating no patch surface
 /// rows: a commit that keeps the point's patch frame keeps its rows, one of a
 /// track whose patch was turned, as a normal step leaves it, has the old
-/// surface read again from the new frame, and one whose patch was also grown
-/// so far that less than half the old surface lies under it is reset.
+/// surface read again from the new frame and stays measured, and one whose
+/// patch was also grown so far that less than half the old surface lies
+/// under it becomes unmeasured.
 #[test]
 fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     use crate::reconstruction::data::test_support::{
-        default_rows, surface_rows, with_test_patch_surface,
+        default_rows, surface_rows, surface_status, with_test_patch_surface,
     };
+    use sfmtool_sfmr_format::PatchSurfaceStatus;
     let scene = Scene::new();
     let mut recon = fixture_with_columns(&scene, WORLD, BITMAP_R);
     with_test_patch_surface(&mut recon, BITMAP_R);
@@ -8494,12 +8496,19 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
         mat.point_set.validate_patch_surface().unwrap();
         let frame = mat.point_set.stored_patch_frame(at).unwrap();
         (
-            surface_rows(&mat.point_set, at),
+            (
+                surface_rows(&mat.point_set, at),
+                surface_status(&mat.point_set, at),
+            ),
             default_rows(&mat.point_set, at),
             frame,
         )
     };
     let old = surface_rows(&edited.base.point_set, 0);
+    assert_eq!(
+        surface_status(&edited.base.point_set, 0),
+        PatchSurfaceStatus::Measured
+    );
     let old_frame = edited.base.point_set.stored_patch_frame(0).unwrap();
 
     let (read, _) = evaluate_over(&scene, &edited, &track_of(&bench, &label)).expect("two in");
@@ -8507,7 +8516,7 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     assert!(report.changed);
     let (rows, _, frame) = rows_after(&next, report.point);
     assert_eq!(frame, old_frame, "an evaluation moves no patch");
-    assert_eq!(rows, old);
+    assert_eq!(rows, (old.clone(), PatchSurfaceStatus::Measured));
 
     let mut turned = read.clone();
     let Stage::Track(payload) = &mut turned.stage else {
@@ -8522,9 +8531,11 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     assert_ne!(frame, old_frame, "the patch was turned");
     let mut expected = vec![0i8; old.0.len()];
     let carry = crate::reconstruction::carry_patch_surface_rows(
-        Some(crate::reconstruction::data::test_support::old_rows(
-            &old_frame, &old.0, &old.1,
-        )),
+        Some(crate::reconstruction::OldPatchRows {
+            frame: &old_frame,
+            heights: &old.0,
+            status: PatchSurfaceStatus::Measured,
+        }),
         &frame,
         crate::reconstruction::PatchFrameEdit::Compared,
         &mut expected,
@@ -8537,10 +8548,11 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
         "{carry:?}"
     );
     assert_eq!(
-        rows.0, expected,
+        rows.0 .0, expected,
         "the old surface read from the turned frame"
     );
-    assert_ne!(rows, default);
+    assert_eq!(rows.1, PatchSurfaceStatus::Measured);
+    assert_ne!(rows.0, default);
 
     let Stage::Track(payload) = &mut grown.stage else {
         panic!("an evaluated track is at the track stage");
@@ -8551,5 +8563,5 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     let (rows, default, frame) = rows_after(&next, report.point);
     assert_ne!(frame, old_frame, "the patch was grown and turned");
     assert_ne!(old, default);
-    assert_eq!(rows, default);
+    assert_eq!(rows, (default, PatchSurfaceStatus::Unmeasured));
 }

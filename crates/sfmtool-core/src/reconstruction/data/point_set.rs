@@ -250,10 +250,12 @@ pub struct PointSet {
     /// bitmap column clears it.
     pub display_only_references: Option<Vec<bool>>,
     /// Optional patch surface: per point (parallel to `points`) its height
-    /// field, and per observation (parallel to `tracks`) its visibility bits,
-    /// at one resolution `R`, persisted as `points3d/patch_heights_y_x` and
+    /// field and its status, and per observation (parallel to `tracks`) its
+    /// visibility bits, at one resolution `R`, persisted as
+    /// `points3d/patch_height_codes_y_x`, `points3d/patch_surface_status` and
     /// `tracks/patch_visibility_y_x_bits`. `None` where the reconstruction
-    /// holds none, which means what a surface of default rows means.
+    /// holds none, which means what a surface whose every point is unmeasured
+    /// means.
     ///
     /// Held as the format stores it, one `int8` code per texel and packed
     /// bits, behind an [`Arc`] so that two values that agree on it share one
@@ -262,9 +264,10 @@ pub struct PointSet {
     /// always within the format's rules
     /// ([`Self::validate_patch_surface`]), so a save never fails because of
     /// it. Every edit that produces a reconstruction from another moves its
-    /// rows with their points and observations and keeps, resamples or resets
-    /// each patch by one rule ([`Self::carry_patch_surface`]); an edit never gives a
-    /// value without one a surface.
+    /// rows and statuses with their points and observations and keeps,
+    /// resamples or leaves unmeasured each patch by one rule
+    /// ([`Self::carry_patch_surface`]); an edit never gives a value without
+    /// one a surface.
     pub patch_surface: Option<Arc<sfmtool_sfmr_format::PatchSurfaceColumns>>,
 
     // --- Derived data (computed from the fields above, not stored in .sfmr) ---
@@ -608,11 +611,17 @@ impl PointSet {
                 return Err("the patch surface requires the patch frame".to_string());
             }
             let r = surface.resolution;
-            if surface.heights_y_x.shape() != [n, r, r] {
+            if surface.height_codes_y_x.shape() != [n, r, r] {
                 return Err(format!(
-                    "patch_heights_y_x has shape {:?}, not [{n}, {r}, {r}]: one row of R x R \
+                    "patch_height_codes_y_x has shape {:?}, not [{n}, {r}, {r}]: one row of R x R \
                      codes per point, for {n} points",
-                    surface.heights_y_x.shape()
+                    surface.height_codes_y_x.shape()
+                ));
+            }
+            if surface.status.len() != n {
+                return Err(format!(
+                    "patch_surface_status length ({}) must match point count ({n})",
+                    surface.status.len()
                 ));
             }
             if let Some(bitmap_r) = self.saved_patch_bitmap_resolution() {

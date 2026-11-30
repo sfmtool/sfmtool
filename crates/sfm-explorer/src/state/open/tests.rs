@@ -467,17 +467,21 @@ fn a_file_with_a_patch_surface_opens_with_it_and_saves_it() {
         data.point_indexes.as_slice().unwrap(),
     )
     .unwrap();
-    // Not the default: each finite point excludes its corner texel, whose bit
-    // goes to 0, and holds a height of its own at another texel.
+    // Measured: each finite point but every fifth excludes its corner texel,
+    // whose bit goes to 0, and holds a height of its own at another texel.
+    // Every fifth point and every point at infinity stays unmeasured.
     let point_indexes = data.point_indexes.to_vec();
-    for p in 0..surface.heights_y_x.shape()[0] {
-        if data.positions_xyzw[[p, 3]] != 0.0 {
-            surface.heights_y_x[[p, 0, 0]] = sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED;
-            surface.heights_y_x[[p, 1, 1]] = (p % 50) as i8 + 1;
+    let measured = |p: usize| !p.is_multiple_of(5) && data.positions_xyzw[[p, 3]] != 0.0;
+    for p in 0..surface.height_codes_y_x.shape()[0] {
+        if measured(p) {
+            surface.height_codes_y_x[[p, 0, 0]] = sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED;
+            surface.height_codes_y_x[[p, 1, 1]] = (p % 50) as i8 + 1;
+            surface.status[p] = sfmtool_sfmr_format::PatchSurfaceStatus::Measured.code();
         }
     }
+    assert!(surface.status.iter().any(|&s| s == 0) && surface.status.iter().any(|&s| s == 1));
     for (j, &p) in point_indexes.iter().enumerate() {
-        if data.positions_xyzw[[p as usize, 3]] != 0.0 {
+        if measured(p as usize) {
             surface.visibility_y_x_bits[[j, 0]] &= !1;
         }
     }
@@ -518,12 +522,12 @@ fn a_file_with_a_patch_surface_opens_with_it_and_saves_it() {
         .unwrap()
         .patch_surface
         .expect("the save keeps the surface");
-    let kept: Vec<usize> = (0..surface.heights_y_x.shape()[0])
+    let kept: Vec<usize> = (0..surface.height_codes_y_x.shape()[0])
         .filter(|&p| p != 3)
         .collect();
     assert_eq!(
-        saved.heights_y_x,
-        surface.heights_y_x.select(ndarray::Axis(0), &kept)
+        saved.height_codes_y_x,
+        surface.height_codes_y_x.select(ndarray::Axis(0), &kept)
     );
     let kept_rows: Vec<usize> = (0..point_indexes.len())
         .filter(|&j| point_indexes[j] != 3)
@@ -534,6 +538,7 @@ fn a_file_with_a_patch_surface_opens_with_it_and_saves_it() {
             .visibility_y_x_bits
             .select(ndarray::Axis(0), &kept_rows)
     );
+    assert_eq!(saved.status, surface.status.select(ndarray::Axis(0), &kept));
 }
 
 #[test]

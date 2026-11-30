@@ -6,12 +6,12 @@ which defines `.sfmr` version 18's optional patch surface and which the
 format crate and `sfmtool.fileio` read, write and verify, and of
 [core/reconstruction/patch-surface.md](../core/reconstruction/patch-surface.md),
 which says how the in-memory reconstruction holds it and keeps, resamples or
-resets each patch through every edit. This draft holds what that version
-still owes and is not built. Decided:
-- in a file that carries the pair, bitmap texel `(y, x)` is the colour of the
-  patch's surface at field texel `(y, x)`: the reference observation's
-  photograph where that texel's place on the surface projects. With every
-  height `0` this is the bitmap the format defines today;
+leaves unmeasured each patch through every edit. This draft holds what that
+version still owes and is not built. Decided:
+- in a file that carries the patch surface, bitmap texel `(y, x)` is the
+  colour of the patch's surface at field texel `(y, x)`: the reference
+  observation's photograph where that texel's place on the surface projects.
+  With every height `0` this is the bitmap the format defines today;
 - the observation readings are redefined over the included, visible texels
   of a render that follows the surface.
 
@@ -28,21 +28,23 @@ bitmap is the reference observation's render.
 
 ## What is built and what is not
 
-The format spec defines the two entries, the two keys, the texel grid, the
-codes and their curve, the position of a texel in space, the visibility bits
-and their packing, the validity rules, the hash slots and the minimal-file
-rule, and `sfm ws upgrade` converts version 16 and 17 files by load and save.
-The format crate and `sfmtool.fileio` read, write and verify the pair. The
-in-memory reconstruction holds it (`PointSet::patch_surface`), Python reads it
-and replaces it through `clone_with_changes`, and every edit keeps a patch's
-rows, resamples them into a frame that moved, or resets the patch to the
-default surface where too little of it is left. What remains:
+The format spec defines the three entries, the two keys, the per-point
+status (unmeasured or measured), the texel grid, the codes and their curve,
+the position of a texel in space, the visibility bits and their packing, the
+validity rules, the hash slots and the minimal-file rule, and `sfm ws
+upgrade` converts version 16 and 17 files by load and save. The format crate
+and `sfmtool.fileio` read, write and verify the three. The in-memory
+reconstruction holds them (`PointSet::patch_surface`), Python reads them and
+replaces them through `clone_with_changes`, and every edit keeps an
+unmeasured patch unmeasured and a measured patch's rows, resamples them into
+a frame that moved, or leaves the patch unmeasured where too little of it is
+left. Nothing in the tree yet produces a measured patch. What remains:
 
 1. **The patch bitmap** ([The bitmap that follows the
    surface](#the-bitmap-that-follows-the-surface)): the format spec's
    § "`points3d/patch_bitmaps_y_x_rgba`" and § "`tracks/reference_observations`"
    redefined, with alpha `0` at an excluded texel. A version 16 or 17 file's
-   bitmaps are unaffected, since its fields read as the default.
+   bitmaps are unaffected, since its patches read as unmeasured.
 2. **The observation readings** ([The observation
    readings](#the-observation-readings)), redefined in the format spec and
    their writers over the included, visible texels against the render that
@@ -66,9 +68,10 @@ space projects, the position the format spec's § "Position in space" gives,
 with its height, on the patch re-anchored on the reference's keypoint as the
 format spec re-anchors the square; not where the flat square's point at
 `(s, t)` projects. With every height `0` that is the bitmap the format spec
-defines, so a file without the pair, or with default rows, holds the bitmaps
-it holds today. A writer that fills the bitmap by rendering through the flat
-square stores an approximation of it. At an excluded texel no colour is
+defines, so a file without the patch surface, or a patch with the default
+rows (every unmeasured patch among them), holds the bitmaps it holds today.
+A writer that fills the bitmap by rendering through the flat square stores an
+approximation of it. At an excluded texel no colour is
 defined: a writer stores alpha `0` there, the format's mark for a sample that
 carries no data, and a reader reads no colour there whatever the bytes hold
 (proposed); no file is refused for those bytes. This defines a bitmap that is
@@ -118,10 +121,11 @@ made from 4K photographs.
 |---|---|---|---|---|---|
 | Height array, bytes per point | 289 | 317 | 407 | 390 | 340 |
 | Current file, bytes per point | 201 (minimal) | 312 (minimal) | 496 (minimal) | 302 (minimal) | with bitmaps |
-| The pair, as a share of the current file | +154% | +110% | +89% | +137% | about +20% |
+| The patch surface, as a share of the current file | +154% | +110% | +89% | +137% | about +20% |
 
-- A file of default patches stores the height array in under 0.1 byte per
-  point; the measured exclusions with every height `0`, in 28 to 52.
+- A file whose every patch is unmeasured stores the height array in under
+  0.1 byte per point; the measured exclusions with every height `0`, in 28
+  to 52. The status array adds one byte a point before compression.
 - The visibility array, `1` at every included texel, took 1.7 to 8.7 bytes
   per observation.
 - A measured field takes 67% to 84% of its raw 576 bytes: its heights vary
@@ -131,11 +135,11 @@ made from 4K photographs.
   Smoother heights would cost less; that is not measured.
 - In the mapping, 0.7% to 20% of the patches had a height out of range, and
   up to 18% on the large reconstruction no included centre texel; those were
-  stored as the default. The curve's round-trip error on the measured heights
-  was at most 0.0069 half-extents (RMS 0.0009 to 0.0015).
+  stored with the default rows. The curve's round-trip error on the measured
+  heights was at most 0.0069 half-extents (RMS 0.0009 to 0.0015).
 
-At `R = 24` the pair roughly doubles a minimal file when every patch carries
-a measured field.
+At `R = 24` the patch surface roughly doubles a minimal file when every patch
+carries a measured field.
 
 ## Squares larger than their surface
 
@@ -166,8 +170,8 @@ that has a patch as its flat, textured square
 planned to offer Dots, Squares and Patches: Squares draws what Patches draws
 today, and Patches draws each patch as its included texels displaced by
 their heights. The existing style name and its wire value then change
-meaning, which the viewer's own spec will have to settle; a file of default
-patches draws the same under both.
+meaning, which the viewer's own spec will have to settle; a file whose every
+patch is unmeasured draws the same under both.
 
 ## Open questions
 

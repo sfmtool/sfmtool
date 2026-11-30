@@ -1389,9 +1389,10 @@ pub fn bundle_adjust(
         point.rms_reprojection_error = (squares[p] / counts[p] as f64).sqrt() as f32;
     }
 
-    // A moved point's patch is kept, resampled into its new frame or reset
-    // by the rule; a point the solve left where it was keeps its rows. Before
-    // the filter, which moves the rows of the points it keeps.
+    // A moved point's patch is carried by the rule (kept, resampled into its
+    // new frame or left unmeasured); a point the solve left where it was keeps
+    // its rows. Before the filter, which moves the rows of the points it
+    // keeps.
     out.point_set
         .carry_patch_surface_in_place(
             &recon.point_set,

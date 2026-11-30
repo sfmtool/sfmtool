@@ -1065,6 +1065,19 @@ fn write_points3d<S: EntrySink>(
             serde_json::json!(PointConstraint::NAMES),
         );
     }
+    // With the patch surface, the legend its status codes index and the
+    // coding of its height codes, exactly as the format states them.
+    if data.patch_surface.is_some() {
+        let object = points3d_meta.as_object_mut().unwrap();
+        object.insert(
+            "patch_surface_status_names".into(),
+            serde_json::json!(crate::PatchSurfaceStatus::NAMES),
+        );
+        object.insert(
+            "patch_height_coding".into(),
+            crate::patch_surface::patch_height_coding(),
+        );
+    }
     let bytes = sink.write_json(entries::points3d_metadata(), &points3d_meta)?;
     points3d_hasher.update(&bytes);
 
@@ -1117,7 +1130,7 @@ fn write_points3d<S: EntrySink>(
     };
 
     // Optional patch frame, in lexicographic order: bitmaps, the patch
-    // surface's heights, u, v.
+    // surface's heights and status, u, v.
     if let Some(bitmaps) = &data.patch_bitmaps_y_x_rgba {
         let r = bitmaps.shape()[1];
         binary_hashed(
@@ -1130,8 +1143,14 @@ fn write_points3d<S: EntrySink>(
     if let Some(surface) = &data.patch_surface {
         binary_hashed(
             sink,
-            &entries::points3d_patch_heights_y_x(point_count, surface.resolution),
-            &row_major_bytes(&surface.heights_y_x),
+            &entries::points3d_patch_height_codes_y_x(point_count, surface.resolution),
+            &row_major_bytes(&surface.height_codes_y_x),
+            &mut points3d_hasher,
+        )?;
+        binary_hashed(
+            sink,
+            &entries::points3d_patch_surface_status(point_count),
+            &row_major_bytes(&surface.status),
             &mut points3d_hasher,
         )?;
     }
@@ -1273,6 +1292,11 @@ fn write_tracks<S: EntrySink>(
         tracks_meta[HAS_OBSERVATION_READINGS] = serde_json::Value::Bool(true);
         tracks_meta[OBSERVATION_READING_OPTIONS] = serde_json::to_value(readings.options)
             .map_err(|e| SfmrError::InvalidFormat(format!("{OBSERVATION_READING_OPTIONS}: {e}")))?;
+    }
+    // With the patch surface, how its visibility bits are packed, exactly as
+    // the format states it.
+    if data.patch_surface.is_some() {
+        tracks_meta["patch_visibility_coding"] = crate::patch_surface::patch_visibility_coding();
     }
     let bytes = sink.write_json(entries::tracks_metadata(), &tracks_meta)?;
     tracks_hasher.update(&bytes);

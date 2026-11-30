@@ -2168,7 +2168,7 @@ fn a_moved_point_has_its_patch_surface_resampled_and_a_still_one_keeps_it() {
     let counts =
         assert_carried_in_place(&source.point_set, &out.point_set, PatchFrameEdit::Compared);
     assert!(counts.unchanged == 1 && counts.resampled > 0, "{counts:?}");
-    assert_eq!(counts.kept + counts.reset, 0, "{counts:?}");
+    assert_eq!(counts.kept + counts.made_unmeasured, 0, "{counts:?}");
 
     // From the adjusted value with one point pushed off by about half a
     // texel, a second adjustment moves the rest only slightly.
@@ -2179,12 +2179,16 @@ fn a_moved_point_has_its_patch_surface_resampled_and_a_still_one_keeps_it() {
     let counts =
         assert_carried_in_place(&again.point_set, &next.point_set, PatchFrameEdit::Compared);
     assert!(counts.unchanged == 1 && counts.kept > 0, "{counts:?}");
-    assert_eq!((counts.resampled, counts.reset), (1, 0), "{counts:?}");
+    assert_eq!(
+        (counts.resampled, counts.made_unmeasured),
+        (1, 0),
+        "{counts:?}"
+    );
     let rows = surface_rows(&next.point_set, 3);
     assert_ne!(
         rows,
         surface_rows(&again.point_set, 3),
         "point 3 was resampled"
     );
-    assert_ne!(rows, default_rows(&next.point_set, 3), "and not reset");
+    assert_ne!(rows, default_rows(&next.point_set, 3), "and not unmeasured");
 }

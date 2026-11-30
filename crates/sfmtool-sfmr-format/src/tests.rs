@@ -781,10 +781,10 @@ fn relabel_version(src: &std::path::Path, dst: &std::path::Path, version: u64) {
     });
 }
 
-/// The default patch surface of `data` at resolution `r`: zero rows for the
-/// points with no patch surface and their observations, the default rows for
-/// the rest.
-pub(crate) fn default_surface(data: &SfmrData, r: usize) -> Option<PatchSurfaceColumns> {
+/// The patch surface of `data` at resolution `r` whose every point is
+/// unmeasured: zero rows for the points with no patch surface and their
+/// observations, the default rows for the rest.
+pub(crate) fn unmeasured_surface(data: &SfmrData, r: usize) -> Option<PatchSurfaceColumns> {
     let u = data.patch_u_halfvec_xyz.as_ref()?;
     let v = data.patch_v_halfvec_xyz.as_ref()?;
     let has_patch = points_with_a_patch_surface(u.as_slice()?, v.as_slice()?)?;
@@ -887,8 +887,8 @@ pub(crate) fn write_restamped(entries: &[(String, Vec<u8>)], dst: &std::path::Pa
 
 /// `entries` of a file this build wrote, edited into what a writer of
 /// `version`, 16 or 17, wrote for the same value: `metadata.json` at
-/// `version`, and no `has_patch_surface` or `patch_surface_resolution` key in
-/// `points3d/metadata.json`, which those versions do not define. A file with
+/// `version`, and none of the patch surface's keys in `points3d/metadata.json`
+/// and `tracks/metadata.json`, which those versions do not define. A file with
 /// a patch surface has no such version, so its entries stay.
 pub(crate) fn as_version_before_patch_surface(
     entries: Vec<(String, Vec<u8>)>,
@@ -910,6 +910,11 @@ pub(crate) fn as_version_before_patch_surface(
                 "points3d/metadata.json.zst" => edit(&raw, &|o| {
                     o.remove("has_patch_surface");
                     o.remove("patch_surface_resolution");
+                    o.remove("patch_surface_status_names");
+                    o.remove("patch_height_coding");
+                }),
+                "tracks/metadata.json.zst" => edit(&raw, &|o| {
+                    o.remove("patch_visibility_coding");
                 }),
                 _ => raw,
             };
@@ -3464,8 +3469,12 @@ fn entry_names_are_pinned() {
     // The patch surface: r twice in the height entry; the visibility entry
     // is sized by observation_count and its row bytes, 41 here.
     assert_eq!(
-        e::points3d_patch_heights_y_x(13, 31),
-        "points3d/patch_heights_y_x.13.31.31.int8.zst"
+        e::points3d_patch_height_codes_y_x(13, 31),
+        "points3d/patch_height_codes_y_x.13.31.31.int8.zst"
+    );
+    assert_eq!(
+        e::points3d_patch_surface_status(13),
+        "points3d/patch_surface_status.13.uint8.zst"
     );
     assert_eq!(
         e::tracks_patch_visibility_y_x_bits(17, 41),
@@ -3596,7 +3605,7 @@ fn archive_entry_names_pin_call_sites() {
     data.patch_u_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.1, 0.0, 0.0][c]));
     data.patch_v_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.0, 0.1, 0.0][c]));
     data.reference_observations = Some(Array1::from_vec(vec![0; 5]));
-    data.patch_surface = default_surface(&data, 9);
+    data.patch_surface = unmeasured_surface(&data, 9);
     write_sfmr(&path, &mut data).unwrap();
 
     let f = std::fs::File::open(&path).unwrap();
@@ -3632,7 +3641,8 @@ fn archive_entry_names_pin_call_sites() {
         "points3d/constraint_distances.5.float64.zst",
         "points3d/constraint_reference_images.5.uint32.zst",
         "points3d/metadata.json.zst",
-        "points3d/patch_heights_y_x.5.9.9.int8.zst",
+        "points3d/patch_height_codes_y_x.5.9.9.int8.zst",
+        "points3d/patch_surface_status.5.uint8.zst",
         "points3d/patch_u_halfvec_xyz.5.3.float32.zst",
         "points3d/patch_v_halfvec_xyz.5.3.float32.zst",
         "points3d/point_constraints.5.uint8.zst",
@@ -3676,7 +3686,7 @@ fn data_with_every_optional_column() -> SfmrData {
             ((p * 17 + y * 5 + x * 3 + c) % 256) as u8
         }));
     data.reference_observations = Some(Array1::from_vec(vec![0, 1, 0, -1, 0]));
-    data.patch_surface = default_surface(&data, 2);
+    data.patch_surface = unmeasured_surface(&data, 2);
     with_point_constraints(&mut data);
     // The per-image adjustment columns, at zero.
     data.cameras[0].per_image_adjustments = vec!["focal".into(), "principal_point".into()];

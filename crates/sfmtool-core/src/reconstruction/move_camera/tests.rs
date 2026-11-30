@@ -599,8 +599,9 @@ fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface() {
         &moved.point_set,
         crate::reconstruction::PatchFrameEdit::Compared,
     );
+    // The last point is unmeasured and stays so.
     assert_eq!(
-        counts.kept + counts.resampled,
+        counts.kept + counts.resampled + counts.stayed_unmeasured,
         report.retriangulated,
         "{counts:?}"
     );
@@ -608,5 +609,5 @@ fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface() {
         counts.unchanged > 0 && counts.kept + counts.resampled > 0,
         "{counts:?}"
     );
-    assert_eq!(counts.reset, 0, "{counts:?}");
+    assert_eq!(counts.made_unmeasured, 0, "{counts:?}");
 }

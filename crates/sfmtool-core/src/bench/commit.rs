@@ -490,10 +490,11 @@ pub(crate) fn point_record(
                 .cloned()
                 .expect("checked above")
         }),
-        // The bench holds no height field: a point the commit replaces keeps
-        // its own where its patch frame is unchanged, and is reset to the
-        // default surface where the commit moved, resized or turned it.
-        patch_heights_y_x: None,
+        // The bench holds no height field: a point the commit replaces has
+        // its rows and status carried into its new patch frame by the rule
+        // every edit follows, and a new point is unmeasured.
+        patch_height_codes_y_x: None,
+        patch_surface_status: None,
         normal_confidence: edited.has_normal_confidence().then(|| {
             if at_infinity {
                 0

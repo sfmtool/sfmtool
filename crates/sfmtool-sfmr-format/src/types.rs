@@ -808,7 +808,7 @@ pub(crate) struct OptionalPresence {
     pub(crate) patch_frame: bool,
     /// `points3d/patch_bitmaps_y_x_rgba` is present.
     pub(crate) patch_bitmaps: bool,
-    /// The patch surface (`points3d/patch_heights_y_x` and
+    /// The patch surface (`points3d/patch_height_codes_y_x` and
     /// `tracks/patch_visibility_y_x_bits`) is present.
     pub(crate) patch_surface: bool,
 }
@@ -874,7 +874,7 @@ pub const SFMR_FORMAT_VERSION: u32 = 18;
 pub const MEASUREMENTS_FORMAT_VERSION: u32 = 17;
 
 /// First `.sfmr` format version that defines the optional patch surface:
-/// `points3d/patch_heights_y_x`, `tracks/patch_visibility_y_x_bits` and the
+/// `points3d/patch_height_codes_y_x`, `tracks/patch_visibility_y_x_bits` and the
 /// `has_patch_surface` and `patch_surface_resolution` keys of
 /// `points3d/metadata.json` ([`crate::PatchSurfaceColumns`]).
 pub const PATCH_SURFACE_FORMAT_VERSION: u32 = 18;
@@ -1248,7 +1248,7 @@ pub struct SfmrData {
     /// treats each patch as the default, every texel included at height `0`
     /// and every texel's bit `1`.
     ///
-    /// On disk these are `points3d/patch_heights_y_x` and
+    /// On disk these are `points3d/patch_height_codes_y_x` and
     /// `tracks/patch_visibility_y_x_bits`, flagged by `points3d/metadata.json`'s
     /// `has_patch_surface` (version 18+). They require the patch frame. The
     /// visibility rows are per observation: the writer permutes them with the

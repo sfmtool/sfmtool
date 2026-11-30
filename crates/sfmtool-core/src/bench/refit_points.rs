@@ -556,9 +556,9 @@ pub(super) fn refit_points_in(
             points.push(status);
         }
         write_in_place(&mut out, writes);
-        // A refit point moved, so its patch is kept, resampled into its new
-        // frame or reset by the rule; a point the run left as it was keeps its
-        // rows.
+        // A refit point moved, so its patch is carried by the rule (kept,
+        // resampled into its new frame or left unmeasured); a point the run
+        // left as it was keeps its rows.
         out.point_set.carry_patch_surface_in_place(
             &recon.point_set,
             crate::reconstruction::PatchFrameEdit::Compared,

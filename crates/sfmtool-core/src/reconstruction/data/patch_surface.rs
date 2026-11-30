@@ -4,17 +4,18 @@
 //! The patch surface a reconstruction holds, and the one rule every edit
 //! follows for it.
 //!
-//! [`PointSet::patch_surface`] is the `.sfmr` pair as the format crate holds
-//! it ([`PatchSurfaceColumns`]): a height row per point and a row of visibility
-//! bits per observation, stated in each point's patch frame. An edit that
-//! produces a reconstruction from another moves the rows with their points and
-//! observations, and decides for each patch, in
-//! [`carry_patch_surface_rows`], what its rows become: kept where its frame
-//! is unchanged, where one similarity of positive scale maps every frame, or
-//! where keeping them moves the surface by less than
-//! [`PATCH_SURFACE_KEEP_TEXELS`]; otherwise the surface the old rows describe
-//! is read again from the new frame, and the patch is reset to the default
-//! surface where that loses too much of it.
+//! [`PointSet::patch_surface`] is the `.sfmr` patch surface as the format crate
+//! holds it ([`PatchSurfaceColumns`]): a height row and a status per point and
+//! a row of visibility bits per observation, stated in each point's patch
+//! frame. An edit that produces a reconstruction from another moves the rows
+//! and the status with their points and observations, and decides for each
+//! patch, in [`carry_patch_surface_rows`], what its rows become. An unmeasured
+//! patch stays unmeasured in any frame. A measured patch is kept where its
+//! frame is unchanged, where one similarity of positive scale maps every
+//! frame, or where keeping it moves the surface by less than
+//! [`PATCH_SURFACE_KEEP_TEXELS`]; otherwise the surface its rows describe is
+//! read again from the new frame, and the patch becomes unmeasured where that
+//! loses too much of it.
 //! `specs/core/reconstruction/patch-surface.md` states the rule and lists the
 //! edits.
 
@@ -26,7 +27,7 @@ use rayon::prelude::*;
 
 use sfmtool_sfmr_format::{
     point_has_patch_surface, validate_patch_surface, visibility_row_bytes, PatchSurfaceColumns,
-    PatchSurfaceContext, PATCH_HEIGHT_EXCLUDED,
+    PatchSurfaceContext, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED,
 };
 
 use super::PointSet;
@@ -44,9 +45,9 @@ mod resample;
 pub const PATCH_SURFACE_KEEP_TEXELS: f64 = 0.05;
 
 /// The share of a patch's included texels a resample must keep: a resample
-/// that leaves fewer than this share of the old included count resets the
-/// patch to the default surface, since a patch that lost most of its surface
-/// describes too little of it.
+/// that leaves fewer than this share of the old included count leaves the
+/// patch unmeasured, since a patch that lost most of its surface describes
+/// too little of it.
 pub const PATCH_SURFACE_MIN_RESAMPLED_SHARE: f64 = 0.5;
 
 /// A patch frame as a reconstruction stores it: its point's position and `w`,
@@ -80,9 +81,9 @@ impl StoredPatchFrame {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatchFrameEdit {
     /// The old and new frames are in the same space, where each patch's
-    /// surface stays: a patch keeps its rows where its frame is unchanged or
-    /// moved by less than [`PATCH_SURFACE_KEEP_TEXELS`], and is resampled
-    /// into its new frame otherwise.
+    /// surface stays: a measured patch keeps its rows where its frame is
+    /// unchanged or moved by less than [`PATCH_SURFACE_KEEP_TEXELS`], and is
+    /// resampled into its new frame otherwise.
     Compared,
     /// One similarity of positive scale maps every patch's centre, `u` and `v`
     /// alike, as [`SfmrReconstruction::apply_se3_transform`] does with a
@@ -113,25 +114,14 @@ pub struct OldPatchRows<'a> {
     pub frame: &'a StoredPatchFrame,
     /// Its height row, `R²` codes.
     pub heights: &'a [i8],
-    /// Whether every observation's visibility bits are the default row of
-    /// `heights` ([`sfmtool_sfmr_format::default_visibility_row`]): with every
-    /// code `0` as well, the rows are the default surface.
-    pub default_visibility: bool,
-}
-
-impl OldPatchRows<'_> {
-    /// Whether the rows are the default surface: every code `0` and every
-    /// observation's bits the default row, which a value with no surface
-    /// means too.
-    fn is_default_surface(&self) -> bool {
-        self.default_visibility && self.heights.iter().all(|&c| c == 0)
-    }
+    /// Its status: whether the rows state a measured surface.
+    pub status: PatchSurfaceStatus,
 }
 
 /// What [`carry_patch_surface_rows`] did with a patch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PatchSurfaceCarry {
-    /// The old rows describe the new patch, and were kept.
+    /// The old rows of a measured patch describe the new patch, and were kept.
     Keep,
     /// The patch was carried through a reflection
     /// ([`PatchFrameEdit::Reflection`]): every height negated, and every
@@ -144,10 +134,24 @@ pub enum PatchSurfaceCarry {
         /// One entry per texel of the new row, in texel order.
         sources: Vec<Option<u32>>,
     },
-    /// The patch was reset to the default surface: every texel included at
-    /// height `0` and every bit of its observations `1`, or the zero rows of a
-    /// point with no patch surface.
-    Reset,
+    /// The patch is unmeasured after the edit: it was unmeasured, or it was
+    /// measured and its surface could not be carried into the new frame. Its
+    /// rows are the default rows, every texel included at height `0` and
+    /// every bit of its observations `1`, or the zero rows of a point with no
+    /// patch surface.
+    Unmeasured,
+}
+
+impl PatchSurfaceCarry {
+    /// The status the patch has after the edit: unmeasured for
+    /// [`Self::Unmeasured`], measured for every other carry, which only a
+    /// measured patch is given.
+    pub fn status(&self) -> PatchSurfaceStatus {
+        match self {
+            Self::Unmeasured => PatchSurfaceStatus::Unmeasured,
+            _ => PatchSurfaceStatus::Measured,
+        }
+    }
 }
 
 /// The height row of one patch after an edit, written into `heights` (`R²`
@@ -155,28 +159,30 @@ pub enum PatchSurfaceCarry {
 ///
 /// `old` is the patch's rows before the edit, at the same resolution, or
 /// `None` where the edit cannot say which old patch the new one is (a new
-/// point, or a resolution that changed). Where the new patch has a patch
-/// surface, the old one had one, and both are finite or both at infinity:
+/// point, or a resolution that changed). Where the old patch is measured, the
+/// new patch has a patch surface, the old one had one, and both are finite or
+/// both at infinity:
 ///
 /// - for [`PatchFrameEdit::Reflection`] a finite patch's codes are negated
 ///   ([`PatchSurfaceCarry::Reflected`]) and a patch at infinity keeps them;
 /// - the rows are kept where the frames are equal, where `edit` is
 ///   [`PatchFrameEdit::PositiveSimilarity`], or, for
-///   [`PatchFrameEdit::Compared`], where they are the default surface (which
-///   says the same in any frame, as a value with no surface does) or the old
-///   codes read in the new frame put every included texel less than
-///   [`PATCH_SURFACE_KEEP_TEXELS`] new texel widths from its old place;
+///   [`PatchFrameEdit::Compared`], where the old codes read in the new frame
+///   put every included texel less than [`PATCH_SURFACE_KEEP_TEXELS`] new
+///   texel widths from its old place;
 /// - otherwise, for [`PatchFrameEdit::Compared`], the surface the old rows
 ///   describe in space is read again from the new frame along its normal
 ///   (directions onto the old patch's tangent plane at infinity), a texel the
 ///   old surface does not cover excluded and the heights measured from the
-///   new centre. The result is kept unless it has fewer than
-///   [`PATCH_SURFACE_MIN_RESAMPLED_SHARE`] of the old included texels or no
-///   included centre texel.
+///   new centre, whatever the old codes hold. The result is kept unless it
+///   has fewer than [`PATCH_SURFACE_MIN_RESAMPLED_SHARE`] of the old included
+///   texels or no included centre texel.
 ///
-/// Every other patch is reset: every code `0`, which is every texel included
-/// at height `0` for a point with a patch surface and the zero row for a
-/// point with none.
+/// Each of those leaves the patch measured. Every other patch, an unmeasured
+/// one among them, is unmeasured after the edit
+/// ([`PatchSurfaceCarry::Unmeasured`]): every code `0`, which is every texel
+/// included at height `0` for a point with a patch surface and the zero row
+/// for a point with none.
 ///
 /// This and [`carry_visibility_row`] are the one place that decides what an
 /// edit does to a patch's surface; every edit that produces a reconstruction
@@ -187,6 +193,7 @@ pub enum PatchSurfaceCarry {
 ///     carry_patch_surface_rows, OldPatchRows, PatchFrameEdit, PatchSurfaceCarry,
 ///     StoredPatchFrame,
 /// };
+/// use sfmtool_sfmr_format::PatchSurfaceStatus;
 /// let old = StoredPatchFrame {
 ///     position: [0.0, 0.0, 5.0],
 ///     w: 1.0,
@@ -194,16 +201,16 @@ pub enum PatchSurfaceCarry {
 ///     v: [0.0, 0.1, 0.0],
 /// };
 /// let rows = [-128i8, 3, 5, 0];
-/// let rows_of = |frame| OldPatchRows { frame, heights: &rows, default_visibility: false };
+/// let rows_of = |frame| OldPatchRows { frame, heights: &rows, status: PatchSurfaceStatus::Measured };
 /// let mut heights = [0i8; 4];
 /// // A move of a thousandth of a texel along `u` keeps the rows.
 /// let nudged = StoredPatchFrame { position: [0.0001, 0.0, 5.0], ..old };
 /// let carry = carry_patch_surface_rows(Some(rows_of(&old)), &nudged, PatchFrameEdit::Compared, &mut heights);
 /// assert_eq!((carry, heights), (PatchSurfaceCarry::Keep, rows));
-/// // A move off the patch's square leaves none of its surface: reset.
+/// // A move off the patch's square leaves none of its surface: unmeasured.
 /// let moved = StoredPatchFrame { position: [1.0, 0.0, 5.0], ..old };
 /// let carry = carry_patch_surface_rows(Some(rows_of(&old)), &moved, PatchFrameEdit::Compared, &mut heights);
-/// assert_eq!((carry, heights), (PatchSurfaceCarry::Reset, [0; 4]));
+/// assert_eq!((carry, heights), (PatchSurfaceCarry::Unmeasured, [0; 4]));
 /// ```
 pub fn carry_patch_surface_rows(
     old: Option<OldPatchRows<'_>>,
@@ -212,14 +219,15 @@ pub fn carry_patch_surface_rows(
     heights: &mut [i8],
 ) -> PatchSurfaceCarry {
     let comparable = old.filter(|old| {
-        old.heights.len() == heights.len()
+        old.status == PatchSurfaceStatus::Measured
+            && old.heights.len() == heights.len()
             && new.has_patch_surface()
             && old.frame.has_patch_surface()
             && (old.frame.w == 0.0) == (new.w == 0.0)
     });
     let Some(old) = comparable else {
         heights.fill(0);
-        return PatchSurfaceCarry::Reset;
+        return PatchSurfaceCarry::Unmeasured;
     };
     let (frame, row) = (old.frame, old.heights);
     if edit == PatchFrameEdit::Reflection {
@@ -232,11 +240,7 @@ pub fn carry_patch_surface_rows(
         }
         return PatchSurfaceCarry::Reflected;
     }
-    // The default surface says the same in any frame, as a value with no
-    // surface does, so a moved frame keeps it rather than reading the old
-    // square as a measured surface.
-    let default = edit == PatchFrameEdit::Compared && old.is_default_surface();
-    if edit == PatchFrameEdit::PositiveSimilarity || frame == new || default {
+    if edit == PatchFrameEdit::PositiveSimilarity || frame == new {
         heights.copy_from_slice(row);
         return PatchSurfaceCarry::Keep;
     }
@@ -246,11 +250,12 @@ pub fn carry_patch_surface_rows(
         }
     }
     heights.fill(0);
-    PatchSurfaceCarry::Reset
+    PatchSurfaceCarry::Unmeasured
 }
 
-/// [`carry_patch_surface_rows`] for a frame that changed in the same space:
-/// `Keep` or `Resample` with `heights` written, or `None` for a reset.
+/// [`carry_patch_surface_rows`] for a measured patch whose frame changed in
+/// the same space: `Keep` or `Resample` with `heights` written, or `None`
+/// where the patch becomes unmeasured.
 fn keep_or_resample(
     old: &StoredPatchFrame,
     row: &[i8],
@@ -291,8 +296,9 @@ fn keep_or_resample(
 /// resampled, at each included texel the old bit of the texel its height was
 /// read from ([`PatchSurfaceCarry::Resample`]) and `0` at every excluded one.
 /// Otherwise the default row: `1` at every included texel of `heights`, the
-/// patch's new height row, for a point with a patch surface, and the zero row
-/// for an observation of a point with none.
+/// patch's new height row, for a point with a patch surface (every texel, for
+/// an unmeasured patch), and the zero row for an observation of a point with
+/// none.
 ///
 /// The observation half of [`carry_patch_surface_rows`]: `carry` is what that
 /// returned for the observation's patch.
@@ -331,30 +337,6 @@ pub fn carry_visibility_row(
             }
         }
     }
-}
-
-/// Whether every observation of point `p` of `set` has the default row of
-/// `heights` in `bits` (`row_bytes` a row); read only for a height row of
-/// zeros, where it decides whether the rows are the default surface, and
-/// `false` for any other row.
-fn default_visibility_of(
-    set: &PointSet,
-    p: usize,
-    heights: &[i8],
-    bits: &[u8],
-    row_bytes: usize,
-) -> bool {
-    if heights.iter().any(|&c| c != 0) {
-        return false;
-    }
-    let (Some(&first), Some(&end)) = (
-        set.observation_offsets.get(p),
-        set.observation_offsets.get(p + 1),
-    ) else {
-        return false;
-    };
-    let default = sfmtool_sfmr_format::default_visibility_row(heights);
-    (first..end).all(|k| bits.get(k * row_bytes..(k + 1) * row_bytes) == Some(&default[..]))
 }
 
 impl PointSet {
@@ -408,8 +390,9 @@ impl PointSet {
     }
 
     /// Give this set, which an edit built from `old`, the patch surface the
-    /// edit leaves: `old`'s rows moved with their points and observations,
-    /// and each patch kept, resampled or reset by [`carry_patch_surface_rows`].
+    /// edit leaves: `old`'s rows and statuses moved with their points and
+    /// observations, and each patch kept, resampled or left unmeasured by
+    /// [`carry_patch_surface_rows`].
     ///
     /// `point_rows[q]` is the point of `old` that new point `q` is, `None` for
     /// a point the edit cannot trace to one, and `observation_rows[k]` the
@@ -421,10 +404,10 @@ impl PointSet {
     /// Where `old` holds no surface, or this set has no patch frame, the set
     /// holds none. Where this set's saved bitmaps
     /// ([`Self::saved_patch_bitmap_resolution`]) are at another resolution than
-    /// `old`'s surface, every patch is reset at the bitmaps' resolution, since
-    /// the field and the bitmap share one texel grid. Where every point and
-    /// observation is the old one in its old place and every patch is kept,
-    /// the set shares `old`'s columns.
+    /// `old`'s surface, every patch is unmeasured at the bitmaps' resolution,
+    /// since the field and the bitmap share one texel grid. Where every point
+    /// and observation is the old one in its old place and every patch is
+    /// kept, the set shares `old`'s columns.
     ///
     /// The patches are carried in parallel, and `progress` counts them. A
     /// resample costs a few dozen microseconds a patch, so a pass over a
@@ -456,10 +439,15 @@ impl PointSet {
             return Ok(());
         };
         let same_resolution = r == old_r;
-        let old_heights = old_surface.heights_y_x.as_standard_layout();
+        let old_heights = old_surface.height_codes_y_x.as_standard_layout();
         let old_heights = old_heights.as_slice().expect("standard layout");
         let old_bits = old_surface.visibility_y_x_bits.as_standard_layout();
         let old_bits = old_bits.as_slice().expect("standard layout");
+        let old_status = |p: usize| {
+            old_surface
+                .status_of(p)
+                .unwrap_or(PatchSurfaceStatus::Unmeasured)
+        };
         let old_n = old_heights.len() / texels.max(1);
         let old_m = old_bits.len() / row_bytes.max(1);
         let point_row = |q: usize| point_rows.get(q).copied().flatten().filter(|&p| p < old_n);
@@ -477,18 +465,15 @@ impl PointSet {
                 }
                 let old_patch = point_row(q).filter(|_| same_resolution).and_then(|p| {
                     let row = &old_heights[p * texels..(p + 1) * texels];
-                    let default_visibility =
-                        default_visibility_of(old, p, row, old_bits, row_bytes);
-                    old.stored_patch_frame(p)
-                        .map(|f| (f, row, default_visibility))
+                    old.stored_patch_frame(p).map(|f| (f, row, old_status(p)))
                 });
                 let carry = carry_patch_surface_rows(
                     old_patch
                         .as_ref()
-                        .map(|(frame, heights, default_visibility)| OldPatchRows {
+                        .map(|(frame, heights, status)| OldPatchRows {
                             frame,
                             heights,
-                            default_visibility: *default_visibility,
+                            status: *status,
                         }),
                     frame,
                     edit,
@@ -530,16 +515,22 @@ impl PointSet {
                     row,
                 );
             });
-        if same_resolution && heights == old_heights && bits == old_bits {
+        let status: Vec<u8> = carries.iter().map(|c| c.status().code()).collect();
+        if same_resolution
+            && heights == old_heights
+            && bits == old_bits
+            && old_surface.status.as_slice() == Some(&status[..])
+        {
             self.patch_surface = Some(Arc::clone(old_surface));
             return Ok(());
         }
         self.patch_surface = Some(Arc::new(PatchSurfaceColumns {
             resolution: r,
-            heights_y_x: Array3::from_shape_vec((n, r, r), heights)
+            height_codes_y_x: Array3::from_shape_vec((n, r, r), heights)
                 .expect("one row of R² codes per point"),
             visibility_y_x_bits: Array2::from_shape_vec((m, row_bytes), bits)
                 .expect("one row of visibility bytes per observation"),
+            status: status.into(),
         }));
         Ok(())
     }
@@ -563,14 +554,14 @@ impl PointSet {
         self.carry_patch_surface(old, &point_rows, &observation_rows, edit, progress)
     }
 
-    /// Reset every patch to the default surface at the resolution of the
-    /// bitmaps a save writes ([`Self::saved_patch_bitmap_resolution`]), where
-    /// that differs from the surface's: the field and the bitmap share one
-    /// texel grid, and a grid of another size says nothing about the old
-    /// field's texels. For a writer that replaces the bitmap column. Nothing
-    /// changes where the resolutions agree, where there are no saved bitmaps,
-    /// or where the set holds no surface.
-    pub fn reset_patch_surface_to_bitmap_resolution(&mut self) {
+    /// Make every patch unmeasured at the resolution of the bitmaps a save
+    /// writes ([`Self::saved_patch_bitmap_resolution`]), where that differs
+    /// from the surface's: the field and the bitmap share one texel grid, and
+    /// a grid of another size says nothing about the old field's texels. For
+    /// a writer that replaces the bitmap column. Nothing changes where the
+    /// resolutions agree, where there are no saved bitmaps, or where the set
+    /// holds no surface.
+    pub fn make_patch_surface_unmeasured_at_bitmap_resolution(&mut self) {
         let (Some(surface), Some(r)) = (
             self.patch_surface.as_deref(),
             self.saved_patch_bitmap_resolution(),
@@ -623,13 +614,15 @@ pub(crate) mod test_support {
     use crate::reconstruction::SfmrReconstruction;
 
     /// Give `recon` patch frames where it has none (point 2, where there is
-    /// one, with no patch) and a patch surface at resolution `r` whose every
-    /// row differs from the default: each patch with a patch surface excludes
-    /// some texels and holds heights other than `0` (only `0` at infinity),
-    /// and each of its observations has bits `0` at some included texels.
-    /// Every value is set by hand from the point and observation index, so a
-    /// row that moved to another point or observation, or was reset, reads
-    /// differently. `r` is at least 2.
+    /// one, with no patch) and a patch surface at resolution `r`. Every point
+    /// with a patch surface is measured, except the last point of two or more,
+    /// which is unmeasured with the default rows. Each measured
+    /// patch excludes some texels and holds heights other than `0` (only `0`
+    /// at infinity), and each of its observations has bits `0` at some
+    /// included texels. Every value is set by hand from the point and
+    /// observation index, so a row that moved to another point or
+    /// observation, or was left unmeasured, reads differently. `r` is at
+    /// least 2.
     pub(crate) fn with_test_patch_surface(recon: &mut SfmrReconstruction, r: usize) {
         let set = &mut recon.point_set;
         let n = set.points.len();
@@ -658,11 +651,13 @@ pub(crate) mod test_support {
             .map(|(y, x)| y * r + x)
             .collect();
         let mut heights = vec![0i8; n * texels];
+        let mut status = vec![PatchSurfaceStatus::Unmeasured.code(); n];
         for p in 0..n {
             let frame = set.stored_patch_frame(p).expect("the frame was just given");
-            if !frame.has_patch_surface() {
+            if !frame.has_patch_surface() || (n > 1 && p + 1 == n) {
                 continue;
             }
+            status[p] = PatchSurfaceStatus::Measured.code();
             for i in 0..texels {
                 heights[p * texels + i] = if i % 4 == p % 4 && !centre.contains(&i) {
                     PATCH_HEIGHT_EXCLUDED
@@ -676,12 +671,13 @@ pub(crate) mod test_support {
         let mut bits = vec![0u8; set.tracks.len() * row_bytes];
         for (j, t) in set.tracks.iter().enumerate() {
             let p = t.point_index as usize;
+            let measured = status[p] == PatchSurfaceStatus::Measured.code();
             for i in 0..texels {
                 if heights[p * texels + i] != PATCH_HEIGHT_EXCLUDED
                     && set
                         .stored_patch_frame(p)
                         .is_some_and(|f| f.has_patch_surface())
-                    && (i + j) % 3 != 0
+                    && (!measured || (i + j) % 3 != 0)
                 {
                     bits[j * row_bytes + i / 8] |= 1 << (i % 8);
                 }
@@ -689,12 +685,21 @@ pub(crate) mod test_support {
         }
         set.patch_surface = Some(Arc::new(PatchSurfaceColumns {
             resolution: r,
-            heights_y_x: Array3::from_shape_vec((n, r, r), heights).unwrap(),
+            height_codes_y_x: Array3::from_shape_vec((n, r, r), heights).unwrap(),
             visibility_y_x_bits: Array2::from_shape_vec((set.tracks.len(), row_bytes), bits)
                 .unwrap(),
+            status: status.into(),
         }));
         set.validate_patch_surface()
             .expect("the test surface keeps the format's rules");
+    }
+
+    /// Point `p`'s status.
+    pub(crate) fn surface_status(set: &PointSet, p: usize) -> PatchSurfaceStatus {
+        set.patch_surface()
+            .expect("a patch surface")
+            .status_of(p)
+            .expect("a status the format defines")
     }
 
     /// Point `p`'s height row and the bits of each of its observations, in
@@ -702,7 +707,7 @@ pub(crate) mod test_support {
     pub(crate) fn surface_rows(set: &PointSet, p: usize) -> (Vec<i8>, Vec<Vec<u8>>) {
         let s = set.patch_surface().expect("a patch surface");
         let heights = s
-            .heights_y_x
+            .height_codes_y_x
             .index_axis(ndarray::Axis(0), p)
             .iter()
             .copied()
@@ -713,8 +718,9 @@ pub(crate) mod test_support {
         (heights, bits)
     }
 
-    /// The default rows of point `p` of `set`, for its frame and its
-    /// observation count.
+    /// The rows of point `p` of `set` as an unmeasured point holds them, for
+    /// its frame and its observation count: the default rows, or zero rows
+    /// for a point with no patch surface.
     pub(crate) fn default_rows(set: &PointSet, p: usize) -> (Vec<i8>, Vec<Vec<u8>>) {
         let r = set.patch_surface().expect("a patch surface").resolution;
         let heights = vec![0i8; r * r];
@@ -730,38 +736,26 @@ pub(crate) mod test_support {
 
     /// How [`assert_carried_in_place`] found an edit's patches with a patch
     /// surface: `unchanged` with the same frame, and of the rest how many
-    /// were kept, reflected, resampled and reset.
+    /// measured patches were kept, reflected, resampled and made unmeasured,
+    /// and how many unmeasured patches stayed unmeasured.
     #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
     pub(crate) struct CarryCounts {
         pub(crate) unchanged: usize,
         pub(crate) kept: usize,
         pub(crate) reflected: usize,
         pub(crate) resampled: usize,
-        pub(crate) reset: usize,
-    }
-
-    /// The rows of a patch with frame `frame`, height row `heights` and its
-    /// observations' bits `bits`, as [`carry_patch_surface_rows`] reads them.
-    pub(crate) fn old_rows<'a>(
-        frame: &'a StoredPatchFrame,
-        heights: &'a [i8],
-        bits: &[Vec<u8>],
-    ) -> OldPatchRows<'a> {
-        let default = sfmtool_sfmr_format::default_visibility_row(heights);
-        OldPatchRows {
-            frame,
-            heights,
-            default_visibility: bits.iter().all(|b| *b == default),
-        }
+        pub(crate) made_unmeasured: usize,
+        pub(crate) stayed_unmeasured: usize,
     }
 
     /// For an edit that keeps every point and observation in its place: each
     /// point whose patch frame is unchanged (or every point, for `edit`
-    /// [`PatchFrameEdit::PositiveSimilarity`]) holds exactly its old rows,
-    /// and every other the rows [`carry_patch_surface_rows`] and
-    /// [`carry_visibility_row`] give from its old frame and rows: its old rows
-    /// where they were kept, the default rows where it was reset; the surface
-    /// keeps the format's rules. Returns what was done to the patches.
+    /// [`PatchFrameEdit::PositiveSimilarity`]) holds exactly its old rows and
+    /// status, and every other the rows and status
+    /// [`carry_patch_surface_rows`] and [`carry_visibility_row`] give from its
+    /// old frame, rows and status: its old rows where they were kept, the
+    /// default rows where it is unmeasured; the surface keeps the format's
+    /// rules. Returns what was done to the patches.
     pub(crate) fn assert_carried_in_place(
         before: &PointSet,
         after: &PointSet,
@@ -781,11 +775,14 @@ pub(crate) mod test_support {
             let old = before.stored_patch_frame(p).unwrap();
             let new = after.stored_patch_frame(p).unwrap();
             let (old_heights, old_bits) = surface_rows(before, p);
+            let old_status = surface_status(before, p);
             let actual = surface_rows(after, p);
+            let actual_status = surface_status(after, p);
             if edit == PatchFrameEdit::PositiveSimilarity
                 || (old == new && edit == PatchFrameEdit::Compared)
             {
                 assert_eq!(actual, (old_heights, old_bits), "point {p}: unchanged");
+                assert_eq!(actual_status, old_status, "point {p}: unchanged");
                 if new.has_patch_surface() {
                     counts.unchanged += 1;
                 }
@@ -793,7 +790,11 @@ pub(crate) mod test_support {
             }
             let mut heights = vec![0i8; old_heights.len()];
             let carry = carry_patch_surface_rows(
-                Some(old_rows(&old, &old_heights, &old_bits)),
+                Some(OldPatchRows {
+                    frame: &old,
+                    heights: &old_heights,
+                    status: old_status,
+                }),
                 &new,
                 edit,
                 &mut heights,
@@ -809,16 +810,23 @@ pub(crate) mod test_support {
             let expected = match carry {
                 PatchSurfaceCarry::Keep => (old_heights, old_bits),
                 PatchSurfaceCarry::Reflected => (heights, old_bits),
-                PatchSurfaceCarry::Reset => default_rows(after, p),
+                PatchSurfaceCarry::Unmeasured => default_rows(after, p),
                 PatchSurfaceCarry::Resample { .. } => (heights, bits),
             };
             assert_eq!(actual, expected, "point {p}: {carry:?}");
+            assert_eq!(actual_status, carry.status(), "point {p}: {carry:?}");
+            if old_status == PatchSurfaceStatus::Unmeasured {
+                assert_eq!(carry, PatchSurfaceCarry::Unmeasured, "point {p}");
+            }
             if new.has_patch_surface() {
                 match carry {
                     PatchSurfaceCarry::Keep => counts.kept += 1,
                     PatchSurfaceCarry::Reflected => counts.reflected += 1,
                     PatchSurfaceCarry::Resample { .. } => counts.resampled += 1,
-                    PatchSurfaceCarry::Reset => counts.reset += 1,
+                    PatchSurfaceCarry::Unmeasured if old_status == PatchSurfaceStatus::Measured => {
+                        counts.made_unmeasured += 1
+                    }
+                    PatchSurfaceCarry::Unmeasured => counts.stayed_unmeasured += 1,
                 }
             }
         }

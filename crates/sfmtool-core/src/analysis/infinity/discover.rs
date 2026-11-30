@@ -758,8 +758,8 @@ impl SfmrReconstruction {
         }
 
         recon.rebuild_derived_fields();
-        // The existing points keep their rows; an appended bearing gets the
-        // default surface, and so do its observations.
+        // The existing points keep their rows and status; an appended bearing
+        // is unmeasured, with the default rows for it and its observations.
         // The pass stops only for a cancelled progress, and `Progress::none()`
         // is never cancelled.
         let _ = recon.point_set.carry_patch_surface_in_place(

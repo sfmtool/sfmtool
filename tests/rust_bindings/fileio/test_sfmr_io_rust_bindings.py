@@ -46,8 +46,9 @@ ARRAY_KEYS = (
     "patch_u_halfvec_xyz",
     "patch_v_halfvec_xyz",
     "patch_bitmaps_y_x_rgba",
-    "patch_heights_y_x",
+    "patch_height_codes_y_x",
     "patch_visibility_y_x_bits",
+    "patch_surface_status",
     "image_indexes",
     "feature_indexes",
     "keypoints_xy",
@@ -496,18 +497,19 @@ class TestReferenceObservations:
         assert read_sfmr_metadata(out)["version"] == 18
 
 
-# ── The patch surface (points3d/patch_heights_y_x,
-#    tracks/patch_visibility_y_x_bits) ──────────────────────────────────────
+# ── The patch surface (points3d/patch_height_codes_y_x,
+#    points3d/patch_surface_status, tracks/patch_visibility_y_x_bits) ──────
 
 _EXCLUDED = -128
 
 
-def _surface_columns(data: dict) -> tuple[np.ndarray, np.ndarray]:
+def _surface_columns(data: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """A patch surface for ``data``'s points at its bitmaps' resolution: every
-    even point excludes its four corner texels and holds a height code per
-    texel, the rest are default, and a point with no patch surface has zero
-    rows; each observation's bits are its point's included texels, packed
-    least significant bit first in texel order."""
+    even point with a patch surface is measured, excludes its four corner
+    texels and holds a height code per texel, the rest are unmeasured with
+    the default rows, and a point with no patch surface has zero rows; each
+    observation's bits are its point's included texels, packed least
+    significant bit first in texel order."""
     n_pts = data["positions_xyzw"].shape[0]
     r = data["patch_bitmaps_y_x_rgba"].shape[1]
     heights = np.zeros((n_pts, r, r), dtype=np.int8)
@@ -519,107 +521,201 @@ def _surface_columns(data: dict) -> tuple[np.ndarray, np.ndarray]:
     included = (heights != _EXCLUDED).reshape(n_pts, r * r)
     included[~points_with_a_patch_surface(data)] = False
     bits = np.packbits(included[data["point_indexes"]], axis=1, bitorder="little")
-    return heights, bits
+    status = np.zeros(n_pts, dtype=np.uint8)
+    status[::2] = 1
+    status[~points_with_a_patch_surface(data)] = 0
+    # An unmeasured point has every texel included, so every bit 1.
+    unmeasured = (status == 0) & points_with_a_patch_surface(data)
+    heights[unmeasured] = 0
+    full = np.packbits(np.ones(r * r, dtype=bool), bitorder="little")
+    bits[unmeasured[data["point_indexes"]]] = full
+    return heights, bits, status
+
+
+_KEYS = ("patch_height_codes_y_x", "patch_visibility_y_x_bits", "patch_surface_status")
+
+
+def _with_surface(data: dict, columns) -> dict:
+    return dict(data, **dict(zip(_KEYS, columns)))
+
+
+def _rewrite_entry(good: Path, bad: Path, prefix: str, edit) -> None:
+    """Copy ``good`` to ``bad`` with the decompressed entry whose name starts
+    with ``prefix`` passed through ``edit``."""
+    import zipfile
+    from compression import zstd
+
+    with zipfile.ZipFile(good) as zin, zipfile.ZipFile(bad, "w") as zout:
+        for info in zin.infolist():
+            raw = zin.read(info)
+            if info.filename.startswith(prefix):
+                edited = bytearray(zstd.decompress(raw))
+                edit(edited)
+                raw = zstd.compress(bytes(edited))
+            zout.writestr(info.filename, raw, compress_type=zipfile.ZIP_STORED)
 
 
 class TestPatchSurface:
-    """The patch surface reads and writes as two flat columns, given together
-    or not at all; the format crate refuses what breaks its rules, and a
-    reconstruction loads a file that holds it and saves it back."""
+    """The patch surface reads and writes as three flat columns, given
+    together or not at all; the format crate refuses what breaks its rules,
+    and a reconstruction loads a file that holds it and saves it back."""
 
     def test_round_trip(self, embedded_patches_sfmr, tmp_path):
         data = read_sfmr(embedded_patches_sfmr)
-        assert data["patch_heights_y_x"] is None
-        assert data["patch_visibility_y_x_bits"] is None
-        heights, bits = _surface_columns(data)
+        for key in _KEYS:
+            assert data[key] is None
+        heights, bits, status = _surface_columns(data)
         assert bits.shape[1] == 2  # 4 x 4 texels, 16 bits
-        data["patch_heights_y_x"], data["patch_visibility_y_x_bits"] = heights, bits
+        assert (status == 0).any() and (status == 1).any()
+        data = _with_surface(data, (heights, bits, status))
 
         out = tmp_path / "surface.sfmr"
         write_sfmr(out, data, skip_recompute_depth_stats=True)
         again = read_sfmr(out)
-        assert again["patch_heights_y_x"].dtype == np.int8
+        assert again["patch_height_codes_y_x"].dtype == np.int8
         assert again["patch_visibility_y_x_bits"].dtype == np.uint8
+        assert again["patch_surface_status"].dtype == np.uint8
         _assert_columns_identical(data, again)
+        np.testing.assert_array_equal(again["patch_surface_status"], status)
         assert verify_sfmr(out) == (True, [])
         assert read_sfmr_metadata(out)["version"] == 18
 
-    def test_one_without_the_other_is_refused(self, embedded_patches_sfmr, tmp_path):
+        # The file states its legend and codings, verbatim.
+        import json
+        import zipfile
+        from compression import zstd
+
+        with zipfile.ZipFile(out) as z:
+            points3d = json.loads(zstd.decompress(z.read("points3d/metadata.json.zst")))
+            tracks = json.loads(zstd.decompress(z.read("tracks/metadata.json.zst")))
+        assert points3d["patch_surface_status_names"] == ["unmeasured", "measured"]
+        assert points3d["patch_height_coding"] == {
+            "excluded_code": -128,
+            "excluded": "a texel holding excluded_code is not part of the patch "
+            "and has no height",
+            "formula": "height = code * (32 + abs(code)) / 20193 as a real number, "
+            "for each code from -127 to 127",
+            "unit": "patch half-extents sqrt(|cross(u, v)|), measured from the flat "
+            "patch square along the patch normal normalize(cross(u, v)), where u and v "
+            "are the point's rows of patch_u_halfvec_xyz and patch_v_halfvec_xyz",
+        }
+        assert set(tracks["patch_visibility_coding"]) == {
+            "bit_index",
+            "bit_order",
+            "padding",
+            "meaning",
+        }
+
+    def test_any_without_the_others_is_refused(self, embedded_patches_sfmr, tmp_path):
         data = read_sfmr(embedded_patches_sfmr)
-        heights, bits = _surface_columns(data)
-        for given in (
-            {"patch_heights_y_x": heights},
-            {"patch_visibility_y_x_bits": bits},
-        ):
-            with pytest.raises(ValueError, match="given together or not at all"):
+        columns = dict(zip(_KEYS, _surface_columns(data)))
+        for left_out in _KEYS:
+            given = {k: v for k, v in columns.items() if k != left_out}
+            with pytest.raises(ValueError, match=f"was given without '{left_out}'"):
                 write_sfmr(tmp_path / "bad.sfmr", dict(data, **given))
+        for key in _KEYS:
+            with pytest.raises(ValueError, match="given together or not at all"):
+                write_sfmr(tmp_path / "bad.sfmr", dict(data, **{key: columns[key]}))
 
     def test_a_wrong_dtype_names_the_key(self, embedded_patches_sfmr, tmp_path):
         data = read_sfmr(embedded_patches_sfmr)
-        heights, bits = _surface_columns(data)
-        bad = dict(
-            data,
-            patch_heights_y_x=heights.astype(np.uint8),
-            patch_visibility_y_x_bits=bits,
-        )
-        with pytest.raises(TypeError, match="'patch_heights_y_x' must be a 3D int8"):
+        heights, bits, status = _surface_columns(data)
+        bad = _with_surface(data, (heights.astype(np.uint8), bits, status))
+        with pytest.raises(
+            TypeError, match="'patch_height_codes_y_x' must be a 3D int8"
+        ):
+            write_sfmr(tmp_path / "bad.sfmr", bad)
+        bad = _with_surface(data, (heights, bits, status.astype(np.int8)))
+        with pytest.raises(
+            TypeError, match="'patch_surface_status' must be a 1D uint8"
+        ):
+            write_sfmr(tmp_path / "bad.sfmr", bad)
+        bad = _with_surface(data, (heights, bits, status[:-1]))
+        with pytest.raises(ValueError, match="patch_surface_status has shape"):
             write_sfmr(tmp_path / "bad.sfmr", bad)
 
     def test_the_writer_refuses_what_the_format_refuses(
         self, embedded_patches_sfmr, tmp_path
     ):
         data = read_sfmr(embedded_patches_sfmr)
-        heights, bits = _surface_columns(data)
+        heights, bits, status = _surface_columns(data)
         # Every even point excludes texel (0, 0); set its observations' bit.
-        bits[data["point_indexes"] % 2 == 0, 0] |= 1
+        bad_bits = bits.copy()
+        bad_bits[data["point_indexes"] % 2 == 0, 0] |= 1
         out = tmp_path / "bad.sfmr"
         with pytest.raises(ValueError, match="an excluded texel's bit is 0"):
-            write_sfmr(
-                out,
-                dict(data, patch_heights_y_x=heights, patch_visibility_y_x_bits=bits),
-            )
+            write_sfmr(out, _with_surface(data, (heights, bad_bits, status)))
+        two = status.copy()
+        two[0] = 2
+        with pytest.raises(ValueError, match="point 0 is 2, not 0 .unmeasured. or 1"):
+            write_sfmr(out, _with_surface(data, (heights, bits, two)))
+        # Point 0 is measured; marked unmeasured, its rows are not the default.
+        lost = status.copy()
+        lost[0] = 0
+        with pytest.raises(ValueError, match="point 0 is unmeasured and holds"):
+            write_sfmr(out, _with_surface(data, (heights, bits, lost)))
         assert not out.exists()
 
     def test_the_reader_refuses_what_the_format_refuses(
         self, embedded_patches_sfmr, tmp_path
     ):
-        import zipfile
-        from compression import zstd
-
         data = read_sfmr(embedded_patches_sfmr)
-        heights, bits = _surface_columns(data)
-        data["patch_heights_y_x"], data["patch_visibility_y_x_bits"] = heights, bits
+        heights, bits, status = _surface_columns(data)
+        data = _with_surface(data, (heights, bits, status))
         good = tmp_path / "good.sfmr"
         write_sfmr(good, data)
         even = int(np.flatnonzero(data["point_indexes"] % 2 == 0)[0])
-        bad = tmp_path / "bad.sfmr"
-        with zipfile.ZipFile(good) as zin, zipfile.ZipFile(bad, "w") as zout:
-            for info in zin.infolist():
-                raw = zin.read(info)
-                if info.filename.startswith("tracks/patch_visibility_y_x_bits."):
-                    edited = bytearray(zstd.decompress(raw))
-                    edited[even * 2] |= 1
-                    raw = zstd.compress(bytes(edited))
-                zout.writestr(info.filename, raw, compress_type=zipfile.ZIP_STORED)
-        with pytest.raises(OSError, match="an excluded texel's bit is 0"):
-            read_sfmr(bad)
-        ok, errors = verify_sfmr(bad)
-        assert not ok
-        assert any("an excluded texel's bit is 0" in e for e in errors), errors
+
+        def set_bit(raw):
+            raw[even * 2] |= 1
+
+        def set_two(raw):
+            raw[0] = 2
+
+        def clear_unmeasured(raw):
+            # Point 1 is unmeasured; its observations' bit at texel 0 goes to 0.
+            (j,) = np.flatnonzero(data["point_indexes"] == 1)[:1]
+            raw[int(j) * 2] &= 0xFE
+
+        for prefix, edit, message in [
+            (
+                "tracks/patch_visibility_y_x_bits.",
+                set_bit,
+                "an excluded texel's bit is 0",
+            ),
+            (
+                "points3d/patch_surface_status.",
+                set_two,
+                "point 0 is 2, past the 2 names its legend gives",
+            ),
+            (
+                "tracks/patch_visibility_y_x_bits.",
+                clear_unmeasured,
+                "point 1 is unmeasured",
+            ),
+        ]:
+            bad = tmp_path / "bad.sfmr"
+            _rewrite_entry(good, bad, prefix, edit)
+            with pytest.raises(OSError, match=message):
+                read_sfmr(bad)
+            ok, errors = verify_sfmr(bad)
+            assert not ok
+            assert any(message in e for e in errors), errors
 
     def test_a_reconstruction_loads_it_and_saves_it_back(
         self, embedded_patches_sfmr, tmp_path
     ):
         data = read_sfmr(embedded_patches_sfmr)
-        heights, bits = _surface_columns(data)
-        data["patch_heights_y_x"], data["patch_visibility_y_x_bits"] = heights, bits
+        heights, bits, status = _surface_columns(data)
+        data = _with_surface(data, (heights, bits, status))
         out = Path(embedded_patches_sfmr).with_name("surface.sfmr")
         write_sfmr(out, data)
         recon = SfmrReconstruction.load(out)
         assert recon.patch_surface_resolution == heights.shape[1]
         for got, expected in [
-            (recon.patch_heights_y_x, heights),
+            (recon.patch_height_codes_y_x, heights),
             (recon.patch_visibility_y_x_bits, bits),
+            (recon.patch_surface_status, status),
         ]:
             np.testing.assert_array_equal(got, expected)
             assert got.dtype == expected.dtype
@@ -629,15 +725,18 @@ class TestPatchSurface:
         recon.save(resaved)
         assert read_sfmr_content_hash(resaved) == read_sfmr_content_hash(out)
         again = read_sfmr(resaved)
-        np.testing.assert_array_equal(again["patch_heights_y_x"], heights)
+        np.testing.assert_array_equal(again["patch_height_codes_y_x"], heights)
         np.testing.assert_array_equal(again["patch_visibility_y_x_bits"], bits)
+        np.testing.assert_array_equal(again["patch_surface_status"], status)
         built = SfmrReconstruction.from_data(out.parent, data)
-        np.testing.assert_array_equal(built.patch_heights_y_x, heights)
+        np.testing.assert_array_equal(built.patch_height_codes_y_x, heights)
+        np.testing.assert_array_equal(built.patch_surface_status, status)
 
     def test_a_reconstruction_without_it_has_none(self, embedded_patches_sfmr):
         recon = SfmrReconstruction.load(embedded_patches_sfmr)
-        assert recon.patch_heights_y_x is None
+        assert recon.patch_height_codes_y_x is None
         assert recon.patch_visibility_y_x_bits is None
+        assert recon.patch_surface_status is None
         assert recon.patch_surface_resolution is None
 
 

@@ -2166,5 +2166,5 @@ fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface_and_an_unseen_on
     );
     // The re-triangulated points moved by far less than the keep threshold.
     assert!(counts.unchanged > 0 && counts.kept > 0, "{counts:?}");
-    assert_eq!(counts.resampled + counts.reset, 0, "{counts:?}");
+    assert_eq!(counts.resampled + counts.made_unmeasured, 0, "{counts:?}");
 }

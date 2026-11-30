@@ -283,8 +283,8 @@ pub fn move_camera(
         out.point_set.points[p].position = tri.point;
         report.retriangulated += 1;
     }
-    // A retriangulated point's patch is kept, resampled into its new frame
-    // or reset by the rule.
+    // A retriangulated point's patch is carried by the rule (kept,
+    // resampled into its new frame or left unmeasured).
     // The pass stops only for a cancelled progress, and `Progress::none()`
     // is never cancelled.
     let _ = out.point_set.carry_patch_surface_in_place(
