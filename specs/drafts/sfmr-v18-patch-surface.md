@@ -38,8 +38,8 @@ rendered through the surface
 and each of its observations' readings is read on that observation's render
 through the surface, over the included texels its visibility bits mark seen
 ([formats/sfmr-file-format.md § A measured point](../formats/sfmr-file-format.md#a-measured-point)),
-by every writer but a commit from the bench, which writes the flat
-approximations its evaluation read
+by every writer but a commit from the bench, which writes the flat renders
+its evaluation read
 ([core/reconstruction/patch-surface.md § The stored readings](../core/reconstruction/patch-surface.md#the-stored-readings)).
 Nothing in the tree yet produces a measured patch. What remains:
 
@@ -53,19 +53,32 @@ Nothing in the tree yet produces a measured patch. What remains:
    the interactive commit cannot, since it runs on the viewer's frame with no
    photographs. Following the surface there needs the surface carried into
    the fit's new frame before the evaluation, as the commit's carry rule
-   carries it after, and the evaluation reading through it.
-2. **Add Image to Tracks with the stored-bitmap template**
+   carries it after, and the evaluation reading through it. The format spec
+   defines a measured point's readings as those of its surface's render and
+   an unmeasured point's as those of its square's
+   ([formats/sfmr-file-format.md § A measured point](../formats/sfmr-file-format.md#a-measured-point)),
+   so until then a commit from the bench writes a measured point's rows
+   against that definition.
+2. **Rows carried across a change of the surface.** An edit that moves
+   frames without rendering (a bundle adjustment, a retriangulation, a
+   resample of a measured patch into a moved frame, or a patch the carry
+   leaves unmeasured) carries each observation's row, so a measured point can
+   hold rows read through the surface it held before the edit, or rows read
+   through the surface of a patch that is now unmeasured. Keeping to the
+   definition needs those rows read again, or cleared where the edit has no
+   photographs.
+3. **Add Image to Tracks with the stored-bitmap template**
    (`TemplateSource::StoredBitmap`, `template="stored_bitmap"` in Python; the
    default is the rendered template) searches and refines the new view's flat
    render against the stored bitmap, which for a measured point follows its
    surface, and reads its alpha-0 texels as black ([Alpha 0 texels in the
    consumers](#alpha-0-texels-in-the-consumers)). The new view's stored row is
    read through the surface; the search is not.
-3. **The consumers that read alpha-0 texels as colour**, listed in [Alpha 0
+4. **The consumers that read alpha-0 texels as colour**, listed in [Alpha 0
    texels in the consumers](#alpha-0-texels-in-the-consumers).
-4. **The viewer** ([A consumer: the viewer's point
+5. **The viewer** ([A consumer: the viewer's point
    style](#a-consumer-the-viewers-point-style)).
-5. **The release notes line**, in the release that ships version 18: the
+6. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is
@@ -219,14 +232,9 @@ patch is unmeasured draws the same under both.
   at least about 95% of their samples, which is why their scores moved so
   little under those masks. Whether the floor should be a weighted share of
   the window rather than a count of samples, and whether the ellipse needs
-  one, is a decision for the maintainer.
-- **Which render a measured point's rows were read on.** Nothing in the file
-  records it. A commit from the bench writes flat rows for a measured point,
-  and a carried row keeps the render it was read on after the surface is
-  resampled or the point made unmeasured, so a measured point's rows can mix
-  readings through the surface and through the flat square. Whether a
-  per-observation flag, or a key of `observation_reading_options`, should
-  record it is a decision for the maintainer.
+  one, is deferred: it is to be evaluated on the output of a producer of
+  measured surfaces, the masked-plane machinery, once that works, since
+  nothing yet gives the masks to evaluate it on.
 - **No per-texel confidence.** A texel that continues its neighbours and a
   measured one look the same. Whether a consumer needs to tell them apart is
   open.

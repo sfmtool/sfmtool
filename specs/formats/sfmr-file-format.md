@@ -3260,8 +3260,10 @@ The entries:
     ([../core/bench/editable-track.md](../core/bench/editable-track.md) §
     "Commit"), so Track at Pixel's tracks, which reach a file through a commit,
     are written that way too. The evaluation reads the tiles through the flat
-    square, so for a measured point a commit's rows, as its bitmap, are an
-    approximation of the readings through the surface; `--refine-normals`,
+    square, so a commit does not yet write a measured point's rows as [A
+    measured point](#a-measured-point) defines them
+    ([sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md#what-is-built-and-what-is-not));
+    `--refine-normals`,
     Refine All Normals and `refit_points`, which hold the photographs, read
     each measured point they write again through its surface once the carry
     rule has put the surface in its new frame, and render its bitmap again
@@ -3353,14 +3355,13 @@ square, which is the same render with every height `0` and every bit `1`. A
 measured point at infinity has no heights, so only its excluded texels and
 its observations' bits change its render.
 
-No key of `observation_reading_options` and no other entry records which of
-the two renders a row was read on, and the point's status does not say it
-either: a commit from the bench writes a measured point's rows from the
-render through the flat square ([Observation
-readings](#observation-readings-optional)), and, as with a moved frame, a row
-is a record of the render it was read on, so an edit that resamples a
-measured patch's rows, or leaves it unmeasured, carries the rows it does not
-read again.
+So the readings are those of the patch the point holds: a measured point's
+rows are the readings of its render through the surface, and an unmeasured
+point's the readings of its render through the flat square. The point's
+status says which. The writers that do not yet keep to this, a commit from
+the bench and the edits that carry a row across a change of the patch's
+surface, are listed in
+[sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md#what-is-built-and-what-is-not).
 
 ### 10. Measurements (Optional, version 17+)
 

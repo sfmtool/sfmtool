@@ -402,16 +402,23 @@ surface adds no case of its own:
   (`follow_measured_surfaces`). Each of these reads an unmeasured point on the
   flat tile, as without a surface.
 - **Written from the bench's evaluation**: a commit from the bench writes the
-  rows its evaluation read through the flat square, an approximation for a
-  measured point, as its bitmap is; so do `--refine-normals`, Refine All
-  Normals and `refit_points` for a point the carry leaves unmeasured.
+  rows its evaluation read through the flat square, which are a measured
+  point's readings only where it is unmeasured; so do `--refine-normals`,
+  Refine All Normals and `refit_points` for a point the carry leaves
+  unmeasured, whose readings they are.
 - **Carried**: every edit in the table above that moves patch frames, points
   or observations without rendering carries each row with its observation.
-  Each carried row is a record of the render it was read on: where the edit
-  resampled a measured patch's rows or left it unmeasured, the row is still
-  the reading of the surface the point held when it was read, as a row is
-  still the reading of the frame it was read through after a bundle
-  adjustment.
+  Where the edit resampled a measured patch's rows or left it unmeasured, a
+  carried row is still the reading of the surface the point held when it was
+  read.
+
+The readings are those of the patch the point holds, its surface's render
+where it is measured and the flat square's where it is not
+([formats/sfmr-file-format.md § A measured point](../../formats/sfmr-file-format.md#a-measured-point)).
+A commit from the bench for a measured point, and a row carried across a
+change of the patch's surface, do not yet keep to that; the draft
+[sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md#what-is-built-and-what-is-not)
+lists them as remaining work.
 - **Scores cleared or columns dropped**, as without a surface: a change of
   reference observation through `clone_with_changes` clears the point's
   scores, `sfm merge` clears every score, bitmaps at another resolution or
