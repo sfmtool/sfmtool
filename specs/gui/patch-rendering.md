@@ -160,9 +160,11 @@ instead.
    [Picking, hover, selection](#picking-hover-selection).
 4. **Texels without colour, and the edge cutoff.** A fragment whose
    `coverage` is under one half (`PATCH_COVERAGE_TO_DRAW`) is discarded at
-   every edge cutoff, so what is behind a hole shows through it. Along a
-   straight edge of a hole that cut is the boundary between its texels and
-   their neighbours; at a hole's corner the bilinear weights round it. The
+   every edge cutoff, so what is behind a hole shows through it, and a click
+   there picks what is behind, since a discarded fragment writes no pick id.
+   Along a straight edge of a hole that cut is the boundary between its
+   texels and their neighbours; at a hole's corner the bilinear weights round
+   it. The
    alpha of the texels that carry colour, `texel.alpha`, is per-pixel
    cross-view confidence, not opacity. The edge cutoff treats it as coverage:
    `discard` when `texel.alpha < alpha_cutoff`, so ragged patch edges and
