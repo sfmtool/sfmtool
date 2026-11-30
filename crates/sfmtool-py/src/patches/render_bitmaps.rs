@@ -163,7 +163,10 @@ impl PyPatchCloud {
     /// read for its ZNCC self-similarity ellipse, its viewing angle, tilt
     /// direction and zoom, and its plain and blur-matched scores against the
     /// point's stored bitmap in ``recon`` (``1`` for the point's reference
-    /// observation, ``NaN`` where the point has no stored bitmap). A row is
+    /// observation, ``NaN`` where the point has no stored bitmap). Where
+    /// ``recon`` holds a patch surface, a measured point's tile follows its
+    /// surface and carries data only at the included texels the observation's
+    /// visibility bits mark seen. A row is
     /// not measured (``NaN``) where its tile has no data. A point with no patch
     /// in the cloud keeps the rows ``recon`` stores for it where those stand
     /// under the same options (``resolution``, ``sampler``), and is not

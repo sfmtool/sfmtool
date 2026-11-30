@@ -7,9 +7,7 @@ format crate and `sfmtool.fileio` read, write and verify, and of
 [core/reconstruction/patch-surface.md](../core/reconstruction/patch-surface.md),
 which says how the in-memory reconstruction holds it and keeps, resamples or
 leaves unmeasured each patch through every edit. This draft holds what that
-version still owes and is not built. Decided: the observation readings are
-redefined over the included, visible texels of a render that follows the
-surface. Open questions are at the end.
+version still owes and is not built. Open questions are at the end.
 
 Amends: [formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
 (version 18), under [formats/format-versions.md](../formats/format-versions.md).
@@ -36,55 +34,55 @@ reference observation shows it, with no colour at its excluded texels and at
 the texels the reference does not see
 ([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)),
 rendered through the surface
-([core/patch/patch-cloud.md § Through a patch surface](../core/patch/patch-cloud.md#through-a-patch-surface))
-by every writer but the bench's, which renders the flat approximation the
-format allows. Nothing in the tree yet produces a measured patch. What
-remains:
+([core/patch/patch-cloud.md § Through a patch surface](../core/patch/patch-cloud.md#through-a-patch-surface)),
+and each of its observations' readings is read on that observation's render
+through the surface, over the included texels its visibility bits mark seen
+([formats/sfmr-file-format.md § A measured point](../formats/sfmr-file-format.md#a-measured-point)),
+by every writer but a commit from the bench, which writes the flat renders
+its evaluation read
+([core/reconstruction/patch-surface.md § The stored readings](../core/reconstruction/patch-surface.md#the-stored-readings)).
+Nothing in the tree yet produces a measured patch. What remains:
 
-1. **The observation readings** ([The observation
-   readings](#the-observation-readings)), redefined in the format spec and
-   their writers over the included, visible texels against the render that
-   follows the surface, with the samples a reading covers stated in the
-   format spec, including those off the photograph, and what
-   `observation_reading_options` records about the render.
-2. **The flat renders compared with the stored bitmap.** Besides the
-   readings, Add Image to Tracks with the stored-bitmap template
+1. **The flat renders the bench measures against.** A bench fit, the normal
+   steps, `render_bitmap_in_place`, `evaluate_rendering_bitmap` and the
+   evaluation's readings render a measured point's tiles through the flat
+   square, so a commit from the bench (SfM Explorer's *Commit*, Track at
+   Pixel, Surface Tiling) stores a measured point's flat bitmap and flat
+   readings. `--refine-normals`, Refine All Normals and `refit_points` render
+   and read the points they write again through the surface after the commit;
+   the interactive commit cannot, since it runs on the viewer's frame with no
+   photographs. Following the surface there needs the surface carried into
+   the fit's new frame before the evaluation, as the commit's carry rule
+   carries it after, and the evaluation reading through it. The format spec
+   defines a measured point's readings as those of its surface's render and
+   an unmeasured point's as those of its square's
+   ([formats/sfmr-file-format.md § A measured point](../formats/sfmr-file-format.md#a-measured-point)),
+   so until then a commit from the bench writes a measured point's rows
+   against that definition.
+2. **Rows carried across a change of the surface.** An edit that moves
+   frames without rendering (a bundle adjustment, a retriangulation, a
+   resample of a measured patch into a moved frame, or a patch the carry
+   leaves unmeasured) carries each observation's row, so a measured point can
+   hold rows read through the surface it held before the edit, or rows read
+   through the surface of a patch that is now unmeasured. Keeping to the
+   definition needs those rows read again, or cleared where the edit has no
+   photographs.
+3. **Add Image to Tracks with the stored-bitmap template**
    (`TemplateSource::StoredBitmap`, `template="stored_bitmap"` in Python; the
    default is the rendered template) searches and refines the new view's flat
    render against the stored bitmap, which for a measured point follows its
-   surface ([Alpha 0 texels in the
-   consumers](#alpha-0-texels-in-the-consumers)). Redefining those
-   comparisons over the included, visible texels of a render that follows the
-   surface is the same work as the readings'.
-3. **The consumers that read alpha-0 texels as colour**, listed in [Alpha 0
+   surface, and reads its alpha-0 texels as black ([Alpha 0 texels in the
+   consumers](#alpha-0-texels-in-the-consumers)). The new view's stored row is
+   read through the surface; the search is not.
+4. **The consumers that read alpha-0 texels as colour**, listed in [Alpha 0
    texels in the consumers](#alpha-0-texels-in-the-consumers).
-4. **The viewer** ([A consumer: the viewer's point
+5. **The viewer** ([A consumer: the viewer's point
    style](#a-consumer-the-viewers-point-style)).
-5. **The release notes line**, in the release that ships version 18: the
+6. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is
    published.
-
-## The observation readings
-
-The format spec defines each observation's readings (its ZNCC
-self-similarity ellipse, the angle, tilt and zoom of its render, and its
-plain and blur-matched scores against the stored bitmap) on its `R × R`
-render through the point's flat patch re-anchored on its keypoint. It says
-the stored bitmap's alpha is `0` on samples off the reference observation's
-photograph, and does not say which samples of an observation's render a
-reading covers where part of the patch falls outside that observation's
-photograph. This repository's readers leave out samples without data
-([zncc-self-similarity-radius.md](../core/patch/zncc-self-similarity-radius.md),
-[blur-matched-zncc.md](../core/patch/blur-matched-zncc.md) § "Scores against
-the stored bitmap"). With the patch surface the readings are redefined
-(decided) to be taken over the included texels the observation's bits mark
-visible, on a render that follows the surface. Their scores are against the
-stored bitmap, which for a measured point is the surface's colour as the
-reference observation shows it
-([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)).
-This draft does not design them.
 
 ## Alpha 0 texels in the consumers
 
@@ -108,7 +106,7 @@ with excluded or unseen texels they see black there:
   black texel, and with `--patch-size` the area resampling (`resize_area`)
   averages that black into the texels around it.
 - **Add Image to Tracks with the stored-bitmap template**
-  ([core/reconstruction/add-image-to-tracks.md](../core/reconstruction/add-image-to-tracks.md)):
+  ([core/reconstruction/add-image-to-tracks.md](../core/reconstruction/add-image-to-tracks.md)), in its search:
   the localizer's `Template::from_bitmap` and the sub-pixel refiner's
   `bitmap_core`, which `refine_view_against_reference` reads a
   `ReferenceTemplate::Bitmap` through
@@ -119,8 +117,14 @@ with excluded or unseen texels they see black there:
   reference observation's render.
 
 The scores against the stored bitmap (`BitmapScorer`, through
-`bitmap_planes` and `stored_bitmap_planes`) and the Python patch renderer
-already leave alpha-0 texels out.
+`bitmap_planes` and `stored_bitmap_planes`), and so every stored reading, and
+the Python patch renderer leave alpha-0 texels out. Leaving them out of the
+localizer's and the refiner's template is not the same masking applied to the
+same code: both z-normalise the template and every candidate's core over one
+support, the window's pixels, fixed for a call and shared by the template and
+every view, with its middle and grid parts, so it needs a support per
+template, built from the bitmap's alpha and passed through
+`ReferenceTemplate::Bitmap` into both kernels.
 
 ## Measured size
 
@@ -202,12 +206,36 @@ patch is unmeasured draws the same under both.
   bitmap is, which the format spec defines as the reference observation's
   render alone, so it needs that definition changed, and perhaps a way to
   mark the filled texels (the alpha channel, or the reference's bits).
-- **The bench's bitmaps.** A bench fit, `render_bitmap_in_place` and
-  `evaluate_rendering_bitmap` render a measured point's bitmap through the
-  flat square, and so do the commits of `--refine-normals` and Refine All
-  Normals. Following the surface there needs the surface carried into the
-  fit's new frame before the render, as the commit's carry rule carries it
-  after.
+- **The blur decision over a mask.** A blur-matched score compares the
+  observation's and the bitmap's ellipses, and blurs the bitmap, each over its
+  own samples with data, while the correlation covers the samples both carry.
+  On the four checked-in ground truths, whose partly-off-photograph
+  observations cover at least 95% of their tiles but for four that cover 51%
+  to 60% (three in `dino_dog_toy`, one in `seattle_backyard`), reading the bitmap's
+  ellipse and blur over the pair's common samples instead moved the
+  blur-matched score of 16 of the 143 pairs whose sample sets differ, by at
+  most 0.0027. A measured patch's masks can differ far more between an
+  observation and the reference; whether the decision should read the common
+  samples, at the cost of an assessment per pair rather than per point, is
+  open.
+- **A floor on the samples a reading covers.** A reading over a small or
+  off-centre set of samples still gives a confident-looking score. The score
+  needs eight samples with weight in the window (`MIN_WINDOWED_SAMPLES`), and
+  the ellipse has no floor at all. On `seoul_bull_sculpture`, keeping only a
+  strip of the left 12, 5 or 2 of 24 columns changes the plain score by a mean
+  of −0.016, −0.085 and −0.17, with a 90th percentile change of 0.086, 0.28 and
+  0.49; with only eight texels counted, 11.5% of rows read above 0.95. The
+  window is a Gaussian disk of σ = 0.6 half-extents: at `R = 24` it gives the
+  texel at the middle of each edge 0.28 of the centre's weight and the corners
+  outside the disk none, so the samples a tile loses
+  at its edge weigh less than those at its centre but are not left out. The
+  partly-off-photograph observations of the four checked-in ground truths keep
+  at least 95% of their samples but for those four, which is why their scores
+  moved so little at the 90th percentile under those masks. Whether the floor should be a weighted share of
+  the window rather than a count of samples, and whether the ellipse needs
+  one, is deferred: it is to be evaluated on the output of a producer of
+  measured surfaces, the masked-plane machinery, once that works, since
+  nothing yet gives the masks to evaluate it on.
 - **No per-texel confidence.** A texel that continues its neighbours and a
   measured one look the same. Whether a consumer needs to tell them apart is
   open.

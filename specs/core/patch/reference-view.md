@@ -1184,10 +1184,25 @@ does not depend on the surface. So every writer that stores what
 the sub-pixel refiner's own `render_bitmaps` tile is flat, and is replaced for
 every point with a reference), the viewer's display
 bitmaps and its conversion to embedded patches, and `sfm web-export`. The
-bench's renders (a fit's bitmap,
-`render_bitmap_in_place`, `evaluate_rendering_bitmap`, and so the commits of
-`--refine-normals` and Refine All Normals) render through the flat square,
-the approximation the format allows.
+bench's renders (a fit's bitmap, `render_bitmap_in_place`,
+`evaluate_rendering_bitmap`) render through the flat square, the
+approximation the format allows, and so does a commit from the bench.
+`--refine-normals`, Refine All Normals and `refit_points` render each point
+they write that the carry rule leaves measured again through its surface in
+its new frame, from the stored frame, after the write
+(`follow_measured_surfaces` in
+[`observation_reading.rs`](../../../crates/sfmtool-core/src/patch/observation_reading.rs)),
+and read its observations again with it.
+
+`render_bitmap_on_surface` is `bitmap_from_tile` of
+`render_observation_tile`, the tile an observation's readings are taken on:
+the view's tile through the surface's heights with every sample at an
+excluded texel or a texel the observation's bits mark unseen carrying no
+data, black in its colour channels and not `valid`, as a sample off the
+photograph is ([../../formats/sfmr-file-format.md § A measured
+point](../../formats/sfmr-file-format.md#a-measured-point)).
+`BitmapSurface::of_observation` is what an observation's tile follows, at any
+render resolution, and `of_point` the same at the bitmap's resolution only.
 
 - **Why not a mean.** The photographs differ in exposure and white balance.
   The ZNCC is blind to those differences, but a mean of the tiles is not:

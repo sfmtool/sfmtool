@@ -394,6 +394,22 @@ point has been fitted. The fits read the copy before anything is written to it.
   viewer, not read from the file) is rewritten row by row and keeps that mark,
   so a save writes the columns the file had and no bitmap column the file
   lacked. Adding one to the file is `sfm xform --add-patch-bitmaps`.
+- **A point the patch surface keeps measured is rendered and read again.**
+  After the write, the patch surface is carried into the written frames
+  ([../reconstruction/patch-surface.md § The rule](../reconstruction/patch-surface.md#the-rule)).
+  The fit rendered and read each point through the flat square; each written
+  point the carry leaves measured then has its bitmap rendered again from its
+  reference observation through its surface in its stored frame, its colour
+  set from that bitmap's centre texel (row and column `R / 2`, the texel a
+  commit reads) where that texel's alpha is above `0`, and the record's colour
+  kept where the bitmap holds no colour there (the reference does not see it, or
+  it is excluded), and its observations read again on their
+  tiles through the surface against that bitmap, under the readings column's
+  own options (`follow_measured_surfaces`), as every other writer of the
+  readings stores a measured point
+  ([../../formats/sfmr-file-format.md § A measured point](../../formats/sfmr-file-format.md#a-measured-point)).
+  An unmeasured point, and every point of a value with no patch surface,
+  keeps the record's bitmap and rows, byte for byte as without a surface.
 
 `retriangulate_points`'s own in-place writer writes positions, frames and a
 released constraint only, and the commit writes one record through

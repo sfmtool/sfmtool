@@ -96,6 +96,16 @@ impl Scene {
     /// The photograph from `pose`: each pixel the mean of a 3 x 3 grid of
     /// rays, each the texture where it meets the surface.
     fn photograph(&self, pose: &RigidTransform) -> TiledPhotograph {
+        self.photograph_with(pose, |_, _| false)
+    }
+
+    /// [`Self::photograph`] with another texture where `stained` says, at
+    /// world `(x, y)` on the surface: a stain this view alone sees.
+    fn photograph_with(
+        &self,
+        pose: &RigidTransform,
+        stained: impl Fn(f64, f64) -> bool,
+    ) -> TiledPhotograph {
         let camera = camera();
         let rot_t = pose.to_rotation_matrix().transpose();
         let centre = -(rot_t * pose.translation);
@@ -118,7 +128,11 @@ impl Scene {
                         lambda -= g / dg;
                     }
                     let p = centre + d * lambda;
-                    sum += texture(p.x, p.y);
+                    sum += if stained(p.x, p.y) {
+                        texture(p.x + 5.0, p.y + 3.0)
+                    } else {
+                        texture(p.x, p.y)
+                    };
                 }
                 data.push((sum / 9.0).round().clamp(0.0, 255.0) as u8);
             }
@@ -310,4 +324,377 @@ fn no_surface_renders_the_flat_bitmap() {
     )
     .unwrap();
     assert_eq!(bitmap(&photograph, &pose, None), bitmap_from_tile(&tile));
+}
+
+// ---- The observation readings through a surface ---------------------------
+
+/// The reference observation's camera, whose render is the stored bitmap.
+const REFERENCE: [f64; 3] = [2.0, 0.4, 0.0];
+/// The other observations' cameras.
+const OTHERS: [[f64; 3]; 2] = [[-1.6, -0.9, 0.4], [0.3, 1.8, 0.2]];
+
+/// The tile of the scene's patch from `pose` that an observation's readings
+/// are taken on, through `surface` (the flat tile for `None`).
+fn observation_tile(
+    photograph: &TiledPhotograph,
+    pose: &RigidTransform,
+    surface: Option<&BitmapSurface>,
+) -> ViewTile {
+    let camera = camera();
+    let view = ProjectedImage {
+        camera: &camera,
+        cam_from_world: pose,
+        source: photograph,
+    };
+    render_observation_tile(
+        &patch(),
+        surface,
+        &view,
+        &mut test_regions(photograph),
+        None,
+        R,
+        SamplerChoice::per_view(),
+        &Progress::none(),
+    )
+    .unwrap()
+}
+
+/// The row of readings of `tile` against the stored bitmap `bitmap`.
+fn reading_against(tile: &ViewTile, bitmap: &[u8]) -> crate::reconstruction::ObservationReading {
+    let planes = bitmap_planes(bitmap, R);
+    let window = crate::patch::member_coherence::MemberCoherenceParams::default().window;
+    let mut scorer = BitmapScorer::new(&planes, window);
+    crate::patch::observation_reading::read_view_tile(tile, Some(&mut scorer), false)
+}
+
+/// `surface` with the texels `unseen` names marked unseen.
+fn with_unseen(surface: &BitmapSurface, unseen: impl Fn(usize) -> bool) -> BitmapSurface {
+    let mut out = surface.clone();
+    for (k, v) in out.visible.iter_mut().enumerate() {
+        *v &= !unseen(k);
+    }
+    out
+}
+
+/// Each observation's readings through the true surface, against the stored
+/// bitmap through it, come far closer to a perfect match than the flat
+/// readings of the same observation, and their zoom is that of the displaced
+/// mapping. Each `(flat, surface)` deficit is printed for the record.
+fn readings_follow_the_surface(scene: &Scene, name: &str) {
+    let surface = measured(scene);
+    let reference = looking_at_patch(REFERENCE);
+    let bitmap = bitmap(&scene.photograph(&reference), &reference, Some(&surface));
+    for centre in OTHERS {
+        let pose = looking_at_patch(centre);
+        let photograph = scene.photograph(&pose);
+        let flat = reading_against(&observation_tile(&photograph, &pose, None), &bitmap);
+        let along = reading_against(
+            &observation_tile(&photograph, &pose, Some(&surface)),
+            &bitmap,
+        );
+        let deficit = |z: f32| 1.0 - f64::from(z);
+        let (flat_d, along_d) = (
+            deficit(flat.blur_matched_bitmap_zncc),
+            deficit(along.blur_matched_bitmap_zncc),
+        );
+        println!("{name} from {centre:?}: deficit flat {flat_d:.4}, surface {along_d:.4}");
+        assert!(along.is_measured() && flat.is_measured());
+        assert!(flat_d > 0.05, "{flat_d}");
+        assert!(along_d < 0.25 * flat_d, "{along_d} against {flat_d}");
+        assert!(deficit(along.plain_bitmap_zncc) < 0.25 * deficit(flat.plain_bitmap_zncc));
+        let camera = camera();
+        let jacobian = crate::camera::warp_map::patch_surface_grid_jacobian(
+            &patch(),
+            Some(&surface.heights),
+            &camera,
+            &pose,
+            R,
+        )
+        .unwrap();
+        let zoom = crate::patch::observation_reading::zoom_of_jacobian(jacobian);
+        assert_eq!(along.zoom, zoom.map(|z| z as f32));
+        assert_ne!(along.zoom, flat.zoom);
+    }
+}
+
+#[test]
+fn readings_through_a_tilted_plane_match_the_bitmap_through_it() {
+    readings_follow_the_surface(
+        &Scene {
+            depth: |x, _| CENTRE[2] + 0.6 * x,
+        },
+        "tilted plane",
+    );
+}
+
+#[test]
+fn readings_through_a_curved_surface_match_the_bitmap_through_it() {
+    readings_follow_the_surface(
+        &Scene {
+            depth: |x, y| CENTRE[2] - 0.45 * E * ((x / E).powi(2) + (y / E).powi(2)),
+        },
+        "dome",
+    );
+}
+
+/// A stain on the surface that one observation alone sees lowers its score
+/// where its visibility bits mark the stained texels seen, and not where they
+/// mark them unseen: those texels drop out of its readings.
+#[test]
+fn texels_an_observation_does_not_see_drop_out_of_its_readings() {
+    let scene = Scene {
+        depth: |x, _| CENTRE[2] + 0.6 * x,
+    };
+    let surface = measured(&scene);
+    let reference = looking_at_patch(REFERENCE);
+    let bitmap = bitmap(&scene.photograph(&reference), &reference, Some(&surface));
+    // The stain covers the patch coordinates s in [-0.75, -0.125] and t in
+    // [0.125, 0.75]. The texels marked unseen are those whose centres lie
+    // within a texel of it, so the sampler's footprint at the stain's edge
+    // falls on unseen texels too.
+    let in_stain = |s: f64, t: f64, margin: f64| {
+        (-0.75 - margin..=-0.125 + margin).contains(&s)
+            && (0.125 - margin..=0.75 + margin).contains(&t)
+    };
+    let stained = |x: f64, y: f64| in_stain(x / E, -y / E, 0.0);
+    let unseen = |k: usize| {
+        let s = (2 * (k % R) + 1) as f64 / R as f64 - 1.0;
+        let t = 1.0 - (2 * (k / R) + 1) as f64 / R as f64;
+        in_stain(s, t, 2.0 / R as f64)
+    };
+    let masked = with_unseen(&surface, unseen);
+    let pose = looking_at_patch(OTHERS[0]);
+    let clean = scene.photograph(&pose);
+    let dirty = scene.photograph_with(&pose, stained);
+    let score = |photograph: &TiledPhotograph, surface: &BitmapSurface| {
+        let tile = observation_tile(photograph, &pose, Some(surface));
+        f64::from(reading_against(&tile, &bitmap).blur_matched_bitmap_zncc)
+    };
+    let (seen_clean, seen_dirty) = (score(&clean, &surface), score(&dirty, &surface));
+    let (unseen_clean, unseen_dirty) = (score(&clean, &masked), score(&dirty, &masked));
+    println!(
+        "seen: clean {seen_clean:.4}, stained {seen_dirty:.4}; \
+         unseen: clean {unseen_clean:.4}, stained {unseen_dirty:.4}"
+    );
+    // Seen, the stain multiplies the deficit many times over.
+    assert!(
+        1.0 - seen_dirty > 5.0 * (1.0 - seen_clean),
+        "{seen_dirty} {seen_clean}"
+    );
+    assert!(
+        (unseen_dirty - unseen_clean).abs() < 0.005,
+        "{unseen_dirty} {unseen_clean}"
+    );
+    // The unseen texels carry no data in the tile, and the rest do.
+    let tile = observation_tile(&dirty, &pose, Some(&masked));
+    for k in 0..R * R {
+        assert_eq!(tile.valid[k], !unseen(k), "texel {k}");
+    }
+}
+
+/// A hole of excluded texels changes nothing of the tile outside it and the
+/// ring of texels around it, and leaves no data inside it.
+#[test]
+fn a_hole_changes_the_tile_only_inside_it() {
+    let scene = Scene {
+        depth: |x, _| CENTRE[2] + 0.6 * x,
+    };
+    let in_hole = |k: usize| (9..12).contains(&(k / R)) && (9..12).contains(&(k % R));
+    let near_hole = |k: usize| (8..13).contains(&(k / R)) && (8..13).contains(&(k % R));
+    let whole = measured(&scene);
+    let holed = BitmapSurface {
+        heights: PatchSurfaceHeights::from_codes(&scene.codes(in_hole), R).unwrap(),
+        visible: (0..R * R).map(|k| !in_hole(k)).collect(),
+    };
+    let pose = looking_at_patch(OTHERS[1]);
+    let photograph = scene.photograph(&pose);
+    let a = observation_tile(&photograph, &pose, Some(&whole));
+    let b = observation_tile(&photograph, &pose, Some(&holed));
+    for k in 0..R * R {
+        let (row, col) = (k / R, k % R);
+        if in_hole(k) {
+            assert!(!b.valid[k], "texel {k}");
+            assert_eq!(b.samples[[row, col, 0]], 0);
+        } else if !near_hole(k) {
+            assert!(b.valid[k]);
+            assert_eq!(
+                b.samples[[row, col, 0]],
+                a.samples[[row, col, 0]],
+                "texel {k}"
+            );
+        }
+    }
+    assert_eq!(b.coverage, (R * R - 9) as f64 / (R * R) as f64);
+}
+
+/// An observation that sees no texel has no reading, and one that sees too
+/// few texels for a score has its ellipse and no scores: the rules of a tile
+/// off the photograph.
+#[test]
+fn an_observation_that_sees_too_little_has_no_reading_or_no_score() {
+    let scene = Scene {
+        depth: |x, _| CENTRE[2] + 0.6 * x,
+    };
+    let surface = measured(&scene);
+    let reference = looking_at_patch(REFERENCE);
+    let bitmap = bitmap(&scene.photograph(&reference), &reference, Some(&surface));
+    let pose = looking_at_patch(OTHERS[0]);
+    let photograph = scene.photograph(&pose);
+
+    let none = with_unseen(&surface, |_| true);
+    let row = reading_against(&observation_tile(&photograph, &pose, Some(&none)), &bitmap);
+    assert!(!row.is_measured());
+    assert!(row.plain_bitmap_zncc.is_nan() && row.blur_matched_bitmap_zncc.is_nan());
+    assert!(row.zoom.iter().all(|z| z.is_nan()));
+    assert_eq!(row.ellipse_axes_is_at_least, [false; 2]);
+
+    // The four centre texels and two beside them, fewer than
+    // `MIN_WINDOWED_SAMPLES` in all.
+    let few = [
+        7 * R + 7,
+        7 * R + 8,
+        8 * R + 7,
+        8 * R + 8,
+        6 * R + 7,
+        9 * R + 8,
+    ];
+    assert!(few.len() < crate::patch::blur_matched::MIN_WINDOWED_SAMPLES);
+    let some = with_unseen(&surface, |k| !few.contains(&k));
+    let row = reading_against(&observation_tile(&photograph, &pose, Some(&some)), &bitmap);
+    assert!(row.is_measured(), "{row:?}");
+    assert!(row.plain_bitmap_zncc.is_nan() && row.blur_matched_bitmap_zncc.is_nan());
+    assert!(row.zoom.iter().all(|z| z.is_finite()));
+}
+
+/// A patch at infinity has no heights, so its observation's tile is the flat
+/// tile with its excluded and unseen texels left without data.
+#[test]
+fn a_patch_at_infinity_leaves_out_only_its_excluded_and_unseen_texels() {
+    let scene = Scene {
+        depth: |_, _| CENTRE[2],
+    };
+    let pose = looking_at_patch([0.4, 0.2, 0.0]);
+    let photograph = scene.photograph(&pose);
+    let camera = camera();
+    let view = ProjectedImage {
+        camera: &camera,
+        cam_from_world: &pose,
+        source: &photograph,
+    };
+    // A patch a tenth of a radian across, in the direction of the scene's
+    // patch from the camera.
+    let rot_t = pose.to_rotation_matrix().transpose();
+    let camera_centre = -(rot_t * pose.translation);
+    let direction = Vector3::from(CENTRE) - camera_centre;
+    let patch = OrientedPatch::from_infinity_direction(
+        Point3::from(direction.normalize()),
+        -Vector3::y(),
+        [0.05, 0.05],
+    );
+    let excluded = |k: usize| k % R < 3;
+    let codes: Vec<i8> = (0..R * R)
+        .map(|k| {
+            if excluded(k) {
+                PATCH_HEIGHT_EXCLUDED
+            } else {
+                0
+            }
+        })
+        .collect();
+    let surface = BitmapSurface {
+        heights: PatchSurfaceHeights::from_codes(&codes, R).unwrap(),
+        visible: (0..R * R).map(|k| !excluded(k) && k / R != 5).collect(),
+    };
+    let render = |surface: Option<&BitmapSurface>| {
+        render_observation_tile(
+            &patch,
+            surface,
+            &view,
+            &mut test_regions(&photograph),
+            None,
+            R,
+            SamplerChoice::per_view(),
+            &Progress::none(),
+        )
+        .unwrap()
+    };
+    let (flat, along) = (render(None), render(Some(&surface)));
+    assert_eq!(flat.coverage, 1.0);
+    for k in 0..R * R {
+        let (row, col) = (k / R, k % R);
+        assert_eq!(along.valid[k], surface.visible[k], "texel {k}");
+        if surface.visible[k] && col > 3 {
+            assert_eq!(along.samples[[row, col, 0]], flat.samples[[row, col, 0]]);
+        }
+    }
+    assert_eq!(along.jacobian, flat.jacobian);
+    let row = crate::patch::observation_reading::read_view_tile(&along, None, false);
+    assert!(row.is_measured() && row.zoom.iter().all(|z| z.is_finite()));
+}
+
+/// The scores leave out the stored bitmap's texels without colour: where the
+/// reference does not see a block of texels, a photograph of another
+/// observation that differs only under that block, more than a texel inside
+/// it, scores the same against the bitmap, through `bitmap_planes` and
+/// `stored_bitmap_planes` alike, while its own ellipse reads the difference.
+#[test]
+fn scores_leave_out_the_texels_the_bitmap_has_no_colour_at() {
+    let scene = Scene {
+        depth: |x, _| CENTRE[2] + 0.6 * x,
+    };
+    let surface = measured(&scene);
+    // Rows and columns 3 to 8 unseen by the reference.
+    let in_block = |k: usize| (3..9).contains(&(k / R)) && (3..9).contains(&(k % R));
+    let reference = looking_at_patch(REFERENCE);
+    let bitmap = bitmap(
+        &scene.photograph(&reference),
+        &reference,
+        Some(&with_unseen(&surface, in_block)),
+    );
+    for k in 0..R * R {
+        assert_eq!(bitmap[4 * k + 3] == 0, in_block(k), "texel {k}");
+    }
+    // The block covers s in [-0.625, 0.125] and t in [-0.125, 0.625]; the
+    // stain covers it less a texel (about 5 px in the photograph) on every
+    // side, so no counted texel's sampler footprint reaches it.
+    let stained = |x: f64, y: f64| {
+        let (s, t) = (x / E, -y / E);
+        (-0.5..=0.0).contains(&s) && (0.0..=0.5).contains(&t)
+    };
+    let pose = looking_at_patch(OTHERS[0]);
+    let clean = observation_tile(&scene.photograph(&pose), &pose, Some(&surface));
+    let dirty = observation_tile(
+        &scene.photograph_with(&pose, stained),
+        &pose,
+        Some(&surface),
+    );
+    assert_ne!(clean.samples, dirty.samples, "the stain is in the tile");
+    let stored = ndarray::Array3::from_shape_vec((R, R, 4), bitmap.clone()).unwrap();
+    let window = crate::patch::member_coherence::MemberCoherenceParams::default().window;
+    for planes in [
+        bitmap_planes(&bitmap, R),
+        stored_bitmap_planes(stored.view()).unwrap(),
+    ] {
+        let score = |tile: &ViewTile| {
+            let mut scorer = BitmapScorer::new(&planes, window);
+            crate::patch::observation_reading::read_view_tile(tile, Some(&mut scorer), false)
+        };
+        let (a, b) = (score(&clean), score(&dirty));
+        println!(
+            "plain {} / {}, blur-matched {} / {}, axes {:?} / {:?}",
+            a.plain_bitmap_zncc,
+            b.plain_bitmap_zncc,
+            a.blur_matched_bitmap_zncc,
+            b.blur_matched_bitmap_zncc,
+            a.ellipse_axes,
+            b.ellipse_axes
+        );
+        assert!(a.plain_bitmap_zncc.is_finite());
+        assert_eq!(a.plain_bitmap_zncc, b.plain_bitmap_zncc);
+        assert_eq!(a.blur_matched_bitmap_zncc, b.blur_matched_bitmap_zncc);
+        assert_ne!(
+            a.ellipse_axes, b.ellipse_axes,
+            "the ellipse reads the stain"
+        );
+    }
 }

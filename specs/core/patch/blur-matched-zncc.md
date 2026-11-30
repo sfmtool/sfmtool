@@ -409,6 +409,14 @@ is scored against the bitmap twice (`BitmapScorer`, `score_against_bitmap`):
   blurred to the target and
   correlated with the observation's tile as rendered; elsewhere the plain score.
 
+An observation's tile carries no data off its photograph, and for a point
+whose `.sfmr` patch surface is measured, at its excluded texels and at the
+texels its visibility bits mark unseen, while the bitmap carries none where
+its alpha is 0; so a score covers the samples both carry, and the blur
+decision compares the two ellipses each read over its own samples
+([../../formats/sfmr-file-format.md § The samples a reading
+covers](../../formats/sfmr-file-format.md#the-samples-a-reading-covers)).
+
 Each is read three ways from the one pair: over the whole tile, over the
 middle square (rows and columns `R/4 .. R - R/4`, with the window's weights)
 and over each ninth of a three-by-three split (cut at `R/3` and `R - R/3`,

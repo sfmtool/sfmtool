@@ -404,7 +404,11 @@ its own row, the observations over the stored rows they came from, the columns
 the value has and the readings, a readings column added under the options of
 the first record that brings a measured reading, a display-marked bitmap
 column kept marked, and nothing written for a point not rewritten. No point and
-no observation row is added, removed or renumbered.
+no observation row is added, removed or renumbered. A written point whose
+patch surface the carry into its turned frame leaves measured has its bitmap
+and readings rendered and read again through its surface, as there; the
+sampler of the step's `fit.refine` renders the bitmap where the value has no
+readings column, and the column's own sampler where it has one.
 
 ## The run
 

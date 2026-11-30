@@ -1431,3 +1431,137 @@ fn an_added_observation_gets_the_default_visibility_row() {
         assert_eq!(new_bits, expected, "point {p}");
     }
 }
+
+/// A measured point's added observation, which gets the default visibility
+/// row, is read on its tile through the point's surface over the included
+/// texels, whichever template the search read; an unmeasured point's is read
+/// on the flat tile, as without a surface.
+#[test]
+fn a_measured_points_added_row_is_read_through_its_surface() {
+    use crate::patch::observation_reading::read_view_tile;
+    use crate::patch::reference_view::render_view_tile;
+    use crate::patch::stored_bitmap::{
+        render_observation_tile, stored_bitmap_planes, BitmapScorer, BitmapSurface,
+    };
+    use sfmtool_sfmr_format::{
+        encode_patch_height, PatchSurfaceColumns, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED,
+    };
+
+    let points: Vec<(Point3<f64>, &[u32])> = grid_points().into_iter().map(|p| (p, FOUR)).collect();
+    let mut cap = capture(&points);
+    let column = stored_bitmaps(&cap, &points, Vector3::zeros());
+    let r = column.shape()[1];
+    cap.recon.point_set.patch_bitmaps_y_x_rgba = Some(std::sync::Arc::new(column.clone()));
+    // Every point with a patch surface; point 0 measured on the plane
+    // `h = 0.1·s` with a block of texels left out.
+    let measured = 0;
+    let in_hole = |y: usize, x: usize| (9..13).contains(&y) && (4..8).contains(&x);
+    let set = &mut cap.recon.point_set;
+    let has = vec![true; set.points.len()];
+    let owners: Vec<u32> = set.tracks.iter().map(|t| t.point_index).collect();
+    let mut columns = PatchSurfaceColumns::default_rows(r, &has, &owners).unwrap();
+    columns.status[measured] = PatchSurfaceStatus::Measured.code();
+    for y in 0..r {
+        for x in 0..r {
+            let s = (2 * x + 1) as f64 / r as f64 - 1.0;
+            columns.height_codes_y_x[[measured, y, x]] = if in_hole(y, x) {
+                PATCH_HEIGHT_EXCLUDED
+            } else {
+                encode_patch_height(0.1 * s).unwrap()
+            };
+        }
+    }
+    for j in set.observation_offsets[measured]..set.observation_offsets[measured + 1] {
+        for i in (0..r * r).filter(|&i| in_hole(i / r, i % r)) {
+            columns.visibility_y_x_bits[[j, i / 8]] &= !(1 << (i % 8));
+        }
+    }
+    set.patch_surface = Some(std::sync::Arc::new(columns));
+    set.validate_patch_surface().unwrap();
+    let surface = BitmapSurface::of_new_observation(set, measured).unwrap();
+    assert_eq!(
+        surface.visible.iter().filter(|&&v| !v).count(),
+        16,
+        "the default row sees every included texel"
+    );
+    assert!(BitmapSurface::of_new_observation(set, 1).is_none());
+
+    let poses = poses_of(&cap);
+    let camera = pinhole();
+    let target = ProjectedImage {
+        camera: &camera,
+        cam_from_world: &poses[TARGET],
+        source: &cap.photographs[TARGET],
+    };
+    for template in [TemplateSource::Rendered, TemplateSource::StoredBitmap] {
+        let options = AddImageToTracksOptions {
+            template,
+            position_gate: PositionGate::Off,
+            ..fixed()
+        };
+        let (next, report) = run(&cap, &options);
+        let readings = next.point_set.observation_readings.as_ref().unwrap();
+        for p in [measured, 1] {
+            let c = &report.candidates[p];
+            assert!(
+                c.refusal.is_none(),
+                "{template:?} point {p}: {:?}",
+                c.refusal
+            );
+            let row = readings.rows[next.point_set.observation_offsets[p] + 4];
+            let planes = stored_bitmap_planes(column.index_axis(ndarray::Axis(0), p)).unwrap();
+            let mut scorer = BitmapScorer::new(&planes, options.localize.window);
+            let mut regions = crate::camera::sampler::test_regions(target.source);
+            let patch = patch_at(points[p].0);
+            let (sampler, quiet) = (options.localize.sampler, Progress::none());
+            let flat_tile = render_view_tile(
+                &patch,
+                &target,
+                &mut regions,
+                c.keypoint,
+                r,
+                sampler,
+                &quiet,
+            )
+            .unwrap();
+            let flat = read_view_tile(&flat_tile, Some(&mut scorer), false);
+            let expected = if p == measured {
+                let tile = render_observation_tile(
+                    &patch,
+                    Some(&surface),
+                    &target,
+                    &mut regions,
+                    c.keypoint,
+                    r,
+                    sampler,
+                    &quiet,
+                )
+                .unwrap();
+                assert_eq!(tile.valid.iter().filter(|&&v| !v).count(), 16);
+                read_view_tile(&tile, Some(&mut scorer), false)
+            } else {
+                flat
+            };
+            // The capture's patch is exact where the call's is read from the
+            // `f32` half-vectors, so the two agree to a few `f32` ulps.
+            let close = |a: f32, b: f32| (a - b).abs() <= 1e-5 * b.abs().max(1.0);
+            let pairs = [
+                (row.plain_bitmap_zncc, expected.plain_bitmap_zncc),
+                (
+                    row.blur_matched_bitmap_zncc,
+                    expected.blur_matched_bitmap_zncc,
+                ),
+                (row.ellipse_axes[0], expected.ellipse_axes[0]),
+                (row.zoom[0], expected.zoom[0]),
+                (row.zoom[1], expected.zoom[1]),
+            ];
+            assert!(
+                pairs.iter().all(|&(a, b)| close(a, b)),
+                "{template:?} point {p}: {row:?} against {expected:?}"
+            );
+            if p == measured {
+                assert!(!close(row.zoom[1], flat.zoom[1]), "{row:?} {flat:?}");
+            }
+        }
+    }
+}

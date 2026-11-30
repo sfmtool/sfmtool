@@ -323,7 +323,12 @@ point's through the flat square, as the format spec defines the stored bitmap
 at another resolution it renders every point flat. The `bitmap` each result of
 `PatchCloud.refine_keypoints(render_bitmaps=True)` carries is the refiner's
 flat render; `--refine-keypoints` and `sfm embed-patches` store the render
-`render_bitmaps` makes from the references instead.
+`render_bitmaps` makes from the references instead. `PatchCloud.read_observations`
+reads each observation of a measured point on its tile through the surface,
+at any `resolution`, over the included texels the observation's bits mark
+seen, and every other observation on the flat tile, as the format spec defines
+the readings
+([formats/sfmr-file-format.md § A measured point](formats/sfmr-file-format.md#a-measured-point)).
 
 `clone_with_changes(patch_height_codes_y_x=..., patch_visibility_y_x_bits=...,
 patch_surface_status=...)` takes the three together: three arrays replace the
