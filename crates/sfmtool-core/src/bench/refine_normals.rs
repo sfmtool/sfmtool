@@ -90,7 +90,7 @@ impl Default for RefineNormalsStep {
 
 impl RefineNormalsStep {
     /// The fit options the step renders and reads the turned track with.
-    pub fn fit(&self) -> &super::fit::FitOptions {
+    pub(crate) fn fit(&self) -> &super::fit::FitOptions {
         match self {
             RefineNormalsStep::GrownPlane(options) => &options.fit,
             RefineNormalsStep::PairwiseFlow(options) => &options.fit,
