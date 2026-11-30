@@ -204,6 +204,29 @@ patch is unmeasured draws the same under both.
   observation and the reference; whether the decision should read the common
   samples, at the cost of an assessment per pair rather than per point, is
   open.
+- **A floor on the samples a reading covers.** A reading over a small or
+  off-centre set of samples still gives a confident-looking score. The score
+  needs eight samples with weight in the window (`MIN_WINDOWED_SAMPLES`), and
+  the ellipse has no floor at all. On `seoul_bull_sculpture`, keeping only a
+  strip of the left 12, 5 or 2 of 24 columns changes the plain score by a mean
+  of −0.016, −0.085 and −0.17, with a 90th percentile change of 0.086, 0.28 and
+  0.49; with only eight texels counted, 11.5% of rows read above 0.95. The
+  window is a Gaussian disk of σ = 0.6 half-extents: it gives the texel at the
+  middle of each edge about a quarter of the centre's weight (0.28 at
+  `R = 24`) and the corners outside the disk none, so the samples a tile loses
+  at its edge weigh less than those at its centre but are not left out. The
+  partly-off-photograph observations of the four checked-in ground truths keep
+  at least about 95% of their samples, which is why their scores moved so
+  little under those masks. Whether the floor should be a weighted share of
+  the window rather than a count of samples, and whether the ellipse needs
+  one, is a decision for the maintainer.
+- **Which render a measured point's rows were read on.** Nothing in the file
+  records it. A commit from the bench writes flat rows for a measured point,
+  and a carried row keeps the render it was read on after the surface is
+  resampled or the point made unmeasured, so a measured point's rows can mix
+  readings through the surface and through the flat square. Whether a
+  per-observation flag, or a key of `observation_reading_options`, should
+  record it is a decision for the maintainer.
 - **No per-texel confidence.** A texel that continues its neighbours and a
   measured one look the same. Whether a consumer needs to tell them apart is
   open.
