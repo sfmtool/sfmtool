@@ -162,7 +162,7 @@ fn a_member_within_its_noise_of_the_local_plane_is_taken_onto_it() {
 fn a_surface_with_no_centre_texel_or_none_at_all_is_not_measured() {
     let n = grid().cells();
     let g = grid().per_side;
-    let frame = OrientedPatch::new(Point3::origin(), Vector3::x(), Vector3::y(), [1.0, 1.0]);
+    let patch_frame = OrientedPatch::new(Point3::origin(), Vector3::x(), Vector3::y(), [1.0, 1.0]);
     // Off cells over the middle of the patch's square, more than the
     // continuity bound from the plane of members around them and measured
     // in two views, are an occluder over the centre.
@@ -178,14 +178,14 @@ fn a_surface_with_no_centre_texel_or_none_at_all_is_not_measured() {
     let surface = cells.cell_surface();
     let centre = cells.centre_plane(&surface);
     assert!(matches!(
-        cells.heights(&surface, centre, &frame, 8).err(),
+        cells.heights(&surface, centre, &patch_frame, 8).err(),
         Some(NoSurface::CentreExcluded)
     ));
     // No member at all: no mask and nothing to fill from.
     let cells = reading(vec![Class::Unseen; n], vec![f64::NAN; n], vec![0; n]);
     let surface = cells.cell_surface();
     assert!(matches!(
-        cells.heights(&surface, None, &frame, 8).err(),
+        cells.heights(&surface, None, &patch_frame, 8).err(),
         Some(NoSurface::NothingIncluded)
     ));
 }
@@ -199,14 +199,14 @@ fn a_plane_reads_flat_with_its_centre_at_zero() {
     assert!((centre.normal - Vector3::z()).norm() < 1e-9);
     // A frame raised 0.1 half-extents above the plane: the heights are zeroed
     // on the plane's centre, so they read 0, not -0.1.
-    let frame = OrientedPatch::new(
+    let patch_frame = OrientedPatch::new(
         Point3::new(0.0, 0.0, 0.1),
         Vector3::x(),
         Vector3::y(),
         [1.0, 1.0],
     );
     let heights = cells
-        .heights(&surface, Some(centre), &frame, 8)
+        .heights(&surface, Some(centre), &patch_frame, 8)
         .expect("a measured surface");
     assert!(heights.codes.iter().all(|&c| c == 0), "{:?}", heights.codes);
 }
@@ -252,7 +252,7 @@ fn looking_at_origin(centre: [f64; 3]) -> RigidTransform {
 /// its texel `(0, 0)` excluded.
 fn stepped() -> SurfaceHeights {
     const R: usize = 8;
-    let frame = OrientedPatch::new(Point3::origin(), Vector3::x(), Vector3::y(), [1.0, 1.0]);
+    let patch_frame = OrientedPatch::new(Point3::origin(), Vector3::x(), Vector3::y(), [1.0, 1.0]);
     let codes: Vec<i8> = (0..R * R)
         .map(|i| match (i % R, i / R) {
             (0, 0) => PATCH_HEIGHT_EXCLUDED,
@@ -271,7 +271,7 @@ fn stepped() -> SurfaceHeights {
         })
         .collect();
     SurfaceHeights {
-        frame,
+        patch_frame,
         r: R,
         codes,
         world,

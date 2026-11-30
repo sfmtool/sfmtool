@@ -162,7 +162,7 @@ pub(crate) enum NoSurface {
 /// The surface's heights in one frame, as the visibility bits read them.
 pub(crate) struct SurfaceHeights {
     /// The frame the codes are stated in.
-    frame: OrientedPatch,
+    patch_frame: OrientedPatch,
     /// Texels a side.
     r: usize,
     /// `R²` codes, in texel order `y · R + x`.
@@ -583,20 +583,20 @@ impl SurfaceCells {
         chi / dof as f64 > STRONGLY_AGAINST_FACTOR * self.max_chi2
     }
 
-    /// The surface's height codes in `frame` at resolution `r`, zeroed on
+    /// The surface's height codes in `patch_frame` at resolution `r`, zeroed on
     /// `centre`, the surface's plane at the centre where it was fitted, and
     /// on the centre texels' mean where it was not.
     pub(crate) fn heights(
         &self,
         surface: &CellSurface,
         centre: Option<CentrePlane>,
-        frame: &OrientedPatch,
+        patch_frame: &OrientedPatch,
         r: usize,
     ) -> Result<SurfaceHeights, NoSurface> {
-        let c = frame.center.coords;
-        let (u, v) = (frame.u_axis, frame.v_axis);
-        let nf = frame.normal();
-        let e = frame.half_extent[0];
+        let c = patch_frame.center.coords;
+        let (u, v) = (patch_frame.u_axis, patch_frame.v_axis);
+        let nf = patch_frame.normal();
+        let e = patch_frame.half_extent[0];
         let er = self.grid.half_extent;
         let np = self.plane.normal;
         let texels = r * r;
@@ -695,7 +695,7 @@ impl SurfaceCells {
             return Err(no_centre(&|i| codes[i] != PATCH_HEIGHT_EXCLUDED));
         }
         Ok(SurfaceHeights {
-            frame: frame.clone(),
+            patch_frame: patch_frame.clone(),
             r,
             codes,
             world,
@@ -749,7 +749,7 @@ impl SurfaceCells {
         slot: Option<usize>,
     ) -> Vec<bool> {
         let SurfaceHeights {
-            frame,
+            patch_frame,
             r,
             codes,
             world,
@@ -760,12 +760,12 @@ impl SurfaceCells {
             .iter()
             .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
             .collect();
-        let c = frame.center.coords;
+        let c = patch_frame.center.coords;
         let (u, v, nf, e) = (
-            frame.u_axis,
-            frame.v_axis,
-            frame.normal(),
-            frame.half_extent[0],
+            patch_frame.u_axis,
+            patch_frame.v_axis,
+            patch_frame.normal(),
+            patch_frame.half_extent[0],
         );
         let camera = view
             .cam_from_world
