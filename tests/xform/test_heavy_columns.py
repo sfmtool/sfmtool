@@ -659,7 +659,9 @@ def _assert_bitmaps_follow_the_surface(
         dark = (heights[p] == -128) | ~seen
         assert dark.any(), p
         assert not row[dark].any(), p
-        moved += not np.array_equal(row[:, :3], flat_bitmaps[p].reshape(r * r, 4)[:, :3])
+        moved += not np.array_equal(
+            row[:, :3], flat_bitmaps[p].reshape(r * r, 4)[:, :3]
+        )
     assert moved > 10, moved
 
 
