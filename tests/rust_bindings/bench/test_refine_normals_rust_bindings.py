@@ -344,17 +344,6 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
     unturned[2] = False
     np.testing.assert_array_equal(after[unturned], before[unturned])
 
-    # The file stores no surface; the run gives it one, point 2 measured.
-    assert recon.patch_surface_status is None
-    status = np.asarray(out.patch_surface_status)
-    assert status[2] == 1 and not status[unturned].any()
-    codes = np.asarray(out.patch_height_codes_y_x)[2]
-    assert (codes != -128).sum() == turned["included_texels"]
-    path = tmp_path / "measured.sfmr"
-    out.save(str(path), operation="test")
-    valid, errors = verify_sfmr(str(path))
-    assert valid, errors
-
     # The same point with the bar on the mean viewing direction at 20 degrees,
     # half its normal's angle from that direction, is unstable and keeps its
     # normal.
@@ -440,6 +429,17 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
     unturned = np.ones(recon.point_count, dtype=bool)
     unturned[2] = False
     np.testing.assert_array_equal(after[unturned], before[unturned])
+
+    # The file stores no surface; the run gives it one, point 2 measured.
+    assert recon.patch_surface_status is None
+    status = np.asarray(out.patch_surface_status)
+    assert status[2] == 1 and not status[unturned].any()
+    codes = np.asarray(out.patch_height_codes_y_x)[2]
+    assert (codes != -128).sum() == turned["included_texels"]
+    path = tmp_path / "measured.sfmr"
+    out.save(str(path), operation="test")
+    valid, errors = verify_sfmr(str(path))
+    assert valid, errors
 
 
 def test_a_method_and_its_keywords_are_checked(ground_truth, images):
