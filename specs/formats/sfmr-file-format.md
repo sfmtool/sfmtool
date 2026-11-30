@@ -112,6 +112,7 @@ label is refused; no checked-in file stores measurements.
 | `tracks/metadata.json.zst` | No `patch_visibility_coding` key | `patch_visibility_coding` with the patch surface |
 | `points3d_xxh128`, `tracks_xxh128` | | Each covers its entries of the patch surface, in their lexicographic slots |
 | `points3d/patch_bitmaps_y_x_rgba` | The render through the flat square | In a file with the patch surface, a measured point's row is the colour of its surface as its reference observation shows it, alpha `0` at its excluded texels and at the texels the reference does not see |
+| The observation readings (`tracks/zncc_self_similarity_*`, `tracks/*_bitmap_zncc_deficit`) | Each read on the observation's render through the flat square, over its samples on the photograph | In a file with the patch surface, a measured point's observations are read on their renders through its surface, over the included texels each one's bits mark seen; every other observation as in version 17 ([The samples a reading covers](#the-samples-a-reading-covers)) |
 
 A version 16 or 17 file has no patch surface: it reads with none, and a
 consumer treats each of its patches as unmeasured, the flat square of its
@@ -135,6 +136,21 @@ square. No release writes version 18 and no file under `test-data/` holds a
 patch surface, so no checked-in bitmap changed meaning; a version 18 file a
 development build wrote before the change, with a measured point and a
 bitmap, holds that point's flat render.
+
+The observation readings of a measured point changed in place the same way:
+before, every row was read on the render through the flat square. The
+readings of an unmeasured point, and of every observation of a version 16 or
+17 file, are defined as those versions define them: the render through the
+flat square, over the samples on the photograph, which is the sample rule of
+[The samples a reading covers](#the-samples-a-reading-covers) and the one
+every writer of the readings has followed since they were first stored. So
+the two definitions give the same row for every observation an older writer
+could have read, a load and a save (`sfm ws upgrade`) carry a version 16 or 17
+file's rows as they are, under the `observation_reading_options` they were
+read with, and the checked-in files' readings, the version 17
+`seattle_backyard_ground_truth_v01.sfmr`'s among them, keep their meaning. A
+version 18 file a development build wrote before the change with a measured
+point and readings holds that point's flat readings.
 
 ## Coordinate System Conventions
 
@@ -2691,12 +2707,11 @@ tracks it was handed moves each row with its observation.
 - **Keypoints.** An observation's keypoint is where the patch centre is seen
   in its photograph. The centre is on the surface at height `0`, so the
   keypoint's meaning is unchanged.
-- **The observation readings** are taken on the render through the flat
-  square that [Observation readings](#observation-readings-optional) defines,
-  whatever the patch surface holds, and their scores are against the stored
-  bitmap, which for a measured point follows its surface; readings over the
-  included, visible texels of a render that follows the surface are specified
-  in [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md).
+- **The observation readings** of a measured point's observations are taken
+  on each one's render through the surface, over the included texels its
+  visibility bits mark seen, and their scores against the stored bitmap,
+  which follows the surface; an unmeasured point's on the render through the
+  flat square ([A measured point](#a-measured-point)).
 - **Minimal files.** A minimal file keeps the three entries and the
   resolution key, and drops the bitmaps, which a later render rebuilds at the
   field's resolution.
@@ -3094,9 +3109,11 @@ Each observation's readings on its own `R×R` render: the render through the
 point's patch re-anchored on the observation's keypoint, at the point's patch
 resolution `R` (`points3d/metadata.json`'s `patch_bitmap_resolution`, or the
 writer's resolution where the file stores no bitmaps), with the sampler the
-sampler rule picks for that view. That render is the tile the bench reads and
-the stored bitmap is rendered as, and it is never stored, so reading it again
-needs the photograph. The file stores the readings, and an operation without
+sampler rule picks for that view. For a point whose [patch
+surface](#patch-surface-optional-version-18) is measured the render follows
+its surface ([A measured point](#a-measured-point)). That render is the tile
+the bench reads and the stored bitmap is rendered as, and it is never stored,
+so reading it again needs the photograph. The file stores the readings, and an operation without
 the photographs reads them here: bundle adjustment's per-observation weight,
 the self-similarity culls, the ellipse as a bound on the point on its patch,
 and Track View before a committed track's first evaluation.
@@ -3241,11 +3258,19 @@ The entries:
     where it writes the bitmap they were read against
     ([../core/bench/editable-track.md](../core/bench/editable-track.md) §
     "Commit"), so Track at Pixel's tracks, which reach a file through a commit,
-    are written that way too; Add Image to Tracks writes the new view's readings
+    are written that way too. The evaluation reads the tiles through the flat
+    square, so for a measured point a commit's rows, as its bitmap, are an
+    approximation of the readings through the surface; `--refine-normals`,
+    Refine All Normals and `refit_points`, which hold the photographs, read
+    each measured point they write again through its surface once the carry
+    rule has put the surface in its new frame, and render its bitmap again
+    with it. Add Image to Tracks writes the new view's readings
     from its tile at the new keypoint, at the stored bitmaps' resolution where
     there are bitmaps and the localizer's otherwise, under the localizer's
     sampler and window, with its scores against the point's stored bitmap
-    whichever template it searched with, `NaN` where it stores none;
+    whichever template it searched with, `NaN` where it stores none, and for
+    a measured point on its tile through the surface over the included
+    texels, the default visibility row the new observation gets;
   - `sfm embed-patches` (after its last round, against the bitmaps it stores),
     `sfm xform --localize-keypoints` and `--refine-keypoints` read every
     observation again on its render, under their own resolution and sampler
@@ -3272,6 +3297,65 @@ The entries:
   - `sfm undistort`, the one writer that replaces the photographs, writes a
     new reconstruction with no readings.
 - **Absent.** A file without the flag reads with no readings.
+
+##### The samples a reading covers
+
+A sample of an observation's render **carries data** where its place lands
+on the observation's photograph, and, for a measured point, where its texel
+is included and the observation's visibility bit is `1` there ([A measured
+point](#a-measured-point)). A sample that carries no data is left out of
+every reading, so no reading depends on what a writer puts in it:
+
+- **The ellipse** is the overlap reading of the render: at each shift, the
+  template is correlated with the moved window over only the samples where
+  both the sample and the moved sample carry data
+  ([zncc-self-similarity-radius.md](../core/patch/zncc-self-similarity-radius.md)
+  § "The overlap reading"). A render with no sample that carries data is not
+  measured: its row has `NaN` axes, angles, zoom and scores and `0` flags.
+- **The angle, tilt and zoom** are those of the render's mapping at the
+  patch centre, the patch re-anchored on the keypoint; they read no sample.
+- **The scores** are the windowed ZNCC of the render and the stored bitmap
+  over the samples that carry data in the render and colour in the bitmap
+  (alpha above `0`), weighted by the score window, and `NaN` where fewer than
+  eight such samples have weight in the window or no colour channel is
+  textured over them. The blur-matched score's choice of whether and how far
+  to blur the bitmap compares the two tiles' ellipses, each read over its own
+  samples that carry data, and the bitmap is blurred over its samples with
+  colour ([blur-matched-zncc.md](../core/patch/blur-matched-zncc.md) §
+  "Scores against the stored bitmap").
+
+These are the samples every writer of the readings in this repository has
+read since the readings were first stored, so the rule holds for the readings
+of a version 16 or 17 file as for those of a version 18 one.
+
+##### A measured point
+
+An observation of a point whose patch surface is measured is read on its
+render through the surface: each sample the photograph where its texel's
+place on the surface ([Position in space](#position-in-space)) projects, the
+surface stated on the patch re-anchored on the observation's keypoint, as the
+square is re-anchored, so the patch centre, at height `0`, stays on the
+keypoint's ray. The samples that carry data are those of the included texels
+the observation's visibility bits mark `1`, on the photograph; at a render
+resolution other than the surface's, a sample takes the height the format's
+default reading gives at its place ([Between texel centres](#between-texel-centres))
+and the inclusion and bit of its nearest texel. The angle, tilt and zoom are
+those of the displaced mapping: the zoom is the Jacobian at the patch centre
+of the map from the patch grid, through the surface's heights, into the
+photograph. The scores are against the stored bitmap, which for such a point
+is its surface as the reference observation shows it, alpha `0` at the texels
+the reference does not see, so a score covers the included texels both the
+observation and the reference see. An unmeasured point, and every point of a
+file without the patch surface, are read on the render through the flat
+square, which is the same render with every height `0` and every bit `1`. A
+measured point at infinity has no heights, so only its excluded texels and
+its observations' bits change its render.
+
+The status says which of the two renders a row was read on; no key of
+`observation_reading_options` records it. As with a moved frame, a row is a
+record of the render it was read on: an edit that resamples a measured
+patch's rows, or leaves it unmeasured, carries the rows it does not read
+again.
 
 ### 10. Measurements (Optional, version 17+)
 
@@ -3919,7 +4003,10 @@ describes. Other parts of this spec are implemented by:
   builds a row from a render's readings (`observation_reading`), reads a
   rendered tile (`read_view_tile`) and renders and reads every observation of
   a reconstruction (`read_cloud_observations`, Python
-  `PatchCloud.read_observations`). Python sees the columns as a dict under
+  `PatchCloud.read_observations`), each observation of a measured point on
+  its tile through the surface (`render_observation_tile`,
+  [`stored_bitmap.rs`](../../crates/sfmtool-core/src/patch/stored_bitmap.rs)).
+  Python sees the columns as a dict under
   their column names with an `"options"` dict: `read_sfmr`'s
   `observation_readings`, `SfmrReconstruction.observation_readings` and
   `clone_with_changes(observation_readings=...)`.
@@ -4210,7 +4297,8 @@ reads versions 1 to 15; this build reads versions 16 to 18
   `tracks/metadata.json`. In a file with the patch surface a measured point's
   patch bitmap is the colour of its surface as its reference observation
   shows it, with alpha `0` at its excluded texels and at the texels the
-  reference does not see.
+  reference does not see, and its observations' readings are read on their
+  renders through its surface, over the included texels each one sees.
 - **Version 17**: adds the optional `measurements/`
   section, one subdirectory per kind of measurement, with its one kind,
   physical distance measurements between pairs of points observed in images,

@@ -49,7 +49,8 @@ use crate::patch::observation_reading::{observation_reading, view_tile_ellipse, 
 use crate::patch::reference_view::render_view_tile;
 use crate::patch::self_similarity::SelfSimilarityEllipse;
 use crate::patch::stored_bitmap::{
-    bitmap_from_tile, bitmap_planes, stored_bitmap_planes, BitmapScorer,
+    bitmap_from_tile, bitmap_planes, render_observation_tile, stored_bitmap_planes, BitmapScorer,
+    BitmapSurface,
 };
 use crate::progress::{Cancelled, Progress};
 use crate::progress_info;
@@ -1090,8 +1091,11 @@ impl Context<'_, '_> {
     /// Also returns the new view's row of observation readings and the options
     /// it was read under. Its scores are against `point`'s stored bitmap,
     /// whichever template the search read, and `NaN` where the point has
-    /// none. `regions` is parallel to `local`; a read that fails is returned
-    /// as its error.
+    /// none. Where the point's patch is measured the row is read on the new
+    /// view's tile through its surface, over its included texels (the default
+    /// visibility row the new observation gets), while the search and its
+    /// scores stay on the flat tile. `regions` is parallel to `local`; a read
+    /// that fails is returned as its error.
     #[allow(clippy::too_many_arguments)]
     fn bitmap_scores(
         &self,
@@ -1154,17 +1158,30 @@ impl Context<'_, '_> {
         // scores against the point's stored bitmap where it has one, whichever
         // template the search read. One grid for every row of a call keeps
         // the rows under one set of options.
+        // A measured point's new observation, which has the default
+        // visibility row, is read on its tile through the surface, over the
+        // included texels, as every observation of a measured point is.
         let column = self.recon.point_set.patch_bitmaps_y_x_rgba.as_deref();
         let reading_r = column.map_or(self.localize.resolution as usize, |b| b.shape()[1]);
+        let surface = BitmapSurface::of_new_observation(&self.recon.point_set, point);
         let reread;
-        let (reading_tile, reading_ellipse) = if reading_r == r {
+        let (reading_tile, reading_ellipse) = if reading_r == r && surface.is_none() {
             (&tile, ellipse)
         } else {
-            reread = render(0, keypoint, reading_r)?;
+            reread = render_observation_tile(
+                patch,
+                surface.as_ref(),
+                &local[0],
+                &mut regions[0],
+                Some(keypoint),
+                reading_r,
+                self.localize.sampler,
+                &progress.silenced(),
+            )?;
             let ellipse = view_tile_ellipse(&reread);
             (&reread, ellipse)
         };
-        let scores = if stored {
+        let scores = if stored && surface.is_none() {
             Some((score.plain_zncc, score.blur_matched_zncc))
         } else {
             column

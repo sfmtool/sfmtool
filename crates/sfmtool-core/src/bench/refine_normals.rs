@@ -89,6 +89,15 @@ impl Default for RefineNormalsStep {
 }
 
 impl RefineNormalsStep {
+    /// The fit options the step renders and reads the turned track with.
+    pub fn fit(&self) -> &super::fit::FitOptions {
+        match self {
+            RefineNormalsStep::GrownPlane(options) => &options.fit,
+            RefineNormalsStep::PairwiseFlow(options) => &options.fit,
+            RefineNormalsStep::MaskedPlane(options) => &options.fit,
+        }
+    }
+
     /// Whether the step takes its settings, by the step's own check.
     ///
     /// # Errors
@@ -801,6 +810,7 @@ pub(super) fn refine_normals_in(
             }
             points.push(status);
         }
+        let written: Vec<usize> = writes.iter().map(|(p, _)| *p).collect();
         write_in_place(&mut out, writes);
         // A turned point's measured surface is read again from its new frame,
         // or the patch left unmeasured where too little of it is left; a point
@@ -808,6 +818,17 @@ pub(super) fn refine_normals_in(
         out.point_set.carry_patch_surface_in_place(
             &recon.point_set,
             crate::reconstruction::PatchFrameEdit::Compared,
+            progress,
+        )?;
+        // The step rendered and read each point through the flat square; a
+        // point the carry left measured stores its bitmap and readings
+        // through its surface, as every other writer stores them.
+        crate::patch::observation_reading::follow_measured_surfaces(
+            &mut out,
+            &written,
+            images,
+            pool,
+            options.step.fit().refine.sampler,
             progress,
         )?;
     }

@@ -356,10 +356,13 @@ surface adds no case of its own:
   display bitmaps, its Convert to Embedded Patches and `sfm web-export` of a
   file with frames and no bitmaps (through `render_patch_bitmap_column`)
   ([../patch/reference-view.md § The stored bitmap](../patch/reference-view.md#the-stored-bitmap)).
-  The bench's commits (a fit, the normal steps, `--refine-normals`, Refine All
-  Normals, `refit_points`) render the bitmap of each point they write through
-  the flat square, an approximation of it, before the carry rule moves the
-  point's rows into its new frame.
+  `--refine-normals`, Refine All Normals and `refit_points` render the bitmap
+  of each point they write through the flat square, as the bench's steps do,
+  and then render each such point the carry rule leaves measured again
+  through its surface in its new frame
+  ([The stored readings](#the-stored-readings)). A commit from the bench (a
+  fit or a normal step, then *Commit*) writes the flat render, an
+  approximation of the bitmap, since it holds no photographs.
 - **Kept**: every edit in the table above that moves patch frames without
   rendering keeps the bitmaps (`apply_se3_transform`, `bundle_adjust`,
   `move_camera`, `resect_images`, `retriangulate_points`, the conversions
@@ -374,6 +377,45 @@ surface adds no case of its own:
   `--localize-keypoints`, `--refine-keypoints bitmaps=false`,
   `--drop-patch-bitmaps` and `--minimal`; and the
   bitmap row of a patch a conversion to a point at infinity clears is zero.
+
+## The stored readings
+
+A measured point's observation readings are read on each observation's tile
+through the surface, over the included texels its visibility bits mark seen
+([formats/sfmr-file-format.md § A measured point](../../formats/sfmr-file-format.md#a-measured-point)).
+`BitmapSurface::of_observation` reads what that tile follows, the point's
+height row and the observation's bits, and is `None` for an unmeasured point,
+a reconstruction without a surface and a measured point with the default
+rows, whose tile is the flat one byte for byte;
+`BitmapSurface::of_new_observation` gives the surface a new observation sees,
+every included texel, and `render_observation_tile` renders the tile
+([../patch/reference-view.md § The stored bitmap](../patch/reference-view.md#the-stored-bitmap)).
+The edits treat the readings as they treat them without a surface, so a
+surface adds no case of its own:
+
+- **Read again**, every observation through the surface the edit leaves:
+  `sfm embed-patches`, `sfm xform --localize-keypoints` and
+  `--refine-keypoints` (through `read_cloud_observations`); Add Image to
+  Tracks, for the observations it adds, each over the default visibility row;
+  and `--refine-normals`, Refine All Normals and `refit_points`, for each
+  point they write that the carry rule leaves measured, with its bitmap
+  (`follow_measured_surfaces`). Each of these reads an unmeasured point on the
+  flat tile, as without a surface.
+- **Written from the bench's evaluation**: a commit from the bench writes the
+  rows its evaluation read through the flat square, an approximation for a
+  measured point, as its bitmap is; so do `--refine-normals`, Refine All
+  Normals and `refit_points` for a point the carry leaves unmeasured.
+- **Carried**: every edit in the table above that moves patch frames, points
+  or observations without rendering carries each row with its observation.
+  Each carried row is a record of the render it was read on: where the edit
+  resampled a measured patch's rows or left it unmeasured, the row is still
+  the reading of the surface the point held when it was read, as a row is
+  still the reading of the frame it was read through after a bundle
+  adjustment.
+- **Scores cleared or columns dropped**, as without a surface: a change of
+  reference observation through `clone_with_changes` clears the point's
+  scores, `sfm merge` clears every score, bitmaps at another resolution or
+  from another sampler drop the columns, and `sfm undistort` writes none.
 
 ## Implementation notes
 

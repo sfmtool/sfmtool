@@ -555,6 +555,7 @@ pub(super) fn refit_points_in(
             }
             points.push(status);
         }
+        let written: Vec<usize> = writes.iter().map(|(p, _)| *p).collect();
         write_in_place(&mut out, writes);
         // A refit point moved, so its patch is carried by the rule (kept,
         // resampled into its new frame or left unmeasured); a point the run
@@ -562,6 +563,17 @@ pub(super) fn refit_points_in(
         out.point_set.carry_patch_surface_in_place(
             &recon.point_set,
             crate::reconstruction::PatchFrameEdit::Compared,
+            progress,
+        )?;
+        // The fit rendered and read each point through the flat square; a
+        // point the carry left measured stores its bitmap and readings
+        // through its surface, as every other writer stores them.
+        crate::patch::observation_reading::follow_measured_surfaces(
+            &mut out,
+            &written,
+            images,
+            pool,
+            fit_options.refine.sampler,
             progress,
         )?;
     }

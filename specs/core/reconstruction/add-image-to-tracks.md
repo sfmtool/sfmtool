@@ -261,7 +261,12 @@ tilt and zoom, and its plain and blur-matched scores by `BitmapScorer` against
 the point's stored bitmap. Where the template is the stored bitmap these are
 the scores the bars judged; under `TemplateSource::Rendered` they are read
 separately from the score the bars judge, on a second render where the
-localizer's grid is not the bitmap's. A point with no stored bitmap (no bitmap
+localizer's grid is not the bitmap's. For a point whose patch surface is
+measured the row is read on a second render through the surface, over its
+included texels, the default visibility row the new observation gets
+(`BitmapSurface::of_new_observation`, `render_observation_tile`), whichever
+template the search read, while the search and the bars stay on the flat
+tile. A point with no stored bitmap (no bitmap
 column, or an all-zero row) has `NaN` scores. Every new row of one call is read
 on one grid, so all of them stand under one set of options. A value
 without readings gains the columns under the options the new views were read

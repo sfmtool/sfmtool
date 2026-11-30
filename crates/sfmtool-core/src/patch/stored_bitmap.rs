@@ -101,33 +101,34 @@ pub fn bitmap_from_tile(tile: &ViewTile) -> Vec<u8> {
     rgba
 }
 
-/// What a measured patch's stored bitmap follows: the patch's height field and,
-/// per texel, whether the bitmap's reference observation sees it.
+/// What one observation's render of a measured patch follows: the patch's
+/// height field and, per texel, whether that observation sees it.
 ///
 /// In a reconstruction that holds a patch surface, a measured point's stored
 /// bitmap is the colour of its surface as the reference observation shows it
-/// ([`render_bitmap_on_surface`]): the photograph where each texel's place on
-/// the surface projects, with alpha `0` at an excluded texel and at an
-/// included texel the reference's visibility bit marks unseen.
+/// ([`render_bitmap_on_surface`]), and each of its observations' readings is
+/// taken on that observation's tile through the surface
+/// ([`render_observation_tile`]): the photograph where each texel's place on
+/// the surface projects, with no image data at an excluded texel and at an
+/// included texel the observation's visibility bit marks unseen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BitmapSurface {
     /// The patch's height field.
     pub heights: PatchSurfaceHeights,
-    /// Per texel of the height field's `R × R` grid, row-major: the reference
-    /// observation's visibility bit, whether its photograph shows the
-    /// patch's surface there.
+    /// Per texel of the height field's `R × R` grid, row-major: the
+    /// observation's visibility bit, whether its photograph shows the patch's
+    /// surface there.
     pub visible: Vec<bool>,
 }
 
 impl BitmapSurface {
     /// The surface point `p`'s bitmap rendered from observation `observation`
-    /// (an index into `point_set`'s tracks) at `resolution` follows, or `None`
-    /// where the render is the flat render: `point_set` holds no patch
-    /// surface or holds it at another resolution, the point is unmeasured, or
-    /// its field is flat (every texel included at height `0`) with every bit
-    /// of the observation `1`.
+    /// (an index into `point_set`'s tracks) at `resolution` follows
+    /// ([`Self::of_observation`]), or `None` where the render is the flat
+    /// render, as there, or `point_set` holds the surface at another
+    /// resolution than `resolution`.
     ///
-    /// A render at another resolution is flat because a writer that stores
+    /// A bitmap at another resolution is flat because a writer that stores
     /// bitmaps at another resolution than the surface's leaves every patch
     /// unmeasured at it
     /// ([`PointSet::make_patch_surface_unmeasured_at_bitmap_resolution`]),
@@ -138,13 +139,57 @@ impl BitmapSurface {
         observation: usize,
         resolution: usize,
     ) -> Option<Self> {
-        let columns = point_set.patch_surface()?;
-        let r = columns.resolution;
-        if r != resolution || columns.status_of(p) != Some(PatchSurfaceStatus::Measured) {
+        if point_set.patch_surface()?.resolution != resolution {
             return None;
         }
-        if p >= columns.height_codes_y_x.shape()[0]
-            || observation >= columns.visibility_y_x_bits.nrows()
+        Self::of_observation(point_set, p, observation)
+    }
+
+    /// The surface observation `observation` (an index into `point_set`'s
+    /// tracks) of point `p` sees: the point's height row and the
+    /// observation's visibility bits. `None` where the observation's render
+    /// is the flat render: `point_set` holds no patch surface, the point is
+    /// unmeasured, its row is not one of the surface's, or its field is flat
+    /// (every texel included at height `0`) with every bit of the observation
+    /// `1`. A render at another resolution than the surface's reads it as
+    /// [`render_observation_tile`] says.
+    pub fn of_observation(point_set: &PointSet, p: usize, observation: usize) -> Option<Self> {
+        let heights = Self::measured_heights(point_set, p)?;
+        let columns = point_set.patch_surface()?;
+        if observation >= columns.visibility_y_x_bits.nrows() {
+            return None;
+        }
+        let r = columns.resolution;
+        let bits: Vec<u8> = columns.visibility_y_x_bits.row(observation).to_vec();
+        let visible = unpack_visibility_bits(&bits, r * r);
+        if heights.is_flat() && visible.iter().all(|&v| v) {
+            return None;
+        }
+        Some(Self { heights, visible })
+    }
+
+    /// The surface a new observation of point `p` sees, one with no
+    /// visibility information of its own: the point's height row, with the
+    /// default visibility row, every included texel seen
+    /// ([`PointSet`]'s rule for an observation an edit adds). `None` where
+    /// that render is the flat render, as [`Self::of_observation`] says.
+    pub fn of_new_observation(point_set: &PointSet, p: usize) -> Option<Self> {
+        let heights = Self::measured_heights(point_set, p)?;
+        if heights.is_flat() {
+            return None;
+        }
+        let visible = (0..heights.resolution() * heights.resolution())
+            .map(|k| heights.texel_height(k).is_some())
+            .collect();
+        Some(Self { heights, visible })
+    }
+
+    /// Point `p`'s decoded height row, where `point_set` holds a patch
+    /// surface and the point is measured.
+    fn measured_heights(point_set: &PointSet, p: usize) -> Option<PatchSurfaceHeights> {
+        let columns = point_set.patch_surface()?;
+        if columns.status_of(p) != Some(PatchSurfaceStatus::Measured)
+            || p >= columns.height_codes_y_x.shape()[0]
         {
             return None;
         }
@@ -154,20 +199,80 @@ impl BitmapSurface {
             .iter()
             .copied()
             .collect();
-        let heights = PatchSurfaceHeights::from_codes(&codes, r)?;
-        let bits: Vec<u8> = columns.visibility_y_x_bits.row(observation).to_vec();
-        let visible = unpack_visibility_bits(&bits, r * r);
-        if heights.is_flat() && visible.iter().all(|&v| v) {
-            return None;
-        }
-        Some(Self { heights, visible })
+        PatchSurfaceHeights::from_codes(&codes, columns.resolution)
     }
 }
 
+/// One observation's tile of `patch` from `view` at `keypoint`: the view's
+/// tile through `surface`'s heights ([`render_view_tile_on_surface`]), with
+/// every sample `surface` marks unseen carrying no image data, as a sample off
+/// the photograph does: black in its colour channels, not
+/// [`ViewTile::valid`], and counted against the coverage.
+///
+/// So the tile's valid samples are the samples on the photograph at texels
+/// that are included and seen: the samples an observation's readings are
+/// taken over. Its Jacobian and sampler are those of the displaced mapping.
+/// `None` renders exactly [`render_view_tile`]'s tile, the tile of an
+/// unmeasured patch. A render at another resolution than the surface's takes,
+/// at each sample, the bit of the texel nearest it.
+///
+/// # Errors
+///
+/// The [`PhotographReadError`] of a read of the view's photograph that failed.
+#[allow(clippy::too_many_arguments)]
+pub fn render_observation_tile(
+    patch: &OrientedPatch,
+    surface: Option<&BitmapSurface>,
+    view: &ProjectedImage<'_>,
+    regions: &mut ViewRegions<'_>,
+    keypoint: Option<[f64; 2]>,
+    resolution: usize,
+    sampler: SamplerChoice,
+    progress: &Progress<'_>,
+) -> Result<ViewTile, PhotographReadError> {
+    let mut tile = render_view_tile_on_surface(
+        patch,
+        surface.map(|surface| &surface.heights),
+        view,
+        regions,
+        keypoint,
+        resolution,
+        sampler,
+        progress,
+    )?;
+    if let Some(surface) = surface {
+        let r = tile.resolution();
+        let channels = tile.channels();
+        let same_grid = surface.heights.resolution() == r;
+        let step = 2.0 / r as f64;
+        for k in 0..r * r {
+            let source = if same_grid {
+                Some(k)
+            } else {
+                let s = ((k % r) as f64 + 0.5) * step - 1.0;
+                let t = 1.0 - ((k / r) as f64 + 0.5) * step;
+                surface.heights.nearest(s, t)
+            };
+            if source.is_some_and(|i| surface.visible.get(i).copied().unwrap_or(false)) {
+                continue;
+            }
+            tile.valid[k] = false;
+            // The colour channels go black, as off the photograph; the alpha
+            // channel of a two- or four-channel tile stays opaque.
+            let colour = if channels == 2 { 1 } else { channels.min(3) };
+            for c in 0..colour {
+                tile.samples[[k / r, k % r, c]] = 0;
+            }
+        }
+        tile.coverage = tile.valid.iter().filter(|&&v| v).count() as f64 / tile.valid.len() as f64;
+    }
+    Ok(tile)
+}
+
 /// The stored bitmap of `patch` from `view` at `keypoint`: the view's tile
-/// through `surface` ([`render_view_tile_on_surface`]), as
-/// [`bitmap_from_tile`] stores a tile, with every texel `surface` marks unseen
-/// by the view set to `[0, 0, 0, 0]`, as a sample off the photograph is.
+/// through `surface` ([`render_observation_tile`]) as [`bitmap_from_tile`]
+/// stores a tile, so every texel `surface` marks unseen by the view is
+/// `[0, 0, 0, 0]`, as a sample off the photograph is.
 ///
 /// `None` renders the flat tile, exactly [`render_view_tile`] followed by
 /// [`bitmap_from_tile`], which is the bitmap of an unmeasured patch. At an
@@ -189,35 +294,10 @@ pub fn render_bitmap_on_surface(
     sampler: SamplerChoice,
     progress: &Progress<'_>,
 ) -> Result<Vec<u8>, PhotographReadError> {
-    let tile = render_view_tile_on_surface(
-        patch,
-        surface.map(|surface| &surface.heights),
-        view,
-        regions,
-        keypoint,
-        resolution,
-        sampler,
-        progress,
+    let tile = render_observation_tile(
+        patch, surface, view, regions, keypoint, resolution, sampler, progress,
     )?;
-    let mut rgba = bitmap_from_tile(&tile);
-    if let Some(surface) = surface {
-        let r = tile.resolution();
-        let same_grid = surface.heights.resolution() == r;
-        let step = 2.0 / r as f64;
-        for (k, texel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let source = if same_grid {
-                Some(k)
-            } else {
-                let s = ((k % r) as f64 + 0.5) * step - 1.0;
-                let t = 1.0 - ((k / r) as f64 + 0.5) * step;
-                surface.heights.nearest(s, t)
-            };
-            if !source.is_some_and(|i| surface.visible.get(i).copied().unwrap_or(false)) {
-                texel.fill(0);
-            }
-        }
-    }
-    Ok(rgba)
+    Ok(bitmap_from_tile(&tile))
 }
 
 /// The reference-view rule over one point's views, with the tiles it read

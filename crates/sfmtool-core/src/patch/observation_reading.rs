@@ -24,17 +24,22 @@ use crate::camera::PhotographReadError;
 use crate::patch::cloud::PatchCloud;
 use crate::patch::member_coherence::MemberCoherenceParams;
 use crate::patch::normal_refine::ProjectedImage;
-use crate::patch::reference_view::{render_view_tile, ViewTile};
+use crate::patch::reference_view::ViewTile;
 use crate::patch::self_similarity::{
     zncc_self_similarity_radius, PatchTile, SelfSimilarityEllipse, SelfSimilarityParams,
 };
 use crate::patch::stored_bitmap::{
-    check_cloud_render, stored_bitmap_planes, BitmapScorer, CloudRenderError,
+    check_cloud_render, render_observation_tile, stored_bitmap_planes, BitmapScorer, BitmapSurface,
+    CloudRenderError,
 };
 use crate::progress::Progress;
 use crate::reconstruction::{
-    observation_reading_options, ObservationReading, ObservationReadings, SfmrReconstruction,
+    observation_reading_options, ObservationReading, ObservationReadingOptions,
+    ObservationReadings, SfmrReconstruction,
 };
+
+#[cfg(test)]
+mod tests;
 
 /// The angle of an axis, in radians, brought into `[0, π)`; `NaN` stays
 /// `NaN`.
@@ -181,8 +186,15 @@ pub fn read_view_tile(
 /// reference observation ([`PointSet::reference_observations`](crate::PointSet::reference_observations)),
 /// whose render the bitmap is. Each tile is rendered as the stored bitmap is,
 /// through the patch re-anchored on the keypoint at `resolution` with the
-/// sampler `sampler` picks ([`render_view_tile`]), and scored by
-/// [`BitmapScorer`] over member coherence's window, as the bench scores a row.
+/// sampler `sampler` picks ([`render_view_tile`](crate::patch::reference_view::render_view_tile)),
+/// and scored by [`BitmapScorer`] over member coherence's window, as the bench
+/// scores a row. Where `recon` holds a patch surface and the point is
+/// measured, the tile follows the surface and carries data only at the
+/// included texels the observation's visibility bits mark seen
+/// ([`BitmapSurface::of_observation`], [`render_observation_tile`]), so every
+/// reading is taken over those texels on the photograph, and its scores over
+/// those that also carry colour in the stored bitmap; an unmeasured point's
+/// tile is the flat one.
 /// The photographs are read through `pool`, the region pool the caller made
 /// for this call, one [`ViewRegions`] for each tile.
 /// `patches_done`, when given, is bumped once per patch read, and `progress`
@@ -242,8 +254,12 @@ pub fn read_cloud_observations(
                         return Ok(None);
                     };
                     let keypoint = [f64::from(keypoints[[j, 0]]), f64::from(keypoints[[j, 1]])];
-                    let tile = render_view_tile(
+                    // A measured point's observation is read on its tile
+                    // through the surface, over the texels it sees.
+                    let surface = BitmapSurface::of_observation(set, p, j);
+                    let tile = render_observation_tile(
                         patch,
+                        surface.as_ref(),
                         view,
                         &mut ViewRegions::new(view.source, pool),
                         Some(keypoint),
@@ -279,4 +295,179 @@ pub fn read_cloud_observations(
         out,
         observation_reading_options(sampler, resolution, window),
     ))
+}
+
+/// The sampler choice readings taken under `options` were rendered with.
+fn sampler_of_options(options: &ObservationReadingOptions) -> SamplerChoice {
+    use crate::camera::sampler::Sampler;
+    use sfmtool_sfmr_format::ReadingSampler;
+    match options.sampler {
+        ReadingSampler::PerView => SamplerChoice::PerView {
+            anisotropic_threshold: options
+                .anisotropic_threshold
+                .unwrap_or(crate::camera::sampler::DEFAULT_ANISOTROPIC_THRESHOLD),
+        },
+        ReadingSampler::Bilinear => SamplerChoice::Fixed(Sampler::Bilinear),
+        ReadingSampler::BilinearMip => SamplerChoice::Fixed(Sampler::BilinearMip),
+        ReadingSampler::Anisotropic => SamplerChoice::Fixed(Sampler::Anisotropic),
+    }
+}
+
+/// Render again, through its patch surface, the stored bitmap and the
+/// observation readings of each measured point of `points` in `recon`: what a
+/// bench run that rendered and read those points through the flat square
+/// stores for them once the carry rule has left them measured in their new
+/// frames.
+///
+/// A point is rendered from the reference observation `recon` stores for it
+/// ([`render_patch_cloud_bitmaps`](crate::patch::stored_bitmap::render_patch_cloud_bitmaps)),
+/// at the bitmap column's resolution, and its row of the column, and the
+/// point's colour, the centre of that bitmap, are replaced; a point with no
+/// stored reference keeps its row. Then each of its observations is read on
+/// its tile through the surface ([`read_cloud_observations`]) and its row of
+/// the readings column replaced. Both use the sampler the readings column
+/// records, or `sampler` where `recon` has no readings, and the readings are
+/// read under the column's own options, so no column mixes options. An
+/// unmeasured point, a point not in `points`, and a value with no patch
+/// surface, no inline keypoints or no patch frame are left as they are, byte
+/// for byte. `views` holds one view per image of `recon`, or more.
+///
+/// # Errors
+///
+/// [`PhotographReadError::Cancelled`] where `progress` was cancelled, and the
+/// error of a read of a photograph that failed.
+pub(crate) fn follow_measured_surfaces(
+    recon: &mut SfmrReconstruction,
+    points: &[usize],
+    views: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    sampler: SamplerChoice,
+    progress: &Progress<'_>,
+) -> Result<(), PhotographReadError> {
+    use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
+    use crate::patch::stored_bitmap::{render_patch_cloud_bitmaps, UnreferencedPoints};
+    use sfmtool_sfmr_format::PatchSurfaceStatus;
+
+    let Some(columns) = recon.point_set.patch_surface() else {
+        return Ok(());
+    };
+    let mut measured: Vec<u32> = points
+        .iter()
+        .filter(|&&p| columns.status_of(p) == Some(PatchSurfaceStatus::Measured))
+        .map(|&p| p as u32)
+        .collect();
+    measured.sort_unstable();
+    measured.dedup();
+    let image_count = recon.image_count();
+    if measured.is_empty() || recon.keypoints_xy().is_none() || views.len() < image_count {
+        return Ok(());
+    }
+    let Ok(Some(frames)) = PatchCloud::from_stored_patch_frames(recon) else {
+        return Ok(());
+    };
+    let cloud = PatchCloud {
+        patches: measured
+            .iter()
+            .map(|&p| frames.patch(p as usize).clone())
+            .collect(),
+        point_indexes: measured.clone(),
+    };
+    let views: Vec<Option<ProjectedImage<'_>>> =
+        views[..image_count].iter().copied().map(Some).collect();
+    let reading_options = recon
+        .point_set
+        .observation_readings
+        .as_ref()
+        .map(|r| r.options);
+    let sampler = reading_options.as_ref().map_or(sampler, sampler_of_options);
+    // The checks above are those of `check_cloud_render`, so the only errors
+    // left are a cancel and a photograph that could not be read.
+    let photograph = |e: CloudRenderError| match e {
+        CloudRenderError::Cancelled => PhotographReadError::Cancelled,
+        CloudRenderError::Photograph(e) => e,
+        e => unreachable!("the inputs were checked before the render: {e}"),
+    };
+
+    // ---- The bitmaps ----
+    let bitmap_resolution = recon
+        .point_set
+        .patch_bitmaps_y_x_rgba
+        .as_deref()
+        .filter(|b| b.shape()[3] == 4)
+        .map(|b| b.shape()[1]);
+    if let Some(resolution) = bitmap_resolution {
+        let params = KeypointSubpixelParams {
+            resolution: resolution as u32,
+            sampler,
+            ..Default::default()
+        };
+        let rendered = render_patch_cloud_bitmaps(
+            &cloud,
+            recon,
+            &views,
+            pool,
+            &params,
+            UnreferencedPoints::Skip,
+            None,
+            progress,
+        )
+        .map_err(photograph)?;
+        let set = &mut recon.point_set;
+        let offsets = &set.observation_offsets;
+        let has_reference = |p: usize| {
+            set.reference_observations
+                .as_deref()
+                .and_then(|r| r.get(p))
+                .and_then(|&r| usize::try_from(r).ok())
+                .is_some_and(|r| r < offsets[p + 1] - offsets[p])
+        };
+        let written: Vec<usize> = measured
+            .iter()
+            .map(|&p| p as usize)
+            .filter(|&p| has_reference(p))
+            .collect();
+        if !written.is_empty() {
+            let column = set
+                .patch_bitmaps_y_x_rgba
+                .as_mut()
+                .expect("the column was read above");
+            let column = std::sync::Arc::make_mut(column);
+            let centre = resolution / 2;
+            for &p in &written {
+                let row = rendered.bitmaps.index_axis(ndarray::Axis(0), p);
+                column.index_axis_mut(ndarray::Axis(0), p).assign(&row);
+                for c in 0..3 {
+                    set.points[p].color[c] = row[[centre, centre, c]];
+                }
+            }
+        }
+    }
+
+    // ---- The readings, against the bitmaps written above ----
+    if let Some(options) = reading_options {
+        let read = read_cloud_observations(
+            &cloud,
+            recon,
+            &views,
+            pool,
+            options.resolution as usize,
+            sampler,
+            None,
+            progress,
+        )
+        .map_err(photograph)?;
+        if read.options == options {
+            let set = &mut recon.point_set;
+            let readings = set
+                .observation_readings
+                .as_mut()
+                .expect("the column was read above");
+            for &p in &measured {
+                let range =
+                    set.observation_offsets[p as usize]..set.observation_offsets[p as usize + 1];
+                readings.rows[range.clone()].copy_from_slice(&read.rows[range]);
+            }
+        }
+    }
+    Ok(())
 }
