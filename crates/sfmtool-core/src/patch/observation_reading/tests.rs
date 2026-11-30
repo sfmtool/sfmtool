@@ -499,7 +499,7 @@ fn refit_points_stores_a_measured_points_bitmap_and_readings_through_its_surface
     }
 }
 
-//// A measured point whose reference observation does not see the centre
+/// A measured point whose reference observation does not see the centre
 /// texels has no colour there in its bitmap, so a run that renders it again
 /// through its surface keeps the colour the step's record gave it, the one a
 /// run without the surface stores, rather than storing black.
