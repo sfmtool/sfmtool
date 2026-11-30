@@ -903,8 +903,9 @@ pub(super) fn refine_normals_in(
         // A point the step measured holds the surface it measured, or none.
         write_surfaces(&mut out.point_set, resolution, surfaces);
         // The step rendered and read each point through the flat square; a
-        // point the carry left measured stores its bitmap and readings
-        // through its surface, as every other writer stores them.
+        // written point that the carry or the step's surface left measured
+        // stores its bitmap and readings through its surface, as every other
+        // writer stores them.
         crate::patch::observation_reading::follow_measured_surfaces(
             &mut out,
             &written,

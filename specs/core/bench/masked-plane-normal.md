@@ -720,7 +720,9 @@ occluder, the same region measured by one view is included, and one on the
 read square's edge stays out; a member within 2σ of its local plane reads
 0 and one further keeps its height less the garrote's shrink; an occluder
 over the centre gives no centre texel and no cell at all no texel; a plane
-reads 0 everywhere from a frame raised off it; a step in the surface hides
+reads 0 everywhere from a frame raised off it; a cell raised 10σ at the
+centre leaves the centre texels' mean at 0 and the square's corners near the
+centre plane; a step in the surface hides
 the texels below its line of sight from a low camera on its side and none
 from the other side or from above, a camera behind the frame sees nothing,
 and no excluded texel has a bit; a shift of 4.5 χ² per degree of freedom is
@@ -734,7 +736,7 @@ every observation seeing every included texel, the saved file valid, the
 readings read with no scores in a value with no bitmaps, and the bitmap
 carrying colour at every included texel in one with them; and a roof of 15°
 faces through the point, with each of its four observations as the stored
-bitmap's reference, is turned to within 5.5° of the ridge's bisector, its
+bitmap's reference, is turned to within 7.5° of the ridge's bisector, its
 heights falling away from the ridge at 0.8 to 1.2 of the true slope, and its
 reference sees every included texel.
 

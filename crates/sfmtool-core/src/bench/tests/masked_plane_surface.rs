@@ -313,7 +313,7 @@ fn a_roof_falls_away_from_its_ridge_whichever_observation_is_the_reference() {
         let measured = measure(&scene, n, Some(reference), false);
         // The masked fit ends on one face with three of the references, 14.6°
         // from the ridge's bisector; the frame re-fitted to the surface at
-        // the centre is within 5.5° of it with every one.
+        // the centre is within 7.5° of it with every one (3.0° to 5.3° here).
         let off = degrees(measured.u.cross(&measured.v), n);
         assert!(off < 7.5, "reference {reference}: {off}° from the bisector");
         let fitted = roof_slope(&measured.codes, measured.u, measured.v, a);

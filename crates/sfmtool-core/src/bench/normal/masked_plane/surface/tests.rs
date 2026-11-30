@@ -211,6 +211,36 @@ fn a_plane_reads_flat_with_its_centre_at_zero() {
     assert!(heights.codes.iter().all(|&c| c == 0), "{:?}", heights.codes);
 }
 
+#[test]
+fn the_centre_texels_read_zero_where_the_centre_plane_passes_below_them() {
+    // One member at the centre 0.2 half-extents (10σ) above a plane of
+    // members: the robust centre plane barely follows it, so the centre
+    // texels, read off the raised cell, hold far more than the plane's
+    // height there. The bump takes that out at the centre and leaves the
+    // square's corners on the plane.
+    let n = grid().cells();
+    let g = grid().per_side;
+    let mut heights = vec![0.0; n];
+    heights[5 * g + 5] = 0.2;
+    let cells = reading(vec![Class::Member; n], heights, vec![2; n]);
+    let surface = cells.cell_surface();
+    let centre = cells.centre_plane(&surface).expect("a centre plane");
+    assert!(centre.height.abs() < 0.05, "{}", centre.height);
+    let patch_frame = OrientedPatch::new(Point3::origin(), Vector3::x(), Vector3::y(), [1.0, 1.0]);
+    const R: usize = 8;
+    let heights = cells
+        .heights(&surface, Some(centre), &patch_frame, R)
+        .expect("a measured surface");
+    let at =
+        |(y, x): (usize, usize)| f64::from(decode_patch_height(heights.codes[y * R + x]).unwrap());
+    let centre_texels = centre_texels(R);
+    let mean = centre_texels.iter().map(|&t| at(t)).sum::<f64>() / centre_texels.len() as f64;
+    assert!(mean.abs() < 0.002, "the centre texels' mean is {mean}");
+    for corner in [(0, 0), (0, R - 1), (R - 1, 0), (R - 1, R - 1)] {
+        assert!(at(corner).abs() < 0.03, "{corner:?}: {}", at(corner));
+    }
+}
+
 const PHOTO: u32 = 64;
 
 /// A pinhole of 64 px with a field of view of about 116°.
