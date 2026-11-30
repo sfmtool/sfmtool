@@ -7,16 +7,9 @@ format crate and `sfmtool.fileio` read, write and verify, and of
 [core/reconstruction/patch-surface.md](../core/reconstruction/patch-surface.md),
 which says how the in-memory reconstruction holds it and keeps, resamples or
 leaves unmeasured each patch through every edit. This draft holds what that
-version still owes and is not built. Decided:
-- in a file that carries the patch surface, bitmap texel `(y, x)` is the
-  colour of the patch's surface at field texel `(y, x)`: the reference
-  observation's photograph where that texel's place on the surface projects.
-  With every height `0` this is the bitmap the format defines today;
-- the observation readings are redefined over the included, visible texels
-  of a render that follows the surface.
-
-The bitmap's alpha at an excluded texel, the reader rule there, and the rules
-marked proposed below are proposals. Open questions are at the end.
+version still owes and is not built. Decided: the observation readings are
+redefined over the included, visible texels of a render that follows the
+surface. Open questions are at the end.
 
 Amends: [formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
 (version 18), under [formats/format-versions.md](../formats/format-versions.md).
@@ -38,51 +31,29 @@ reconstruction holds them (`PointSet::patch_surface`), Python reads them and
 replaces them through `clone_with_changes`, and every edit keeps an
 unmeasured patch unmeasured and a measured patch's rows, resamples them into
 a frame that moved, or leaves the patch unmeasured where too little of it is
-left. Nothing in the tree yet produces a measured patch. What remains:
+left. A measured point's stored bitmap is the colour of its surface as its
+reference observation shows it, with no colour at its excluded texels and at
+the texels the reference does not see
+([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)),
+rendered through the surface
+([core/patch/patch-cloud.md § Through a patch surface](../core/patch/patch-cloud.md#through-a-patch-surface))
+by every writer but the bench's, which renders the flat approximation the
+format allows. Nothing in the tree yet produces a measured patch. What
+remains:
 
-1. **The patch bitmap** ([The bitmap that follows the
-   surface](#the-bitmap-that-follows-the-surface)): the format spec's
-   § "`points3d/patch_bitmaps_y_x_rgba`" and § "`tracks/reference_observations`"
-   redefined, with alpha `0` at an excluded texel. A version 16 or 17 file's
-   bitmaps are unaffected, since its patches read as unmeasured.
-2. **The observation readings** ([The observation
+1. **The observation readings** ([The observation
    readings](#the-observation-readings)), redefined in the format spec and
    their writers over the included, visible texels against the render that
    follows the surface, with the samples a reading covers stated in the
    format spec, including those off the photograph, and what
    `observation_reading_options` records about the render.
-3. **The viewer** ([A consumer: the viewer's point
+2. **The viewer** ([A consumer: the viewer's point
    style](#a-consumer-the-viewers-point-style)).
-4. **The release notes line**, in the release that ships version 18: the
+3. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is
    published.
-
-## The bitmap that follows the surface
-
-Field texel `(y, x)` and bitmap texel `(y, x)` are the same texel of the same
-surface. Bitmap texel `(y, x)` is the colour of the patch's surface there:
-the reference observation's photograph sampled where the texel's place in
-space projects, the position the format spec's § "Position in space" gives,
-with its height, on the patch re-anchored on the reference's keypoint as the
-format spec re-anchors the square; not where the flat square's point at
-`(s, t)` projects. With every height `0` that is the bitmap the format spec
-defines, so a file without the patch surface, or a patch with the default
-rows (every unmeasured patch among them), holds the bitmaps it holds today.
-A writer that fills the bitmap by rendering through the flat square stores an
-approximation of it. At an excluded texel no colour is
-defined: a writer stores alpha `0` there, the format's mark for a sample that
-carries no data, and a reader reads no colour there whatever the bytes hold
-(proposed); no file is refused for those bytes. This defines a bitmap that is
-its reference observation's render; a bitmap beside a reference of `-1`,
-which the format spec says is not the render of one of the point's
-observations, keeps the meaning the format spec gives it.
-
-The reference observation's visibility bits, like any observation's, say at
-which texels its photograph shows the patch's surface, and so at which
-texels the bitmap has a colour from it. What the bitmap holds at an included
-texel whose bit is `0` is open ([Filling the stored bitmap](#open-questions)).
 
 ## The observation readings
 
@@ -99,10 +70,10 @@ photograph. This repository's readers leave out samples without data
 the stored bitmap"). With the patch surface the readings are redefined
 (decided) to be taken over the included texels the observation's bits mark
 visible, on a render that follows the surface. Their scores are against the
-stored bitmap, which in such a file is the surface's colour as the reference
-observation shows it ([The bitmap that follows the
-surface](#the-bitmap-that-follows-the-surface)). This draft does not design
-them.
+stored bitmap, which for a measured point is the surface's colour as the
+reference observation shows it
+([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)).
+This draft does not design them.
 
 ## Measured size
 
@@ -178,12 +149,18 @@ patch is unmeasured draws the same under both.
 - **Filling the stored bitmap.** The bitmap is the patch's surface as the
   reference observation's photograph shows it, and the included texels the
   reference does not see, where its visibility bit is `0`, have no colour
-  from it. What the bitmap holds there is open: no colour (alpha `0`, as off
-  the photograph), or a colour from an observation that does see the texel.
-  A fill changes what the bitmap is, which the format spec defines as the
-  reference observation's render alone, so it needs that definition changed,
-  and perhaps a way to mark the filled texels (the alpha channel, or the
-  reference's bits).
+  from it. The format spec stores no colour there today (alpha `0`, as off
+  the photograph). Whether to fill them instead with a colour from an
+  observation that does see the texel is open. A fill changes what the
+  bitmap is, which the format spec defines as the reference observation's
+  render alone, so it needs that definition changed, and perhaps a way to
+  mark the filled texels (the alpha channel, or the reference's bits).
+- **The bench's bitmaps.** A bench fit, `render_bitmap_in_place` and
+  `evaluate_rendering_bitmap` render a measured point's bitmap through the
+  flat square, and so do the commits of `--refine-normals` and Refine All
+  Normals. Following the surface there needs the surface carried into the
+  fit's new frame before the render, as the commit's carry rule carries it
+  after.
 - **No per-texel confidence.** A texel that continues its neighbours and a
   measured one look the same. Whether a consumer needs to tell them apart is
   open.

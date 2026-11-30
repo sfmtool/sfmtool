@@ -216,7 +216,12 @@ to decide that:
 ## Resampling a moved patch
 
 [`patch_surface/resample.rs`](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/resample.rs)
-holds the geometry; `carry_patch_surface_rows` makes the decision.
+holds the geometry; `carry_patch_surface_rows` makes the decision. It reads
+the old surface through
+[`PatchSurfaceHeights`](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/heights.rs),
+the decoded heights of a row and the surface between their centres, which the
+render that follows a surface reads too
+([../patch/patch-cloud.md § Through a patch surface](../patch/patch-cloud.md#through-a-patch-surface)).
 
 **The surface stays where it is.** A bundle adjustment, a retriangulation, a
 camera move, a refit and a normal step all leave a point with a new patch
@@ -337,6 +342,38 @@ with its point:
 
 `sfm merge` writes no patch frame, so a merged reconstruction holds no patch
 surface, whatever its inputs hold.
+
+## The stored bitmap
+
+A measured point's stored bitmap follows its surface
+([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)),
+and the edits treat a bitmap as they treat one without a surface, so a
+surface adds no case of its own:
+
+- **Rendered again**, through the surface the edit leaves: `sfm xform
+  --add-patch-bitmaps`, `--refine-keypoints` with `bitmaps` and `sfm
+  embed-patches` (each through `render_patch_cloud_bitmaps`), and the viewer's
+  display bitmaps, its Convert to Embedded Patches and `sfm web-export` of a
+  file with frames and no bitmaps (through `render_patch_bitmap_column`)
+  ([../patch/reference-view.md § The stored bitmap](../patch/reference-view.md#the-stored-bitmap)).
+  The bench's commits (a fit, the normal steps, `--refine-normals`, Refine All
+  Normals, `refit_points`) render the bitmap of each point they write through
+  the flat square, an approximation of it, before the carry rule moves the
+  point's rows into its new frame.
+- **Kept**: every edit in the table above that moves patch frames without
+  rendering keeps the bitmaps (`apply_se3_transform`, `bundle_adjust`,
+  `move_camera`, `resect_images`, `retriangulate_points`, the conversions
+  between points and points at infinity, `clone_with_changes` with new
+  positions or frames, the filters and subsets). Each kept bitmap is the
+  render as of the last render: where the edit resampled a measured patch's
+  rows or left it unmeasured, the bitmap is still the colour of the surface
+  the point held when it was rendered, as a flat bitmap is still the render
+  of the frame it was rendered through. A whole-value similarity of positive
+  scale keeps the rows too, so the two still agree.
+- **Dropped**, as without a surface: `to_embedded_patches`,
+  `--localize-keypoints`, `--refine-keypoints bitmaps=false`,
+  `--drop-patch-bitmaps` and `--minimal`; and the
+  bitmap row of a patch a conversion to a point at infinity clears is zero.
 
 ## Implementation notes
 

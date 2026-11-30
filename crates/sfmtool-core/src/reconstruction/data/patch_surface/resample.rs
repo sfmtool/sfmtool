@@ -15,7 +15,7 @@
 use nalgebra::Vector3;
 use sfmtool_sfmr_format::{centre_texels, decode_patch_height, encode_patch_height};
 
-use super::StoredPatchFrame;
+use super::{PatchSurfaceHeights, StoredPatchFrame};
 
 /// How many samples [`resample_finite`] takes on each piece of a line, a
 /// piece being the stretch between two neighbouring texel edges or texel
@@ -137,66 +137,6 @@ pub(super) fn keep_displacement(
     largest / (2.0 * new.half_extent / r as f64)
 }
 
-/// The old surface as [`resample_finite`] reads it: the decoded heights of an
-/// `r × r` row, `NaN` at excluded texels.
-struct OldSurface<'a> {
-    heights: &'a [f64],
-    r: usize,
-}
-
-impl OldSurface<'_> {
-    /// The texel nearest `(s, t)`, or `None` outside the square.
-    fn nearest(&self, s: f64, t: f64) -> Option<usize> {
-        if !(s.abs() <= 1.0 && t.abs() <= 1.0) {
-            return None;
-        }
-        let half = self.r as f64 / 2.0;
-        let last = self.r - 1;
-        let x = (((s + 1.0) * half).floor() as usize).min(last);
-        let y = (((1.0 - t) * half).floor() as usize).min(last);
-        Some(y * self.r + x)
-    }
-
-    /// The surface's height at `(s, t)` in half-extents, with the texel
-    /// whose bits it takes, or `None` where the point is not on the surface:
-    /// outside the square, or nearest an excluded texel. The height is the
-    /// bilinear interpolation of the four texel centres around `(s, t)`,
-    /// clamped to the outermost centres in the half texel between them and
-    /// the square's edge, with an excluded corner's weight dropped and the
-    /// rest renormalised.
-    fn height(&self, s: f64, t: f64) -> Option<(f64, usize)> {
-        let nearest = self.nearest(s, t)?;
-        if self.heights[nearest].is_nan() {
-            return None;
-        }
-        let r = self.r;
-        if r == 1 {
-            return Some((self.heights[0], 0));
-        }
-        let top = (r - 1) as f64;
-        let fx = ((s + 1.0) * r as f64 / 2.0 - 0.5).clamp(0.0, top);
-        let fy = ((1.0 - t) * r as f64 / 2.0 - 0.5).clamp(0.0, top);
-        let (x0, y0) = (
-            (fx.floor() as usize).min(r - 2),
-            (fy.floor() as usize).min(r - 2),
-        );
-        let (wx, wy) = (fx - x0 as f64, fy - y0 as f64);
-        let mut sum = 0.0;
-        let mut weight = 0.0;
-        for (dy, ky) in [(0, 1.0 - wy), (1, wy)] {
-            for (dx, kx) in [(0, 1.0 - wx), (1, wx)] {
-                let h = self.heights[(y0 + dy) * r + x0 + dx];
-                if !h.is_nan() {
-                    sum += kx * ky * h;
-                    weight += kx * ky;
-                }
-            }
-        }
-        // The nearest corner is included and weighs at least 1/4.
-        Some((sum / weight, nearest))
-    }
-}
-
 /// Where one new texel's line meets the old surface: its height along the
 /// new normal in new half-extents, before the centre is set to `0`, and the
 /// old texel whose bits it takes.
@@ -238,22 +178,11 @@ pub(super) fn resample_finite(
     out: &mut [Reading],
 ) {
     out.fill(None);
-    let decoded: Vec<f64> = old_heights
-        .iter()
-        .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
-        .collect();
-    let (low, high) = decoded
-        .iter()
-        .filter(|h| !h.is_nan())
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &x| {
-            (l.min(x), h.max(x))
-        });
-    if low > high {
+    let Some(surface) = PatchSurfaceHeights::from_codes(old_heights, r) else {
         return;
-    }
-    let surface = OldSurface {
-        heights: &decoded,
-        r,
+    };
+    let Some((low, high)) = surface.height_range() else {
+        return;
     };
     let dc = new.centre - old.centre;
     // Along the line, the old frame's coordinates are affine in λ, the
@@ -280,7 +209,7 @@ pub(super) fn resample_finite(
         // f(λ): how far the line's point lies above the old surface, in old
         // half-extents along the old normal.
         let f = |lambda: f64| -> Option<(f64, usize)> {
-            let (h, texel) = surface.height(sa + lambda * sb, ta + lambda * tb)?;
+            let (h, texel) = surface.height_at(sa + lambda * sb, ta + lambda * tb)?;
             Some((za + lambda * zb - h, texel))
         };
         // The stretch cut where `s` or `t` crosses a texel edge or a texel
@@ -390,13 +319,8 @@ pub(super) fn resample_at_infinity(
     out: &mut [Reading],
 ) {
     out.fill(None);
-    let decoded: Vec<f64> = old_heights
-        .iter()
-        .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
-        .collect();
-    let surface = OldSurface {
-        heights: &decoded,
-        r,
+    let Some(surface) = PatchSurfaceHeights::from_codes(old_heights, r) else {
+        return;
     };
     let plane = old.centre.dot(&old.normal);
     for (i, slot) in out.iter_mut().enumerate() {
@@ -409,7 +333,7 @@ pub(super) fn resample_at_infinity(
         let (s, t) = old.plane_coordinates(&(direction * mu - old.centre));
         *slot = surface
             .nearest(s, t)
-            .filter(|&j| !decoded[j].is_nan())
+            .filter(|&j| surface.texel_height(j).is_some())
             .map(|j| (0.0, j));
     }
 }

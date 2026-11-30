@@ -111,6 +111,7 @@ label is refused; no checked-in file stores measurements.
 | `points3d/metadata.json.zst` | No `has_patch_surface`, `patch_surface_resolution`, `patch_surface_status_names` or `patch_height_coding` key | `has_patch_surface` and `patch_surface_resolution` in every file, `false` and `null` without the patch surface; the legend and the coding with it |
 | `tracks/metadata.json.zst` | No `patch_visibility_coding` key | `patch_visibility_coding` with the patch surface |
 | `points3d_xxh128`, `tracks_xxh128` | | Each covers its entries of the patch surface, in their lexicographic slots |
+| `points3d/patch_bitmaps_y_x_rgba` | The render through the flat square | In a file with the patch surface, a measured point's row is the colour of its surface as its reference observation shows it, alpha `0` at its excluded texels and at the texels the reference does not see |
 
 A version 16 or 17 file has no patch surface: it reads with none, and a
 consumer treats each of its patches as unmeasured, the flat square of its
@@ -127,6 +128,13 @@ with a patch surface as one without, and drop the surface on a re-save. Version 
 version 16), but the checked-in `seattle_backyard_ground_truth_v01.sfmr` and
 the development builds that wrote it are at version 17, so the change took a
 new version rather than changing version 17 in place.
+
+The meaning of a measured point's bitmap changed in place while version 18
+was current: before, every stored bitmap was the render through the flat
+square. No release writes version 18 and no file under `test-data/` holds a
+patch surface, so no checked-in bitmap changed meaning; a version 18 file a
+development build wrote before the change, with a measured point and a
+bitmap, holds that point's flat render.
 
 ## Coordinate System Conventions
 
@@ -2369,9 +2377,25 @@ decide what a reader and a verifier look at: an optional entry whose flag is
   zero. Present only when `has_patch_bitmaps` is `true`.
 - **What it holds**: a point's bitmap is the render of its reference
   observation, which `tracks/reference_observations` names: its colour as
-  rendered, alpha `255` on the samples on the photograph and `0` on the rest. A
-  point whose reference is `-1` has no reference observation in use, so its
-  bitmap is not the render of one of its observations. It is a fused mean of its
+  rendered, alpha `255` on the samples on the photograph and `0` on the rest.
+  In a file that carries the [patch surface](#patch-surface-optional-version-18),
+  texel `(y, x)` of a **measured** point's bitmap is the colour of the patch's
+  surface at that texel as the reference observation shows it: the photograph
+  sampled where the texel's place in space ([Position in
+  space](#position-in-space)) projects, on the patch re-anchored on the
+  reference's keypoint, not where the flat square's point at that texel
+  projects. Its alpha is `0`, and its colour bytes `0`, at an excluded texel,
+  at an included texel whose visibility bit in the reference observation's
+  row is `0` (the reference's photograph does not show the surface there), and
+  at a texel whose place is off the photograph. A reader reads no colour at a
+  texel whose alpha is `0`, whatever its other bytes hold. The bitmap of an
+  unmeasured point, and every bitmap of a file without the patch surface, is
+  the render through the flat square, which is the same render with every
+  height `0` and every texel seen. A writer that renders a measured point's
+  bitmap through the flat square stores an approximation of it. A point whose
+  reference is `-1` has no
+  reference observation in use, so its bitmap is not the render of one of its
+  observations, and none of this applies to it. It is a fused mean of its
   views, alpha their agreement and coverage, which a file converted from one
   written before the stored bitmap stopped being a mean can hold, and which a
   reader treats as any bitmap beside `-1`; or the render of an observation that
@@ -2647,21 +2671,25 @@ tracks it was handed moves each row with its observation.
   carries the patch surface stores, in that point's rows and status, either
   the measured surface the new frame's patch is or the point unmeasured, with
   its default rows.
-- **The patch bitmap.** A stored bitmap is the render through the flat square
-  that [`patch_bitmaps_y_x_rgba`](#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)
-  defines, whatever the patch surface holds. With every height `0` and every
-  texel included that is the colour of the patch's surface at each texel; a
-  bitmap that follows a surface with heights or excluded texels is specified
-  in [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md). The
-  bitmap's bytes are not checked against the field.
+- **The patch bitmap.** A measured point's stored bitmap is the colour of its
+  surface as its reference observation shows it, and an unmeasured point's
+  the render through the flat square, as
+  [`patch_bitmaps_y_x_rgba`](#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)
+  defines. Like any bitmap beside a reference `≥ 0`, it is the render as of
+  the last render (§ 9, "Keeping it true"): a writer that changes a patch's
+  frame without rendering keeps the bitmap, so after an edit that resampled a
+  measured patch's rows or left it unmeasured, the bitmap is the colour of the
+  surface the point held when it was rendered, until a later render replaces
+  it. The bitmap's bytes are not checked against the field.
 - **Keypoints.** An observation's keypoint is where the patch centre is seen
   in its photograph. The centre is on the surface at height `0`, so the
   keypoint's meaning is unchanged.
 - **The observation readings** are taken on the render through the flat
   square that [Observation readings](#observation-readings-optional) defines,
-  whatever the patch surface holds; readings over the included, visible
-  texels of a render that follows the surface are specified in
-  [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md).
+  whatever the patch surface holds, and their scores are against the stored
+  bitmap, which for a measured point follows its surface; readings over the
+  included, visible texels of a render that follows the surface are specified
+  in [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md).
 - **Minimal files.** A minimal file keeps the three entries and the
   resolution key, and drops the bitmaps, which a later render rebuilds at the
   field's resolution.
@@ -2968,8 +2996,12 @@ Which observation each point's patch bitmap is, or is to be, rendered from:
   contiguous run). It names the observation the point's bitmap is, or is to
   be, rendered from. Where the file stores `patch_bitmaps_y_x_rgba`, the
   point's row is that observation's `R×R` render: through the point's patch
-  re-anchored on that observation's keypoint, at `R`, with the sampler the
-  sampler rule picks for that view
+  re-anchored on that observation's keypoint, and, for a point the [patch
+  surface](#patch-surface-optional-version-18) states measured, through its
+  surface, with no colour at the texels that observation's visibility bits
+  mark unseen
+  ([`patch_bitmaps_y_x_rgba`](#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)),
+  at `R`, with the sampler the sampler rule picks for that view
   ([../core/patch/reference-view.md](../core/patch/reference-view.md) § "The
   stored bitmap"). Where the file stores no bitmaps, a later render (`sfm
   xform --add-patch-bitmaps`, SfM Explorer's display bitmaps, `sfm
@@ -4168,7 +4200,10 @@ reads versions 1 to 15; this build reads versions 16 to 18
   `has_patch_surface` with `patch_surface_resolution`, the status legend
   `patch_surface_status_names` and the `patch_height_coding` object in
   `points3d/metadata.json`, and the `patch_visibility_coding` object in
-  `tracks/metadata.json`.
+  `tracks/metadata.json`. In a file with the patch surface a measured point's
+  patch bitmap is the colour of its surface as its reference observation
+  shows it, with alpha `0` at its excluded texels and at the texels the
+  reference does not see.
 - **Version 17**: adds the optional `measurements/`
   section, one subdirectory per kind of measurement, with its one kind,
   physical distance measurements between pairs of points observed in images,

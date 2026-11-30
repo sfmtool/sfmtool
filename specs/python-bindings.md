@@ -315,6 +315,15 @@ reconstruction holds a surface, else 24, decided by
 `PointSet::default_bitmap_resolution`, which the viewer's display render reads
 too
 ([core/reconstruction/patch-surface.md](core/reconstruction/patch-surface.md)).
+At that resolution `PatchCloud.render_bitmaps` renders a measured point's
+bitmap through its surface, with `[0, 0, 0, 0]` at its excluded texels and at
+the texels its reference observation's bits mark unseen, and every other
+point's through the flat square, as the format spec defines the stored bitmap
+([core/patch/reference-view.md § The stored bitmap](core/patch/reference-view.md#the-stored-bitmap));
+at another resolution it renders every point flat. The `bitmap` each result of
+`PatchCloud.refine_keypoints(render_bitmaps=True)` carries is the refiner's
+flat render; `--refine-keypoints` and `sfm embed-patches` store the render
+`render_bitmaps` makes from the references instead.
 
 `clone_with_changes(patch_height_codes_y_x=..., patch_visibility_y_x_bits=...,
 patch_surface_status=...)` takes the three together: three arrays replace the
