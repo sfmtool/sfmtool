@@ -184,9 +184,9 @@ fn a_hole_does_not_darken_its_neighbours() {
             let in_hole = uv.map(|c| (3.0..5.0).contains(&(c * 8.0))) == [true, true];
             over_hole += usize::from(in_hole);
             if drawn(texel, 0.0) {
-                for c in 0..3 {
+                for (drawn_level, grey_level) in texel.rgb.iter().zip(grey) {
                     assert!(
-                        close(texel.rgb[c], grey[c]),
+                        close(*drawn_level, grey_level),
                         "{texel:?} at {uv:?} with hole bytes {hole_bytes:?}"
                     );
                 }

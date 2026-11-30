@@ -376,14 +376,11 @@ impl SceneRenderer {
             mapped_at_creation: false,
         });
 
-        let layout = self.patch_bind_group_layout.as_ref();
+        let layout = self.patch_bind_group_layout.as_ref()?;
         let bundle = self
             .recons
             .get_mut(&id)
             .expect("the caller ensured the bundle");
-        let Some(layout) = layout else {
-            return None;
-        };
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("patch bind group"),
             layout,
