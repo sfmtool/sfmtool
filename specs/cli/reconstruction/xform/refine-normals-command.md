@@ -126,17 +126,17 @@ stored one, is rewritten:
 - the readings and the blur-matched score of each of its observations, read
   again on the turned patch. A reconstruction with no readings column gains
   one, in which only the rewritten points' observations are measured;
-- with `method=masked_plane`, its patch surface: the surface the step
-  measured, the point turned to that surface's normal at its centre, its
-  bitmap and readings following the surface; or, where it measured none, the
-  point unmeasured with the default rows
-  ([masked-plane-normal.md](../../../core/bench/masked-plane-normal.md) § "The
-  measured patch surface"). A reconstruction with no patch surface gains one
-  where a point is measured, at its bitmaps' resolution, or 24 where it stores
-  none. In a reconstruction that stores no bitmaps, such as a minimal file,
-  the readings carry no scores, since there is no stored bitmap to score
-  against. The other methods measure no surface; a point they turn keeps
-  its patch surface, read again from its new frame.
+- with `method=masked_plane`, in a reconstruction that holds patch surfaces,
+  its patch surface: the surface the step measured, the point turned to that
+  surface's normal at its centre, its bitmap and readings following the
+  surface; or, where it measured none, the point unmeasured with the default
+  rows ([masked-plane-normal.md](../../../core/bench/masked-plane-normal.md)
+  § "The measured patch surface"). A reconstruction that holds no patch
+  surface is given none, and each point is turned to the masked-plane
+  normal's answer. In a reconstruction that stores no bitmaps, such as a
+  minimal file, the readings carry no scores, since there is no stored bitmap
+  to score against. The other methods measure no surface; a point they turn
+  keeps its patch surface, read again from its new frame.
 
 Every other point keeps every column it had: a point at infinity, which is
 skipped; a point whose normal the step leaves unchanged (for the grown plane,
@@ -172,9 +172,15 @@ low-confidence count, no view joined and a large turn on weak evidence):
 ```
 
 With `method=masked_plane`, the turned points whose masked fit took no step,
-so that their answer is the Grown Plane stage's, the turned points given a
-measured patch surface, and the points neither stage found a plane for take
-that place, as in:
+so that their answer is the Grown Plane stage's, and the points neither stage
+found a plane for take that place, as in:
+
+```
+  Turned 17 of 20 normals (median turn 3.3°; 2 with no masked fit); left unchanged: 1 with no plane found, 2 refused or with no bitmap
+```
+
+and in a reconstruction that holds patch surfaces, the turned points given a
+measured patch surface as well:
 
 ```
   Turned 17 of 20 normals (median turn 3.3°; 2 with no masked fit; 14 with a measured patch surface); left unchanged: 1 with no plane found, 2 refused or with no bitmap
@@ -186,8 +192,9 @@ turn and, for the grown plane, the mean agreement (the mean robust grid ZNCC of
 the views in each turned point's plane, `n/a` where no turned point has one)
 and the low-confidence count, for the pairwise-flow normal, how many of the
 turned points it read from a single pair, or, for the masked-plane normal, how
-many of the turned points its masked fit took no step on and how many it gave
-a measured patch surface. The refused count follows the
+many of the turned points its masked fit took no step on and, where the
+reconstruction holds patch surfaces, how many it gave a measured patch
+surface. The refused count follows the
 step's reasons for leaving a normal unchanged, and the at-infinity count is
 printed only when it is not zero. The figures above are the seoul_bull ground
 truth's. With the grown plane the run takes about 0.4 s on that file and 2 s

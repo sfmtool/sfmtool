@@ -71,6 +71,9 @@ fn measure(scene: &Scene, facing: Vector3<f64>, reference: Option<i32>, bitmaps:
     if bitmaps {
         recon = super::scene::with_columns(recon, super::BITMAP_R);
     }
+    // Patch surfaces are the value's mode: it holds them, every point
+    // unmeasured.
+    recon = super::scene::with_unmeasured_surfaces(recon, super::BITMAP_R);
     if let Some(r) = reference {
         recon.point_set.reference_observations = Some(vec![r]);
     }
@@ -85,13 +88,7 @@ fn measure(scene: &Scene, facing: Vector3<f64>, reference: Option<i32>, bitmaps:
         &Progress::none(),
     )
     .expect("the run refines");
-    let RefineNormalsOutcome::Turned {
-        by: NormalTurned::MaskedPlane { surface, .. },
-        ..
-    } = report.points[0].outcome
-    else {
-        panic!("the point is turned: {report:?}");
-    };
+    let surface = surface_of(&report);
     assert!(
         matches!(surface, MaskedPlaneSurface::Measured { .. }),
         "{surface:?}"
@@ -142,7 +139,7 @@ fn surface_of(report: &crate::bench::RefineNormalsReport) -> MaskedPlaneSurface 
         RefineNormalsOutcome::Turned {
             by: NormalTurned::MaskedPlane { surface, .. },
             ..
-        } => surface,
+        } => surface.expect("a value that holds patch surfaces measures one"),
         ref other => panic!("{other:?}"),
     }
 }

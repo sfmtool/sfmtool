@@ -60,15 +60,16 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// :class:`~sfmtool.reconstruction.EditedReconstruction` folds it first with
 /// its ``materialize``.
 ///
-/// ``"masked_plane"`` also measures the patch surface of each point it turns:
-/// the point is turned to the normal of that surface at its centre and holds
-/// it as a measured patch surface (``patch_surface_status`` 1, with its
-/// ``patch_height_codes_y_x`` and its observations'
+/// In a reconstruction that holds patch surfaces (``patch_surface_status`` is
+/// not ``None``), ``"masked_plane"`` also measures the patch surface of each
+/// point it turns: the point is turned to the normal of that surface at its
+/// centre and holds it as a measured patch surface (``patch_surface_status``
+/// 1, with its ``patch_height_codes_y_x`` and its observations'
 /// ``patch_visibility_y_x_bits``), its bitmap and readings following the
 /// surface, or is left unmeasured with the default rows where it measured
-/// none. A reconstruction with no patch surface gains one where a point is
-/// measured. The other steps measure none: a point they turn keeps its patch
-/// surface, read again from its new frame.
+/// none. In one that holds none, it measures none and adds none. The other
+/// steps measure none: a point they turn keeps its patch surface, read again
+/// from its new frame.
 ///
 /// A point at infinity is skipped. Held and ranged points are refined and keep
 /// their constraint. A point the step leaves unchanged or refuses, or renders
@@ -111,7 +112,8 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// is its Grown Plane stage's), ``no_masked_fit`` (points whose normal the
 /// masked-plane normal left unchanged: its Grown Plane stage turned nothing
 /// and its masked fit stopped before its first step), ``measured_surfaces``
-/// (points the masked-plane normal turned and gave a measured patch surface),
+/// (points the masked-plane normal turned and gave a measured patch surface;
+/// ``0`` in a reconstruction that holds no patch surface),
 /// ``kept`` (points the
 /// step refused or rendered no bitmap for), ``at_infinity`` and
 /// ``not_asked``;
@@ -133,10 +135,11 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// answer is the Grown Plane stage's, while a fit that stepped and then
 /// stopped with too few cells or no reference keeps where it stepped to),
 /// ``member_cells``, ``sigma_deg`` (along the weakest direction) and
-/// ``surface``, what it measured of the patch surface: ``"measured"``, with
-/// ``included_texels`` beside it, or why it measured none,
-/// ``"no_cell_reading"`` (the masked fit gave no cells to read),
-/// ``"no_centre_texel"`` or ``"no_included_texel"``. A
+/// ``surface``, in a reconstruction that holds patch surfaces, what it
+/// measured of the patch surface: ``"measured"``, with ``included_texels``
+/// beside it, or why it measured none, ``"no_cell_reading"`` (the masked fit
+/// gave no cells to read), ``"no_centre_texel"``, ``"no_included_texel"`` or
+/// ``"too_few_cells"`` (the masked fit ended with too few member cells). A
 /// ``"weak_turn"`` point adds ``turn_deg`` and ``agreement``, the turn not
 /// made and the agreement at the plane not turned to. A point the step
 /// refused adds ``error``, the refusal's name (``"too_few_observations"``,
@@ -523,8 +526,10 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
                         p.set_item("masked_rounds", masked_rounds)?;
                         p.set_item("member_cells", member_cells)?;
                         p.set_item("sigma_deg", sigma_deg)?;
-                        p.set_item("surface", surface.name())?;
-                        if let MaskedPlaneSurface::Measured { included_texels } = surface {
+                        if let Some(surface) = surface {
+                            p.set_item("surface", surface.name())?;
+                        }
+                        if let Some(MaskedPlaneSurface::Measured { included_texels }) = surface {
                             p.set_item("included_texels", included_texels)?;
                         }
                     }

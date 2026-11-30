@@ -66,7 +66,8 @@ folded into the spec.
   by a caller such as the viewer, and is not written to the `.sfmr` file. A
   second call on the same patch starts from it only within one session. What
   the cells say of the surface is stored, as `.sfmr` version 18's optional
-  patch surface, where the step runs over a reconstruction
+  patch surface, where the step runs over a reconstruction that holds patch
+  surfaces
   ([core/bench/masked-plane-normal.md § The measured patch surface](../core/bench/masked-plane-normal.md#the-measured-patch-surface));
   the step on a bench track stores none, and what remains to build for it is
   in [sfmr-v18-patch-surface.md](sfmr-v18-patch-surface.md). Whether the

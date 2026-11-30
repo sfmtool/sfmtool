@@ -78,20 +78,22 @@ That of `Masked Plane` names the masked-plane normal and Track View's Masked
 Plane Normal, and ends:
 
 > It runs Grown Plane, then fits a plane to only the parts of a square three
-> patch half-extents wide that lie on it, and stores the surface it measures
-> there with each point, so it takes several times longer than Grown Plane.
+> patch half-extents wide that lie on it, so it takes several times longer
+> than Grown Plane. Where the reconstruction holds patch surfaces, it also
+> stores the surface it measures there with each point.
 
 The masked-plane run passes no per-cell state from one point to the next, nor
 the states Track View keeps for bench tracks: a state belongs to the patch it
 was read on ([../../core/bench/refine-normals.md](../../core/bench/refine-normals.md)
-§ "Choosing the step"). It also measures each turned point's patch surface and
-turns the patch to that surface's normal at its centre, which Track View's
-entry does not: the version holds each surface measured, the point's bitmap
-following it, with no colour at its excluded texels and at the texels its
-reference observation does not see, and a point it measured none of is
-unmeasured ([../../core/bench/masked-plane-normal.md](../../core/bench/masked-plane-normal.md)
-§ "The measured patch surface"). A reconstruction with no patch surface gains
-one.
+§ "Choosing the step"). In a reconstruction that holds patch surfaces it also
+measures each turned point's patch surface and turns the patch to that
+surface's normal at its centre, which Track View's entry does not: the
+version holds each surface measured, the point's bitmap following it, with no
+colour at its excluded texels and at the texels its reference observation
+does not see, and a point it measured none of is unmeasured
+([../../core/bench/masked-plane-normal.md](../../core/bench/masked-plane-normal.md)
+§ "The measured patch surface"). In one that holds none it measures none and
+adds none, turning each patch as Track View's entry does.
 
 When the refinement cannot run, `Refine All Normals` is drawn as a greyed entry
 rather than a submenu, as `Align to` is, since a submenu that does not open

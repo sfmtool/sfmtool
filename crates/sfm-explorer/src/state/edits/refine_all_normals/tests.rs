@@ -361,13 +361,13 @@ fn the_entry_names_the_masked_plane_outcomes() {
         included_texels: 500,
     };
     let outcomes = [
-        turned(MaskedPlaneOutcome::Converged, 5, measured),
+        turned(MaskedPlaneOutcome::Converged, 5, Some(measured)),
         turned(
             MaskedPlaneOutcome::TooFewCells,
             0,
-            MaskedPlaneSurface::NoCellReading,
+            Some(MaskedPlaneSurface::TooFewCells),
         ),
-        turned(MaskedPlaneOutcome::NoReference, 2, measured),
+        turned(MaskedPlaneOutcome::NoReference, 2, Some(measured)),
         RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoMaskedFit),
     ];
     let report = RefineNormalsReport {

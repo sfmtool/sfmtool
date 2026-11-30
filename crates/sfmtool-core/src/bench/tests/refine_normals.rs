@@ -887,13 +887,15 @@ fn refine_by_mask(
 }
 
 /// With the masked-plane normal as the step, a point whose patch starts 25
-/// degrees off the textured plane is turned onto it by both stages, to the
-/// plane the bench's Masked Plane Normal turns it to within a degree (the run
-/// turns it to the normal of the surface it measures, which on a plane is the
-/// masked fit's within its noise) and with a measured patch surface, and a
-/// per-cell state in the options is not read: no point shares another's
-/// cells. On the flat wall neither stage finds a plane, and the point is left
-/// as it was.
+/// degrees off the textured plane is turned onto it by both stages. In a
+/// value that holds no patch surface its record is the one the bench's
+/// Masked Plane Normal and Commit write for the point alone, and the value
+/// gains no surface; in one that holds patch surfaces it is turned to within
+/// a degree of that normal (the run turns it to the normal of the surface it
+/// measures, which on a plane is the masked fit's within its noise) and is
+/// measured. A per-cell state in the options is not read: no point shares
+/// another's cells. On the flat wall neither stage finds a plane, and the
+/// point is left as it was.
 #[test]
 fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
     use crate::bench::{
@@ -969,7 +971,19 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
     assert!(member_cells >= 4 && sigma_deg > 0.0 && sigma_deg < 2.0);
     let after = degrees(frame_normal(&out, p), truth());
     assert!(after < 2.0, "point {p}: {after}° off");
-    assert_eq!(report.measured_surfaces(), 1, "{report:?}");
+    // A value with no patch surface measures none and gains none.
+    assert!(
+        matches!(
+            outcome_of(&report, p),
+            RefineNormalsOutcome::Turned {
+                by: NormalTurned::MaskedPlane { surface: None, .. },
+                ..
+            }
+        ),
+        "{report:?}"
+    );
+    assert_eq!(report.measured_surfaces(), 0, "{report:?}");
+    assert!(out.point_set.patch_surface().is_none());
 
     let (bench, created) = create_track(&Bench::new(), &edited, p, &CreateTrackOptions::default())
         .expect("a live point");
@@ -984,11 +998,29 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
     )
     .expect("the step runs");
     let (committed, written) = commit(&edited, &turned).expect("the track commits");
-    let bench_normal = committed
+    let bench_record = committed
         .point(written.point)
-        .and_then(|point| point.patch_frame())
         .expect("the committed point")
-        .normal();
+        .to_record();
+    assert!(
+        record_of(&out, p).agrees_with(&bench_record),
+        "point {p}: the run's record is not the bench's"
+    );
+
+    // A value that holds patch surfaces: the point is measured, turned to
+    // within a degree of the bench's normal.
+    let surfaced = super::scene::with_unmeasured_surfaces(recon.clone(), BITMAP_R);
+    let (out, report) = refine_by_mask(&scene, &surfaced, &carried, &[0]);
+    assert_eq!(report.measured_surfaces(), 1, "{report:?}");
+    let bench_normal = bench_record
+        .patch_u_halfvec
+        .zip(bench_record.patch_v_halfvec)
+        .map(|(u, v)| {
+            let u = Vector3::new(u[0] as f64, u[1] as f64, u[2] as f64);
+            let v = Vector3::new(v[0] as f64, v[1] as f64, v[2] as f64);
+            u.cross(&v)
+        })
+        .expect("a framed record");
     let apart = degrees(frame_normal(&out, p), bench_normal);
     assert!(apart < 1.0, "point {p}: {apart}° from the bench's normal");
 
@@ -1004,6 +1036,68 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
     assert!(record_of(&flat, 0).agrees_with(&record_of(&out, 0)));
 }
 
+/// A masked fit that ends with too few member cells measures no patch
+/// surface: its plane is not one the cells were fitted to, so no surface is
+/// read from it, and the patch is turned to the masked-plane normal's answer.
+/// The fit is made to end so by a per-cell state that selects no cell.
+#[test]
+fn a_masked_fit_with_too_few_cells_measures_no_surface() {
+    use crate::bench::normal::{masked_plane_surface, NoSurface};
+    use crate::bench::{
+        masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneNormalOptions, MaskedPlaneOutcome,
+        MaskedPlaneState,
+    };
+    let scene = plane_scene();
+    let recon = tilted_value(&scene, &three_points(), 25.0);
+    let edited = EditedReconstruction::new(Arc::new(recon));
+    let track = track_of_point(&edited, 0, None).expect("a live point");
+    let half = track
+        .track()
+        .and_then(|payload| payload.patch_frame.as_ref())
+        .expect("a framed track")
+        .squared()
+        .half_extent[0];
+    let options = MaskedPlaneNormalOptions {
+        warm_start: Some(MaskedPlaneState {
+            half_extent: half,
+            spacing: 6.0 * half / 48.0,
+            side: 48,
+            cells_per_side: 11,
+            classes: vec![MaskedPlaneCellClass::Off; 121],
+            heights: vec![0.0; 121],
+            selected: vec![false; 121],
+        }),
+        ..MaskedPlaneNormalOptions::default()
+    };
+    let views = scene.views();
+    let pool = RegionPool::for_kernel_call();
+    let (turned, report, rows) = masked_plane_surface(
+        &track,
+        &edited,
+        &views,
+        &pool,
+        &options,
+        BITMAP_R,
+        &Progress::none(),
+    )
+    .expect("the step runs");
+    let NormalEstimate::MaskedPlane(fit) = &report.estimate else {
+        panic!("a masked-plane estimate");
+    };
+    assert_eq!(fit.outcome, MaskedPlaneOutcome::TooFewCells, "{fit}");
+    assert_eq!(rows.err(), Some(NoSurface::TooFewCells));
+    let (answer, _) =
+        masked_plane_normal(&track, &edited, &views, &pool, &options, &Progress::none())
+            .expect("the step runs");
+    let normal = |t: &EditableTrack| {
+        t.track()
+            .and_then(|payload| payload.patch_frame.as_ref())
+            .expect("a framed track")
+            .normal()
+    };
+    assert_eq!(normal(&turned), normal(&answer));
+}
+
 /// Whether the masked-plane normal turned a point is read from the rounds its
 /// masked fit stepped, not from how it stopped: a fit that stepped and then
 /// found too few member cells or lost its reference is a turn by the masked
@@ -1016,7 +1110,7 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
 fn a_masked_fit_is_a_turn_when_it_stepped_whatever_ended_it() {
     use crate::bench::refine_normals::{masked_plane_turned, MaskedPlaneSurface};
     use crate::bench::{masked_plane_normal, MaskedPlaneFit, MaskedPlaneNormalOptions};
-    const NO_CELLS: MaskedPlaneSurface = MaskedPlaneSurface::NoCellReading;
+    const NO_CELLS: Option<MaskedPlaneSurface> = Some(MaskedPlaneSurface::NoCellReading);
     let scene = plane_scene();
     let recon = tilted_value(&scene, &three_points(), 25.0);
     let edited = EditedReconstruction::new(Arc::new(recon));
@@ -1100,8 +1194,8 @@ fn a_masked_fit_is_a_turn_when_it_stepped_whatever_ended_it() {
     assert_eq!(report.grown_plane_only(), 1);
 }
 
-/// With the masked-plane normal as the step, a point at infinity is skipped
-/// and keeps the default rows of the patch surface the run gives the value,
+/// With the masked-plane normal as the step, in a value that holds patch
+/// surfaces, a point at infinity is skipped and keeps its default rows,
 /// every code 0 as the format requires of a point at infinity, while the
 /// finite points it turns are measured; and a run cancelled part way writes
 /// nothing.
@@ -1112,7 +1206,7 @@ fn the_masked_plane_normal_skips_a_point_at_infinity_and_stops_when_cancelled() 
     let scene = plane_scene();
     let mut recon = tilted_value(&scene, &three_points(), 25.0);
     to_infinity(&mut recon, 2);
-    assert!(recon.point_set.patch_surface().is_none());
+    let recon = super::scene::with_unmeasured_surfaces(recon, BITMAP_R);
     let (out, report) = refine_by_mask(
         &scene,
         &recon,
@@ -1173,8 +1267,7 @@ fn the_masked_plane_normal_skips_a_point_at_infinity_and_stops_when_cancelled() 
 /// The surfaces a run writes: a point measured holds its rows and the status
 /// measured, and a point the step turned and measured none of is unmeasured
 /// with the default rows, whatever it held; a point not written keeps its
-/// rows. A value with no patch surface gains one where a point is measured,
-/// every other point unmeasured, and none where no point is.
+/// rows. A value with no patch surface is left without one.
 #[test]
 fn a_measured_point_holds_its_rows_and_one_measured_with_none_is_unmeasured() {
     use crate::bench::normal::MeasuredRows;
@@ -1207,7 +1300,6 @@ fn a_measured_point_holds_its_rows_and_one_measured_with_none_is_unmeasured() {
     );
     write_surfaces(
         &mut measured.point_set,
-        r,
         vec![(0, None), (1, Some(rows.clone()))],
     );
     let set = &measured.point_set;
@@ -1223,21 +1315,10 @@ fn a_measured_point_holds_its_rows_and_one_measured_with_none_is_unmeasured() {
     assert_eq!(surface_rows(set, 2), surface_rows(&before, 2));
     assert_eq!(surface_status(set, 2), surface_status(&before, 2));
 
-    // No surface: one measured point gives the value one.
-    let mut gained = recon.clone();
-    assert!(gained.point_set.patch_surface().is_none());
-    write_surfaces(&mut gained.point_set, r, vec![(1, Some(rows))]);
-    let set = &gained.point_set;
-    set.validate_patch_surface().expect("valid");
-    assert_eq!(set.patch_surface().map(|s| s.resolution), Some(r));
-    assert_eq!(surface_status(set, 1), PatchSurfaceStatus::Measured);
-    for p in [0, 2] {
-        assert_eq!(surface_status(set, p), PatchSurfaceStatus::Unmeasured);
-        assert_eq!(surface_rows(set, p), default_rows(set, p));
-    }
-    // And none where no point is measured.
+    // No surface: none is made.
     let mut none = recon.clone();
-    write_surfaces(&mut none.point_set, r, vec![(1, None)]);
+    assert!(none.point_set.patch_surface().is_none());
+    write_surfaces(&mut none.point_set, vec![(1, Some(rows)), (2, None)]);
     assert!(none.point_set.patch_surface().is_none());
 }
 

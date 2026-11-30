@@ -157,6 +157,9 @@ pub(crate) enum NoSurface {
     CentreExcluded,
     /// No texel is included.
     NothingIncluded,
+    /// The masked fit ended with too few member cells, so its plane is not
+    /// one the cells were fitted to, and none is read.
+    TooFewCells,
 }
 
 /// The surface's heights in one frame, as the visibility bits read them.

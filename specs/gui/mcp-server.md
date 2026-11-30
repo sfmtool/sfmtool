@@ -5294,9 +5294,10 @@ the options Track View's entry runs:
   the plane fitted to only the cells of a square three patch half-extents wide
   that lie on it, each point with no per-cell state; the normal is left
   unchanged only where Grown Plane turns nothing and the masked fit stops
-  before its first step. Each point it turns gets the patch surface it
-  measures, the patch turned to that surface's normal at its centre, or is
-  left unmeasured where it measures none
+  before its first step. Where the reconstruction holds patch surfaces, each
+  point it turns gets the patch surface it measures, the patch turned to that
+  surface's normal at its centre, or is left unmeasured where it measures
+  none; where it holds none, no surface is measured or added
   ([../core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md)
   § "The measured patch surface").
 

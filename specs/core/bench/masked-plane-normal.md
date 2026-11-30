@@ -29,9 +29,10 @@ toolbar", [../../gui/mcp-server.md](../../gui/mcp-server.md)); and
 its options choose it as the step ([refine-normals.md](refine-normals.md)
 § "Choosing the step"), as do the viewer's *Refine All Normals ▸ Masked Plane*
 and `sfm xform --refine-normals method=masked_plane`. Run that way, over a
-reconstruction, it also measures each turned point's **patch surface**, the
-heights, exclusions and visibility bits of `.sfmr` version 18, and the point
-holds it (§ "The measured patch surface"). The questions about it
+reconstruction that holds patch surfaces, it also measures each turned
+point's **patch surface**, the heights, exclusions and visibility bits of
+`.sfmr` version 18, and the point holds it; over one that holds none, it
+measures none (§ "The measured patch surface"). The questions about it
 that are still open are collected in
 [masked-plane-normal-open-questions.md](../../drafts/masked-plane-normal-open-questions.md).
 
@@ -411,12 +412,20 @@ keypoint is read or written and the centre does not move.
 
 ## The measured patch surface
 
-`bench::refine_normals` with the masked-plane normal as its step measures,
-for each point the step turns, the surface its plane ends on, and stores it as
-the point's measured patch surface
-([../../formats/sfmr-file-format.md § Patch surface](../../formats/sfmr-file-format.md#patch-surface-optional-version-18),
-[refine-normals.md](refine-normals.md) § "Writing the answers"). So do its
-callers: the viewer's *Refine All Normals ▸ Masked Plane*, the wire's
+Patch surfaces are a mode of a reconstruction: a reconstruction holds them,
+every point measured or unmeasured, or holds none
+([../../formats/sfmr-file-format.md § Patch surface](../../formats/sfmr-file-format.md#patch-surface-optional-version-18)).
+`bench::refine_normals` with the masked-plane normal as its step, over a
+reconstruction that holds patch surfaces, measures for each point the step
+turns the surface its plane ends on, and stores it as the point's measured
+patch surface ([refine-normals.md](refine-normals.md) § "Writing the
+answers"). Over a reconstruction that holds none, it measures none, reads no
+view beyond the masked fit's, gives the reconstruction no surface, and turns
+each patch to the masked fit's answer, as the bench's step does. A step that
+puts a reconstruction into the mode, giving it patch surfaces with every point
+unmeasured, is not built yet
+([../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)).
+The callers of the run are: the viewer's *Refine All Normals ▸ Masked Plane*, the wire's
 `refine_all_normals` with `method` `masked_plane`,
 `sfmtool.bench.refine_normals(method="masked_plane")` and `sfm xform
 --refine-normals method=masked_plane`. The step on a bench track, Track View's
@@ -451,7 +460,11 @@ reading costs one more round of renders, over every view rather than the
 `max_views` the masked fit chooses. Where the masked fit fitted no round (no
 per-cell state) or its reference does not see the plane, there are no cells,
 and the point is stored unmeasured (`MaskedPlaneSurface::NoCellReading` in
-the run's report).
+the run's report). Where the masked fit ended with too few member cells
+(`MaskedPlaneOutcome::TooFewCells`), its plane is one fewer than four member
+cells supported, and a surface read at it would be the few cells left on it:
+it is not read, and the point is stored unmeasured, turned to the masked
+fit's answer (`MaskedPlaneSurface::TooFewCells`).
 
 ### Which cells are the surface
 
@@ -738,7 +751,11 @@ carrying colour at every included texel in one with them; and a roof of 15°
 faces through the point, with each of its four observations as the stored
 bitmap's reference, is turned to within 7.5° of the ridge's bisector, its
 heights falling away from the ridge at 0.8 to 1.2 of the true slope, and its
-reference sees every included texel.
+reference sees every included texel. Each run there is over a value given
+patch surfaces, every point unmeasured. A masked fit made to end with too few
+member cells, by a per-cell state that selects no cell, measures no surface
+and turns the patch to the masked fit's answer
+([bench/tests/refine_normals.rs](../../../crates/sfmtool-core/src/bench/tests/refine_normals.rs)).
 
 The binding is tested in
 [test_bench_normal_rust_bindings.py](../../../tests/rust_bindings/bench/test_bench_normal_rust_bindings.py)

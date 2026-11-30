@@ -410,9 +410,9 @@ pub fn masked_plane_normal(
 /// and the surface's rows in the frame the turned track holds
 /// (`specs/core/bench/masked-plane-normal.md` § "The measured patch
 /// surface"). The rows are [`surface::NoSurface`] where the surface has no
-/// included centre texel, or the masked fit gives no cells to read; the
-/// patch is then turned to the masked fit's answer, as
-/// [`masked_plane_normal`] turns it.
+/// included centre texel, the masked fit ended with too few member cells,
+/// or it gives no cells to read; the patch is then turned to the masked
+/// fit's answer, as [`masked_plane_normal`] turns it.
 ///
 /// The visibility bits are for the images of the turned track's `in`
 /// observations, each once; the stored bitmap's reference observation is the
@@ -542,8 +542,13 @@ fn masked_plane(
     // The surface's reading: the answer's plane read once more, against
     // every `in` view with a direction, the masked fit's reference first,
     // and the patch turned to the surface's normal at the centre.
+    let too_few_cells = fitted.outcome == MaskedPlaneOutcome::TooFewCells;
     let cells = match (&fitted.state, fitted.grid, chosen.first()) {
-        (Some(state), Some(grid), Some(&reference)) if surface_resolution.is_some() => {
+        // A fit that ended with too few member cells has no plane its cells
+        // support, and is not read.
+        (Some(state), Some(grid), Some(&reference))
+            if surface_resolution.is_some() && !too_few_cells =>
+        {
             let mut order = vec![reference];
             order.extend(
                 (0..attempted.len()).filter(|&k| k != reference && directions[k].is_some()),
@@ -629,6 +634,7 @@ fn masked_plane(
     // unmeasured, turned to the masked fit's answer.
     let heights = match (surface_resolution, &measuring) {
         (None, _) => None,
+        (Some(_), None) if too_few_cells => Some(Err(surface::NoSurface::TooFewCells)),
         (Some(_), None) => Some(Err(surface::NoSurface::CellsNotRead)),
         (Some(resolution), Some((cells, cell_surface))) => {
             let (tilted, _) = tilt_patch(track, edited, turn_to)?;

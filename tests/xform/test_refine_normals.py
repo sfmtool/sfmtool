@@ -239,7 +239,6 @@ def test_masked_plane_summary_reports_its_own_outcomes():
             read=20,
             turned=17,
             grown_plane_only=2,
-            measured_surfaces=14,
             no_masked_fit=1,
             kept=2,
             median_turn_deg=3.26,
@@ -247,6 +246,25 @@ def test_masked_plane_summary_reports_its_own_outcomes():
             low_confidence=7,
             none_joined=8,
             undetermined=6,
+        ),
+        "masked_plane",
+    )
+    # A reconstruction that holds no patch surface reports none.
+    assert line == (
+        "  Turned 17 of 20 normals (median turn 3.3°; 2 with no masked fit); "
+        "left unchanged: 1 with no plane found, 2 refused or with no bitmap"
+    )
+    # One that holds patch surfaces reports each turned point's.
+    line = _summary(
+        _report(
+            read=20,
+            turned=17,
+            grown_plane_only=2,
+            measured_surfaces=14,
+            no_masked_fit=1,
+            kept=2,
+            median_turn_deg=3.26,
+            points=[{"index": 0, "outcome": "turned", "surface": "measured"}],
         ),
         "masked_plane",
     )

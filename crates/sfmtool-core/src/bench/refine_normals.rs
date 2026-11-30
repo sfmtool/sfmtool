@@ -17,7 +17,7 @@
 //! is the loop, the skip of points at infinity, the rule for a point the step
 //! leaves unchanged or refuses, the write, which is
 //! [`refit_points`](super::refit_points())'s, and, for the masked-plane
-//! normal, the patch surface it measures.
+//! normal in a value that holds patch surfaces, the surface it measures.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -36,10 +36,10 @@ use crate::{progress_info, progress_note};
 
 use super::commit::{point_record, CommitError};
 use super::normal::{
-    grown_plane_normal, masked_plane_surface, pairwise_flow_normal, GrownPlaneNormalOptions,
-    GrownPlaneOutcome, MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, MeasuredRows,
-    NoSurface, NormalError, NormalEstimate, NormalReport, PairwiseFlowNormalOptions,
-    PairwiseFlowOutcome,
+    grown_plane_normal, masked_plane_normal, masked_plane_surface, pairwise_flow_normal,
+    GrownPlaneNormalOptions, GrownPlaneOutcome, MaskedPlaneFit, MaskedPlaneNormalOptions,
+    MaskedPlaneOutcome, MeasuredRows, NoSurface, NormalError, NormalEstimate, NormalReport,
+    PairwiseFlowNormalOptions, PairwiseFlowOutcome,
 };
 use super::read_failure::ReadFailure;
 use super::refit_points::{
@@ -81,12 +81,13 @@ pub enum RefineNormalsStep {
     /// per round, so it costs several times the grown plane per point. Every
     /// point starts with no per-cell state
     /// ([`MaskedPlaneNormalOptions::warm_start`] is not read here): a state
-    /// belongs to one patch, and no two points share one. Each point it turns
-    /// also gets the patch surface it measures: the plane read once more
-    /// against every view, the patch turned to the surface's normal at its
-    /// centre, and the surface stored as the point's measured patch surface,
-    /// or the point left unmeasured where it has no included centre texel
-    /// ([`MaskedPlaneSurface`]).
+    /// belongs to one patch, and no two points share one. In a value that
+    /// holds a patch surface, each point it turns also gets the patch surface
+    /// it measures: the plane read once more against every view, the patch
+    /// turned to the surface's normal at its centre, and the surface stored as
+    /// the point's measured patch surface, or the point left unmeasured where
+    /// it measures none ([`MaskedPlaneSurface`]). In a value that holds none,
+    /// no surface is measured or stored.
     /// Boxed, being twice the size of the other steps' options.
     MaskedPlane(Box<MaskedPlaneNormalOptions>),
 }
@@ -167,8 +168,10 @@ pub enum NormalTurned {
         /// The masked fit's `σ` along its weakest direction, degrees; `NaN`
         /// with no fit.
         sigma_deg: f64,
-        /// The patch surface it measured.
-        surface: MaskedPlaneSurface,
+        /// The patch surface it measured, in a value that holds patch
+        /// surfaces; `None` in one that holds none, where no surface is
+        /// measured.
+        surface: Option<MaskedPlaneSurface>,
     },
 }
 
@@ -191,17 +194,23 @@ pub enum MaskedPlaneSurface {
     NoCentreTexel,
     /// The surface has no included texel.
     NoIncludedTexel,
+    /// The masked fit ended with too few member cells
+    /// ([`MaskedPlaneOutcome::TooFewCells`]), so its plane was not fitted to
+    /// the cells a surface would be read from; the point is turned to the
+    /// masked-plane normal's answer.
+    TooFewCells,
 }
 
 impl MaskedPlaneSurface {
-    /// The word for it: `measured`, `no_cell_reading`, `no_centre_texel` or
-    /// `no_included_texel`.
+    /// The word for it: `measured`, `no_cell_reading`, `no_centre_texel`,
+    /// `no_included_texel` or `too_few_cells`.
     pub fn name(&self) -> &'static str {
         match self {
             MaskedPlaneSurface::Measured { .. } => "measured",
             MaskedPlaneSurface::NoCellReading => "no_cell_reading",
             MaskedPlaneSurface::NoCentreTexel => "no_centre_texel",
             MaskedPlaneSurface::NoIncludedTexel => "no_included_texel",
+            MaskedPlaneSurface::TooFewCells => "too_few_cells",
         }
     }
 }
@@ -435,7 +444,7 @@ impl RefineNormalsReport {
                 o,
                 RefineNormalsOutcome::Turned {
                     by: NormalTurned::MaskedPlane {
-                        surface: MaskedPlaneSurface::Measured { .. },
+                        surface: Some(MaskedPlaneSurface::Measured { .. }),
                         ..
                     },
                     ..
@@ -720,16 +729,15 @@ impl From<RefitPointsError> for RefineNormalsError {
 /// its patch faces along its own bearing, and the step refuses it. Nothing
 /// here divides by `w`.
 ///
-/// **The masked-plane normal measures each turned point's patch surface.**
-/// A point it turns holds the surface it measured, as a measured patch
-/// surface in the frame it was turned to, or, where it measured none
-/// ([`MaskedPlaneSurface`]), is unmeasured with the default rows, whatever it
-/// held before. A value with no patch surface gains one where a point is
-/// measured, at the resolution of its patch bitmaps where it has any and of
-/// the default bitmap render otherwise
-/// ([`PointSet::default_bitmap_resolution`]), every other point unmeasured.
-/// The other steps measure no surface: a point they turn keeps its patch
-/// surface, read again from its new frame by the rule every edit follows
+/// **In a value that holds patch surfaces, the masked-plane normal measures
+/// each turned point's patch surface.** A point it turns holds the surface it
+/// measured, as a measured patch surface in the frame it was turned to, or,
+/// where it measured none ([`MaskedPlaneSurface`]), is unmeasured with the
+/// default rows, whatever it held before. In a value that holds no patch
+/// surface it measures none and gives the value none: the patch is turned to
+/// the masked-plane normal's answer, as the bench's step turns it. The other
+/// steps measure no surface: a point they turn keeps its patch surface, read
+/// again from its new frame by the rule every edit follows
 /// ([`PointSet::carry_patch_surface`]).
 ///
 /// **A point the step leaves unchanged or refuses keeps every column it had**
@@ -828,7 +836,9 @@ pub(super) fn refine_normals_in(
     // dropped: per-point phases from a parallel loop are not reported.
     let step_progress = p_refine.silenced();
     let failure = ReadFailure::default();
-    let resolution = surface_resolution(&recon.point_set);
+    // Patch surfaces are a mode of the value: measured only where it holds
+    // them, at their resolution.
+    let resolution = recon.point_set.patch_surface().map(|s| s.resolution);
     let refined: Option<Vec<(RefinedNormal, Option<Write>)>> = {
         let mut phase = p_refine.phase("refine normals");
         let step = (total / 100).max(1);
@@ -901,7 +911,7 @@ pub(super) fn refine_normals_in(
             progress,
         )?;
         // A point the step measured holds the surface it measured, or none.
-        write_surfaces(&mut out.point_set, resolution, surfaces);
+        write_surfaces(&mut out.point_set, surfaces);
         // The step rendered and read each point through the flat square; a
         // written point that the carry or the step's surface left measured
         // stores its bitmap and readings through its surface, as every other
@@ -963,7 +973,7 @@ fn asked_points(
 /// stepped, not from how it stopped.
 pub(super) fn masked_plane_turned(
     fit: &MaskedPlaneFit,
-    surface: MaskedPlaneSurface,
+    surface: Option<MaskedPlaneSurface>,
 ) -> Result<NormalTurned, NormalLeftUnchanged> {
     let grown_plane_turned = fit.grown_plane.as_ref().is_some_and(|g| g.turned());
     if !grown_plane_turned && fit.rounds == 0 {
@@ -988,42 +998,12 @@ struct Write {
     surface: Option<Option<MeasuredRows>>,
 }
 
-/// The resolution a measured patch surface is written at in `set`: that of
-/// the surface it holds; else that of its patch bitmaps, which share the
-/// surface's texel grid, whether a save writes them or they were rendered
-/// for display; else the default bitmap render's
-/// ([`PointSet::default_bitmap_resolution`]).
-fn surface_resolution(set: &PointSet) -> usize {
-    set.patch_surface()
-        .map(|surface| surface.resolution)
-        .or_else(|| set.patch_bitmaps_y_x_rgba.as_ref().map(|b| b.shape()[1]))
-        .unwrap_or(set.default_bitmap_resolution() as usize)
-}
-
 /// Store in `set`, whose points and frames are final, the patch surface each
 /// point of `surfaces` was measured to have: its rows and the status
 /// measured, or the default rows and the status unmeasured for `None`. A set
-/// with no patch surface gains one at `resolution` where a point is
-/// measured, every other point unmeasured.
-pub(super) fn write_surfaces(
-    set: &mut PointSet,
-    resolution: usize,
-    surfaces: Vec<(usize, Option<MeasuredRows>)>,
-) {
-    use sfmtool_sfmr_format::{
-        default_visibility_row, pack_visibility_bits, PatchSurfaceColumns, PatchSurfaceStatus,
-    };
-    if set.patch_surface.is_none() && surfaces.iter().any(|(_, rows)| rows.is_some()) {
-        let has_patch: Option<Vec<bool>> = (0..set.points.len())
-            .map(|p| set.stored_patch_frame(p).map(|f| f.has_patch_surface()))
-            .collect();
-        let point_indexes: Vec<u32> = set.tracks.iter().map(|t| t.point_index).collect();
-        set.patch_surface = has_patch
-            .and_then(|has_patch| {
-                PatchSurfaceColumns::default_rows(resolution, &has_patch, &point_indexes)
-            })
-            .map(Arc::new);
-    }
+/// with no patch surface is left without one.
+pub(super) fn write_surfaces(set: &mut PointSet, surfaces: Vec<(usize, Option<MeasuredRows>)>) {
+    use sfmtool_sfmr_format::{default_visibility_row, pack_visibility_bits, PatchSurfaceStatus};
     let frames: Vec<Option<bool>> = surfaces
         .iter()
         .map(|&(p, _)| set.stored_patch_frame(p).map(|f| f.has_patch_surface()))
@@ -1082,7 +1062,7 @@ pub(super) fn write_surfaces(
 /// `None` where the run was cancelled during the point's step, or where the
 /// step could not read a photograph, which it keeps in `failure`. The
 /// masked-plane normal measures the patch surface at `resolution` texels a
-/// side.
+/// side where that is given, in a value that holds patch surfaces.
 #[allow(clippy::too_many_arguments)]
 fn refine_one(
     edited: &EditedReconstruction,
@@ -1091,7 +1071,7 @@ fn refine_one(
     failure: &ReadFailure,
     index: u32,
     step: &RefineNormalsStep,
-    resolution: usize,
+    resolution: Option<usize>,
     progress: &Progress<'_>,
 ) -> Option<(RefinedNormal, Option<Write>)> {
     let status = |outcome| RefinedNormal { index, outcome };
@@ -1129,12 +1109,14 @@ fn refine_one(
             } else {
                 &**options
             };
-            masked_plane_surface(&track, edited, images, pool, options, resolution, progress).map(
-                |(turned, report, rows)| {
-                    surface = Some(rows);
-                    (turned, report)
-                },
-            )
+            match resolution {
+                Some(r) => masked_plane_surface(&track, edited, images, pool, options, r, progress)
+                    .map(|(turned, report, rows)| {
+                        surface = Some(rows);
+                        (turned, report)
+                    }),
+                None => masked_plane_normal(&track, edited, images, pool, options, progress),
+            }
         }
     };
     let (turned, report) = match answer {
@@ -1173,14 +1155,15 @@ fn refine_one(
             }
         },
         NormalEstimate::MaskedPlane(fit) => {
-            let measured = match &surface {
-                Some(Ok(rows)) => MaskedPlaneSurface::Measured {
+            let measured = surface.as_ref().map(|rows| match rows {
+                Ok(rows) => MaskedPlaneSurface::Measured {
                     included_texels: rows.included() as u32,
                 },
-                Some(Err(NoSurface::CentreExcluded)) => MaskedPlaneSurface::NoCentreTexel,
-                Some(Err(NoSurface::NothingIncluded)) => MaskedPlaneSurface::NoIncludedTexel,
-                Some(Err(NoSurface::CellsNotRead)) | None => MaskedPlaneSurface::NoCellReading,
-            };
+                Err(NoSurface::CentreExcluded) => MaskedPlaneSurface::NoCentreTexel,
+                Err(NoSurface::NothingIncluded) => MaskedPlaneSurface::NoIncludedTexel,
+                Err(NoSurface::CellsNotRead) => MaskedPlaneSurface::NoCellReading,
+                Err(NoSurface::TooFewCells) => MaskedPlaneSurface::TooFewCells,
+            });
             match masked_plane_turned(fit, measured) {
                 Ok(by) => by,
                 Err(why) => return left(why),
@@ -1202,18 +1185,13 @@ fn refine_one(
     // The commit writes every point free; the centre has not moved, so the
     // point's own constraint still describes it.
     record.constraint = stored.constraint;
+    // The surface the step measured, stated in the record so that whether
+    // the point changed is decided with it.
     let surface = surface.map(Result::ok);
-    let base_resolution = edited.base.point_set.patch_surface().map(|s| s.resolution);
-    let surface_agrees = match (&surface, base_resolution) {
-        (None, _) => true,
-        (Some(rows), Some(r)) => {
-            state_surface(&mut record, r, rows.as_ref());
-            true
-        }
-        // A value with no patch surface holds an unmeasured patch.
-        (Some(rows), None) => rows.is_none(),
-    };
-    let unchanged = surface_agrees && stored.agrees_with(&record) && !stored.display_only_reference;
+    if let (Some(rows), Some(r)) = (&surface, resolution) {
+        state_surface(&mut record, r, rows.as_ref());
+    }
+    let unchanged = stored.agrees_with(&record) && !stored.display_only_reference;
     Some((
         status(RefineNormalsOutcome::Turned {
             turn_deg: report.tilt.degrees,

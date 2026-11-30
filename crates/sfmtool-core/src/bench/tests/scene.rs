@@ -458,6 +458,30 @@ pub(in crate::bench) fn fixture_of(
     recon
 }
 
+/// `recon` holding patch surfaces at resolution `r`, every point unmeasured
+/// with the default rows: the mode in which the masked-plane normal's run
+/// measures surfaces.
+pub(in crate::bench) fn with_unmeasured_surfaces(
+    mut recon: SfmrReconstruction,
+    r: usize,
+) -> SfmrReconstruction {
+    let set = &mut recon.point_set;
+    let has_patch: Vec<bool> = (0..set.points.len())
+        .map(|p| {
+            set.stored_patch_frame(p)
+                .is_some_and(|f| f.has_patch_surface())
+        })
+        .collect();
+    let point_indexes: Vec<u32> = set.tracks.iter().map(|t| t.point_index).collect();
+    set.patch_surface = Some(Arc::new(
+        sfmtool_sfmr_format::PatchSurfaceColumns::default_rows(r, &has_patch, &point_indexes)
+            .expect("a small resolution"),
+    ));
+    set.validate_patch_surface()
+        .expect("the default rows keep the format's rules");
+    recon
+}
+
 /// A reconstruction carrying the optional per-observation and per-point columns
 /// a created point has to fill in: an `(P, r, r, 4)` bitmap column, an
 /// observation confidence and a normal confidence.
