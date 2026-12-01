@@ -10,14 +10,15 @@ and an MCP tool call that take the same parameters; the point-index map of each
 step is part of the record; a point can be identified without its index, by its
 3D position or by an image and a pixel in it; images are identified by name; a
 recording stores every point reference as a query (an image name and a pixel,
-or a position and a radius) and never as an index; and the Python bindings and
+or a position and a radius) and never as an index; the Python bindings and
 the MCP handlers resolve such a reference to a point index themselves, so an
 edit call takes point references; and the radius of the position form means
 what the repository already uses to size a patch's `(u, v)` coordinate
-system, the patch half-extent. Stated by the maintainer as a preference, and
-adopted here: the position form always uses the point's homogeneous
-coordinates `xyzw`. Not decided: everything under [Open questions](#open-questions), which includes
-the names this draft uses for the feature, the file and its records.
+system, the patch half-extent. Stated by the maintainer as a preference, not
+yet confirmed as a decision, and adopted here: the position form always uses
+the point's homogeneous coordinates `xyzw`. Not decided: everything under
+[Open questions](#open-questions), which includes the names this draft uses
+for the feature, the file and its records.
 
 ## Purpose
 
@@ -213,8 +214,9 @@ proposal has to close each one:
   run with the viewer's defaults, while the Python call takes them as keywords
   with defaults of its own. A record has to state every setting the edit ran
   with, the defaults included, so that a replay with a later version of either
-  surface does not run with defaults that have changed since. That in turn needs every tool to accept
-  the settings its Python call accepts, under the same names.
+  surface does not run with defaults that have changed since. That in turn
+  needs every tool to accept the settings its Python call accepts, under the
+  same names.
 - **Implicit inputs.** Some edits read files that are not the reconstruction:
   the photographs, the `.sift` files, and the index files beside the node
   ([GLOSSARY.md](../GLOSSARY.md) § "Files beside a reconstruction"). A tool
@@ -378,8 +380,7 @@ two references to one point compare equal only if the scale is fixed. The
 `.sfmr` format permits any scale and recommends a normalised form: a finite
 point divided through by its `w`, so `w = 1`, and a point at infinity stored
 as a unit-length direction with `w = 0`
-([formats/sfmr-file-format.md](../formats/sfmr-file-format.md), the section
-on `points3d/positions_xyzw` and its recommended normalised form). It tells a
+([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#w-normalisation)). It tells a
 consumer that relies on that form to normalise on read. The proposal is that a
 point reference is always written in that form, and that the resolver
 normalises both the query and each row it compares it with, so a file written
@@ -643,10 +644,10 @@ the radii are, and their defaults, is open:
   length in the world-space unit for a finite point, and an angular half-size
   for a point at infinity. A scale to the median measurement therefore
   changes what a finite reference's `r` covers and leaves a `w = 0`
-  reference's alone. A bundle adjustment moves every point, and a bake
-  or a scale to the median measurement moves, rotates or scales all of them at
-  once, so a position is only comparable with the version it was read from. In
-  a replay that is the version the call resolves against. In a transfer the
+  reference's alone. A bundle adjustment moves every point, and a bake or a
+  scale to the median measurement moves, rotates or scales all of them at
+  once, so a position is only comparable with the version it was read from.
+  In a replay that is the version the call resolves against. In a transfer the
   two reconstructions have to be aligned and brought to one scale first, and
   the radius is then a judgement about how well they agree.
 - **The radius is stored with the reference or supplied by the caller.** A
@@ -1108,11 +1109,11 @@ on the open questions.
    their places in the list; a point at infinity resolves by its observation
    and by its `xyzw` row with the radius as an angular half-size, which a
    scaling of the reconstruction does not change, while a finite reference's
-   radius is a length that it does; a
-   query at another homogeneous scale resolves as its normalised form does,
-   and a `w = 0` query does not match the opposite direction; a negative or non-finite radius, an unknown image name and arrays
-   of unequal length raise `ValueError` in Python and answer as tool errors
-   over MCP; a 5,000-reference `delete_points` gives the same value and map as
+   radius is a length that it does; a query at another homogeneous scale
+   resolves as its normalised form does, and a `w = 0` query does not match
+   the opposite direction; a negative or non-finite radius, an unknown image
+   name and arrays of unequal length raise `ValueError` in Python and answer
+   as tool errors over MCP; a 5,000-reference `delete_points` gives the same value and map as
    the same call by index; an index and a point ID are still accepted.
 4. **Measure determinism.** Run each solver edit on the ground truths at
    several thread counts, and on x86 and arm64 in CI, and record which give
@@ -1142,5 +1143,5 @@ on the open questions.
 8. **Transfer to another reconstruction.** Run the resolver call over a
    recording's point references against a second reconstruction of the same
    images, with a transfer's radii, and apply the edits whose references all
-   resolve, reporting each step as applied or not. This step is the least defined and may become
-   a draft of its own.
+   resolve, reporting each step as applied or not. This step is the least
+   defined and may become a draft of its own.
