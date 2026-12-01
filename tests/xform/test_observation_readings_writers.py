@@ -225,9 +225,11 @@ def test_a_measured_points_readings_follow_its_surface_and_its_bits(
     """Through the extension: a measured point's observations are read on
     their tiles through its surface, so an observation that sees only half
     the patch reads otherwise than the same observation seeing all of it,
-    while every unmeasured point reads as it does without a surface; and
-    ``--refine-normals`` keeps the colour a measured point had when its
+    while every unmeasured point reads as it does without a surface;
+    ``--refine-normals`` with the grown plane leaves a measured point its
+    flat square; and a refit keeps the colour a measured point had when its
     reference does not see its centre, instead of storing black."""
+    from sfmtool.bench import refit_points
     from sfmtool.patches import ImagePyramidSet
     from sfmtool.xform import RefineNormalsTransform
 
@@ -271,11 +273,22 @@ def test_a_measured_points_readings_follow_its_surface_and_its_bits(
         np.delete(seen_whole[axes], half_unseen, 0),
     )
 
+    # ``--refine-normals`` with the grown plane measures no surface, so each
+    # measured point it answers for comes back unmeasured, its bitmap the flat
+    # square's, whose centre carries colour.
     turned = RefineNormalsTransform().apply(surfaced)
-    colors, expected = np.asarray(turned.colors), np.asarray(surfaced.colors)
     status = np.asarray(turned.patch_surface_status)
     for q in centre_unseen:
+        assert status[q] == 0
+        assert np.asarray(turned.patch_bitmaps)[q, 12, 12, 3] > 0
+
+    # A refit keeps a measured surface, and the colour a measured point had
+    # when its reference does not see its centre, instead of storing black.
+    refit, _ = refit_points(surfaced, images)
+    colors, expected = np.asarray(refit.colors), np.asarray(surfaced.colors)
+    status = np.asarray(refit.patch_surface_status)
+    for q in centre_unseen:
         assert status[q] == 1
-        assert np.asarray(turned.patch_bitmaps)[q, 12, 12, 3] == 0
+        assert np.asarray(refit.patch_bitmaps)[q, 12, 12, 3] == 0
         assert tuple(colors[q]) != (0, 0, 0)
         np.testing.assert_array_equal(colors[q], expected[q])
