@@ -423,7 +423,9 @@ alone, listing the loaded node's one version.
 ## Non-goals
 
 - A branching history. A new edit after an undo discards the redo tail.
-- History across sessions. The versions live as long as the viewer.
+- History across sessions. The versions live as long as the viewer. Recording
+  a session to a file so that it can be replayed is proposed in
+  [session-recording.md](../drafts/session-recording.md).
 - Restoring a selection an edit removed.
 - Editing a version from the panel: a row is a place to stand, not a thing to
   rename, delete or export.
