@@ -93,6 +93,10 @@ pub use sfmtool_sfmr_format::{
 /// consumer wanting to read — or build — a rig had to depend on `sfmtool-sfmr-format`
 /// itself to say what it was holding.
 pub use sfmtool_sfmr_format::{FramesMetadata, RigDefinition, RigFrameData, RigsMetadata};
+/// Re-exported alongside [`PointSet::patch_surface`], whose columns are this
+/// type and whose statuses read as these: a consumer reading a point's status
+/// needs to name it without depending on `sfmtool-sfmr-format` itself.
+pub use sfmtool_sfmr_format::{PatchSurfaceColumns, PatchSurfaceStatus};
 /// Re-exported alongside [`PointConstraintColumns`], whose entries are these
 /// codes: a consumer reading or building the constraint columns needs to name
 /// them without depending on `sfmtool-sfmr-format` itself.

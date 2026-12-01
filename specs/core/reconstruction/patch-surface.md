@@ -125,13 +125,60 @@ which is never cancelled.
 
 Where the old value holds no surface, or the new one has no patch frame, the
 new one holds none, so an edit never gives a value a surface it did not hold.
-Holding patch surfaces is a mode of the value, which no edit enters:
+Holding patch surfaces is a mode of the value, which only the conversion below
+enters and only the drop below leaves:
 `bench::refine_normals` with the masked-plane normal as its step writes each
 surface it measures after this carry, in a value that holds patch surfaces
 only
 ([../bench/masked-plane-normal.md § The measured patch surface](../bench/masked-plane-normal.md#the-measured-patch-surface)).
 Where every row and status comes out as it was, the new value shares the old
 one's columns.
+
+**The conversion and the drop**, in
+[`patch_surfaces.rs`](../../../crates/sfmtool-core/src/reconstruction/patch_surfaces.rs),
+put a value into the mode and take it out, as `to_embedded_patches` puts one
+into embedded patches:
+
+```rust
+impl SfmrReconstruction {
+    pub fn to_patch_surfaces(&self) -> Result<Self, ReconstructionError>;
+    pub fn drop_patch_surfaces(&self) -> Result<Self, ReconstructionError>;
+}
+```
+
+`to_patch_surfaces` gives every point an unmeasured patch surface: the default
+rows for a point with a patch surface, finite or at infinity, and zero rows for
+a point with none and its observations
+(`PatchSurfaceColumns::default_rows`), so every value it returns keeps the
+format's rules and the viewer and the readers treat it as the flat squares it
+held. Its resolution is that of the bitmaps a save writes
+(`PointSet::saved_patch_bitmap_resolution`), since the height field and the
+bitmap share one texel grid, and otherwise `default_bitmap_resolution`'s 24.
+Nothing else changes: the bitmaps and readings of an unmeasured point are
+those of its flat square, which they already are. It refuses, with
+`ReconstructionError::Unsupported`, a value with no patch frame, which a
+surface is stated against, in a sentence that names `sfm embed-patches` and
+`sfm xform --to-embedded-patches`, and a value that already holds patch
+surfaces, as `to_embedded_patches` refuses a value that already holds embedded
+patches. It requires the patch frame and not the `embedded_patches` feature
+source because that is the format's own presence rule for the surface. It
+reads no file and fills three columns, so it takes no `Progress`.
+
+`drop_patch_surfaces` discards the three columns, measured surfaces with them,
+so each patch is its flat square again, and refuses a value that holds none.
+Everything else is kept, as an edit that leaves a measured patch unmeasured
+keeps it ([The stored bitmap](#the-stored-bitmap), [The stored
+readings](#the-stored-readings)): a measured point's bitmap and readings stay
+those of the surface it held until a render or a reading writes them again.
+Both return a new value from `clone_for_edit`, so neither carries the input's
+content hash. The Python bindings `SfmrReconstruction.to_patch_surfaces` and
+`drop_patch_surfaces` raise their refusals as `ValueError`; `sfm xform
+--to-patch-surfaces` and `--drop-patch-surfaces`
+([../../cli/reconstruction/xform/xform-command.md § Representation](../../cli/reconstruction/xform/xform-command.md#representation)),
+SfM Explorer's `Convert to Patch Surfaces` and `Drop Patch Surfaces`
+([../../gui/scene-graph.md](../../gui/scene-graph.md)) and the wire's
+`convert_to_patch_surfaces` and `drop_patch_surfaces`
+([../../gui/mcp-server.md](../../gui/mcp-server.md)) call them.
 
 ## The rule
 
@@ -344,6 +391,8 @@ with its point:
 | `sfm xform --localize-keypoints`, and the compaction `sfm embed-patches` runs | survivors named by `source_point_indexes`: each carried by the rule from its source, its observations matched by image |
 | `sfm xform --add-patch-bitmaps`, `--refine-keypoints` | render at the surface's resolution unless `resolution` is given, so every patch keeps its rows and status (`--refine-keypoints` moves keypoints, not frames); a given `resolution` other than the surface's leaves every patch unmeasured at it |
 | `sfm xform --drop-patch-bitmaps`, `--minimal` | kept |
+| `to_patch_surfaces`, and so `sfm xform --to-patch-surfaces` and Convert to Patch Surfaces | a value with none given every point unmeasured |
+| `drop_patch_surfaces`, and so `sfm xform --drop-patch-surfaces` and Drop Patch Surfaces | dropped, measured rows included |
 
 `sfm merge` writes no patch frame, so a merged reconstruction holds no patch
 surface, whatever its inputs hold.

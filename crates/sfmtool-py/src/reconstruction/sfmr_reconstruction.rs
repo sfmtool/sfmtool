@@ -1593,6 +1593,44 @@ impl PySfmrReconstruction {
         Ok(Self::new(inner))
     }
 
+    /// This reconstruction holding patch surfaces, every point unmeasured,
+    /// as a new reconstruction.
+    ///
+    /// Each point with a patch surface gets the default rows (every texel
+    /// included at height ``0``, every visibility bit of its observations
+    /// ``1``), and a point with no patch surface zero rows, at the stored
+    /// bitmaps' resolution, or at :attr:`default_bitmap_resolution` without
+    /// stored bitmaps. In this mode ``sfmtool.bench.refine_normals`` with
+    /// ``method="masked_plane"`` stores each surface it measures.
+    ///
+    /// Raises:
+    ///     ValueError: The reconstruction has no patch frames (embed its
+    ///         patches first, with :meth:`to_embedded_patches`), or already
+    ///         holds patch surfaces.
+    fn to_patch_surfaces(&self) -> PyResult<Self> {
+        let inner = self
+            .inner
+            .to_patch_surfaces()
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self::new(inner))
+    }
+
+    /// This reconstruction holding no patch surfaces, as a new
+    /// reconstruction: every height field, status and visibility row is
+    /// discarded, **measured surfaces with them**, and each patch is its flat
+    /// square again. The stored bitmaps and the observation readings are
+    /// kept as they are.
+    ///
+    /// Raises:
+    ///     ValueError: The reconstruction holds no patch surfaces.
+    fn drop_patch_surfaces(&self) -> PyResult<Self> {
+        let inner = self
+            .inner
+            .drop_patch_surfaces()
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self::new(inner))
+    }
+
     /// Decide every point with the point-or-bearing test and store it the way
     /// its verdict says, returning a new reconstruction and what changed.
     ///

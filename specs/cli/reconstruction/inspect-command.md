@@ -221,8 +221,12 @@ The default output is a compact label/value block. The fields per type:
   say whether the file carries its heavy optional columns, since a file's size
   and whether a viewer will need the photographs both turn on them:
   `Thumbnails: yes` or `no`, and `Patch bitmaps: 24x24` (the stored
-  resolution) or `no`. Both are read off the archive's entry names, which pin
-  them, so nothing is decompressed. An `Image readings` line gives the
+  resolution) or `no`. A third, `Patch surfaces: 24x24` (the resolution of the
+  height field) or `no`, says whether the file holds patch surfaces, the mode
+  `sfm xform --to-patch-surfaces` converts a reconstruction into
+  ([xform-command.md](xform/xform-command.md#--to-patch-surfaces)). All three
+  are read off the archive's entry names, which pin them, so nothing is
+  decompressed. An `Image readings` line gives the
   smallest, median and largest image sharpness and the conversion they were
   measured through (see [Image readings](#image-readings)).
 - **`.sift`** — format version, image name and dimensions, feature count,
@@ -263,7 +267,7 @@ The default output is a compact label/value block. The fields per type:
   per point, then a histogram of track lengths), nearest-neighbor distances.
   The 3D point count carries the same `(N at infinity)` annotation as the
   default summary when any points at infinity are present, and the
-  `Thumbnails` and `Patch bitmaps` lines appear under the reconstruction
+  `Thumbnails`, `Patch bitmaps` and `Patch surfaces` lines appear under the reconstruction
   summary, which also gives the mean observations per point. Its
   `Image paths:` block groups the image names into numbered sequences, such
   as `images/dino_dog_toy_%02d.jpg (85 files, sequence 1-85)`, written with

@@ -549,6 +549,16 @@ pub(crate) enum Command {
     ConvertToEmbeddedPatches {
         reconstruction_label: String,
     },
+    /// Give every point of one node an unmeasured patch surface, as one
+    /// version.
+    ConvertToPatchSurfaces {
+        reconstruction_label: String,
+    },
+    /// Discard one node's patch surfaces, measured ones included, as one
+    /// version.
+    DropPatchSurfaces {
+        reconstruction_label: String,
+    },
     /// One node's bench: the items, their kinds, origins, stages and counts,
     /// and the focused item when it is on that bench.
     GetBench {
@@ -1976,6 +1986,15 @@ pub(crate) fn apply_with_window(
         Command::ConvertToEmbeddedPatches {
             reconstruction_label,
         } => edit::convert_to_embedded_patches(state, &reconstruction_label),
+        Command::ConvertToPatchSurfaces {
+            reconstruction_label,
+        } => done(edit::convert_to_patch_surfaces(
+            state,
+            &reconstruction_label,
+        )),
+        Command::DropPatchSurfaces {
+            reconstruction_label,
+        } => done(edit::drop_patch_surfaces(state, &reconstruction_label)),
         Command::GetBench {
             reconstruction_label,
         } => done(bench::get_bench(state, &reconstruction_label)),

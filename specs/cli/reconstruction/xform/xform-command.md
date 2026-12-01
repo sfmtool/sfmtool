@@ -854,6 +854,54 @@ the size `sfm embed-patches` and the viewer's conversion use, for the reasons in
 --to-embedded-patches extent=fixed,extent_value=1.0
 ```
 
+#### `--to-patch-surfaces`
+
+Converts a reconstruction to patch surfaces, the mode in which
+`--refine-normals method=masked_plane` stores each patch surface it measures
+([refine-normals-command.md](refine-normals-command.md),
+[masked-plane-normal.md § The measured patch surface](../../../core/bench/masked-plane-normal.md#the-measured-patch-surface)).
+Every point gets an unmeasured patch surface: each texel of its patch square
+included at height `0` and seen by every observation, or zero rows for a point
+with no patch surface, at the stored patch bitmaps' resolution, or 24 without
+them (`SfmrReconstruction.to_patch_surfaces`,
+[patch-surface.md](../../../core/reconstruction/patch-surface.md)). Each patch
+is still its flat square, so nothing else changes. It takes no value and reads
+no files, and prints one line:
+
+```
+  Converted to patch surfaces: 280 points unmeasured, 24x24 texels
+```
+
+It requires patch frames, refusing a reconstruction without them with a
+sentence that names `--to-embedded-patches`, and refuses one that already holds
+patch surfaces, as `--to-embedded-patches` refuses one that already holds
+embedded patches. The two chain in one command:
+
+```bash
+sfm xform in.sfmr out.sfmr --to-patch-surfaces --refine-normals method=masked_plane
+sfm xform in.sfmr out.sfmr --to-embedded-patches --to-patch-surfaces --refine-normals method=masked_plane
+```
+
+`sfm inspect` reports the mode on its `Patch surfaces` line
+([inspect-command.md](../inspect-command.md)).
+
+#### `--drop-patch-surfaces`
+
+Takes a reconstruction out of patch surfaces: every height field, status and
+visibility row is discarded, **measured surfaces included**, and each patch is
+its flat square again (`SfmrReconstruction.drop_patch_surfaces`). The patch
+bitmaps and the observation readings are kept as they are, so a measured
+point's stay those of the surface it held until `--add-patch-bitmaps` (after
+`--drop-patch-bitmaps`) or `--refine-keypoints` writes them again. It takes no
+value, reads no files, and prints how many measured surfaces it discarded:
+
+```
+  Dropping the patch surfaces of 280 points, discarding 31 measured surfaces
+```
+
+As the other drop steps are, it is a no-op, with the line `No patch surfaces to
+drop`, on a reconstruction that holds none.
+
 ### Heavy Columns
 
 A reconstruction carries, beside the geometry, two columns of pictures: a

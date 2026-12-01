@@ -135,6 +135,11 @@ pub(super) fn reconstruction(node: &SceneNode, solo: Option<ReconId>, index_file
         // `embedded_patches` node converted in the viewer has frames and no
         // bitmaps, so this stays false.
         "has_patch_data": node.has_patch_data(),
+        // Whether the node holds patch surfaces, every point measured or
+        // unmeasured: the mode convert_to_patch_surfaces converts it into and
+        // drop_patch_surfaces takes it out of, and the one in which
+        // refine_all_normals with method masked_plane stores what it measures.
+        "patch_surfaces": node.edited().has_patch_surface(),
         // The SIFT index and the cluster patches beside this node's `.sfmr`,
         // in the shape `get_bench` reports them: the files a bench search
         // reads are a fact about the reconstruction, so the scene entry is

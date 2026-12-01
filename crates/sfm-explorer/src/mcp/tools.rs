@@ -568,6 +568,12 @@ pub(crate) fn parse(
         "convert_to_embedded_patches" => Command::ConvertToEmbeddedPatches {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
+        "convert_to_patch_surfaces" => Command::ConvertToPatchSurfaces {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+        },
+        "drop_patch_surfaces" => Command::DropPatchSurfaces {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+        },
         "retriangulate_point" => Command::RetriangulatePoint {
             reconstruction_label: args.required_string("reconstruction_label")?,
             point: args.point("point")?,

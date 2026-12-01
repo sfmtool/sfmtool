@@ -330,6 +330,12 @@ seen, and every other observation on the flat tile, as the format spec defines
 the readings
 ([formats/sfmr-file-format.md § A measured point](formats/sfmr-file-format.md#a-measured-point)).
 
+`SfmrReconstruction.to_patch_surfaces()` converts a reconstruction with patch
+frames and no patch surface into patch surfaces, every point unmeasured, and
+`drop_patch_surfaces()` takes one out of them, measured surfaces included;
+each returns a new reconstruction and raises `ValueError` where the
+reconstruction is not in the mode it leaves
+([core/reconstruction/patch-surface.md](core/reconstruction/patch-surface.md)).
 `clone_with_changes(patch_height_codes_y_x=..., patch_visibility_y_x_bits=...,
 patch_surface_status=...)` takes the three together: three arrays replace the
 surface, checked in Rust by the format crate's one validation

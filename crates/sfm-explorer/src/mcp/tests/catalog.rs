@@ -288,6 +288,14 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             "convert_to_embedded_patches",
             json!({ "reconstruction_label": "alpha" }),
         ),
+        (
+            "convert_to_patch_surfaces",
+            json!({ "reconstruction_label": "alpha" }),
+        ),
+        (
+            "drop_patch_surfaces",
+            json!({ "reconstruction_label": "alpha" }),
+        ),
         ("get_bench", json!({ "reconstruction_label": "alpha" })),
         (
             "get_bench_track",
@@ -1353,15 +1361,15 @@ fn only_the_reads_are_annotated_read_only() {
         ]
     );
     // Twenty-five JSON reads, the one read that hands back a picture,
-    // eighty-seven writes, six input tools, the one that writes a file, and
+    // eighty-nine writes, six input tools, the one that writes a file, and
     // the one that quits.
-    assert_eq!(catalog.len(), 121, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 123, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        87
+        89
     );
     // One tool can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, and one ends the viewer, losing what is not

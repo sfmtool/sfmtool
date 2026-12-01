@@ -37,6 +37,7 @@ from . import (
     ClassifyPointsAtInfinityTransform,
     DropImageAdjustmentsTransform,
     DropPatchBitmapsTransform,
+    DropPatchSurfacesTransform,
     DropThumbnailsTransform,
     ExcludeGlobFilter,
     ExcludeRangeFilter,
@@ -60,6 +61,7 @@ from . import (
     SelectByDistributionFilter,
     SwitchCameraModelTransform,
     ToEmbeddedPatchesTransform,
+    ToPatchSurfacesTransform,
     TranslateTransform,
 )
 
@@ -676,6 +678,8 @@ _TRANSFORM_OPTIONS: dict[str, tuple[str, Callable[[str, int | None], object]]] =
             p, "--to-embedded-patches", parse_to_embedded_patches_params
         ),
     ),
+    "--to-patch-surfaces": ("none", lambda _p, _: ToPatchSurfacesTransform()),
+    "--drop-patch-surfaces": ("none", lambda _p, _: DropPatchSurfacesTransform()),
     "--remove-narrow-tracks": (
         "required",
         lambda p, _: _parse_scalar(

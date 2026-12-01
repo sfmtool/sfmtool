@@ -133,7 +133,8 @@ stored one, is rewritten:
   rows ([masked-plane-normal.md](../../../core/bench/masked-plane-normal.md)
   § "The measured patch surface"). A reconstruction that holds no patch
   surface is given none, and each point is turned to the masked-plane
-  normal's answer. In a reconstruction that stores no bitmaps, such as a
+  normal's answer; `--to-patch-surfaces` earlier in the chain converts it
+  ([xform-command.md](xform-command.md#--to-patch-surfaces)). In a reconstruction that stores no bitmaps, such as a
   minimal file, the readings carry no scores, since there is no stored bitmap
   to score against. The other methods measure no surface; a point they turn
   keeps its patch surface, read again from its new frame.

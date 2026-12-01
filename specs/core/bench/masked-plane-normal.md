@@ -423,8 +423,12 @@ answers"). Over a reconstruction that holds none, it measures none, reads no
 view beyond the masked fit's, gives the reconstruction no surface, and turns
 each patch to the masked fit's answer, as the bench's step does. A
 reconstruction enters the mode by being given patch surface columns with
-every point unmeasured; the steps that convert one are listed in
-[../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md).
+every point unmeasured, which `SfmrReconstruction::to_patch_surfaces` does,
+and so `sfm xform --to-patch-surfaces` and the viewer's *Convert to Patch
+Surfaces*, and leaves it through `drop_patch_surfaces`
+([../reconstruction/patch-surface.md](../reconstruction/patch-surface.md)):
+`sfm xform --to-patch-surfaces --refine-normals method=masked_plane` measures
+the surfaces in one command.
 The callers of the run are: the viewer's *Refine All Normals ▸ Masked Plane*, the wire's
 `refine_all_normals` with `method` `masked_plane`,
 `sfmtool.bench.refine_normals(method="masked_plane")` and `sfm xform

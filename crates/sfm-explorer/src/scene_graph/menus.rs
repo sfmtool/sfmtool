@@ -9,7 +9,7 @@
 //! transform, scale to the median measurement, tint, bundle adjust,
 //! retriangulate, refit, prune covered
 //! observations, build the .sift files and the index files, convert to embedded
-//! patches, close),
+//! patches, convert to and drop patch surfaces, close),
 //! the three
 //! Index Files rows' ([`index_files_menu`], [`sift_index_menu`],
 //! [`cluster_patches_menu`]) carry the ways to give a node its index files or
@@ -64,6 +64,7 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
         show_build_entries(ui, node.id, rows, out);
     }
     show_convert_entry(ui, node, out);
+    show_patch_surface_entries(ui, node, out);
     ui.separator();
     if ui.button("Close").clicked() {
         out.response.close_node = Some(node.id);
@@ -164,6 +165,14 @@ fn show_scale_to_median_measurement_entry(
 /// What the entry that converts a node's observations is called, in the menu
 /// and in the tests that aim at it.
 pub(crate) const CONVERT_TO_EMBEDDED_PATCHES: &str = "Convert to Embedded Patches";
+
+/// What the entry that gives every point of a node an unmeasured patch surface
+/// is called, in the menu and in the tests that aim at it.
+pub(crate) const CONVERT_TO_PATCH_SURFACES: &str = "Convert to Patch Surfaces";
+
+/// What the entry that discards a node's patch surfaces is called, in the menu
+/// and in the tests that aim at it.
+pub(crate) const DROP_PATCH_SURFACES: &str = "Drop Patch Surfaces";
 
 /// What the entry that refines every pose and point of a node is called, in the
 /// menu and in the tests that aim at it.
@@ -414,6 +423,57 @@ fn show_convert_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput)
         .clicked()
     {
         out.response.convert_to_embedded_patches = Some(node.id);
+        ui.close();
+    }
+}
+
+/// `Convert to Patch Surfaces` and `Drop Patch Surfaces`, directly under
+/// `Convert to Embedded Patches`: the mode a reconstruction is converted into
+/// after embedded patches, and the way back out of it.
+///
+/// Each is greyed rather than hidden when it cannot run, on the sentence of
+/// its own gate (`state::edits::to_patch_surfaces_refusal`,
+/// `drop_patch_surfaces_refusal`), which the wire's tools and the edits ask
+/// too. On a node that can be converted the drop is greyed with *‹label›
+/// holds no patch surfaces.*, and on one that holds them the conversion with
+/// *‹label› already holds patch surfaces.*, so the pair says which mode the
+/// node is in.
+fn show_patch_surface_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
+    let edit = out.edit_refusal(node.id).map(str::to_string);
+    let refusal = crate::state::edits::to_patch_surfaces_refusal(node, edit.as_deref());
+    let entry = ui
+        .add_enabled(
+            refusal.is_none(),
+            egui::Button::new(CONVERT_TO_PATCH_SURFACES),
+        )
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(
+            "Give every point a patch surface that is not yet measured, as one version: \
+             each patch is still its flat square, and Refine All Normals ▸ Masked Plane then \
+             stores the surface it measures for each point it turns. Reads no files; Undo \
+             (Ctrl+Z) takes the surfaces away again.",
+        );
+    if out
+        .hit(row_id(node.id, "to_patch_surfaces"), entry)
+        .clicked()
+    {
+        out.response.convert_to_patch_surfaces = Some(node.id);
+        ui.close();
+    }
+    let refusal = crate::state::edits::drop_patch_surfaces_refusal(node, edit.as_deref());
+    let entry = ui
+        .add_enabled(refusal.is_none(), egui::Button::new(DROP_PATCH_SURFACES))
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(
+            "Discard every patch surface, measured surfaces included, as one version, so \
+             each patch is its flat square again. The patch bitmaps and readings are kept as \
+             they are. Undo (Ctrl+Z) puts the surfaces back.",
+        );
+    if out
+        .hit(row_id(node.id, "drop_patch_surfaces"), entry)
+        .clicked()
+    {
+        out.response.drop_patch_surfaces = Some(node.id);
         ui.close();
     }
 }

@@ -161,6 +161,28 @@ from ..xform._arg_parser import (
     ),
 )
 @click.option(
+    "--to-patch-surfaces",
+    is_flag=True,
+    multiple=True,
+    help=(
+        "Give every point an unmeasured patch surface, at the stored bitmaps' "
+        "resolution or 24 without them, so a later --refine-normals "
+        "method=masked_plane stores each surface it measures. Requires patch "
+        "frames (convert first with --to-embedded-patches); refused on a "
+        "reconstruction that already holds patch surfaces. Reads no files."
+    ),
+)
+@click.option(
+    "--drop-patch-surfaces",
+    is_flag=True,
+    multiple=True,
+    help=(
+        "Discard the patch surfaces, measured surfaces included, so each patch "
+        "is its flat square again; the bitmaps and readings are kept. Reads no "
+        "files. A no-op when there are none."
+    ),
+)
+@click.option(
     "--drop-thumbnails",
     is_flag=True,
     multiple=True,
@@ -405,6 +427,8 @@ def xform(ctx, input_path, output_path, **kwargs):
     \b
     Representation:
       --to-embedded-patches [PARAMS]      Convert sift_files → embedded_patches (no photometric adaptation; reads .sift)
+      --to-patch-surfaces                 Give every point an unmeasured patch surface (needs patch frames)
+      --drop-patch-surfaces               Discard the patch surfaces, measured ones included
 
     \b
     Heavy columns:
@@ -554,7 +578,8 @@ def xform(ctx, input_path, output_path, **kwargs):
             "--include-by-distribution, "
             "--find-points-at-infinity, --classify-points-at-infinity, "
             "--camera-model, --drop-image-adjustments, --bundle-adjust, --refine-normals, --refine-keypoints, "
-            "--localize-keypoints, --to-embedded-patches, "
+            "--localize-keypoints, --to-embedded-patches, --to-patch-surfaces, "
+            "--drop-patch-surfaces, "
             "--drop-thumbnails, --drop-patch-bitmaps, --add-thumbnails, "
             "--add-patch-bitmaps, --minimal, "
             "--align-to, --align-to-input"
