@@ -399,22 +399,94 @@ fn committed(edited: &EditedReconstruction, track: &EditableTrack) -> (SfmrRecon
     (recon, row)
 }
 
-/// Masked Plane Normal on a bench track, then Commit, stores the surface
+/// [`surface_value`] storing a patch bitmap column, with observation `1` as
+/// the point's reference, so a commit and a run both write the point's bitmap
+/// and its readings.
+fn surface_value_with_bitmaps(scene: &Scene, facing: Vector3<f64>) -> SfmrReconstruction {
+    let mut recon =
+        super::scene::with_columns((*edited_of(scene, facing).base).clone(), super::BITMAP_R);
+    recon.point_set.reference_observations = Some(vec![1]);
+    super::scene::with_unmeasured_surfaces(recon, super::BITMAP_R)
+}
+
+/// Point `p`'s bitmap row, its colour, and its observations' readings and
+/// confidences.
+type Rendered = (
+    Vec<u8>,
+    [u8; 3],
+    Vec<crate::reconstruction::ObservationReading>,
+    Vec<u8>,
+);
+
+fn rendered_of(recon: &SfmrReconstruction, p: usize) -> Rendered {
+    let set = &recon.point_set;
+    let run = set.observation_offsets[p]..set.observation_offsets[p + 1];
+    (
+        set.patch_bitmaps_y_x_rgba
+            .as_ref()
+            .expect("a bitmap column")
+            .index_axis(ndarray::Axis(0), p)
+            .iter()
+            .copied()
+            .collect(),
+        set.points[p].color,
+        set.observation_readings.as_ref().expect("readings").rows[run.clone()].to_vec(),
+        set.observation_confidence.as_ref().expect("confidences")[run].to_vec(),
+    )
+}
+
+/// Two rows of readings of the same renders: equal, but for the
+/// self-similarity ellipse's axes and angle and the scores the ellipse
+/// decides the blur of, which may differ by float rounding. Where a tile has
+/// samples with no image data, the bench reads the whole tile's ellipse from
+/// the sums of its nine cells ([`zncc_self_similarity_parts`]) and a writer
+/// with the photographs from the whole tile's sums
+/// ([`zncc_self_similarity_radius`]): the same sums, added in another order.
+///
+/// [`zncc_self_similarity_parts`]: crate::patch::self_similarity::zncc_self_similarity_parts
+/// [`zncc_self_similarity_radius`]: crate::patch::self_similarity::zncc_self_similarity_radius
+fn assert_readings_agree(
+    a: &[crate::reconstruction::ObservationReading],
+    b: &[crate::reconstruction::ObservationReading],
+) {
+    assert_eq!(a.len(), b.len());
+    let close = |x: f32, y: f32| (x - y).abs() <= 1e-4 * y.abs().max(1.0);
+    for (k, (a, b)) in a.iter().zip(b).enumerate() {
+        assert_eq!(a.ellipse_axes_is_at_least, b.ellipse_axes_is_at_least);
+        assert_eq!(a.cos_view_angle, b.cos_view_angle, "row {k}");
+        assert_eq!(a.tilt_angle, b.tilt_angle, "row {k}");
+        assert_eq!(a.zoom, b.zoom, "row {k}");
+        for (x, y) in [
+            (a.ellipse_axes[0], b.ellipse_axes[0]),
+            (a.ellipse_axes[1], b.ellipse_axes[1]),
+            (a.ellipse_major_angle, b.ellipse_major_angle),
+            (a.plain_bitmap_zncc, b.plain_bitmap_zncc),
+            (a.blur_matched_bitmap_zncc, b.blur_matched_bitmap_zncc),
+        ] {
+            assert!(close(x, y), "row {k}: {x} against {y}");
+        }
+    }
+}
+
+/// Masked Plane Normal on a bench track, then Commit, stores what
 /// `refine_normals` stores for the same point, in a value that holds patch
 /// surfaces: the same status, the same height codes, the same visibility
-/// bits for every observation and the same patch frame, each exactly. The
-/// two run the same step on the same track of the same value, and the commit
-/// states the rows in the frame they were measured in, so anything short of
-/// equality is a difference in what the two write. (The bitmap and the
-/// readings are not compared: the run renders and reads the point through
-/// its surface again, and the commit writes the flat ones its step read.)
-/// The roof's two faces make every part of the rows count.
+/// bits for every observation and the same patch frame, each exactly, the
+/// same bitmap and colour byte for byte, and the same readings and
+/// observation confidences to within the rounding
+/// [`assert_readings_agree`] allows. The two run the same step on the same
+/// track of the same value; the commit writes the bitmap and the readings
+/// its evaluation took through the surface it writes, and the run renders
+/// and reads the point through its stored surface again after writing it,
+/// so a difference is one in what the two render. The roof's two faces make
+/// every part of the rows count, and its heights make the surface's render
+/// differ from the flat square's.
 #[test]
 fn the_bench_commits_the_surface_refine_normals_stores() {
     let slope = 15f64.to_radians().tan();
     let n = truth();
     let scene = Scene::looking_at(&four_views(), WORLD, camera(), roof(n, slope));
-    let recon = surface_value(&scene, n);
+    let recon = surface_value_with_bitmaps(&scene, n);
 
     let (run, report) = refine_normals(
         &recon,
@@ -447,6 +519,153 @@ fn the_bench_commits_the_surface_refine_normals_stores() {
     let bench_rows = rows_of(&bench, row);
     assert_eq!(bench_rows.0, PatchSurfaceStatus::Measured);
     assert_eq!(bench_rows, rows_of(&run, 0));
+    let bench_render = rendered_of(&bench, row);
+    let run_render = rendered_of(&run, 0);
+    assert_eq!(bench_render.0, run_render.0, "the bitmap");
+    assert_eq!(bench_render.1, run_render.1, "the colour");
+    assert!(bench_render.2.iter().all(|r| r.is_measured()));
+    assert_readings_agree(&bench_render.2, &run_render.2);
+    for (a, b) in bench_render.3.iter().zip(&run_render.3) {
+        assert!(a.abs_diff(*b) <= 1, "confidence {a} against {b}");
+    }
+
+    // The bitmap carries colour exactly at the included texels the reference
+    // observation sees, and is not the flat square's render of the same frame.
+    let (_, codes, bits, _) = bench_rows;
+    let r = super::BITMAP_R;
+    let reference = bench
+        .point_set
+        .reference_observations
+        .as_ref()
+        .expect("held")[row] as usize;
+    let seen = unpack_visibility_bits(&bits[reference], r * r);
+    for (i, &code) in codes.iter().enumerate() {
+        let colour = bench_render.0[i * 4 + 3] > 0;
+        let shown = code != sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED && seen[i];
+        assert_eq!(colour, shown, "texel {i}");
+    }
+    let mut flat = bench.clone();
+    flat.point_set.patch_surface = None;
+    let frames = crate::patch::PatchCloud::from_stored_patch_frames(&flat)
+        .unwrap()
+        .expect("framed");
+    let views: Vec<_> = scene.views().into_iter().map(Some).collect();
+    let flat_render = crate::patch::stored_bitmap::render_patch_cloud_bitmaps(
+        &frames,
+        &flat,
+        &views,
+        &RegionPool::for_kernel_call(),
+        &crate::patch::keypoint_subpixel::KeypointSubpixelParams {
+            resolution: r as u32,
+            ..Default::default()
+        },
+        crate::patch::stored_bitmap::UnreferencedPoints::Skip,
+        None,
+        &Progress::none(),
+    )
+    .expect("rendered");
+    assert_ne!(
+        flat_render
+            .bitmaps
+            .index_axis(ndarray::Axis(0), row)
+            .iter()
+            .copied()
+            .collect::<Vec<u8>>(),
+        bench_render.0,
+        "the surface's render is not the flat square's"
+    );
+}
+
+/// A bitmap whose centre texel carries no colour, as one rendered through a
+/// surface its reference does not see at the centre does, gives the
+/// committed point the colour the track carries rather than the black in
+/// the texel's colour bytes; a centre with colour gives its colour.
+#[test]
+fn a_bitmap_centre_without_colour_leaves_the_point_its_colour() {
+    let scene = Scene::looking_at(
+        &four_views(),
+        WORLD,
+        camera(),
+        super::pairwise_flow_normal::plane(truth(), 30.0, 2.0),
+    );
+    let edited = EditedReconstruction::new(Arc::new(surface_value_with_bitmaps(&scene, truth())));
+    let (turned, _) = masked(&bench_track(&edited), &edited, &scene);
+    let colour_of = |alpha: u8| {
+        let mut track = turned.clone();
+        if let crate::bench::Stage::Track(payload) = &mut track.stage {
+            let bitmap = payload.bitmap.as_mut().expect("rendered");
+            let c = bitmap.shape()[0] / 2;
+            for k in 0..3 {
+                bitmap[[c, c, k]] = if alpha > 0 { 40 + k as u8 } else { 0 };
+            }
+            bitmap[[c, c, 3]] = alpha;
+            payload.color = [7, 8, 9];
+        }
+        let (recon, row) = committed(&edited, &track);
+        recon.point_set.points[row].color
+    };
+    assert_eq!(colour_of(0), [7, 8, 9]);
+    assert_eq!(colour_of(255), [40, 41, 42]);
+}
+
+/// A track whose tiles are the flat square's reads and renders exactly as a
+/// track with no patch surface: one that carries an unmeasured surface in a
+/// value that holds patch surfaces, and one that carries a measured surface
+/// in a value that holds none, whose commit writes none. The same measured
+/// track in a value that holds patch surfaces reads through its surface, and
+/// its bitmap differs.
+#[test]
+fn a_track_with_no_measured_surface_to_render_reads_as_one_without_a_surface() {
+    let slope = 15f64.to_radians().tan();
+    let n = truth();
+    let scene = Scene::looking_at(&four_views(), WORLD, camera(), roof(n, slope));
+    let with = EditedReconstruction::new(Arc::new(surface_value_with_bitmaps(&scene, n)));
+    let mut without = (*with.base).clone();
+    without.point_set.patch_surface = None;
+    let without = EditedReconstruction::new(Arc::new(without));
+    let (turned, _) = masked(&bench_track(&with), &with, &scene);
+    let surface = turned
+        .track()
+        .and_then(|p| p.patch_surface.as_deref().cloned())
+        .expect("a measured surface");
+    assert_eq!(surface.status, PatchSurfaceStatus::Measured);
+    let carrying = |rows: Option<crate::bench::TrackPatchSurface>| {
+        let mut track = turned.clone();
+        if let crate::bench::Stage::Track(payload) = &mut track.stage {
+            // The bitmap is rendered again by the evaluation.
+            payload.drop_stale_bitmap();
+            payload.patch_surface = rows.map(Box::new);
+        }
+        track
+    };
+    let read = |track: &EditableTrack, edited: &EditedReconstruction| {
+        let (read, _) = crate::bench::evaluate_rendering_bitmap(
+            track,
+            edited,
+            &scene.views(),
+            &RegionPool::for_kernel_call(),
+            &EvaluateOptions::default(),
+            &crate::bench::FitOptions::default(),
+            &Progress::none(),
+        )
+        .expect("read");
+        let payload = read.track().expect("a track");
+        (
+            payload.bitmap.clone().expect("rendered"),
+            payload.color,
+            read.observations
+                .iter()
+                .map(|o| o.track.clone())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let flat = read(&carrying(None), &without);
+    let unmeasured = crate::bench::TrackPatchSurface::unmeasured(surface.frame, surface.resolution);
+    assert_eq!(read(&carrying(Some(unmeasured)), &with), flat);
+    assert_eq!(read(&carrying(Some(surface.clone())), &without), flat);
+    let through = read(&carrying(Some(surface)), &with);
+    assert_ne!(through.0, flat.0);
+    assert_ne!(through.2, flat.2);
 }
 
 /// In a value that holds no patch surface, Masked Plane Normal on the bench

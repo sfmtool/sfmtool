@@ -48,19 +48,22 @@ use crate::patch::keypoint_localize::{
 use crate::patch::member_coherence::MemberCoherenceParams;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::reference_view::{
-    choose_reference_view, read_track, render_view_tile, tile_max_radius, ReferenceReadings,
-    ReferenceViewOptions, TileSemiAxes, ViewTile,
+    choose_reference_view, read_track, tile_max_radius, ReferenceReadings, ReferenceViewOptions,
+    TileSemiAxes, ViewTile,
 };
 use crate::patch::self_similarity::{
     zncc_self_similarity_parts, InterleavedTile, SelfSimilarityEllipse, SelfSimilarityEllipseUnits,
     SelfSimilarityParams,
 };
-use crate::patch::stored_bitmap::{bitmap_from_tile, stored_bitmap_planes, BitmapScorer};
+use crate::patch::stored_bitmap::{
+    bitmap_from_tile, render_observation_tile, stored_bitmap_planes, BitmapScorer,
+};
 use crate::progress::{Cancelled, Progress};
 use crate::progress_note;
 use crate::reconstruction::edited::EditedReconstruction;
 use crate::SfmrReconstruction;
 
+use super::patch_surface::{tile_surface, RenderSurface};
 use super::steps::apply_thresholds;
 use super::track::{
     ClusterPayload, ClusterTemplate, EditableTrack, Observation, RepaintMark, Stage, StageKind,
@@ -471,7 +474,11 @@ impl std::fmt::Display for EvaluateReport {
 /// ([`seed_shift_px`](super::track::TrackMeasurement::seed_shift_px)), how far
 /// that keypoint sits from the point's projection, the reprojection error, the
 /// ray angle and the tile self-similarity -- and, for an observation no round
-/// could read, the [`Unmeasured`] reason instead. Every row's tile is then
+/// could read, the [`Unmeasured`] reason instead. Each row's tile follows the
+/// track's patch surface where it is measured in the track's frame and the
+/// value holds patch surfaces at the tiles' resolution
+/// (`specs/core/bench/editable-track.md` § "The patch surface"), and is the
+/// flat square's otherwise. Every row's tile is then
 /// scored against the stored bitmap the track holds, into
 /// [`plain_zncc`](super::track::TrackMeasurement::plain_zncc) and
 /// [`blur_matched_zncc`](super::track::TrackMeasurement::blur_matched_zncc), the
@@ -589,8 +596,17 @@ fn read_keeping_tiles(
         }
         Stage::Track(payload) => {
             let options = options.at_resolution(options.patch_resolution(&edited.base));
-            let (read, report, kept) =
-                evaluate_track(track, images, pool, payload, &options, progress)?;
+            let surface =
+                RenderSurface::of_track(track, edited, options.localize.resolution.max(2) as usize);
+            let (read, report, kept) = evaluate_track(
+                track,
+                images,
+                pool,
+                payload,
+                surface.as_ref(),
+                &options,
+                progress,
+            )?;
             Ok((read, report, Some(kept)))
         }
     }
@@ -975,7 +991,7 @@ fn bitmap_from_tile_of(
     let tile = &kept.tiles.iter().find(|(i, _)| *i == row)?.1;
     let (bitmap, color) = super::fit::column_bitmap(&bitmap_from_tile(tile), resolution, channels);
     let mut next = track.clone();
-    super::fit::install_bitmap(&mut next, bitmap, Some(row), Some(color));
+    super::fit::install_bitmap(&mut next, bitmap, Some(row), color);
     score_against_bitmap(&mut next, &kept.tiles, &kept.walked, progress);
     Some(next)
 }
@@ -1641,6 +1657,7 @@ fn evaluate_track(
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
     payload: &TrackPayload,
+    surface: Option<&RenderSurface>,
     options: &EvaluateOptions,
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, EvaluateReport, KeptTiles), EvaluateError> {
@@ -1786,8 +1803,9 @@ fn evaluate_track(
                     && pixel[0] < f64::from(view.camera.width)
                     && pixel[1] < f64::from(view.camera.height);
                 if on_sensor {
-                    let tile = render_view_tile(
+                    let tile = render_observation_tile(
                         &patch_frame,
+                        tile_surface(surface, observation.image).as_ref(),
                         view,
                         &mut regions[i],
                         Some(pixel),
@@ -1831,7 +1849,15 @@ fn evaluate_track(
         progress_note!(phase, "{} observations", track.observations.len());
     }
     progress.check_cancel()?;
-    let walked = walked_tiles(track, images, pool, &patch_frame, options, progress)?;
+    let walked = walked_tiles(
+        track,
+        images,
+        pool,
+        &patch_frame,
+        surface,
+        options,
+        progress,
+    )?;
     let in_tiles: Vec<(usize, &ViewTile)> = kept_tiles
         .iter()
         .filter(|(i, _)| next.observations[*i].verdict == Verdict::In)
@@ -2158,10 +2184,12 @@ pub(super) fn observation_metrics(
 
 /// The self-similarity of what one view shows of the patch at its keypoint.
 ///
-/// It reads the view's `R×R` tile ([`render_view_tile`], the grid every
-/// stored patch bitmap is rendered on), the overlap way, with no pixels from
-/// outside it and only its samples on the photograph as data, so a sample the
-/// warp could not place, black in the tile, is not read as texture. The
+/// It reads the view's `R×R` tile
+/// ([`render_observation_tile`], the grid every stored patch bitmap is
+/// rendered on, through the track's measured surface where it carries one),
+/// the overlap way, with no pixels from outside it and only its samples with
+/// image data as data, so a sample the warp could not place or the view does
+/// not see, black in the tile, is not read as texture. The
 /// ellipses are measured through the patch frame the tile was
 /// rendered through at resolution `R`: the image px per grid px at its centre
 /// and its half-extents.
@@ -2482,6 +2510,7 @@ pub fn score_bitmap(
     check_observation_views(track, images)?;
     let options = options.at_resolution(options.patch_resolution(&edited.base));
     let resolution = options.localize.resolution.max(2) as usize;
+    let surface = RenderSurface::of_track(track, edited, resolution);
     let mut tiles: Vec<(usize, ViewTile)> = Vec::new();
     {
         let phase = progress.phase("render tiles");
@@ -2495,8 +2524,9 @@ pub fn score_bitmap(
                 continue;
             };
             let view = &images[observation.image as usize];
-            let tile = render_view_tile(
+            let tile = render_observation_tile(
                 patch_frame,
+                tile_surface(surface.as_ref(), observation.image).as_ref(),
                 view,
                 &mut ViewRegions::new(view.source, pool),
                 Some(pixel),
@@ -2507,7 +2537,15 @@ pub fn score_bitmap(
             tiles.push((i, tile));
         }
     }
-    let walked = walked_tiles(track, images, pool, patch_frame, &options, progress)?;
+    let walked = walked_tiles(
+        track,
+        images,
+        pool,
+        patch_frame,
+        surface.as_ref(),
+        &options,
+        progress,
+    )?;
     score_against_bitmap(&mut next, &tiles, &walked, progress);
     Ok(next)
 }
@@ -2524,6 +2562,7 @@ fn walked_tiles(
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
     patch_frame: &OrientedPatch,
+    surface: Option<&RenderSurface>,
     options: &EvaluateOptions,
     progress: &Progress<'_>,
 ) -> Result<Vec<(usize, ViewTile)>, EvaluateError> {
@@ -2537,8 +2576,9 @@ fn walked_tiles(
         };
         phase.check_cancel()?;
         let view = &images[observation.image as usize];
-        let tile = render_view_tile(
+        let tile = render_observation_tile(
             patch_frame,
+            tile_surface(surface, observation.image).as_ref(),
             view,
             &mut ViewRegions::new(view.source, pool),
             Some(to),

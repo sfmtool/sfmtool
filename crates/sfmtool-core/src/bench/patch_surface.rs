@@ -10,17 +10,23 @@
 //! track's patch changes nothing here: whoever reads the rows in the track's
 //! frame as it now stands ([`TrackPatchSurface::in_frame`]) carries them from
 //! their frame by the rule every edit of a reconstruction follows
-//! ([`carry_patch_surface_rows`], [`carry_visibility_row`]).
+//! ([`carry_patch_surface_rows`], [`carry_visibility_row`]). Where those rows
+//! are measured, the bench renders and reads the track's tiles through them
+//! (`RenderSurface`), so the bitmap and the readings a commit writes are those
+//! of the surface it writes.
 
+use nalgebra::Point3;
 use sfmtool_sfmr_format::{unpack_visibility_bits, visibility_row_bytes, PatchSurfaceStatus};
 
-use crate::reconstruction::edited::{PointRecord, PointView};
+use crate::patch::cloud::OrientedPatch;
+use crate::patch::stored_bitmap::BitmapSurface;
+use crate::reconstruction::edited::{EditedReconstruction, PointRecord, PointView};
 use crate::reconstruction::{
     carry_patch_surface_rows, carry_visibility_row, OldPatchRows, PatchFrameEdit,
-    PatchSurfaceCarry, StoredPatchFrame,
+    PatchSurfaceCarry, PatchSurfaceHeights, StoredPatchFrame,
 };
 
-use super::track::TrackPayload;
+use super::track::{EditableTrack, TrackPayload};
 
 /// A track's patch surface: its height field and status, and the visibility
 /// bits of the images it has bits for, stated against [`Self::frame`].
@@ -246,11 +252,107 @@ impl TrackPatchSurface {
 /// `f32` the columns hold. `None` without a position or a patch.
 pub(crate) fn stored_frame(payload: &TrackPayload) -> Option<StoredPatchFrame> {
     let position = payload.position?;
-    let [u, v] = payload.patch_frame.as_ref()?.stored_halfvecs();
-    Some(StoredPatchFrame {
+    Some(stored_frame_of(
+        position,
+        payload.at_infinity,
+        payload.patch_frame.as_ref()?,
+    ))
+}
+
+/// The patch frame a commit stores for a track at `position` (a bearing where
+/// `at_infinity`) on `patch`, as [`stored_frame`] reads it from a payload.
+pub(super) fn stored_frame_of(
+    position: Point3<f64>,
+    at_infinity: bool,
+    patch: &OrientedPatch,
+) -> StoredPatchFrame {
+    let [u, v] = patch.stored_halfvecs();
+    StoredPatchFrame {
         position: [position.x, position.y, position.z],
-        w: if payload.at_infinity { 0.0 } else { 1.0 },
+        w: if at_infinity { 0.0 } else { 1.0 },
         u,
         v,
-    })
+    }
+}
+
+/// The measured surface the bench renders a track's tiles through: the rows
+/// a commit writes for the track, carried into the frame the tiles are
+/// rendered in ([`TrackPatchSurface::in_frame`]), with their height field
+/// decoded.
+///
+/// A track has one only where it carries a patch surface, the value it is
+/// read against holds patch surfaces at the resolution the tiles are rendered
+/// at, and the rows carried into that frame are measured: exactly where a
+/// commit writes the track as a measured point whose bitmap and readings the
+/// format defines as those of its surface's render
+/// (`specs/formats/sfmr-file-format.md` § "A measured point"). Elsewhere the
+/// tiles are the flat square's, as for an unmeasured point.
+#[derive(Debug, Clone)]
+pub(super) struct RenderSurface {
+    /// The carried rows' height field.
+    heights: PatchSurfaceHeights,
+    /// The carried rows, for each image's visibility bits.
+    rows: TrackPatchSurface,
+}
+
+impl RenderSurface {
+    /// The surface `track`'s tiles are rendered through in its own patch
+    /// frame, as a commit stores it ([`stored_frame`]), at `resolution`
+    /// texels a side over `edited`; `None` where they are the flat square's.
+    pub(super) fn of_track(
+        track: &EditableTrack,
+        edited: &EditedReconstruction,
+        resolution: usize,
+    ) -> Option<Self> {
+        let payload = track.track()?;
+        Self::in_frame(payload, stored_frame(payload)?, edited, resolution)
+    }
+
+    /// The surface the tiles of `payload`'s track are rendered through in
+    /// `frame`, a patch frame a commit stores; `None` where they are the flat
+    /// square's. A fit passes the frame it placed the patch in before the
+    /// payload holds it.
+    pub(super) fn in_frame(
+        payload: &TrackPayload,
+        frame: StoredPatchFrame,
+        edited: &EditedReconstruction,
+        resolution: usize,
+    ) -> Option<Self> {
+        let held = edited.base.point_set.patch_surface()?.resolution;
+        let rows = payload
+            .patch_surface
+            .as_deref()
+            .filter(|rows| rows.resolution == resolution && held == resolution)?;
+        if rows.status != PatchSurfaceStatus::Measured {
+            return None;
+        }
+        let rows = rows.in_frame(&frame);
+        if rows.status != PatchSurfaceStatus::Measured {
+            return None;
+        }
+        let heights = PatchSurfaceHeights::from_codes(&rows.height_codes_y_x, resolution)?;
+        Some(Self { heights, rows })
+    }
+
+    /// What `image`'s tile follows: the height field and the image's
+    /// visibility bits ([`TrackPatchSurface::visible_texels`]). `None` where
+    /// that tile is the flat render, as
+    /// [`BitmapSurface::of_observation`] says: a field included everywhere at
+    /// height `0` that the image sees whole.
+    pub(super) fn of_image(&self, image: u32) -> Option<BitmapSurface> {
+        let visible = self.rows.visible_texels(image);
+        if self.heights.is_flat() && visible.iter().all(|&v| v) {
+            return None;
+        }
+        Some(BitmapSurface {
+            heights: self.heights.clone(),
+            visible,
+        })
+    }
+}
+
+/// [`RenderSurface::of_image`] of `surface`, or `None` without one: the
+/// surface `image`'s tile is rendered through.
+pub(super) fn tile_surface(surface: Option<&RenderSurface>, image: u32) -> Option<BitmapSurface> {
+    surface.and_then(|surface| surface.of_image(image))
 }

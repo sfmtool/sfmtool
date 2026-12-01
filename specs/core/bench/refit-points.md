@@ -397,7 +397,8 @@ point has been fitted. The fits read the copy before anything is written to it.
 - **A point the patch surface keeps measured is rendered and read again.**
   After the write, the patch surface is carried into the written frames
   ([../reconstruction/patch-surface.md § The rule](../reconstruction/patch-surface.md#the-rule)).
-  The fit rendered and read each point through the flat square; each written
+  The fit rendered and read each point through the surface its track carried
+  into the new frame, the surface the carry leaves; each written
   point the carry leaves measured then has its bitmap rendered again from its
   reference observation through its surface in its stored frame, its colour
   set from that bitmap's centre texel (row and column `R / 2`, the texel a

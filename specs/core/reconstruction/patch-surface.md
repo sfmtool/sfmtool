@@ -452,17 +452,18 @@ surface adds no case of its own:
   display bitmaps, its Convert to Embedded Patches and `sfm web-export` of a
   file with frames and no bitmaps (through `render_patch_bitmap_column`)
   ([../patch/reference-view.md § The stored bitmap](../patch/reference-view.md#the-stored-bitmap)).
-  `--refine-normals`, Refine All Normals and `refit_points` render the bitmap
-  of each point they write through the flat square, as the bench's steps do,
-  and then render each such point the carry rule leaves measured again
-  through its surface in its new frame
-  ([The stored readings](#the-stored-readings)). `drop_patch_surfaces`
-  renders each point it leaves unmeasured that was measured again on its flat
-  square. A commit from the bench (a
-  fit or a normal step, then *Commit*) writes the flat render its step made,
-  an approximation of the bitmap, since it holds no photographs; for a point
-  whose surface the masked-plane normal measured on the bench, that is the
-  render through the flat square of the frame the surface was measured in.
+  `drop_patch_surfaces` renders each point it leaves unmeasured that was
+  measured again on its flat square.
+- **Rendered by the bench**, through the surface the commit writes: a commit
+  from the bench (a fit or a normal step, then *Commit*, Track at Pixel,
+  Surface Tiling) writes the bitmap its evaluation rendered, which, for a
+  track whose surface read in its frame is measured, is the reference's tile
+  through that surface
+  ([../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface)).
+  `--refine-normals`, Refine All Normals and `refit_points` write the same
+  bitmap from the same steps, and then render each point the carry rule
+  leaves measured again through its surface in its new frame, which gives
+  that bitmap again ([The stored readings](#the-stored-readings)).
 - **Kept**: every edit in the table above that moves patch frames without
   rendering keeps the bitmaps (`apply_se3_transform`, `bundle_adjust`,
   `move_camera`, `resect_images`, `retriangulate_points`, the conversions
@@ -504,11 +505,16 @@ surface adds no case of its own:
   leaves unmeasured that was measured, on its flat tile. Each of these reads an
   unmeasured point on the flat tile, as without a surface.
 - **Written from the bench's evaluation**: a commit from the bench writes the
-  rows its evaluation read through the flat square, which are the point's
-  readings only where the point is unmeasured, measured ones included where
-  the masked-plane normal measured the surface on the bench; so do `--refine-normals`,
-  Refine All Normals and `refit_points` for a point the carry leaves
-  unmeasured, whose readings they are.
+  rows its evaluation read, through the track's surface where that surface,
+  read in the track's frame, is measured and through the flat square where it
+  is not, so they are the point's readings whether it is measured or not
+  ([../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface));
+  so do `--refine-normals`, Refine All Normals and `refit_points` for a
+  point the carry leaves unmeasured. For a point it leaves measured, their
+  reading again gives the same rows to within float rounding where a tile has
+  samples with no image data: the bench reads the whole tile's ellipse from
+  the sums of its nine cells, and `read_cloud_observations` from the whole
+  tile's sums.
 - **Carried**: every edit in the table above that moves patch frames, points
   or observations without rendering carries each row with its observation.
   Where the edit resampled a measured patch's rows or left it unmeasured, a
@@ -524,10 +530,10 @@ surface adds no case of its own:
 The readings are those of the patch the point holds, its surface's render
 where it is measured and the flat square's where it is not
 ([formats/sfmr-file-format.md § A measured point](../../formats/sfmr-file-format.md#a-measured-point)).
-A commit from the bench for a measured point, and a row carried across a
-change of the patch's surface, do not yet keep to that; the draft
+A row carried across a change of the patch's surface does not yet keep to
+that; the draft
 [sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md#what-is-built-and-what-is-not)
-lists them as remaining work.
+lists it as remaining work.
 
 ## Implementation notes
 

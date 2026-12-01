@@ -873,10 +873,12 @@ pub(super) fn refine_normals_in(
         )?;
         // A point the step measured holds the surface it measured, or none.
         write_surfaces(&mut out.point_set, surfaces);
-        // The step rendered and read each point through the flat square; a
-        // written point that the carry or the step's surface left measured
-        // stores its bitmap and readings through its surface, as every other
-        // writer stores them.
+        // The step rendered and read each point through the surface its
+        // turned track carried, which is the surface the carry or the step's
+        // surface leaves. Rendered and read again here, a written point left
+        // measured gets the same bitmap, and its readings as every other
+        // writer reads them: the whole tile's ellipse from the whole tile's
+        // sums, where the evaluation adds its nine cells' sums.
         crate::patch::observation_reading::follow_measured_surfaces(
             &mut out,
             &written,

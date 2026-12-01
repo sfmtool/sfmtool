@@ -33,8 +33,9 @@ use crate::patch::keypoint_localize::{
 };
 use crate::patch::keypoint_subpixel::{refine_patch_keypoints_reporting, KeypointSubpixelParams};
 use crate::patch::normal_refine::ProjectedImage;
-use crate::patch::reference_view::render_view_tile;
-use crate::patch::stored_bitmap::{bitmap_from_tile, render_patch_bitmap};
+use crate::patch::stored_bitmap::{
+    bitmap_from_tile, render_bitmap_on_surface, render_observation_tile, render_patch_bitmap,
+};
 use crate::progress::{Cancelled, Progress};
 use crate::progress_note;
 use crate::reconstruction::edited::EditedReconstruction;
@@ -51,6 +52,7 @@ use super::evaluate::{
     grid_distance, open_localizer, plan_rounds, seed_of, shown_bytes, EvaluateError,
     EvaluateOptions, EvaluateReport,
 };
+use super::patch_surface::{stored_frame_of, tile_surface, RenderSurface};
 use super::track::{EditableTrack, Stage, StageKind, TrackPayload, Verdict};
 
 /// What the kernels a fit runs are allowed to do, and how its result is read
@@ -516,7 +518,9 @@ pub fn fit(
 /// it picks none),
 /// with [`TrackPayload::reference`] naming that sighting, on the
 /// reconstruction's own bitmap grid where it stores one, and the colour at its
-/// centre.
+/// centre where that texel carries colour. The tile follows the track's patch
+/// surface where it is measured in the track's frame, as every tile the bench
+/// reads does (`specs/core/bench/editable-track.md` § "The patch surface").
 ///
 /// The rows' bitmap scores are not touched: a caller scores them against the
 /// new bitmap with [`score_bitmap`](super::evaluate::score_bitmap), or runs
@@ -596,12 +600,14 @@ fn rendered_in_place(
         return Ok(track.clone());
     };
     let ins = track.in_observations();
+    let surface = RenderSurface::of_track(track, edited, bitmap_layout(edited, options).0);
     let (bitmap, reference, color) = render_bitmap(
         track,
         edited,
         images,
         pool,
         patch_frame,
+        surface.as_ref(),
         &ins,
         options,
         from,
@@ -638,12 +644,14 @@ pub(super) fn render_bitmap_for_judging(
         return Ok(track.clone());
     };
     let keyed: Vec<usize> = (0..track.observations.len()).collect();
+    let surface = RenderSurface::of_track(track, edited, bitmap_layout(edited, options).0);
     let (bitmap, _, _) = render_bitmap(
         track,
         edited,
         images,
         pool,
         patch_frame,
+        surface.as_ref(),
         &keyed,
         options,
         None,
@@ -693,12 +701,15 @@ pub(super) fn bitmap_layout(edited: &EditedReconstruction, options: &FitOptions)
 }
 
 /// An `R·R·4` RGBA render as a `(R, R, channels)` bitmap, keeping as many
-/// channels as the column carries, and the colour at its centre.
+/// channels as the column carries, and the colour at its centre, `None`
+/// where the centre texel carries no colour (its alpha is `0`): off the
+/// photograph, or, through a measured surface, excluded or not seen by the
+/// view rendered.
 pub(super) fn column_bitmap(
     rgba: &[u8],
     resolution: usize,
     channels: usize,
-) -> (Array3<u8>, [u8; 3]) {
+) -> (Array3<u8>, Option<[u8; 3]>) {
     let mut bitmap = Array3::<u8>::zeros((resolution, resolution, channels));
     for row in 0..resolution {
         for col in 0..resolution {
@@ -712,11 +723,14 @@ pub(super) fn column_bitmap(
         }
     }
     let (row, col) = (resolution / 2, resolution / 2);
+    if rgba[(row * resolution + col) * 4 + 3] == 0 {
+        return (bitmap, None);
+    }
     let mut color = [0u8; 3];
     for (c, out) in color.iter_mut().enumerate() {
         *out = bitmap[[row, col, if channels >= 3 { c } else { 0 }]];
     }
-    (bitmap, color)
+    (bitmap, Some(color))
 }
 
 /// Whether `track` can be fitted at the stage it stands in, judged on the track
@@ -1100,6 +1114,15 @@ pub(super) fn fit_track(
         .map(|&i| next.observations[i].image as usize)
         .collect();
     let placed = placed_patch_frame(patch_frame, position, at_infinity, images, &in_images);
+    // The track's surface, carried into the frame the patch is placed in.
+    let surface = next.track().and_then(|payload| {
+        RenderSurface::in_frame(
+            payload,
+            stored_frame_of(position, at_infinity, &placed),
+            edited,
+            bitmap_layout(edited, options).0,
+        )
+    });
     let (bitmap, reference, color) = {
         let mut phase = progress.phase("bitmap");
         let rendered = render_bitmap(
@@ -1108,6 +1131,7 @@ pub(super) fn fit_track(
             images,
             pool,
             &placed,
+            surface.as_ref(),
             &ins,
             options,
             next.held_reference(),
@@ -1465,9 +1489,13 @@ pub(super) fn triangulate_rays(
 /// eligible observation. Nothing moves: the
 /// keypoints are the ones the fit already settled. The grid is the
 /// reconstruction's own bitmap grid where it stores one, so what is rendered
-/// is a tile the column can hold. The second value is the row of the track
-/// whose tile the bitmap is. The photographs are read through `pool`; a read
-/// that fails is returned as its error.
+/// is a tile the column can hold. Each tile follows `surface`, the track's
+/// measured patch surface in the frame of `patch`, where it is given; the rule
+/// picks among the flat tiles and its pick's tile is rendered again through
+/// the surface. The second value is the row of the track whose tile the
+/// bitmap is, the third the colour at its centre where that texel carries
+/// colour. The photographs are read through `pool`; a read that fails is
+/// returned as its error.
 #[allow(clippy::too_many_arguments)]
 fn render_bitmap(
     track: &EditableTrack,
@@ -1475,6 +1503,7 @@ fn render_bitmap(
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
     patch: &OrientedPatch,
+    surface: Option<&RenderSurface>,
     ins: &[usize],
     options: &FitOptions,
     from: Option<usize>,
@@ -1505,8 +1534,9 @@ fn render_bitmap(
     let held = from.and_then(|r| rows.iter().position(|&i| i == r));
     if let Some(k) = held {
         let view = &images[patch_views[k] as usize];
-        let tile = render_view_tile(
+        let tile = render_observation_tile(
             patch,
+            tile_surface(surface, patch_views[k]).as_ref(),
             view,
             &mut ViewRegions::new(view.source, pool),
             Some(keypoints[k]),
@@ -1515,7 +1545,7 @@ fn render_bitmap(
             progress,
         )?;
         let (bitmap, color) = column_bitmap(&bitmap_from_tile(&tile), resolution, channels);
-        return Ok((Some(bitmap), Some(rows[k]), Some(color)));
+        return Ok((Some(bitmap), Some(rows[k]), color));
     }
     let params = KeypointSubpixelParams {
         resolution: resolution as u32,
@@ -1533,9 +1563,28 @@ fn render_bitmap(
     else {
         return Ok((None, None, None));
     };
+    // The rule reads the flat tiles; through a measured surface, the bitmap
+    // is its pick's tile through that surface, as every writer renders it.
+    let k = rendered.reference;
+    let rgba = match tile_surface(surface, patch_views[k]) {
+        Some(on) => {
+            let view = &images[patch_views[k] as usize];
+            render_bitmap_on_surface(
+                patch,
+                Some(&on),
+                view,
+                &mut ViewRegions::new(view.source, pool),
+                Some(keypoints[k]),
+                resolution,
+                options.refine.sampler,
+                progress,
+            )?
+        }
+        None => rendered.rgba,
+    };
     // The kernel renders RGBA; the column takes as many channels as it carries.
-    let (bitmap, color) = column_bitmap(&rendered.rgba, resolution, channels);
-    Ok((Some(bitmap), Some(rows[rendered.reference]), Some(color)))
+    let (bitmap, color) = column_bitmap(&rgba, resolution, channels);
+    Ok((Some(bitmap), Some(rows[k]), color))
 }
 
 /// A rendered bitmap, the row it is the render of, and the colour at its

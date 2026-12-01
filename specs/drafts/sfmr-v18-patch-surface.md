@@ -37,9 +37,9 @@ rendered through the surface
 and each of its observations' readings is read on that observation's render
 through the surface, over the included texels its visibility bits mark seen
 ([formats/sfmr-file-format.md § A measured point](../formats/sfmr-file-format.md#a-measured-point)),
-by every writer but a commit from the bench, which writes the flat renders
-its evaluation read
-([core/reconstruction/patch-surface.md § The stored readings](../core/reconstruction/patch-surface.md#the-stored-readings)).
+by every writer, a commit from the bench included, whose evaluation renders
+and reads a track through the measured surface it carries
+([core/bench/editable-track.md § The patch surface](../core/bench/editable-track.md#the-patch-surface)).
 The masked-plane normal, run over a reconstruction that holds patch surfaces
 (`bench::refine_normals` with it as the step, and so the viewer's *Refine All
 Normals ▸ Masked Plane* and `sfm xform --refine-normals method=masked_plane`),
@@ -67,23 +67,7 @@ What remains:
 1. **Heights texel by texel.** The masked-plane normal's heights are its
    cells' heights interpolated to the texels, two to six cells across the
    patch's square; nothing fits a texel's height to the photographs.
-2. **The flat renders the bench measures against.** A bench fit, the normal
-   steps, `render_bitmap_in_place`, `evaluate_rendering_bitmap` and the
-   evaluation's readings render a measured point's tiles through the flat
-   square, so a commit from the bench (SfM Explorer's *Commit*, Track at
-   Pixel, Surface Tiling) stores a measured point's flat bitmap and flat
-   readings. `--refine-normals`, Refine All Normals and `refit_points` render
-   and read the points they write again through the surface after the commit;
-   the interactive commit cannot, since it runs on the viewer's frame with no
-   photographs. Following the surface there needs the surface carried into
-   the fit's new frame before the evaluation, as the commit's carry rule
-   carries it after, and the evaluation reading through it. The format spec
-   defines a measured point's readings as those of its surface's render and
-   an unmeasured point's as those of its square's
-   ([formats/sfmr-file-format.md § A measured point](../formats/sfmr-file-format.md#a-measured-point)),
-   so until then a commit from the bench writes a measured point's rows
-   against that definition.
-3. **Rows carried across a change of the surface.** An edit that moves
+2. **Rows carried across a change of the surface.** An edit that moves
    frames without rendering (a bundle adjustment, a retriangulation, a
    resample of a measured patch into a moved frame, or a patch the carry
    leaves unmeasured) carries each observation's row, so a measured point can
@@ -91,14 +75,32 @@ What remains:
    through the surface of a patch that is now unmeasured. Keeping to the
    definition needs those rows read again, or cleared where the edit has no
    photographs.
-4. **Add Image to Tracks with the stored-bitmap template**
+3. **Add Image to Tracks with the stored-bitmap template**
    (`TemplateSource::StoredBitmap`, `template="stored_bitmap"` in Python; the
    default is the rendered template) searches and refines the new view's flat
    render against the stored bitmap, which for a measured point follows its
    surface, and reads its alpha-0 texels as black ([Alpha 0 texels in the
    consumers](#alpha-0-texels-in-the-consumers)). The new view's stored row is
    read through the surface; the search is not.
-5. **The release notes line**, in the release that ships version 18: the
+4. **Track View's tiles.** The bench's evaluation reads each row of a
+   measured track on its view of the surface and renders the bitmap through
+   it ([core/bench/editable-track.md § The patch surface](../core/bench/editable-track.md#the-patch-surface)),
+   but Track View draws each row's tile, and its hover view in context, with
+   its own flat warp (`patch::patch_color_image`, at 64 texels a side), so a
+   row's picture is not the tile its numbers were read on
+   ([gui/track-view.md § The patch surface](../gui/track-view.md#the-patch-surface)).
+   Following the surface there needs the panel's warp built from the
+   surface's heights (`WarpMap::from_patch_surface`) and the unseen texels
+   left without colour, and a choice for the hover view, whose picture
+   reaches three times past the square the heights cover.
+5. **Keypoint fitting against flat renders.** The localizer and the sub-pixel
+   refiner, which place each sighting on the bench (the evaluation's
+   `try_localize_patch_keypoints` round and a fit's localize and refine
+   passes) and in `--localize-keypoints` and `--refine-keypoints`, align
+   every view's flat render to the reference's flat render, and member
+   coherence's pair readings read flat renders too, for a measured point as
+   for an unmeasured one.
+6. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is

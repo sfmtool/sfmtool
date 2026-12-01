@@ -565,9 +565,12 @@ pub(super) fn refit_points_in(
             crate::reconstruction::PatchFrameEdit::Compared,
             progress,
         )?;
-        // The fit rendered and read each point through the flat square; a
-        // point the carry left measured stores its bitmap and readings
-        // through its surface, as every other writer stores them.
+        // The fit rendered and read each point through the surface its track
+        // carried into the new frame, which is the surface the carry leaves.
+        // Rendered and read again here, a point the carry left measured gets
+        // the same bitmap, and its readings as every other writer reads
+        // them: the whole tile's ellipse from the whole tile's sums, where
+        // the evaluation adds its nine cells' sums.
         crate::patch::observation_reading::follow_measured_surfaces(
             &mut out,
             &written,
