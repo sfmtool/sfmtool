@@ -12,7 +12,11 @@ step is part of the record; a point can be identified without its index, by its
 recording stores every point reference as a query (an image name and a pixel,
 or a position and a radius) and never as an index; and the Python bindings and
 the MCP handlers resolve such a reference to a point index themselves, so an
-edit call takes point references. Not decided: everything under [Open questions](#open-questions), which includes
+edit call takes point references; and the radius of the position form means
+what the repository already uses to size a patch's `(u, v)` coordinate
+system, the patch half-extent. Stated by the maintainer as a preference, and
+adopted here: the position form always uses the point's homogeneous
+coordinates `xyzw`. Not decided: everything under [Open questions](#open-questions), which includes
 the names this draft uses for the feature, the file and its records.
 
 ## Purpose
@@ -73,6 +77,15 @@ A recording has three uses:
    handlers translate a query-based point reference into a point index for
    the operation. An edit call therefore takes point references and resolves
    them itself, and whoever replays a recording does no lookup of their own.
+8. **The radius of the position form is a patch half-extent.** In the
+   maintainer's words, "radius means the same thing we use to size the patch
+   u/v coordinate system". It is the half-extent the `.sfmr` format and the
+   patch specs define, with the format's convention for a point at infinity
+   ([The position form is homogeneous](#the-position-form-is-homogeneous)).
+
+Beside these, the maintainer has stated a preference that the draft adopts and
+that is not yet a firm decision: the position form always uses the point's
+homogeneous coordinates `xyzw`.
 
 Decision 3 was made before decisions 6 and 7 and stands as decided.
 [What the maps are for](#what-the-recorded-maps-are-for) says what the maps do
@@ -377,28 +390,79 @@ opposite are different points and the resolver does not treat them as equal.
 Whether every value `sfmtool` holds in memory is already in the normalised
 form has to be checked by the step that builds the resolver.
 
-**What the radius means is open.** A Euclidean radius in the world unit
-applies to a finite point. For a `w = 0` row only an angle between directions
-has a meaning. The options, with their consequences:
+**What the radius means** is decision 8: the same thing the repository uses to
+size a patch's `(u, v)` coordinate system. That is the patch half-extent, and
+its definitions are these:
 
-- **Two measures chosen by `w`.** A length in the world unit for a `w = 1`
-  query, and an angle for a `w = 0` query. Each is the natural measure for its
-  kind of point. A reference then carries a number whose unit depends on its
-  own `w`, and a `w = 1` query never matches a point at infinity nor a `w = 0`
-  query a finite point.
-- **One measure on the homogeneous coordinate.** For example the angle between
-  the two 4-vectors, each scaled to unit length in four dimensions. It is one
-  number, without a unit, defined for every pair of points, and it lets a far
-  finite point match a point at infinity in the same direction. It is not
-  invariant: the 4-vector of a finite point mixes lengths in the world unit
-  with the `1` in `w`, so the measure changes with the world unit and with
-  where the origin is. Two finite points one metre apart are a large angle
-  near the origin and a small one far from it, and the same reconstruction
-  scaled to millimetres gives other angles. A person cannot read such a
-  radius as a distance.
-- **A measure from a viewpoint.** The angle between the two points as seen
-  from a camera centre covers both kinds and does not depend on the unit, but
-  it needs a camera, which makes it a variant of the observation form.
+- The `.sfmr` format stores a patch as two half-extent vectors `u` and `v`,
+  and "the patch spans `center + s·u + t·v` for `(s, t) ∈ [-1, 1]²`, each
+  vector carrying both its in-plane orientation and half-size". The corner
+  offset is homogeneous: "with the point's coordinate `(center, w)`, a patch
+  corner is `(center + s·u + t·v, w)`, so a patch is well-defined for finite
+  and infinity points alike"
+  ([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#per-point-patch-frame-optional)).
+- For a point at infinity with direction `d`, the same section says "the
+  corner `d + s·u + t·v` is again a direction, so the patch is a small
+  oriented region of the sphere of directions around `d`", and that "`u` and
+  `v` are tangent to the unit sphere (`⊥ d`) — carrying only the in-plane
+  rotation and the angular half-sizes".
+- The format names one number for a frame's size: "`e`, the **half-extent**,
+  is the square root of the area the half-vectors span; for a square frame,
+  `u ⊥ v` and `|u| = |v|`, it is `|u|`"
+  ([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#patch-surface-optional-version-18)).
+- Core's `OrientedPatch` holds the same frame as a centre, unit `u_axis` and
+  `v_axis`, `w`, and `half_extent`, documented as "world units (or angular at
+  infinity), along (u, v)"; `OrientedPatch::from_infinity_direction` builds
+  "the tangent-sphere frame for a **point at infinity** (`w = 0`)"
+  ([core/patch/patch-cloud.md](../core/patch/patch-cloud.md),
+  [patch/cloud.rs](../../crates/sfmtool-core/src/patch/cloud.rs)).
+  `PatchExtent` is the policy that chooses "each patch's world-space
+  half-size", and the patch cloud spec says of a point at infinity that "its
+  patch extent is an **angle** (the tangent-vector magnitude of a frame
+  tangent to the unit sphere)".
+
+So a position form `(x, y, z, w)` with radius `r` describes the `(u, v)`
+coordinate system of half-extent `r` at that point, and matches a point that
+lies within it:
+
+- **A finite point** (`w = 1`). `r` is a length in the reconstruction's
+  world-space unit, the scene's own unit where the file names none
+  ([GLOSSARY.md](../GLOSSARY.md), **world-space unit**). The reference matches
+  a finite point whose position is within one half-extent `r` of
+  `(x, y, z)`: within the reach of `(x, y, z) + s·u + t·v` with
+  `|u| = |v| = r`.
+- **A point at infinity** (`w = 0`, direction `d = (x, y, z)`). `r` is the
+  magnitude of half-vectors tangent to the unit sphere at `d`, the format's
+  angular half-size, which has no length unit and does not change when the
+  reconstruction is scaled. The reference matches a point at infinity whose
+  direction is within the reach of `d + s·u + t·v` with `u, v ⊥ d` and
+  `|u| = |v| = r`. An offset of magnitude `r` in that tangent plane is an
+  angle of `atan r` from `d`, which is `r` radians to first order for the
+  small sizes a patch has.
+
+One number therefore covers both kinds of point, with the meaning it already
+has for that kind of point's patch. Three things the definition does not
+settle, each listed under [Open questions](#open-questions):
+
+- **The shape of the match region.** A patch's square lies in a plane with a
+  normal and an in-plane rotation, and a reference carries neither. For a
+  finite point the region can be the ball of radius `r`, which needs no
+  orientation; or the square or its inscribed disc in a plane, which needs a
+  normal from somewhere, such as the matched point's own patch frame. For a
+  point at infinity the plane is fixed, since the normal is `normalize(-d)`,
+  so only the square's rotation is missing and a disc of tangent radius `r`
+  needs nothing more. A ball and a disc of the same `r` differ for a point
+  that lies off the patch's plane, as a neighbouring point on another surface
+  does.
+- **A far finite point and a point at infinity in the same direction** (next
+  paragraph).
+- **The value a recorder writes.** The decision fixes what `r` means, not how
+  large it is. A point's own half-extent, the format's `e`, is one choice, and
+  it is as large as the patch, so neighbouring points whose patches overlap
+  fall inside it and the reference matches several. A fraction of it is
+  another. A point with no patch frame (a file without the frame columns, or
+  a row whose `u` is zero) has no half-extent to read, and its radius has to
+  come from another rule or the point has the observation form only.
 
 **A far finite point and a point at infinity in the same direction.** Whether
 a track is stored as a finite point or as a bearing is decided by the
@@ -411,10 +475,21 @@ That spec says finite against infinity is a question of resolvability and not
 of distance. So the same track can be `w = 1` in one reconstruction and
 `w = 0` in another of the same images, and within one session a bundle
 adjustment's storage decision can move a point from one to the other
-([GLOSSARY.md](../GLOSSARY.md), **storage decision**). Under the first option a position-form reference written before
-such a step does not resolve after it. Under the second it can, at a radius
-that depends on the unit. The observation form is unaffected in both cases,
-which is a reason to write it wherever the point has a keypoint.
+([GLOSSARY.md](../GLOSSARY.md), **storage decision**). The patch definition
+has a rule for carrying a frame between the two: a producer that demotes a
+point "divides the half-vectors by the demotion-time distance from the
+camera-cloud centroid" and projects them onto the tangent plane of `d`, and
+promotion multiplies the angular half-vectors by the new point's distance
+from the same centroid
+([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#per-point-patch-frame-optional)).
+So a length `r` at distance `D` from the camera-cloud centroid and an angular
+half-size `r / D` describe the same apparent size. Whether the resolver uses
+that rule to let a `w = 1` reference match a point at infinity in its
+direction, or a `w = 0` reference a far finite point, is open. If it does
+not, a position-form reference written before a step that changes a point's
+`w` does not resolve after it. If it does, the match depends on the camera
+centres as well as on the two points. The observation form is unaffected in
+both cases, which is a reason to write it wherever the point has a keypoint.
 
 ### One point-reference type, one resolver
 
@@ -563,11 +638,12 @@ the radii are, and their defaults, is open:
   was applied to, so in a replay this is no difference. It matters to a reader
   who resolves a reference against a version other than the one it was
   written for.
-- **The position form's radius has no settled meaning yet**
-  ([The position form is homogeneous](#the-position-form-is-homogeneous)).
-  Where it is a length it is in the reconstruction's world-space unit, the
-  scene's own unit where the file names none
-  ([GLOSSARY.md](../GLOSSARY.md), **world-space unit**). A bundle adjustment moves every point, and a bake
+- **The position form's radius is a patch half-extent** (decision 8,
+  [The position form is homogeneous](#the-position-form-is-homogeneous)): a
+  length in the world-space unit for a finite point, and an angular half-size
+  for a point at infinity. A scale to the median measurement therefore
+  changes what a finite reference's `r` covers and leaves a `w = 0`
+  reference's alone. A bundle adjustment moves every point, and a bake
   or a scale to the median measurement moves, rotates or scales all of them at
   once, so a position is only comparable with the version it was read from. In
   a replay that is the version the call resolves against. In a transfer the
@@ -936,12 +1012,13 @@ which this draft added beside them.
 - For the maintainer to confirm: the position form always uses the point's
   homogeneous coordinates, `xyzw` for a finite point and for a point at
   infinity alike. The draft adopts it as the stated preference.
-- What the position form's radius means on a homogeneous coordinate: a length
-  for finite points and an angle for points at infinity, one measure on the
-  4-vector that depends on the world unit and the origin, or an angle from a
-  viewpoint; and with it whether a far finite point can match a point at
-  infinity in the same direction
-  ([The position form is homogeneous](#the-position-form-is-homogeneous)).
+- What decision 8 leaves unsettled about the position form's radius
+  ([The position form is homogeneous](#the-position-form-is-homogeneous)):
+  whether the match region is a ball, or the patch's square or disc in a
+  plane, given that a reference carries no normal; whether a far finite point
+  and a point at infinity in the same direction can match each other, through
+  the format's rule for carrying a patch frame between the two; and what
+  radius a recorder writes, in particular for a point with no patch frame.
 - Whether a reference and the resolver always use the format's recommended
   normalised form (`w = 1`, or a unit direction with `w = 0`), and whether
   every value in memory already holds it.
@@ -1029,7 +1106,9 @@ on the open questions.
    position-form one does not; a list with one reference that matches nothing
    and one that matches two points changes nothing and reports both, with
    their places in the list; a point at infinity resolves by its observation
-   and by its `xyzw` row, under whichever meaning of the radius is chosen; a
+   and by its `xyzw` row with the radius as an angular half-size, which a
+   scaling of the reconstruction does not change, while a finite reference's
+   radius is a length that it does; a
    query at another homogeneous scale resolves as its normalised form does,
    and a `w = 0` query does not match the opposite direction; a negative or non-finite radius, an unknown image name and arrays
    of unequal length raise `ValueError` in Python and answer as tool errors
