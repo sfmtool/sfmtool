@@ -228,9 +228,10 @@ line is one of:
 | `the GPU adapter request failed` | `{"status": "failed"}` | The request panicked. |
 | `not built with GPU support` | `{"status": "not_built"}` | `sfmtool-core` was built without its `gpu` feature. |
 
-The viewer requests its adapter differently, with its window's surface and
-its platform's one backend (DX12, Metal or Vulkan), so it can run on another
-adapter than the one this line names.
+The viewer also asks for the high-performance adapter, but only among those
+that can present to its window, and one backend at a time (Vulkan, then
+DirectX 12 on Windows; Metal on macOS; Vulkan on Linux), so it can run on
+another adapter than the one this line names.
 
 ### pycolmap and CUDA
 

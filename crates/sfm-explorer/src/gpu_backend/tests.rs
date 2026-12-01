@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{backend_preference, first_that_opens, wanted_features};
+use super::{adapter_options, backend_preference, first_that_opens, wanted_features};
 
 const VULKAN: wgpu::Backends = wgpu::Backends::VULKAN;
 const DX12: wgpu::Backends = wgpu::Backends::DX12;
@@ -68,4 +68,16 @@ fn the_early_depth_test_is_asked_for_where_the_adapter_has_it() {
     let other = wgpu::Features::TIMESTAMP_QUERY;
     assert_eq!(wanted_features(early | other), early);
     assert_eq!(wanted_features(other), wgpu::Features::empty());
+}
+
+/// The window asks for the high-performance adapter, so wgpu ranks a discrete
+/// GPU ahead of an integrated one, and never forces the software adapter.
+#[test]
+fn the_window_asks_for_the_high_performance_adapter() {
+    let options = adapter_options(None);
+    assert_eq!(
+        options.power_preference,
+        wgpu::PowerPreference::HighPerformance
+    );
+    assert!(!options.force_fallback_adapter);
 }

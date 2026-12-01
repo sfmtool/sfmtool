@@ -12,7 +12,9 @@
 //! (`wgpu::Features::SHADER_EARLY_DEPTH_TEST`). A Windows machine without a
 //! Vulkan driver, or whose only Vulkan device is a software one, still opens
 //! the window through DirectX 12, and the march's shader is then built without
-//! the declaration. macOS has Metal alone, and Linux Vulkan alone. See
+//! the declaration. macOS has Metal alone, and Linux Vulkan alone. On each
+//! backend the viewer asks for the high-performance adapter, so a laptop with
+//! both an integrated and a discrete GPU draws on the discrete one. See
 //! `specs/gui/architecture.md` § "Platform-Specific Details".
 
 /// The backends to try for the window, in order: the first that gives a
@@ -72,6 +74,26 @@ pub(crate) fn wanted_features(adapter_features: wgpu::Features) -> wgpu::Feature
     adapter_features & wgpu::Features::SHADER_EARLY_DEPTH_TEST
 }
 
+/// The adapter request for a window's surface: the high-performance adapter
+/// among those that can present to `compatible_surface`.
+///
+/// On a laptop with both an integrated and a discrete GPU, Vulkan and
+/// DirectX 12 both list the integrated GPU first, and a request with no power
+/// preference takes the first adapter listed. `HighPerformance` has wgpu
+/// order the adapters compatible with the surface as discrete GPU, integrated
+/// GPU, other, virtual GPU, then software, and take the first; the integrated
+/// GPU is still used where it is the only hardware adapter.
+fn adapter_options<'a, 'w>(
+    compatible_surface: Option<&'a wgpu::Surface<'w>>,
+) -> wgpu::RequestAdapterOptions<'a, 'w> {
+    wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        force_fallback_adapter: false,
+        compatible_surface,
+        ..Default::default()
+    }
+}
+
 /// What the window draws through: its surface, the adapter and device behind
 /// it, and the queue.
 pub(crate) struct WindowGpu {
@@ -96,11 +118,9 @@ pub(crate) fn open_window_gpu(
         let surface = instance
             .create_surface(window.clone())
             .map_err(|e| format!("could not create the window's GPU surface: {e}"))?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))
-        .map_err(|e| format!("could not find a GPU adapter for the window: {e}"))?;
+        let adapter =
+            pollster::block_on(instance.request_adapter(&adapter_options(Some(&surface))))
+                .map_err(|e| format!("could not find a GPU adapter for the window: {e}"))?;
         let info = adapter.get_info();
         if more && info.device_type == wgpu::DeviceType::Cpu {
             return Err(format!(

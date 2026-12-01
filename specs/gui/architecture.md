@@ -110,7 +110,7 @@ sfmtool/
 │   │   └── src/
 │   │       ├── main.rs           # Thin entry-point shim (calls into lib.rs)
 │   │       ├── lib.rs            # Winit event loop, wgpu setup, window/DPI plumbing
-│   │       ├── gpu_backend.rs    # The backend the window draws through, Vulkan before DX12 on Windows
+│   │       ├── gpu_backend.rs    # The backend and adapter the window draws through: Vulkan before DX12 on Windows, the high-performance GPU
 │   │       ├── app.rs            # Per-frame pipeline: uploads, render passes, egui pass
 │   │       ├── app_icon.rs       # The embedded window icons
 │   │       ├── dock.rs           # egui_dock Tab enum and TabViewer impl (10 panels)
@@ -764,6 +764,17 @@ eviction.
   reached, for a check, by hiding the Vulkan driver from the loader: with
   `VK_DRIVER_FILES` and `VK_ICD_FILENAMES` pointing at a file that does not
   exist, Vulkan creates no surface and the viewer opens on DirectX 12.
+- **GPU adapter**: on whichever backend it opens, the viewer asks wgpu for the
+  high-performance adapter that can present to the window
+  (`gpu_backend::adapter_options`, `PowerPreference::HighPerformance`). wgpu
+  orders the adapters that can present as discrete GPU, integrated GPU,
+  other, virtual GPU, then software, and gives the first. On a laptop with an Intel integrated GPU
+  and an NVIDIA discrete GPU, Vulkan and DirectX 12 both list the integrated
+  GPU first, so a request with no preference would draw on it; with the
+  preference the viewer draws on the discrete GPU on both backends, and the
+  startup log line names it. The integrated GPU is used where it is the only
+  hardware adapter. No setting chooses another adapter: the viewer reads
+  neither `WGPU_POWER_PREF` nor `WGPU_ADAPTER_NAME`.
 
 ### macOS
 
