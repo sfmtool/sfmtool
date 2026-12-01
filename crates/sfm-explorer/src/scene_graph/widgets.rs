@@ -89,10 +89,12 @@ pub(super) fn point_style_selector(
         let tooltip = match option {
             PointStyle::Dots => "Draw every point of this node as a dot",
             PointStyle::Squares => {
-                "Draw each point of this node that has a patch as its flat square, and the rest                  as dots"
+                "Draw each point of this node that has a patch as its flat square, and the rest \
+                 as dots"
             }
             PointStyle::Patches => {
-                "Draw each point of this node that has a patch as its patch, a measured patch                  surface as that surface, and the rest as dots"
+                "Draw each point of this node that has a patch as its patch, a measured patch \
+                 surface as that surface, and the rest as dots"
             }
         };
         let response = ui

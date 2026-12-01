@@ -444,7 +444,7 @@ included texels share one height a segment for the ray to find it in.
   the inverse of `[u v n]`). A face is drawn when the camera is outside the box
   on its side, so the faces drawn cover the box's silhouette exactly once and
   each of their fragments is where its ray enters the box.
-- **The camera inside.** Within four near distances of the box, along any of
+- **The camera inside.** Within four near distances of the box along each of
   its axes, the camera counts as inside it: a face that close could cross the
   near plane and lose the fragments behind the cut. Face 0 is then a quad
   facing the camera just past the near plane (`1.001` near distances away, 16
