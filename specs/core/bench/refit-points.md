@@ -210,7 +210,8 @@ bench, *Fit* is pressed and *Commit* is pressed, and nothing else:
      distance rule instead (§ "Constraints"), and the frame is placed there in
      the same way;
    - the stored bitmap is rendered from the reference observation through the
-     placed frame, with the colour at its centre;
+     placed frame, with the colour at its centre where that texel carries
+     colour;
    - the fit ends by evaluating its result: every row's tile is rendered again,
      its self-similarity reading, viewing angle, tilt direction and zoom are
      read, and it is scored against the new bitmap. The record's observation

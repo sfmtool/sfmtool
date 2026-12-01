@@ -511,10 +511,10 @@ surface adds no case of its own:
   ([../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface));
   so do `--refine-normals`, Refine All Normals and `refit_points` for a
   point the carry leaves unmeasured. For a point it leaves measured, their
-  reading again gives the same rows to within float rounding where a tile has
-  samples with no image data: the bench reads the whole tile's ellipse from
-  the sums of its nine cells, and `read_cloud_observations` from the whole
-  tile's sums.
+  reading again gives the same rows to within float rounding: the bench reads
+  the whole tile's ellipse from the sums of its nine cells, and
+  `read_cloud_observations` from the whole tile's sums, and a flat tile read
+  both ways differs by the same rounding.
 - **Carried**: every edit in the table above that moves patch frames, points
   or observations without rendering carries each row with its observation.
   Where the edit resampled a measured patch's rows or left it unmeasured, a

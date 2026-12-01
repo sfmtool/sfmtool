@@ -437,11 +437,11 @@ fn rendered_of(recon: &SfmrReconstruction, p: usize) -> Rendered {
 
 /// Two rows of readings of the same renders: equal, but for the
 /// self-similarity ellipse's axes and angle and the scores the ellipse
-/// decides the blur of, which may differ by float rounding. Where a tile has
-/// samples with no image data, the bench reads the whole tile's ellipse from
-/// the sums of its nine cells ([`zncc_self_similarity_parts`]) and a writer
-/// with the photographs from the whole tile's sums
-/// ([`zncc_self_similarity_radius`]): the same sums, added in another order.
+/// decides the blur of, which may differ by float rounding: the bench reads
+/// the whole tile's ellipse from the sums of its nine cells
+/// ([`zncc_self_similarity_parts`]) and a writer with the photographs from
+/// the whole tile's sums ([`zncc_self_similarity_radius`]), which round
+/// otherwise.
 ///
 /// [`zncc_self_similarity_parts`]: crate::patch::self_similarity::zncc_self_similarity_parts
 /// [`zncc_self_similarity_radius`]: crate::patch::self_similarity::zncc_self_similarity_radius

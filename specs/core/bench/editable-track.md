@@ -3000,7 +3000,8 @@ embed pass chains --
 all; the `in` results are re-triangulated, the frame is placed at what they
 resolve to (§ "Finite points and bearings") and the patch bitmap is rendered
 from them. The payload takes the coordinate, the frame, the bitmap and the
-observation it is the render of, the colour at that bitmap's centre and the
+observation it is the render of, the colour at that bitmap's centre where
+that texel carries colour (alpha above `0`; the colour it had otherwise) and the
 triangulation's condition number, and the
 `FitReport` carries the classification: which representation the rays earned,
 which outcome of the test settled it, and the numbers behind that.
@@ -3488,21 +3489,25 @@ tiles `score_bitmap` scores and the tiles at the pixels a fit refused to walk
 rows to. A render of the bitmap (a fit's, `render_bitmap_in_place`,
 `evaluate_rendering_bitmap`'s, a bitmap for judging) is its row's tile
 through the surface, with alpha `0` where the tile carries no image data;
-where the reference-view rule chooses the row, it chooses among the flat
-tiles and the chosen row's tile is rendered again through the surface, as
-`render_patch_cloud_bitmaps` renders a point stored with no reference. The
-readings each row carries (the self-similarity ellipses, the viewing angle,
-tilt direction and zoom, the coverage and clipped share, and the scores
-against the bitmap, which the bars judge) are read on those tiles. So the
+where the render is given no row and runs the reference-view rule itself, the
+rule chooses among the flat tiles and the chosen row's tile is rendered again
+through the surface, as `render_patch_cloud_bitmaps` renders a point stored
+with no reference. The readings each row carries (the self-similarity
+ellipses, the viewing angle, tilt direction and zoom, the coverage and
+clipped share, the cell readings of the reference-view rule, and the scores
+against the bitmap, which the bars judge) are read on those tiles, so the
+evaluation's own pick, the row an evaluation that renders the bitmap renders
+it from, ranks the rows by their tiles through the surface, with each row's
+pair ZNCC read on member coherence's flat renders. So the
 bitmap and the readings a commit writes for a measured point are those of
 its surface's render, as
 [../../formats/sfmr-file-format.md](../../formats/sfmr-file-format.md) § "A
 measured point" defines them, and they are what `--refine-normals`, Refine
 All Normals and `refit_points` store for the same point and frame after
 rendering it again: the bitmap and the colour byte for byte, and the
-readings to within float rounding where a tile has samples with no image
-data, where the bench reads the whole tile's ellipse from the sums of its
-nine cells and those writers from the whole tile's sums. A fit reads the
+readings to within float rounding, since the bench reads the whole tile's
+ellipse from the sums of its nine cells and those writers from the whole
+tile's sums. A fit reads the
 surface in the frame it places the patch in, before the payload holds that
 frame. `RenderSurface` in
 [`patch_surface.rs`](../../../crates/sfmtool-core/src/bench/patch_surface.rs)
@@ -3619,8 +3624,8 @@ then writes the reference rather than `-1`.
 
 Two columns the commit writes are not carried across from the point, so the
 *first* commit of a point put on the bench and left alone is in general a change:
-the colour, which is read from the patch bitmap's centre rather than from the
-stored byte, and the `rms_reprojection_error`, which is the root mean square of what the last evaluation
+the colour, which is read from the patch bitmap's centre, where that texel
+carries colour, rather than from the stored byte, and the `rms_reprojection_error`, which is the root mean square of what the last evaluation
 measured and is zero for a track nothing has read. Everything else round-trips
 exactly, and after that first write the two agree.
 

@@ -123,7 +123,9 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes> {
 /// photograph (a [`ViewRegions`] or a mutable reference to one). Its keypoint
 /// is `keypoints[v]`; `tiles[v]` is its `R×R` tile
 /// ([`render_view_tile`](super::render_view_tile) of `patch` at that
-/// keypoint), and `semi_axes[v]` its tile's self-similarity semi-axes
+/// keypoint, or the bench's tile through a measured patch surface,
+/// [`render_observation_tile`](crate::patch::stored_bitmap::render_observation_tile)),
+/// and `semi_axes[v]` its tile's self-similarity semi-axes
 /// ([`tile_semi_axes`]). A caller that rendered the tiles through the same
 /// regions has member coherence's renders, which cover the same pixels, reuse
 /// what the tiles read.
