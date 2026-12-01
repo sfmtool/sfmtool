@@ -20,13 +20,14 @@ use sfmtool_sfmr_format::{unpack_visibility_bits, visibility_row_bytes, PatchSur
 
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::stored_bitmap::BitmapSurface;
-use crate::reconstruction::edited::{EditedReconstruction, PointRecord, PointView};
+use crate::reconstruction::edited::{PointRecord, PointView};
 use crate::reconstruction::{
     carry_patch_surface_rows, carry_visibility_row, OldPatchRows, PatchFrameEdit,
     PatchSurfaceCarry, PatchSurfaceHeights, StoredPatchFrame,
 };
 
 use super::track::{EditableTrack, TrackPayload};
+use crate::SfmrReconstruction;
 
 /// A track's patch surface: its height field and status, and the visibility
 /// bits of the images it has bits for, stated against [`Self::frame`].
@@ -280,15 +281,31 @@ pub(super) fn stored_frame_of(
 /// rendered in ([`TrackPatchSurface::in_frame`]), with their height field
 /// decoded.
 ///
-/// A track has one only where it carries a patch surface, the value it is
-/// read against holds patch surfaces at the resolution the tiles are rendered
-/// at, and the rows carried into that frame are measured: exactly where a
-/// commit writes the track as a measured point whose bitmap and readings the
-/// format defines as those of its surface's render
+/// A track has one only where it carries a patch surface, the reconstruction
+/// it is read against holds patch surfaces at the resolution the tiles are
+/// rendered at, and the rows carried into that frame are measured: exactly
+/// where a commit writes the track as a measured point whose bitmap and
+/// readings the format defines as those of its surface's render
 /// (`specs/formats/sfmr-file-format.md` § "A measured point"). Elsewhere the
 /// tiles are the flat square's, as for an unmeasured point.
+///
+/// The bench's evaluation and fit render through it, and SfM Explorer's
+/// Track View draws each row's tile through the same one, so the picture a
+/// row shows follows the surface its readings were taken on.
+///
+/// ```no_run
+/// # use sfmtool_core::bench::{EditableTrack, RenderSurface};
+/// # use sfmtool_core::SfmrReconstruction;
+/// # fn run(track: &EditableTrack, recon: &SfmrReconstruction) {
+/// // At the reconstruction's patch resolution, 24 here.
+/// match RenderSurface::of_track(track, recon, 24) {
+///     Some(surface) => println!("image 3 follows {:?}", surface.of_image(3).is_some()),
+///     None => println!("every tile is the flat square's"),
+/// }
+/// # }
+/// ```
 #[derive(Debug, Clone)]
-pub(super) struct RenderSurface {
+pub struct RenderSurface {
     /// The carried rows' height field.
     heights: PatchSurfaceHeights,
     /// The carried rows, for each image's visibility bits.
@@ -298,14 +315,15 @@ pub(super) struct RenderSurface {
 impl RenderSurface {
     /// The surface `track`'s tiles are rendered through in its own patch
     /// frame, as a commit stores it ([`stored_frame`]), at `resolution`
-    /// texels a side over `edited`; `None` where they are the flat square's.
-    pub(super) fn of_track(
+    /// texels a side over `recon` (an edited reconstruction's base); `None`
+    /// where they are the flat square's.
+    pub fn of_track(
         track: &EditableTrack,
-        edited: &EditedReconstruction,
+        recon: &SfmrReconstruction,
         resolution: usize,
     ) -> Option<Self> {
         let payload = track.track()?;
-        Self::in_frame(payload, stored_frame(payload)?, edited, resolution)
+        Self::in_frame(payload, stored_frame(payload)?, recon, resolution)
     }
 
     /// The surface the tiles of `payload`'s track are rendered through in
@@ -315,10 +333,10 @@ impl RenderSurface {
     pub(super) fn in_frame(
         payload: &TrackPayload,
         frame: StoredPatchFrame,
-        edited: &EditedReconstruction,
+        recon: &SfmrReconstruction,
         resolution: usize,
     ) -> Option<Self> {
-        let held = edited.base.point_set.patch_surface()?.resolution;
+        let held = recon.point_set.patch_surface()?.resolution;
         let rows = payload
             .patch_surface
             .as_deref()
@@ -339,7 +357,7 @@ impl RenderSurface {
     /// that tile is the flat render, as
     /// [`BitmapSurface::of_observation`] says: a field included everywhere at
     /// height `0` that the image sees whole.
-    pub(super) fn of_image(&self, image: u32) -> Option<BitmapSurface> {
+    pub fn of_image(&self, image: u32) -> Option<BitmapSurface> {
         let visible = self.rows.visible_texels(image);
         if self.heights.is_flat() && visible.iter().all(|&v| v) {
             return None;

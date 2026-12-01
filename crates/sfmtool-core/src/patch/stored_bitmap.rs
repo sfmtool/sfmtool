@@ -184,6 +184,29 @@ impl BitmapSurface {
         Some(Self { heights, visible })
     }
 
+    /// Whether sample `k` (row-major) of an `r × r` render through this
+    /// surface shows the patch's surface as the observation sees it: the
+    /// texel under the sample is included and its visibility bit is `1`. The
+    /// texel under it is texel `k` where `r` is the surface's `R`, and
+    /// elsewhere the texel nearest the sample's patch coordinates
+    /// ([`PatchSurfaceHeights::nearest`]), the texel whose bit
+    /// [`render_observation_tile`] reads and whose exclusion
+    /// [`WarpMap::from_patch_surface`](crate::camera::WarpMap::from_patch_surface)
+    /// leaves the sample off the surface for.
+    pub fn shows_sample(&self, k: usize, r: usize) -> bool {
+        let texel = if self.heights.resolution() == r {
+            Some(k)
+        } else {
+            let step = 2.0 / r as f64;
+            let s = ((k % r) as f64 + 0.5) * step - 1.0;
+            let t = 1.0 - ((k / r) as f64 + 0.5) * step;
+            self.heights.nearest(s, t)
+        };
+        texel.is_some_and(|i| {
+            self.heights.texel_height(i).is_some() && self.visible.get(i).copied().unwrap_or(false)
+        })
+    }
+
     /// Point `p`'s decoded height row, where `point_set` holds a patch
     /// surface and the point is measured.
     fn measured_heights(point_set: &PointSet, p: usize) -> Option<PatchSurfaceHeights> {
@@ -243,17 +266,8 @@ pub fn render_observation_tile(
     if let Some(surface) = surface {
         let r = tile.resolution();
         let channels = tile.channels();
-        let same_grid = surface.heights.resolution() == r;
-        let step = 2.0 / r as f64;
         for k in 0..r * r {
-            let source = if same_grid {
-                Some(k)
-            } else {
-                let s = ((k % r) as f64 + 0.5) * step - 1.0;
-                let t = 1.0 - ((k / r) as f64 + 0.5) * step;
-                surface.heights.nearest(s, t)
-            };
-            if source.is_some_and(|i| surface.visible.get(i).copied().unwrap_or(false)) {
+            if surface.shows_sample(k, r) {
                 continue;
             }
             tile.valid[k] = false;

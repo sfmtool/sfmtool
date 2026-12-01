@@ -14,7 +14,10 @@
 //! - At the **track stage** it is the patch re-rendered from this
 //!   observation's own view, re-anchored where the observation sits -- through
 //!   [`super::patch::patch_color_image`], the one warp the body draws every
-//!   track-stage tile with, whichever mode it is in
+//!   track-stage tile with, whichever mode it is in. Where the track's tiles
+//!   follow a measured patch surface (`RenderSurface`, the bench's own rule),
+//!   the warp follows the surface and the texels the view does not show of it
+//!   have no colour, so the tile is the one the row's readings were taken on
 //! - At the **cluster stage** there is no surface, so it is the observation's
 //!   own grid: the `R x R` samples the refinement kernel reads at that place
 //!   and its shape, through the kernel's own sampler
@@ -37,9 +40,11 @@
 //!
 //! **Hovering a tile shows it in context** ([`context()`]): the same picture
 //! over [`CONTEXT_FACTOR`] times the patch's width, at the tile's own sampling,
-//! so the tile is the middle of it texel for texel. With it come the places the
-//! hover view draws over the picture: the patch's box, the keypoint, and, at
-//! the track stage, where the track's point projects, which is the other end of
+//! so the tile is the middle of it texel for texel. Around a tile that follows
+//! a patch surface the picture is the patch's plane continued, since the
+//! surface covers only the patch's square. With it come the places the hover
+//! view draws over the picture: the patch's box, the keypoint, and, at the
+//! track stage, where the track's point projects, which is the other end of
 //! the row's reprojection error.
 //!
 //! **The *Zoom* column reads the patch's warp without drawing it**
@@ -62,14 +67,16 @@
 
 use std::borrow::Cow;
 
-use sfmtool_core::bench::{EditableTrack, Stage};
+use sfmtool_core::bench::{EditableTrack, RenderSurface, Stage};
 use sfmtool_core::camera::sampler::{RegionPool, Sampler, ViewRegions};
 use sfmtool_core::camera::warp_map::patch_grid_jacobian;
 use sfmtool_core::camera::{CameraIntrinsics, PhotographReadError, TiledPhotograph};
 use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::patch::cloud::OrientedPatch;
 use sfmtool_core::patch::cluster_refine::{sample_source_member_grid, ClusterRefineParams};
+use sfmtool_core::patch::stored_bitmap::BitmapSurface;
 use sfmtool_core::progress::Progress;
+use sfmtool_core::reconstruction::PatchSurfaceHeights;
 use sfmtool_core::SfmrReconstruction;
 
 use super::patch::PatchJacobian;
@@ -79,17 +86,45 @@ use crate::patch_pictures::marks::{
 
 /// The tile for one observation, uploaded, or `None` when [`image()`] had
 /// nothing to render.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render(
     ctx: &egui::Context,
     recon: &SfmrReconstruction,
     track: &EditableTrack,
     observation: usize,
+    surface: Option<&RenderSurface>,
     src: &TiledPhotograph,
     pool: &RegionPool,
     name: String,
 ) -> Result<Option<egui::TextureHandle>, PhotographReadError> {
-    let tile = image(recon, track, observation, src, pool)?;
+    let tile = image(recon, track, observation, surface, src, pool)?;
     Ok(tile.map(|tile| ctx.load_texture(name, tile, egui::TextureOptions::NEAREST)))
+}
+
+/// The surface `track`'s track-stage tiles follow in `recon`: the bench's own
+/// rule (`RenderSurface::of_track`) at `recon`'s patch resolution `R`
+/// ([`crate::bench::patch_resolution`]), the resolution the evaluation renders
+/// and reads the rows at, so a row's tile follows the surface exactly where
+/// its readings do. `None` where every tile is the flat square's: a track
+/// that carries no measured surface, or a node that holds no patch surfaces
+/// at `R`. Built once per track and passed to [`image()`] and [`context()`].
+pub(super) fn render_surface(
+    recon: &SfmrReconstruction,
+    track: &EditableTrack,
+) -> Option<RenderSurface> {
+    RenderSurface::of_track(track, recon, crate::bench::patch_resolution(recon) as usize)
+}
+
+/// What one row's tile follows: `surface`'s view from the row's image
+/// (`RenderSurface::of_image`), or `None` where the tile is the flat
+/// square's.
+fn row_surface(
+    surface: Option<&RenderSurface>,
+    track: &EditableTrack,
+    observation: usize,
+) -> Option<BitmapSurface> {
+    let image = track.observations.get(observation)?.image;
+    surface?.of_image(image)
 }
 
 /// The Jacobian at the centre of one observation's track-stage tile, in
@@ -167,6 +202,10 @@ fn track_tile_geometry<'a>(
 /// patch yet at the track stage, nothing saying where the observation sits, or
 /// a degenerate shape at the cluster stage.
 ///
+/// At the track stage the tile follows `surface` ([`render_surface`]) where
+/// the row's view of it is not the flat render, as the bench's evaluation
+/// renders the row ([`super::patch::patch_frame_color_image`]).
+///
 /// Pure, so a headless test can ask what a row shows rather than only whether
 /// it showed something. `src` is the observation's own photograph, the
 /// photograph made of the photograph cache's tiles, whose level 0 is the
@@ -180,6 +219,7 @@ pub(super) fn image(
     recon: &SfmrReconstruction,
     track: &EditableTrack,
     observation: usize,
+    surface: Option<&RenderSurface>,
     src: &TiledPhotograph,
     pool: &RegionPool,
 ) -> Result<Option<egui::ColorImage>, PhotographReadError> {
@@ -199,6 +239,7 @@ pub(super) fn image(
             };
             super::patch::patch_color_image(
                 patch_frame,
+                row_surface(surface, track, observation).as_ref(),
                 &camera,
                 &pose,
                 Some(keypoint),
@@ -269,6 +310,9 @@ pub(super) struct TileContext {
     /// What was projected, or `None` at the cluster stage, which projects
     /// nothing.
     pub(super) projection_of: Option<ProjectionOf>,
+    /// Whether the patch's box shows the row's tile through a measured patch
+    /// surface, with the patch's plane continued around it.
+    pub(super) on_surface: bool,
 }
 
 /// The hover view of one observation's tile, or `None` wherever [`image()`]
@@ -281,16 +325,27 @@ pub(super) struct TileContext {
 /// at that many times its resolution. Either way a texel of the picture is a
 /// texel of the tile, and the tile is the middle of the picture.
 ///
+/// Where the row's tile follows a measured patch surface ([`image()`]), the
+/// picture is the widened patch frame's plane, the flat render, with the tile
+/// itself in its middle: the surface's heights cover only the patch's square,
+/// so outside it the picture continues the plane the surface is stated
+/// against, and the tile is still the middle of the picture texel for texel.
+/// The box marks where the one meets the other.
+///
 /// What is projected is what the row's *Proj. err* column measures to: the
 /// track's triangulated point, or before there is one the patch's own centre.
 /// The projected pixel is read onto the widened patch frame's own plane, the
 /// plane the picture is rendered on, through
 /// `OrientedPatch::keypoint_plane_offset`, so the marker sits on the part of the
-/// photograph the picture shows at that pixel.
+/// photograph the picture shows at that pixel. Inside the box of a tile that
+/// follows a surface, a pixel is read onto the surface instead
+/// ([`surface_place`]), so the dot and the ring sit where the tile shows that
+/// pixel.
 pub(super) fn context(
     recon: &SfmrReconstruction,
     track: &EditableTrack,
     observation: usize,
+    surface: Option<&RenderSurface>,
     src: &TiledPhotograph,
     pool: &RegionPool,
 ) -> Result<Option<TileContext>, PhotographReadError> {
@@ -314,36 +369,58 @@ pub(super) fn context(
             let camera: &CameraIntrinsics = &camera;
             let pose = crate::scene::cam_from_world(image);
             let anchored = patch_frame.anchored_at_keypoint(camera, &pose, site.pixel);
-            let mut wide = anchored.clone().unwrap_or_else(|| patch_frame.clone());
+            // The frame the row's tile is rendered through
+            // (`super::patch::render_patch_frame`), and that frame widened.
+            let frame = anchored.clone().unwrap_or_else(|| patch_frame.clone());
+            let mut wide = frame.clone();
             wide.half_extent = wide.half_extent.map(|h| h * f64::from(k));
-            let side = super::patch::PATCH_RES * k;
-            let picture = super::patch::patch_frame_color_image(
-                &wide,
-                camera,
-                &pose,
-                src,
-                pool,
-                side,
-                tile_sampler(recon, track, observation),
+            let tile_side = super::patch::PATCH_RES;
+            let side = tile_side * k;
+            let sampler = tile_sampler(recon, track, observation);
+            let mut picture = super::patch::patch_frame_color_image(
+                &wide, None, camera, &pose, src, pool, side, sampler,
             )?;
+            let row_surface = row_surface(surface, track, observation);
+            if let Some(row_surface) = &row_surface {
+                let tile = super::patch::patch_frame_color_image(
+                    &frame,
+                    Some(row_surface),
+                    camera,
+                    &pose,
+                    src,
+                    pool,
+                    tile_side,
+                    sampler,
+                )?;
+                paste_middle(&mut picture, &tile);
+            }
+            let heights = row_surface.as_ref().map(|surface| &surface.heights);
             let side = side as f32;
             // The pixel of the photograph at `pixel`, as a place in the
             // picture: its ray met with the widened patch frame's plane, read on
             // the patch frame's axes, `s` along `u` to the right and `t` along
-            // `v` upward, each `-1 ..= 1` across the picture.
+            // `v` upward, each `-1 ..= 1` across the picture; inside the box of
+            // a tile that follows a surface, met with the surface instead.
             let to_picture = |pixel: [f64; 2]| {
                 let offset = wide.keypoint_plane_offset(camera, &pose, pixel)?;
-                let s = offset.dot(&wide.u_axis) / wide.half_extent[0];
-                let t = offset.dot(&wide.v_axis) / wide.half_extent[1];
+                let mut s = offset.dot(&wide.u_axis) / wide.half_extent[0];
+                let mut t = offset.dot(&wide.v_axis) / wide.half_extent[1];
+                let k = f64::from(k);
+                if let Some((on_s, on_t)) = heights.and_then(|heights| {
+                    surface_place(&frame, heights, camera, &pose, pixel, [s * k, t * k])
+                }) {
+                    s = on_s / k;
+                    t = on_t / k;
+                }
                 let at = egui::pos2(
                     ((s + 1.0) * 0.5) as f32 * side,
                     ((1.0 - t) * 0.5) as f32 * side,
                 );
                 (at.x.is_finite() && at.y.is_finite()).then_some(at)
             };
-            let keypoint = match anchored {
-                Some(_) => Some(egui::pos2(side / 2.0, side / 2.0)),
-                None => to_picture(site.pixel),
+            let keypoint = match (&anchored, heights) {
+                (Some(_), None) => Some(egui::pos2(side / 2.0, side / 2.0)),
+                _ => to_picture(site.pixel),
             };
             let target = payload.position.unwrap_or(patch_frame.center);
             let projected = camera.project_homogeneous(&pose, target.coords, patch_frame.w);
@@ -359,6 +436,7 @@ pub(super) fn context(
                     Some(_) => ProjectionOf::Point,
                     None => ProjectionOf::PatchCentre,
                 }),
+                on_surface: row_surface.is_some(),
             }))
         }
         Stage::Cluster(payload) => {
@@ -397,8 +475,66 @@ pub(super) fn context(
                 projection: None,
                 projection_px: None,
                 projection_of: None,
+                on_surface: false,
             }))
         }
+    }
+}
+
+/// Where photograph pixel `pixel` shows on `heights` laid on `frame`, in
+/// `frame`'s patch coordinates `(s, t)` (`s` along `u`, `t` along `v`, each
+/// `-1 ..= 1` across the square), starting from `start`, where the pixel
+/// meets the frame's plane, moved into the square where it lies outside.
+///
+/// The surface's point at `(s, t)` is the plane's point moved along the
+/// normal by its height `h(s, t)` in half-extents, as
+/// `WarpMap::from_patch_surface` places it, so the pixel shows at the
+/// `(s, t)` where its ray meets the plane lifted by `h(s, t)`. That is found
+/// by meeting the ray with the plane lifted by the height at the last answer
+/// until the answer stops moving, which it does as long as the surface's
+/// slope, as the view sees it, is less steep than the view's line of sight
+/// (each step shrinks the error by about their ratio). `None` where it does not settle within 64
+/// steps or reaches a place off the surface (an excluded texel or outside the
+/// square), and for a point at infinity, whose surface has no height; the
+/// caller then keeps the place on the plane.
+pub(super) fn surface_place(
+    frame: &OrientedPatch,
+    heights: &PatchSurfaceHeights,
+    camera: &CameraIntrinsics,
+    pose: &RigidTransform,
+    pixel: [f64; 2],
+    start: [f64; 2],
+) -> Option<(f64, f64)> {
+    if frame.w == 0.0 {
+        return None;
+    }
+    let lift = frame.normal() * (frame.half_extent[0] * frame.half_extent[1]).sqrt();
+    let [mut s, mut t] = start.map(|v| v.clamp(-1.0, 1.0));
+    for _ in 0..64 {
+        let (height, _) = heights.height_at(s, t)?;
+        let mut lifted = frame.clone();
+        lifted.center += lift * height;
+        let offset = lifted.keypoint_plane_offset(camera, pose, pixel)?;
+        let next_s = offset.dot(&frame.u_axis) / frame.half_extent[0];
+        let next_t = offset.dot(&frame.v_axis) / frame.half_extent[1];
+        let moved = (next_s - s).abs().max((next_t - t).abs());
+        (s, t) = (next_s, next_t);
+        if moved < 1e-9 {
+            return Some((s, t));
+        }
+    }
+    None
+}
+
+/// Write `tile` over the middle of `picture`, whose side is
+/// [`CONTEXT_FACTOR`] times the tile's: the texels the tile covers in its
+/// hover view.
+fn paste_middle(picture: &mut egui::ColorImage, tile: &egui::ColorImage) {
+    let [w, h] = tile.size;
+    let [x0, y0] = [(picture.size[0] - w) / 2, (picture.size[1] - h) / 2];
+    for y in 0..h {
+        let row = (y0 + y) * picture.size[0] + x0;
+        picture.pixels[row..row + w].copy_from_slice(&tile.pixels[y * w..(y + 1) * w]);
     }
 }
 
@@ -513,8 +649,15 @@ impl DrawnContext {
 pub(super) fn context_caption(context: &TileContext) -> String {
     let side = context.image.size[0] as f32;
     let view = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(side, side));
+    let surface = if context.on_surface {
+        "\u{2022} In the box: the patch surface as this view sees it, without colour where \
+         the view does not see it; around it, the patch's plane\n"
+    } else {
+        ""
+    };
     format!(
         "\u{2022} Box: the patch, in {CONTEXT_FACTOR}x its width of the photograph\n\
+         {surface}\
          \u{2022} Dot: where the observation sits\n\
          {}",
         projection_bullet(

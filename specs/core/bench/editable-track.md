@@ -3511,7 +3511,10 @@ tile's sums. A fit reads the
 surface in the frame it places the patch in, before the payload holds that
 frame. `RenderSurface` in
 [`patch_surface.rs`](../../../crates/sfmtool-core/src/bench/patch_surface.rs)
-decides which surface the tiles follow. The localizer's alignment, the
+decides which surface the tiles follow, and SfM Explorer's Track View draws
+each row's tile through the same one
+([../../gui/track-view.md](../../gui/track-view.md) § "The patch surface").
+The localizer's alignment, the
 sub-pixel refiner, member coherence's pair readings and the normal steps' own
 reads stay on the flat square: they place and turn the patch, and the
 masked-plane normal measures the surface from them. A track whose surface is

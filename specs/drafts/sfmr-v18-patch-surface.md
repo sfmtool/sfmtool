@@ -39,7 +39,10 @@ through the surface, over the included texels its visibility bits mark seen
 ([formats/sfmr-file-format.md § A measured point](../formats/sfmr-file-format.md#a-measured-point)),
 by every writer, a commit from the bench included, whose evaluation renders
 and reads a track through the measured surface it carries
-([core/bench/editable-track.md § The patch surface](../core/bench/editable-track.md#the-patch-surface)).
+([core/bench/editable-track.md § The patch surface](../core/bench/editable-track.md#the-patch-surface)),
+and SfM Explorer's Track View draws each row's tile, and the tile in its
+hover view, through the same surface
+([gui/track-view.md § The patch surface](../gui/track-view.md#the-patch-surface)).
 The masked-plane normal, run over a reconstruction that holds patch surfaces
 (`bench::refine_normals` with it as the step, and so the viewer's *Refine All
 Normals ▸ Masked Plane* and `sfm xform --refine-normals method=masked_plane`),
@@ -82,25 +85,14 @@ What remains:
    surface, and reads its alpha-0 texels as black ([Alpha 0 texels in the
    consumers](#alpha-0-texels-in-the-consumers)). The new view's stored row is
    read through the surface; the search is not.
-4. **Track View's tiles.** The bench's evaluation reads each row of a
-   measured track on its view of the surface and renders the bitmap through
-   it ([core/bench/editable-track.md § The patch surface](../core/bench/editable-track.md#the-patch-surface)),
-   but Track View draws each row's tile, and its hover view in context, with
-   its own flat warp (`patch::patch_color_image`, at 64 texels a side), so a
-   row's picture is not the tile its numbers were read on
-   ([gui/track-view.md § The patch surface](../gui/track-view.md#the-patch-surface)).
-   Following the surface there needs the panel's warp built from the
-   surface's heights (`WarpMap::from_patch_surface`) and the unseen texels
-   left without colour, and a choice for the hover view, whose picture
-   reaches three times past the square the heights cover.
-5. **Keypoint fitting against flat renders.** The localizer and the sub-pixel
+4. **Keypoint fitting against flat renders.** The localizer and the sub-pixel
    refiner, which place each sighting on the bench (the evaluation's
    `try_localize_patch_keypoints` round and a fit's localize and refine
    passes) and in `--localize-keypoints` and `--refine-keypoints`, align
    every view's flat render to the reference's flat render, and member
    coherence's pair readings read flat renders too, for a measured point as
    for an unmeasured one.
-6. **The release notes line**, in the release that ships version 18: the
+5. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is

@@ -809,21 +809,38 @@ how many of the patch's included texels the view sees.
 
 The height picture and the carried rows are built once per track `Arc` and
 dropped with the tiles, and each row's overlay is built the first time its row
-draws with the box ticked and dropped with them too. The tiles themselves are
-rendered on the flat patch square, which the height field does not bend.
+draws with the box ticked and dropped with them too.
 
-The readings are not flat. For a measured surface the bench's evaluation
-reads each row on its view of the surface, over the texels it sees, and
-renders the bitmap through the surface from the reference
+**The tiles follow the surface, as the readings do.** For a measured surface
+the bench's evaluation reads each row on its view of the surface, over the
+texels it sees, and renders the bitmap through the surface from the reference
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) § "The
 patch surface"). So the patch slot shows the bitmap a commit writes, with no
 colour at the texels the reference does not see or that are excluded, and
 the *ZNCC*, *Self-similarity* and *Reference* columns are read on the rows'
-views of the surface, while each row's tile is the flat square's: the panel
-renders the tiles itself, through the flat warp of `patch::patch_color_image`,
-at its display resolution
-([../drafts/sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md#what-is-built-and-what-is-not)
-lists the tiles following the surface as remaining work).
+views of the surface. Each row's tile is drawn through the same surface: the
+panel asks core's `RenderSurface::of_track` which surface the track's tiles
+follow, at the node's patch resolution `R` (`crate::bench::patch_resolution`),
+the rule and the resolution the evaluation renders the rows by, so a row's
+tile follows the surface exactly where its readings do. It is built once per
+track `Arc` and dropped with the tiles (`TrackBody::render_surface`). The tile
+is still drawn at its display resolution of 64 texels, not at `R`: each of its
+texels is the photograph where its place on the surface projects
+(`WarpMap::from_patch_surface`), which between texel centres reads the
+surface's height as the format defines it there, interpolated between the
+neighbouring included texels (`PatchSurfaceHeights::height_at`), and a texel
+the view does not show of the surface, under an excluded texel or one whose
+visibility bit is `0`, has no colour and is transparent
+(`BitmapSurface::shows_sample`, the texel nearest it deciding, as in core's
+`render_observation_tile`). So the tile is core's render of the row at 64
+texels, sample for sample, but for a sample off the photograph, which is
+black and opaque as on a flat tile, and the *Visibility* overlay's tint and hatch lie
+over exactly the texels the tile leaves without colour. A track whose surface
+is unmeasured in its frame, one that carries none, a node with no patch
+surfaces or one that holds them at another resolution than `R`, and a view
+whose render is the flat render (a field included everywhere at height `0`
+that the view sees whole) draw the flat square's tile, `WarpMap::from_patch`,
+opaque throughout, as the tile of a track with no surface.
 
 #### The toolbar
 
@@ -1523,7 +1540,7 @@ that is not there prints a bare `-`, with no unit.
 | Column | Cluster stage | Track stage |
 |---|---|---|
 | Crop | the photograph around the observation's parallelogram, with the parallelogram over it; hovering it shows it in context, with the patch's two axes in pixels | the photograph around the patch's outline as Image Detail draws it, with the outline over it; hovering it shows it in context, with the projection and the patch's two axes in pixels |
-| Patch (the tile) | the `R x R` grid the refinement kernel samples where the observation sits, at its shape; hovering it shows it in context | the patch re-rendered from this observation, re-anchored where it sits, through `patch::patch_color_image`; hovering it shows it in context, with the projection |
+| Patch (the tile) | the `R x R` grid the refinement kernel samples where the observation sits, at its shape; hovering it shows it in context | the patch re-rendered from this observation, re-anchored where it sits, through `patch::patch_color_image`, following a measured patch surface (§ "The patch surface"); hovering it shows it in context, with the projection |
 | Keep (Edited) | a switch, on for `in` and off for `out`, then a pushpin, solid on a verdict set by hand and a faint outline otherwise; each takes clicks over the whole height of the row; the cell is tinted by what the bars propose | same |
 | Verdict (Viewed) | absent: a cluster has no Viewed mode | `in` or `out`, the verdict the read-only bars give the row, with the number of bars an `out` row fails in brackets (`out (2)`), in a cell tinted green or red by it; `-` untinted where nothing has measured the row, or on the pinned reference row the bars cannot judge until the bitmap is rendered again |
 | Img | the image's index; hovering it shows the file name whole, as hovering *Name* does | the same |
@@ -1933,13 +1950,12 @@ the patch's width:
    because it is not sharper than the row's tile along every direction by the
    ratio of 1.25 or the bitmap's own sharpness could not be read. The row does not
    carry the bitmap's sharpness reading, so the last note names both;
-3. the row's own tile, captioned *This row*. It is the flat tile the row
-   draws, so for a measured surface it is not the tile the score read, which
-   follows the surface and carries no colour at the texels the row does not
-   see.
+3. the row's own tile, captioned *This row*: the tile the row draws, which for
+   a measured surface follows the surface and has no colour at the texels the
+   row does not see, as the tile the score read does (§ "The patch surface").
 
-In the first two a texel whose alpha is `0`, which carries no colour, is
-transparent, as the header slot draws it (§ "The header").
+In each a texel with no colour (alpha `0`) is transparent, as the header slot
+draws it (§ "The header").
 
 Under the tiles a monospace table sets the plain and the blur-matched scores
 side by side for the whole tile and the middle, in percent to one decimal, and
@@ -1963,7 +1979,9 @@ patch warped into this view and re-anchored where the observation sits
 (`patch::patch_color_image`, `WarpMap::from_patch` and the sampler the rule
 picks for the row, at
 64 by 64, shown at 48 points with nearest filtering; the 64 is a display
-resolution, `patch::PATCH_RES`, and no reading is taken from the tile); at the
+resolution, `patch::PATCH_RES`, and no reading is taken from the tile), or,
+for a measured patch surface, the same warp through the surface
+(`WarpMap::from_patch_surface`, § "The patch surface"); at the
 cluster stage the
 grid the refinement kernel samples
 (`sfmtool_core::patch::cluster_refine::sample_member_grid`, read through
@@ -2099,17 +2117,36 @@ re-anchored where the observation sits, is widened three times about its centre
 and warped at three times the tile's resolution; at the cluster stage the kernel's
 sampler reads the member grid over three times the cluster's radius at three
 times its resolution, which keeps the step between samples and the mip level it
-reads. Over the picture are drawn:
+reads.
+
+Where the row's tile follows a measured patch surface (§ "The patch
+surface"), the box holds that tile, texel for texel and without colour where
+the tile has none, and around it the picture is the widened frame's plane,
+warped flat as for a track with no surface. The surface's heights cover only
+the patch's square, so the picture outside it has no surface to follow; the
+plane it continues is the one the heights are stated against, the patch's
+own frame, so the photograph around the box is read where the patch would lie
+if it were flat, and where the surface's edge stands off that plane the
+picture steps at the box, which the box's outline marks. A bullet under the
+picture says that the box shows the patch surface as this view sees it and
+the plane around it. Over the picture are drawn:
 
 - the patch's box, the part of the picture the row's tile shows;
-- a dot at its centre, where the observation sits;
+- a dot where the observation sits: the box's centre, or inside the box of a
+  tile that follows a surface, where that tile shows the keypoint;
 - at the track stage, a ring where the track's point projects into this
   photograph, or, before the track is triangulated, where its patch's centre
   projects: the other end of the distance the *Proj. err* cell reports. The
   projected pixel is read onto the widened patch frame's plane
   (`OrientedPatch::keypoint_plane_offset`, the reading that anchors the tile),
   so the ring sits on the part of the photograph the picture shows at that
-  pixel;
+  pixel. Inside the box of a tile that follows a surface, the dot's and the
+  ring's pixels are read onto the surface instead (`tile::surface_place`):
+  the place whose point on the surface projects to the pixel, found by
+  meeting the pixel's ray with the plane lifted by the surface's height at
+  the last place until the place stops moving. Where that does not settle,
+  or reaches an excluded texel or the square's edge, the mark keeps its
+  place on the plane;
 - a dashed line from the dot to the ring.
 
 The marks are egui shapes over the picture rather than pixels written into it,
@@ -2126,7 +2163,8 @@ kept per row beside the tiles, dropped with them when a step moves the track,
 since it goes stale exactly when the tile does. The tooltip's hover region
 takes no click, so a click or a double-click on the tile is still the row's.
 The picture itself is `tile::context`, a pure function of the track, the
-observation and the photograph, which returns the picture with the box, the
+observation, the surface the track's tiles follow and the photograph, which
+returns the picture with the box, the
 keypoint and the projection in its own texels, so the tests check the geometry
 rather than the pixels on screen.
 
@@ -2142,7 +2180,10 @@ function Image Detail strokes), so on a fisheye the edges show as the curves
 they are. The tile beside it is cut through the same slid patch
 (`OrientedPatch::seen_at_keypoint`), so the crop's outline is the tile's square
 ([`multi-panel-image-browser.md`](multi-panel-image-browser.md) § "The
-handles"). At the cluster stage it is the
+handles"). For a measured patch surface the outline stays that square, the
+one the surface's heights are stated against: the crop is the photograph and
+renders nothing through the patch, so it has nothing to draw through the
+surface. At the cluster stage it is the
 observation's parallelogram (`geometry::parallelogram`). The crop is the
 outline's bounding box widened by one photograph pixel on every side
 (`patch_pictures::crop::CROP_MARGIN_PX`) and rounded out to whole pixels, so the whole outline

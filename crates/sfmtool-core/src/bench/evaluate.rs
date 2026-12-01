@@ -596,8 +596,11 @@ fn read_keeping_tiles(
         }
         Stage::Track(payload) => {
             let options = options.at_resolution(options.patch_resolution(&edited.base));
-            let surface =
-                RenderSurface::of_track(track, edited, options.localize.resolution.max(2) as usize);
+            let surface = RenderSurface::of_track(
+                track,
+                &edited.base,
+                options.localize.resolution.max(2) as usize,
+            );
             let (read, report, kept) = evaluate_track(
                 track,
                 images,
@@ -2510,7 +2513,7 @@ pub fn score_bitmap(
     check_observation_views(track, images)?;
     let options = options.at_resolution(options.patch_resolution(&edited.base));
     let resolution = options.localize.resolution.max(2) as usize;
-    let surface = RenderSurface::of_track(track, edited, resolution);
+    let surface = RenderSurface::of_track(track, &edited.base, resolution);
     let mut tiles: Vec<(usize, ViewTile)> = Vec::new();
     {
         let phase = progress.phase("render tiles");
