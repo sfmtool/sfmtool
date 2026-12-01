@@ -24,7 +24,9 @@ every respect as the observation form of a point reference, and carries the
 measurement's stored label; a recording holds no measurement-row map;
 `get_measurement` and `select_measurement` accept a measurement reference, so
 that the calls are consistent; and recordings go in a directory inside the
-workspace, where their `.sfmr` files are saved. Stated by the maintainer as
+workspace, where their `.sfmr` files are saved; and the starting file is saved
+into the recording, not copied bit for bit, so that it carries the workspace
+reference that is correct there. Stated by the maintainer as
 preferences, not yet confirmed as decisions, and adopted here: the position
 form always uses the point's homogeneous coordinates `xyzw`; and a
 recording's directory alternates a `.sfmr` file and a `.jsonl` file of the
@@ -135,6 +137,9 @@ A recording has three uses:
     images and `.sift` files as any `.sfmr` in the workspace does. This draft
     reads the decision as one directory for each recording
     ([Storage and container](#storage-and-container)).
+20. **The starting file is saved into the recording.** It is not copied bit
+    for bit, because it needs the correct relative workspace reference
+    ([The starting file](#the-starting-file)).
 
 Beside these, the maintainer has stated two preferences that the draft adopts
 and that are not yet firm decisions: the position form always uses the
@@ -1125,7 +1130,15 @@ the recording takes, and it does not close the open questions:
 - The comparison with a snapshot has the same choices: equal
   `content_xxh128`, which the metadata, the bitmaps and one differing bit
   defeat as described above, or a comparison of the geometry within a
-  tolerance.
+  tolerance. The hash also covers the workspace reference, and every `.sfmr`
+  of a recording is saved with the reference for its own directory (decision
+  20, [The starting file](#the-starting-file)). So a replay's value has a
+  snapshot's `content_xxh128` only if it carries the same workspace
+  reference, which a replay that saves elsewhere, or does not save, does
+  not. A comparison that leaves the metadata out does not depend on where a
+  file sits.
+- A replay starts from the recording's own starting file, not from the file
+  the session opened, which is in general a different file with another hash.
 - How closely the snapshots follow the solver steps depends on when a
   snapshot is taken, which is open. With a snapshot only at each save, a
   solver step in the middle of a records file has no stored result of its
@@ -1176,9 +1189,8 @@ directory inside the workspace, so the .sfmr files saved there can reference
 the images and sift files appropriately". The `.sfmr` files of a recording
 are saved in that directory and refer to the workspace's images and `.sift`
 files as any `.sfmr` in the workspace does. This draft reads the decision as
-one directory for each recording. Which `.sfmr` files a recording holds, and
-whether the starting file is one of them or is referred to where it already
-is, is discussed below.
+one directory for each recording. By decision 20 the starting file is one of
+the `.sfmr` files saved there ([The starting file](#the-starting-file)).
 
 ### Why a directory inside the workspace
 
@@ -1250,6 +1262,105 @@ decision describes.
   use it within one run. A person who wants to keep such a recording needs
   the workspace written somewhere that lasts, which is open.
 
+### The starting file
+
+**The starting file is saved into the recording** (decision 20). In the
+maintainer's words: "The starting file is saved into the recording. Note not
+copied bit-for-bit, because it needs the correct relative workspace
+reference". So the recording holds its own starting `.sfmr`, written by a save
+into the recording's directory. It is not a byte-for-byte copy of the file
+that was opened, because the saved file has to carry the workspace reference
+that is correct for where it now sits.
+
+*Why a copy would be wrong.* A `.sfmr` records its workspace in its metadata,
+under the `workspace` key: an `absolute_path`, a `relative_path` from the
+file's own directory, and a copy of the workspace's settings. A reader tries
+first the "relative path joined to the file's directory"
+([formats/archive-io-crate.md](../formats/archive-io-crate.md),
+`resolve_workspace_dir`; [workspace/workspace.md](../workspace/workspace.md)
+§ "Path Resolution Strategy"). A file opened from `sfmr/` records `..`. The
+same bytes in a recording's directory two levels down would point one level
+short of the workspace, and would resolve only by the absolute path or the
+upward search. A save measures the path from the directory it writes to
+(`SfmrReconstruction::measured_workspace_path`,
+[gui/saving.md](../gui/saving.md) § "Materialise on save"), which is what the
+decision asks for.
+
+*What differs between the opened file and the saved starting file*, and
+whether `content_xxh128` covers each:
+
+| What a save changes | When | In `content_xxh128` |
+|---------------------|------|---------------------|
+| `workspace.relative_path` | whenever the recording's directory is not at the same relative path from the workspace as the opened file's directory | yes: the format says "The `metadata_xxh128` includes the workspace configuration, so changing workspace paths will invalidate the hash" ([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#2-content-hash-content_hashjsonzst)) |
+| `operation` `edit`, `tool` `sfm-explorer`, `tool_version` | whenever the viewer's save pushes a version: a save with pending point edits, and by [gui/saving.md](../gui/saving.md) § "What a plain save writes" a save with a changed workspace path, which "folds, stamps and pushes a version even with an empty overlay" | yes, they are in the metadata |
+| Pending point edits folded into the points and tracks | where the value at the cursor has any | yes |
+| The format version | where the opened file was below the current version; a writer writes only the current one | yes, per [core/reconstruction/edited-reconstruction.md](../core/reconstruction/edited-reconstruction.md) § "Hashes", which lists the format version among what a write refreshes in the hashed content |
+| Image readings, or a `sift_files` value's inline keypoints, gathered where the value lacks them | a value from a solve or an import, or one read from a version 16 file | yes |
+| The write time | every save | no: `written.json.zst` is outside every section hash |
+| The `derived/` section | every save recomputes it | no: it is verified and not part of `content_xxh128` |
+| Thumbnails and patch bitmaps the open built for display | never written by a plain save | no |
+| Thumbnails, patch bitmaps and `workspace.absolute_path` | dropped or emptied only if the starting file is saved as a minimal copy | yes |
+
+So the saved starting file has the same `content_xxh128` as the opened file
+only when all of these hold: the recording's directory has the same relative
+path to the workspace as the opened file's directory, the opened file is at
+the current format version and lacks nothing a save gathers, the value has no
+pending point edits, and the save is not a minimal one. With a recording's
+directory deeper than the opened file's, which the proposed
+`recordings/<name>/` is for a file in `sfmr/`, the relative path differs and
+the hash differs. The specs settle that the workspace reference is inside the
+hash. They do not say outright whether a save that only changes the workspace
+path stamps `tool_version`; the quoted sentence says it stamps, and the step
+that builds this has to confirm it against
+[state/save.rs](../../crates/sfm-explorer/src/state/save.rs).
+
+Two things follow from the hash differing:
+
+- **Point IDs.** A `pt3d_{hash}_{index}` minted against the opened file does
+  not name the starting file's content. Records hold no point ID, so a replay
+  is unaffected; a person who copied an ID before the session finds it does
+  not resolve against the recording's starting file opened on its own.
+- **The recording should say which file the session started from**, since the
+  saved starting file is a different file. As a proposal: the recording
+  records the opened file's workspace-relative path and its
+  `content_xxh128`. Where that is written, in the first records file or in a
+  header of the recording, is open with the other layout questions.
+
+*The save must not change the node.* A viewer save does three things to the
+node besides writing a file. A save that folds or changes the workspace path
+pushes a version onto the node's history. `History::set_disk_serial` then
+names the version that reached the disk, which makes the node read as saved.
+And *Save As* sets the node's path to the new file and its label to that
+file's stem ([gui/saving.md](../gui/saving.md) § "The commands" and
+§ "Materialise on save"). A recording's save into its own directory must do
+none of these: the node keeps its path and label, its disk mark and its dirty
+marker stay where the person's own saves put them, and no version appears in
+the history that the person did not make, since such a version would itself
+be a step to record. The viewer has one save that leaves the node alone:
+`AppState::save_minimal_copy`, of which
+[gui/mcp-server.md](../gui/mcp-server.md) § "`save_reconstruction`" says "the
+node is **not** re-pointed and **not** marked clean". It writes a minimal
+copy. A save of the whole value that leaves the node alone in the same way,
+materialising pending point edits for the file without pushing a version, is
+something this proposal has to add.
+
+*Size.* The largest reconstruction measured is 1,354 MB in memory, of which
+1,189 MB are thumbnails and patch bitmaps
+([gui/document-model.md](../gui/document-model.md) § "The history budget").
+Whether the starting file and the snapshots are saved whole or as minimal
+copies is open. A minimal copy, as *Save As Minimal* writes
+([gui/saving.md](../gui/saving.md) § "Save As Minimal"), drops those two
+columns and can be rendered again from the photographs, and the bitmaps a
+replay renders can then differ by the one level of pixel difference above.
+
+*What the starting file holds when recording starts mid-session.* If
+recording can start on a node that already has edits, the starting file is a
+save of the value at the cursor at that moment, pending point edits folded
+in, and the opened file's path and hash say less about it. Whether recording
+can start then is open
+([Turning recording on and off](#turning-recording-on-and-off)), and this
+follows from the answer.
+
 ### What the decision leaves open
 
 **The directory's names.** The workspace has no mandatory structure beyond its
@@ -1271,7 +1382,8 @@ preference, which this draft adopts and lists for confirmation under
 file probably one per saved .sfmr snapshot? E.g. save a .sfmr file, a .jsonl
 file of edits after it, then another .sfmr file, etc". So a recording's
 directory holds a sequence that alternates a `.sfmr` file and a JSON-lines
-(`.jsonl`) file. The first `.sfmr` is the starting file. Each `.jsonl` file
+(`.jsonl`) file. The first `.sfmr` is the starting file, saved there by
+decision 20. Each `.jsonl` file
 holds the records of the edits made after the `.sfmr` file before it, one
 record on each line, and the next `.sfmr` file is the next snapshot.
 
@@ -1365,28 +1477,6 @@ What follows from that layout:
   replay that skips undone steps has to work out from the cursor-move
   records which lines those are.
 
-**The starting file: copied or referred to.** Decision 19 says the `.sfmr`
-files a recording holds are saved in its directory. It does not say whether a
-recording must hold its own copy of the starting file when that file already
-sits in the workspace. The layout above reads as a copy: its first `.sfmr` is
-the starting file, in the recording's directory. That layout is a stated
-preference awaiting confirmation, so the question stays open with it.
-
-- A copy makes the recording's directory complete as far as `.sfmr` files go,
-  and nothing done to the original affects it. The largest reconstruction
-  measured is 1,354 MB in memory, of which 1,189 MB are thumbnails and patch
-  bitmaps ([gui/document-model.md](../gui/document-model.md) § "The history
-  budget"). A minimal copy, as *Save As Minimal* writes
-  ([gui/saving.md](../gui/saving.md) § "Save As Minimal"), drops those two
-  columns and can be rendered again from the photographs, but then its
-  `content_xxh128` is not the starting value's, and the bitmaps a replay
-  renders can differ by the one level of pixel difference above.
-- A reference, a workspace-relative path with the file's `content_xxh128`,
-  avoids the copy. Nothing protects the file: a later *Save* in the viewer
-  writes over the node's own path, and a person can delete or move it. The
-  content hash lets a replay detect a changed file before it starts and
-  refuse; it cannot bring the file back.
-
 **Moving or copying a recording.** Its `.sfmr` files refer to the workspace's
 images and, in `sift_files` mode, its `.sift` files, and to the index files
 an edit read. A recording copied into another workspace replays only if that
@@ -1430,10 +1520,19 @@ files inside the workspace:
 where the viewer already writes the value; after each step that runs a solver;
 at an interval of steps or of time; and at the end. In the adopted layout a
 snapshot is a `.sfmr` file in the recording's directory, and each one ends a
-records file and starts the next. A snapshot at each save then writes the
-value twice, once to the node's own path and once into the recording, unless
-the recording refers to the saved file by hash, and nothing protects that
-file from being overwritten by the next save.
+records file and starts the next. What decision 20 says of the starting file
+holds for every snapshot, as this draft reads decisions 19 and 20 together:
+each is a save into the recording's directory, with the workspace reference
+measured from there, and never a copy of a file saved elsewhere in the
+workspace. Like the starting file's save, it must not move the node's path,
+its disk mark or its history ([The starting file](#the-starting-file)). The
+person's own *Save* and *Save As* during the session write to the node's path
+or a path they choose. Each is a recorded action
+([Context records](#proposal-context-records)), and where a save pushes a
+version, an edit record; the file it writes is the person's and is not one
+of the recording's files. A snapshot taken at each save therefore writes the
+value twice, once to the person's path and once into the recording, with two
+workspace references and so, in general, two content hashes.
 
 **The files an edit reads.** A recording refers to the photographs, the
 `.sift` files and the index files through the workspace it is in, which keeps
@@ -1451,10 +1550,11 @@ open. The questions:
   to disk in every session and needs a rule for where and for how long
   recordings are kept.
 - Where it starts from. A recording needs a workspace to be put in (decision
-  19). It also needs the starting file, so starting one
-  on a node with edits not on disk means writing that value first, or
-  recording from the version on disk with the steps already in the history,
-  which the step list still holds, but without their parameters.
+  19), and its starting file is saved into it (decision 20). Starting one on
+  a node with edits not on disk means either saving the value at the cursor
+  as the starting file, pending point edits folded in, or recording from the
+  version on disk with the steps already in the history, which the step list
+  still holds, but without their parameters.
 - Whether a recording covers one node or the whole scene. The history is per
   node, and this draft assumes one recording for each node. `Align to…` reads a
   second node, so a recording of it names that node's file as an input.
@@ -1603,9 +1703,14 @@ are recorded as one or as every value
 - Whether closing a recording always writes a final snapshot, and what a
   reader does with a trailing `.jsonl` file and with a line cut short; the
   draft proposes it reports the cut line and reads the records before it.
-- Whether the starting `.sfmr` is copied into the recording's directory or
-  referred to where it is, and that only a content hash guards a file that is
-  referred to.
+- Where the recording says which file the session started from; the draft
+  proposes it records the opened file's workspace-relative path and
+  `content_xxh128`, since the saved starting file is a different file with,
+  in general, another hash ([The starting file](#the-starting-file)).
+- Whether the starting file and the snapshots are saved whole or as minimal
+  copies.
+- The save that writes them without changing the node's path, disk mark or
+  history, which the viewer does not have for a whole value today.
 - What a recording moved or copied to another workspace needs with it.
 - Whether `sfm ws upgrade`, which today would rewrite the `.sfmr` files
   inside a recording and so change their content hashes, skips recordings,
@@ -1735,7 +1840,20 @@ on the open questions.
    the cursor move and the new edit, and a snapshot taken after them holds
    the value without the undone edit; a viewer stopped without a final
    snapshot leaves a trailing `.jsonl` file that still reads; a write that
-   fails is reported and the edit still lands.
+   fails is reported and the edit still lands. The starting file and each
+   snapshot are written by a save that leaves the node alone. Tests: starting
+   a recording on a file in `sfmr/` writes a starting file whose recorded
+   `workspace.relative_path` leads from the recording's directory to the
+   workspace and differs from the opened file's, and whose `content_xxh128`
+   differs from the opened file's for that reason; the starting file is not
+   byte-equal to the opened file, and its points, tracks, cameras and images
+   equal the opened file's; after the starting file and after a snapshot are
+   written, the node's path, label, disk mark, dirty marker and version list
+   are what they were before; a snapshot of a value with pending point edits
+   holds them folded in while the node's history gains no version; the
+   recording names the opened file's workspace-relative path and content
+   hash; the person's *Save As* during a recording writes its own file and a
+   record, and no file in the recording's directory.
 7. **Replay.** A Python replay and an MCP replay of a recording, each passing
    a record's point references to the edit call as they are and checking the
    step's created points and the result after it. Tests: both replays
