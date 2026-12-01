@@ -314,7 +314,7 @@ pub struct RenderSurface {
 
 impl RenderSurface {
     /// The surface `track`'s tiles are rendered through in its own patch
-    /// frame, as a commit stores it ([`stored_frame`]), at `resolution`
+    /// frame, as a commit stores it (`stored_frame`), at `resolution`
     /// texels a side over `recon` (an edited reconstruction's base); `None`
     /// where they are the flat square's.
     pub fn of_track(
