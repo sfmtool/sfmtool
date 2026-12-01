@@ -17,6 +17,11 @@
 // scene hides it, at BEHIND_OPACITY: so a highlighted surfel behind other
 // geometry still shows where it is. That pipeline tests against the scene's
 // depth without writing it and writes no linear depth and no pick id.
+//
+// A node in the Patches style draws each measured patch surface through a
+// third pair, vs_surface and fs_surface, below: a box around the patch, inside
+// which the fragment stage marches the view ray through the patch's height
+// field. The surfel of a measured patch is then drawn only for its outline.
 
 struct Uniforms {
     view_proj: mat4x4<f32>,
@@ -110,6 +115,9 @@ struct VertexInput {
     @location(5) atlas_layer: u32,        // instance: compacted atlas cell index
     @location(6) point_index: u32,        // instance: recon.points index (picking)
     @location(7) alive: u32,              // instance: the point's mask word (common.wgsl)
+    // instance: 1 for a measured patch surface the height atlas holds, which
+    // a node in the Patches style draws by the march (vs_surface).
+    @location(12) measured: u32,
     // 1 for a corner of the Track Table filter's dimmed draw, 0 for the first
     // draw's (common.wgsl).
     @location(15) dimmed_draw: u32,
@@ -141,6 +149,9 @@ struct VertexOutput {
     // the clip-space w of a finite surfel, 0 for one at infinity, which has no
     // finite depth.
     @location(7) view_depth: f32,
+    // 1 for a surfel whose patch the march draws: only its outline is drawn
+    // here, since the surface is drawn by fs_surface.
+    @location(8) @interpolate(flat) marched: u32,
 }
 
 // Whether the instance's point is selected or hovered, which the Track Table's
@@ -172,6 +183,13 @@ fn place(in: VertexInput) -> VertexOutput {
     out.alpha = 1.0;
     out.back_facing = 0u;
     out.view_depth = 0.0;
+    out.marched = select(0u, 1u, in.measured != 0u && recon.patch_surfaces != 0u);
+    // A patch the march draws keeps its surfel only for its outline: the
+    // surfel of any other point is not drawn here at all.
+    if out.marched != 0u && !is_outlined(in) {
+        out.clip_pos = vec4<f32>(0.0, 0.0, -1.0, 1.0);
+        return out;
+    }
     // A deleted point's surfel collapses to a clipped vertex, the same way a
     // back-facing one does below. So does one that is not this draw's, by the
     // splats' rule (points.wgsl): a surfel the Track Table's filter rejects is
@@ -255,6 +273,52 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     return place(in);
 }
 
+// A patch frame as the camera model proposal's preview places it.
+struct PreviewFrame {
+    center: vec3<f32>,
+    u_halfvec: vec3<f32>,
+    v_halfvec: vec3<f32>,
+}
+
+// Where the preview puts a frame: moved toward its target centre by the blend
+// with its half-vectors scaled to match where its row moves, and left where it
+// stands otherwise. Shared by the surfels and the patch surfaces.
+fn preview_frame(
+    center: vec3<f32>,
+    w: f32,
+    u_halfvec: vec3<f32>,
+    v_halfvec: vec3<f32>,
+    preview: vec4<f32>,
+    size_factor: f32,
+) -> PreviewFrame {
+    var frame = PreviewFrame(center, u_halfvec, v_halfvec);
+    if preview.w == PREVIEW_MOVES {
+        // At s = 1 exactly the target, as in points.wgsl.
+        let blended = select(
+            mix(center, preview.xyz, recon.preview_s),
+            preview.xyz,
+            recon.preview_s >= 1.0,
+        );
+        if w == 0.0 {
+            frame.center = select(
+                preview.xyz,
+                normalize(blended),
+                length(blended) > 1e-6 && recon.preview_s < 1.0,
+            );
+        } else {
+            frame.center = blended;
+        }
+        let scale = select(
+            mix(1.0, size_factor, recon.preview_s),
+            size_factor,
+            recon.preview_s >= 1.0,
+        );
+        frame.u_halfvec = u_halfvec * scale;
+        frame.v_halfvec = v_halfvec * scale;
+    }
+    return frame;
+}
+
 // The node a camera model proposal's preview is on: each surfel moves with its
 // point, keeping its orientation, and its half-vectors are scaled by
 // `mix(1, size_factor, s)`, so it keeps its angular size and ends at the size
@@ -262,30 +326,10 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 // takes the failure colour with it.
 fn place_preview(in: VertexInput, preview: vec4<f32>, size_factor: f32) -> VertexOutput {
     var moved = in;
-    if preview.w == PREVIEW_MOVES {
-        // At s = 1 exactly the target, as in points.wgsl.
-        let blended = select(
-            mix(in.center, preview.xyz, recon.preview_s),
-            preview.xyz,
-            recon.preview_s >= 1.0,
-        );
-        if in.w == 0.0 {
-            moved.center = select(
-                preview.xyz,
-                normalize(blended),
-                length(blended) > 1e-6 && recon.preview_s < 1.0,
-            );
-        } else {
-            moved.center = blended;
-        }
-        let scale = select(
-            mix(1.0, size_factor, recon.preview_s),
-            size_factor,
-            recon.preview_s >= 1.0,
-        );
-        moved.u_halfvec = in.u_halfvec * scale;
-        moved.v_halfvec = in.v_halfvec * scale;
-    }
+    let frame = preview_frame(in.center, in.w, in.u_halfvec, in.v_halfvec, preview, size_factor);
+    moved.center = frame.center;
+    moved.u_halfvec = frame.u_halfvec;
+    moved.v_halfvec = frame.v_halfvec;
     var out = place(moved);
     if preview.w == PREVIEW_LOSES {
         out.failure = recon.preview_s;
@@ -380,8 +424,10 @@ fn fs_main(in: VertexOutput) -> FragOutput {
     // hard rectangle. The outline is exempt from both, so it traces the whole
     // square. A surfel seen from behind, which only a highlighted one is drawn
     // as, keeps its outline and none of its texels.
+    // The surfel of a patch the march draws keeps its outline alone, as a
+    // back-facing one does.
     let drawn = texel.coverage >= PATCH_COVERAGE_TO_DRAW && texel.alpha >= uniforms.alpha_cutoff;
-    if !outline && (!drawn || in.back_facing != 0u) {
+    if !outline && (!drawn || in.back_facing != 0u || in.marched != 0u) {
         discard;
     }
 
@@ -432,4 +478,495 @@ fn fs_hidden_outline(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let selected = in.point_index == uniforms.selected_point_index;
     return vec4<f32>(outline_color(in.mark, selected), BEHIND_OPACITY);
+}
+
+// ── Measured patch surfaces ─────────────────────────────────────────────────
+//
+// A node in the Patches style draws each measured patch surface as that
+// surface. vs_surface rasterizes a box around the patch: its square, extruded
+// along the normal over the heights the march can hit. fs_surface marches the
+// view ray through the patch's height field inside it, in patch coordinates
+// (s, t, h): s and t from -1 to 1 across the square, h in half-extents along
+// the normal. A fragment whose ray misses is discarded; one that hits writes
+// the hit's colour from the bitmap, its depth and its point's pick id. See
+// specs/gui/patch-rendering.md § "Measured patch surfaces".
+//
+// The surface is the format's default reading of the field
+// (specs/formats/sfmr-file-format.md § "Between texel centres"): bilinear in
+// (s, t) between the texel centres, an excluded corner's weight dropped and the
+// rest renormalised, clamped to the outermost centres over the half texel
+// between them and the square's edge, and on the surface only where the texel
+// nearest the point is included. The height atlas stores a texel whose bitmap
+// colour has alpha 0 as excluded, so the ray passes through it as it passes
+// through an excluded texel.
+
+@group(0) @binding(2) var height_atlas: texture_2d_array<i32>;
+
+// The code of an excluded texel.
+const EXCLUDED_CODE: i32 = -128;
+
+// The vertices of one box: six faces of two triangles (BOX_VERTICES in
+// scene_renderer/gpu_types.rs).
+const BOX_VERTICES: u32 = 36u;
+
+// Half the thinnest box, in half-extents: a measured patch whose included
+// texels all share one height is a plane, and its box is given this much on
+// each side so the ray has a segment to find it in.
+const BOX_PADDING: f32 = 1e-3;
+
+// Within this many near distances of a patch's box the camera counts as inside
+// it, and the box is replaced by a quad just past the near plane: a box face
+// that close could cross the near plane and lose the fragments behind the cut.
+const INSIDE_MARGIN_NEARS: f32 = 4.0;
+
+// How far past the near plane that quad stands, as a multiple of the near
+// distance, and its half-size in the same unit, enough to fill any view.
+const INSIDE_QUAD_DEPTH: f32 = 1.001;
+const INSIDE_QUAD_HALF_SIZE: f32 = 16.0;
+
+// Bisection steps on a monotone stretch of the march's cubic: the root to
+// 2^-20 of the stretch, a cell or less.
+const ROOT_BISECTIONS: i32 = 20;
+
+struct SurfaceInput {
+    // The box corner buffer (BOX_CORNERS in scene_renderer/gpu_types.rs): the
+    // vertex's index within its box, and whether it is of the Track Table
+    // filter's dimmed draw. Vertex data rather than vertex_index, as for the
+    // surfels (common.wgsl, in_this_draw).
+    @location(0) box_vertex: u32,
+    @location(15) dimmed_draw: u32,
+    @location(1) center: vec3<f32>,
+    @location(2) w: f32,
+    @location(3) u_halfvec: vec3<f32>,
+    @location(4) v_halfvec: vec3<f32>,
+    @location(5) atlas_layer: u32,
+    @location(6) point_index: u32,
+    @location(7) alive: u32,
+    @location(10) height_min: f32,
+    @location(11) height_max: f32,
+    @location(12) measured: u32,
+}
+
+struct SurfaceOutput {
+    @builtin(position) clip_pos: vec4<f32>,
+    // The rasterized point in patch coordinates and in clip space. Both are
+    // affine in world position, so perspective-correct interpolation gives
+    // each fragment its own exactly.
+    @location(0) p_frag: vec3<f32>,
+    @location(1) clip_frag: vec4<f32>,
+    // The camera in patch coordinates and in clip space, the same at every
+    // vertex of the box.
+    @location(2) @interpolate(flat) p_cam: vec3<f32>,
+    @location(3) @interpolate(flat) clip_cam: vec4<f32>,
+    // The box's extent along the normal, padding included.
+    @location(4) @interpolate(flat) h_range: vec2<f32>,
+    @location(5) @interpolate(flat) atlas_layer: u32,
+    @location(6) @interpolate(flat) point_index: u32,
+    @location(7) @interpolate(flat) mark: u32,
+    @location(8) @interpolate(flat) failure: f32,
+    @location(9) @interpolate(flat) alpha: f32,
+}
+
+fn surface_clipped() -> SurfaceOutput {
+    var out: SurfaceOutput;
+    out.clip_pos = vec4<f32>(0.0, 0.0, -1.0, 1.0);
+    return out;
+}
+
+// One vertex of a patch's box, for the frame `center`, `u_halfvec`,
+// `v_halfvec`. A face of the box is drawn when the camera is outside the box
+// on its side, so the faces drawn cover the box's silhouette once and each of
+// their fragments is where its ray enters the box. With the camera inside the
+// box, or within INSIDE_MARGIN_NEARS near distances of it, face 0 is instead a
+// quad just past the near plane facing the camera and the others are not
+// drawn, so every ray from the camera is rasterized once there and starts its
+// march at the quad.
+fn place_surface(
+    in: SurfaceInput,
+    center: vec3<f32>,
+    u_in: vec3<f32>,
+    v_in: vec3<f32>,
+) -> SurfaceOutput {
+    let word = in.alive & MASK_WORD;
+    let global = recon.point_pick_base + in.point_index;
+    let highlighted = global == uniforms.selected_point_index
+        || global == uniforms.hovered_point_index;
+    let dimmed_draw = in.dimmed_draw != 0u;
+    if in.measured == 0u || recon.patch_surfaces == 0u || in.w == 0.0
+        || word == MASK_DELETED
+        || !in_this_draw(in.alive, dimmed_draw, highlighted, recon.filter_mode) {
+        return surface_clipped();
+    }
+    let centre = (recon.model * vec4<f32>(center, 1.0)).xyz;
+    let u = uniforms.patch_scale * (recon.model * vec4<f32>(u_in, 0.0)).xyz;
+    let v = uniforms.patch_scale * (recon.model * vec4<f32>(v_in, 0.0)).xyz;
+    let uxv = cross(u, v);
+    let area = length(uxv);
+    if area <= 0.0 {
+        return surface_clipped();
+    }
+    // One unit of h: the normal at the half-extent sqrt(|u x v|).
+    let n = uxv / area * sqrt(area);
+    // Patch coordinates of a world point: the rows of the inverse of [u v n].
+    let inv_det = 1.0 / dot(u, cross(v, n));
+    let row_s = cross(v, n) * inv_det;
+    let row_t = cross(n, u) * inv_det;
+    let row_h = uxv * inv_det;
+    let q = uniforms.camera_pos - centre;
+    let p_cam = vec3<f32>(dot(q, row_s), dot(q, row_t), dot(q, row_h));
+    // From at or below the lowest height every ray meets the surface's
+    // underside first, which is not drawn, as a surfel's back is not.
+    if p_cam.z <= in.height_min {
+        return surface_clipped();
+    }
+    let lo = vec3<f32>(-1.0, -1.0, in.height_min - BOX_PADDING);
+    let hi = vec3<f32>(1.0, 1.0, in.height_max + BOX_PADDING);
+
+    let index = in.box_vertex % BOX_VERTICES;
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
+        vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+    );
+    let k = corners[index % 6u];
+    let face = index / 6u;
+    let clip_cam = uniforms.view_proj * vec4<f32>(uniforms.camera_pos, 1.0);
+    // The projection takes the camera to (0, 0, near, 0).
+    let near = clip_cam.z;
+    let margin = INSIDE_MARGIN_NEARS * near / vec3<f32>(length(u), length(v), length(n));
+    let inside = all(p_cam >= lo - margin) && all(p_cam <= hi + margin);
+
+    var world: vec3<f32>;
+    if inside {
+        if face != 0u {
+            return surface_clipped();
+        }
+        // The view's axes, read off view_proj: its w row is the forward
+        // depth, and its x and y rows run along the camera's right and up.
+        let vp = uniforms.view_proj;
+        let forward = normalize(vec3<f32>(vp[0][3], vp[1][3], vp[2][3]));
+        let right = normalize(vec3<f32>(vp[0][0], vp[1][0], vp[2][0]));
+        let up = normalize(vec3<f32>(vp[0][1], vp[1][1], vp[2][1]));
+        let reach = INSIDE_QUAD_DEPTH * near;
+        let spread = INSIDE_QUAD_HALF_SIZE * reach * (2.0 * k - 1.0);
+        world = uniforms.camera_pos + forward * reach + right * spread.x + up * spread.y;
+    } else {
+        let a = face / 2u;
+        let side = face % 2u;
+        let beyond = select(p_cam[a] < lo[a], p_cam[a] > hi[a], side == 1u);
+        if !beyond {
+            return surface_clipped();
+        }
+        // The face's corner: on its own axis at the face, on the next two at
+        // the corner's ends. Chosen component by component with select, since
+        // HLSL's FXC cannot write a vector component at a dynamic index.
+        let axes = vec3<u32>(0u, 1u, 2u);
+        let on_face = select(lo, hi, vec3<bool>(side == 1u));
+        let p = select(
+            select(mix(lo, hi, vec3<f32>(k.y)), mix(lo, hi, vec3<f32>(k.x)), axes == vec3<u32>((a + 1u) % 3u)),
+            on_face,
+            axes == vec3<u32>(a),
+        );
+        world = centre + p.x * u + p.y * v + p.z * n;
+    }
+    let r = world - centre;
+
+    var out: SurfaceOutput;
+    out.clip_pos = uniforms.view_proj * vec4<f32>(world, 1.0);
+    out.p_frag = vec3<f32>(dot(r, row_s), dot(r, row_t), dot(r, row_h));
+    out.clip_frag = out.clip_pos;
+    out.p_cam = p_cam;
+    out.clip_cam = clip_cam;
+    out.h_range = vec2<f32>(lo.z, hi.z);
+    out.atlas_layer = in.atlas_layer;
+    out.point_index = global;
+    out.mark = word;
+    out.failure = 0.0;
+    out.alpha = select(1.0, DIM_ALPHA, dimmed_draw);
+    return out;
+}
+
+@vertex
+fn vs_surface(in: SurfaceInput) -> SurfaceOutput {
+    return place_surface(in, in.center, in.u_halfvec, in.v_halfvec);
+}
+
+// The node a camera model proposal's preview is on: each box moves with its
+// point as its surfel does (preview_frame), and one whose point loses its
+// position takes the failure colour.
+@vertex
+fn vs_surface_preview(
+    in: SurfaceInput,
+    @location(8) preview: vec4<f32>,
+    @location(9) size_factor: f32,
+) -> SurfaceOutput {
+    let frame = preview_frame(in.center, in.w, in.u_halfvec, in.v_halfvec, preview, size_factor);
+    var out = place_surface(in, frame.center, frame.u_halfvec, frame.v_halfvec);
+    if preview.w == PREVIEW_LOSES {
+        out.failure = recon.preview_s;
+    }
+    return out;
+}
+
+struct SurfaceFragOutput {
+    @location(0) color: vec4<f32>,
+    @location(1) linear_depth: f32,
+    @location(2) pick_id: u32,
+    @builtin(frag_depth) depth: f32,
+}
+
+// The height a code stands for, in half-extents
+// (specs/formats/sfmr-file-format.md § "Codes").
+fn height_of_code(code: i32) -> f32 {
+    let c = f32(code);
+    return c * (32.0 + abs(c)) / 20193.0;
+}
+
+// `x` moved off zero by the smallest amount that keeps a division by it
+// finite, with its sign.
+fn off_zero(x: f32) -> f32 {
+    return select(x, select(-1e-30, 1e-30, x >= 0.0), abs(x) < 1e-30);
+}
+
+// The product of two linear polynomials a0 + a1 s and b0 + b1 s, as its three
+// coefficients.
+fn linear_product(a: vec2<f32>, b: vec2<f32>) -> vec3<f32> {
+    return vec3<f32>(a.x * b.x, a.x * b.y + a.y * b.x, a.y * b.y);
+}
+
+// The cubic c.x + c.y s + c.z s^2 + c.w s^3 at s.
+fn cubic_at(c: vec4<f32>, s: f32) -> f32 {
+    return c.x + s * (c.y + s * (c.z + s * c.w));
+}
+
+// The first s in [a, b] where the cubic `c` rises through zero, negative just
+// before and zero or positive after, or -1 where it does not. The stretch is
+// cut at the cubic's turning points, so each piece is monotone, and the first
+// piece that starts below zero and ends at or above it holds the root, found
+// by bisection.
+fn first_rise(c: vec4<f32>, a: f32, b: f32) -> f32 {
+    // Turning points: roots of 3 c.w s^2 + 2 c.z s + c.y.
+    var cuts = vec2<f32>(b, b);
+    let qa = 3.0 * c.w;
+    let qb = 2.0 * c.z;
+    let qc = c.y;
+    if abs(qa) > 1e-20 {
+        let disc = qb * qb - 4.0 * qa * qc;
+        if disc > 0.0 {
+            let root = sqrt(disc);
+            let qq = -0.5 * (qb + select(-root, root, qb >= 0.0));
+            let r1 = qq / qa;
+            let r2 = select(b, qc / qq, qq != 0.0);
+            cuts = vec2<f32>(min(r1, r2), max(r1, r2));
+        }
+    } else if abs(qb) > 1e-20 {
+        cuts = vec2<f32>(-qc / qb, b);
+    }
+    var lo = a;
+    for (var piece = 0; piece < 3; piece++) {
+        var hi = b;
+        if piece < 2 {
+            hi = clamp(cuts[piece], a, b);
+        }
+        if hi > lo {
+            let g_lo = cubic_at(c, lo);
+            let g_hi = cubic_at(c, hi);
+            if g_lo < 0.0 && g_hi >= 0.0 {
+                var x0 = lo;
+                var x1 = hi;
+                for (var i = 0; i < ROOT_BISECTIONS; i++) {
+                    let mid = 0.5 * (x0 + x1);
+                    if cubic_at(c, mid) < 0.0 {
+                        x0 = mid;
+                    } else {
+                        x1 = mid;
+                    }
+                }
+                return x1;
+            }
+            lo = hi;
+        }
+    }
+    return -1.0;
+}
+
+@fragment
+fn fs_surface(in: SurfaceOutput) -> SurfaceFragOutput {
+    // The ray is o + sigma d: sigma = 0 at this fragment of the box (or of
+    // the quad past the near plane) and -1 at the camera. The march starts at
+    // sigma = 0, so a hit is never nearer than the fragment rasterized for it,
+    // which is what the early depth test the stage may declare relies on.
+    let o = in.p_frag;
+    let d_raw = in.p_frag - in.p_cam;
+    let d = vec3<f32>(off_zero(d_raw.x), off_zero(d_raw.y), off_zero(d_raw.z));
+    let lo = vec3<f32>(-1.0, -1.0, in.h_range.x);
+    let hi = vec3<f32>(1.0, 1.0, in.h_range.y);
+    let t1 = (lo - o) / d;
+    let t2 = (hi - o) / d;
+    let t_near = min(t1, t2);
+    let t_far = max(t1, t2);
+    let s_in = max(max(max(t_near.x, t_near.y), t_near.z), 0.0);
+    let s_out = min(min(t_far.x, t_far.y), t_far.z);
+    if s_out <= s_in {
+        discard;
+    }
+
+    let side = i32(textureDimensions(patch_texture).x / uniforms.atlas_cols);
+    let r = f32(side);
+    let page = in.atlas_layer / uniforms.patches_per_page;
+    let idx_in_page = in.atlas_layer % uniforms.patches_per_page;
+    let cell_atlas = vec2<u32>(
+        idx_in_page % uniforms.atlas_cols,
+        idx_in_page / uniforms.atlas_cols,
+    );
+    let origin = vec2<i32>(cell_atlas) * side;
+
+    // Grid coordinates g: texel (y, x) has its centre at g = (x, y), so
+    // gx = (s + 1) R / 2 - 1/2 and gy = (1 - t) R / 2 - 1/2. A cell is the
+    // square between four texel centres, cells -1 and R - 1 the outer half
+    // texels, where the clamped corners make the surface constant across.
+    let g_o = vec2<f32>((o.x + 1.0) * 0.5 * r - 0.5, (1.0 - o.y) * 0.5 * r - 0.5);
+    let dg = vec2<f32>(d.x * 0.5 * r, -d.y * 0.5 * r);
+    let g_in = g_o + s_in * dg;
+    var cell = vec2<i32>(clamp(floor(g_in), vec2<f32>(-1.0), vec2<f32>(r - 1.0)));
+    let step = vec2<i32>(select(-1, 1, dg.x > 0.0), select(-1, 1, dg.y > 0.0));
+    var s_cur = s_in;
+    var s_hit = -1.0;
+    // A ray crosses at most 2 (R + 1) cells.
+    for (var i = 0; i < 2 * side + 4; i++) {
+        // Where the ray leaves this cell: the nearer of its next column and
+        // row boundaries, or the box.
+        let sx = (f32(cell.x + select(0, 1, dg.x > 0.0)) - g_o.x) / dg.x;
+        let sy = (f32(cell.y + select(0, 1, dg.y > 0.0)) - g_o.y) / dg.y;
+        let s_exit = min(min(sx, sy), s_out);
+
+        let x0 = clamp(cell.x, 0, side - 1);
+        let x1 = clamp(cell.x + 1, 0, side - 1);
+        let y0 = clamp(cell.y, 0, side - 1);
+        let y1 = clamp(cell.y + 1, 0, side - 1);
+        let codes = vec4<i32>(
+            textureLoad(height_atlas, origin + vec2<i32>(x0, y0), page, 0).r,
+            textureLoad(height_atlas, origin + vec2<i32>(x1, y0), page, 0).r,
+            textureLoad(height_atlas, origin + vec2<i32>(x0, y1), page, 0).r,
+            textureLoad(height_atlas, origin + vec2<i32>(x1, y1), page, 0).r,
+        );
+        let included = codes != vec4<i32>(EXCLUDED_CODE);
+        if any(included) && s_exit > s_cur {
+            let m = select(vec4<f32>(0.0), vec4<f32>(1.0), included);
+            let h = m * vec4<f32>(
+                height_of_code(codes.x),
+                height_of_code(codes.y),
+                height_of_code(codes.z),
+                height_of_code(codes.w),
+            );
+            // Along the ray, sigma = s_cur + e for e in [0, span]: the cell's
+            // fractions fx, fy and the ray's height are linear in e.
+            let span = s_exit - s_cur;
+            let f0 = g_o + s_cur * dg - vec2<f32>(cell);
+            let z0 = o.z + s_cur * d.z;
+            // The four bilinear weights, each quadratic in e: (1 - fx or fx)
+            // times (1 - fy or fy).
+            let x_lo = vec2<f32>(1.0 - f0.x, -dg.x);
+            let x_hi = vec2<f32>(f0.x, dg.x);
+            let y_lo = vec2<f32>(1.0 - f0.y, -dg.y);
+            let y_hi = vec2<f32>(f0.y, dg.y);
+            let w00 = linear_product(x_lo, y_lo);
+            let w10 = linear_product(x_hi, y_lo);
+            let w01 = linear_product(x_lo, y_hi);
+            let w11 = linear_product(x_hi, y_hi);
+            // The surface's height is N / W, the included corners' weighted
+            // heights over their weights. The ray hits where N - z W = 0,
+            // z = z0 + d.z e: a cubic, of the sign of (surface - ray) wherever
+            // W > 0, so a rise through zero is the ray passing below the
+            // surface, a hit from above.
+            let big_n = h.x * w00 + h.y * w10 + h.z * w01 + h.w * w11;
+            let big_w = m.x * w00 + m.y * w10 + m.z * w01 + m.w * w11;
+            let g = vec4<f32>(
+                big_n.x - z0 * big_w.x,
+                big_n.y - z0 * big_w.y - d.z * big_w.x,
+                big_n.z - z0 * big_w.z - d.z * big_w.y,
+                -d.z * big_w.z,
+            );
+            // Where a corner is excluded the cell splits at fx = 1/2 and
+            // fy = 1/2 into the squares of its four texels, and a hit counts
+            // only in an included texel's square, where W >= 1/4. With all
+            // four included, W = 1 across the cell and it is one piece.
+            var cuts = vec2<f32>(span, span);
+            if !all(included) {
+                let cx = clamp((0.5 - f0.x) / dg.x, 0.0, span);
+                let cy = clamp((0.5 - f0.y) / dg.y, 0.0, span);
+                cuts = vec2<f32>(min(cx, cy), max(cx, cy));
+            }
+            var a = 0.0;
+            for (var piece = 0; piece < 3; piece++) {
+                var b = span;
+                if piece < 2 {
+                    b = cuts[piece];
+                }
+                if b > a {
+                    let mid = f0 + 0.5 * (a + b) * dg;
+                    let east = mid.x >= 0.5;
+                    let south = mid.y >= 0.5;
+                    let own = select(
+                        select(included.x, included.y, east),
+                        select(included.z, included.w, east),
+                        south,
+                    );
+                    if own {
+                        let e = first_rise(g, a, b);
+                        if e >= 0.0 {
+                            s_hit = s_cur + e;
+                            break;
+                        }
+                    }
+                    a = b;
+                }
+            }
+            if s_hit >= 0.0 {
+                break;
+            }
+        }
+        if s_exit >= s_out {
+            break;
+        }
+        if sx <= sy {
+            cell.x += step.x;
+        } else {
+            cell.y += step.y;
+        }
+        if cell.x < -1 || cell.x > side - 1 || cell.y < -1 || cell.y > side - 1 {
+            break;
+        }
+        s_cur = s_exit;
+    }
+    if s_hit < 0.0 {
+        discard;
+    }
+
+    // The hit's colour: the bitmap read as the surfels read it, at the hit's
+    // place in the square. The edge cutoff discards it as it discards a
+    // surfel's fragment.
+    let uv = clamp((g_o + s_hit * dg + 0.5) / r, vec2<f32>(0.0), vec2<f32>(1.0));
+    let texel = patch_texel(page, cell_atlas, uv);
+    if texel.coverage <= 0.0 || texel.alpha < uniforms.alpha_cutoff {
+        discard;
+    }
+    var rgb = mix(texel.rgb, recon.tint_color.rgb, recon.tint_color.a);
+    rgb = mix(rgb, FAILURE_COLOR, in.failure);
+    if in.mark == MASK_PAINTED {
+        rgb = BRUSH_PAINTED_COLOR;
+    } else if in.mark == MASK_UNDER_BRUSH {
+        rgb = BRUSH_UNDER_COLOR;
+    }
+    // Clip space is affine in world position, and the camera sits at sigma =
+    // -1, so the hit's clip position is the fragment's moved along the ray.
+    let clip_hit = in.clip_frag + s_hit * (in.clip_frag - in.clip_cam);
+    let opacity = uniforms.patch_opacity * in.alpha;
+    var out: SurfaceFragOutput;
+    out.color = vec4<f32>(rgb * opacity, opacity);
+    // Negated, as a surfel's: no EDL shading, and the depth readback reads
+    // the magnitude.
+    out.linear_depth = -clip_hit.w;
+    out.pick_id = select(PICK_TAG_POINT | in.point_index, PICK_TAG_NONE, recon.pickable == 0u);
+    out.depth = clip_hit.z / clip_hit.w;
+    return out;
 }

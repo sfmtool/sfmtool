@@ -29,31 +29,44 @@
 /// Reused across the bands of an atlas: [`Self::blank_from`] is what keeps the
 /// cells no tile was placed in from showing the previous band's pixels.
 pub(super) struct Band {
-    /// `stride * resolution` bytes of RGBA, the full width of the atlas.
+    /// `stride * resolution` bytes, the full width of the atlas.
     pixels: Vec<u8>,
     /// Bytes per row of the atlas, which is this band's own row pitch.
     stride: usize,
-    /// The tile edge in pixels. Tiles are square in both atlases.
+    /// The tile edge in pixels. Tiles are square in every atlas.
     resolution: usize,
+    /// Bytes per texel: 4 for the RGBA atlases, 1 for the patch height atlas.
+    texel_bytes: usize,
 }
 
 impl Band {
-    /// A zeroed band across an atlas `atlas_width` pixels wide.
+    /// A zeroed band of RGBA texels across an atlas `atlas_width` pixels wide.
     pub(super) fn new(atlas_width: u32, resolution: u32) -> Self {
-        let stride = atlas_width as usize * 4;
+        Self::with_texel_bytes(atlas_width, resolution, 4)
+    }
+
+    /// A zeroed band of one-byte texels across an atlas `atlas_width` pixels
+    /// wide: the patch height atlas, one height code per texel.
+    pub(super) fn single_byte(atlas_width: u32, resolution: u32) -> Self {
+        Self::with_texel_bytes(atlas_width, resolution, 1)
+    }
+
+    fn with_texel_bytes(atlas_width: u32, resolution: u32, texel_bytes: usize) -> Self {
+        let stride = atlas_width as usize * texel_bytes;
         Band {
             pixels: vec![0; stride * resolution as usize],
             stride,
             resolution: resolution as usize,
+            texel_bytes,
         }
     }
 
-    /// Place one RGBA tile in cell `col`, scattering its rows across the band.
+    /// Place one tile in cell `col`, scattering its rows across the band.
     ///
-    /// `tile` is `resolution * resolution * 4` bytes, which is what an atlas's
-    /// bitmap column hands over for one row of it.
-    pub(super) fn place_rgba(&mut self, col: u32, tile: &[u8]) {
-        let row_bytes = self.resolution * 4;
+    /// `tile` is `resolution * resolution` texels of the band's own texel
+    /// size, row-major.
+    fn place(&mut self, col: u32, tile: &[u8]) {
+        let row_bytes = self.resolution * self.texel_bytes;
         debug_assert_eq!(tile.len(), row_bytes * self.resolution);
         let left = col as usize * row_bytes;
         for y in 0..self.resolution {
@@ -63,11 +76,27 @@ impl Band {
         }
     }
 
+    /// Place one RGBA tile in cell `col`, scattering its rows across the band.
+    ///
+    /// `tile` is `resolution * resolution * 4` bytes, which is what an atlas's
+    /// bitmap column hands over for one row of it.
+    pub(super) fn place_rgba(&mut self, col: u32, tile: &[u8]) {
+        debug_assert_eq!(self.texel_bytes, 4);
+        self.place(col, tile);
+    }
+
+    /// Place one tile of one byte per texel in cell `col`.
+    pub(super) fn place_single_byte(&mut self, col: u32, tile: &[u8]) {
+        debug_assert_eq!(self.texel_bytes, 1);
+        self.place(col, tile);
+    }
+
     /// The same for a tile stored as RGB, opaque in the alpha it gains.
     ///
     /// The expansion happens on the way into the band rather than into a buffer
     /// of its own, so a thumbnail atlas costs no per-tile allocation.
     pub(super) fn place_rgb(&mut self, col: u32, tile: &[u8]) {
+        debug_assert_eq!(self.texel_bytes, 4);
         debug_assert_eq!(tile.len(), self.resolution * self.resolution * 3);
         let row_bytes = self.resolution * 4;
         let left = col as usize * row_bytes;
@@ -94,7 +123,7 @@ impl Band {
     /// rather than the whole band before filling it keeps the memset off the
     /// full bands, which are all of them but one.
     pub(super) fn blank_from(&mut self, col: u32) {
-        let left = col as usize * self.resolution * 4;
+        let left = col as usize * self.resolution * self.texel_bytes;
         if left >= self.stride {
             return;
         }

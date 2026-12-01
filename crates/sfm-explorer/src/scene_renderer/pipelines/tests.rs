@@ -105,13 +105,17 @@ fn the_recon_uniforms_struct_matches_its_wgsl_layout() {
             preview_s: 0.0,
             filter_mode: 0,
             points_as_patches: 0,
+            patch_surfaces: 0,
+            _pad: [0; 3],
         }),
     );
     assert_eq!(std::mem::size_of::<ReconUniforms>() % 16, 0);
-    // mat4 (64) + four scalars (16) + vec4 (16) + four scalars (16). The four
-    // scalars before the vec4 are sized to satisfy *its* alignment; the four
-    // after it fill the struct's 16-byte alignment exactly.
-    assert_eq!(std::mem::size_of::<ReconUniforms>(), 112);
+    // mat4 (64) + four scalars (16) + vec4 (16) + four scalars (16) + one
+    // scalar padded to the struct's 16-byte alignment (16). The four scalars
+    // before the vec4 are sized to satisfy *its* alignment; WGSL rounds the
+    // struct's size up to its alignment, so the padding after the last scalar
+    // is what makes the Rust size the shader's.
+    assert_eq!(std::mem::size_of::<ReconUniforms>(), 128);
     device.poll(wgpu::PollType::Poll).expect("device poll");
 }
 
@@ -190,6 +194,8 @@ fn the_gbuffer_pipelines_match_the_textures_sizing_allocates() {
         pass.set_pipeline(&image_quad.pipeline);
         pass.set_pipeline(&patch.pipeline);
         pass.set_pipeline(&patch.preview_pipeline);
+        pass.set_pipeline(&patch.surface_pipeline);
+        pass.set_pipeline(&patch.surface_preview_pipeline);
         pass.set_pipeline(&distorted_quad);
     }
     queue.submit([encoder.finish()]);
@@ -424,7 +430,7 @@ fn a_highlighted_point_with_a_surfel_shows_as_its_outline_and_not_its_dot() {
         "if !is_outlined(in) {",
         "out.back_facing = 1u;",
         "let outline = (selected || hovered) && edge_px < outline_width_px();",
-        "if !outline && (!drawn || in.back_facing != 0u) {",
+        "if !outline && (!drawn || in.back_facing != 0u || in.marched != 0u) {",
         "let opacity = select(uniforms.patch_opacity * in.alpha, 1.0, outline);",
     ] {
         assert!(

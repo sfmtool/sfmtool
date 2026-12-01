@@ -31,9 +31,13 @@ struct ReconUniforms {
     // or FILTER_HIDE. Read only where a word carries the bit.
     filter_mode: u32,
     // 1 when the patch pass draws this node's surfels (its point style is
-    // Patches and the patch opacity is above 0): points.wgsl then leaves out
+    // Squares or Patches and the patch opacity is above 0): points.wgsl then leaves out
     // the splat of each point whose mask word carries MASK_HAS_SURFEL.
     points_as_patches: u32,
+    // 1 when this node's style is Patches: patch.wgsl draws its measured
+    // patch surfaces by the march (fs_surface) and leaves them out of the flat
+    // squares. 0 under Squares, which draws every patch as its square.
+    patch_surfaces: u32,
 }
 
 // Pick ID tags (bits 31..30), matching `PICK_TAG_*` in

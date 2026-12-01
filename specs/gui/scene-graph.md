@@ -61,7 +61,7 @@ Scene (root, implicit)
 │   │   ├── IMG_0001.jpg          ← per-image rows (virtualized)
 │   │   └── …
 │   ├── Points (1,204,551 · 12 at ∞)  ← fixed group node
-│   │     Style [Dots|Patches]       ← the point style selector, only with patch data
+│   │     Style [Dots|Squares|Patches]  ← the point style selector, only with patch data
 │   │   ├── ▸ selected: pt3d_a1b2c3_88231   ← selection/hover rows only
 │   │   └── ▸ hovered:  pt3d_a1b2c3_10442
 │   ├── Measurements (4)           ← the stored measurements, when there are any
@@ -153,7 +153,7 @@ pub struct SceneNode {
     pub show_points: bool,           // group eyes
     pub show_camera_images: bool,
     pub show_points_at_infinity: bool,
-    pub point_style: PointStyle,     // Dots | Patches; see "Point style"
+    pub point_style: PointStyle,     // Dots | Squares | Patches; see "Point style"
     pub tint: NodeTint,              // Original | Tint(&'static TintColor)
 }
 
@@ -202,37 +202,51 @@ same function. Nothing else is allowed to spell the rule out again.
 
 ### Point style
 
-Dots and patches are two ways of drawing the same 3D points, so a node has one
-**point style**, `PointStyle::Dots` or `PointStyle::Patches`, rather than a
-layer for each. The Points eye, and the HUD's Points checkbox over every node,
-decide whether the points are drawn; the style decides how. There is no third
-style that draws both: a point is drawn once.
+Dots, squares and patches are three ways of drawing the same 3D points, so a
+node has one **point style**, `PointStyle::Dots`, `PointStyle::Squares` or
+`PointStyle::Patches`, rather than a layer for each. The Points eye, and the
+HUD's Points checkbox over every node, decide whether the points are drawn;
+the style decides how. There is no style that draws a point twice.
 
 - **Dots** draws every point as a round splat
   ([point-cloud-rendering.md](point-cloud-rendering.md)).
-- **Patches** draws each point that has a patch as its patch surfel
-  ([patch-rendering.md](patch-rendering.md)) and every point without one as a
-  dot. A point has a patch when the node's patch atlas packed a surfel for it:
-  a nonzero row of `patch_u_halfvec_xyz` and a bitmap row that is not all zero
-  (an all-zero bitmap row is how a point with no stored patch is written; see
-  [patch-rendering.md](patch-rendering.md)). A
-  node with no patch data, such as one an edit has removed it from, draws every
-  point as a dot under this style, and so does every node while the HUD's
-  patch opacity is 0, because a surfel at no opacity would show nothing yet
-  still write depth and pick ids.
+- **Squares** draws each point that has a patch as its flat, textured square,
+  its surfel ([patch-rendering.md](patch-rendering.md)), and every point
+  without one as a dot. A point has a patch when the node's patch atlas packed
+  a surfel for it: a nonzero row of `patch_u_halfvec_xyz` and a bitmap row that
+  is not all zero (an all-zero bitmap row is how a point with no stored patch
+  is written; see [patch-rendering.md](patch-rendering.md)).
+- **Patches** draws each point that has a patch as its patch: a finite point
+  whose [patch surface](../formats/sfmr-file-format.md#patch-surface-optional-version-18)
+  is measured as that surface, ray-marched
+  ([patch-rendering.md § Measured patch surfaces](patch-rendering.md#measured-patch-surfaces)),
+  and every other patch as its square, as Squares draws it; every point without
+  a patch as a dot. On a node with no measured patch surface Squares and
+  Patches draw the same.
+- Under Squares and Patches, a node with no patch data, such as one an edit has
+  removed it from, draws every point as a dot, and so does every node while
+  the HUD's patch opacity is 0, because a surfel at no opacity would show
+  nothing yet still write depth and pick ids.
 - **A node starts in the style its file draws best**: Patches when the file
   carries patch frames and bitmaps (`SceneNode::has_patch_data`), Dots
   otherwise (`PointStyle::for_reconstruction`, when the node is made). An edit
   never changes the style: a conversion that adds patch data leaves the node in
   Dots until the style is chosen.
-- **The Scene panel's Dots/Patches selector, under the Points row,** shows on a node
-  with patch data, the only kind on which the two styles draw differently, and
-  on no other; the wire's `set_reconstruction_display` takes `point_style`
-  (`"dots"` or `"patches"`) on any node. A change is logged as `Point style of
-  <label>: Patches`.
+- **The names on the wire** are `"dots"`, `"squares"` and `"patches"`
+  (`PointStyle::wire_name`). `"patches"` names the style that draws each patch
+  as fully as the node's data describes it, so a file with no measured surface
+  still opens as `"patches"`, and a caller that set `"patches"` to see textured
+  patches sees them, with any measured surface drawn as that surface; a caller
+  that wants every patch flat asks for `"squares"`.
+- **The Scene panel's Dots/Squares/Patches selector, under the Points row,**
+  shows on a node with patch data, the only kind on which the styles draw
+  differently, and on no other; the wire's `set_reconstruction_display` takes
+  `point_style` on any node. A change is logged as `Point style of <label>:
+  Squares`, with the selector's word.
 - **The HUD's Patches section** (opacity, size, edge cutoff) is drawn while
-  some node draws patches, its style Patches and its patch data present
-  (`SceneNode::draws_patches`), since its sliders govern nothing otherwise.
+  some node draws patches, its style Squares or Patches and its patch data
+  present (`SceneNode::draws_patches`), since its sliders govern nothing
+  otherwise. It governs the measured surfaces as it governs the squares.
 
 A point drawn as its surfel is still the point: a click on the surfel picks it,
 the Track Table filter's dimmed draw dims it, and the eraser brush's reds tint
@@ -245,7 +259,8 @@ over that geometry at reduced opacity
 ([patch-rendering.md](patch-rendering.md#picking-hover-selection)).
 
 The two passes agree through two values. `NodeDisplay::points_as_patches` is
-the style composed with the opacity in one place (`NodeDisplay::of`): the patch
+the style (Squares or Patches) composed with the opacity in one place
+(`NodeDisplay::of`): the patch
 pass draws a node only while it is on (`ReconResources::draws_surfels`, with the
 Points eye), and it reaches the point shader as the per-recon uniform of the
 same name. Which points have a surfel is a bit in the point buffer's mask word,
@@ -254,7 +269,11 @@ same name. Which points have a surfel is a bit in the point buffer's mask word,
 writer on every entry it writes after that), so a point whose patch the upload
 could not pack, past the GPU's atlas limit, keeps its dot. The point shader
 leaves out the splat of a point whose word carries the bit while the uniform is
-on.
+on. Which of the two patch styles is in force is a third value,
+`NodeDisplay::patch_surfaces` (Patches), which reaches the patch shader as the
+per-recon uniform of the same name: it decides whether a measured patch is
+drawn by the march or as its square, and nothing about which points have a
+dot.
 
 **Interactivity** is a separate per-node switch (`interactive`, default on),
 following the Blender-outliner eye/cursor pairing. With it off, the node's
@@ -590,8 +609,8 @@ fixed-height for virtualization.
   controls, the same whichever state it is in: `👁 Show reconstruction`,
   `👁 Show camera images`, `👁 Show points`,
   `∞ Show points at infinity`, `S Solo` and `🖱 Interactive`. The point style
-  selector's two buttons are words, and are named by them, `Dots` and
-  `Patches`. The selection
+  selector's three buttons are words, and are named by them, `Dots`,
+  `Squares` and `Patches`. The selection
   accent bar and the tint swatch are *painted* rather than written: no bundled proportional glyph
   is a vertical bar, and a painted rect answers no pointer hit — which is what
   keeps it from competing with the row-wide click target.
@@ -693,22 +712,24 @@ posed, how many, and why the cluster-patches file will not do) is
 `AppState::image_menu`, read once per node and frame before either place draws.
 
 **Points group row** — `[▸] [👁] Points (1,204,551 · 12 at ∞) [∞]`, then on a
-node with patch data the line `Style [Dots|Patches]`
+node with patch data the line `Style [Dots|Squares|Patches]`
 - Eye drives `show_points`, the node's points in whichever style they are
   drawn; an inline `∞` mini-toggle drives `show_points_at_infinity` when the
   recon has infinity points. A point at infinity follows the style like any
   other, and the mini-toggle hides it in either, its surfel with its dot
   ([patch-rendering.md](patch-rendering.md#points-at-infinity)).
 - On a node with patch data, the **point style selector** is a line of its own
-  under the row, indented as the row's children are: a weak `Style` and two
-  selectable buttons, `Dots` and `Patches`, the node's own style lit, a click on
-  the other choosing it (see "Point style"). It is drawn directly under the
+  under the row, indented as the row's children are: a weak `Style` and three
+  selectable buttons, `Dots`, `Squares` and `Patches`, the node's own style
+  lit, a click on another choosing it (see "Point style"). The line's items sit
+  3 px apart rather than at the panel's usual spacing, so the three buttons fit
+  the panel's default width whole. It is drawn directly under the
   row whether or not the group is expanded, so when it is, the selection and
   hover rows come after it: the selector is a control of the row, not a row of
   the selection list. The group is built from `CollapsingState`'s toggle button
   and `show_body_indented` rather than `show_header(..).body(..)`, which leaves
   no place between the header and the body. The selector has its own line
-  because the word `Points`, the `∞` toggle and the two buttons do not fit one
+  because the word `Points`, the `∞` toggle and the buttons do not fit one
   line of the panel's default width (227 px in a 1280 x 720 window) without
   eliding the word. There is no separate Patches row.
 - The `∞` mini-toggle sits at the row's visible right edge (the clip rect, since
@@ -1056,7 +1077,8 @@ tint_color: vec4<f32>     // rgb = tint in linear light, a = strength; a = 0 →
 show_infinity: f32        // global HUD ∞ toggle AND node.show_points_at_infinity
 preview_s: f32            // the camera model proposal's preview blend
 filter_mode: u32          // FILTER_DIM | FILTER_HIDE, for the Track Table filter
-points_as_patches: u32    // style Patches AND patch opacity above 0
+points_as_patches: u32    // style Squares or Patches AND patch opacity above 0
+patch_surfaces: u32       // style Patches: measured patch surfaces are marched
 ```
 
 `show_infinity` is per-recon rather than global (where it started) because the
@@ -1066,7 +1088,8 @@ indices, and therefore pick ids, stay unfiltered. `points_as_patches` is a
 uniform for the same reason: the dots a node's surfels replace are left out in
 the point shader ("Point style"). The whole-layer toggles *are* separate draws,
 so effective visibility for them is resolved on the CPU by skipping that node in
-that pass, and the patch pass skips a node whose `points_as_patches` is off.
+that pass, and the patch pass skips a node whose `points_as_patches` is off; the
+patch surface draw also skips a node whose `patch_surfaces` is off.
 
 **Binding mechanism (implemented): one small uniform buffer per node, bound in
 a per-recon bind group** — not one buffer sliced by dynamic offsets. Three of
@@ -1656,13 +1679,13 @@ bundle from `retain_nodes` on the next frame.
   disabled without feature indexes).
 - **The point style**: a node made from a file with patch frames and bitmaps
   starts in Patches, and one with neither or with frames alone in Dots; the
-  Dots/Patches selector is drawn under the Points row on a node with patch data
-  and on no other; at the panel's default width (227 px) both of its buttons
-  and the `∞` toggle lie inside the panel and the word `Points` is drawn whole,
-  left of the toggle; with the group expanded and a point selected, the
-  selector's line lies between the Points row and the `selected:` row; a click
-  on the other style sets it and
-  logs `Point style of <label>: Dots`, and a click on the style in force logs
+  Dots/Squares/Patches selector is drawn under the Points row on a node with
+  patch data and on no other; at the panel's default width (227 px) all three
+  of its buttons and the `∞` toggle lie inside the panel and the word `Points`
+  is drawn whole, left of the toggle; with the group expanded and a point
+  selected, the selector's line lies between the Points row and the
+  `selected:` row; a click on another style sets it and logs `Point style of
+  <label>: Squares` or `: Dots`, and a click on the style in force logs
   nothing (`scene_graph/tests.rs`). In the renderer, exactly the points the
   atlas packed a surfel for carry `MASK_HAS_SURFEL` after a fresh upload, after
   a kept atlas and under a mark the mask writer writes over them, a deleted

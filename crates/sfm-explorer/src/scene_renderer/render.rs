@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use super::gpu_types::BG_COLOR;
+use super::gpu_types::{BG_COLOR, BOX_VERTICES};
 use super::recon::ReconResources;
 use super::SceneRenderer;
 
@@ -15,6 +15,13 @@ pub(super) const FIRST_DRAW: Range<u32> = 0..4;
 /// The vertices of the dimmed draw: the same four corners again, marked as
 /// the dimmed draw's, for the points the filter dims and nothing else.
 pub(super) const DIMMED_DRAW: Range<u32> = 4..8;
+
+/// The vertices of the patch surface pipelines' first draw, of the box corner
+/// buffer (`gpu_types::BOX_CORNERS`): one box.
+pub(super) const SURFACE_FIRST_DRAW: Range<u32> = 0..BOX_VERTICES;
+/// The vertices of their dimmed draw: the same box again, marked as the
+/// dimmed draw's.
+pub(super) const SURFACE_DIMMED_DRAW: Range<u32> = BOX_VERTICES..2 * BOX_VERTICES;
 
 impl SceneRenderer {
     /// Draw every drawn node's point splats as the draw of `vertices`: the
@@ -81,18 +88,32 @@ impl SceneRenderer {
 
     /// Draw every drawn node's patch surfels as the draw of `vertices`, by
     /// the rule of [`Self::draw_points`], through `pipelines`: the surfel
-    /// pipeline and its preview variant, or the hidden-outline pair, which
-    /// read the same buffers and bind group.
+    /// pipeline and its preview variant or the hidden-outline pair, which read
+    /// the splat corner buffer, or the patch surface pair, which reads the box
+    /// corner buffer; all of them read the same instance buffers and bind
+    /// group.
+    ///
+    /// The patch surface pair draws only the nodes whose style is Patches: it
+    /// draws nothing on a node in Squares.
     fn draw_patches<'p>(
         &self,
         pass: &mut wgpu::RenderPass<'p>,
-        pipelines: (&Option<wgpu::RenderPipeline>, &Option<wgpu::RenderPipeline>),
+        pipelines: PatchPipelines<'_>,
         vertices: Range<u32>,
         dimmed_only: bool,
     ) {
-        if let ((Some(pipeline), Some(preview_pipeline)), Some(corners)) =
-            (pipelines, &self.splat_corner_buffer)
-        {
+        let (pipelines, corners, surfaces_only) = match pipelines {
+            PatchPipelines::Surfels(pipelines) => (pipelines, &self.splat_corner_buffer, false),
+            PatchPipelines::Surfaces => (
+                (
+                    &self.patch_surface_pipeline,
+                    &self.patch_surface_preview_pipeline,
+                ),
+                &self.box_corner_buffer,
+                true,
+            ),
+        };
+        if let ((Some(pipeline), Some(preview_pipeline)), Some(corners)) = (pipelines, corners) {
             pass.set_vertex_buffer(0, corners.slice(..));
             // A node draws surfels under its points' group eye, when its
             // style asks for them; the point pass leaves out the splats they
@@ -100,6 +121,7 @@ impl SceneRenderer {
             for bundle in self
                 .drawn(ReconResources::draws_surfels)
                 .filter(|b| !dimmed_only || b.draws_dimmed())
+                .filter(|b| !surfaces_only || b.display.patch_surfaces)
             {
                 // The base's atlas, then the additions' own: two draws
                 // in one pass, and nothing in the shader tells them
@@ -138,6 +160,21 @@ impl SceneRenderer {
             }
         }
     }
+}
+
+/// Which pipelines [`SceneRenderer::draw_patches`] draws a node's patches
+/// through.
+enum PatchPipelines<'a> {
+    /// A pair of surfel pipelines, the plain one and the camera model
+    /// proposal preview's, which read the splat corner buffer.
+    Surfels(
+        (
+            &'a Option<wgpu::RenderPipeline>,
+            &'a Option<wgpu::RenderPipeline>,
+        ),
+    ),
+    /// The patch surface pair, which reads the box corner buffer.
+    Surfaces,
 }
 
 impl SceneRenderer {
@@ -409,11 +446,20 @@ impl SceneRenderer {
             // PICK_TAG_POINT | point pick index so clicks select the patch's
             // point. The global Points toggle governs it as it governs the
             // splats: surfels are a way of drawing points.
+            // The measured patch surfaces of the nodes in the Patches style
+            // follow, marched inside their boxes; the surfel pipeline leaves
+            // them out on those nodes.
             if show_points {
                 self.draw_patches(
                     &mut pass,
-                    (&self.patch_pipeline, &self.patch_preview_pipeline),
+                    PatchPipelines::Surfels((&self.patch_pipeline, &self.patch_preview_pipeline)),
                     FIRST_DRAW,
+                    false,
+                );
+                self.draw_patches(
+                    &mut pass,
+                    PatchPipelines::Surfaces,
+                    SURFACE_FIRST_DRAW,
                     false,
                 );
             }
@@ -429,8 +475,14 @@ impl SceneRenderer {
                 self.draw_points(&mut pass, DIMMED_DRAW, true);
                 self.draw_patches(
                     &mut pass,
-                    (&self.patch_pipeline, &self.patch_preview_pipeline),
+                    PatchPipelines::Surfels((&self.patch_pipeline, &self.patch_preview_pipeline)),
                     DIMMED_DRAW,
+                    true,
+                );
+                self.draw_patches(
+                    &mut pass,
+                    PatchPipelines::Surfaces,
+                    SURFACE_DIMMED_DRAW,
                     true,
                 );
             }
@@ -522,7 +574,17 @@ impl SceneRenderer {
         );
         // Both draws: a called-out point the Track Table's filter dims is
         // drawn by the dimmed draw alone, as its surfel is.
-        self.draw_patches(&mut pass, pipelines, FIRST_DRAW, false);
-        self.draw_patches(&mut pass, pipelines, DIMMED_DRAW, true);
+        self.draw_patches(
+            &mut pass,
+            PatchPipelines::Surfels(pipelines),
+            FIRST_DRAW,
+            false,
+        );
+        self.draw_patches(
+            &mut pass,
+            PatchPipelines::Surfels(pipelines),
+            DIMMED_DRAW,
+            true,
+        );
     }
 }

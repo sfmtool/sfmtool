@@ -1650,7 +1650,7 @@ the count.
 { "reconstruction_label": "global", "visible": false }
 { "reconstruction_label": "global", "tint": "Sky Blue" }  // TINT_PALETTE name, or null
 { "reconstruction_label": "global", "show_points": true, "show_camera_images": false }
-{ "reconstruction_label": "global", "point_style": "patches" }  // or "dots"
+{ "reconstruction_label": "global", "point_style": "patches" }  // or "squares", "dots"
 ```
 
 Every field is one of `SceneNode`'s own, and every omitted one is left alone.
@@ -1663,15 +1663,20 @@ rather than a free colour, for the reason the palette is fixed in the first
 place. The tint is resolved **before** any field is written, so a refused call
 has not applied the rest of itself on the way out.
 
-`point_style` is the Scene panel's Dots/Patches selector
+`point_style` is the Scene panel's Dots/Squares/Patches selector
 ([scene-graph.md](scene-graph.md#point-style)): `"dots"` draws every point as a
-dot, `"patches"` each point that has a patch as its patch and the rest as dots.
-Any other string is refused at the parse. It is settable on a reconstruction
-with no patch data, where `"patches"` draws every point as a dot, for the
-reason a layer's eye is settable with nothing to draw: refusing it would make an
-agent check for patch data before choosing how a reconstruction is drawn. A
-change is logged under `Scene` as the selector logs it, `Point style of
-<label>: Patches`.
+dot; `"squares"` each point that has a patch as its flat, textured square and
+the rest as dots; `"patches"` the same, except that a finite point whose patch
+surface is measured is drawn as that surface
+([patch-rendering.md](patch-rendering.md#measured-patch-surfaces)). On a
+reconstruction with no measured patch surface `"squares"` and `"patches"` draw
+the same, which is why `"patches"` is the name a file with patch data opens
+in. Any other string is refused at the parse. It is settable on a
+reconstruction with no patch data, where `"squares"` and `"patches"` draw every
+point as a dot, for the reason a layer's eye is settable with nothing to draw:
+refusing it would make an agent check for patch data before choosing how a
+reconstruction is drawn. A change is logged under `Scene` as the selector logs
+it, `Point style of <label>: Squares`.
 
 ### `set_reconstruction_transform` / `set_reconstruction_transform_from_patch` / `bake_reconstruction_transform`
 
@@ -7021,13 +7026,14 @@ where a test hands no host over.
 - **Solo**: it moves rather than accumulating, leaves the selection alone, and
   keeps `visible` and `drawn` distinguishable.
 - **A refusal is atomic**: an unknown tint lists the palette and leaves the
-  call's other fields unapplied, and a `point_style` other than `"dots"` and
-  `"patches"` is refused at the parse, before anything is applied.
+  call's other fields unapplied, and a `point_style` other than `"dots"`,
+  `"squares"` and `"patches"` is refused at the parse, before anything is
+  applied.
 - **`point_style` round-trips**: a reconstruction with no patch data reads
-  `"dots"` in `get_scene`, takes `"patches"` and `"dots"` through
+  `"dots"` in `get_scene`, takes `"patches"`, `"squares"` and `"dots"` through
   `set_reconstruction_display`, reads each back in the reply, which is its
   `get_scene` entry, leaves the other reconstruction's style alone, and logs
-  `Point style of <label>: Patches` and `: Dots`; the scene entry has no
+  `Point style of <label>: Patches`, `: Squares` and `: Dots`; the scene entry has no
   `show_patches`, and the setter refuses one.
 - **`get_image_detail_display` returns the defaults on a fresh state**, with
   `intrinsics.enabled` true, `feature_size_px` null and `overlay_mode`

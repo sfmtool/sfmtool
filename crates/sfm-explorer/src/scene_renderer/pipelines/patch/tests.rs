@@ -149,7 +149,7 @@ fn the_patch_shader_declares_the_read_this_module_mirrors() {
         "return PatchTexel(mean.rgb, mean.a, coverage);",
         "let texel = patch_texel(page, vec2<u32>(col, row), in.uv);",
         "let drawn = texel.coverage >= PATCH_COVERAGE_TO_DRAW && texel.alpha >= uniforms.alpha_cutoff;",
-        "if !outline && (!drawn || in.back_facing != 0u) {",
+        "if !outline && (!drawn || in.back_facing != 0u || in.marched != 0u) {",
         "var rgb = mix(texel.rgb, recon.tint_color.rgb, recon.tint_color.a);",
     ] {
         assert!(
@@ -288,4 +288,67 @@ fn a_tile_with_no_colour_draws_nothing() {
         assert_eq!(texel.rgb, [0.0; 3]);
         assert!(!drawn(texel, 0.0));
     }
+}
+
+/// A noop device with or without the early depth test feature, which the noop
+/// adapter offers along with every other.
+fn device(features: wgpu::Features) -> wgpu::Device {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::NOOP,
+        backend_options: wgpu::BackendOptions {
+            noop: wgpu::NoopBackendOptions::enabled(),
+            ..Default::default()
+        },
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("noop adapter");
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        ..Default::default()
+    }))
+    .expect("noop device")
+    .0
+}
+
+/// The march's fragment stage declares the early depth test exactly where the
+/// device has the feature, and the shader validates either way: with the
+/// declaration on a device that has it (Vulkan), and without it on one that
+/// does not (DirectX 12, Metal), where the declaration would be refused.
+#[test]
+fn the_march_declares_its_early_depth_test_only_where_the_device_has_it() {
+    let declared = super::surface_shader_source(true);
+    let plain = super::surface_shader_source(false);
+    assert_eq!(
+        declared
+            .matches("@fragment @early_depth_test(less_equal)\nfn fs_surface(")
+            .count(),
+        1
+    );
+    assert!(!plain.contains("@early_depth_test"));
+    assert_eq!(
+        declared.replace(" @early_depth_test(less_equal)", ""),
+        plain
+    );
+
+    for features in [
+        wgpu::Features::SHADER_EARLY_DEPTH_TEST,
+        wgpu::Features::empty(),
+    ] {
+        let device = device(features);
+        let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        super::create(&device);
+        let error = pollster::block_on(errors.pop());
+        assert!(error.is_none(), "{features:?}: {error:?}");
+    }
+    // Without the feature, the declared source is refused: the check above
+    // would catch a source that declared it regardless.
+    let device = device(wgpu::Features::empty());
+    let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let _refused = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("declared without the feature"),
+        source: wgpu::ShaderSource::Wgsl(declared.into()),
+    });
+    assert!(pollster::block_on(errors.pop()).is_some());
 }

@@ -91,8 +91,9 @@ impl SceneRenderer {
     /// when that atlas is still the right one. `false` when it is not, and the
     /// caller must rebuild.
     ///
-    /// Reusable means the tiles are the same pixels (the bitmap column, by
-    /// pointer) and the same points pack into the same slots -- both of which
+    /// Reusable means the tiles are the same pixels and heights (the bitmap
+    /// and patch surface columns, by pointer) and the same points pack into
+    /// the same slots -- both of which
     /// hold across every edit the viewer has, and neither of which is assumed:
     /// a `false` here is a correct full rebuild, not a failure.
     fn repack_patches(
@@ -119,6 +120,16 @@ impl SceneRenderer {
         if !Arc::ptr_eq(bitmaps, &patch.uploaded_bitmaps) {
             return false;
         }
+        // The height atlas is the other half of the tiles: the same patch
+        // surface column, by pointer, or none on either side.
+        let same_surface = match (&point_set.patch_surface, &patch.uploaded_surface) {
+            (Some(now), Some(then)) => Arc::ptr_eq(now, then),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same_surface {
+            return false;
+        }
         let packed = packed_points(point_set, u_halfvecs, v_halfvecs, bitmaps);
         // The slot a tile sits in is its position in this list, so an atlas
         // built from a different list addresses different tiles.
@@ -130,21 +141,15 @@ impl SceneRenderer {
             .iter()
             .enumerate()
             .map(|(slot, &point)| {
-                let i = point as usize;
-                let p = &point_set.points[i];
-                PatchInstance {
-                    center: [
-                        p.position.x as f32,
-                        p.position.y as f32,
-                        p.position.z as f32,
-                    ],
-                    w: p.w as f32,
-                    u_halfvec: [u_halfvecs[[i, 0]], u_halfvecs[[i, 1]], u_halfvecs[[i, 2]]],
-                    _pad0: 0.0,
-                    v_halfvec: [v_halfvecs[[i, 0]], v_halfvecs[[i, 1]], v_halfvecs[[i, 2]]],
-                    atlas_layer: slot as u32,
-                    point_index: point,
-                }
+                let surface = marched_surface(point_set, point as usize, bitmaps);
+                patch_instance(
+                    point_set,
+                    (u_halfvecs, v_halfvecs),
+                    point,
+                    slot as u32,
+                    point,
+                    surface.as_ref(),
+                )
             })
             .collect();
         patch.instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -316,27 +321,49 @@ impl SceneRenderer {
         );
         drop(tiles_phase);
 
+        // The height atlas: the same grid as the colour atlas, one height code
+        // per texel, holding the rows the march reads for each measured
+        // patch and zeros for every other cell, which nothing reads.
+        let mut heights_phase = progress.detail_phase("heights");
+        let surfaces: Vec<Option<MarchedSurface>> = point_indices
+            .iter()
+            .take(patch_count_clamped as usize)
+            .map(|&point| marched_surface(point_set, point as usize, bitmaps))
+            .collect();
+        let height_texture = height_atlas(
+            device,
+            queue,
+            &surfaces,
+            AtlasGrid {
+                resolution,
+                cols,
+                patches_per_page,
+                width: atlas_width,
+                height: atlas_height,
+                pages: num_pages,
+            },
+        );
+        progress_note!(
+            heights_phase,
+            "{} marched",
+            surfaces.iter().filter(|s| s.is_some()).count()
+        );
+        drop(heights_phase);
+
         let instances_phase = progress.detail_phase("instances");
         let instances: Vec<PatchInstance> = point_indices
             .iter()
             .enumerate()
             .take(patch_count_clamped as usize)
             .map(|(slot, &point)| {
-                let i = point as usize;
-                let p = &point_set.points[i];
-                PatchInstance {
-                    center: [
-                        p.position.x as f32,
-                        p.position.y as f32,
-                        p.position.z as f32,
-                    ],
-                    w: p.w as f32,
-                    u_halfvec: [u_halfvecs[[i, 0]], u_halfvecs[[i, 1]], u_halfvecs[[i, 2]]],
-                    _pad0: 0.0,
-                    v_halfvec: [v_halfvecs[[i, 0]], v_halfvecs[[i, 1]], v_halfvecs[[i, 2]]],
-                    atlas_layer: slot as u32,
-                    point_index: index_offset + point,
-                }
+                patch_instance(
+                    point_set,
+                    (u_halfvecs, v_halfvecs),
+                    point,
+                    slot as u32,
+                    index_offset + point,
+                    surfaces[slot].as_ref(),
+                )
             })
             .collect();
         drop(instances_phase);
@@ -367,6 +394,10 @@ impl SceneRenderer {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
+        let height_view = height_texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
 
         // Per-recon uniform buffer: `PatchUniforms` carries this atlas's grid.
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -394,6 +425,10 @@ impl SceneRenderer {
                     resource: wgpu::BindingResource::TextureView(&texture_view),
                 },
                 wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&height_view),
+                },
+                wgpu::BindGroupEntry {
                     binding: 3,
                     resource: bundle.uniform_buffer.as_entire_binding(),
                 },
@@ -406,6 +441,7 @@ impl SceneRenderer {
             alive_buffer,
             slot_of_point,
             uploaded_bitmaps: Arc::clone(bitmaps),
+            uploaded_surface: point_set.patch_surface.clone(),
             // The clamped list, so a node whose patches did not all fit is
             // compared against what the atlas actually holds.
             packed_points: point_indices
@@ -413,6 +449,7 @@ impl SceneRenderer {
                 .take(patch_count_clamped as usize)
                 .collect(),
             atlas_texture: texture,
+            height_texture,
             uniform_buffer,
             bind_group,
             count: patch_count_clamped,
@@ -509,4 +546,180 @@ fn packed_points(
         })
         .map(|i| i as u32)
         .collect()
+}
+
+/// What the march reads for one measured patch: its height codes, row-major,
+/// with every texel the march does not read as the surface stored as excluded,
+/// and the lowest and highest height among the rest.
+///
+/// A texel is read as the surface where its code is included and its bitmap
+/// texel carries colour: a texel whose alpha is `0` has no colour to draw
+/// (`specs/formats/sfmr-file-format.md` §
+/// "`points3d/patch_bitmaps_y_x_rgba`"), so the march passes through it as it
+/// passes through an excluded texel. Folding that into the codes here costs
+/// the shader no second atlas read per cell.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct MarchedSurface {
+    /// `R * R` height codes, `-128` where the march finds no surface.
+    pub(super) codes: Vec<i8>,
+    /// The lowest and highest height of the other texels in half-extents, or
+    /// `(0, 0)` where there are none, which the march then never hits.
+    pub(super) height_range: (f32, f32),
+}
+
+/// The surface the march reads for point `point`, or `None` for a patch drawn
+/// as its flat square under every style.
+///
+/// A patch is marched when its point is finite and its patch surface is
+/// measured at the bitmaps' resolution. A point at infinity is drawn flat: its
+/// measured codes are only `0` and excluded, and its bitmap's alpha already
+/// leaves the excluded texels out of the square. An unmeasured patch is the
+/// flat square by definition. The format requires the patch surface's
+/// resolution to equal the bitmaps' wherever a file stores both; an in-memory
+/// reconstruction that breaks that is drawn flat rather than read past a row.
+pub(super) fn marched_surface(
+    point_set: &sfmtool_core::PointSet,
+    point: usize,
+    bitmaps: &ndarray::Array4<u8>,
+) -> Option<MarchedSurface> {
+    let surface = point_set.patch_surface.as_ref()?;
+    let r = bitmaps.shape()[1];
+    if surface.resolution != r
+        || point >= surface.height_codes_y_x.shape()[0]
+        || point_set.points.get(point)?.w == 0.0
+        || surface.status_of(point) != Some(sfmtool_core::PatchSurfaceStatus::Measured)
+    {
+        return None;
+    }
+    let row = surface.height_codes_y_x.index_axis(ndarray::Axis(0), point);
+    let alphas = bitmaps.slice(ndarray::s![point, .., .., 3]);
+    let codes: Vec<i8> = row
+        .iter()
+        .zip(alphas.iter().copied())
+        .map(|(&code, alpha)| {
+            if alpha == 0 {
+                PATCH_HEIGHT_EXCLUDED
+            } else {
+                code
+            }
+        })
+        .collect();
+    let heights = sfmtool_core::reconstruction::PatchSurfaceHeights::from_codes(&codes, r)?;
+    let (low, high) = (0..r * r)
+        .filter_map(|i| heights.texel_height(i))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| {
+            (l.min(x), h.max(x))
+        });
+    let height_range = if low <= high {
+        (low as f32, high as f32)
+    } else {
+        (0.0, 0.0)
+    };
+    Some(MarchedSurface {
+        codes,
+        height_range,
+    })
+}
+
+/// The code of an excluded texel (`PATCH_HEIGHT_EXCLUDED` in the format
+/// crate), which the shader tests for as `-128`.
+const PATCH_HEIGHT_EXCLUDED: i8 = -128;
+
+/// One surfel's instance: its point's frame, its atlas slot and pick index,
+/// and, for a marched patch, its height range.
+fn patch_instance(
+    point_set: &sfmtool_core::PointSet,
+    (u_halfvecs, v_halfvecs): (&ndarray::Array2<f32>, &ndarray::Array2<f32>),
+    point: u32,
+    slot: u32,
+    point_index: u32,
+    surface: Option<&MarchedSurface>,
+) -> PatchInstance {
+    let i = point as usize;
+    let p = &point_set.points[i];
+    let (height_min, height_max) = surface.map_or((0.0, 0.0), |s| s.height_range);
+    PatchInstance {
+        center: [
+            p.position.x as f32,
+            p.position.y as f32,
+            p.position.z as f32,
+        ],
+        w: p.w as f32,
+        u_halfvec: [u_halfvecs[[i, 0]], u_halfvecs[[i, 1]], u_halfvecs[[i, 2]]],
+        height_min,
+        v_halfvec: [v_halfvecs[[i, 0]], v_halfvecs[[i, 1]], v_halfvecs[[i, 2]]],
+        atlas_layer: slot,
+        point_index,
+        height_max,
+        measured: u32::from(surface.is_some()),
+        _pad0: 0,
+    }
+}
+
+/// The colour atlas's grid, which the height atlas shares cell for cell.
+#[derive(Debug, Clone, Copy)]
+struct AtlasGrid {
+    resolution: u32,
+    cols: u32,
+    patches_per_page: u32,
+    width: u32,
+    height: u32,
+    pages: u32,
+}
+
+/// The height atlas: an `R8Sint` texture array on the colour atlas's grid,
+/// filled a band at a time as the colour atlas is, with each marched patch's
+/// codes in its slot's cell. With no marched patch it is one texel, since the
+/// bind group needs a texture and nothing reads it.
+fn height_atlas(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    surfaces: &[Option<MarchedSurface>],
+    grid: AtlasGrid,
+) -> wgpu::Texture {
+    let any = surfaces.iter().any(Option::is_some);
+    let (width, height, pages) = if any {
+        (grid.width, grid.height, grid.pages)
+    } else {
+        (1, 1, 1)
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("patch height atlas"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: pages,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Sint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    if !any {
+        return texture;
+    }
+    let mut band = Band::single_byte(grid.width, grid.resolution);
+    let blank = vec![0u8; (grid.resolution * grid.resolution) as usize];
+    for (slot, surface) in surfaces.iter().enumerate() {
+        let idx_in_page = slot as u32 % grid.patches_per_page;
+        let col = idx_in_page % grid.cols;
+        match surface {
+            Some(surface) => band.place_single_byte(col, bytemuck::cast_slice(&surface.codes)),
+            None => band.place_single_byte(col, &blank),
+        }
+        if col + 1 == grid.cols || slot + 1 == surfaces.len() {
+            band.blank_from(col + 1);
+            write_band(
+                queue,
+                &texture,
+                &band,
+                slot as u32 / grid.patches_per_page,
+                idx_in_page / grid.cols,
+                grid.resolution,
+            );
+        }
+    }
+    texture
 }

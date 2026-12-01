@@ -1,0 +1,430 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The patch surface march, mirrored on the CPU.
+//!
+//! The noop device runs no shader, so `fs_surface` in `patch.wgsl` is pinned
+//! by its lines and mirrored here in `f32`, the precision the shader computes
+//! in. The mirror is checked against the surface as the core reads it
+//! (`PatchSurfaceHeights::height_at`, the format's default reading), walked in
+//! fine steps along the same rays: where the brute walk finds the ray passing
+//! from above the surface to below it, the march finds the same place.
+
+use sfmtool_core::reconstruction::PatchSurfaceHeights;
+
+const SHADER: &str = include_str!("../../../shaders/patch.wgsl");
+
+/// `EXCLUDED_CODE` in `patch.wgsl`.
+const EXCLUDED: i8 = -128;
+/// `ROOT_BISECTIONS` in `patch.wgsl`.
+const ROOT_BISECTIONS: i32 = 20;
+
+/// The lines of `fs_surface` and its helpers that the mirror below follows.
+#[test]
+fn the_patch_shader_declares_the_march_this_module_mirrors() {
+    for line in [
+        "const EXCLUDED_CODE: i32 = -128;",
+        "const ROOT_BISECTIONS: i32 = 20;",
+        "return c * (32.0 + abs(c)) / 20193.0;",
+        "return vec3<f32>(a.x * b.x, a.x * b.y + a.y * b.x, a.y * b.y);",
+        "return c.x + s * (c.y + s * (c.z + s * c.w));",
+        "let s_in = max(max(max(t_near.x, t_near.y), t_near.z), 0.0);",
+        "let s_out = min(min(t_far.x, t_far.y), t_far.z);",
+        "let g_o = vec2<f32>((o.x + 1.0) * 0.5 * r - 0.5, (1.0 - o.y) * 0.5 * r - 0.5);",
+        "let dg = vec2<f32>(d.x * 0.5 * r, -d.y * 0.5 * r);",
+        "var cell = vec2<i32>(clamp(floor(g_in), vec2<f32>(-1.0), vec2<f32>(r - 1.0)));",
+        "for (var i = 0; i < 2 * side + 4; i++) {",
+        "let sx = (f32(cell.x + select(0, 1, dg.x > 0.0)) - g_o.x) / dg.x;",
+        "let sy = (f32(cell.y + select(0, 1, dg.y > 0.0)) - g_o.y) / dg.y;",
+        "let s_exit = min(min(sx, sy), s_out);",
+        "let x0 = clamp(cell.x, 0, side - 1);",
+        "let x1 = clamp(cell.x + 1, 0, side - 1);",
+        "let y0 = clamp(cell.y, 0, side - 1);",
+        "let y1 = clamp(cell.y + 1, 0, side - 1);",
+        "let f0 = g_o + s_cur * dg - vec2<f32>(cell);",
+        "let z0 = o.z + s_cur * d.z;",
+        "let big_n = h.x * w00 + h.y * w10 + h.z * w01 + h.w * w11;",
+        "let big_w = m.x * w00 + m.y * w10 + m.z * w01 + m.w * w11;",
+        "big_n.x - z0 * big_w.x,",
+        "big_n.y - z0 * big_w.y - d.z * big_w.x,",
+        "big_n.z - z0 * big_w.z - d.z * big_w.y,",
+        "-d.z * big_w.z,",
+        "let cx = clamp((0.5 - f0.x) / dg.x, 0.0, span);",
+        "let cy = clamp((0.5 - f0.y) / dg.y, 0.0, span);",
+        "let mid = f0 + 0.5 * (a + b) * dg;",
+        "let east = mid.x >= 0.5;",
+        "let south = mid.y >= 0.5;",
+        "if g_lo < 0.0 && g_hi >= 0.0 {",
+        "if cubic_at(c, mid) < 0.0 {",
+        "let uv = clamp((g_o + s_hit * dg + 0.5) / r, vec2<f32>(0.0), vec2<f32>(1.0));",
+    ] {
+        assert!(
+            SHADER.lines().any(|l| l.trim() == line),
+            "patch.wgsl does not declare `{line}`"
+        );
+    }
+}
+
+fn height_of_code(code: i8) -> f32 {
+    let c = code as f32;
+    c * (32.0 + c.abs()) / 20193.0
+}
+
+fn off_zero(x: f32) -> f32 {
+    if x.abs() < 1e-30 {
+        if x >= 0.0 {
+            1e-30
+        } else {
+            -1e-30
+        }
+    } else {
+        x
+    }
+}
+
+fn linear_product(a: [f32; 2], b: [f32; 2]) -> [f32; 3] {
+    [a[0] * b[0], a[0] * b[1] + a[1] * b[0], a[1] * b[1]]
+}
+
+fn cubic_at(c: [f32; 4], s: f32) -> f32 {
+    c[0] + s * (c[1] + s * (c[2] + s * c[3]))
+}
+
+/// `first_rise` in `patch.wgsl`.
+fn first_rise(c: [f32; 4], a: f32, b: f32) -> Option<f32> {
+    let mut cuts = [b, b];
+    let (qa, qb, qc) = (3.0 * c[3], 2.0 * c[2], c[1]);
+    if qa.abs() > 1e-20 {
+        let disc = qb * qb - 4.0 * qa * qc;
+        if disc > 0.0 {
+            let root = disc.sqrt();
+            let qq = -0.5 * (qb + if qb >= 0.0 { root } else { -root });
+            let r1 = qq / qa;
+            let r2 = if qq != 0.0 { qc / qq } else { b };
+            cuts = [r1.min(r2), r1.max(r2)];
+        }
+    } else if qb.abs() > 1e-20 {
+        cuts = [-qc / qb, b];
+    }
+    let mut lo = a;
+    // The three pieces of the shader, ending at the two cuts and at `b`.
+    for hi in [cuts[0].clamp(a, b), cuts[1].clamp(a, b), b] {
+        if hi > lo {
+            if cubic_at(c, lo) < 0.0 && cubic_at(c, hi) >= 0.0 {
+                let (mut x0, mut x1) = (lo, hi);
+                for _ in 0..ROOT_BISECTIONS {
+                    let mid = 0.5 * (x0 + x1);
+                    if cubic_at(c, mid) < 0.0 {
+                        x0 = mid;
+                    } else {
+                        x1 = mid;
+                    }
+                }
+                return Some(x1);
+            }
+            lo = hi;
+        }
+    }
+    None
+}
+
+/// `fs_surface`'s march over one field of `r × r` codes, for the ray
+/// `o + σ d`: the `σ` of its hit, or `None` where it misses.
+fn march(codes: &[i8], r: usize, o: [f32; 3], d: [f32; 3], h_range: (f32, f32)) -> Option<f32> {
+    let d = d.map(off_zero);
+    let lo = [-1.0, -1.0, h_range.0];
+    let hi = [1.0, 1.0, h_range.1];
+    let mut s_in = 0.0f32;
+    let mut s_out = f32::INFINITY;
+    for k in 0..3 {
+        let t1 = (lo[k] - o[k]) / d[k];
+        let t2 = (hi[k] - o[k]) / d[k];
+        s_in = s_in.max(t1.min(t2));
+        s_out = s_out.min(t1.max(t2));
+    }
+    if s_out <= s_in {
+        return None;
+    }
+    let side = r as i32;
+    let rf = r as f32;
+    let g_o = [(o[0] + 1.0) * 0.5 * rf - 0.5, (1.0 - o[1]) * 0.5 * rf - 0.5];
+    let dg = [d[0] * 0.5 * rf, -d[1] * 0.5 * rf];
+    let g_in = [g_o[0] + s_in * dg[0], g_o[1] + s_in * dg[1]];
+    let mut cell = [
+        g_in[0].floor().clamp(-1.0, rf - 1.0) as i32,
+        g_in[1].floor().clamp(-1.0, rf - 1.0) as i32,
+    ];
+    let step = [
+        if dg[0] > 0.0 { 1 } else { -1 },
+        if dg[1] > 0.0 { 1 } else { -1 },
+    ];
+    let code = |x: i32, y: i32| codes[y as usize * r + x as usize];
+    let mut s_cur = s_in;
+    for _ in 0..2 * side + 4 {
+        let sx = ((cell[0] + i32::from(dg[0] > 0.0)) as f32 - g_o[0]) / dg[0];
+        let sy = ((cell[1] + i32::from(dg[1] > 0.0)) as f32 - g_o[1]) / dg[1];
+        let s_exit = sx.min(sy).min(s_out);
+        let x0 = cell[0].clamp(0, side - 1);
+        let x1 = (cell[0] + 1).clamp(0, side - 1);
+        let y0 = cell[1].clamp(0, side - 1);
+        let y1 = (cell[1] + 1).clamp(0, side - 1);
+        let c = [code(x0, y0), code(x1, y0), code(x0, y1), code(x1, y1)];
+        let included = c.map(|c| c != EXCLUDED);
+        if included.iter().any(|&i| i) && s_exit > s_cur {
+            let m = included.map(f32::from);
+            let h = [0, 1, 2, 3].map(|k| m[k] * height_of_code(c[k]));
+            let span = s_exit - s_cur;
+            let f0 = [
+                g_o[0] + s_cur * dg[0] - cell[0] as f32,
+                g_o[1] + s_cur * dg[1] - cell[1] as f32,
+            ];
+            let z0 = o[2] + s_cur * d[2];
+            let x_lo = [1.0 - f0[0], -dg[0]];
+            let x_hi = [f0[0], dg[0]];
+            let y_lo = [1.0 - f0[1], -dg[1]];
+            let y_hi = [f0[1], dg[1]];
+            let w = [
+                linear_product(x_lo, y_lo),
+                linear_product(x_hi, y_lo),
+                linear_product(x_lo, y_hi),
+                linear_product(x_hi, y_hi),
+            ];
+            let sum = |k: [f32; 4]| {
+                [0, 1, 2].map(|j| k[0] * w[0][j] + k[1] * w[1][j] + k[2] * w[2][j] + k[3] * w[3][j])
+            };
+            let big_n = sum(h);
+            let big_w = sum(m);
+            let g = [
+                big_n[0] - z0 * big_w[0],
+                big_n[1] - z0 * big_w[1] - d[2] * big_w[0],
+                big_n[2] - z0 * big_w[2] - d[2] * big_w[1],
+                -d[2] * big_w[2],
+            ];
+            let mut cuts = [span, span];
+            if !included.iter().all(|&i| i) {
+                let cx = ((0.5 - f0[0]) / dg[0]).clamp(0.0, span);
+                let cy = ((0.5 - f0[1]) / dg[1]).clamp(0.0, span);
+                cuts = [cx.min(cy), cx.max(cy)];
+            }
+            let mut a = 0.0;
+            // The three pieces of the shader, ending at the two cuts and at
+            // `span`.
+            for b in [cuts[0], cuts[1], span] {
+                if b > a {
+                    let mid = [f0[0] + 0.5 * (a + b) * dg[0], f0[1] + 0.5 * (a + b) * dg[1]];
+                    let east = mid[0] >= 0.5;
+                    let south = mid[1] >= 0.5;
+                    let own = included[usize::from(east) + 2 * usize::from(south)];
+                    if own {
+                        if let Some(e) = first_rise(g, a, b) {
+                            return Some(s_cur + e);
+                        }
+                    }
+                    a = b;
+                }
+            }
+        }
+        if s_exit >= s_out {
+            break;
+        }
+        if sx <= sy {
+            cell[0] += step[0];
+        } else {
+            cell[1] += step[1];
+        }
+        if cell[0] < -1 || cell[0] > side - 1 || cell[1] < -1 || cell[1] > side - 1 {
+            break;
+        }
+        s_cur = s_exit;
+    }
+    None
+}
+
+/// The first place along `o + σ d`, from `σ = 0` until the ray leaves the
+/// square's column, where the ray passes from above the surface to on or below
+/// it, both sides on the surface, in steps of `step`: `(σ before, σ after)`.
+fn brute_hit(
+    heights: &PatchSurfaceHeights,
+    o: [f32; 3],
+    d: [f32; 3],
+    step: f64,
+) -> Option<(f64, f64)> {
+    let at = |s: f64| {
+        let p = [0, 1, 2].map(|k| o[k] as f64 + s * d[k] as f64);
+        (p, heights.height_at(p[0], p[1]))
+    };
+    let mut previous: Option<f64> = None;
+    let mut s = 0.0;
+    while s < 4.0 {
+        let (p, surface) = at(s);
+        let above = surface.map(|(h, _)| p[2] - h);
+        if let (Some(before), Some(now)) = (previous, above) {
+            if before > 0.0 && now <= 0.0 {
+                return Some((s - step, s));
+            }
+        }
+        previous = above;
+        s += step;
+    }
+    None
+}
+
+/// A small deterministic generator, so the fields and rays are the same on
+/// every run.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> f32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 40) as f32) / ((1u64 << 24) as f32)
+    }
+
+    fn between(&mut self, a: f32, b: f32) -> f32 {
+        a + (b - a) * self.next()
+    }
+}
+
+/// An `r × r` field: a smooth surface with a ridge, and, with `holes`, about
+/// one texel in seven excluded.
+fn field(r: usize, rng: &mut Lcg, holes: bool) -> Vec<i8> {
+    let (a, b, c) = (
+        rng.between(-0.4, 0.4),
+        rng.between(-0.4, 0.4),
+        rng.between(1.0, 4.0),
+    );
+    (0..r * r)
+        .map(|i| {
+            let (x, y) = (i % r, i / r);
+            let s = (2 * x + 1) as f32 / r as f32 - 1.0;
+            let t = 1.0 - (2 * y + 1) as f32 / r as f32;
+            if holes && rng.next() < 0.15 {
+                return EXCLUDED;
+            }
+            let h = a * s * t + b * (c * s).sin() * (0.5 * c * t).cos();
+            sfmtool_sfmr_format::encode_patch_height(h.clamp(-1.0, 1.0) as f64)
+                .expect("a height in range")
+        })
+        .collect()
+}
+
+/// Rays from above and beside the patch toward a point near its square, as
+/// the boxes' fragments see them: the ray starts at the camera, `σ = 0`.
+fn rays(rng: &mut Lcg, count: usize) -> Vec<([f32; 3], [f32; 3])> {
+    (0..count)
+        .map(|_| {
+            let camera = [
+                rng.between(-2.5, 2.5),
+                rng.between(-2.5, 2.5),
+                rng.between(0.6, 3.0),
+            ];
+            let target = [
+                rng.between(-1.2, 1.2),
+                rng.between(-1.2, 1.2),
+                rng.between(-0.6, 0.2),
+            ];
+            let d = [0, 1, 2].map(|k| target[k] - camera[k]);
+            (camera, d)
+        })
+        .collect()
+}
+
+/// Run the march and the brute walk over `fields` fields and `per_field` rays
+/// each; return how many rays hit and the worst disagreement in `σ` between
+/// the two, after asserting that they agree on which rays hit.
+fn compare(holes: bool, seed: u64, fields: usize, per_field: usize) -> (usize, f64) {
+    const R: usize = 8;
+    const STEP: f64 = 1e-4;
+    let mut rng = Lcg(seed);
+    let mut hits = 0;
+    let mut worst = 0.0f64;
+    for f in 0..fields {
+        let codes = field(R, &mut rng, holes);
+        let heights = PatchSurfaceHeights::from_codes(&codes, R).expect("a field");
+        let included: Vec<f32> = codes
+            .iter()
+            .filter(|&&c| c != EXCLUDED)
+            .map(|&c| height_of_code(c))
+            .collect();
+        let low = included.iter().copied().fold(f32::INFINITY, f32::min);
+        let high = included.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        // The box's padding, BOX_PADDING in patch.wgsl.
+        let range = (low - 1e-3, high + 1e-3);
+        for (r, (o, d)) in rays(&mut rng, per_field).into_iter().enumerate() {
+            let marched = march(&codes, R, o, d, range);
+            let walked = brute_hit(&heights, o, d, STEP);
+            match (marched, walked) {
+                (Some(s), Some((before, after))) => {
+                    hits += 1;
+                    let miss = if (s as f64) < before {
+                        before - s as f64
+                    } else if (s as f64) > after {
+                        s as f64 - after
+                    } else {
+                        0.0
+                    };
+                    worst = worst.max(miss);
+                }
+                (None, None) => {}
+                (marched, walked) => panic!(
+                    "field {f}, ray {r}: the march found {marched:?}, the walk {walked:?} \
+                     (o {o:?}, d {d:?})"
+                ),
+            }
+        }
+    }
+    (hits, worst)
+}
+
+/// On fields with every texel included, the march hits where the surface
+/// is, and misses where it is not.
+#[test]
+fn the_march_finds_the_surface_the_core_reads() {
+    let (hits, worst) = compare(false, 7, 12, 60);
+    assert!(
+        hits > 200,
+        "only {hits} rays hit: the rays do not test the march"
+    );
+    assert!(worst < 2e-4, "the march's hit is {worst} off the walk's");
+}
+
+/// With excluded texels the ray passes through their squares, and the
+/// surface beside them is the renormalised interpolation of the included
+/// corners, as the core reads it.
+#[test]
+fn the_march_passes_through_excluded_texels_as_the_core_reads_them() {
+    let (hits, worst) = compare(true, 11, 12, 60);
+    assert!(
+        hits > 150,
+        "only {hits} rays hit: the rays do not test the march"
+    );
+    assert!(worst < 2e-4, "the march's hit is {worst} off the walk's");
+}
+
+/// A ray that starts below the surface and stays there finds nothing: only
+/// a crossing from above is a hit, so the underside is not drawn.
+#[test]
+fn the_march_finds_no_hit_from_below() {
+    let codes = vec![0i8; 64];
+    // From under the flat square, looking up through it.
+    let hit = march(
+        &codes,
+        8,
+        [0.1, 0.2, -2.0],
+        [0.05, -0.1, 4.0],
+        (-1e-3, 1e-3),
+    );
+    assert_eq!(hit, None);
+    // The same ray reversed, from above, hits the square at height 0.
+    let hit = march(
+        &codes,
+        8,
+        [0.3, 0.0, 2.0],
+        [-0.05, 0.1, -4.0],
+        (-1e-3, 1e-3),
+    )
+    .expect("a hit from above");
+    assert!((2.0 - 4.0 * hit).abs() < 1e-4, "hit at sigma {hit}");
+}

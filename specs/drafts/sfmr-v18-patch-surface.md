@@ -53,6 +53,10 @@ and out of them by `SfmrReconstruction::to_patch_surfaces` and
 Patch Surfaces* and the wire's `convert_to_patch_surfaces` and
 `drop_patch_surfaces` call
 ([core/reconstruction/patch-surface.md](../core/reconstruction/patch-surface.md)).
+SfM Explorer's Patches point style draws each measured patch surface as that
+surface, ray-marched, and its Squares style draws every patch as its flat
+square
+([gui/patch-rendering.md § Measured patch surfaces](../gui/patch-rendering.md#measured-patch-surfaces)).
 What remains:
 
 1. **A measured surface from the bench.** The masked-plane normal on a bench
@@ -98,9 +102,7 @@ What remains:
    surface, and reads its alpha-0 texels as black ([Alpha 0 texels in the
    consumers](#alpha-0-texels-in-the-consumers)). The new view's stored row is
    read through the surface; the search is not.
-6. **The viewer** ([A consumer: the viewer's point
-   style](#a-consumer-the-viewers-point-style)).
-7. **The release notes line**, in the release that ships version 18: the
+6. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is
@@ -196,19 +198,6 @@ the arrays changes for it. It affects three things:
 - **The centre texels stay included.** The square stays centred on the
   point, so an asymmetric region can reach far to one side of the point but
   must contain a centre texel.
-
-## A consumer: the viewer's point style
-
-SfM Explorer's point style today is Dots or Patches (`PointStyle::Dots`,
-`PointStyle::Patches`; `point_style` `"dots"` or `"patches"` on
-`set_reconstruction_display` and in `get_scene`), Patches drawing each point
-that has a patch as its flat, textured square
-([gui/scene-graph.md](../gui/scene-graph.md#point-style)). The viewer is
-planned to offer Dots, Squares and Patches: Squares draws what Patches draws
-today, and Patches draws each patch as its included texels displaced by
-their heights. The existing style name and its wire value then change
-meaning, which the viewer's own spec will have to settle; a file whose every
-patch is unmeasured draws the same under both.
 
 ## Open questions
 

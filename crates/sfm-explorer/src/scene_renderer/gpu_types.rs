@@ -66,6 +66,11 @@ pub(super) struct ReconUniforms {
     /// point is drawn once, as its surfel or as its dot. 0 draws every point as
     /// a splat.
     pub(crate) points_as_patches: u32,
+    /// 1 when this node's style is Patches (`NodeDisplay::patch_surfaces`):
+    /// its measured patch surfaces are drawn by the march, and the flat
+    /// squares pass leaves them out. 0 draws every patch as its flat square.
+    pub(crate) patch_surfaces: u32,
+    pub(crate) _pad: [u32; 3],
 }
 
 /// [`ReconUniforms::filter_mode`] for a node whose rejected points are dimmed:
@@ -368,8 +373,14 @@ pub(super) struct ImageQuadInstance {
 /// `atlas_layer` is the compacted cell index into the patch texture atlas
 /// (patch-less points are skipped, so it is *not* the point index);
 /// `point_index` is carried separately so picking resolves to the point.
+///
+/// A measured patch surface is drawn by the patch surface pipeline instead,
+/// under the Patches style: a box around the square, from `height_min` to
+/// `height_max` along the normal, inside which the fragment shader marches the
+/// view ray through the height atlas (`specs/gui/patch-rendering.md` §
+/// "Measured patch surfaces").
 #[repr(C)]
-#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct PatchInstance {
     /// World position (unit direction when `w == 0`).
     pub(crate) center: [f32; 3],
@@ -377,13 +388,22 @@ pub(super) struct PatchInstance {
     pub(crate) w: f32,
     /// World-space u axis × half-extent.
     pub(crate) u_halfvec: [f32; 3],
-    pub(crate) _pad0: f32,
+    /// The lowest height of the texels the march reads as the surface, in
+    /// half-extents along the normal; `0` where `measured` is `0`.
+    pub(crate) height_min: f32,
     /// World-space v axis × half-extent.
     pub(crate) v_halfvec: [f32; 3],
     /// Compacted cell index into the patch atlas (page decoded in the shader).
     pub(crate) atlas_layer: u32,
     /// Global `recon.points` index, for the pick buffer.
     pub(crate) point_index: u32,
+    /// The highest such height; `0` where `measured` is `0`.
+    pub(crate) height_max: f32,
+    /// 1 for a finite point whose patch surface is measured, whose rows the
+    /// height atlas holds: the Patches style draws it by the march, and the
+    /// flat squares pass leaves it out. 0 for every other patch.
+    pub(crate) measured: u32,
+    pub(crate) _pad0: u32,
 }
 
 /// One surfel slot's row of the camera model proposal's preview: the target
@@ -797,6 +817,58 @@ pub(super) const SPLAT_CORNER_LAYOUT: wgpu::VertexBufferLayout<'static> =
             },
         ],
     };
+
+/// The vertices of one box of the patch surface pipeline: six faces of two
+/// triangles each (`vs_surface` in `patch.wgsl` builds each from its index).
+pub(super) const BOX_VERTICES: u32 = 36;
+
+/// One vertex of the box the patch surface pipeline draws around a measured
+/// patch: its index within the box, which `vs_surface` builds the vertex
+/// from, and the draw it belongs to, as [`SplatCorner::dimmed`] carries it
+/// for the surfels and for the same reason: vertex data, never `vertex_index`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct BoxCorner {
+    pub(crate) index: u32,
+    pub(crate) dimmed: u32,
+}
+
+/// The box corner buffer's contents: one box's vertices for the first draw
+/// (`render::SURFACE_FIRST_DRAW`), then the same again for the dimmed draw
+/// (`render::SURFACE_DIMMED_DRAW`).
+pub(super) const BOX_CORNERS: [BoxCorner; 2 * BOX_VERTICES as usize] = {
+    let mut corners = [BoxCorner {
+        index: 0,
+        dimmed: 0,
+    }; 2 * BOX_VERTICES as usize];
+    let mut i = 0;
+    while i < corners.len() {
+        corners[i] = BoxCorner {
+            index: i as u32 % BOX_VERTICES,
+            dimmed: i as u32 / BOX_VERTICES,
+        };
+        i += 1;
+    }
+    corners
+};
+
+/// The vertex layout of [`BoxCorner`], slot 0 of the patch surface pipelines.
+pub(super) const BOX_CORNER_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: size_of::<BoxCorner>() as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &[
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Uint32,
+            offset: 0,
+            shader_location: 0,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Uint32,
+            offset: 4,
+            shader_location: DIMMED_DRAW_LOCATION,
+        },
+    ],
+};
 
 /// Slot 0 of the instanced scene pipelines other than the point and patch
 /// ones: the static unit quad in `PointPipelineResources::quad_vertex_buffer`,

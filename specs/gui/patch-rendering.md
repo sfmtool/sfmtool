@@ -6,7 +6,9 @@ small square of surface stored with a 3D point in the `.sfmr` file: a frame (the
 point's position and two in-plane half-extent vectors, whose cross product is
 the normal) and an RGBA bitmap of what the surface looks like there. The viewer
 draws one surfel for each point that has both. A reconstruction that carries
-frames but no bitmaps draws no patches.
+frames but no bitmaps draws no patches. Under the Patches point style a point
+whose patch surface is measured is drawn as that surface instead, ray-marched
+inside a box around its square ([Measured patch surfaces](#measured-patch-surfaces)).
 
 The point-splat renderer draws each 3D point as a camera-facing round billboard
 (see [point-cloud-rendering.md](point-cloud-rendering.md)). A patch adds the
@@ -35,6 +37,7 @@ as columnar per-3D-point arrays parallel to `points`:
 | `points[i].position` | `Point3<f64>` | patch **center** (not stored on the patch — it *is* the point) |
 | `points[i].w` | `f64` | `1.0` finite, `0.0` at infinity |
 | `points[i].normal` | `Vector3<f32>` | outward normal (`= normalize(u × v)`) |
+| `patch_surface` | `Option<Arc<PatchSurfaceColumns>>` | per point, its height codes `(P, R, R)` and status; a measured patch is drawn by the march ([Measured patch surfaces](#measured-patch-surfaces)) |
 
 Key facts that shape the design:
 
@@ -89,10 +92,13 @@ struct PatchInstance {
     center: [f32; 3],       // world position (unit direction when w == 0)
     w: f32,                  // 1.0 finite, 0.0 at infinity
     u_halfvec: [f32; 3],     // world-space u axis × half-extent
-    _pad0: f32,
+    height_min: f32,         // a marched patch's lowest included height
     v_halfvec: [f32; 3],     // world-space v axis × half-extent
     atlas_layer: u32,        // page-packed index into the patch texture array
     point_index: u32,        // global recon.points index — for picking (see below)
+    height_max: f32,         // a marched patch's highest included height
+    measured: u32,           // 1: the Patches style draws it by the march
+    _pad0: u32,
 }
 ```
 
@@ -367,14 +373,210 @@ with a `log::warn` — only reachable at extreme counts.
 
 ---
 
+## Measured patch surfaces
+
+A point whose [patch surface](../formats/sfmr-file-format.md#patch-surface-optional-version-18)
+is measured has more than a flat square: a height field over the square's
+`R × R` texels, some of them excluded. Under the **Patches** point style
+([scene-graph.md § Point style](scene-graph.md#point-style)) the viewer draws
+such a patch as its surface. Under **Squares** it draws it as its square, as it
+draws every patch. On a node with no measured patch surface the two styles draw
+the same.
+
+The surface is drawn by **ray marching**: for each patch a simple box is
+rasterized, and its fragment stage follows the view ray through the patch's
+height field in the patch's own coordinates, discards the fragments whose ray
+misses, and writes the colour, depth and pick id of the hit. Tessellating each
+patch into a displaced grid would draw the same picture, but the work goes
+where the precedents for many small, separately oriented primitives put it:
+surface splatting, molecular viewers' sphere and cylinder impostors and relief
+mapping inside an extruded prism each rasterize a proxy and intersect per
+pixel, writing depth. A patch is a small, shallow field, and a ray crosses
+few of its cells.
+
+### What is marched
+
+`upload::patches::marched_surface` decides it per point when the atlas is
+built, and records it in the instance (`PatchInstance::measured`,
+`height_min`, `height_max`). A patch is marched when its point is finite, its
+status is `measured`, and the patch surface's resolution is the bitmaps'
+(which the format requires wherever a file stores both; an in-memory
+reconstruction that breaks it is drawn flat rather than read past a row). Every
+other patch is drawn as its square under both styles:
+
+- **An unmeasured patch** is the flat square by definition.
+- **A point at infinity** has only `0` and excluded codes, and its bitmap's
+  alpha already leaves its excluded texels out of the square
+  ([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)).
+
+The **height atlas** holds the marched patches' codes: an `R8Sint` texture
+array on the colour atlas's grid, cell for cell, filled a row of cells at a
+time as the colour atlas is (`upload/atlas.rs`), bound at binding 2 beside it.
+A cell of a patch that is not marched holds zeros, which nothing reads; with
+no marched patch the texture is a single texel. Each marched patch's codes go
+in with every texel whose bitmap colour has alpha `0` stored as excluded: the
+bitmap carries no colour there, so the march passes through it as it passes
+through an excluded texel, and folding that into the codes costs the shader
+no second atlas read per cell. `height_min` and `height_max` are the lowest and
+highest height of the texels left included, in half-extents; a patch with
+none left is marched and draws nothing, as the format says of a patch whose
+every texel is excluded.
+
+The atlas is kept across a new base only while the patch surface column is
+the same, by pointer, as the bitmap column is (`repack_patches`); an edit that
+resamples a measured patch hands over a new column, and both atlases are built
+again.
+
+### The box
+
+`vs_surface` (and `vs_surface_preview` on the node a camera model proposal's
+preview is on, which moves the frame as the surfel's preview moves it) builds
+each patch's box from the **box corner buffer** (`gpu_types::BOX_CORNERS`):
+36 vertices, six faces of two triangles, for the first draw, and the same 36
+marked as the Track Table filter's dimmed draw, as the splat corner buffer
+marks its corners. The patch frame is `u`, `v` and `n`, the unit normal scaled
+to the half-extent `√|u × v|`, so a point at patch coordinates `(s, t, h)` is
+`centre + s u + t v + h n`. The box is `s, t ∈ [−1, 1]` and
+`h ∈ [height_min − 10⁻³, height_max + 10⁻³]`; the padding gives a patch whose
+included texels share one height a segment for the ray to find it in.
+
+- **The faces drawn.** The camera is taken into patch coordinates (the rows of
+  the inverse of `[u v n]`). A face is drawn when the camera is outside the box
+  on its side, so the faces drawn cover the box's silhouette exactly once and
+  each of their fragments is where its ray enters the box.
+- **The camera inside.** Within four near distances of the box, along any of
+  its axes, the camera counts as inside it: a face that close could cross the
+  near plane and lose the fragments behind the cut. Face 0 is then a quad
+  facing the camera just past the near plane (`1.001` near distances away, 16
+  times that across, enough to fill any view), with the view's axes read off
+  `view_proj`, and the other faces are not drawn. Every ray from the camera is
+  rasterized once on the quad and starts its march there.
+- **From below.** A camera at or below `height_min` sees only the surface's
+  underside, which is not drawn, as a surfel's back is not: the box is a
+  clipped vertex.
+- A deleted point, a point the Track Table filter leaves out of this draw, and
+  every box of a node in Squares (`ReconUniforms::patch_surfaces` is 0) are
+  clipped vertices too. The patch surface draw also skips a node whose style is
+  not Patches on the CPU (`render::PatchPipelines::Surfaces`).
+
+The rasterized point is passed to the fragment stage in patch coordinates and
+in clip space, and the camera in both, flat. Both are affine in world
+position, so perspective-correct interpolation gives each fragment its own
+exactly.
+
+### The march
+
+`fs_surface` follows the ray `o + σ d`, with `o` the rasterized point and `d`
+from the camera to it, so `σ = 0` at the fragment and `−1` at the camera. It is
+clipped to the box, and starts no nearer than `σ = 0`.
+
+- **The surface** is the format's default reading of the field
+  ([formats/sfmr-file-format.md § Between texel centres](../formats/sfmr-file-format.md#between-texel-centres)),
+  as `PatchSurfaceHeights::height_at` in the core reads it: bilinear in
+  `(s, t)` between the texel centres, an excluded corner's weight dropped and
+  the rest renormalised, clamped to the outermost centres over the half texel
+  between them and the square's edge, and on the surface only where the texel
+  nearest the point is included.
+- **The cell walk.** In grid coordinates `g = ((s + 1) R/2 − 1/2,
+  (1 − t) R/2 − 1/2)` texel `(y, x)` has its centre at `(x, y)`, and a **cell**
+  is the square between four texel centres. Cells `−1` and `R − 1` are the
+  outer half texels, where the clamped corners make the surface constant
+  across. The ray visits the cells it crosses in order, a 2D DDA, at most
+  `2 (R + 1)` of them, so no cell is stepped over however steeply or shallowly
+  the ray crosses the patch.
+- **The cubic in a cell.** Along the ray inside a cell the fractions `fx`, `fy`
+  and the ray's height `z` are linear in `σ`. The surface's height is `N / W`,
+  `N` the included corners' heights weighted by their bilinear weights and `W`
+  those weights, each weight a product of two linear factors and so quadratic
+  in `σ`. The ray meets the surface where `N − z W = 0`, a cubic, whose sign is
+  that of the surface's height less the ray's wherever `W > 0`. A **hit** is
+  the first place it rises through zero: the ray passing from above the
+  surface to below it.
+- **Excluded corners.** Where a cell has an excluded corner it is cut at
+  `fx = 1/2` and `fy = 1/2` into the squares of its four texels, and a root
+  counts only in an included texel's square, where `W ≥ 1/4`. A ray crossing an
+  excluded texel's square finds nothing there and goes on. With all four
+  corners included `W = 1` across the cell and it is one piece.
+- **Finding the root.** Each piece is cut at the cubic's turning points, so
+  every stretch is monotone, and the first stretch that starts below zero and
+  ends at or above it is bisected 20 times. The answer is exact to `2⁻²⁰` of a
+  stretch, with no step size to choose and no thin feature a fixed step could
+  miss.
+- **From below.** A ray that starts under the surface never rises through zero
+  until it has been above it, so the underside is not drawn; a ray that passes
+  out from under an overhang and meets the surface from above draws that hit.
+
+`pipelines/patch/march_tests.rs` mirrors the march in `f32` on the CPU, pins
+the shader's lines it follows, and checks it against `PatchSurfaceHeights`
+walked in steps of `10⁻⁴` along hundreds of rays over random fields, with and
+without excluded texels: the two agree on which rays hit, and on where to
+within a step. The noop device runs no shader, so that is the check of the
+march itself.
+
+### The hit
+
+- **Colour.** The bitmap at the hit's place in the square, read by
+  `patch_texel` as a surfel reads it, tinted, taken to the failure colour by
+  the proposal's preview and replaced by the eraser brush's reds as a surfel's
+  is. The edge cutoff discards a hit whose texel's alpha is below it, as it
+  discards a surfel's fragment; the patch opacity and the filter's dim alpha
+  apply as they do to a surfel.
+- **Depth.** Clip space is affine in world position and the camera sits at
+  `σ = −1`, so the hit's clip position is `clip_frag + σ (clip_frag −
+  clip_cam)`. Its depth `z / w` is written as `@builtin(frag_depth)`, so
+  patches occlude each other and every other piece of geometry where their
+  surfaces are, and the linear depth target takes `−w`, as a surfel's does.
+- **Pick id.** `PICK_TAG_POINT | point_index`, so a click on the surface picks
+  its point, and Alt+click finds the surface's depth.
+
+### Early depth rejection
+
+A fragment stage that writes depth runs for every fragment rasterized, unless
+it declares which way it moves the depth: the march would otherwise run for
+every box fragment behind nearer geometry. The march never writes a depth
+nearer than its fragment's, since it starts at `σ = 0` and moves away from the
+camera, and under reversed-Z with the `Greater` test a farther point has a
+smaller depth. So `fs_surface` declares `@early_depth_test(less_equal)`: a
+fragment whose box face already fails the test fails at its hit too, and the
+test may run before the shader. wgpu 30 offers the declaration only on Vulkan
+and GLES (`wgpu::Features::SHADER_EARLY_DEPTH_TEST`), which is why the viewer
+prefers Vulkan on Windows
+([architecture.md § Platform Considerations](architecture.md#platform-specific-details)).
+`pipelines::patch::surface_shader_source` adds the declaration where the device
+has the feature and leaves it out where it does not (DirectX 12, Metal), where
+the picture is the same and the march runs for every box fragment.
+
+The march is the costly part of drawing patches: every box fragment that
+passes the depth test runs it, so a view crowded with large, overlapping
+measured patches costs far more in Patches than in Squares, which draws the
+same patches flat.
+
+### Outline, picking and the rest
+
+- **Outline.** A highlighted measured patch keeps its surfel for its outline
+  alone: the surfel pass draws the band along its square's edge, at the
+  square's depth, and discards every other fragment of it
+  (`VertexOutput::marched`), and the hidden-outline pass draws the band where
+  the scene hides it, as for any surfel. The surface itself is drawn in its
+  own colours.
+- **Picking, hover and selection** go through the point, as for a surfel.
+- **Anti-aliasing.** The G-buffer has one sample per pixel, so the surface's
+  silhouette and the edges of its excluded texels are hard, as a surfel's
+  edges and holes are.
+
+
+---
+
 ## UI controls
 
 Whether a node's points are drawn as patches is its **point style**, the
-Dots/Patches selector under the Scene panel's Points row
-([scene-graph.md](scene-graph.md#point-style)): under Patches the patch pass
-draws each point that has a surfel, and the point pass leaves out that point's
-splat, so each point is drawn once, as its patch or as its dot. A node opened
-from a file that carries a patch frame **and** bitmaps starts in Patches. There
+Dots/Squares/Patches selector under the Scene panel's Points row
+([scene-graph.md](scene-graph.md#point-style)): under Squares and Patches the
+patch pass draws each point that has a surfel, and the point pass leaves out
+that point's splat, so each point is drawn once, as its patch or as its dot.
+Patches draws a measured patch surface by the march and Squares as its square
+([Measured patch surfaces](#measured-patch-surfaces)). A node opened from a
+file that carries a patch frame **and** bitmaps starts in Patches. There
 is no patches toggle; the HUD's and the node's Points switches govern patches
 as they govern dots.
 

@@ -110,6 +110,7 @@ sfmtool/
 │   │   └── src/
 │   │       ├── main.rs           # Thin entry-point shim (calls into lib.rs)
 │   │       ├── lib.rs            # Winit event loop, wgpu setup, window/DPI plumbing
+│   │       ├── gpu_backend.rs    # The backend the window draws through, Vulkan before DX12 on Windows
 │   │       ├── app.rs            # Per-frame pipeline: uploads, render passes, egui pass
 │   │       ├── app_icon.rs       # The embedded window icons
 │   │       ├── dock.rs           # egui_dock Tab enum and TabViewer impl (10 panels)
@@ -336,11 +337,14 @@ Pass 1c: Image quads (pinhole instanced + distorted indexed)
   Input:  Image quad instances + thumbnail texture array atlas
   Output: Color + linear depth (0.0) + pick ID + hw depth
 
-Pass 1d: Patch surfels
-  Input:  Patch instance buffer + patch texture array atlas
+Pass 1d: Patch surfels, then the measured patch surfaces of nodes in Patches
+  Input:  Patch instance buffer + patch texture array atlas (+ the height
+          atlas and the box corner buffer for the surfaces, marched per
+          fragment)
   Output: Color + linear depth (negated) + pick ID (the patch's point) + hw depth
+          (a surface's at its hit, written by the fragment stage)
 
-Pass 1e: The Track Table filter's dimmed points and surfels
+Pass 1e: The Track Table filter's dimmed points, surfels and patch surfaces
   Input:  The instance buffers of Passes 1a and 1d, drawn again at DIM_ALPHA
   Output: Color + linear depth + pick ID + hw depth
 
@@ -739,7 +743,27 @@ eviction.
   since those frames are already a zoom gesture for the panels that handle DM
   and egui reads a Ctrl+wheel as a request to zoom the whole UI.
 - **DPI awareness**: `SetProcessDpiAwarenessContext` for per-monitor DPI
-- **Graphics backend**: DirectX 12 via wgpu
+- **Graphics backend**: Vulkan via wgpu where the machine has a hardware
+  Vulkan device, DirectX 12 otherwise (`gpu_backend::backend_preference`).
+  Vulkan comes first for one reason: the measured patch surfaces are
+  ray-marched in a fragment stage that writes the depth of its hit, and such a
+  stage keeps early depth rejection only if it declares which way it moves the
+  depth (`@early_depth_test(less_equal)`), which wgpu 30 offers on Vulkan and
+  GLES alone (`wgpu::Features::SHADER_EARLY_DEPTH_TEST`; see
+  [patch-rendering.md § Early depth rejection](patch-rendering.md#early-depth-rejection)).
+  Everything else the viewer draws is the same on both. The viewer falls back
+  to DirectX 12 when Vulkan gives no window surface, no adapter for it, only a
+  software adapter, or no device: a machine without a Vulkan driver, or a CI
+  runner with only the WARP software device behind DirectX 12, opens the
+  window as before (`gpu_backend::open_window_gpu`, which logs each refusal as
+  a warning and names the backend and adapter it opened on). On DirectX 12 the
+  march's shader is built without the declaration
+  (`pipelines::patch::surface_shader_source`), so it draws the same picture
+  with every box fragment running the march. `WGPU_BACKEND` does not choose
+  the backend here: the viewer names its backends itself. The fallback is
+  reached, for a check, by hiding the Vulkan driver from the loader: with
+  `VK_DRIVER_FILES` and `VK_ICD_FILENAMES` pointing at a file that does not
+  exist, Vulkan creates no surface and the viewer opens on DirectX 12.
 
 ### macOS
 
@@ -774,8 +798,10 @@ eviction.
   in `crates/sfm-explorer/Cargo.toml` name `dx12`, `vulkan` and `metal`), so
   there is nothing to fall back to: a machine carrying the Vulkan loader with
   no ICD behind it — a bare CI runner is the usual one — exits with status 1
-  at startup, with "Could not create the window's GPU surface" or "Could not
-  find a GPU adapter for the window", rather than degrading to software GL. Mesa's lavapipe is enough to run the viewer, and is what the
+  at startup, with "Could not open the window on a GPU: Vulkan: could not
+  create the window's GPU surface" or "... could not find a GPU adapter for the
+  window", rather than degrading to software GL. A software Vulkan device is
+  taken here, since no other backend remains. Mesa's lavapipe is enough to run the viewer, and is what the
   `ui-test-linux` CI job installs.
 - **Accessibility**: AT-SPI2 over D-Bus, published by AccessKit's Unix adapter,
   which egui-winit sets up. Unlike UI Automation and the AX API, this is not

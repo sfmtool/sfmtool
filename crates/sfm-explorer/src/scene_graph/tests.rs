@@ -516,8 +516,8 @@ fn a_node_starts_in_the_patches_style_only_when_its_file_carries_patch_data() {
     );
 }
 
-/// The Dots/Patches selector is drawn under the Points row on a node with patch data
-/// and on no other.
+/// The Dots/Squares/Patches selector is drawn under the Points row on a node
+/// with patch data and on no other.
 #[test]
 fn the_point_style_selector_appears_only_for_a_node_that_carries_patch_data() {
     let mut state = shared_shoot(2);
@@ -528,7 +528,7 @@ fn the_point_style_selector_appears_only_for_a_node_that_carries_patch_data() {
     give_patches(state.scene[1].recon_mut(), true);
     let (panel, _ctx) = settled(&mut state);
 
-    for style in [PointStyle::Dots, PointStyle::Patches] {
+    for style in PointStyle::ALL {
         assert!(
             panel.hit_rect(point_style_row_id(patched, style)).is_some(),
             "a node with patch bitmaps got no {style:?} button"
@@ -541,7 +541,7 @@ fn the_point_style_selector_appears_only_for_a_node_that_carries_patch_data() {
 }
 
 /// At the Scene panel's default width, 227 px in a 1280 x 720 window, the
-/// selector's two buttons sit whole inside the panel on their own line, and
+/// selector's three buttons sit whole inside the panel on their own line, and
 /// the Points row keeps the word "Points" whole, left of the ∞ toggle, which
 /// stays inside the panel. With points at infinity the label and the toggle
 /// are both drawn, and the intrinsics row above is wider than the panel, which
@@ -562,7 +562,7 @@ fn the_point_style_selector_stays_inside_a_narrow_panel() {
     let width = 227.0;
     painted_at_width(&mut panel, &ctx, &mut state, width);
     let painted = painted_at_width(&mut panel, &ctx, &mut state, width);
-    for style in [PointStyle::Dots, PointStyle::Patches] {
+    for style in PointStyle::ALL {
         let rect = panel
             .hit_rect(point_style_row_id(id, style))
             .unwrap_or_else(|| panic!("no {style:?} button"));
@@ -641,7 +641,7 @@ fn the_point_style_line_sits_between_the_points_row_and_the_selection_rows() {
     );
 }
 
-/// A click on the other style switches the node to it and logs the switch in
+/// A click on another style switches the node to it and logs the switch in
 /// the Scene panel's words; a click on the style already in force logs
 /// nothing.
 #[test]
@@ -675,6 +675,13 @@ fn clicking_a_point_style_sets_it_and_logs_it() {
         &mut panel,
         &ctx,
         &mut state,
+        point_style_row_id(id, PointStyle::Squares),
+    );
+    assert_eq!(state.scene[0].point_style, PointStyle::Squares);
+    click(
+        &mut panel,
+        &ctx,
+        &mut state,
         point_style_row_id(id, PointStyle::Dots),
     );
     assert_eq!(state.scene[0].point_style, PointStyle::Dots);
@@ -684,7 +691,13 @@ fn clicking_a_point_style_sets_it_and_logs_it() {
         .skip(rows)
         .map(|entry| entry.text.clone())
         .collect();
-    assert_eq!(logged, ["Point style of patched: Dots"]);
+    assert_eq!(
+        logged,
+        [
+            "Point style of patched: Squares",
+            "Point style of patched: Dots"
+        ]
+    );
 }
 
 /// Store the first `n` points of `recon` as points at infinity, along the

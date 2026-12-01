@@ -250,7 +250,7 @@ pub(crate) fn parse(
                     None => None,
                     Some(name) => Some(PointStyle::from_wire_name(&name).ok_or_else(|| {
                         args.error(format!(
-                            "does not know the point style {name:?} — expected dots or patches."
+                            "does not know the point style {name:?} — expected dots, squares or patches."
                         ))
                     })?),
                 },

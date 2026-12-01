@@ -169,6 +169,13 @@ pub(crate) struct SceneRenderer {
     /// The patch pipeline's variant for the node a camera model proposal's
     /// preview is on.
     patch_preview_pipeline: Option<wgpu::RenderPipeline>,
+    /// The measured patch surfaces of a node in the Patches style, marched
+    /// inside a box per patch, and the variant for the node a camera model
+    /// proposal's preview is on.
+    patch_surface_pipeline: Option<wgpu::RenderPipeline>,
+    patch_surface_preview_pipeline: Option<wgpu::RenderPipeline>,
+    /// The patch surface pipelines' slot 0, the boxes' vertices.
+    box_corner_buffer: Option<wgpu::Buffer>,
     /// The hidden part of each highlighted surfel's outline, after the EDL
     /// pass, and its variant for the node a proposal's preview is on.
     patch_hidden_outline_pipeline: Option<wgpu::RenderPipeline>,
@@ -293,6 +300,9 @@ impl SceneRenderer {
             image_quad_sampler: None,
             patch_pipeline: None,
             patch_preview_pipeline: None,
+            patch_surface_pipeline: None,
+            patch_surface_preview_pipeline: None,
+            box_corner_buffer: None,
             patch_hidden_outline_pipeline: None,
             patch_hidden_outline_preview_pipeline: None,
             outlined_surfel: false,
@@ -650,6 +660,9 @@ impl SceneRenderer {
         let pa = pipelines::patch::create(device);
         self.patch_pipeline = Some(pa.pipeline);
         self.patch_preview_pipeline = Some(pa.preview_pipeline);
+        self.patch_surface_pipeline = Some(pa.surface_pipeline);
+        self.patch_surface_preview_pipeline = Some(pa.surface_preview_pipeline);
+        self.box_corner_buffer = Some(pa.box_corner_buffer);
         self.patch_hidden_outline_pipeline = Some(pa.hidden_outline_pipeline);
         self.patch_hidden_outline_preview_pipeline = Some(pa.hidden_outline_preview_pipeline);
         self.patch_bind_group_layout = Some(pa.bind_group_layout);
