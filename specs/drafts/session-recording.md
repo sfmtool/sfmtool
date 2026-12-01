@@ -1292,7 +1292,7 @@ whether `content_xxh128` covers each:
 | What a save changes | When | In `content_xxh128` |
 |---------------------|------|---------------------|
 | `workspace.relative_path` | whenever the recording's directory is not at the same relative path from the workspace as the opened file's directory | yes: the format says "The `metadata_xxh128` includes the workspace configuration, so changing workspace paths will invalidate the hash" ([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#2-content-hash-content_hashjsonzst)) |
-| `operation` `edit`, `tool` `sfm-explorer`, `tool_version` | whenever the viewer's save pushes a version: a save with pending point edits, and by [gui/saving.md](../gui/saving.md) § "What a plain save writes" a save with a changed workspace path, which "folds, stamps and pushes a version even with an empty overlay" | yes, they are in the metadata |
+| `operation` `edit`, `tool` `sfm-explorer`, `tool_version` | whenever the viewer's save pushes a version: a save with pending point edits, a save that gathers image readings or keypoints, which [gui/saving.md](../gui/saving.md) § "What a plain save writes" says "folds, stamps and pushes a version even with an empty overlay", and a save with a changed workspace path, which that section says goes through the same `AppState::materialize_for_save` | yes, they are in the metadata |
 | Pending point edits folded into the points and tracks | where the value at the cursor has any | yes |
 | The format version | where the opened file was below the current version; a writer writes only the current one | yes, per [core/reconstruction/edited-reconstruction.md](../core/reconstruction/edited-reconstruction.md) § "Hashes", which lists the format version among what a write refreshes in the hashed content |
 | Image readings, or a `sift_files` value's inline keypoints, gathered where the value lacks them | a value from a solve or an import, or one read from a version 16 file | yes |
@@ -1309,10 +1309,13 @@ pending point edits, and the save is not a minimal one. With a recording's
 directory deeper than the opened file's, which the proposed
 `recordings/<name>/` is for a file in `sfmr/`, the relative path differs and
 the hash differs. The specs settle that the workspace reference is inside the
-hash. They do not say outright whether a save that only changes the workspace
-path stamps `tool_version`; the quoted sentence says it stamps, and the step
-that builds this has to confirm it against
-[state/save.rs](../../crates/sfm-explorer/src/state/save.rs).
+hash. A save that only changes the workspace path stamps too:
+`materialize_for_save` in
+[state/save.rs](../../crates/sfm-explorer/src/state/save.rs) returns early
+only where there is nothing to fold, no workspace path to state and nothing to
+gather, and otherwise sets `tool_version` before it records the stated path.
+So a starting file saved by that code at another relative path differs from
+the opened file in its provenance as well as in its workspace reference.
 
 Two things follow from the hash differing:
 
