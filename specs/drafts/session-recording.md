@@ -1220,7 +1220,8 @@ so it resolves its images and `.sift` files only while its recorded relative
 path or its recorded absolute path still leads to the workspace. The first
 stops holding when the file or the workspace is moved without the other, and
 the second when the workspace is moved or the file is taken to another
-machine. That is the case the decision avoids. It also excludes the two alternatives this section used to
+machine. That is the case the decision avoids. It also excludes the two
+alternatives this section used to
 list: a single container file that can sit anywhere, and a section inside the
 saved `.sfmr`, which could not hold the starting file that decision 1 asks
 for.
@@ -1311,7 +1312,8 @@ What follows from that layout:
   [workspace/named-image-lists.md](../workspace/named-image-lists.md)). So
   the two standards above require a Rust reader that validates the records
   file, and this draft proposes that the file states a version, as those two
-  workspace files do. Whether it is made a sixth format, with the two rules above
+  workspace files do. Whether it is made a sixth format, with the two rules
+  above
   extended to name it and to say where its reader lives, or is specified as
   a versioned workspace file like those two, is for the maintainer.
 - **How the files are named.** The order has to be unambiguous and readable
@@ -1719,7 +1721,8 @@ on the open questions.
    before it still read; a line that is whole JSON and not a valid record, and
    a records file of a version the reader does not know, are errors that name
    the file and the line, not panics; a recording with a context record a
-   reader does not know still replays; a recording is refused, with the reason, for a
+   reader does not know still replays; a recording is refused, with the reason,
+   for a
    reconstruction whose workspace does not resolve, if that is what is
    decided.
 6. **Recording in the viewer.** The on and off controls, the mark shown while
