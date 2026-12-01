@@ -7,7 +7,7 @@
 //! patches is: [`SfmrReconstruction::to_patch_surfaces`] enters it, giving
 //! every point an unmeasured patch surface, and
 //! [`SfmrReconstruction::drop_patch_surfaces`] leaves it, discarding every
-//! measured surface. No other edit enters the mode or leaves it
+//! measured surface. No edit enters the mode
 //! (`specs/core/reconstruction/patch-surface.md`).
 
 use std::sync::Arc;

@@ -125,8 +125,8 @@ which is never cancelled.
 
 Where the old value holds no surface, or the new one has no patch frame, the
 new one holds none, so an edit never gives a value a surface it did not hold.
-Holding patch surfaces is a mode of the value, which only the conversion below
-enters and only the drop below leaves:
+Holding patch surfaces is a mode of the value, which no edit enters and which
+the conversion below puts a value into and the drop below takes it out of:
 `bench::refine_normals` with the masked-plane normal as its step writes each
 surface it measures after this carry, in a value that holds patch surfaces
 only
