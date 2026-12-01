@@ -329,13 +329,6 @@ impl Command {
                 reconstruction_label,
                 ..
             }
-            // The bake's case too, and on the GUI thread as the bake is.
-            | Command::ConvertToPatchSurfaces {
-                reconstruction_label,
-            }
-            | Command::DropPatchSurfaces {
-                reconstruction_label,
-            }
             | Command::MoveCameraImage {
                 reconstruction_label,
                 ..

@@ -101,6 +101,8 @@ pub enum ReconstructionError {
     /// The caller asked the operation to stop, and it did, so there is no
     /// result to hand back.
     Cancelled,
+    /// A photograph the operation renders from could not be read.
+    Photograph(String),
 }
 
 impl std::fmt::Display for ReconstructionError {
@@ -115,6 +117,9 @@ impl std::fmt::Display for ReconstructionError {
                 )
             }
             ReconstructionError::Unsupported(msg) => write!(f, "{msg}"),
+            ReconstructionError::Photograph(msg) => {
+                write!(f, "a photograph could not be read: {msg}")
+            }
             ReconstructionError::Cancelled => write!(
                 f,
                 "the operation was asked to stop before it had an answer, so nothing was produced"

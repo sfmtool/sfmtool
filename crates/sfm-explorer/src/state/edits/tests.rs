@@ -3805,3 +3805,35 @@ fn a_race_whose_trailing_solve_is_stopped_says_where_in_the_entry_and_the_breakd
         "{stopped:?}"
     );
 }
+
+// ── A node holding patch surfaces ──────────────────────────────
+
+/// A state holding [`projected_embedded_demo`]'s twelve points with a
+/// photograph cached for every image, each point's first observation as its
+/// reference, a stored bitmap column at `R = 8`, and patch surfaces with
+/// points 3 and 7 measured (on the default rows, which a measured point may
+/// hold): what `Drop Patch Surfaces` has points to render again for.
+pub(crate) fn surfaced_state() -> AppState {
+    let mut recon = projected_embedded_demo(12);
+    let n = recon.point_set.points.len();
+    recon.point_set.reference_observations = Some(vec![0; n]);
+    recon.point_set.patch_bitmaps_y_x_rgba =
+        Some(Arc::new(ndarray::Array4::from_elem((n, 8, 8, 4), 7u8)));
+    let mut recon = recon
+        .to_patch_surfaces(&sfmtool_core::progress::Progress::none())
+        .expect("framed");
+    let mut surface = recon
+        .point_set
+        .patch_surface()
+        .expect("just converted")
+        .clone();
+    surface.status[3] = 1;
+    surface.status[7] = 1;
+    recon.point_set.patch_surface = Some(Arc::new(surface));
+    recon
+        .point_set
+        .validate_patch_surface()
+        .expect("default rows may be measured");
+    let (state, _) = crate::bench::tests::state_of(recon);
+    state
+}

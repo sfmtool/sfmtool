@@ -1506,18 +1506,12 @@ impl TabContext<'_> {
         if let Some(id) = response.convert_to_embedded_patches {
             let _ = self.state.start_convert_to_embedded_patches(id);
         }
-        // Two bulk edits on the GUI thread, as the bake is: a whole new base,
-        // so what the panels cached about the value describes one the node no
-        // longer holds.
+        // Two more bulk edits on a worker, landing as the conversion's does.
         if let Some(id) = response.convert_to_patch_surfaces {
-            if self.state.convert_to_patch_surfaces(id).is_ok() {
-                self.forget_recon(id);
-            }
+            let _ = self.state.start_convert_to_patch_surfaces(id);
         }
         if let Some(id) = response.drop_patch_surfaces {
-            if self.state.drop_patch_surfaces(id).is_ok() {
-                self.forget_recon(id);
-            }
+            let _ = self.state.start_drop_patch_surfaces(id);
         }
         if let Some(id) = response.retriangulate_all_points {
             let _ = self.state.start_retriangulate_all_points(id);

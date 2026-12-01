@@ -450,8 +450,8 @@ fn show_patch_surface_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tre
         .on_hover_text(
             "Give every point a patch surface that is not yet measured, as one version: \
              each patch is still its flat square, and Refine All Normals ▸ Masked Plane then \
-             stores the surface it measures for each point it turns. Reads no files; Undo \
-             (Ctrl+Z) takes the surfaces away again.",
+             stores the surface it measures for each point it turns. Reads no files. Runs on a \
+             worker thread and can be cancelled; Undo (Ctrl+Z) takes the surfaces away again.",
         );
     if out
         .hit(row_id(node.id, "to_patch_surfaces"), entry)
@@ -466,8 +466,11 @@ fn show_patch_surface_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tre
         .on_disabled_hover_text(refusal.unwrap_or_default())
         .on_hover_text(
             "Discard every patch surface, measured surfaces included, as one version, so \
-             each patch is its flat square again. The patch bitmaps and readings are kept as \
-             they are. Undo (Ctrl+Z) puts the surfaces back.",
+             each patch is its flat square again. The measured points' patch bitmaps and \
+             readings are rendered and read again on the flat square from the photographs, \
+             or, where a photograph cannot be read, the bitmaps are dropped and those \
+             readings cleared. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) \
+             puts the surfaces, bitmaps and readings back.",
         );
     if out
         .hit(row_id(node.id, "drop_patch_surfaces"), entry)

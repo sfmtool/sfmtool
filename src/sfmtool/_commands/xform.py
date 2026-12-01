@@ -178,8 +178,10 @@ from ..xform._arg_parser import (
     multiple=True,
     help=(
         "Discard the patch surfaces, measured surfaces included, so each patch "
-        "is its flat square again; the bitmaps and readings are kept. Reads no "
-        "files. A no-op when there are none."
+        "is its flat square again, and render and read each measured point's "
+        "bitmap and readings again on its flat square. Reads the workspace "
+        "source images where some point was measured and the reconstruction "
+        "stores bitmaps or readings. A no-op when there are none."
     ),
 )
 @click.option(
@@ -428,7 +430,7 @@ def xform(ctx, input_path, output_path, **kwargs):
     Representation:
       --to-embedded-patches [PARAMS]      Convert sift_files → embedded_patches (no photometric adaptation; reads .sift)
       --to-patch-surfaces                 Give every point an unmeasured patch surface (needs patch frames)
-      --drop-patch-surfaces               Discard the patch surfaces, measured ones included
+      --drop-patch-surfaces               Discard the patch surfaces, measured ones included (reads source images)
 
     \b
     Heavy columns:

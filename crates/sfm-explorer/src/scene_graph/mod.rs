@@ -206,11 +206,13 @@ pub(crate) struct SceneGraphResponse {
     pub(crate) convert_to_embedded_patches: Option<ReconId>,
     /// `Convert to Patch Surfaces` chosen from a reconstruction's context
     /// menu: give every point an unmeasured patch surface, as the node's next
-    /// version, through `AppState::convert_to_patch_surfaces` after the frame.
+    /// version, through `AppState::start_convert_to_patch_surfaces`, which
+    /// sends it to a worker after the frame.
     pub(crate) convert_to_patch_surfaces: Option<ReconId>,
     /// `Drop Patch Surfaces` chosen from a reconstruction's context menu:
     /// discard every patch surface, measured ones included, as the node's next
-    /// version, through `AppState::drop_patch_surfaces` after the frame.
+    /// version, through `AppState::start_drop_patch_surfaces`, which sends it
+    /// to a worker after the frame.
     pub(crate) drop_patch_surfaces: Option<ReconId>,
     /// `Bundle Adjust...` chosen from a reconstruction's context menu: ask,
     /// through `AppState::open_bundle_adjust`, whether the focal lengths are

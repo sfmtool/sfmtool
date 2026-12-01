@@ -298,7 +298,7 @@ pub fn read_cloud_observations(
 }
 
 /// The sampler choice readings taken under `options` were rendered with.
-fn sampler_of_options(options: &ObservationReadingOptions) -> SamplerChoice {
+pub(crate) fn sampler_of_options(options: &ObservationReadingOptions) -> SamplerChoice {
     use crate::camera::sampler::Sampler;
     use sfmtool_sfmr_format::ReadingSampler;
     match options.sampler {
@@ -345,26 +345,56 @@ pub(crate) fn follow_measured_surfaces(
     sampler: SamplerChoice,
     progress: &Progress<'_>,
 ) -> Result<(), PhotographReadError> {
-    use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
-    use crate::patch::stored_bitmap::{render_patch_cloud_bitmaps, UnreferencedPoints};
     use sfmtool_sfmr_format::PatchSurfaceStatus;
 
     let Some(columns) = recon.point_set.patch_surface() else {
         return Ok(());
     };
-    let mut measured: Vec<u32> = points
+    let measured: Vec<u32> = points
         .iter()
         .filter(|&&p| columns.status_of(p) == Some(PatchSurfaceStatus::Measured))
         .map(|&p| p as u32)
         .collect();
-    measured.sort_unstable();
-    measured.dedup();
+    render_and_read_again(recon, measured, views, pool, sampler, progress).map(|_| ())
+}
+
+/// Render again the stored bitmap, and read again the observation readings,
+/// of each point of `points` in `recon`, through the patch surface the point
+/// holds where it is measured and through the flat square otherwise: the body
+/// of [`follow_measured_surfaces`], and what `drop_patch_surfaces` runs on
+/// the points it left unmeasured, once their surfaces are gone.
+///
+/// The rows written, the colour, the sampler and the options are those
+/// [`follow_measured_surfaces`] describes. `Ok(true)` where the points were
+/// rendered and read; `Ok(false)`, with `recon` left as it was, where
+/// `points` is empty or `recon` has no inline keypoints, no patch frame, or
+/// fewer views than images, so nothing could be rendered.
+///
+/// # Errors
+///
+/// [`PhotographReadError::Cancelled`] where `progress` was cancelled, and the
+/// error of a read of a photograph that failed.
+pub(crate) fn render_and_read_again(
+    recon: &mut SfmrReconstruction,
+    mut points: Vec<u32>,
+    views: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    sampler: SamplerChoice,
+    progress: &Progress<'_>,
+) -> Result<bool, PhotographReadError> {
+    use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
+    use crate::patch::stored_bitmap::{render_patch_cloud_bitmaps, UnreferencedPoints};
+
+    points.sort_unstable();
+    points.dedup();
+    points.retain(|&p| (p as usize) < recon.point_count());
+    let measured = points;
     let image_count = recon.image_count();
     if measured.is_empty() || recon.keypoints_xy().is_none() || views.len() < image_count {
-        return Ok(());
+        return Ok(false);
     }
     let Ok(Some(frames)) = PatchCloud::from_stored_patch_frames(recon) else {
-        return Ok(());
+        return Ok(false);
     };
     let cloud = PatchCloud {
         patches: measured
@@ -476,5 +506,5 @@ pub(crate) fn follow_measured_surfaces(
             }
         }
     }
-    Ok(())
+    Ok(true)
 }

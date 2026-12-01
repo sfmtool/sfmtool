@@ -53,10 +53,15 @@ def two_points(tmp_path):
 
 
 def test_convert_then_masked_plane_stores_a_measured_surface(two_points):
-    """``--to-patch-surfaces --refine-normals method=masked_plane`` in one
-    command: the finite point is measured, the point at infinity stays
-    unmeasured, and the output verifies. ``--drop-patch-surfaces`` then
-    discards the surfaces, saying how many were measured."""
+    """``--add-patch-bitmaps resolution=16 --to-patch-surfaces
+    --refine-normals method=masked_plane`` in one command: the finite point is
+    measured, the point at infinity stays unmeasured, and the output
+    verifies. ``--drop-patch-surfaces`` then discards the surfaces, saying how
+    many were measured, and renders the measured point again on its flat
+    square: its bitmap is the one a fresh flat render of the stored frames
+    gives (``--drop-patch-bitmaps --add-patch-bitmaps``), with no texel
+    without colour that render does not have, and its readings are not the
+    surface's."""
     out = two_points.with_name("measured.sfmr")
     result = CliRunner().invoke(
         main,
@@ -64,13 +69,15 @@ def test_convert_then_masked_plane_stores_a_measured_surface(two_points):
             "xform",
             str(two_points),
             str(out),
+            "--add-patch-bitmaps",
+            "resolution=16",
             "--to-patch-surfaces",
             "--refine-normals",
             "method=masked_plane",
         ],
     )
     assert result.exit_code == 0, result.output
-    assert "Converted to patch surfaces: 2 points unmeasured, 24x24 texels" in (
+    assert "Converted to patch surfaces: 2 points unmeasured, 16x16 texels" in (
         result.output
     )
     assert "1 with a measured patch surface" in result.output
@@ -83,7 +90,7 @@ def test_convert_then_masked_plane_stores_a_measured_surface(two_points):
     assert valid, errors
     # `sfm inspect` says which mode each file is in.
     inspect = CliRunner().invoke(main, ["inspect", str(out)])
-    assert "Patch surfaces: 24x24" in inspect.output, inspect.output
+    assert "Patch surfaces: 16x16" in inspect.output, inspect.output
     inspect = CliRunner().invoke(main, ["inspect", str(two_points)])
     assert "Patch surfaces: no" in inspect.output, inspect.output
 
@@ -92,15 +99,44 @@ def test_convert_then_masked_plane_stores_a_measured_surface(two_points):
         main, ["xform", str(out), str(dropped), "--drop-patch-surfaces"]
     )
     assert result.exit_code == 0, result.output
-    assert "Dropping the patch surfaces of 2 points, discarding 1 measured" in (
-        result.output
-    )
+    assert (
+        "Dropped the patch surfaces of 2 points, discarding 1 measured surfaces; "
+        "those points' bitmaps and readings were rendered again on the flat square"
+    ) in result.output
     back = SfmrReconstruction.load(str(dropped))
     assert back.patch_surface_status is None
+    # A fresh flat render of the same frames, from the same references.
+    fresh = dropped.with_name("fresh.sfmr")
+    result = CliRunner().invoke(
+        main,
+        [
+            "xform",
+            str(dropped),
+            str(fresh),
+            "--drop-patch-bitmaps",
+            "--add-patch-bitmaps",
+            "resolution=16",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    flat = SfmrReconstruction.load(str(fresh))
+    finite = ~at_infinity
+    np.testing.assert_array_equal(
+        np.asarray(back.patch_bitmaps)[finite], np.asarray(flat.patch_bitmaps)[finite]
+    )
+    alpha = np.asarray(measured.patch_bitmaps)[finite][..., 3]
+    assert (alpha == 0).sum() > (
+        np.asarray(flat.patch_bitmaps)[finite][..., 3] == 0
+    ).sum()
+    kept = np.asarray(measured.track_point_indexes) == np.flatnonzero(finite)[0]
+    assert not np.array_equal(
+        np.asarray(back.observation_readings["plain_bitmap_zncc"])[kept],
+        np.asarray(measured.observation_readings["plain_bitmap_zncc"])[kept],
+    )
     inspect = CliRunner().invoke(main, ["inspect", "-v", str(dropped)])
     assert "  Patch surfaces: no" in inspect.output, inspect.output
     inspect = CliRunner().invoke(main, ["inspect", "-v", str(out)])
-    assert "  Patch surfaces: 24x24" in inspect.output, inspect.output
+    assert "  Patch surfaces: 16x16" in inspect.output, inspect.output
     np.testing.assert_array_equal(back.normals, measured.normals)
 
 

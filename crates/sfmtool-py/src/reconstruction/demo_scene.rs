@@ -6,7 +6,6 @@
 //! cameras, with its reconstruction written down from the scene.
 
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 
 use numpy::ndarray::ArrayView3;
 use numpy::{PyArray, PyArray3};
@@ -14,11 +13,10 @@ use pyo3::exceptions::{PyInterruptedError, PyOSError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use sfmtool_core::camera::image::ImageU8;
-use sfmtool_core::progress::{Event, Progress};
+use sfmtool_core::progress::Progress;
 use sfmtool_core::reconstruction::{DemoScene, DemoSceneError, DemoSceneOptions};
 
 use crate::helpers::read_only;
-use crate::signals::SignalWatch;
 use crate::{ProgressCounter, PySfmrReconstruction};
 
 /// The Python exception for `e`: `ValueError` for an option out of its range
@@ -45,16 +43,7 @@ fn run_with_progress<T: Send>(
     progress: Option<ProgressCounter>,
     call: impl FnOnce(&Progress<'_>) -> Result<T, DemoSceneError> + Send,
 ) -> PyResult<T> {
-    let counter = progress.as_ref().map(ProgressCounter::handle);
-    let watch = SignalWatch::new();
-    let sink = |event: Event<'_>| {
-        if let (Event::Count { done, .. }, Some(counter)) = (event, &counter) {
-            counter.store(done as usize, Ordering::Relaxed);
-        }
-        watch.check();
-    };
-    let result = py.detach(|| call(&Progress::to(&sink).cancelled_by(watch.cancel_flag())));
-    watch.finish(result)?.map_err(to_py_err)
+    crate::signals::run_with_progress(py, progress, call)?.map_err(to_py_err)
 }
 
 /// The demo scene: a textured ground plane with a 1 m cube standing on it,

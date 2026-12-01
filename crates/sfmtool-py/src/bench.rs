@@ -1651,7 +1651,7 @@ fn apply_thresholds(
 /// arrays, one per image of the base, or a prebuilt :class:`ImagePyramidSet` --
 /// because registering a patch needs pixels and a reconstruction carries poses
 /// and lenses rather than photographs.
-fn views_of<'a>(
+pub(crate) fn views_of<'a>(
     posed: &'a PosedViews,
     pyramids: &'a crate::patches::views::PyramidSet,
 ) -> Vec<ProjectedImage<'a>> {

@@ -35,7 +35,8 @@ sfm xform in.sfmr out.sfmr --translate 3,5,-2 --rotate 0,1,0,+25deg
 ### Photographs
 
 The steps that read photographs through pyramids (`--refine-normals`,
-`--refine-keypoints`, `--localize-keypoints` and `--add-patch-bitmaps`) read
+`--refine-keypoints`, `--localize-keypoints`, `--add-patch-bitmaps` and
+`--drop-patch-surfaces`) read
 them with
 `ImagePyramidSet.read(recon, cache=…)`
 ([patch-cloud.md](../../../core/patch/patch-cloud.md#cameraviews)), the
@@ -866,7 +867,8 @@ with no patch surface, at the stored patch bitmaps' resolution, or 24 without
 them (`SfmrReconstruction.to_patch_surfaces`,
 [patch-surface.md](../../../core/reconstruction/patch-surface.md)). Each patch
 is still its flat square, so nothing else changes. It takes no value and reads
-no files, and prints one line:
+no files; it echoes its count of points while it runs, as `--refine-normals`
+does, and prints one line:
 
 ```
   Converted to patch surfaces: 280 points unmeasured, 24x24 texels
@@ -889,18 +891,28 @@ sfm xform in.sfmr out.sfmr --to-embedded-patches --to-patch-surfaces --refine-no
 
 Takes a reconstruction out of patch surfaces: every height field, status and
 visibility row is discarded, **measured surfaces included**, and each patch is
-its flat square again (`SfmrReconstruction.drop_patch_surfaces`). The patch
-bitmaps and the observation readings are kept as they are, so a measured
-point's stay those of the surface it held until `--add-patch-bitmaps` (after
-`--drop-patch-bitmaps`) or `--refine-keypoints` writes them again. It takes no
-value, reads no files, and prints how many measured surfaces it discarded:
+its flat square again (`SfmrReconstruction.drop_patch_surfaces`,
+[patch-surface.md](../../../core/reconstruction/patch-surface.md)). A
+reconstruction without patch surfaces defines a point's stored bitmap and
+readings as those of its flat square, so each point that was measured has its
+bitmap, colour and observation readings rendered and read again on its flat
+square from the workspace's photographs (§ "Photographs"); every other point
+keeps its rows. It reads the photographs only where some point was measured
+and the reconstruction stores bitmaps or readings, and a missing photograph
+is a `FileNotFoundError`, as for every step that reads them. It takes no value
+and prints how many points' surfaces it dropped and how many of them were
+measured:
 
 ```
-  Dropping the patch surfaces of 280 points, discarding 31 measured surfaces
+  Dropped the patch surfaces of 280 points, discarding 31 measured surfaces; those points' bitmaps and readings were rendered again on the flat square
 ```
 
-As the other drop steps are, it is a no-op, with the line `No patch surfaces to
-drop`, on a reconstruction that holds none.
+The binding, called without photographs, drops the bitmap column and clears
+those points' readings instead, and the line then ends `; the patch bitmaps
+were dropped and those points' readings cleared`; the step reaches that only
+for a reconstruction with no inline keypoints to read at. As the other drop
+steps are, it is a no-op, with the line `No patch surfaces to drop`, on a
+reconstruction that holds none.
 
 ### Heavy Columns
 

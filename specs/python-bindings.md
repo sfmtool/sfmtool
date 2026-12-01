@@ -330,11 +330,17 @@ seen, and every other observation on the flat tile, as the format spec defines
 the readings
 ([formats/sfmr-file-format.md § A measured point](formats/sfmr-file-format.md#a-measured-point)).
 
-`SfmrReconstruction.to_patch_surfaces()` converts a reconstruction with patch
-frames and no patch surface into patch surfaces, every point unmeasured, and
-`drop_patch_surfaces()` takes one out of them, measured surfaces included;
-each returns a new reconstruction and raises `ValueError` where the
-reconstruction is not in the mode it leaves
+`SfmrReconstruction.to_patch_surfaces(progress=None)` converts a
+reconstruction with patch frames and no patch surface into patch surfaces,
+every point unmeasured, and returns the new reconstruction.
+`drop_patch_surfaces(images=None, progress=None)` takes one out of them,
+measured surfaces included, rendering and reading each measured point again on
+its flat square from `images` (one decoded image per image, or an
+`ImagePyramidSet`), or without them dropping the bitmap column and clearing
+those points' readings, and returns `(reconstruction, how)`, `how` being
+`"rendered_again"`, `"cleared"` or `"nothing_else"`. Each raises `ValueError`
+where the reconstruction is not in the mode it leaves, `InterruptedError` when
+Ctrl+C stops it, and the drop `OSError` for a photograph it cannot read
 ([core/reconstruction/patch-surface.md](core/reconstruction/patch-surface.md)).
 `clone_with_changes(patch_height_codes_y_x=..., patch_visibility_y_x_bits=...,
 patch_surface_status=...)` takes the three together: three arrays replace the

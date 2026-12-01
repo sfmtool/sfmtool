@@ -529,7 +529,8 @@ class TestConversion:
         surfaces = recon.to_patch_surfaces()
         with pytest.raises(ValueError, match="already holds patch surfaces"):
             surfaces.to_patch_surfaces()
-        back = surfaces.drop_patch_surfaces()
+        back, how = surfaces.drop_patch_surfaces()
+        assert how == "nothing_else"
         assert back.patch_surface_status is None
         assert back.patch_height_codes_y_x is None
         assert back.patch_visibility_y_x_bits is None

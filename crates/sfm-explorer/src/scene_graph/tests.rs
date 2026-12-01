@@ -3574,7 +3574,10 @@ fn the_patch_surface_entries_sit_under_the_conversion_and_follow_the_mode() {
     assert!(drop.top() - embedded.bottom() < 2.0 * convert.height() + 1.0);
 
     assert_eq!(patch_surface_clicks(&mut state, id), (true, false));
-    state.convert_to_patch_surfaces(id).expect("a framed node");
+    state
+        .start_convert_to_patch_surfaces(id)
+        .expect("a framed node");
+    state.finish_background_tasks();
     assert_eq!(patch_surface_clicks(&mut state, id), (false, true));
 
     let mut state = resectable_scene();

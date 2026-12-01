@@ -540,30 +540,42 @@ fixed-height for virtualization.
   case, with the node still in the Dots style.
 - **`Convert to Patch Surfaces`** and **`Drop Patch Surfaces`**, directly under
   `Convert to Embedded Patches`, put the node into the patch surface mode and
-  take it out, each as the node's next version on the GUI thread, since neither
-  reads a file
+  take it out, each as the node's next version on a worker thread
+  ([background-tasks.md](background-tasks.md)), since each is a pass over every
+  point and the drop renders
   ([../core/reconstruction/patch-surface.md](../core/reconstruction/patch-surface.md)).
   The conversion (`SfmrReconstruction::to_patch_surfaces`) gives every point an
   unmeasured patch surface at the stored bitmaps' resolution, or 24 without
   them: each patch is still its flat square, and `Refine All Normals ▸ Masked
   Plane` then stores the surface it measures for each point it turns. The drop
   (`drop_patch_surfaces`) discards every patch surface, measured ones
-  included, and keeps the patch bitmaps and readings as they are. Every point
-  keeps its index, so the row map is the identity after any pending point
-  edits are folded in, and the bench is carried along. The Action Log rows read
+  included, and renders each measured point's bitmap and colour and reads its
+  observation readings again on its flat square, from the photographs of the
+  images the node's points observe, which it reads only where the node stores
+  bitmaps or readings. Where one of those photographs cannot be read, it drops
+  the bitmap column, keeping the reference observations, and clears those
+  points' readings instead, as Convert to Embedded Patches keeps no bitmaps
+  where it can read no photograph. Both can be cancelled. Every point keeps its
+  index, so the row map is the identity after any pending point edits are
+  folded in, and the bench is carried along; an undo puts back the surfaces,
+  bitmaps and readings the version before held. The Action Log rows read
   *"Converted ‹label› to patch surfaces: 280 points unmeasured, 24x24 texels"*
-  and *"Dropped the patch surfaces of ‹label›: 31 of 280 measured surfaces
-  discarded"*. The conversion is **live only on a node with patch frames and no
-  patch surfaces**, greyed otherwise with *"‹label› has no patch frames for a
-  patch surface to be stated against. Convert it with Convert to Embedded
-  Patches first."* or *"‹label› already holds patch surfaces."*; the drop is
-  **live only on a node that holds patch surfaces**, greyed otherwise with
-  *"‹label› holds no patch surfaces."*; both after the busy and proposal
-  sentences. So the pair shows which mode the node is in. The gates are
-  `state::edits::to_patch_surfaces_refusal` and `drop_patch_surfaces_refusal`,
-  which the wire's `convert_to_patch_surfaces` and `drop_patch_surfaces` and
-  the edits themselves also ask, and `get_scene`'s `patch_surfaces` reports
-  the mode ([mcp-server.md](mcp-server.md)).
+  and *"Dropped the patch surfaces of 280 points of ‹label›, discarding 31
+  measured surfaces; those points' bitmaps and readings were rendered again on
+  the flat square"*, the last clause reading *"; with no photographs to render
+  from, the patch bitmaps were dropped and those points' readings cleared"*
+  when they were cleared, and absent when nothing was measured or the node
+  stores neither bitmaps nor readings. The conversion is **live only on a node
+  with patch frames and no patch surfaces**, greyed otherwise with *"‹label›
+  has no patch frames for a patch surface to be stated against. Convert it with
+  Convert to Embedded Patches first."* or *"‹label› already holds patch
+  surfaces."*; the drop is **live only on a node that holds patch surfaces**,
+  greyed otherwise with *"‹label› holds no patch surfaces."*; both after the
+  busy and proposal sentences. So the pair shows which mode the node is in.
+  The gates are `state::edits::to_patch_surfaces_refusal` and
+  `drop_patch_surfaces_refusal`, which the wire's `convert_to_patch_surfaces`
+  and `drop_patch_surfaces` and the edits themselves also ask, and
+  `get_scene`'s `patch_surfaces` reports the mode ([mcp-server.md](mcp-server.md)).
 - Expanded by default: with one file loaded the node's groups are the whole
   panel, and with a handful the tree is still what answers "what is in here".
   Its Camera Images and Points groups start *collapsed* — the image list is the
@@ -1736,8 +1748,12 @@ bundle from `retain_nodes` on the next frame.
   no patch surfaces the conversion live and the drop dead, the reverse once the
   node is converted, and both dead on a node with no patch frames. The edits
   themselves (`state/edits/patch_surfaces/tests.rs`): the version each pushes,
-  its Action Log sentence with the measured count, undo and redo, and each
-  refusal in the gate's sentence, logged as a failure with nothing pushed.
+  its Action Log sentence, undo and redo; a drop that renders the measured
+  points' bitmaps again with the photographs at hand and keeps every other
+  row, whose undo restores the bitmaps and the surface exactly; a drop with no
+  photograph readable, which drops the bitmap column; and each refusal in the
+  gate's sentence, logged as a failure with nothing pushed. Each is cancelled
+  in `background/tests.rs` with every other cancellable operation.
 - **The reconstruction row's hover** names the node's file, and says the node
   came from none where it has no path; both hover the **name**, the part of the
   row the tooltip has to reach.

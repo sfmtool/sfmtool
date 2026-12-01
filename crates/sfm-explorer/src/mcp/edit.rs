@@ -723,18 +723,28 @@ pub(super) fn convert_to_embedded_patches(state: &mut AppState, label: &str) -> 
     }
 }
 
-/// `convert_to_patch_surfaces`: the Scene panel's `Convert to Patch
-/// Surfaces`. It reads no file, so it runs on the frame and answers with its
-/// version, or is refused in the sentence the greyed menu entry carries.
-pub(super) fn convert_to_patch_surfaces(state: &mut AppState, label: &str) -> JsonReply {
-    let id = resolve_reconstruction(state, Some(label))?;
-    edited(state, id, |state| state.convert_to_patch_surfaces(id))
-}
-
-/// `drop_patch_surfaces`: the Scene panel's `Drop Patch Surfaces`.
-pub(super) fn drop_patch_surfaces(state: &mut AppState, label: &str) -> JsonReply {
-    let id = resolve_reconstruction(state, Some(label))?;
-    edited(state, id, |state| state.drop_patch_surfaces(id))
+/// `convert_to_patch_surfaces` and `drop_patch_surfaces`: the Scene panel's
+/// `Convert to Patch Surfaces` and `Drop Patch Surfaces`, started on a worker
+/// and answered as `convert_to_embedded_patches` is, with the version or a
+/// handle; a refusal to begin is immediate, in the sentence the greyed menu
+/// entry carries.
+pub(super) fn patch_surfaces(state: &mut AppState, label: &str, drop: bool) -> super::Outcome {
+    let id = match resolve_reconstruction(state, Some(label)) {
+        Ok(id) => id,
+        Err(error) => return super::Outcome::Done(Err(error)),
+    };
+    let since = state.action_log.revision();
+    let started = if drop {
+        state.start_drop_patch_surfaces(id)
+    } else {
+        state.start_convert_to_patch_surfaces(id)
+    };
+    match started {
+        Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
+        Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
+            unchanged_reply(state, id, since)
+        }),
+    }
 }
 
 /// The answer of a call that asked for a background task: the deferral the

@@ -996,7 +996,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           masked_plane then stores the surface it measures for each point it \
                           turns. Every point keeps its index unless a point edit is pending, in \
                           which case the deleted slots close up first, as delete_point \
-                          describes. Reads no file, so it answers with the version. Refused on \
+                          describes. Reads no file. One version, and it runs on a worker \
+                          thread, so a conversion still going after 200 ms replies with \
+                          running: true and an operation_id instead of the version. Refused on \
                           a reconstruction with no patch frames (convert_to_embedded_patches \
                           gives it them) and on one that already holds patch surfaces; \
                           get_scene's patch_surfaces says which.",
@@ -1007,11 +1009,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "drop_patch_surfaces",
             description: "Discard one reconstruction's patch surfaces, as one version: every \
                           height field, status and visibility row goes, measured surfaces \
-                          included, and each patch is its flat square again. The patch bitmaps \
-                          and the observation readings are kept as they are. Every point keeps \
-                          its index unless a point edit is pending, as for \
-                          convert_to_patch_surfaces; undo puts the surfaces back. Refused on a \
-                          reconstruction that holds no patch surfaces.",
+                          included, and each patch is its flat square again. Each measured \
+                          point's patch bitmap, colour and observation readings are rendered \
+                          and read again on its flat square from the photographs; where a \
+                          photograph cannot be read, the patch bitmaps are dropped and those \
+                          points' readings cleared, and the report says which. Every point \
+                          keeps its index unless a point edit is pending, as for \
+                          convert_to_patch_surfaces. One version, on a worker thread, replying \
+                          as convert_to_patch_surfaces does; undo puts the surfaces, bitmaps \
+                          and readings back. Refused on a reconstruction that holds no patch \
+                          surfaces.",
             kind: Write,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },

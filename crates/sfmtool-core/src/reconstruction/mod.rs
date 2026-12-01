@@ -32,6 +32,8 @@ pub use bundle_adjust::{
     bundle_adjust, BundleAdjustError, BundleAdjustOptions, BundleAdjustReport, CameraAdjustment,
 };
 
+pub use patch_surfaces::DroppedSurfaces;
+
 pub use move_camera::{move_camera, MoveCameraError, MoveCameraReport, ReprojectionSample};
 
 pub use prune_covered::{

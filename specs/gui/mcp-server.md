@@ -199,8 +199,8 @@ Quit does (§ "`quit`").
 | `propose_camera_model` | write | Open or refit a camera model proposal on one camera, as the Camera Intrinsics panel's *Switch Model…* does; no version |
 | `cancel_camera_model_proposal` | write | Drop the camera model proposal open on one reconstruction; no version |
 | `convert_to_embedded_patches` | write | Change one reconstruction's observations from `.sift` feature indexes to inline keypoints against a patch frame, on a worker thread |
-| `convert_to_patch_surfaces` | write | Give every point of one reconstruction an unmeasured patch surface |
-| `drop_patch_surfaces` | write | Discard one reconstruction's patch surfaces, measured ones included |
+| `convert_to_patch_surfaces` | write | Give every point of one reconstruction an unmeasured patch surface, on a worker thread |
+| `drop_patch_surfaces` | write | Discard one reconstruction's patch surfaces, measured ones included, rendering those points again on the flat square, on a worker thread |
 | `cancel_background_tasks` | write | Stop the tasks named, or every task running on a worker or waiting for one, when they can be stopped |
 | `get_bench` | read | One reconstruction's bench: every item on it, and the focused item when it is on that bench |
 | `get_bench_track` | read | One track on the bench: its stage, thresholds and every observation |
@@ -4818,8 +4818,8 @@ got.
 table that say so: this one, `open_reconstruction`,
 `add_camera_image_to_tracks`, `prune_covered_observations`,
 `retriangulate_all_points`, `refit_all_points`, `refine_all_normals`,
-`convert_to_embedded_patches`,
-`create_track_at_pixel`, `find_nearby_tracks`, `build_index_files`, and the
+`convert_to_embedded_patches`, `convert_to_patch_surfaces`,
+`drop_patch_surfaces`, `create_track_at_pixel`, `find_nearby_tracks`, `build_index_files`, and the
 bench's `fit_bench_track`, `fit_bench_track_normal`, `set_bench_track_stage`,
 `search_bench_track_descriptors` and `search_bench_track_geometry`. Each starts
 one of the operations `background::Operation` declares, and each answers
@@ -5184,14 +5184,22 @@ them. Each patch is still its flat square; `refine_all_normals` with `method`
 ([../core/bench/masked-plane-normal.md § The measured patch surface](../core/bench/masked-plane-normal.md#the-measured-patch-surface)).
 `drop_patch_surfaces` discards every height field, status and visibility row
 through `SfmrReconstruction::drop_patch_surfaces`, measured surfaces included,
-and keeps the patch bitmaps and the observation readings as they are.
+and renders each measured point's bitmap and colour and reads its observation
+readings again on its flat square from the photographs, or, where one of them
+cannot be read, drops the bitmap column and clears those points' readings.
 `get_scene`'s `patch_surfaces` says which mode a node is in.
 
-Both read no file and finish inside the call, answering with the version and
-the Action Log sentence, *"Converted seoul_bull to patch surfaces: 280 points
-unmeasured, 24x24 texels"* or *"Dropped the patch surfaces of seoul_bull: 31 of
-280 measured surfaces discarded"*. Every point keeps its index unless a point
-edit was pending, whose deleted slots close up first (§ "The editing family").
+**Both run on a worker thread** and answer the two ways `bundle_adjust` does:
+the version and its report inside 200 ms, a `running: true` handle after it,
+with `"operation": "Convert to patch surfaces"` or `"Drop patch surfaces"`;
+`cancel_background_tasks` stops either, and a cancelled one pushes no version.
+The reports are the Action Log sentences, *"Converted seoul_bull to patch
+surfaces: 280 points unmeasured, 24x24 texels"* and *"Dropped the patch
+surfaces of 280 points of seoul_bull, discarding 31 measured surfaces; those
+points' bitmaps and readings were rendered again on the flat square"*, whose
+last clause says when they were cleared instead ([scene-graph.md](scene-graph.md)).
+Every point keeps its index unless a point edit was pending, whose deleted
+slots close up first (§ "The editing family").
 `convert_to_patch_surfaces` is refused on a node with no patch frames, naming
 `Convert to Embedded Patches`, and on one that already holds patch surfaces;
 `drop_patch_surfaces` on one that holds none; each in the sentence its greyed

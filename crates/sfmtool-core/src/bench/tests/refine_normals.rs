@@ -1278,6 +1278,179 @@ fn the_masked_plane_normal_skips_a_point_at_infinity_and_stops_when_cancelled() 
     assert_eq!(refused, RefineNormalsError::Cancelled);
 }
 
+/// Converting to patch surfaces, measuring them with the masked-plane normal
+/// and dropping them leaves each measured point's bitmap and readings those of
+/// its flat square: equal to a direct flat render and read of the same frames,
+/// with no texel without colour that the flat render has colour at, while the
+/// surface's render before the drop had some. Without photographs the drop
+/// drops the bitmap column, keeps the references and clears the measured
+/// points' readings.
+#[test]
+fn dropping_measured_surfaces_renders_and_reads_their_points_on_the_flat_square() {
+    use crate::bench::MaskedPlaneNormalOptions;
+    use crate::patch::cloud::PatchCloud;
+    use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
+    use crate::patch::normal_refine::ProjectedImage;
+    use crate::patch::observation_reading::{read_cloud_observations, sampler_of_options};
+    use crate::patch::stored_bitmap::{render_patch_cloud_bitmaps, UnreferencedPoints};
+    use crate::reconstruction::DroppedSurfaces;
+
+    let scene = plane_scene();
+    let mut recon = tilted_value(&scene, &three_points(), 25.0);
+    // Each point's first observation as its reference, so its bitmap is a
+    // render of it, through the surface once it is measured.
+    recon.point_set.reference_observations = Some(vec![0; 3]);
+    let recon = recon.to_patch_surfaces(&Progress::none()).expect("framed");
+    let (out, report) = refine_by_mask(
+        &scene,
+        &recon,
+        &MaskedPlaneNormalOptions::default(),
+        &[0, 1, 2],
+    );
+    assert_eq!(report.measured_surfaces(), 3, "{report:?}");
+    let options = out
+        .point_set
+        .observation_readings
+        .as_ref()
+        .expect("read")
+        .options;
+    // The plane is flat and seen whole, so the fit excludes no texel. Point
+    // 0's surface is given a field that excludes a corner and that no view
+    // sees along one edge, and its bitmap and readings follow it as a run's
+    // would, so its render through the surface has texels without colour.
+    let r = BITMAP_R;
+    let codes: Vec<i8> = (0..r * r)
+        .map(|i| {
+            if i % r < 2 && i / r < 2 {
+                sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED
+            } else {
+                4
+            }
+        })
+        .collect();
+    let bits: Vec<bool> = (0..r * r)
+        .map(|i| i % r != r - 1 && !(i % r < 2 && i / r < 2))
+        .collect();
+    let images: Vec<u32> = (0..scene.len() as u32).collect();
+    let mut out = out;
+    crate::bench::refine_normals::write_surfaces(
+        &mut out.point_set,
+        vec![(
+            0,
+            Some(crate::bench::normal::MeasuredRows {
+                codes,
+                bits: images.iter().map(|&i| (i, bits.clone())).collect(),
+            }),
+        )],
+    );
+    out.point_set.validate_patch_surface().expect("valid");
+    crate::patch::observation_reading::follow_measured_surfaces(
+        &mut out,
+        &[0],
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        sampler_of_options(&options),
+        &Progress::none(),
+    )
+    .expect("rendered");
+    let alpha_zero = |recon: &SfmrReconstruction| {
+        let bitmaps = recon
+            .point_set
+            .patch_bitmaps_y_x_rgba
+            .as_deref()
+            .expect("bitmaps");
+        bitmaps
+            .index_axis(ndarray::Axis(3), 3)
+            .iter()
+            .filter(|&&a| a == 0)
+            .count()
+    };
+
+    let views = scene.views();
+    let pool = RegionPool::for_kernel_call();
+    let (dropped, how) = out
+        .drop_patch_surfaces(Some(&views), &pool, &Progress::none())
+        .expect("a value with patch surfaces");
+    assert_eq!(how, DroppedSurfaces::RenderedAgain);
+    assert!(dropped.point_set.patch_surface().is_none());
+
+    // The flat render and read of the same frames, made directly.
+    let mut flat = out.clone();
+    flat.point_set.patch_surface = None;
+    let cloud = PatchCloud::from_stored_patch_frames(&flat)
+        .unwrap()
+        .expect("framed");
+    let wrapped: Vec<Option<ProjectedImage<'_>>> = views.iter().copied().map(Some).collect();
+    let sampler = sampler_of_options(&options);
+    let rendered = render_patch_cloud_bitmaps(
+        &cloud,
+        &flat,
+        &wrapped,
+        &pool,
+        &KeypointSubpixelParams {
+            resolution: BITMAP_R as u32,
+            sampler,
+            ..Default::default()
+        },
+        UnreferencedPoints::Skip,
+        None,
+        &Progress::none(),
+    )
+    .expect("rendered");
+    flat.point_set.patch_bitmaps_y_x_rgba = Some(Arc::new(rendered.bitmaps));
+    // The scores are read against the stored bitmap, so the flat one first.
+    let read = read_cloud_observations(
+        &cloud,
+        &flat,
+        &wrapped,
+        &pool,
+        options.resolution as usize,
+        sampler,
+        None,
+        &Progress::none(),
+    )
+    .expect("read");
+    assert_eq!(read.options, options);
+    assert_eq!(
+        dropped.point_set.patch_bitmaps_y_x_rgba,
+        flat.point_set.patch_bitmaps_y_x_rgba
+    );
+    assert_eq!(
+        dropped
+            .point_set
+            .observation_readings
+            .as_ref()
+            .expect("kept")
+            .rows,
+        read.rows
+    );
+    assert_eq!(alpha_zero(&dropped), alpha_zero(&flat));
+    assert!(
+        alpha_zero(&out) > alpha_zero(&flat),
+        "the surface's render had texels without colour that the flat one has not"
+    );
+
+    // Without photographs: the bitmaps go, the references stay, and the
+    // measured points' readings are cleared.
+    let (cleared, how) = out
+        .drop_patch_surfaces(None, &pool, &Progress::none())
+        .expect("a value with patch surfaces");
+    assert_eq!(how, DroppedSurfaces::Cleared);
+    assert!(cleared.point_set.patch_bitmaps_y_x_rgba.is_none());
+    assert_eq!(
+        cleared.point_set.reference_observations,
+        out.point_set.reference_observations
+    );
+    assert!(cleared
+        .point_set
+        .observation_readings
+        .as_ref()
+        .expect("kept")
+        .rows
+        .iter()
+        .all(|row| *row == crate::reconstruction::ObservationReading::NOT_MEASURED));
+}
+
 /// The surfaces a run writes: a point measured holds its rows and the status
 /// measured, and a point the step turned and measured none of is unmeasured
 /// with the default rows, whatever it held; a point not written keeps its

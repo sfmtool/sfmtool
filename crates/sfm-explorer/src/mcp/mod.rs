@@ -1988,13 +1988,10 @@ pub(crate) fn apply_with_window(
         } => edit::convert_to_embedded_patches(state, &reconstruction_label),
         Command::ConvertToPatchSurfaces {
             reconstruction_label,
-        } => done(edit::convert_to_patch_surfaces(
-            state,
-            &reconstruction_label,
-        )),
+        } => edit::patch_surfaces(state, &reconstruction_label, false),
         Command::DropPatchSurfaces {
             reconstruction_label,
-        } => done(edit::drop_patch_surfaces(state, &reconstruction_label)),
+        } => edit::patch_surfaces(state, &reconstruction_label, true),
         Command::GetBench {
             reconstruction_label,
         } => done(bench::get_bench(state, &reconstruction_label)),

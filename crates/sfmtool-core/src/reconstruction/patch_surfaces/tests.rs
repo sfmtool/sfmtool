@@ -12,6 +12,11 @@ use sfmtool_sfmr_format::{default_visibility_row, visibility_row_bytes, PatchSur
 use super::*;
 use crate::progress::Progress;
 use crate::reconstruction::data::test_support::with_test_patch_surface;
+use crate::reconstruction::DroppedSurfaces;
+
+fn pool() -> RegionPool {
+    RegionPool::for_kernel_call()
+}
 
 /// The demo with patch frames and no patch surface: point 2 has no patch
 /// (a zero `u`), point 4 is at infinity, and every other point has a finite
@@ -33,7 +38,9 @@ fn framed() -> SfmrReconstruction {
 #[test]
 fn every_point_is_unmeasured_with_the_default_rows() {
     let recon = framed();
-    let out = recon.to_patch_surfaces().expect("a framed reconstruction");
+    let out = recon
+        .to_patch_surfaces(&Progress::none())
+        .expect("a framed reconstruction");
     assert!(recon.point_set.patch_surface().is_none());
     let surface = out.point_set.patch_surface().expect("a patch surface");
     let r = surface.resolution;
@@ -74,12 +81,12 @@ fn the_resolution_is_the_stored_bitmaps() {
     let mut recon = framed();
     let n = recon.point_set.points.len();
     recon.point_set.patch_bitmaps_y_x_rgba = Some(Arc::new(Array4::zeros((n, 6, 6, 4))));
-    let out = recon.to_patch_surfaces().unwrap();
+    let out = recon.to_patch_surfaces(&Progress::none()).unwrap();
     assert_eq!(out.point_set.patch_surface().unwrap().resolution, 6);
     out.point_set.validate_patch_surface().unwrap();
 
     recon.point_set.patch_bitmaps_for_display = true;
-    let out = recon.to_patch_surfaces().unwrap();
+    let out = recon.to_patch_surfaces(&Progress::none()).unwrap();
     assert_eq!(out.point_set.patch_surface().unwrap().resolution, 24);
 }
 
@@ -94,15 +101,30 @@ fn the_conversions_refuse_what_they_cannot_change() {
     };
     let unframed = SfmrReconstruction::demo(6);
     assert!(unframed.point_set.patch_u_halfvec_xyz.is_none());
-    let why = message(unframed.to_patch_surfaces().err().expect("refused"));
+    let why = message(
+        unframed
+            .to_patch_surfaces(&Progress::none())
+            .err()
+            .expect("refused"),
+    );
     assert!(why.contains("no patch frames"), "{why}");
     assert!(why.contains("sfm xform --to-embedded-patches"), "{why}");
 
-    let surfaces = framed().to_patch_surfaces().unwrap();
-    let why = message(surfaces.to_patch_surfaces().err().expect("refused"));
+    let surfaces = framed().to_patch_surfaces(&Progress::none()).unwrap();
+    let why = message(
+        surfaces
+            .to_patch_surfaces(&Progress::none())
+            .err()
+            .expect("refused"),
+    );
     assert!(why.contains("already holds patch surfaces"), "{why}");
 
-    let why = message(framed().drop_patch_surfaces().err().expect("refused"));
+    let why = message(
+        framed()
+            .drop_patch_surfaces(None, &pool(), &Progress::none())
+            .err()
+            .expect("refused"),
+    );
     assert!(why.contains("holds no patch surfaces"), "{why}");
 }
 
@@ -111,11 +133,12 @@ fn the_conversions_refuse_what_they_cannot_change() {
 #[test]
 fn a_round_trip_gives_back_the_original() {
     let recon = framed();
-    let back = recon
-        .to_patch_surfaces()
+    let (back, how) = recon
+        .to_patch_surfaces(&Progress::none())
         .unwrap()
-        .drop_patch_surfaces()
+        .drop_patch_surfaces(None, &pool(), &Progress::none())
         .unwrap();
+    assert_eq!(how, DroppedSurfaces::NothingElse);
     assert!(back.point_set.patch_surface().is_none());
     assert_eq!(back.point_set.points, recon.point_set.points);
     assert_eq!(back.point_set.tracks, recon.point_set.tracks);
@@ -138,11 +161,45 @@ fn a_round_trip_gives_back_the_original() {
         measured.point_set.patch_surface().unwrap().status_of(0),
         Some(PatchSurfaceStatus::Measured)
     );
-    let dropped = measured.drop_patch_surfaces().unwrap();
+    let (dropped, how) = measured
+        .drop_patch_surfaces(None, &pool(), &Progress::none())
+        .unwrap();
+    // The demo stores neither bitmaps nor readings, so there is nothing to make
+    // again.
+    assert_eq!(how, DroppedSurfaces::NothingElse);
     assert!(dropped.point_set.patch_surface().is_none());
     assert_eq!(dropped.point_set.points, measured.point_set.points);
     assert_eq!(
         dropped.point_set.patch_u_halfvec_xyz,
         measured.point_set.patch_u_halfvec_xyz
     );
+}
+
+/// A cancelled call builds nothing, for both: the conversion part way through
+/// its count over the points, and the drop before it starts.
+#[test]
+fn both_conversions_stop_when_cancelled() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let recon = framed();
+    let stop = AtomicBool::new(false);
+    let sink = |event: crate::progress::Event<'_>| {
+        if let crate::progress::Event::Count { .. } = event {
+            stop.store(true, Ordering::Relaxed);
+        }
+    };
+    let cancelled = recon
+        .to_patch_surfaces(&Progress::to(&sink).cancelled_by(&stop))
+        .err()
+        .expect("cancelled part way");
+    assert!(matches!(cancelled, ReconstructionError::Cancelled));
+    assert!(stop.load(Ordering::Relaxed), "a count was reported first");
+
+    let surfaces = recon.to_patch_surfaces(&Progress::none()).unwrap();
+    let stopped = AtomicBool::new(true);
+    let cancelled = surfaces
+        .drop_patch_surfaces(None, &pool(), &Progress::none().cancelled_by(&stopped))
+        .err()
+        .expect("cancelled");
+    assert!(matches!(cancelled, ReconstructionError::Cancelled));
 }
