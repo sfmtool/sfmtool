@@ -65,7 +65,7 @@ A recording has three uses:
    recording, and so does an agent that calls the viewer's MCP tools. Every
    recorded edit therefore has a Python call and an MCP tool call that take the
    same parameters.
-3. **A recording holds no index maps.** The point-index map the edit history
+3. **A recording holds no point-index maps.** The map the edit history
    computes for each step is not part of the record.
 4. **Points have descriptions that do not depend on numbering.** Besides its
    index, a point can be identified by its 3D position, or by one of its
@@ -131,7 +131,8 @@ Three facts about that design are what a recording builds on:
   graph"). Each step also stores a `MeasurementMap` for the rows of the stored
   measurements ([gui/document-model.md](../gui/document-model.md)). These maps
   stay in the viewer's history, where the selection and point IDs follow them.
-  By decision 3 a recording copies none of them.
+  By decision 3 a recording copies no point map, and this draft proposes that
+  it copies no measurement map either.
 
 What a version does not hold is the edit's parameters or who made it. A
 `Version` has a serial, a label, a time, the three halves and its unshared
@@ -149,10 +150,11 @@ it deleted does not. With the resolved operation, a replay needs no
 window, and the two surfaces replay the same thing.
 
 The place to capture it is the `AppState` method, since that is the one call
-every source of an edit makes. The method knows the resolved parameters. Where a parameter is a point, the
-method holds its index, and by decision 6 the recorder writes a point
-reference for it in place of the index, read from the value the edit was
-applied to ([How a record refers to a point](#how-a-record-refers-to-a-point)).
+every source of an edit makes. The method knows the resolved parameters.
+Where a parameter is a point, the method holds its index, and by decision 6
+the recorder writes a point reference for it in place of the index, read from
+the value the edit was applied to
+([How a record refers to a point](#how-a-record-refers-to-a-point)).
 
 An edit that runs on a background worker pushes its version when the task
 lands. Its record is written then, as its Action Log entry is. A cancelled
@@ -301,8 +303,16 @@ camera by its index and, as the numbering-independent description, by the names
 of the images taken through it. A bench item is named by its label, which is
 unique on its bench.
 
-A record holds no point map and no measurement map (decision 3). Three things
-follow for someone reading or replaying a recording:
+A record holds no point map (decision 3). The decision names the point-index
+maps only. This draft proposes that a record holds no measurement map either,
+so that a recording holds no index map of any kind; that is a proposal, and it
+leaves a gap. `delete_measurement` names the row it deletes by
+`measurement_kind` and `measurement_index`, and this draft does not yet say
+how a record refers to a stored measurement without its row index
+([Open questions](#open-questions)).
+
+Three things follow, for someone reading or replaying a recording, from a
+record holding no point map:
 
 - **Following a point across steps means resolving again.** A reader who wants
   to know where a point named in one record is after a later step resolves a
@@ -428,13 +438,25 @@ compared with are in the normalised form above.
   direction at a right angle to `d` or beyond it never matches. The reference
   matches no finite point.
 
+The rule for a finite point is decision 9 as stated. The rule for a point at
+infinity is this draft's reading of decision 9 together with decision 8. The
+format says a patch corner at infinity is the direction `d + s·u + t·v` with
+`u` and `v` tangent to the unit sphere, so a radius in that convention is the
+magnitude of an offset in the tangent plane at `d`, and the ball is the set of
+directions whose offset is at most `r`. Neither the format nor the decision
+states that rule for matching directions. The other readings are the angle
+between `d` and `d'` being at most `r` radians, and the chord `|d' − d|` being
+at most `r`; the three agree to first order for small `r`. Which one the
+resolver uses is listed for confirmation under
+[Open questions](#open-questions).
+
 **Radius 0** matches exactly that position: a finite point whose normalised
 coordinates equal the reference's, or a point at infinity whose unit direction
 equals the reference's, compared as the stored `float64` values. For that to
-hold, the resolver's normalisation has to leave a row that is already
-normalised unchanged. By decision
-11 that is the radius a recorder writes for a point with no patch frame: a
-file without the frame columns, or a row whose `u` is zero
+hold, the proposed resolver's normalisation has to leave a row that is
+already normalised unchanged, which is a requirement on code that does not
+exist yet. By decision 11 radius 0 is what a recorder writes for a point with
+no patch frame: a file without the frame columns, or a row whose `u` is zero
 ([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#per-point-patch-frame-optional)).
 Such a reference resolves in a replay only while the point's stored position
 is bit for bit what it was when the reference was written. After any step
@@ -457,12 +479,14 @@ depth does not explain the rays better than the noise could
 [core/reconstruction/triangulation-rules.md](../core/reconstruction/triangulation-rules.md)).
 That spec says finite against infinity is a question of resolvability and not
 of distance. So the same track can be `w = 1` in one reconstruction and
-`w = 0` in another of the same images, and a step can change a point's
-representation: a bundle adjustment's storage decision at the end of its
-solve ([GLOSSARY.md](../GLOSSARY.md), **storage decision**), or materialising
-points at infinity (`materialize_points_at_infinity`). By decision 10 a
-position-form reference written before such a step does not resolve to that
-point after it. This is the same situation as any step that moves points: a
+`w = 0` in another of the same images, and a step of a session can change a
+point's representation: a bundle adjustment's storage decision at the end of
+its solve ([GLOSSARY.md](../GLOSSARY.md), **storage decision**), and a
+retriangulation or a refit, whose reports count the points that crossed to or
+from infinity. Outside the viewer,
+`SfmrReconstruction::materialize_points_at_infinity` gives every point at
+infinity a finite position. By decision 10 a position-form reference written
+before such a step does not resolve to that point after it. This is the same situation as any step that moves points: a
 position-form reference is good for the version it was written against. The
 observation form is unaffected, which is a reason to write it wherever the
 point has a keypoint.
@@ -620,9 +644,8 @@ the radii are, and their defaults, is open:
   length in the world-space unit for a finite point, and an angular half-size
   for a point at infinity. A point with no patch frame is recorded with
   radius 0 (decision 11), which matches only the exact stored position. A
-  scale to the median measurement therefore
-  changes what a finite reference's `r` covers and leaves a `w = 0`
-  reference's alone. A bundle adjustment moves every point, and a bake or a
+  scale to the median measurement changes what a finite reference's `r`
+  covers and leaves a `w = 0` reference's alone. A bundle adjustment moves every point, and a bake or a
   scale to the median measurement moves, rotates or scales all of them at
   once, so a position is only comparable with the version it was read from.
   In a replay that is the version the call resolves against. In a transfer the
@@ -985,6 +1008,14 @@ words this draft uses are proposals:
   has a patch frame: the point's own half-extent, which can take in
   neighbouring points, or a fraction of it
   ([The position form is homogeneous](#the-position-form-is-homogeneous)).
+- For the maintainer to confirm: for a point at infinity, whether the ball of
+  decision 9 is measured as the tangent offset this draft uses, as the angle
+  between the two directions, or as the chord between them
+  ([The position form is homogeneous](#the-position-form-is-homogeneous)).
+- Whether a record holds the step's measurement map, which decision 3 does
+  not name and this draft leaves out, and how a record refers to a stored
+  measurement, which `delete_measurement` names by its row index today
+  ([One record per edit](#proposal-one-record-per-edit)).
 - Whether a reference and the resolver always use the format's recommended
   normalised form (`w = 1`, or a unit direction with `w = 0`), and whether
   every value in memory already holds it.
@@ -1049,13 +1080,13 @@ on the open questions.
    shared operation and parameter names first, and record them in
    [GLOSSARY.md](../GLOSSARY.md). Tests: for each edit, the MCP tool and the
    Python call run on the demo scene with the same parameters give values with
-   the same `content_xxh128`. The calls that take a point
-   gain point references in step 3.
+   the same `content_xxh128`. The calls that take a point gain point
+   references in step 3.
 2. **Keep the parameters and the actor with each step.** The history's step
    list gains, for each step, the operation name, its parameters and the
-   actor, in memory only. `get_reconstruction_history` reports them. Tests: each `AppState` edit stores the parameters it ran with;
-   the eraser brush's stroke stores `delete_points` with its points and
-   nothing about the view; a step taken over MCP stores `mcp`. The points are
+   actor, in memory only. `get_reconstruction_history` reports them. Tests:
+   each `AppState` edit stores the parameters it ran with; the eraser brush's
+   stroke stores `delete_points` with its points and nothing about the view; a step taken over MCP stores `mcp`. The points are
    held as indexes in memory until step 3 gives them a reference form.
 3. **Point references.** In `sfmtool-core`: the point-reference type with its
    two forms, a function that writes the reference of a point of a value, and
@@ -1075,17 +1106,17 @@ on the open questions.
    direction whose tangent offset is just under `r` and not to one just over
    it; a finite reference does not match a point at infinity placed in its
    direction at any radius, nor a `w = 0` reference a finite point; a point
-   with no patch frame is written with radius 0; a list with one reference that matches nothing
-   and one that matches two points changes nothing and reports both, with
-   their places in the list; a point at infinity resolves by its observation
+   with no patch frame is written with radius 0; a list with one reference
+   that matches nothing and one that matches two points changes nothing and
+   reports both, with their places in the list; a point at infinity resolves by its observation
    and by its `xyzw` row with the radius as an angular half-size, which a
    scaling of the reconstruction does not change, while a finite reference's
    radius is a length that it does; a query at another homogeneous scale
    resolves as its normalised form does, and a `w = 0` query does not match
    the opposite direction; a negative or non-finite radius, an unknown image
    name and arrays of unequal length raise `ValueError` in Python and answer
-   as tool errors over MCP; a 5,000-reference `delete_points` gives the same value as
-   the same call by index; an index and a point ID are still accepted.
+   as tool errors over MCP; a 5,000-reference `delete_points` gives the same
+   value as the same call by index; an index and a point ID are still accepted.
 4. **Measure determinism.** Run each solver edit on the ground truths at
    several thread counts, and on x86 and arm64 in CI, and record which give
    equal hashes. This decides the verification rule, and belongs in a
@@ -1107,8 +1138,9 @@ on the open questions.
    a record's point references to the edit call as they are and checking the
    step's created points and the result after it. Tests: both replays
    of a recorded demo-scene session reach the recorded final value; no record
-   of the recording holds a point index or an index map; a recording whose starting file was
-   changed stops at the first step whose point reference does not resolve,
+   of the recording holds a point index or a point-index map; a recording
+   whose starting file was changed stops at the first step whose point
+   reference does not resolve,
    naming the reference and the reason; a replay that omits the undone
    steps reaches the same value as one that repeats them.
 8. **Transfer to another reconstruction.** Run the resolver call over a
