@@ -164,7 +164,7 @@ Python names from the binding sources that
 | Bench steps on a measurement | `create_bench_measurement`, `put_measurement_on_bench`, `set_bench_measurement_label`, `set_bench_measurement_distance`, `set_bench_measurement_endpoint` | `sfmtool.bench`: `start_measurement`, `put_measurement`, `set_measurement_label`, `set_stated_distance`, `set_measurement_endpoint` | With Auto-Commit ticked the viewer commits in the same version; Python commits with a second call |
 | Reframe (set or reset the display transform, `Align to…`) | `set_reconstruction_transform`, `set_reconstruction_transform_from_patch` | none; the transform is the viewer's | `Align to…` has no MCP tool and reads a second reconstruction |
 | Undo, redo, jump to a version | `undo`, `redo`, `jump_to_version` | none; Python has no history | [Cursor moves](#cursor-moves) |
-| Save | `save_reconstruction` | `SR.save(…)` | The viewer stamps `operation`, `tool` and `tool_version` on the value before it hashes it ([Verifying a replay](#proposal-verifying-a-replay)) |
+| Save | `save_reconstruction` | `SR.save(…)` | A viewer save that materialises pending point edits stamps `operation`, `tool` and `tool_version` on the value before it hashes it ([Verifying a replay](#proposal-verifying-a-replay)) |
 
 Three kinds of gap follow from the table, and decision 2 means the proposal has
 to close each one:
@@ -174,10 +174,10 @@ to close each one:
   with its bench and measurements, and scaling to the median measurement have
   no single Python call.
 - **Different parameters.** Several tools are documented with no settings and
-  run with the viewer's defaults, while the Python call takes them as keywords with defaults
-  of its own. A record has to state every setting the edit ran with, the
-  defaults included, so that a replay with a later version of either surface
-  does not pick up changed defaults. That in turn needs every tool to accept
+  run with the viewer's defaults, while the Python call takes them as keywords
+  with defaults of its own. A record has to state every setting the edit ran
+  with, the defaults included, so that a replay with a later version of either
+  surface does not run with defaults that have changed since. That in turn needs every tool to accept
   the settings its Python call accepts, under the same names.
 - **Implicit inputs.** Some edits read files that are not the reconstruction:
   the photographs, the `.sift` files, and the index files beside the node
@@ -285,8 +285,8 @@ The description has two jobs:
 
 - **A replay checks the index against it.** Before a replay applies a step, it
   reads the point at the recorded index and compares its observations and
-  position with the description. If they do not match, the replay has drifted
-  from the recorded session and it stops, naming the step and the point. It
+  position with the description. If they do not match, the replay no longer
+  holds the value the recorded session held, and it stops, naming the step and the point. It
   does not edit the point at that index.
 - **A recorded edit can be applied to, or compared with, another
   reconstruction of the same images.** There the indexes mean nothing, and the
@@ -383,9 +383,11 @@ wrong hash to compare as it stands, and each needs a decision:
   means materialising it first. A cheaper hash of the edit alone, in the
   manner of `point_edit_hash`, would cover the step without serialising a
   million points for one deletion.
-- **It covers the metadata.** A save in the viewer stamps `operation`, `tool`
-  `sfm-explorer` and the viewer's `tool_version` on the value before hashing
-  it ([gui/saving.md](../gui/saving.md) § "Materialise on save"). A replay by
+- **It covers the metadata.** A save in the viewer that materialises pending
+  point edits stamps `operation`, `tool` `sfm-explorer` and the viewer's
+  `tool_version` on the value before hashing it
+  ([gui/saving.md](../gui/saving.md) § "Materialise on save"); a save of a
+  value with none writes the metadata it has. A replay by
   another version of the viewer, or by Python, writes other metadata and gets
   another hash for the same points and poses. The recorded workspace path is
   in the metadata too.
@@ -408,8 +410,8 @@ read photographs. What the specs promise today:
 - The bundle adjustment specs state that a raced solve equals two full solves
   to the bit ([core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)).
   They state nothing about thread counts or machines.
-- No spec promises the same bits on two machines. Decoded JPEG pixels differ
-  by one level between x86 and arm64 ([demo-scene.md](demo-scene.md)
+- No spec promises the same bits on two machines. Decoded JPEG pixels can
+  differ by one level between x86 and arm64 ([demo-scene.md](demo-scene.md)
   § "Determinism of the JPEG encoder and decoder"), so every edit that reads
   photographs can differ between those machines whatever its own arithmetic
   does. That is the refit, the normal refinement, Add Image to Tracks, the
@@ -456,7 +458,7 @@ They are the Action Log's entries that are not edits
 | File | yes: open, save and close, with paths | A save is where a snapshot may be taken |
 | Display | open: the Track Table's query and *Filter the 3D view* say which points were visible; a point size slider says little | |
 | Failed entries of any kind | yes | A refused edit shows what was tried |
-| Scene, Animation, Layout, Window, Input, Session | open, leaning no | They describe the window, not the reconstruction |
+| Scene (other than a reframe or an `Align to…`, which push a version and so are edits), Animation, Layout, Window, Input, Session | open; this draft proposes not recording them | They describe the window, not the reconstruction |
 
 A context record holds the kind, the actor, the time and structured fields
 (the image name, the point reference, the item label), not only the entry's
@@ -500,7 +502,7 @@ or beside it.
 
 - Every record is on disk as soon as it is written, so a crash loses nothing.
 - Snapshots are `.sfmr` files and need no new reader.
-- A directory is not one file to hand to someone, has no whole-recording hash,
+- A directory is not one file to give to someone, has no whole-recording hash,
   and the record file is still a new format with a version of its own, though
   not a container format.
 
@@ -516,7 +518,7 @@ of the session that produced it.
 - It cannot hold the starting file, so decision 1 would be met only by a
   reference to it, and a session that is never saved has nowhere to record.
 
-The existing rules do not force a choice among A and B. They do weigh against
+The existing rules do not decide between A and B. They are a reason against
 C: decision 1 asks for the starting file in the recording, and a `.sfmr`
 holding another whole `.sfmr` is outside what its format describes.
 
@@ -529,7 +531,7 @@ minimal copy, as *Save As Minimal* writes
 ([gui/saving.md](../gui/saving.md) § "Save As Minimal"), drops those two
 columns and can be rendered again from the photographs, but then its
 `content_xxh128` is not the starting value's, and the bitmaps a replay renders
-are subject to the one-level pixel difference above.
+can differ by the one level of pixel difference above.
 
 **Snapshots.** How large a snapshot is follows from the same numbers: a full
 `.sfmr` or a minimal one. When one is taken is open. Candidates: at each save,
