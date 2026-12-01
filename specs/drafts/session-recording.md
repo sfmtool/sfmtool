@@ -16,8 +16,9 @@ edit call takes point references; the radius of the position form means
 what the repository already uses to size a patch's `(u, v)` coordinate
 system, the patch half-extent; the position form matches the points within a
 ball of that radius; a reference to a finite point never matches a point at
-infinity, nor the reverse; and a point with no patch frame is recorded with
-radius 0. Stated by the maintainer as a preference, not
+infinity, nor the reverse; a point with no patch frame is recorded with
+radius 0; and a record refers to a stored distance measurement by its two
+endpoints, each an image name and a pixel. Stated by the maintainer as a preference, not
 yet confirmed as a decision, and adopted here: the position form always uses
 the point's homogeneous coordinates `xyzw`. Not decided: everything under
 [Open questions](#open-questions), which includes the names this draft uses
@@ -95,6 +96,9 @@ A recording has three uses:
     or direction.
 11. **A point with no patch frame gets radius 0** in a recorded position-form
     reference.
+12. **A record refers to a stored distance measurement by its two endpoints**,
+    each given as an image name and a pixel coordinate in that image
+    ([How a record refers to a measurement](#how-a-record-refers-to-a-measurement)).
 
 Beside these, the maintainer has stated a preference that the draft adopts and
 that is not yet a firm decision: the position form always uses the point's
@@ -186,7 +190,7 @@ Python names from the binding sources that
 |------|----------|-------------|-----|
 | Delete points (also the eraser brush's stroke) | `delete_point`, `delete_points` | `ER.delete_point(index)`, `ER.delete_points(indices)` | Both surfaces take indexes (the tool also a point ID); by decision 7 each has to accept point references, `delete_points` an array of them ([The argument for many points](#the-argument-for-many-points)) |
 | Delete image | `delete_camera_image` | `ER.materialize()`, then `SR.subset_by_image_indices(image_indices, drop_orphaned_points=True)` | The viewer's edit also renumbers the bench and drops measurements with an endpoint in the image; no one Python call does all of it or returns the map |
-| Delete measurement | `delete_measurement` | `SR.clone_with_changes(measurements=...)` replaces the whole section | No Python call deletes one row; `ER` has no binding of `with_measurements` |
+| Delete measurement | `delete_measurement` | `SR.clone_with_changes(measurements=...)` replaces the whole section | No Python call deletes one row; `ER` has no binding of `with_measurements`. The tool names the row by `measurement_index`; by decision 12 both surfaces have to accept a measurement reference |
 | Move camera | `move_camera_image` (`camera_image`, `world_from_camera` with `rotation_wxyz` and `translation`) | `ER.move_camera(image, quaternion_wxyz, translation)` | Same world-from-camera pose under different parameter names; Python takes the image index only |
 | Resect image | `resect_camera_image` (`camera_image`) | `ER.resect_image_in_place(image, *, cluster_patches_path, min_obs, accept_gate, seed, max_cluster_residual_px)` | The tool's documented call names the image only; it reads the node's cluster-patches file, which Python names by path |
 | Add image to tracks | `add_camera_image_to_tracks` (`camera_image`) | `ER.add_image_to_tracks(image, images, *, …)` | The tool's documented call names the image only; the settings are varied in the binding ([gui/edits/add-image-to-tracks.md](../gui/edits/add-image-to-tracks.md)) |
@@ -202,9 +206,9 @@ Python names from the binding sources that
 | Commit a bench track | `commit_bench_track` | `sfmtool.bench.commit(edited, track)` | none for the commit; the track it commits is the result of the bench steps before it (below) |
 | Create Track Here | `create_track_at_pixel` (`camera_image`, `pixel`) | `sfmtool.bench.build_track_at_pixel(…)`, then `commit` | Two Python calls for one tool; the tool reads the node's index files |
 | Find Nearby Tracks | `find_nearby_tracks` (`camera_image`, `pixel`, `commit`, `label`) | `sfmtool.bench.find_nearby_tracks(…)`, then `commit` for each new track | Several Python calls for one tool |
-| Commit a measurement | `commit_bench_measurement` | `sfmtool.bench.commit_measurement(edited, measurement, origin_row)` | none |
+| Commit a measurement | `commit_bench_measurement` | `sfmtool.bench.commit_measurement(edited, measurement, origin_row)` | The tool follows the item's origin to its row; Python takes the row from the caller as `origin_row`, and has to accept a measurement reference there ([How a record refers to a measurement](#how-a-record-refers-to-a-measurement)) |
 | Bench steps on a track | the bench family: `create_bench_track`, `add_bench_track_observation`, `translate_bench_patch`, `tilt_bench_patch`, `set_bench_observation_verdict`, `fit_bench_track`, `fit_bench_track_normal`, … | `sfmtool.bench`: `create_track`, `add_observation`, `translate_patch`, `tilt_patch`, `set_verdict`, `fit`, `grown_plane_normal`, … | `resize_bench_shape` and `spin_bench_shape` have no Python step of their own name; the bench list has `shape_observation`. `create_bench_track` and `create_bench_tracks` name points by index and have to accept point references. The viewer evaluates a track after every step with no call ([Bench steps](#bench-steps-and-the-live-evaluation)) |
-| Bench steps on a measurement | `create_bench_measurement`, `put_measurement_on_bench`, `set_bench_measurement_label`, `set_bench_measurement_distance`, `set_bench_measurement_endpoint` | `sfmtool.bench`: `start_measurement`, `put_measurement`, `set_measurement_label`, `set_stated_distance`, `set_measurement_endpoint` | With Auto-Commit ticked the viewer commits in the same version; Python commits with a second call |
+| Bench steps on a measurement | `create_bench_measurement`, `put_measurement_on_bench`, `set_bench_measurement_label`, `set_bench_measurement_distance`, `set_bench_measurement_endpoint` | `sfmtool.bench`: `start_measurement`, `put_measurement`, `set_measurement_label`, `set_stated_distance`, `set_measurement_endpoint` | With Auto-Commit ticked the viewer commits in the same version; Python commits with a second call. `put_measurement_on_bench` and `put_measurement` name the stored row by index and have to accept a measurement reference; the other steps name the bench item by its label |
 | Reframe (set or reset the display transform, `Align to…`) | `set_reconstruction_transform`, `set_reconstruction_transform_from_patch` | none; the transform is the viewer's | `Align to…` has no MCP tool and reads a second reconstruction |
 | Undo, redo, jump to a version | `undo`, `redo`, `jump_to_version` | none; Python has no history | [Cursor moves](#cursor-moves) |
 | Save | `save_reconstruction` | `SR.save(…)` | A viewer save that materialises pending point edits stamps `operation`, `tool` and `tool_version` on the value before it hashes it ([Verifying a replay](#proposal-verifying-a-replay)) |
@@ -282,6 +286,7 @@ One record for each step, in a form that favours neither surface:
 | time | When the version was made, as RFC 3339 | `Version::at` |
 | label | The version's label, the sentence the Edit History panel shows | `Version::label` |
 | point references | Not a field of its own: each point the parameters name is written there as a point reference, with its tolerance, and never as an index ([below](#how-a-record-refers-to-a-point)) | new |
+| measurement references | Not a field of its own: each stored measurement the parameters name is written there by its two endpoints, each an image name and a pixel, and never as a row index ([How a record refers to a measurement](#how-a-record-refers-to-a-measurement)) | the row's `image_indexes` and `endpoints_xy`, with the image names |
 | created points | How many points the step created, and a point reference for each, in creation order ([Points created during the session](#points-created-during-the-session)) | `CreatedPoints`, the value after the step |
 | result hash | A hash of the value after the step ([Verifying a replay](#proposal-verifying-a-replay)) | `content_xxh128`, in part |
 | report | The numbers the edit reported, such as a bundle adjustment's residual before and after | the edit's report |
@@ -305,11 +310,10 @@ unique on its bench.
 
 A record holds no point map (decision 3). The decision names the point-index
 maps only. This draft proposes that a record holds no measurement map either,
-so that a recording holds no index map of any kind; that is a proposal, and it
-leaves a gap. `delete_measurement` names the row it deletes by
-`measurement_kind` and `measurement_index`, and this draft does not yet say
-how a record refers to a stored measurement without its row index
-([Open questions](#open-questions)).
+so that a recording holds no index map of any kind. By decision 12 a record
+names a stored measurement by its endpoints and not by its row, so no record
+holds a row index for such a map to translate
+([How a record refers to a measurement](#how-a-record-refers-to-a-measurement)).
 
 Three things follow, for someone reading or replaying a recording, from a
 record holding no point map:
@@ -534,7 +538,9 @@ whose patch square holds the pixel
 ([core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)).
 A point reference names the observation whose keypoint is at the pixel. The
 two are kept apart, and a measurement endpoint in a record stays an image name
-and a pixel with the measurement's own meaning.
+and a pixel with the measurement's own meaning. A pair of such endpoints is
+also how a record names a stored measurement
+([How a record refers to a measurement](#how-a-record-refers-to-a-measurement)).
 
 ### Resolution is all or nothing
 
@@ -687,6 +693,165 @@ Open, with the consequences of each choice:
   catches a wrong match. It also multiplies the size of a 5,000-point record,
   and needs a rule for references whose observations resolve to different
   points: fail, or take the majority.
+
+## How a record refers to a measurement
+
+Decision 12: a record refers to a stored distance measurement by its two
+endpoints, each given as an image name and a pixel coordinate in that image.
+By the rule decision 7 sets for points, the Python bindings and the MCP
+handlers translate that reference to the measurement's row, and whoever
+replays a recording does no lookup of their own.
+
+### What a stored measurement holds
+
+The `.sfmr` format stores distance measurements under `measurements/distance/`,
+one row for each
+([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#10-measurements-optional-version-17)).
+A row holds:
+
+- `image_indexes`, shape `(N, 2)`: "the indexes into `images/` of the images in
+  which endpoint `0` and endpoint `1` are observed, or `0xFFFFFFFF`" for an
+  absent endpoint. Both endpoints may lie in the same image, and both may be
+  absent.
+- `endpoints_xy`, shape `(N, 2, 2)`, `float32`: the `(x, y)` pixel coordinates
+  of endpoint `0` and endpoint `1`, in the keypoint convention, with `NaN` for
+  both coordinates of an absent endpoint.
+- `distances`, `float32`: the stated length, or `NaN` for a measurement that
+  states none.
+- `units`: the unit's code, required on every row.
+- `labels`: a string, required on every row and not empty.
+
+The format says why an endpoint is a pixel and not a point: "a measurement may
+reference 3D points that have no clear definition in the reconstruction yet".
+Its 3D position is read from the reconstruction each time, by
+`resolve_measurement_endpoint`
+([core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)).
+So a measurement's endpoints are already in the form decision 12 names, except
+that the file holds an image index where a record holds the image name
+(decision 5).
+
+A stored measurement has no identifier besides its row. The viewer and the
+wire name it by `measurement_kind` and `measurement_index`
+([gui/mcp-server.md](../gui/mcp-server.md) § "`list_measurements` /
+`get_measurement`"), and two edits renumber the rows: deleting a measurement,
+and deleting an image, which drops the measurements with an endpoint in it
+([gui/bench.md](../gui/bench.md) § "Measurement items").
+
+### Which calls take a measurement reference
+
+The calls that name a stored measurement by its row today, and so take a
+measurement reference under decision 12:
+
+- `delete_measurement` (`measurement_index`), which has no single Python call
+  ([the edit table](#the-edits-and-the-calls-each-surface-has-for-them)).
+- `put_measurement_on_bench` (`measurement_kind`, `measurement_index`) and
+  Python's `sfmtool.bench.put_measurement(bench, edited, kind, index, *,
+  version=0)`.
+- The commit of a measurement item that has an origin. Over MCP,
+  `commit_bench_measurement` names the item, and the viewer follows the item's
+  origin to a row through the history's measurement maps
+  ([gui/bench.md](../gui/bench.md) § "Measurement items"). In Python,
+  `sfmtool.bench.commit_measurement(edited, measurement, origin_row=None)`
+  takes the row from the caller. A recording holds no map for a Python replay
+  to follow the origin with, so this draft proposes that the record of such a
+  commit holds a measurement reference to the row it replaces, written from
+  that row as it stood before the commit, and that the Python call accepts
+  the reference where it takes `origin_row` today.
+- The reads and the selection, `get_measurement` and `select_measurement`,
+  where they appear as context records. Whether those tools accept a reference
+  as an argument is open, as it is for the point tools.
+
+The steps on a measurement item (`set_bench_measurement_label`,
+`set_bench_measurement_distance`, `set_bench_measurement_endpoint`, and in
+Python `set_measurement_label`, `set_stated_distance` and
+`set_measurement_endpoint`) name the item on the bench, not a stored row. A
+bench item has an identity of its own: an `ItemId`, and a label that is unique
+on its bench, which is how the wire's `item` argument and Python's
+`Bench.measurement(label)` name it. A record of such a step names the item by
+its label, as a record of a track step does, and needs no measurement
+reference.
+
+The row index stays accepted as an argument for a caller that is not
+replaying a recording, as the point index does.
+
+### A measurement created during the session
+
+A measurement is made one endpoint at a time. `start_measurement` (the wire's
+`create_bench_measurement`) puts an item on the bench with endpoint A at an
+image and a pixel and nothing else, and its label is minted from where it
+starts (`distance from IMG_0042@142,198`). Endpoint B, the label and the
+stated distance are later steps on that item
+([gui/bench.md](../gui/bench.md) § "Measurement items").
+
+- With Measurement View's Auto-Commit clear, the measurement is only a bench
+  item until its commit. Every step before the commit names the item by its
+  label, and the commit of an item with no origin appends a row. No step
+  refers to a stored row, so no measurement reference is needed.
+- With Auto-Commit ticked, as it is at launch, each step is committed in the
+  same version. The first version appends a row that holds endpoint A alone,
+  and the next step's commit replaces that row. The record of the second step
+  names the item by its label, and its commit half has to name the row it
+  replaces. That row has one endpoint, so it cannot be named by two. This is
+  the usual way a measurement is made in the viewer, so the question of
+  absent endpoints below has to be answered before a session with Auto-Commit
+  ticked can be replayed in Python. An MCP replay does not meet the problem,
+  since the viewer follows the item's own origin.
+
+### What decision 12 leaves open
+
+- **A measurement with an absent endpoint.** The format lets one or both
+  endpoints be absent, and such a row cannot be named by two endpoints. The
+  options: the present endpoint alone, which is ambiguous as soon as two
+  measurements start at one pixel; the label, which every row has, but which
+  the format does not require to be unique and a rename changes; the stated
+  distance and unit, which many rows share and a row that states no distance
+  lacks; or a combination, the present endpoints together with the label. A
+  row with both endpoints absent has only the label, the distance and the
+  unit to go by. This draft proposes that a reference states each endpoint as
+  present or absent and holds the label beside them, and that the endpoints
+  decide where both are present. Whatever the form, a reference that matches
+  more than one measurement is ambiguous, and the call applies nothing and
+  reports it.
+- **Whether the endpoints are an ordered pair.** The format orders them: a
+  row holds endpoint `0` and endpoint `1`, which the viewer calls A and B, and
+  an edit names a side (`set_measurement_endpoint`'s `side`, `0` for A and `1`
+  for B). If a reference is ordered, a measurement and the same one with its
+  ends exchanged are two different references, and a reference written from
+  one reconstruction fails on another whose row has them the other way round.
+  If either order matches, such a pair of rows in one file is ambiguous, and
+  after a match in the exchanged order a later step that names side A acts on
+  the other end unless the resolver also reports the order it matched in.
+  This draft proposes an ordered pair for a replay, since the row a replay
+  resolves against was written by the same steps.
+- **The pixel tolerance.** A stored endpoint is a `float32` pair that an edit
+  set from its parameters. The format's entries for the section hold no value
+  a solver computes, so within a replay the recorded endpoint equals the
+  stored one even where earlier solver steps did not reproduce bit for bit,
+  and the match can be exact. Against another reconstruction of the same
+  images the pixel is still a pixel of the same photograph, so an exact match
+  holds there too, unless the measurement was placed separately in the other
+  reconstruction or its images were resampled. This differs from the
+  observation form of a point reference, whose keypoint a refit moves
+  ([Tolerances](#tolerances)). Whether a measurement reference carries a
+  radius at all, and whether it is the same number as the point reference's
+  pixel radius, is open. This draft proposes exact matching with no radius in
+  a recording, and a radius as an argument of the resolver call for a
+  transfer.
+- **Two measurements with the same two endpoints.** The format's validity
+  rules for the section do not forbid it, and the edits allow it:
+  [gui/measurement-view.md](../gui/measurement-view.md) § "Auto-Commit" says
+  of *Duplicate* that "the copy has no origin, so its commit would store the
+  same measurement twice". A reference to either row is then ambiguous. As for
+  points, the call applies nothing and reports the reference and the rows it
+  matched. Whether the label is used to tell such rows apart follows from the
+  first question.
+- **The measurement-row map.** With decision 12 no record holds a row index,
+  so no record needs a map to translate one. The one use of the map across
+  steps, following a bench item's origin to its row, is covered by the
+  reference this draft proposes a commit's record holds (above). This draft
+  therefore proposes that a recording holds no measurement map, as it holds
+  no point map by decision 3. The decisions do not force this, since decision
+  3 names the point-index maps only.
 
 ## Points created during the session
 
@@ -1014,10 +1179,6 @@ words this draft uses are proposals:
   decision 9 is measured as the tangent offset this draft uses, as the angle
   between the two directions, or as the chord between them
   ([The position form is homogeneous](#the-position-form-is-homogeneous)).
-- Whether a record holds the step's measurement map, which decision 3 does
-  not name and this draft leaves out, and how a record refers to a stored
-  measurement, which `delete_measurement` names by its row index today
-  ([One record per edit](#proposal-one-record-per-edit)).
 - Whether a reference and the resolver always use the format's recommended
   normalised form (`w = 1`, or a unit direction with `w = 0`), and whether
   every value in memory already holds it.
@@ -1040,6 +1201,24 @@ words this draft uses are proposals:
 - Whether every call that takes a point accepts a reference, the read tools
   included (`get_point`, `select_point`, `set_view`), or only the calls a
   recording can hold.
+
+**Measurement references.** What decision 12 leaves open, each with its
+consequences and this draft's proposal under
+[What decision 12 leaves open](#what-decision-12-leaves-open):
+
+- How a record names a stored measurement that has one or both endpoints
+  absent, which a measurement made with Auto-Commit ticked has between its
+  first and second step.
+- Whether the two endpoints are an ordered pair or match in either order.
+- Whether an endpoint is matched exactly or within a pixel radius, and how
+  that radius relates to the one for the observation form of a point
+  reference.
+- What tells apart two stored measurements with the same two endpoints, which
+  neither the format nor the edits prevent.
+- Whether a recording holds the step's measurement map; this draft proposes
+  that it holds none.
+- Whether the read and selection tools (`get_measurement`,
+  `select_measurement`) accept a measurement reference as an argument.
 
 **Verification.** Which hash is recorded after a step, what it covers, and
 whether solver steps are compared with a tolerance, backed by a snapshot, or
@@ -1121,6 +1300,20 @@ on the open questions.
    name and arrays of unequal length raise `ValueError` in Python and answer
    as tool errors over MCP; a 5,000-reference `delete_points` gives the same
    value as the same call by index; an index and a point ID are still accepted.
+   The same step gives stored measurements their reference: a resolver in
+   `sfmtool-core` from two endpoints, each an image name and a pixel, to a
+   distance measurement's row, all or nothing, and `delete_measurement`,
+   `put_measurement_on_bench`, `put_measurement` and `commit_measurement`
+   accepting it. It waits on the open questions about absent endpoints, order
+   and tolerance. Tests: every stored measurement of the demo scene and of a
+   file with several resolves to its own row from its two endpoints; a
+   reference whose endpoint is one pixel away matches nothing at an exact
+   match; after a `delete_measurement` of an earlier row, a reference written
+   before it resolves to the row's new index; two rows with the same two
+   endpoints make a reference to either fail, naming both rows, and the call
+   changes nothing; an image name the reconstruction does not hold and a
+   pixel that is not finite are errors, not panics; a row index is still
+   accepted.
 4. **Measure determinism.** Run each solver edit on the ground truths at
    several thread counts, and on x86 and arm64 in CI, and record which give
    equal hashes. This decides the verification rule, and belongs in a
@@ -1142,7 +1335,9 @@ on the open questions.
    a record's point references to the edit call as they are and checking the
    step's created points and the result after it. Tests: both replays
    of a recorded demo-scene session reach the recorded final value; no record
-   of the recording holds a point index or a point-index map; a recording
+   of the recording holds a point index, a point-index map or a measurement row index; a session
+   that makes a measurement, sets both endpoints, puts it on the bench again
+   and deletes it replays to the recorded value on both surfaces; a recording
    whose starting file was changed stops at the first step whose point
    reference does not resolve,
    naming the reference and the reason; a replay that omits the undone
