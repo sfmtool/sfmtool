@@ -308,11 +308,15 @@ fn a_measured_point_is_read_through_its_surface_and_no_other_row_changes() {
     }
 }
 
-/// `--refine-normals`' run stores, for a point it turns whose patch stays
-/// measured, the bitmap and readings a render through its surface in its new
-/// frame gives, and for an unmeasured point what it stores without a surface.
+/// `--refine-normals`' run with the grown plane, which measures no surface,
+/// stores a measured point it turns unmeasured, with the bitmap and readings
+/// of its flat square in its new frame: the bitmap a flat render of the value
+/// it returns gives, the one the run without a surface stores, with colour at
+/// the texel the surface excluded, and the readings a reader of the column
+/// takes. An unmeasured point, and every point of the run on an
+/// unmeasured surface, stores what the run without a surface stores.
 #[test]
-fn refine_normals_stores_a_measured_points_bitmap_and_readings_through_its_surface() {
+fn refine_normals_stores_a_measured_point_it_turns_as_its_flat_square() {
     use crate::bench::{refine_normals, RefineNormalsOptions};
     use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
     use crate::patch::stored_bitmap::{render_patch_cloud_bitmaps, UnreferencedPoints};
@@ -332,20 +336,25 @@ fn refine_normals_stores_a_measured_points_bitmap_and_readings_through_its_surfa
         ..Default::default()
     };
     let run = |recon: &SfmrReconstruction| {
-        refine_normals(recon, &views, test_pool(), &options, &Progress::none())
-            .unwrap()
-            .0
+        refine_normals(recon, &views, test_pool(), &options, &Progress::none()).unwrap()
     };
-    let flat = run(&plain);
+    let (flat, _) = run(&plain);
     let unmeasured = with_unmeasured_surface(plain.clone());
     let recon = edit_surface(unmeasured.clone(), |columns, set| {
         measure(columns, set, p, half)
     });
-    let out = run(&recon);
-    let unmeasured_out = run(&unmeasured);
+    let (out, report) = run(&recon);
+    let (unmeasured_out, _) = run(&unmeasured);
+    assert_eq!(report.discarded_surfaces(), 1, "{report:?}");
+    assert!(report.points[p].surface_discarded);
     let set = &out.point_set;
     let surface = set.patch_surface().unwrap();
-    assert_eq!(surface.status_of(p), Some(PatchSurfaceStatus::Measured));
+    assert_eq!(surface.status_of(p), Some(PatchSurfaceStatus::Unmeasured));
+    assert!(surface
+        .height_codes_y_x
+        .index_axis(ndarray::Axis(0), p)
+        .iter()
+        .all(|&c| c == 0));
     assert_ne!(
         set.patch_u_halfvec_xyz.as_ref().unwrap().row(p),
         recon.point_set.patch_u_halfvec_xyz.as_ref().unwrap().row(p),
@@ -360,8 +369,8 @@ fn refine_normals_stores_a_measured_points_bitmap_and_readings_through_its_surfa
             .index_axis(ndarray::Axis(0), p)
             .to_owned()
     };
-    // The bitmap is the render of the point's reference through its surface
-    // in its new frame, and not the flat render the step made.
+    // The bitmap is the flat render of the point's reference in its new
+    // frame, the one the run without a surface stores.
     let views_opt: Vec<Option<ProjectedImage<'_>>> = views.iter().copied().map(Some).collect();
     let cloud = PatchCloud::from_stored_patch_frames(&out).unwrap().unwrap();
     let rendered = render_patch_cloud_bitmaps(
@@ -382,23 +391,20 @@ fn refine_normals_stores_a_measured_points_bitmap_and_readings_through_its_surfa
         bitmap(&out, p),
         rendered.bitmaps.index_axis(ndarray::Axis(0), p)
     );
-    assert_ne!(bitmap(&out, p), bitmap(&flat, p));
-    assert_eq!(bitmap(&out, p)[[HOLE.0, HOLE.1, 3]], 0);
-    let centre = bitmap(&out, p);
-    assert_eq!(
-        set.points[p].color,
-        [0, 1, 2].map(|c| centre[[R / 2, R / 2, c]])
-    );
-    // Its readings are those a reader of the column takes of `out`.
+    assert_eq!(bitmap(&out, p), bitmap(&flat, p));
+    assert!(bitmap(&out, p)[[HOLE.0, HOLE.1, 3]] > 0);
+    // Its readings are those a reader of the column takes of `out`: the run
+    // reads the point again on its flat square, where the step's evaluation,
+    // whose rows the run without a surface stores, sums the ellipse from its
+    // nine cells and rounds otherwise.
     let reread = read(&out, &photographs);
     let range = set.observation_offsets[p]..set.observation_offsets[p + 1];
     let readings = set.observation_readings.as_ref().unwrap();
     assert_eq!(
         bits(&readings.rows[range.clone()]),
-        bits(&reread.rows[range.clone()])
+        bits(&reread.rows[range])
     );
     let flat_rows = &flat.point_set.observation_readings.as_ref().unwrap().rows;
-    assert_ne!(bits(&readings.rows[range.clone()]), bits(&flat_rows[range]));
     // The unmeasured point, and every point of the run on an unmeasured
     // surface, stores what the run without a surface stores.
     assert_eq!(bitmap(&out, q), bitmap(&flat, q));
@@ -500,14 +506,14 @@ fn refit_points_stores_a_measured_points_bitmap_and_readings_through_its_surface
 }
 
 /// A measured point whose reference observation does not see the centre
-/// texels has no colour there in its bitmap, so the step's record, whose
+/// texels has no colour there in its bitmap, so the refit's record, whose
 /// bitmap the evaluation rendered through the surface, keeps the colour the
-/// point had, and a run that renders it again through its surface keeps that
-/// colour rather than storing black. A run without the surface stores the
-/// flat bitmap's centre.
+/// point had, and the run that renders it again through its surface keeps
+/// that colour rather than storing black. A run without the surface stores
+/// the flat bitmap's centre.
 #[test]
 fn a_measured_point_whose_reference_does_not_see_its_centre_keeps_its_colour() {
-    use crate::bench::{refine_normals, RefineNormalsOptions};
+    use crate::bench::{refit_points, RefitPointsOptions};
 
     let mut plain = seoul_bull();
     let photographs = Photographs::of(&plain);
@@ -516,14 +522,16 @@ fn a_measured_point_whose_reference_does_not_see_its_centre_keeps_its_colour() {
     let p = a_point(&plain);
     let half = not_the_reference(&plain, p);
     let reference = plain.point_set.reference_observations.as_ref().unwrap()[p] as usize;
-    let options = RefineNormalsOptions {
-        point_indexes: Some(vec![p as u32]),
-        ..Default::default()
-    };
     let run = |recon: &SfmrReconstruction| {
-        refine_normals(recon, &views, test_pool(), &options, &Progress::none())
-            .unwrap()
-            .0
+        refit_points(
+            recon,
+            &views,
+            test_pool(),
+            &RefitPointsOptions::default(),
+            &Progress::none(),
+        )
+        .unwrap()
+        .0
     };
     let colour = run(&plain).point_set.points[p].color;
     assert_ne!(colour, [0, 0, 0]);
