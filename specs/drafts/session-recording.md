@@ -486,7 +486,8 @@ retriangulation or a refit, whose reports count the points that crossed to or
 from infinity. Outside the viewer,
 `SfmrReconstruction::materialize_points_at_infinity` gives every point at
 infinity a finite position. By decision 10 a position-form reference written
-before such a step does not resolve to that point after it. This is the same situation as any step that moves points: a
+before such a step does not resolve to that point after it. This is the same
+situation as any step that moves points: a
 position-form reference is good for the version it was written against. The
 observation form is unaffected, which is a reason to write it wherever the
 point has a keypoint.
@@ -645,7 +646,8 @@ the radii are, and their defaults, is open:
   for a point at infinity. A point with no patch frame is recorded with
   radius 0 (decision 11), which matches only the exact stored position. A
   scale to the median measurement changes what a finite reference's `r`
-  covers and leaves a `w = 0` reference's alone. A bundle adjustment moves every point, and a bake or a
+  covers and leaves a `w = 0` reference's alone. A bundle adjustment moves
+  every point, and a bake or a
   scale to the median measurement moves, rotates or scales all of them at
   once, so a position is only comparable with the version it was read from.
   In a replay that is the version the call resolves against. In a transfer the
@@ -1086,7 +1088,8 @@ on the open questions.
    list gains, for each step, the operation name, its parameters and the
    actor, in memory only. `get_reconstruction_history` reports them. Tests:
    each `AppState` edit stores the parameters it ran with; the eraser brush's
-   stroke stores `delete_points` with its points and nothing about the view; a step taken over MCP stores `mcp`. The points are
+   stroke stores `delete_points` with its points and nothing about the view; a
+   step taken over MCP stores `mcp`. The points are
    held as indexes in memory until step 3 gives them a reference form.
 3. **Point references.** In `sfmtool-core`: the point-reference type with its
    two forms, a function that writes the reference of a point of a value, and
@@ -1108,7 +1111,8 @@ on the open questions.
    direction at any radius, nor a `w = 0` reference a finite point; a point
    with no patch frame is written with radius 0; a list with one reference
    that matches nothing and one that matches two points changes nothing and
-   reports both, with their places in the list; a point at infinity resolves by its observation
+   reports both, with their places in the list; a point at infinity resolves by
+   its observation
    and by its `xyzw` row with the radius as an angular half-size, which a
    scaling of the reconstruction does not change, while a finite reference's
    radius is a length that it does; a query at another homogeneous scale
