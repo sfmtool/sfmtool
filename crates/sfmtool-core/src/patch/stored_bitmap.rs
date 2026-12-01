@@ -192,8 +192,12 @@ impl BitmapSurface {
     /// ([`PatchSurfaceHeights::nearest`]), the texel whose bit
     /// [`render_observation_tile`] reads and whose exclusion
     /// [`WarpMap::from_patch_surface`](crate::camera::WarpMap::from_patch_surface)
-    /// leaves the sample off the surface for.
+    /// leaves the sample off the surface for. `false` where `r` is `0` or `k`
+    /// is past the render's last sample.
     pub fn shows_sample(&self, k: usize, r: usize) -> bool {
+        if k >= r.saturating_mul(r) {
+            return false;
+        }
         let texel = if self.heights.resolution() == r {
             Some(k)
         } else {
