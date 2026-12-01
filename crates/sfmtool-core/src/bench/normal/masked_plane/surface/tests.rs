@@ -63,6 +63,7 @@ fn reading(classes: Vec<Class>, heights: Vec<f64>, measuring: Vec<usize>) -> Sur
             zncc_at_plane: vec![f64::NAN; n],
         },
         max_chi2: 4.0,
+        overlap: 4.0,
     }
 }
 
@@ -239,6 +240,259 @@ fn the_centre_texels_read_zero_where_the_centre_plane_passes_below_them() {
     for corner in [(0, 0), (0, R - 1), (R - 1, 0), (R - 1, R - 1)] {
         assert!(at(corner).abs() < 0.03, "{corner:?}: {}", at(corner));
     }
+}
+
+/// A reading of members everywhere at heights `f(x, y)` of each cell's
+/// centre, in half-extents.
+fn members_at(f: impl Fn(f64, f64) -> f64) -> SurfaceCells {
+    let grid = grid();
+    let n = grid.cells();
+    let heights = (0..n)
+        .map(|k| {
+            let [x, y] = grid.centre_half_extents(k);
+            f(x, y)
+        })
+        .collect();
+    reading(vec![Class::Member; n], heights, vec![2; n])
+}
+
+/// The texel coordinates `s`, `t` of texel `i` of `R` a side.
+fn texel_st(i: usize, r: usize) -> (f64, f64) {
+    (
+        (2 * (i % r) + 1) as f64 / r as f64 - 1.0,
+        1.0 - (2 * (i / r) + 1) as f64 / r as f64,
+    )
+}
+
+/// The significance of slope `[b, c]` of a plane of members at height σ
+/// 0.02 that it fits exactly: `sᵀ C⁻¹ s`, `C` the slope's block of the
+/// inverse of the Gaussian- and inverse-variance-weighted normal matrix over
+/// the cells within three `CENTRE_PLANE_SIGMA` of the centre, times the
+/// overlap of 4 (a fit with no residual has χ² per degree of freedom 0, so
+/// only the overlap scales it).
+fn exact_plane_significance(slope: [f64; 2]) -> f64 {
+    let grid = grid();
+    let sigma = CENTRE_PLANE_SIGMA;
+    let mut m = Matrix3::<f64>::zeros();
+    for k in 0..grid.cells() {
+        let [x, y] = grid.centre_half_extents(k);
+        let r2 = x * x + y * y;
+        if r2 <= (3.0 * sigma).powi(2) {
+            let w = (-r2 / (2.0 * sigma * sigma)).exp() / (0.02 * 0.02);
+            let row = Vector3::new(1.0, x, y);
+            m += row * row.transpose() * w;
+        }
+    }
+    let cov = m.try_inverse().expect("an invertible normal matrix") * 4.0;
+    let block = nalgebra::Matrix2::new(cov[(1, 1)], cov[(1, 2)], cov[(2, 1)], cov[(2, 2)]);
+    let s = nalgebra::Vector2::new(slope[0], slope[1]);
+    (s.transpose() * block.try_inverse().expect("an invertible block") * s)[(0, 0)]
+}
+
+#[test]
+fn a_significant_slope_turns_the_frame_to_the_surface_at_the_centre() {
+    // A plane sloping 0.3 and -0.1 per half-extent, exactly fitted: far past
+    // its noise, so the patch is turned to it and the surface is left as it
+    // was.
+    let (b, c) = (0.3, -0.1);
+    let cells = members_at(|x, y| b * x + c * y);
+    let mut surface = cells.cell_surface();
+    let before = surface.height.clone();
+    let centre = cells.centre_plane(&surface).expect("a centre plane");
+    assert!(
+        centre.significance > CENTRE_SLOPE_SIGNIFICANCE,
+        "{}",
+        centre.significance
+    );
+    let normal = cells
+        .centre_normal(&mut surface, Some(centre))
+        .expect("a significant slope turns the frame");
+    let expected = Vector3::new(-b, -c, 1.0).normalize();
+    assert!((normal - expected).norm() < 1e-9, "{normal:?}");
+    assert_eq!(surface.height, before);
+
+    // In the turned frame the stored surface is the same plane in the world:
+    // every texel's place lies on it and reads 0.
+    let u = Vector3::new(1.0, 0.0, b).normalize();
+    let v = normal.cross(&u);
+    let patch_frame = OrientedPatch::new(Point3::origin(), u, v, [1.0, 1.0]);
+    assert!((patch_frame.normal() - normal).norm() < 1e-9);
+    const R: usize = 8;
+    let heights = cells
+        .heights(&surface, Some(centre), &patch_frame, R)
+        .expect("a measured surface");
+    for i in 0..R * R {
+        let p = heights.world[i];
+        assert!((p.z - (b * p.x + c * p.y)).abs() < 1e-6, "texel {i}: {p:?}");
+        assert_eq!(heights.codes[i], 0, "texel {i}");
+    }
+}
+
+#[test]
+fn an_insignificant_slope_keeps_the_answer_and_is_taken_out_of_the_heights() {
+    // The same slope that is significant on an exact plane is not where the
+    // cells scatter 0.15 half-extents (7.5σ) in a checkerboard about it: the
+    // fit's χ² says their σ understates their noise.
+    let (b, c) = (0.2, -0.15);
+    assert!(exact_plane_significance([b, c]) > CENTRE_SLOPE_SIGNIFICANCE);
+    let grid = grid();
+    let checker = |x: f64, y: f64| {
+        let parity = ((x / 0.5).round() + (y / 0.5).round()) as i64;
+        if parity.rem_euclid(2) == 0 {
+            0.15
+        } else {
+            -0.15
+        }
+    };
+    let cells = members_at(|x, y| b * x + c * y + checker(x, y));
+    let measured = cells.cell_surface();
+    let centre = cells.centre_plane(&measured).expect("a centre plane");
+    assert!(
+        centre.significance < CENTRE_SLOPE_SIGNIFICANCE,
+        "{}",
+        centre.significance
+    );
+    let [fb, fc] = centre.slope;
+    assert!((fb - b).abs() < 0.05 && (fc - c).abs() < 0.05, "{fb}, {fc}");
+
+    let mut surface = cells.cell_surface();
+    assert!(cells.centre_normal(&mut surface, Some(centre)).is_none());
+    // Every height lost the fitted slope, and nothing else.
+    for k in 0..grid.cells() {
+        let [x, y] = grid.centre_half_extents(k);
+        let removed = measured.height[k] - surface.height[k];
+        assert!((removed - (fb * x + fc * y)).abs() < 1e-12, "cell {k}");
+    }
+    // The surface's plane at the centre now lies flat in the frame, so a
+    // second fit reads no slope back, and its height there stays.
+    let again = cells.centre_plane(&surface).expect("a centre plane");
+    assert!(again.slope[0].abs() < 1e-9 && again.slope[1].abs() < 1e-9);
+    assert!((again.height - centre.height).abs() < 1e-9);
+
+    // In the kept frame, the read plane's, the stored surface plus the
+    // removed plane is the measured surface in the world, to the codes'
+    // step.
+    let patch_frame = OrientedPatch::new(Point3::origin(), Vector3::x(), Vector3::y(), [1.0, 1.0]);
+    const R: usize = 8;
+    let kept = cells
+        .heights(&surface, Some(centre), &patch_frame, R)
+        .expect("a measured surface");
+    let as_measured = cells
+        .heights(&measured, Some(centre), &patch_frame, R)
+        .expect("a measured surface");
+    let decode = |code: i8| f64::from(decode_patch_height(code).expect("an included texel"));
+    for i in 0..R * R {
+        let (s, t) = texel_st(i, R);
+        let plane = fb * s + fc * t;
+        let back = kept.world[i] + Vector3::z() * plane;
+        assert!(
+            (back - as_measured.world[i]).norm() < 1e-9,
+            "texel {i}: {back:?} against {:?}",
+            as_measured.world[i]
+        );
+        let code_gap = decode(kept.codes[i]) + plane - decode(as_measured.codes[i]);
+        assert!(code_gap.abs() < 0.01, "texel {i}: {code_gap}");
+    }
+
+    // With no centre plane there is nothing to turn to or take out.
+    let mut untouched = cells.cell_surface();
+    assert!(cells.centre_normal(&mut untouched, None).is_none());
+    assert_eq!(untouched.height, measured.height);
+}
+
+#[test]
+fn the_frame_turns_only_past_the_significance_bar() {
+    // On an exact plane the significance grows with the slope's square; the
+    // slope at the bar turns the frame just above it and not just below.
+    // The bar is the χ² of two degrees of freedom at 3σ's coverage, 99.73%:
+    // that χ²'s tail beyond `q` is `exp(−q / 2)`.
+    let coverage_3_sigma = 0.997_300_2_f64;
+    assert!((CENTRE_SLOPE_SIGNIFICANCE + 2.0 * (1.0 - coverage_3_sigma).ln()).abs() < 0.005);
+    let direction = [0.6, 0.8];
+    let edge = (CENTRE_SLOPE_SIGNIFICANCE / exact_plane_significance(direction)).sqrt();
+    for (scale, turns) in [(1.001, true), (0.999, false)] {
+        let slope = [direction[0] * edge * scale, direction[1] * edge * scale];
+        let cells = members_at(|x, y| slope[0] * x + slope[1] * y);
+        let mut surface = cells.cell_surface();
+        let centre = cells.centre_plane(&surface).expect("a centre plane");
+        let expected = exact_plane_significance(slope);
+        assert!(
+            (centre.significance - expected).abs() < 1e-6 * expected,
+            "{} against {expected}",
+            centre.significance
+        );
+        assert_eq!(
+            cells.centre_normal(&mut surface, Some(centre)).is_some(),
+            turns,
+            "at {scale} times the slope at the bar"
+        );
+    }
+}
+
+#[test]
+fn the_slopes_noise_weights_each_cell_as_the_fit_did() {
+    // A sloping plane with one cell raised 25σ: the fit's Huber reweighting
+    // takes that cell down to 2 / 25 of its weight, and the slope's
+    // covariance and χ² per degree of freedom are read at those weights. At
+    // full weight the one cell would set the χ² nearly alone.
+    let grid = grid();
+    let (b, c) = (0.05, 0.02);
+    let raised = (0..grid.cells())
+        .find(|&k| {
+            let [x, y] = grid.centre_half_extents(k);
+            (x - 0.5).abs() < 1e-9 && y.abs() < 1e-9
+        })
+        .expect("a cell centred at (0.5, 0)");
+    let cells = members_at(|x, y| {
+        let lift = if (x - 0.5).abs() < 1e-9 && y.abs() < 1e-9 {
+            0.5
+        } else {
+            0.0
+        };
+        b * x + c * y + lift
+    });
+    let surface = cells.cell_surface();
+    assert!(surface.included[raised]);
+    let centre = cells.centre_plane(&surface).expect("a centre plane");
+    let f = [centre.height, centre.slope[0], centre.slope[1]];
+
+    // The significance from the fit's cells at weights with and without the
+    // Huber factor.
+    let significance = |huber: bool| {
+        let sigma = CENTRE_PLANE_SIGMA;
+        let (mut m, mut chi2, mut n) = (Matrix3::<f64>::zeros(), 0.0, 0usize);
+        for k in 0..grid.cells() {
+            let [x, y] = grid.centre_half_extents(k);
+            let r2 = x * x + y * y;
+            if r2 > (3.0 * sigma).powi(2) {
+                continue;
+            }
+            let h = surface.height[k];
+            let residual = h - f[0] - f[1] * x - f[2] * y;
+            let z = residual.abs() / 0.02;
+            let robust = if huber && z > HUBER { HUBER / z } else { 1.0 };
+            let w = (-r2 / (2.0 * sigma * sigma)).exp() * robust / (0.02 * 0.02);
+            let row = Vector3::new(1.0, x, y);
+            m += row * row.transpose() * w;
+            chi2 += w * residual * residual;
+            n += 1;
+        }
+        let inflation = 4.0 * (chi2 / (n - 3) as f64).max(1.0);
+        let cov = m.try_inverse().expect("an invertible normal matrix") * inflation;
+        let block = nalgebra::Matrix2::new(cov[(1, 1)], cov[(1, 2)], cov[(2, 1)], cov[(2, 2)]);
+        let s = nalgebra::Vector2::new(f[1], f[2]);
+        (s.transpose() * block.try_inverse().expect("an invertible block") * s)[(0, 0)]
+    };
+    let (weighted, unweighted) = (significance(true), significance(false));
+    assert!(
+        (centre.significance - weighted).abs() < 1e-9 * weighted,
+        "{} against {weighted}",
+        centre.significance
+    );
+    assert!(
+        weighted > 2.0 * unweighted,
+        "{weighted} against {unweighted} at full weight"
+    );
 }
 
 const PHOTO: u32 = 64;

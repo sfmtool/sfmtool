@@ -87,7 +87,8 @@ the states Track View keeps for bench tracks: a state belongs to the patch it
 was read on ([../../core/bench/refine-normals.md](../../core/bench/refine-normals.md)
 § "Choosing the step"). In a reconstruction that holds patch surfaces it also
 measures each turned point's patch surface and turns the patch to that
-surface's normal at its centre, which Track View's entry does not: the
+surface's normal at its centre where the surface's slope there is significant
+against its noise, which Track View's entry does not: the
 version holds each surface measured, the point's bitmap following it, with no
 colour at its excluded texels and at the texels its reference observation
 does not see, and a point it measured none of is unmeasured

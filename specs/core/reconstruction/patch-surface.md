@@ -129,7 +129,10 @@ Holding patch surfaces is a mode of the value, which no edit enters and which
 the conversion below puts a value into and the drop below takes it out of:
 `bench::refine_normals` with the masked-plane normal as its step writes each
 surface it measures after this carry, in a value that holds patch surfaces
-only
+only, in a frame the surface's plane at the centre lies flat in: the patch is
+turned to that plane's normal where the plane's slope is significant against
+its noise, and otherwise keeps the step's answer with the slope taken out of
+the surface
 ([../bench/masked-plane-normal.md § The measured patch surface](../bench/masked-plane-normal.md#the-measured-patch-surface)).
 Where every row and status comes out as it was, the new value shares the old
 one's columns.

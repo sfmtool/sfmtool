@@ -406,8 +406,10 @@ pub fn masked_plane_normal(
 /// [`masked_plane_normal`] that also measures the patch surface its plane
 /// ends on, at `resolution` texels a side: the plane read once more against
 /// every `in` view, its cells made into a surface, the patch turned to the
-/// surface's normal at the centre rather than to the masked fit's answer,
-/// and the surface's rows in the frame the turned track holds
+/// surface's normal at the centre rather than to the masked fit's answer
+/// where the surface's slope there is significant against its noise (the
+/// slope taken out of the surface where it is not), and the surface's rows
+/// in the frame the turned track holds
 /// (`specs/core/bench/masked-plane-normal.md` § "The measured patch
 /// surface"). The rows are [`surface::NoSurface`] where the surface has no
 /// included centre texel, the masked fit ended with too few member cells,
@@ -541,7 +543,8 @@ fn masked_plane(
     };
     // The surface's reading: the answer's plane read once more, against
     // every `in` view with a direction, the masked fit's reference first,
-    // and the patch turned to the surface's normal at the centre.
+    // and the patch turned to the surface's normal at the centre where its
+    // slope there is significant.
     let too_few_cells = fitted.outcome == MaskedPlaneOutcome::TooFewCells;
     let cells = match (&fitted.state, fitted.grid, chosen.first()) {
         // A fit that ended with too few member cells has no plane its cells
@@ -583,24 +586,30 @@ fn masked_plane(
                         .collect(),
                     analysis: reading.analysis,
                     max_chi2: options.max_chi2,
+                    overlap: options.overlap,
                 })
         }
         _ => None,
     };
-    let measuring = cells.map(|cells| {
+    let mut measuring = cells.map(|cells| {
         let surface = cells.cell_surface();
         (cells, surface)
     });
     let centre = measuring
         .as_ref()
         .and_then(|(cells, surface)| cells.centre_plane(surface));
-    let turn_to = centre.map_or(answer, |plane| {
-        if plane.normal.dot(&given) < 0.0 {
-            -plane.normal
-        } else {
-            plane.normal
-        }
-    });
+    // The surface's normal at the centre where its slope there is
+    // significant; otherwise the answer, the slope taken out of the surface.
+    let turn_to = measuring
+        .as_mut()
+        .and_then(|(cells, surface)| cells.centre_normal(surface, centre))
+        .map_or(answer, |normal| {
+            if normal.dot(&given) < 0.0 {
+                -normal
+            } else {
+                normal
+            }
+        });
     let report = MaskedPlaneFit {
         start: options.start,
         grown_plane,
