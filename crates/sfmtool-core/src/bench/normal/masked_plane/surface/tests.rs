@@ -429,6 +429,72 @@ fn the_frame_turns_only_past_the_significance_bar() {
     }
 }
 
+#[test]
+fn the_slopes_noise_weights_each_cell_as_the_fit_did() {
+    // A sloping plane with one cell raised 25σ: the fit's Huber reweighting
+    // takes that cell down to 2 / 25 of its weight, and the slope's
+    // covariance and χ² per degree of freedom are read at those weights. At
+    // full weight the one cell would set the χ² nearly alone.
+    let grid = grid();
+    let (b, c) = (0.05, 0.02);
+    let raised = (0..grid.cells())
+        .find(|&k| {
+            let [x, y] = grid.centre_half_extents(k);
+            (x - 0.5).abs() < 1e-9 && y.abs() < 1e-9
+        })
+        .expect("a cell centred at (0.5, 0)");
+    let cells = members_at(|x, y| {
+        let lift = if (x - 0.5).abs() < 1e-9 && y.abs() < 1e-9 {
+            0.5
+        } else {
+            0.0
+        };
+        b * x + c * y + lift
+    });
+    let surface = cells.cell_surface();
+    assert!(surface.included[raised]);
+    let centre = cells.centre_plane(&surface).expect("a centre plane");
+    let f = [centre.height, centre.slope[0], centre.slope[1]];
+
+    // The significance from the fit's cells at weights with and without the
+    // Huber factor.
+    let significance = |huber: bool| {
+        let sigma = CENTRE_PLANE_SIGMA;
+        let (mut m, mut chi2, mut n) = (Matrix3::<f64>::zeros(), 0.0, 0usize);
+        for k in 0..grid.cells() {
+            let [x, y] = grid.centre_half_extents(k);
+            let r2 = x * x + y * y;
+            if r2 > (3.0 * sigma).powi(2) {
+                continue;
+            }
+            let h = surface.height[k];
+            let residual = h - f[0] - f[1] * x - f[2] * y;
+            let z = residual.abs() / 0.02;
+            let robust = if huber && z > HUBER { HUBER / z } else { 1.0 };
+            let w = (-r2 / (2.0 * sigma * sigma)).exp() * robust / (0.02 * 0.02);
+            let row = Vector3::new(1.0, x, y);
+            m += row * row.transpose() * w;
+            chi2 += w * residual * residual;
+            n += 1;
+        }
+        let inflation = 4.0 * (chi2 / (n - 3) as f64).max(1.0);
+        let cov = m.try_inverse().expect("an invertible normal matrix") * inflation;
+        let block = nalgebra::Matrix2::new(cov[(1, 1)], cov[(1, 2)], cov[(2, 1)], cov[(2, 2)]);
+        let s = nalgebra::Vector2::new(f[1], f[2]);
+        (s.transpose() * block.try_inverse().expect("an invertible block") * s)[(0, 0)]
+    };
+    let (weighted, unweighted) = (significance(true), significance(false));
+    assert!(
+        (centre.significance - weighted).abs() < 1e-9 * weighted,
+        "{} against {weighted}",
+        centre.significance
+    );
+    assert!(
+        weighted > 2.0 * unweighted,
+        "{weighted} against {unweighted} at full weight"
+    );
+}
+
 const PHOTO: u32 = 64;
 
 /// A pinhole of 64 px with a field of view of about 116°.

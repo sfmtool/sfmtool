@@ -63,7 +63,9 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// In a reconstruction that holds patch surfaces (``patch_surface_status`` is
 /// not ``None``), ``"masked_plane"`` also measures the patch surface of each
 /// point it turns: the point is turned to the normal of that surface at its
-/// centre and holds it as a measured patch surface (``patch_surface_status``
+/// centre where the surface's slope there is significant against its noise,
+/// and otherwise keeps the masked-plane normal with that slope taken out of
+/// the surface, and holds it as a measured patch surface (``patch_surface_status``
 /// 1, with its ``patch_height_codes_y_x`` and its observations'
 /// ``patch_visibility_y_x_bits``), its bitmap and readings following the
 /// surface, or is left unmeasured with the default rows where it measured

@@ -776,7 +776,9 @@ and is taken out of every cell height and nothing else, so a second fit reads
 no slope, and the stored surface plus the removed plane is the measured one
 in the world; the significance of an exactly fitted slope is the one its
 weighted normal matrix and the overlap give, and the frame turns at 1.001
-times the slope at the bar and not at 0.999 times it; a step in the surface hides
+times the slope at the bar and not at 0.999 times it; a cell raised 25σ on a
+sloping plane counts in the slope's noise at the weight Huber's reweighting
+left it; a step in the surface hides
 the texels below its line of sight from a low camera on its side and none
 from the other side or from above, a camera behind the frame sees nothing,
 and no excluded texel has a bit; a shift of 4.5 χ² per degree of freedom is
