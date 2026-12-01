@@ -1,0 +1,857 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The patch surface the masked-plane normal measures: its last plane read
+//! once more against every `in` view, the cells of that reading made into a
+//! surface, and the surface written as one point's rows of a measured patch
+//! surface (`.sfmr` version 18).
+//!
+//! `specs/core/bench/masked-plane-normal.md` § "The measured patch surface" is
+//! the design. In order:
+//!
+//! - **Included cells** ([`SurfaceCells::cell_surface`]). The mask (member
+//!   cells connected to the centre and the unknown cells they enclose), the
+//!   enclosed unknown cells' heights filled from their neighbours, then grown
+//!   by every member or off cell 4-adjacent to an included cell whose height
+//!   step from it is within the continuity bound.
+//! - **Noise-aware heights.** Each included cell with a measured height is
+//!   shrunk toward a robust plane fitted to the other included measured cells
+//!   around it: onto the plane within [`SHRINK_SIGMAS`] σ, and by the
+//!   non-negative garrote beyond. The included cells with no measured height
+//!   take their neighbours' heights.
+//! - **Enclosed regions.** A region of excluded cells that the included cells
+//!   enclose is included with heights filled from its neighbours, unless a
+//!   cell in it is strong evidence of an occluder.
+//! - **The frame** ([`SurfaceCells::centre_plane`]). A robust plane fitted to
+//!   the included measured cells near the centre gives the surface's normal
+//!   there, which the caller turns the patch to, and the height the texels
+//!   are zeroed on.
+//! - **Texels** ([`SurfaceCells::heights`]). Each texel of the final frame is
+//!   followed onto the cell surface, its height taken along the frame's
+//!   normal, less the centre plane's height, with what the centre texels
+//!   still hold taken out by a smooth bump so that they read `0`. A height
+//!   outside the codes' range excludes the texel.
+//! - **Visibility.** An observation's bit is set at an included texel that
+//!   projects inside its photograph, that the stored surface does not hide
+//!   from its camera, and where the view's measured shift is not strong
+//!   evidence against the surface; the stored bitmap's reference observation
+//!   is judged on the first two alone.
+//!
+//! Every quantity is `f64`, as the masked fit's per-cell quantities are: a
+//! point has a few hundred cells and `R²` texels, so the precision costs
+//! nothing measurable, and the heights end as 8-bit codes whose step is far
+//! coarser than either float's rounding.
+
+use nalgebra::Vector3;
+
+use sfmtool_sfmr_format::{
+    centre_texels, decode_patch_height, encode_patch_height, PATCH_HEIGHT_EXCLUDED,
+};
+
+use super::super::pairwise_flow::model::CommonPlane;
+use super::cells::{components, quad, rank, Analysis, CellGrid};
+use super::report::MaskedPlaneCellClass as Class;
+use crate::patch::cloud::OrientedPatch;
+use crate::patch::normal_refine::ProjectedImage;
+
+/// How many of its σ a measured cell height may lie from its local plane and
+/// still be taken onto that plane. Beyond it the height keeps its distance
+/// less the non-negative garrote's shrink, `d · (1 − (κσ / d)²)`, which is
+/// continuous at the bar and close to `d` for relief well past the noise.
+/// A first choice, not tuned.
+pub(crate) const SHRINK_SIGMAS: f64 = 2.0;
+
+/// The σ of the Gaussian, in patch half-extents, that weights the other
+/// included cells in a cell's local plane. A first choice, not tuned.
+pub(crate) const LOCAL_PLANE_SIGMA: f64 = 0.5;
+
+/// The σ of the Gaussian, in patch half-extents, that weights the included
+/// cells in the plane fitted for the surface's normal and height at the
+/// centre: about the scale of the readings' window. A first choice, not
+/// tuned.
+pub(crate) const CENTRE_PLANE_SIGMA: f64 = 0.5;
+
+/// How many σ from its filled height a cell of an enclosed excluded region,
+/// off the plane and measured in at least [`OCCLUDER_MIN_VIEWS`] views, must
+/// lie to keep the region excluded as an occluder. A first choice, not tuned.
+pub(crate) const OCCLUDER_SIGMAS: f64 = 5.0;
+
+/// The views besides the reference that must have measured a cell's shift
+/// for it to count as evidence of an occluder.
+pub(crate) const OCCLUDER_MIN_VIEWS: usize = 2;
+
+/// How many σ of the two heights' combined noise the continuity bound allows
+/// a height step between neighbouring cells, beyond its geometric part. A
+/// first choice, not tuned.
+pub(crate) const CONTINUITY_SIGMAS: f64 = 2.0;
+
+/// The widest view angle from the plane's normal, degrees, that the
+/// continuity bound's geometric part is read at: the bound is the cell
+/// stride times the cotangent of the widest rendered view's angle, capped
+/// here so a grazing view does not make it zero.
+pub(crate) const CONTINUITY_MAX_ANGLE_DEG: f64 = 85.0;
+
+/// How far, in patch half-extents, the ray from a texel to a camera may pass
+/// under the stored surface before the surface hides the texel from that
+/// camera. A first choice, not tuned.
+pub(crate) const HIDDEN_TOLERANCE: f64 = 0.02;
+
+/// How many times the masked-plane normal's `max_chi2` a view's χ² per
+/// degree of freedom against a cell's height must exceed for its measured
+/// shift there to be strong evidence that it does not see the surface. A
+/// first choice, not tuned.
+pub(crate) const STRONGLY_AGAINST_FACTOR: f64 = 4.0;
+
+/// Huber's constant, in σ, of the robust plane fits (the tilt fit's).
+const HUBER: f64 = 2.0;
+
+/// The robust plane fits' reweighting passes (the tilt fit's).
+const HUBER_ITERATIONS: usize = 5;
+
+/// The least σ, in half-extents, a cell height is weighted by, so that no
+/// weight is infinite.
+const SIGMA_FLOOR: f64 = 1e-3;
+
+/// The steps of the fixed-point search that follows a texel onto the cell
+/// surface.
+const TEXEL_ITERATIONS: usize = 4;
+
+/// The masked fit's last plane, read against every `in` view.
+pub(crate) struct SurfaceCells {
+    pub(super) grid: CellGrid,
+    pub(super) plane: CommonPlane,
+    /// The largest angle between the plane's normal and a rendered view's
+    /// line of sight, degrees.
+    pub(super) max_angle_deg: f64,
+    /// The image of each of the analysis's per-view entries.
+    pub(super) slot_images: Vec<u32>,
+    pub(super) analysis: Analysis,
+    /// The masked-plane normal's `max_chi2`.
+    pub(super) max_chi2: f64,
+}
+
+/// The cells made into a surface: which are included, at what height.
+pub(crate) struct CellSurface {
+    included: Vec<bool>,
+    /// Half-extents along the read plane's normal; finite where included.
+    height: Vec<f64>,
+}
+
+/// The surface's plane at the patch centre.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CentrePlane {
+    /// Its unit normal, facing as the read plane's.
+    pub(crate) normal: Vector3<f64>,
+    /// Its height at the patch centre, half-extents along the read plane's
+    /// normal.
+    height: f64,
+}
+
+/// Why a point gets no measured surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoSurface {
+    /// The masked fit fitted no round, or the reference does not see its
+    /// plane, so there are no cells to read.
+    CellsNotRead,
+    /// No centre texel is included.
+    CentreExcluded,
+    /// No texel is included.
+    NothingIncluded,
+    /// The masked fit ended with too few member cells, so its plane is not
+    /// one the cells were fitted to, and none is read.
+    TooFewCells,
+}
+
+/// The surface's heights in one frame, as the visibility bits read them.
+pub(crate) struct SurfaceHeights {
+    /// The frame the codes are stated in.
+    patch_frame: OrientedPatch,
+    /// Texels a side.
+    r: usize,
+    /// `R²` codes, in texel order `y · R + x`.
+    codes: Vec<i8>,
+    /// Each included texel's place in the world.
+    world: Vec<Vector3<f64>>,
+    /// Each included texel's nearest cell.
+    cell: Vec<usize>,
+}
+
+/// One point's measured surface.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MeasuredRows {
+    /// `R²` codes, in texel order `y · R + x`.
+    pub(crate) codes: Vec<i8>,
+    /// Per image of the point's observations, its `R²` visibility bits.
+    pub(crate) bits: Vec<(u32, Vec<bool>)>,
+}
+
+impl MeasuredRows {
+    /// The included texels.
+    pub(crate) fn included(&self) -> usize {
+        self.codes
+            .iter()
+            .filter(|&&c| c != PATCH_HEIGHT_EXCLUDED)
+            .count()
+    }
+}
+
+/// A plane `h = a + b·x + c·y` fitted to `[x, y, h, σ, w]` cells by weighted
+/// least squares with weight `w / σ²`, reweighted [`HUBER_ITERATIONS`] times
+/// by Huber's rule at [`HUBER`] σ on each cell's residual. With fewer than
+/// three cells or a singular fit, the weighted mean as a flat plane, and
+/// `false` beside it; `None` with no cell of positive weight.
+fn robust_plane(cells: &[[f64; 5]]) -> Option<([f64; 3], bool)> {
+    let mut robust = vec![1.0; cells.len()];
+    let mut solution = None;
+    for pass in 0..=HUBER_ITERATIONS {
+        let mut m = nalgebra::Matrix3::<f64>::zeros();
+        let mut b = Vector3::<f64>::zeros();
+        let (mut sw, mut swh) = (0.0, 0.0);
+        for (c, r) in cells.iter().zip(&robust) {
+            let w = c[4] * r / (c[3] * c[3]);
+            let f = Vector3::new(1.0, c[0], c[1]);
+            m += f * f.transpose() * w;
+            b += f * (w * c[2]);
+            sw += w;
+            swh += w * c[2];
+        }
+        let fitted = if cells.len() >= 3 {
+            m.try_inverse()
+                .map(|inv| inv * b)
+                .filter(|s| s.iter().all(|v| v.is_finite()))
+                .map(|s| [s[0], s[1], s[2]])
+        } else {
+            None
+        };
+        let full = fitted.is_some();
+        let Some(f) = fitted.or_else(|| (sw > 0.0).then(|| [swh / sw, 0.0, 0.0])) else {
+            return solution;
+        };
+        solution = Some((f, full));
+        if pass == HUBER_ITERATIONS {
+            break;
+        }
+        for (c, r) in cells.iter().zip(robust.iter_mut()) {
+            let z = (c[2] - f[0] - f[1] * c[0] - f[2] * c[1]).abs() / c[3];
+            *r = if z <= HUBER { 1.0 } else { HUBER / z };
+        }
+    }
+    solution
+}
+
+/// The 4-neighbours of cell `k` of a `g × g` grid.
+fn neighbours(k: usize, g: usize) -> impl Iterator<Item = usize> {
+    let (r, c) = (k / g, k % g);
+    [
+        (r > 0).then(|| k - g),
+        (r + 1 < g).then(|| k + g),
+        (c > 0).then(|| k - 1),
+        (c + 1 < g).then(|| k + 1),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Whether cell `k` of a `g × g` grid lies on its edge.
+fn on_edge(k: usize, g: usize) -> bool {
+    let (r, c) = (k / g, k % g);
+    r == 0 || c == 0 || r + 1 == g || c + 1 == g
+}
+
+/// Fill the `targets` from their included neighbours by repeated averaging,
+/// at most `4 · g` passes; a target never reached is left `NaN`.
+fn fill_from_neighbours(included: &[bool], height: &mut [f64], targets: &[usize], g: usize) {
+    for &k in targets {
+        height[k] = f64::NAN;
+    }
+    for _ in 0..(4 * g) {
+        let next: Vec<f64> = targets
+            .iter()
+            .map(|&k| {
+                let (sum, count) = neighbours(k, g)
+                    .filter(|&q| included[q] && height[q].is_finite())
+                    .fold((0.0, 0usize), |(s, c), q| (s + height[q], c + 1));
+                if count > 0 {
+                    sum / count as f64
+                } else {
+                    height[k]
+                }
+            })
+            .collect();
+        let mut changed = false;
+        for (&k, h) in targets.iter().zip(next) {
+            if h.is_finite() && (!height[k].is_finite() || (h - height[k]).abs() > 1e-9) {
+                changed = true;
+            }
+            height[k] = h;
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
+impl SurfaceCells {
+    /// Whether cell `k` carries a measured height: a member or off cell with
+    /// a finite one.
+    fn measured(&self, k: usize) -> bool {
+        let a = &self.analysis;
+        matches!(a.classes[k], Class::Member | Class::Off) && a.height[k].is_finite()
+    }
+
+    /// Cell `k`'s height σ, half-extents, at least [`SIGMA_FLOOR`]; the
+    /// floor where it has none.
+    fn sigma(&self, k: usize) -> f64 {
+        let s = self.analysis.sigma[k];
+        if s.is_finite() {
+            s.max(SIGMA_FLOOR)
+        } else {
+            SIGMA_FLOOR
+        }
+    }
+
+    /// The views besides the reference that measured cell `k`'s shift with
+    /// information along at least one direction.
+    fn views_measuring(&self, k: usize) -> usize {
+        let a = &self.analysis;
+        (0..a.ok.len())
+            .filter(|&s| a.ok[s][k] && rank(a.information[s][k]) > 0)
+            .count()
+    }
+
+    /// The cells made into a surface (see the module's documentation).
+    pub(crate) fn cell_surface(&self) -> CellSurface {
+        let a = &self.analysis;
+        let g = self.grid.per_side;
+        let n = self.grid.cells();
+        let mut included = a.mask.clone();
+        let mut height: Vec<f64> = (0..n)
+            .map(|k| {
+                if included[k] && self.measured(k) {
+                    a.height[k]
+                } else {
+                    f64::NAN
+                }
+            })
+            .collect();
+        // The mask's enclosed unknown cells take their neighbours' heights.
+        let to_fill: Vec<usize> = (0..n)
+            .filter(|&k| included[k] && !height[k].is_finite())
+            .collect();
+        fill_from_neighbours(&included, &mut height, &to_fill, g);
+        for &k in &to_fill {
+            if !height[k].is_finite() {
+                included[k] = false;
+            }
+        }
+
+        // Grown by continuity: a measured cell joins where its step from an
+        // included neighbour is one every view still sees face-on, or within
+        // the two heights' noise.
+        let stride = self.grid.stride as f64 * self.grid.spacing / self.grid.half_extent;
+        let angle = self
+            .max_angle_deg
+            .clamp(1.0, CONTINUITY_MAX_ANGLE_DEG)
+            .to_radians();
+        let bound = stride / angle.tan();
+        let noise = |k: usize| {
+            let s = a.sigma[k];
+            if s.is_finite() {
+                s
+            } else {
+                0.0
+            }
+        };
+        let mut stack: Vec<usize> = (0..n).filter(|&k| included[k]).collect();
+        while let Some(k) = stack.pop() {
+            for q in neighbours(k, g) {
+                if included[q] || !self.measured(q) {
+                    continue;
+                }
+                let step = (a.height[q] - height[k]).abs();
+                if step <= bound + CONTINUITY_SIGMAS * noise(k).hypot(noise(q)) {
+                    included[q] = true;
+                    height[q] = a.height[q];
+                    stack.push(q);
+                }
+            }
+        }
+
+        // Noise-aware heights: each included measured cell shrunk toward the
+        // plane of the other included measured cells around it.
+        let measured_included: Vec<usize> = (0..n)
+            .filter(|&k| included[k] && self.measured(k))
+            .collect();
+        let at: Vec<[f64; 2]> = (0..n).map(|k| self.grid.centre_half_extents(k)).collect();
+        let raw = height.clone();
+        let reach = (3.0 * LOCAL_PLANE_SIGMA).powi(2);
+        for &k in &measured_included {
+            let cells: Vec<[f64; 5]> = measured_included
+                .iter()
+                .filter(|&&j| j != k)
+                .filter_map(|&j| {
+                    let (dx, dy) = (at[j][0] - at[k][0], at[j][1] - at[k][1]);
+                    let r2 = dx * dx + dy * dy;
+                    (r2 <= reach).then(|| {
+                        [
+                            dx,
+                            dy,
+                            raw[j],
+                            self.sigma(j),
+                            (-r2 / (2.0 * LOCAL_PLANE_SIGMA * LOCAL_PLANE_SIGMA)).exp(),
+                        ]
+                    })
+                })
+                .collect();
+            // With no neighbour, the read plane (height 0) is the local one.
+            let p = robust_plane(&cells).map_or(0.0, |(f, _)| f[0]);
+            let d = raw[k] - p;
+            let t = SHRINK_SIGMAS * noise(k);
+            height[k] = if d.abs() <= t {
+                p
+            } else {
+                p + d * (1.0 - (t / d).powi(2))
+            };
+        }
+        let unmeasured: Vec<usize> = (0..n)
+            .filter(|&k| included[k] && !self.measured(k))
+            .collect();
+        fill_from_neighbours(&included, &mut height, &unmeasured, g);
+        for &k in &unmeasured {
+            if !height[k].is_finite() {
+                included[k] = false;
+            }
+        }
+
+        // Enclosed excluded regions included with filled heights, unless one
+        // holds strong evidence of an occluder.
+        let outside: Vec<bool> = included.iter().map(|i| !i).collect();
+        let label = components(&outside, g);
+        let mut regions: Vec<Vec<usize>> = Vec::new();
+        for (k, &l) in label.iter().enumerate() {
+            if l == 0 {
+                continue;
+            }
+            if regions.len() < l {
+                regions.resize_with(l, Vec::new);
+            }
+            regions[l - 1].push(k);
+        }
+        let base = included.clone();
+        for members in regions {
+            if members.iter().any(|&k| on_edge(k, g)) {
+                continue;
+            }
+            let mut with = base.clone();
+            for &k in &members {
+                with[k] = true;
+            }
+            let mut filled = height.clone();
+            fill_from_neighbours(&with, &mut filled, &members, g);
+            if members.iter().any(|&k| !filled[k].is_finite()) {
+                continue;
+            }
+            let occluder = members.iter().any(|&k| {
+                a.classes[k] == Class::Off
+                    && a.height[k].is_finite()
+                    && self.views_measuring(k) >= OCCLUDER_MIN_VIEWS
+                    && (a.height[k] - filled[k]).abs() > OCCLUDER_SIGMAS * self.sigma(k)
+            });
+            if occluder {
+                continue;
+            }
+            for &k in &members {
+                included[k] = true;
+                height[k] = filled[k];
+            }
+        }
+        CellSurface { included, height }
+    }
+
+    /// The surface's plane at the centre: a plane fitted to the included
+    /// measured cells within three [`CENTRE_PLANE_SIGMA`] of the centre,
+    /// weighted by a Gaussian of that σ and each height's inverse variance,
+    /// with Huber's reweighting. `None` with fewer than four such cells or a
+    /// singular fit.
+    pub(crate) fn centre_plane(&self, surface: &CellSurface) -> Option<CentrePlane> {
+        let sigma = CENTRE_PLANE_SIGMA;
+        let cells: Vec<[f64; 5]> = (0..self.grid.cells())
+            .filter(|&k| surface.included[k] && self.measured(k) && surface.height[k].is_finite())
+            .filter_map(|k| {
+                let [x, y] = self.grid.centre_half_extents(k);
+                let r2 = x * x + y * y;
+                (r2 <= (3.0 * sigma).powi(2)).then(|| {
+                    [
+                        x,
+                        y,
+                        surface.height[k],
+                        self.sigma(k),
+                        (-r2 / (2.0 * sigma * sigma)).exp(),
+                    ]
+                })
+            })
+            .collect();
+        if cells.len() < 4 {
+            return None;
+        }
+        let (f, full) = robust_plane(&cells)?;
+        if !full {
+            return None;
+        }
+        let p = &self.plane;
+        Some(CentrePlane {
+            normal: (p.normal - p.x_axis * f[1] - p.y_axis * f[2]).normalize(),
+            height: f[0],
+        })
+    }
+
+    /// The index along one axis of the cell grid of grid coordinate `v`
+    /// (samples from the read square's centre), fractional.
+    fn cell_coordinate(&self, v: f64) -> f64 {
+        let gr = &self.grid;
+        (v + gr.side as f64 / 2.0 - gr.cell as f64 / 2.0) / gr.stride as f64
+    }
+
+    /// The nearest cell to grid point `gx`, `gy`, `None` beyond half a stride
+    /// outside the cell grid.
+    fn nearest_cell(&self, gx: f64, gy: f64) -> Option<usize> {
+        let last = (self.grid.per_side - 1) as f64;
+        let index = |v: f64| {
+            let i = self.cell_coordinate(v);
+            (-0.5..=last + 0.5)
+                .contains(&i)
+                .then(|| i.round().clamp(0.0, last) as usize)
+        };
+        Some(index(gy)? * self.grid.per_side + index(gx)?)
+    }
+
+    /// The surface's height at grid point `gx`, `gy`, half-extents along the
+    /// read plane's normal (bilinear over the included cell centres), and
+    /// the nearest cell; `None` where the nearest cell is not included.
+    fn height_at(&self, surface: &CellSurface, gx: f64, gy: f64) -> Option<(f64, usize)> {
+        let nearest = self.nearest_cell(gx, gy)?;
+        if !surface.included[nearest] {
+            return None;
+        }
+        let g = self.grid.per_side;
+        let last = (g - 1) as f64;
+        let (fx, fy) = (
+            self.cell_coordinate(gx).clamp(0.0, last),
+            self.cell_coordinate(gy).clamp(0.0, last),
+        );
+        let (x0, y0) = (
+            (fx.floor() as usize).min(g.saturating_sub(2)),
+            (fy.floor() as usize).min(g.saturating_sub(2)),
+        );
+        let (wx, wy) = (fx - x0 as f64, fy - y0 as f64);
+        let (mut sum, mut weight) = (0.0, 0.0);
+        for (dy, ky) in [(0, 1.0 - wy), (1, wy)] {
+            for (dx, kx) in [(0, 1.0 - wx), (1, wx)] {
+                let (cx, cy) = (x0 + dx, y0 + dy);
+                if cx >= g || cy >= g {
+                    continue;
+                }
+                let k = cy * g + cx;
+                if surface.included[k] {
+                    sum += kx * ky * surface.height[k];
+                    weight += kx * ky;
+                }
+            }
+        }
+        if weight <= 0.0 {
+            return Some((surface.height[nearest], nearest));
+        }
+        Some((sum / weight, nearest))
+    }
+
+    /// Whether the read view `slot` measured a shift at cell `k` whose
+    /// whitened residual from the cell's height has a χ² per degree of
+    /// freedom over [`STRONGLY_AGAINST_FACTOR`] times `max_chi2`. A cell the
+    /// view found no match at is no evidence.
+    fn strongly_against(&self, surface: &CellSurface, slot: usize, k: usize) -> bool {
+        let a = &self.analysis;
+        if !a.ok[slot][k] || !surface.height[k].is_finite() {
+            return false;
+        }
+        let w = a.information[slot][k];
+        let dof = rank(w);
+        if dof == 0 {
+            return false;
+        }
+        let b = a.parallax[slot][k];
+        let h = surface.height[k] * self.grid.half_extent;
+        let e = a.residual[slot][k];
+        let r = [e[0] - h * b[0], e[1] - h * b[1]];
+        let chi = quad(r, w, r) / (a.scale * a.scale);
+        chi / dof as f64 > STRONGLY_AGAINST_FACTOR * self.max_chi2
+    }
+
+    /// The surface's height codes in `patch_frame` at resolution `r`, zeroed on
+    /// `centre`, the surface's plane at the centre where it was fitted, and
+    /// on the centre texels' mean where it was not.
+    pub(crate) fn heights(
+        &self,
+        surface: &CellSurface,
+        centre: Option<CentrePlane>,
+        patch_frame: &OrientedPatch,
+        r: usize,
+    ) -> Result<SurfaceHeights, NoSurface> {
+        let c = patch_frame.center.coords;
+        let (u, v) = (patch_frame.u_axis, patch_frame.v_axis);
+        let nf = patch_frame.normal();
+        let e = patch_frame.half_extent[0];
+        let er = self.grid.half_extent;
+        let np = self.plane.normal;
+        let texels = r * r;
+        let texel_st = |i: usize| {
+            let (x, y) = (i % r, i / r);
+            (
+                (2 * x + 1) as f64 / r as f64 - 1.0,
+                1.0 - (2 * y + 1) as f64 / r as f64,
+            )
+        };
+        // Each texel followed onto the cell surface, so that its place in the
+        // frame is the surface point's: its height along the frame's normal,
+        // its place in the world and its nearest cell.
+        let mut h = vec![f64::NAN; texels];
+        let mut world = vec![Vector3::zeros(); texels];
+        let mut cell = vec![0usize; texels];
+        for i in 0..texels {
+            let (s, t) = texel_st(i);
+            let mut q = c + (u * s + v * t) * e;
+            let mut found = None;
+            for _ in 0..TEXEL_ITERATIONS {
+                let g = self.plane.grid(q);
+                let Some((hh, k)) = self.height_at(surface, g[0], g[1]) else {
+                    found = None;
+                    break;
+                };
+                let sp = self.plane.world(g) + np * (hh * er);
+                let ds = (sp - c).dot(&u) / e - s;
+                let dt = (sp - c).dot(&v) / e - t;
+                q -= (u * ds + v * dt) * e;
+                found = Some((sp, k));
+            }
+            if let Some((sp, k)) = found {
+                h[i] = (sp - c).dot(&nf) / e;
+                world[i] = sp;
+                cell[i] = k;
+            }
+        }
+        let centre_texels: Vec<usize> = centre_texels(r)
+            .into_iter()
+            .map(|(y, x)| y * r + x)
+            .collect();
+        let no_centre = |h: &dyn Fn(usize) -> bool| {
+            if (0..texels).any(h) {
+                NoSurface::CentreExcluded
+            } else {
+                NoSurface::NothingIncluded
+            }
+        };
+        let centre_h: Vec<f64> = centre_texels
+            .iter()
+            .map(|&i| h[i])
+            .filter(|v| v.is_finite())
+            .collect();
+        if centre_h.is_empty() {
+            return Err(no_centre(&|i| h[i].is_finite()));
+        }
+        let mean = centre_h.iter().sum::<f64>() / centre_h.len() as f64;
+        // The zero: the centre plane's height at the patch centre, along the
+        // final frame's normal; the centre texels' mean where it was not
+        // fitted.
+        let zero = centre.map_or(mean, |p| {
+            (self.plane.point + np * (p.height * er) - c).dot(&nf) / e
+        });
+        // What the centre texels still hold, `mean − zero`, is taken out by a
+        // Gaussian bump one cell stride wide (at least a texel) scaled to 1
+        // over the centre texels, so they read 0 with no step around them.
+        let width = (self.grid.stride as f64 * self.grid.spacing / er).max(2.0 / r as f64);
+        let bump = |i: usize| {
+            let (s, t) = texel_st(i);
+            (-(s * s + t * t) / (2.0 * width * width)).exp()
+        };
+        let offset = mean - zero;
+        let bump_at_centre = centre_texels
+            .iter()
+            .filter(|&&i| h[i].is_finite())
+            .map(|&i| bump(i))
+            .sum::<f64>()
+            / centre_h.len() as f64;
+        let mut codes = vec![PATCH_HEIGHT_EXCLUDED; texels];
+        for i in 0..texels {
+            if !h[i].is_finite() {
+                continue;
+            }
+            let stored = h[i] - zero - offset * bump(i) / bump_at_centre;
+            // A height the codes cannot hold leaves the texel excluded.
+            if let Ok(code) = encode_patch_height(stored) {
+                codes[i] = code;
+                world[i] += nf * ((stored - h[i]) * e);
+            }
+        }
+        if !centre_texels
+            .iter()
+            .any(|&i| codes[i] != PATCH_HEIGHT_EXCLUDED)
+        {
+            return Err(no_centre(&|i| codes[i] != PATCH_HEIGHT_EXCLUDED));
+        }
+        Ok(SurfaceHeights {
+            patch_frame: patch_frame.clone(),
+            r,
+            codes,
+            world,
+            cell,
+        })
+    }
+
+    /// The point's rows: `heights`' codes, and the visibility bits of each
+    /// image of `observations`, which holds each image of the point's
+    /// observations once with whether it is the image of the stored bitmap's
+    /// reference observation. `views` holds one view per image of the
+    /// reconstruction.
+    pub(crate) fn bits(
+        &self,
+        surface: &CellSurface,
+        heights: SurfaceHeights,
+        observations: &[(u32, bool)],
+        views: &[ProjectedImage<'_>],
+    ) -> MeasuredRows {
+        let bits = observations
+            .iter()
+            .map(|&(image, exempt)| {
+                let slot = (!exempt)
+                    .then(|| self.slot_images.iter().position(|&i| i == image))
+                    .flatten();
+                let row = match views.get(image as usize) {
+                    Some(view) => self.visibility_row(surface, &heights, view, slot),
+                    None => vec![false; heights.codes.len()],
+                };
+                (image, row)
+            })
+            .collect();
+        MeasuredRows {
+            codes: heights.codes,
+            bits,
+        }
+    }
+
+    /// One observation's bits: set at an included texel that projects
+    /// inside `view`'s photograph, that the stored surface does not hide from
+    /// its camera (the ray to the camera, marched across the square in
+    /// half-texel steps, never passes more than [`HIDDEN_TOLERANCE`]
+    /// half-extents under it), and, where `slot` names the view's reading,
+    /// where its measured shift at the texel's cell is not strong evidence
+    /// against the surface.
+    fn visibility_row(
+        &self,
+        surface: &CellSurface,
+        heights: &SurfaceHeights,
+        view: &ProjectedImage<'_>,
+        slot: Option<usize>,
+    ) -> Vec<bool> {
+        let SurfaceHeights {
+            patch_frame,
+            r,
+            codes,
+            world,
+            cell,
+        } = heights;
+        let r = *r;
+        let decoded: Vec<f64> = codes
+            .iter()
+            .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
+            .collect();
+        let c = patch_frame.center.coords;
+        let (u, v, nf, e) = (
+            patch_frame.u_axis,
+            patch_frame.v_axis,
+            patch_frame.normal(),
+            patch_frame.half_extent[0],
+        );
+        let camera = view
+            .cam_from_world
+            .rotation
+            .camera_center(&view.cam_from_world.translation);
+        let top = decoded
+            .iter()
+            .filter(|h| h.is_finite())
+            .fold(f64::NEG_INFINITY, |m, &h| m.max(h));
+        // The stored surface's height at frame coordinates `s`, `t`, bilinear
+        // over the included texel centres.
+        let surface_at = |s: f64, t: f64| -> Option<f64> {
+            let fx = ((s + 1.0) * r as f64 - 1.0) / 2.0;
+            let fy = ((1.0 - t) * r as f64 - 1.0) / 2.0;
+            let (x0, y0) = (fx.floor(), fy.floor());
+            let (wx, wy) = (fx - x0, fy - y0);
+            let (mut sum, mut weight) = (0.0, 0.0);
+            for (dy, ky) in [(0.0, 1.0 - wy), (1.0, wy)] {
+                for (dx, kx) in [(0.0, 1.0 - wx), (1.0, wx)] {
+                    let (x, y) = (x0 + dx, y0 + dy);
+                    if x < 0.0 || y < 0.0 || x >= r as f64 || y >= r as f64 {
+                        continue;
+                    }
+                    let h = decoded[y as usize * r + x as usize];
+                    if h.is_finite() && kx * ky > 0.0 {
+                        sum += kx * ky * h;
+                        weight += kx * ky;
+                    }
+                }
+            }
+            (weight > 0.0).then(|| sum / weight)
+        };
+        // A step moves half a texel across the square, so the ray leaves the
+        // square within `4 · R` steps.
+        let max_steps = 4 * r + 4;
+        let hidden = |i: usize| -> bool {
+            let p = world[i];
+            let d = (camera - p).normalize();
+            let (ds, dt, dz) = (d.dot(&u) / e, d.dot(&v) / e, d.dot(&nf) / e);
+            if dz <= 0.0 {
+                // A ray that leaves the surface downward, toward a camera
+                // behind the frame or at its grazing edge, passes under it.
+                return true;
+            }
+            let across = ds.hypot(dt);
+            if across < 1e-12 {
+                return false;
+            }
+            let q = p - c;
+            let (s0, t0, z0) = (q.dot(&u) / e, q.dot(&v) / e, q.dot(&nf) / e);
+            let step = (1.0 / r as f64) / across;
+            for k in 1..=max_steps {
+                let lam = step * k as f64;
+                let (s, t, z) = (s0 + ds * lam, t0 + dt * lam, z0 + dz * lam);
+                if s.abs() > 1.0 || t.abs() > 1.0 || z > top + HIDDEN_TOLERANCE {
+                    return false;
+                }
+                if surface_at(s, t).is_some_and(|h| z < h - HIDDEN_TOLERANCE) {
+                    return true;
+                }
+            }
+            false
+        };
+        let inside = |i: usize| {
+            view.camera
+                .project_homogeneous(view.cam_from_world, world[i], 1.0)
+                .is_some_and(|[px, py]| {
+                    px >= 0.0
+                        && py >= 0.0
+                        && px < f64::from(view.camera.width)
+                        && py < f64::from(view.camera.height)
+                })
+        };
+        (0..r * r)
+            .map(|i| {
+                codes[i] != PATCH_HEIGHT_EXCLUDED
+                    && inside(i)
+                    && !hidden(i)
+                    && !slot.is_some_and(|slot| self.strongly_against(surface, slot, cell[i]))
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;

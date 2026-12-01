@@ -124,8 +124,9 @@ pub use normal::{
     BENCH_MIN_CELL_ZNCC, MASKED_PLANE_NORMAL,
 };
 pub use refine_normals::{
-    refine_normals, NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOptions,
-    RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep, RefinedNormal,
+    refine_normals, MaskedPlaneSurface, NormalLeftUnchanged, NormalTurned, RefineNormalsError,
+    RefineNormalsOptions, RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep,
+    RefinedNormal,
 };
 pub use refit_points::{
     refit_points, RefitOutcome, RefitPoint, RefitPointsError, RefitPointsOptions,

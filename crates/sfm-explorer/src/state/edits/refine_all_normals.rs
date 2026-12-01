@@ -169,6 +169,12 @@ fn refine_summary(report: &RefineNormalsReport) -> String {
             ", {grown_plane_only} of them by Grown Plane alone"
         ));
     }
+    let measured = report.measured_surfaces();
+    if measured > 0 {
+        text.push_str(&format!(
+            ", {measured} of them with a measured patch surface"
+        ));
+    }
     let left = [
         (report.none_joined(), "with no view joined"),
         (report.weak_turn(), "with a large turn on weak evidence"),

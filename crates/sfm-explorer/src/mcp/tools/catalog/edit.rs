@@ -254,7 +254,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           to only the cells of a square three half-extents wide that lie on it, \
                           each point with no per-cell state, and leaves the normal unchanged \
                           only where Grown Plane turns nothing and the masked fit \
-                          stops before its first step. The stored \
+                          stops before its first step; where the reconstruction holds patch \
+                          surfaces, each point it turns gets the patch surface it measures, its \
+                          patch turned to that surface's normal at the centre, or is left \
+                          unmeasured where it measures none, and where it holds none no surface \
+                          is measured or added. The stored \
                           bitmap is rendered again and each observation's readings taken again. \
                           The step trusts \
                           the keypoints it is given, so refit_all_points first where they may \

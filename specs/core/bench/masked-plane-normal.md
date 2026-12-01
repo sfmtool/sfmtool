@@ -28,7 +28,11 @@ toolbar", [../../gui/mcp-server.md](../../gui/mcp-server.md)); and
 `bench::refine_normals` runs it on every finite point of a reconstruction when
 its options choose it as the step ([refine-normals.md](refine-normals.md)
 § "Choosing the step"), as do the viewer's *Refine All Normals ▸ Masked Plane*
-and `sfm xform --refine-normals method=masked_plane`. The questions about it
+and `sfm xform --refine-normals method=masked_plane`. Run that way, over a
+reconstruction that holds patch surfaces, it also measures each turned
+point's **patch surface**, the heights, exclusions and visibility bits of
+`.sfmr` version 18, and the point holds it; over one that holds none, it
+measures none (§ "The measured patch surface"). The questions about it
 that are still open are collected in
 [masked-plane-normal-open-questions.md](../../drafts/masked-plane-normal-open-questions.md).
 
@@ -406,6 +410,194 @@ once, from the normal it was given to the answer, by the bench's tilt with its
 tilt cap, and read back, its bitmap rendered, as every normal step ends. No
 keypoint is read or written and the centre does not move.
 
+## The measured patch surface
+
+Patch surfaces are a mode of a reconstruction: a reconstruction holds them,
+every point measured or unmeasured, or holds none
+([../../formats/sfmr-file-format.md § Patch surface](../../formats/sfmr-file-format.md#patch-surface-optional-version-18)).
+`bench::refine_normals` with the masked-plane normal as its step, over a
+reconstruction that holds patch surfaces, measures for each point the step
+turns the surface its plane ends on, and stores it as the point's measured
+patch surface ([refine-normals.md](refine-normals.md) § "Writing the
+answers"). Over a reconstruction that holds none, it measures none, reads no
+view beyond the masked fit's, gives the reconstruction no surface, and turns
+each patch to the masked fit's answer, as the bench's step does. A
+reconstruction enters the mode by being given patch surface columns with
+every point unmeasured; the steps that convert one are listed in
+[../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md).
+The callers of the run are: the viewer's *Refine All Normals ▸ Masked Plane*, the wire's
+`refine_all_normals` with `method` `masked_plane`,
+`sfmtool.bench.refine_normals(method="masked_plane")` and `sfm xform
+--refine-normals method=masked_plane`. The step on a bench track, Track View's
+*Masked Plane Normal*, the wire's `fit_bench_track_normal` and
+`sfmtool.bench.masked_plane_normal`, measures none: a bench track carries no
+patch surface, which
+[../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)
+lists among what remains.
+
+The entry is crate-internal, `masked_plane_surface` in
+[masked_plane.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane.rs):
+`masked_plane_normal` with the resolution `R` of the surface to measure,
+returning beside the turned track and its report the point's rows
+(`MeasuredRows`: `R²` height codes and, per image of the track's `in`
+observations, its `R²` visibility bits) or why there are none (`NoSurface`).
+The cells-to-rows rules are in
+[masked_plane/surface.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface.rs).
+It is crate-internal because its only caller is `refine_normals`, which
+writes the rows into a reconstruction's columns.
+
+### The reading
+
+The plane the masked fit ends on is read once more, on the last round's grid
+with that round's classes as the hysteresis, against every `in` view with a
+direction (the first observation of each image), the masked fit's own
+reference first. The heights are therefore read against the view nearest the
+mean viewing direction, whichever observation the stored bitmap is rendered
+from. Read against an oblique view instead, a face of the surface steep to the
+read plane is foreshortened in that view differently from the others within
+each cell, and the per-cell shift comes out biased toward zero height. The
+reading costs one more round of renders, over every view rather than the
+`max_views` the masked fit chooses. Where the masked fit ended with too few
+member cells (`MaskedPlaneOutcome::TooFewCells`), whether before or after a
+step, its last round had fewer than four member cells to fit, and a surface
+read at its plane would be the few cells left on it: it is not read, and the
+point is stored unmeasured, turned to the masked fit's answer
+(`MaskedPlaneSurface::TooFewCells` in the run's report). Otherwise, where the
+masked fit fitted no round (no per-cell state) or its reference does not see
+the plane, there are no cells, and the point is stored unmeasured
+(`MaskedPlaneSurface::NoCellReading`).
+
+### Which cells are the surface
+
+The whole read square, three patch half-extents to a side, is used to decide
+which cells are the patch's surface, so that a part of the patch's square
+reached around an occluder through the square's outer cells counts as the
+same surface; only the patch's own square is sampled into texels.
+
+1. **The mask.** The masked fit's mask (§ "The classes and the mask") is
+   included, the unknown cells it encloses taking their neighbours' heights by
+   repeated averaging.
+2. **Continuity.** A member or off cell 4-adjacent to an included cell joins
+   where its height step from that cell is at most
+   `stride · cot θ + 2 · √(σ₁² + σ₂²)` half-extents: `stride` the cell step in
+   half-extents and `θ` the largest angle of a rendered view from the plane's
+   normal, held within 1° to `CONTINUITY_MAX_ANGLE_DEG` (85°), so the first
+   term is the steepest slope every view still sees from in front; the second
+   is the two heights' noise (`CONTINUITY_SIGMAS` σ), so that noise alone does
+   not cut the surface. Repeated from every cell that joins.
+3. **Heights within their noise.** Each included cell with a measured height
+   `h` and σ is moved toward `p`, the height at it of a plane fitted to the
+   other included measured cells within `3 · LOCAL_PLANE_SIGMA` half-extents,
+   each weighted by a Gaussian of `LOCAL_PLANE_SIGMA` (0.5 half-extents) and
+   its inverse variance, with five Huber reweightings at 2σ (the read plane,
+   height 0, where it has no neighbour). With `d = h − p` and `t =
+   SHRINK_SIGMAS · σ` (2σ), the stored height is `p` where `|d| ≤ t`, and
+   `p + d · (1 − (t / d)²)` beyond: continuous at the bar, and close to `h`
+   for relief well past the noise. On a weakly textured or narrow-baseline
+   surface the measured heights are mostly noise, and this keeps them from
+   being stored as relief. The included cells with no measured height then
+   take their neighbours' heights.
+4. **Enclosed regions.** A 4-connected region of excluded cells that touches
+   no edge of the read square, so that the included cells enclose it, is
+   included with heights filled from its neighbours, unless it holds strong
+   evidence of an occluder: a cell classed off, its shift measured in
+   `OCCLUDER_MIN_VIEWS` (2) views or more, whose height is more than
+   `OCCLUDER_SIGMAS` (5) σ from the filled height there. A cell with no height,
+   or an unknown one, is no such evidence, so an isolated cell that failed to
+   measure does not leave a single excluded texel inside the surface.
+
+Every other cell (with no height, unseen, unknown and not enclosed, cut off
+from the centre, or on another surface or an occluder) is excluded.
+
+### The frame
+
+The patch is turned to the surface's normal at its centre, as the format's
+readings of the frame's normal expect of a measured surface: a plane
+`h = a + b·x + c·y` fitted to the included measured cells within
+`3 · CENTRE_PLANE_SIGMA` half-extents of the centre, each weighted by a
+Gaussian of `CENTRE_PLANE_SIGMA` (0.5 half-extents) and its inverse variance,
+with five Huber reweightings at 2σ, gives the normal `n − b·x − c·y`, faced
+as the given normal, and its height `a` at the centre. With fewer than four
+such cells or a singular fit, the masked fit's answer is the frame's normal.
+The turn is the bench's tilt with its cap, and the step reads the track back
+as every normal step ends, at the turned frame. Where the surface then has no
+included centre texel, the patch is turned to the masked fit's answer instead
+and stored unmeasured.
+
+### Texels
+
+Each texel centre of the turned frame is followed onto the cell surface: its
+place on the frame's square is projected onto the read plane, the surface's
+height there is read bilinearly over the included cell centres (an excluded
+cell's weight dropped), and the place is moved within the frame's plane so
+that the surface point lies over the texel, four times. A texel whose nearest
+cell is excluded, or that leaves the cell grid, is excluded. Its height is the
+surface point's distance along the frame's normal, in half-extents, less the
+centre plane's height at the patch centre measured along the same normal (the
+included centre texels' mean where no centre plane was fitted). What the
+centre texels' mean still holds, which the format requires to be 0, is then
+taken out by a smooth bump: a Gaussian about the centre one cell stride wide
+(at least a texel), scaled to 1 over the centre texels, so one cell at the
+centre does not offset the whole patch and no step forms around it. A height
+the codes cannot hold excludes the texel. A surface with no included centre
+texel (`NoCentreTexel` in the run's report), or none at all
+(`NoIncludedTexel`), is not stored.
+
+### Visibility bits
+
+Each image of the track's `in` observations gets one row, which every
+observation of that image takes. Its bit at an included texel is `1` where
+all three hold:
+
+1. the texel's place on the surface projects inside the photograph;
+2. the stored surface does not hide the texel from the camera: the ray from
+   the texel's place to the camera centre, marched across the square in steps
+   of half a texel, never passes more than `HIDDEN_TOLERANCE` (0.02)
+   half-extents under the surface, read bilinearly over the included texels;
+   a ray that leaves the surface downward, toward a camera behind the frame,
+   is hidden;
+3. the view's measured shift at the texel's cell is not strong evidence
+   against the surface: its whitened residual from the cell's height has a
+   χ² per degree of freedom of at most `STRONGLY_AGAINST_FACTOR` (4) times
+   `max_chi2`. A cell where the view found no match is no evidence, and the
+   reading's reference, which has no shift of its own, is judged on the first
+   two alone.
+
+The observation the stored bitmap is rendered from, the turned track's
+reference, is judged on the first two alone too, so its bits are its
+photograph's geometric coverage of the surface and the bitmap is not holed by
+a per-cell match against another view. An excluded texel's bit is `0` in
+every row.
+
+### Status
+
+A point with rows is stored measured, its bitmap rendered and its readings
+read again through the surface. Every other point the step turns is stored
+unmeasured with the default rows, whatever it held before; a point the step
+leaves as it was keeps its rows. A point at infinity is refused by the step,
+so it is never measured here.
+
+### Constants
+
+The surface's settings are constants in
+[masked_plane/surface.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface.rs),
+not options: no caller chooses them yet. Every value is a first choice, set
+on the synthetic plane and roof and on real points by the agreement of the
+renders through the surface with the flat patch, and none has been varied
+one at a time.
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `SHRINK_SIGMAS` | 2 | a measured height within this many σ of its local plane is taken onto it |
+| `LOCAL_PLANE_SIGMA` | 0.5 half-extents | the Gaussian weighting the cells of a cell's local plane |
+| `CENTRE_PLANE_SIGMA` | 0.5 half-extents | the Gaussian weighting the cells of the plane at the centre |
+| `OCCLUDER_SIGMAS` | 5 | how far from its filled height a cell of an enclosed region is evidence of an occluder |
+| `OCCLUDER_MIN_VIEWS` | 2 | the views that must have measured such a cell |
+| `CONTINUITY_SIGMAS` | 2 | the noise a height step between neighbours may hold beyond its geometric part |
+| `CONTINUITY_MAX_ANGLE_DEG` | 85° | the widest view angle the geometric part is read at |
+| `HIDDEN_TOLERANCE` | 0.02 half-extents | how far under the surface a ray may pass before the surface hides its texel |
+| `STRONGLY_AGAINST_FACTOR` | 4 | how many times `max_chi2` a view's χ² per degree of freedom must exceed to count against the surface |
+
 ## Implementation notes
 
 - **What is shared.** The renders are the pairwise-flow normal's crops
@@ -534,6 +726,40 @@ to run; a view-angle bar under every camera's angle ends
 are refused or stop the step. The Immerkaer estimate is tested in the
 pairwise-flow normal's texture tests on white noise over a slope.
 
+The measured surface's rules are tested on synthetic readings in
+[masked_plane/surface/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface/tests.rs):
+an enclosed region with no height is filled and included, one off the plane
+past the continuity bound and measured by two views is left out as an
+occluder, the same region measured by one view is included, and one on the
+read square's edge stays out; a member within 2σ of its local plane reads
+0 and one further keeps its height less the garrote's shrink; an occluder
+over the centre gives no centre texel and no cell at all no texel; a plane
+reads 0 everywhere from a frame raised off it; a cell raised 10σ at the
+centre leaves the centre texels' mean at 0 and the square's corners near the
+centre plane; a step in the surface hides
+the texels below its line of sight from a low camera on its side and none
+from the other side or from above, a camera behind the frame sees nothing,
+and no excluded texel has a bit; a shift of 4.5 χ² per degree of freedom is
+no evidence against the surface and one of 18 is, but not where the view
+found no match; and such a shift unsets a view's bits but not those of the
+stored bitmap's reference. End to end, through `refine_normals`, in
+[bench/tests/masked_plane_surface.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_surface.rs)
+on the four-view scenes: a textured plane from 5° off is measured flat within
+a tenth of a half-extent, over 95% of the square included, the centre at 0,
+every observation seeing every included texel, the saved file valid, the
+readings read with no scores in a value with no bitmaps, and the bitmap
+carrying colour at every included texel in one with them; and a roof of 15°
+faces through the point, with each of its four observations as the stored
+bitmap's reference, is turned to within 7.5° of the ridge's bisector, its
+heights falling away from the ridge at 0.8 to 1.2 of the true slope, and its
+reference sees every included texel. Each run there is over a value given
+patch surfaces, every point unmeasured. A masked fit made to end with too few
+member cells measures no surface and turns the patch to the masked fit's
+answer, both before its first step (a per-cell state that selects no cell)
+and after a step (one that selects every cell, with a bar on a height's σ
+that no later round's cell clears)
+([bench/tests/refine_normals.rs](../../../crates/sfmtool-core/src/bench/tests/refine_normals.rs)).
+
 The binding is tested in
 [test_bench_normal_rust_bindings.py](../../../tests/rust_bindings/bench/test_bench_normal_rust_bindings.py)
 on a ground-truth point: the report carries both stages and the masked fit
@@ -551,13 +777,17 @@ a cluster are refused.
 - **A curved surface model.** It fits one plane to the cells on it and leaves
   out the rest; it does not fit curvature.
 - **Storing the per-cell state.** The state lives in memory, in the caller's
-  hands; the `.sfmr` file stores the normal the step turned the patch to and
-  nothing of its cells.
+  hands; the `.sfmr` file stores the normal the step turned the patch to and,
+  from a run over a reconstruction, the patch surface measured from its
+  cells (§ "The measured patch surface"), not the cells themselves.
+- **Refining the surface texel by texel.** The heights are the cells'
+  interpolated to the texels; nothing fits a texel's height to the
+  photographs.
 
 ## Open questions
 
 The questions still open about the step (the answer's sensitivity to where the
 cell grid lies, weakly textured sky passing as members, the narrow capture
-range that needs the Grown Plane stage first, and whether the per-cell heights
-should be stored) are collected, with what is known of each, in
+range that needs the Grown Plane stage first) are collected, with what is
+known of each, in
 [masked-plane-normal-open-questions.md](../../drafts/masked-plane-normal-open-questions.md).

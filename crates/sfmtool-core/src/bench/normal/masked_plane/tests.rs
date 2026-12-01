@@ -350,6 +350,9 @@ fn reader<'a>(
             normal: n,
             x_axis: x,
             y_axis: y,
+            plane: test_plane(n, x, y),
+            slots: Vec::new(),
+            max_angle_deg: 0.0,
         }))
     }
 }
@@ -519,6 +522,9 @@ fn no_member_cells_or_no_reference_keeps_the_start() {
             normal: n,
             x_axis: x,
             y_axis: y,
+            plane: test_plane(n, x, y),
+            slots: Vec::new(),
+            max_angle_deg: 0.0,
         }))
     };
     let fitted = rounds(start, &grid, MaskedPlaneWarmStart::NotGiven, &options, flat)
@@ -631,6 +637,9 @@ fn too_few_cells_after_a_step_keeps_where_the_step_left_the_plane() {
             normal: n,
             x_axis: x,
             y_axis: y,
+            plane: test_plane(n, x, y),
+            slots: Vec::new(),
+            max_angle_deg: 0.0,
         }))
     };
     let fitted = rounds(
@@ -649,4 +658,15 @@ fn too_few_cells_after_a_step_keeps_where_the_step_left_the_plane() {
         degrees(fitted.normal, start),
         fitted.steps[0]
     );
+}
+
+/// A plane through the origin with the given axes, for a synthetic reading.
+fn test_plane(n: Vector3<f64>, x: Vector3<f64>, y: Vector3<f64>) -> CommonPlane {
+    CommonPlane {
+        point: Vector3::zeros(),
+        normal: n,
+        x_axis: x,
+        y_axis: y,
+        spacing: 1.0,
+    }
 }

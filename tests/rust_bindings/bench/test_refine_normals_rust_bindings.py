@@ -21,13 +21,14 @@ import pytest
 
 from sfmtool import ProgressCounter
 from sfmtool.bench import REFINE_NORMALS_METHODS, refine_normals
-from sfmtool.fileio import read_image_rgb
+from sfmtool.fileio import read_image_rgb, read_sfmr, verify_sfmr
 from sfmtool.reconstruction import SfmrReconstruction
 from tests.conftest import (
     SEOUL_BULL_DIR,
     SEOUL_BULL_GROUND_TRUTH,
     SEOUL_BULL_POINT_STEP,
     every_nth_point,
+    points_with_a_patch_surface,
 )
 from tests.rust_bindings.bench.test_bench_normal_rust_bindings import (
     PAIRWISE_DEFAULTS,
@@ -379,9 +380,13 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
     assert report["not_asked"] == recon.point_count
 
 
-def test_method_masked_plane_runs_that_step_and_reports_its_outcomes():
-    """On seoul_bull v02 the masked-plane normal turns point 2 and reports its
-    Grown Plane stage and its masked fit; no other point is touched."""
+def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
+    """On seoul_bull v02, which holds no patch surface, the masked-plane
+    normal turns point 2 and reports its Grown Plane stage and its masked fit,
+    measures no surface and adds none; no other point is touched. Given
+    patch surfaces (every point unmeasured), the same run measures point 2's
+    surface, which the returned value holds and a saved file of it
+    verifies."""
     recon = SfmrReconstruction.load(
         str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")
     )
@@ -403,6 +408,7 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes():
         "sigma_deg",
     }
     assert turned["outcome"] == "turned"
+    assert report["measured_surfaces"] == 0
     assert turned["masked_outcome"] in {
         "converged",
         "converged_reversal",
@@ -423,6 +429,38 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes():
     unturned = np.ones(recon.point_count, dtype=bool)
     unturned[2] = False
     np.testing.assert_array_equal(after[unturned], before[unturned])
+
+    assert recon.patch_surface_status is None
+    assert out.patch_surface_status is None
+
+    # The same file holding patch surfaces, every point unmeasured.
+    data = read_sfmr(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")
+    has = points_with_a_patch_surface(data)
+    r = 24
+    bits = np.packbits(
+        np.repeat(has[data["point_indexes"]][:, None], r * r, axis=1),
+        axis=1,
+        bitorder="little",
+    )
+    surfaced = recon.clone_with_changes(
+        patch_height_codes_y_x=np.zeros((recon.point_count, r, r), dtype=np.int8),
+        patch_visibility_y_x_bits=bits,
+        patch_surface_status=np.zeros(recon.point_count, dtype=np.uint8),
+    )
+    out, report = refine_normals(
+        surfaced, images, method="masked_plane", point_indexes=[2]
+    )
+    turned = report["points"][2]
+    assert turned["surface"] == "measured"
+    assert report["measured_surfaces"] == 1
+    status = np.asarray(out.patch_surface_status)
+    assert status[2] == 1 and not status[unturned].any()
+    codes = np.asarray(out.patch_height_codes_y_x)[2]
+    assert (codes != -128).sum() == turned["included_texels"]
+    path = tmp_path / "measured.sfmr"
+    out.save(str(path), operation="test")
+    valid, errors = verify_sfmr(str(path))
+    assert valid, errors
 
 
 def test_a_method_and_its_keywords_are_checked(ground_truth, images):

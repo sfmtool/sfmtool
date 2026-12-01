@@ -64,16 +64,15 @@ folded into the spec.
 - **Storing the per-cell heights.** The per-cell state (the classes, the
   heights and the selected cells) is returned in the report and held in memory
   by a caller such as the viewer, and is not written to the `.sfmr` file. A
-  second call on the same patch starts from it only within one session.
-  Whether the heights, or the mask, should be stored with a point, as a new
-  optional entry of the file format (which changes the format's version), is
-  open; nothing reads them yet. A general per-texel height field and
-  per-observation visibility bits, which the step could write and read, are
-  `.sfmr` version 18's optional patch surface
-  ([formats/sfmr-file-format.md § Patch surface](../formats/sfmr-file-format.md#patch-surface-optional-version-18));
-  the in-memory reconstruction carries it, and what remains to build for it,
-  such as the observation readings over it, is in
-  [sfmr-v18-patch-surface.md](sfmr-v18-patch-surface.md).
+  second call on the same patch starts from it only within one session. What
+  the cells say of the surface is stored, as `.sfmr` version 18's optional
+  patch surface, where the step runs over a reconstruction that holds patch
+  surfaces
+  ([core/bench/masked-plane-normal.md § The measured patch surface](../core/bench/masked-plane-normal.md#the-measured-patch-surface));
+  the step on a bench track stores none, and what remains to build for it is
+  in [sfmr-v18-patch-surface.md](sfmr-v18-patch-surface.md). Whether the
+  step should read a stored surface back, as a start for its cells, is
+  open.
 - **The defaults.** The bars (`height_sigmas` 3, `max_chi2` 4,
   `max_height_sigma` 0.5, `off_parallax_px` 1, `hysteresis_sigmas` 1), the
   overlap divisor 4, the cell side 8 and reach 4, and the rounds' damping 0.6,

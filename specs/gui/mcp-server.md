@@ -5294,7 +5294,12 @@ the options Track View's entry runs:
   the plane fitted to only the cells of a square three patch half-extents wide
   that lie on it, each point with no per-cell state; the normal is left
   unchanged only where Grown Plane turns nothing and the masked fit stops
-  before its first step.
+  before its first step. Where the reconstruction holds patch surfaces, each
+  point it turns gets the patch surface it measures, the patch turned to that
+  surface's normal at its centre, or is left unmeasured where it measures
+  none; where it holds none, no surface is measured or added
+  ([../core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md)
+  § "The measured patch surface").
 
 Any other `method` is refused at the parse, naming the three.
 
@@ -5315,8 +5320,8 @@ them on the turned patches.
 Its `report` is the Action Log sentence, which counts the per-point statuses:
 the points turned out of the finite points, how many of them agree with what
 was stored, how many were turned to a plane found with low confidence, how
-many were read from a single pair and how many were turned by Grown Plane
-alone, the points whose normal the step kept with why (no view joined, a large
+many were read from a single pair, how many were turned by Grown Plane
+alone and how many were given a measured patch surface, the points whose normal the step kept with why (no view joined, a large
 turn on weak evidence, undetermined, unstable or no plane found), the points
 left as they were with
 the reason for each, the points at infinity skipped, and the median turn.
