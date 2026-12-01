@@ -19,6 +19,7 @@ import pytest
 
 from sfmtool.bench import (
     Bench,
+    commit,
     create_cluster,
     create_track,
     finite_difference_normal,
@@ -27,6 +28,7 @@ from sfmtool.bench import (
     grown_plane_normal,
     masked_plane_normal,
     pairwise_flow_normal,
+    refine_normals,
 )
 from sfmtool.fileio import read_image_rgb
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
@@ -1210,6 +1212,63 @@ class TestMaskedPlaneNormal:
         _, track = create_cluster(Bench(), 4, "IMG_0042", (142.0, 197.5), radius_px=7.5)
         with pytest.raises(ValueError, match="cluster"):
             masked_plane_normal(track, edited, images)
+
+    def test_no_surface_is_measured_without_patch_surfaces(self, masked):
+        turned, report = masked
+        e = report["estimate"]
+        assert e["surface"] is None and e["included_texels"] is None
+        assert turned.patch_surface is None
+
+    def test_the_bench_commits_the_surface_refine_normals_stores(self, ground_truth):
+        """Over the ground truth converted to patch surfaces, the track
+        carries the point's unmeasured surface, the step measures one, and
+        its commit stores exactly the rows ``refine_normals`` stores for the
+        same point."""
+        _, images = ground_truth
+        path = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
+        recon = SfmrReconstruction.load(str(path)).to_patch_surfaces()
+        edited = EditedReconstruction(recon)
+        _, track = create_track(Bench(), edited, PAIRWISE_POINT)
+        before = track.patch_surface
+        assert before["patch_surface_status"] == "unmeasured"
+        assert np.all(before["patch_height_codes_y_x"] == 0)
+
+        turned, report = masked_plane_normal(track, edited, images)
+        e = report["estimate"]
+        assert e["surface"] == "measured", e["surface"]
+        surface = turned.patch_surface
+        assert surface["patch_surface_status"] == "measured"
+        codes = surface["patch_height_codes_y_x"]
+        r = codes.shape[0]
+        assert codes.dtype == np.int8 and codes.shape == (r, r)
+        assert e["included_texels"] == int(np.count_nonzero(codes != -128))
+        bits = surface["patch_visibility_y_x_bits"]
+        assert bits.dtype == np.uint8
+        assert bits.shape == (turned.observation_count, (r * r + 7) // 8)
+
+        committed, done = commit(edited, turned)
+        bench, forward, _ = committed.materialize()
+        row = int(forward[done["point"]])
+        run, _ = refine_normals(
+            recon, images, point_indexes=[PAIRWISE_POINT], method="masked_plane"
+        )
+        assert (
+            bench.patch_surface_status[row] == run.patch_surface_status[PAIRWISE_POINT]
+        )
+        np.testing.assert_array_equal(
+            bench.patch_height_codes_y_x[row],
+            run.patch_height_codes_y_x[PAIRWISE_POINT],
+        )
+        np.testing.assert_array_equal(bench.patch_height_codes_y_x[row], codes)
+
+        def observed(rec, point):
+            first = np.searchsorted(rec.track_point_indexes, point)
+            count = np.count_nonzero(rec.track_point_indexes == point)
+            return rec.patch_visibility_y_x_bits[first : first + count]
+
+        np.testing.assert_array_equal(
+            observed(bench, row), observed(run, PAIRWISE_POINT)
+        )
 
 
 def test_repeated_grown_plane_passes_stay_within_sigma_on_a_ground_truth_point():

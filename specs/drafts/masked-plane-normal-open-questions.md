@@ -67,10 +67,10 @@ folded into the spec.
   second call on the same patch starts from it only within one session. What
   the cells say of the surface is stored, as `.sfmr` version 18's optional
   patch surface, where the step runs over a reconstruction that holds patch
-  surfaces
+  surfaces, on a bench track or over the whole reconstruction
   ([core/bench/masked-plane-normal.md § The measured patch surface](../core/bench/masked-plane-normal.md#the-measured-patch-surface));
-  the step on a bench track stores none, and what remains to build for it is
-  in [sfmr-v18-patch-surface.md](sfmr-v18-patch-surface.md). Whether the
+  what remains to build for it is in
+  [sfmr-v18-patch-surface.md](sfmr-v18-patch-surface.md). Whether the
   step should read a stored surface back, as a start for its cells, is
   open.
 - **The defaults.** The bars (`height_sigmas` 3, `max_chi2` 4,

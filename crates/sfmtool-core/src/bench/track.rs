@@ -19,6 +19,8 @@ use crate::patch::reference_view::ReferenceStanding;
 use crate::patch::self_similarity::{SelfSimilarityEllipse, SelfSimilarityEllipseUnits};
 use crate::patch::view_selection::ViewSelectParams;
 
+use super::patch_surface::TrackPatchSurface;
+
 /// Where an observation came from.
 ///
 /// Shown to the person, and read by exactly one step: a commit deletes the
@@ -846,6 +848,15 @@ pub struct TrackPayload {
     pub normal_confidence: Option<u8>,
     /// The last triangulation's condition number.
     pub condition_number: Option<f64>,
+    /// The patch surface a commit writes for the track, in a reconstruction
+    /// that holds patch surfaces: the rows of the point the track was put on
+    /// the bench from, or the surface the masked-plane normal measured,
+    /// stated against the frame they were read or measured in and carried
+    /// into the track's frame when they are read
+    /// ([`TrackPatchSurface::in_frame`]). `None` where the track has none,
+    /// which a commit leaves to the reconstruction's own rule.
+    /// Boxed, being larger than the rest of the payload's fields together.
+    pub patch_surface: Option<Box<TrackPatchSurface>>,
 }
 
 impl TrackPayload {
@@ -857,6 +868,15 @@ impl TrackPayload {
         self.bitmap_for_judging = false;
         self.bitmap_pending = false;
         self.reference = None;
+    }
+
+    /// [`Self::patch_surface`] read in the track's patch frame as a commit
+    /// stores it ([`TrackPatchSurface::in_frame`]): what a commit writes.
+    /// `None` where the track carries no patch surface, or has no position or
+    /// no patch.
+    pub fn patch_surface_in_frame(&self) -> Option<TrackPatchSurface> {
+        let frame = super::patch_surface::stored_frame(self)?;
+        Some(self.patch_surface.as_ref()?.in_frame(&frame))
     }
 
     /// Drop the bitmap and keep the reference observation, for a step after
@@ -1384,6 +1404,12 @@ impl EditableTrack {
             if observation.image > image {
                 observation.image -= 1;
             }
+        }
+        if let Stage::Track(payload) = &mut next.stage {
+            payload.patch_surface = payload
+                .patch_surface
+                .as_ref()
+                .map(|surface| Box::new(surface.without_image(image)));
         }
         Some((next, map))
     }

@@ -36,11 +36,12 @@ use crate::{progress_info, progress_note};
 
 use super::commit::{point_record, CommitError};
 use super::normal::{
-    grown_plane_normal, masked_plane_normal, masked_plane_surface, pairwise_flow_normal,
-    GrownPlaneNormalOptions, GrownPlaneOutcome, MaskedPlaneFit, MaskedPlaneNormalOptions,
-    MaskedPlaneOutcome, MeasuredRows, NoSurface, NormalError, NormalEstimate, NormalReport,
-    PairwiseFlowNormalOptions, PairwiseFlowOutcome,
+    grown_plane_normal, masked_plane_normal, pairwise_flow_normal, GrownPlaneNormalOptions,
+    GrownPlaneOutcome, MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome,
+    MaskedPlaneSurface, NormalError, NormalEstimate, NormalReport, PairwiseFlowNormalOptions,
+    PairwiseFlowOutcome,
 };
+use super::patch_surface::TrackPatchSurface;
 use super::read_failure::ReadFailure;
 use super::refit_points::{
     check_preconditions, stored_in_record_order, write_in_place, RefitPointsError,
@@ -174,46 +175,6 @@ pub enum NormalTurned {
         /// measured.
         surface: Option<MaskedPlaneSurface>,
     },
-}
-
-/// What the masked-plane normal measured of the patch surface of a point it
-/// turned. A measured surface is stored as the point's measured patch
-/// surface; every other point it turned is stored unmeasured, with the
-/// default rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MaskedPlaneSurface {
-    /// The point holds a measured patch surface.
-    Measured {
-        /// Its included texels.
-        included_texels: u32,
-    },
-    /// The masked fit fitted no round, or its reference does not see the
-    /// plane it ends on, so there are no cells to measure a surface from.
-    NoCellReading,
-    /// The surface has included texels and no included centre texel, which
-    /// the format refuses.
-    NoCentreTexel,
-    /// The surface has no included texel.
-    NoIncludedTexel,
-    /// The masked fit ended with too few member cells
-    /// ([`MaskedPlaneOutcome::TooFewCells`]), so its plane was not fitted to
-    /// the cells a surface would be read from; the point is turned to the
-    /// masked-plane normal's answer.
-    TooFewCells,
-}
-
-impl MaskedPlaneSurface {
-    /// The word for it: `measured`, `no_cell_reading`, `no_centre_texel`,
-    /// `no_included_texel` or `too_few_cells`.
-    pub fn name(&self) -> &'static str {
-        match self {
-            MaskedPlaneSurface::Measured { .. } => "measured",
-            MaskedPlaneSurface::NoCellReading => "no_cell_reading",
-            MaskedPlaneSurface::NoCentreTexel => "no_centre_texel",
-            MaskedPlaneSurface::NoIncludedTexel => "no_included_texel",
-            MaskedPlaneSurface::TooFewCells => "too_few_cells",
-        }
-    }
 }
 
 /// Why the step ran on a point and left its normal as it was.
@@ -865,7 +826,6 @@ pub(super) fn refine_normals_in(
                     &failure,
                     p as u32,
                     &options.step,
-                    resolution,
                     &step_progress,
                 )?;
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
@@ -997,71 +957,44 @@ pub(super) fn masked_plane_turned(
     })
 }
 
-/// What a turned point writes: its record and, for the masked-plane normal,
-/// the patch surface it measured (`Some(None)` for none, which leaves the
-/// point unmeasured). `None` leaves the point's surface to the rule every
-/// edit follows.
+/// What a turned point writes: its record and, for the masked-plane normal
+/// in a value that holds patch surfaces, the patch surface its turned track
+/// carries, measured or unmeasured. `None` leaves the point's surface to the
+/// rule every edit follows.
 struct Write {
     record: PointRecord,
-    surface: Option<Option<MeasuredRows>>,
+    surface: Option<TrackPatchSurface>,
 }
 
 /// Store in `set`, whose points and frames are final, the patch surface each
-/// point of `surfaces` was measured to have: its rows and the status
-/// measured, or the default rows and the status unmeasured for `None`. A set
-/// with no patch surface is left without one.
-pub(super) fn write_surfaces(set: &mut PointSet, surfaces: Vec<(usize, Option<MeasuredRows>)>) {
-    use sfmtool_sfmr_format::{default_visibility_row, pack_visibility_bits, PatchSurfaceStatus};
-    let frames: Vec<Option<bool>> = surfaces
-        .iter()
-        .map(|&(p, _)| set.stored_patch_frame(p).map(|f| f.has_patch_surface()))
+/// point of `surfaces` was given: its rows carried into the point's stored
+/// frame ([`TrackPatchSurface::in_frame`]), with their status, and each
+/// observation's bits ([`TrackPatchSurface::visibility_row`]). A set with no
+/// patch surface, or one at another resolution, is left as it was.
+pub(super) fn write_surfaces(set: &mut PointSet, surfaces: Vec<(usize, TrackPatchSurface)>) {
+    let rows: Vec<(usize, TrackPatchSurface)> = surfaces
+        .into_iter()
+        .filter_map(|(p, surface)| Some((p, surface.in_frame(&set.stored_patch_frame(p)?))))
         .collect();
     let Some(columns) = set.patch_surface.as_mut() else {
         return;
     };
     let columns = Arc::make_mut(columns);
     let r = columns.resolution;
-    for ((p, rows), has_patch) in surfaces.into_iter().zip(frames) {
-        let has_patch = has_patch == Some(true);
-        let observations = set.observation_offsets[p]..set.observation_offsets[p + 1];
-        match rows.filter(|rows| rows.codes.len() == r * r && has_patch) {
-            Some(rows) => {
-                columns.status[p] = PatchSurfaceStatus::Measured.code();
-                for (i, &code) in rows.codes.iter().enumerate() {
-                    columns.height_codes_y_x[[p, i / r, i % r]] = code;
-                }
-                for k in observations {
-                    let image = set.tracks[k].image_index;
-                    let packed = rows
-                        .bits
-                        .iter()
-                        .find(|(i, _)| *i == image)
-                        .map(|(_, bits)| pack_visibility_bits(bits));
-                    let mut row = columns.visibility_y_x_bits.row_mut(k);
-                    match packed {
-                        Some(packed) => row.assign(&ndarray::ArrayView1::from(&packed[..])),
-                        None => row.fill(0),
-                    }
-                }
-            }
-            None => {
-                columns.status[p] = PatchSurfaceStatus::Unmeasured.code();
-                columns
-                    .height_codes_y_x
-                    .index_axis_mut(ndarray::Axis(0), p)
-                    .fill(0);
-                let default = if has_patch {
-                    default_visibility_row(&vec![0i8; r * r])
-                } else {
-                    vec![0u8; columns.visibility_y_x_bits.ncols()]
-                };
-                for k in observations {
-                    columns
-                        .visibility_y_x_bits
-                        .row_mut(k)
-                        .assign(&ndarray::ArrayView1::from(&default[..]));
-                }
-            }
+    for (p, rows) in rows {
+        if rows.resolution != r {
+            continue;
+        }
+        columns.status[p] = rows.status.code();
+        for (i, &code) in rows.height_codes_y_x.iter().enumerate() {
+            columns.height_codes_y_x[[p, i / r, i % r]] = code;
+        }
+        for k in set.observation_offsets[p]..set.observation_offsets[p + 1] {
+            let row = rows.visibility_row(set.tracks[k].image_index);
+            columns
+                .visibility_y_x_bits
+                .row_mut(k)
+                .assign(&ndarray::ArrayView1::from(&row[..]));
         }
     }
 }
@@ -1069,9 +1002,8 @@ pub(super) fn write_surfaces(set: &mut PointSet, surfaces: Vec<(usize, Option<Me
 /// One point's refinement: its status, and what to write where it changed;
 /// `None` where the run was cancelled during the point's step, or where the
 /// step could not read a photograph, which it keeps in `failure`. The
-/// masked-plane normal measures the patch surface at `resolution` texels a
-/// side where that is given, in a value that holds patch surfaces.
-#[allow(clippy::too_many_arguments)]
+/// masked-plane normal measures the patch surface in a value that holds
+/// patch surfaces.
 fn refine_one(
     edited: &EditedReconstruction,
     images: &[ProjectedImage<'_>],
@@ -1079,7 +1011,6 @@ fn refine_one(
     failure: &ReadFailure,
     index: u32,
     step: &RefineNormalsStep,
-    resolution: Option<usize>,
     progress: &Progress<'_>,
 ) -> Option<(RefinedNormal, Option<Write>)> {
     let status = |outcome| RefinedNormal { index, outcome };
@@ -1095,8 +1026,6 @@ fn refine_one(
     }
     let track =
         track_of_point(edited, index, None).expect("every row of the value is a live point");
-    // The masked-plane normal's surface: `None` for the other steps.
-    let mut surface = None;
     let answer: Result<(_, NormalReport), NormalError> = match step {
         RefineNormalsStep::GrownPlane(options) => {
             grown_plane_normal(&track, edited, images, pool, options, progress)
@@ -1117,14 +1046,7 @@ fn refine_one(
             } else {
                 &**options
             };
-            match resolution {
-                Some(r) => masked_plane_surface(&track, edited, images, pool, options, r, progress)
-                    .map(|(turned, report, rows)| {
-                        surface = Some(rows);
-                        (turned, report)
-                    }),
-                None => masked_plane_normal(&track, edited, images, pool, options, progress),
-            }
+            masked_plane_normal(&track, edited, images, pool, options, progress)
         }
     };
     let (turned, report) = match answer {
@@ -1162,21 +1084,10 @@ fn refine_one(
                 }
             }
         },
-        NormalEstimate::MaskedPlane(fit) => {
-            let measured = surface.as_ref().map(|rows| match rows {
-                Ok(rows) => MaskedPlaneSurface::Measured {
-                    included_texels: rows.included() as u32,
-                },
-                Err(NoSurface::CentreExcluded) => MaskedPlaneSurface::NoCentreTexel,
-                Err(NoSurface::NothingIncluded) => MaskedPlaneSurface::NoIncludedTexel,
-                Err(NoSurface::CellsNotRead) => MaskedPlaneSurface::NoCellReading,
-                Err(NoSurface::TooFewCells) => MaskedPlaneSurface::TooFewCells,
-            });
-            match masked_plane_turned(fit, measured) {
-                Ok(by) => by,
-                Err(why) => return left(why),
-            }
-        }
+        NormalEstimate::MaskedPlane(fit) => match masked_plane_turned(fit, fit.surface) {
+            Ok(by) => by,
+            Err(why) => return left(why),
+        },
         other => unreachable!("each step reports its own estimate, not {other:?}"),
     };
 
@@ -1193,12 +1104,15 @@ fn refine_one(
     // The commit writes every point free; the centre has not moved, so the
     // point's own constraint still describes it.
     record.constraint = stored.constraint;
-    // The surface the step measured, stated in the record so that whether
-    // the point changed is decided with it.
-    let surface = surface.map(Result::ok);
-    if let (Some(rows), Some(r)) = (&surface, resolution) {
-        state_surface(&mut record, r, rows.as_ref());
-    }
+    // The surface the masked-plane normal measured, or left unmeasured, on
+    // the turned track, which the record states (`point_record`), so that
+    // whether the point changed is decided with it.
+    let surface = match &report.estimate {
+        NormalEstimate::MaskedPlane(fit) if fit.surface.is_some() => turned
+            .track()
+            .and_then(|payload| payload.patch_surface.as_deref().cloned()),
+        _ => None,
+    };
     let unchanged = stored.agrees_with(&record) && !stored.display_only_reference;
     Some((
         status(RefineNormalsOutcome::Turned {
@@ -1208,34 +1122,4 @@ fn refine_one(
         }),
         (!unchanged).then_some(Write { record, surface }),
     ))
-}
-
-/// State in `record`, read from a value that holds a patch surface at
-/// resolution `r`, the surface `rows` measured, or the unmeasured default rows for `None`, so
-/// that [`PointRecord::agrees_with`] compares them with the stored ones.
-fn state_surface(record: &mut PointRecord, r: usize, rows: Option<&MeasuredRows>) {
-    use sfmtool_sfmr_format::{default_visibility_row, pack_visibility_bits, PatchSurfaceStatus};
-    match rows {
-        Some(rows) => {
-            record.patch_height_codes_y_x =
-                ndarray::Array2::from_shape_vec((r, r), rows.codes.clone()).ok();
-            record.patch_surface_status = Some(PatchSurfaceStatus::Measured);
-            for observation in &mut record.observations {
-                observation.patch_visibility_y_x_bits = rows
-                    .bits
-                    .iter()
-                    .find(|(image, _)| *image == observation.image_index)
-                    .map(|(_, bits)| pack_visibility_bits(bits));
-            }
-        }
-        None => {
-            let heights = vec![0i8; r * r];
-            let row = default_visibility_row(&heights);
-            record.patch_height_codes_y_x = ndarray::Array2::from_shape_vec((r, r), heights).ok();
-            record.patch_surface_status = Some(PatchSurfaceStatus::Unmeasured);
-            for observation in &mut record.observations {
-                observation.patch_visibility_y_x_bits = Some(row.clone());
-            }
-        }
-    }
 }

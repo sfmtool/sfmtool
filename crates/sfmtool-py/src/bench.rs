@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use ndarray::{Array2, Array3, Array4};
-use numpy::{IntoPyArray, PyArray1, PyArrayMethods, PyReadonlyArray2, PyReadonlyArray3};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray2, PyReadonlyArray3};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyDictMethods, PyList};
@@ -626,6 +626,49 @@ impl PyEditableTrack {
             vector(patch_frame.v_axis * patch_frame.half_extent[1]),
         )?;
         d.set_item("w", patch_frame.w)?;
+        Ok(Some(d))
+    }
+
+    /// The patch surface a commit of the track writes, in a reconstruction
+    /// that holds patch surfaces: the rows of the point it was put on the
+    /// bench from, or those :func:`masked_plane_normal` measured, read in the
+    /// track's patch as it now stands. ``None`` at the cluster stage and for
+    /// a track that carries none.
+    ///
+    /// A dict of ``patch_surface_status`` (``"unmeasured"`` or
+    /// ``"measured"``), ``patch_height_codes_y_x`` (``(R, R)`` ``int8``) and
+    /// ``patch_visibility_y_x_bits`` (``(M, ceil(R² / 8))`` ``uint8``, one
+    /// packed row per observation of :attr:`observations`, in that order),
+    /// coded as a ``.sfmr`` file's patch surface is. The rows are kept with
+    /// the patch they were measured in, and a step that moves the patch
+    /// moves none of them: read here, they are carried into the patch the
+    /// track has now by the rule every edit of a reconstruction follows, so a
+    /// patch moved too far from its surface reads unmeasured.
+    #[getter]
+    fn patch_surface<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let Some(rows) = self.inner.track().and_then(|p| p.patch_surface_in_frame()) else {
+            return Ok(None);
+        };
+        let r = rows.resolution;
+        let d = PyDict::new(py);
+        d.set_item("patch_surface_status", rows.status.name())?;
+        let heights = numpy::ndarray::Array2::from_shape_vec((r, r), rows.height_codes_y_x.clone())
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        d.set_item(
+            "patch_height_codes_y_x",
+            PyArray2::from_owned_array(py, heights),
+        )?;
+        let bytes = sfmtool_sfmr_format::visibility_row_bytes(r).unwrap_or(0);
+        let mut bits = numpy::ndarray::Array2::<u8>::zeros((self.inner.observations.len(), bytes));
+        for (k, observation) in self.inner.observations.iter().enumerate() {
+            let row = rows.visibility_row(observation.image);
+            bits.row_mut(k)
+                .assign(&numpy::ndarray::ArrayView1::from(&row[..]));
+        }
+        d.set_item(
+            "patch_visibility_y_x_bits",
+            PyArray2::from_owned_array(py, bits),
+        )?;
         Ok(Some(d))
     }
 

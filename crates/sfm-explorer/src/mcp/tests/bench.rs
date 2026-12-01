@@ -5435,3 +5435,82 @@ fn a_fit_refused_on_a_busy_node_writes_one_row_that_names_the_fit() {
     open.send(()).expect("the worker is waiting");
     state.finish_background_tasks();
 }
+
+/// On a node that holds patch surfaces, `get_bench_track`'s
+/// `stage_data.patch_surface` reports the surface a commit writes: the
+/// point's unmeasured surface once it is on the bench, and after
+/// `fit_bench_track_normal` with `method` `masked_plane` the surface the step
+/// measured or left unmeasured, which its `report` names; `commit_bench_track`
+/// writes it. On a node without patch surfaces it is `null`.
+#[test]
+fn the_masked_plane_reports_and_commits_the_patch_surface_it_measures() {
+    use sfmtool_sfmr_format::PatchSurfaceStatus;
+    let recon = crate::state::edits::tests::projected_embedded_demo(12);
+    for surfaces in [true, false] {
+        let recon = if surfaces {
+            recon
+                .to_patch_surfaces(&sfmtool_core::progress::Progress::none())
+                .expect("a framed value")
+        } else {
+            recon.clone()
+        };
+        let (mut state, mut viewer) = benchable_with(recon);
+        on_the_bench(&mut state, &mut viewer);
+        let surface = |state: &mut AppState, viewer: &mut Viewer3D| {
+            call(
+                state,
+                viewer,
+                "get_bench_track",
+                json!({ "reconstruction_label": "run_a" }),
+            )["stage_data"]["patch_surface"]
+                .clone()
+        };
+        let before = surface(&mut state, &mut viewer);
+        if !surfaces {
+            assert_eq!(before, json!(null));
+        } else {
+            assert_eq!(before["status"], json!("unmeasured"), "{before}");
+        }
+        let turned = worked(
+            &mut state,
+            &mut viewer,
+            "fit_bench_track_normal",
+            json!({ "reconstruction_label": "run_a", "method": "masked_plane" }),
+        );
+        let report = turned["report"].as_str().expect("a report");
+        assert_eq!(report.contains("patch surface"), surfaces, "{report}");
+        let after = surface(&mut state, &mut viewer);
+        if !surfaces {
+            assert_eq!(after, json!(null));
+        } else {
+            let measured = report.contains("; with a measured patch surface of ");
+            assert_eq!(
+                after["status"],
+                json!(if measured { "measured" } else { "unmeasured" }),
+                "{after} after {report}"
+            );
+        }
+        let committed = call(
+            &mut state,
+            &mut viewer,
+            "commit_bench_track",
+            json!({ "reconstruction_label": "run_a" }),
+        );
+        let id = state.scene[0].id;
+        let point = committed["point"]["index"]
+            .as_u64()
+            .expect("the written point's index") as u32;
+        let status = state
+            .node(id)
+            .expect("loaded")
+            .edited()
+            .point(point)
+            .and_then(|view| view.patch_surface_status());
+        let expected = match after["status"].as_str() {
+            Some("measured") => Some(PatchSurfaceStatus::Measured),
+            Some(_) => Some(PatchSurfaceStatus::Unmeasured),
+            None => None,
+        };
+        assert_eq!(status, expected, "{committed}");
+    }
+}

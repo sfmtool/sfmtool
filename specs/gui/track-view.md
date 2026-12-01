@@ -902,6 +902,26 @@ Plane turned 4.9°, then masked fit converged after 6 rounds; σ 0.58° weakest,
 0.53° strongest; 297 member cells, mask 86% of the patch, 8% of it off the
 plane, masked turn 8.6°, turned 3.7°, …`.
 
+**In a reconstruction that holds patch surfaces it measures the patch's
+surface.** On a node converted with *Convert to Patch Surfaces*, the step
+measures the surface its plane ends on, as *Refine All Normals ▸ Masked
+Plane* does for every point, turns the patch to that surface's plane at the
+centre where its slope there is significant, and the track carries the
+surface to *Commit*, which writes it as the point's measured patch surface
+([`../core/bench/editable-track.md`](../core/bench/editable-track.md) § "The
+patch surface"). The 3D view's Patches style then draws the committed point
+as that surface. The Action Log row's report ends with what it measured, in
+the words *Refine All Normals* uses: `; with a measured patch surface of 512
+texels`, or `; with no measured patch surface, as too few member cells` (or
+*no cells were read*, *no centre texel is included*, *no texel is
+included*). Every other step that moves the patch (another normal entry,
+*Fit*, a drag) keeps the surface, stated against the frame it was measured
+in, and the commit carries it into the frame it writes by the rule every edit
+follows, which can leave it unmeasured where the patch moved off it. On a
+node with no patch surfaces the step measures none and its row says nothing
+of one. An Undo or Redo of the step takes its surface back or brings it
+back with the track, and an Undo of the *Commit* takes it out of the node.
+
 **A second *Masked Plane Normal* starts from the cells the first left.** The
 step returns a per-cell state (each cell's class and height and the cells its
 last round fitted), and the viewer keeps the last one per bench track for the

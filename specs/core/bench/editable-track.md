@@ -228,6 +228,28 @@ pub fn track_of_point(
     origin: Option<Origin>,
 ) -> Result<EditableTrack, CreateTrackError>;
 
+// The patch surface a track carries (`TrackPayload::patch_surface`), in
+// bench/patch_surface.rs: rows stated against the frame they were read or
+// measured in, carried into another frame by the reconstruction's own rule.
+pub struct TrackPatchSurface {
+    pub frame: StoredPatchFrame,               // the frame the rows are stated against
+    pub status: PatchSurfaceStatus,
+    pub resolution: usize,
+    pub height_codes_y_x: Vec<i8>,             // R² codes, texel order
+    pub visibility_y_x_bits: Vec<(u32, Vec<u8>)>, // per image, packed; empty when unmeasured
+}
+
+impl TrackPatchSurface {
+    pub fn in_frame(&self, frame: &StoredPatchFrame) -> TrackPatchSurface;
+    pub fn visibility_row(&self, image: u32) -> Vec<u8>; // its own, else the default row
+    pub fn included_texels(&self) -> usize;
+}
+
+impl TrackPayload {
+    // The rows in the track's frame as a commit stores it: what a commit writes.
+    pub fn patch_surface_in_frame(&self) -> Option<TrackPatchSurface>;
+}
+
 pub fn create_cluster(
     bench: &Bench,
     seed: &ClusterSeed,
@@ -2068,6 +2090,9 @@ it stores no readings, or a row's score was not read, the blur-matched score is
 beside it, which is what a commit writes there. Every other measurement an
 evaluation would produce is left unmeasured, and committing the untouched track
 writes the same rows again, so the commit changes nothing.
+In a reconstruction that holds patch surfaces the track also carries the
+point's patch surface, stated against its stored frame (§ "The patch
+surface").
 With no localizer reading (`seed_shift_px`) the bars judge no row until the
 first evaluation. So putting a track on the bench and doing
 nothing shows the numbers the reconstruction already holds plus the verdict
@@ -3318,7 +3343,12 @@ plane's tilt to the **member** cells (those whose height fits every view and
 is near zero) connected to the centre, in damped rounds until the tilt left is
 small. It reports `NormalEstimate::MaskedPlane`, with the Grown Plane stage's
 report, the masked fit's outcome and the per-cell state a later call on the
-same patch can start from. It reads no keypoint. It has a Python binding
+same patch can start from. It reads no keypoint. In a reconstruction that
+holds patch surfaces it also measures the patch's surface, turns the patch to
+the surface's plane at its centre where that plane's slope is significant, and
+puts the surface on the track it returns, which a commit then writes (§ "The
+patch surface"); `MaskedPlaneFit::surface` says what it measured. In one that
+holds none it measures none. It has a Python binding
 (`sfmtool.bench.masked_plane_normal`); it is Track View's *Masked Plane
 Normal* and the wire's `fit_bench_track_normal` with `method` `masked_plane`,
 both at its default options; and `bench::refine_normals` runs it on every
@@ -3402,6 +3432,57 @@ localized keypoints become the cluster seeds going down, which is the point of
 taking a track down -- the sightings are what is being kept, and the 3D
 hypothesis is what goes.
 
+### The patch surface
+
+In a reconstruction that holds patch surfaces
+([../reconstruction/patch-surface.md](../reconstruction/patch-surface.md)), a
+track-stage track can carry one (`TrackPayload::patch_surface`, a
+`TrackPatchSurface`): a height field and a status, and visibility bits per
+image, **stated against the patch frame they were read or measured in**,
+which it keeps beside them as the reconstruction stores a frame
+(`StoredPatchFrame`). Two steps put one there. `track_of_point` reads the
+point's rows and status, and the bits of the first observation of each image,
+stated against its stored frame; `masked_plane_normal` puts the surface it
+measures there, measured, or unmeasured where it measured none, in the frame
+it turned the patch to ([masked-plane-normal.md](masked-plane-normal.md)
+§ "The measured patch surface"). A track built any other way (a cluster
+upgraded, Track at Pixel, a split's second half) carries none, and a track
+over a reconstruction that holds none carries none.
+
+**No step that moves the patch touches the rows.** A tilt, a spin, a resize,
+a slide, a drag, a fit and every other normal step change the patch frame and
+leave the rows stated against the frame they were stated against; a
+duplicate carries them with everything else. They are read in the track's
+frame as it stands (`TrackPayload::patch_surface_in_frame`, through
+`TrackPatchSurface::in_frame`) by the rule every edit of a reconstruction
+follows, `carry_patch_surface_rows` and `carry_visibility_row`
+([../reconstruction/patch-surface.md § The rule](../reconstruction/patch-surface.md#the-rule)):
+an unmeasured surface stays unmeasured; a measured one is kept where the frame
+is the one it was stated in or moved by less than a twentieth of a texel,
+read again from the new frame where it moved further, and unmeasured where
+that leaves less than half of it or no centre texel. Reading from the frame
+they were measured in, rather than carrying the rows at each step, resamples
+a surface once however many steps moved the patch, and a patch moved back
+where it was finds its rows unchanged.
+
+**The bits follow the images.** A track keeps at most one `in` observation per
+image, which is the one a commit writes, and a bit says what that image's
+photograph shows of the surface, so the bits are kept per image. An
+observation turned `out` is not written and its bits are not read; one turned
+`in` again reads them again. An image the surface holds no bits for, such as
+one a step added after the surface was measured, takes the default row, `1` at
+every included texel, as an observation an edit adds to a reconstruction's
+point does. Deleting an image drops its bits and renumbers the later images'
+(§ "When an image is deleted").
+
+The commit writes the surface in the frame it writes (§ "The commit"). A
+track carrying no surface states none, and the commit leaves the point's
+surface to the reconstruction: the point it replaces has its rows carried into
+the new frame by the same rule, and a new point is unmeasured. A commit into a
+reconstruction that holds no patch surface, or one at another resolution,
+states none, so a commit never gives a reconstruction patch surfaces it did not
+hold.
+
 ### The commit
 
 `commit` is the only step that touches the reconstruction, and it is one
@@ -3437,7 +3518,10 @@ and every reader of one relies on. Where the reconstruction carries reference
 observations (it does wherever it carries patch frames), the record's
 `reference_observation` is the place in that order of the sighting
 `TrackPayload::reference` names, with or without a bitmap, `-1` where it
-names none or names a sighting that is not `in`.
+names none or names a sighting that is not `in`. Where the reconstruction
+holds patch surfaces at the resolution of the track's surface, the record
+states that surface carried into the record's frame: its height row and
+status, and each observation's bits (§ "The patch surface").
 
 The validation and the record are `point_record` in
 [`commit.rs`](../../../crates/sfmtool-core/src/bench/commit.rs), crate-visible,
@@ -3536,6 +3620,8 @@ in, and a commit would write those pixels into the wrong images.
   same way. When the observation the bitmap is the render of was in `image`,
   the bitmap is dropped with the reference (§ "The stored bitmap's
   reference");
+- the patch surface a track-stage track carries drops the bits of `image` and
+  lowers the image of every later image's bits by one;
 - the origin is left alone. It names a point by version and index, and the
   caller follows it through the delete's own point map like any other.
 
@@ -4105,6 +4191,14 @@ Their reports are dicts of the fields above, with `shape` as a 2x2 array.
 patch as `center`, `u_halfvec`, `v_halfvec` and `w`, the half-vectors being the
 axes scaled by the half-extents the way a `.sfmr` stores them, and `None` at the
 cluster stage or before anything has fitted one.
+`EditableTrack.patch_surface` is the patch surface a commit writes
+(§ "The patch surface"), read in the track's patch as it stands
+(`TrackPayload::patch_surface_in_frame`): a dict of `patch_surface_status`
+(`"unmeasured"` or `"measured"`), `patch_height_codes_y_x` (`(R, R)` `int8`)
+and `patch_visibility_y_x_bits` (`(M, ⌈R² / 8⌉)` `uint8`, one packed row per
+observation of `observations`, in that order, the default row for an image the
+surface holds no bits for), coded as a `.sfmr` file's patch surface is, or
+`None` at the cluster stage and for a track that carries none.
 
 `search_descriptors` takes the searched image's keypoints as the two arrays a
 `.sift` read gives -- an `(N, 2)` float32 of positions and an `(N, 2, 2)` of

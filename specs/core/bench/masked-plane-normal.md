@@ -28,10 +28,11 @@ toolbar", [../../gui/mcp-server.md](../../gui/mcp-server.md)); and
 `bench::refine_normals` runs it on every finite point of a reconstruction when
 its options choose it as the step ([refine-normals.md](refine-normals.md)
 § "Choosing the step"), as do the viewer's *Refine All Normals ▸ Masked Plane*
-and `sfm xform --refine-normals method=masked_plane`. Run that way, over a
-reconstruction that holds patch surfaces, it also measures each turned
-point's **patch surface**, the heights, exclusions and visibility bits of
-`.sfmr` version 18, and the point holds it; over one that holds none, it
+and `sfm xform --refine-normals method=masked_plane`. Over a reconstruction
+that holds patch surfaces, on the bench and in that run alike, it also
+measures the turned patch's **patch surface**, the heights, exclusions and
+visibility bits of `.sfmr` version 18: the track it returns carries it, and
+the point a commit or the run writes holds it. Over one that holds none, it
 measures none (§ "The measured patch surface"). The questions about it
 that are still open are collected in
 [masked-plane-normal-open-questions.md](../../drafts/masked-plane-normal-open-questions.md).
@@ -246,7 +247,10 @@ report)`, the report's `estimate` with `kind` `"masked_plane"` and every field
 of `MaskedPlaneFit`, the Grown Plane stage's estimate dict under `grown_plane`,
 the classes as words (`"member"`, `"off"`, `"no_height"`, `"unknown"`,
 `"unseen"`) and `state` as a dict that `warm_start` takes back. A refusal raises
-`ValueError`. See
+`ValueError`. The report's `surface` and `included_texels` say what the step
+measured of the patch surface (§ "The measured patch surface"), both `None`
+over a reconstruction that holds none, and the returned track's
+`patch_surface` holds it. See
 [crates/sfmtool-py/src/bench/masked_plane_normal.rs](../../../crates/sfmtool-py/src/bench/masked_plane_normal.rs).
 
 ## Theory
@@ -415,40 +419,40 @@ keypoint is read or written and the centre does not move.
 Patch surfaces are a mode of a reconstruction: a reconstruction holds them,
 every point measured or unmeasured, or holds none
 ([../../formats/sfmr-file-format.md § Patch surface](../../formats/sfmr-file-format.md#patch-surface-optional-version-18)).
-`bench::refine_normals` with the masked-plane normal as its step, over a
-reconstruction that holds patch surfaces, measures for each point the step
-turns the surface its plane ends on, and stores it as the point's measured
-patch surface ([refine-normals.md](refine-normals.md) § "Writing the
-answers"). Over a reconstruction that holds none, it measures none, reads no
-view beyond the masked fit's, gives the reconstruction no surface, and turns
-each patch to the masked fit's answer, as the bench's step does. A
-reconstruction enters the mode by being given patch surface columns with
-every point unmeasured, which `SfmrReconstruction::to_patch_surfaces` does,
-and so `sfm xform --to-patch-surfaces` and the viewer's *Convert to Patch
-Surfaces*, and leaves it through `drop_patch_surfaces`
+Over a reconstruction that holds patch surfaces, the step measures the
+surface its plane ends on, at the resolution of the reconstruction's surface,
+and puts it on the track it returns as the track's patch surface
+(`TrackPayload::patch_surface`, a `TrackPatchSurface` stated against the
+turned frame; [editable-track.md](editable-track.md) § "The patch surface"):
+measured, or unmeasured with the default rows where it measures none. A
+commit of that track writes it, and `bench::refine_normals`, which runs the
+step on each point's track, stores it as the point's patch surface
+([refine-normals.md](refine-normals.md) § "Writing the answers"), so a point
+measured on the bench and committed holds the rows the run would store for
+it. Over a reconstruction that holds none, it measures none, reads no view
+beyond the masked fit's, leaves the track's patch surface as it was, and
+turns the patch to the masked fit's answer. A reconstruction enters the mode
+by being given patch surface columns with every point unmeasured, which
+`SfmrReconstruction::to_patch_surfaces` does, and so `sfm xform
+--to-patch-surfaces` and the viewer's *Convert to Patch Surfaces*, and leaves
+it through `drop_patch_surfaces`
 ([../reconstruction/patch-surface.md](../reconstruction/patch-surface.md)):
 `sfm xform --to-patch-surfaces --refine-normals method=masked_plane` measures
-the surfaces in one command.
-The callers of the run are: the viewer's *Refine All Normals ▸ Masked Plane*, the wire's
-`refine_all_normals` with `method` `masked_plane`,
-`sfmtool.bench.refine_normals(method="masked_plane")` and `sfm xform
---refine-normals method=masked_plane`. The step on a bench track, Track View's
-*Masked Plane Normal*, the wire's `fit_bench_track_normal` and
-`sfmtool.bench.masked_plane_normal`, measures none: a bench track carries no
-patch surface, which
-[../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)
-lists among what remains.
+the surfaces in one command. The callers are Track View's *Masked Plane
+Normal*, the wire's `fit_bench_track_normal` with `method` `masked_plane` and
+`sfmtool.bench.masked_plane_normal` on the bench, and the viewer's *Refine
+All Normals ▸ Masked Plane*, the wire's `refine_all_normals` with `method`
+`masked_plane`, `sfmtool.bench.refine_normals(method="masked_plane")` and
+`sfm xform --refine-normals method=masked_plane` over a whole
+reconstruction. `MaskedPlaneFit::surface` says what the step measured
+(`MaskedPlaneSurface`: `Measured` with its included texels, `NoCellReading`,
+`NoCentreTexel`, `NoIncludedTexel` or `TooFewCells`), `None` over a
+reconstruction that holds none, and the report's sentence ends with it: `with
+a measured patch surface of 512 texels`, or `with no measured patch surface,
+as too few member cells`.
 
-The entry is crate-internal, `masked_plane_surface` in
-[masked_plane.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane.rs):
-`masked_plane_normal` with the resolution `R` of the surface to measure,
-returning beside the turned track and its report the point's rows
-(`MeasuredRows`: `R²` height codes and, per image of the track's `in`
-observations, its `R²` visibility bits) or why there are none (`NoSurface`).
 The cells-to-rows rules are in
 [masked_plane/surface.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface.rs).
-It is crate-internal because its only caller is `refine_normals`, which
-writes the rows into a reconstruction's columns.
 
 ### The reading
 
@@ -602,11 +606,14 @@ every row.
 
 ### Status
 
-A point with rows is stored measured, its bitmap rendered and its readings
-read again through the surface. Every other point the step turns is stored
-unmeasured with the default rows, whatever it held before; a point the step
-leaves as it was keeps its rows. A point at infinity is refused by the step,
-so it is never measured here.
+A patch with rows is measured. Every other patch the step turns is
+unmeasured with the default rows, whatever it held before. Over a whole
+reconstruction a point stored measured has its bitmap rendered and its
+readings read again through the surface, and a point the run leaves as it was
+keeps its rows; a commit from the bench writes the flat bitmap and readings
+the step read ([../reconstruction/patch-surface.md § The stored
+bitmap](../reconstruction/patch-surface.md#the-stored-bitmap)). A point at
+infinity is refused by the step, so it is never measured here.
 
 ### Constants
 
@@ -801,6 +808,17 @@ answer, both before its first step (a per-cell state that selects no cell)
 and after a step (one that selects every cell, with a bar on a height's σ
 that no later round's cell clears)
 ([bench/tests/refine_normals.rs](../../../crates/sfmtool-core/src/bench/tests/refine_normals.rs)).
+On the bench, in the same file as the run's: the step on the roof's track,
+committed, stores exactly the status, height codes, visibility bits and patch
+frame the run stores for the point; over a value with no patch surface it
+measures none, its report names none and the commit adds none; a measured
+track tilted 6°, or slid three half-extents, commits the rows
+`replace_point` carries from the committed surface (resampled after the tilt,
+unmeasured after the slide), a fit leaves the rows as they were stated, and
+the committed point put on the bench again carries the same rows; and an
+observation turned `out` takes its bits with it, one turned `in` after the
+step gets the default row, and deleting an image renumbers the later images'
+bits.
 
 The binding is tested in
 [test_bench_normal_rust_bindings.py](../../../tests/rust_bindings/bench/test_bench_normal_rust_bindings.py)
@@ -810,7 +828,11 @@ normal, a returned state is taken back and one for another half-extent is
 ignored, on a four-view point the two calls after a first, each handed the
 track and state the call before returned, skip the Grown Plane stage and turn
 the patch less than half a degree each, and bad settings, a bad class word and
-a cluster are refused.
+a cluster are refused. Over that ground truth the step measures no surface and
+the track carries none; converted to patch surfaces, the track carries the
+point's unmeasured surface, the step measures one, and its commit stores the
+status, height codes and visibility bits `refine_normals` stores for the
+point.
 
 ## Non-goals
 
@@ -820,8 +842,8 @@ a cluster are refused.
   out the rest; it does not fit curvature.
 - **Storing the per-cell state.** The state lives in memory, in the caller's
   hands; the `.sfmr` file stores the normal the step turned the patch to and,
-  from a run over a reconstruction, the patch surface measured from its
-  cells (§ "The measured patch surface"), not the cells themselves.
+  over a reconstruction that holds patch surfaces, the patch surface measured
+  from its cells (§ "The measured patch surface"), not the cells themselves.
 - **Refining the surface texel by texel.** The heights are the cells'
   interpolated to the texels; nothing fits a texel's height to the
   photographs.

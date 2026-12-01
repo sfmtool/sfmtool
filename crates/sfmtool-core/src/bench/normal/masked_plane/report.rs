@@ -181,6 +181,58 @@ pub struct MaskedPlaneShares {
     pub mask: f64,
 }
 
+/// What the masked-plane normal measured of the patch surface of the patch it
+/// turned, in a value that holds patch surfaces. A measured surface is the
+/// patch's measured patch surface; every other patch it turned is
+/// unmeasured, with the default rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskedPlaneSurface {
+    /// The patch holds a measured patch surface.
+    Measured {
+        /// Its included texels.
+        included_texels: u32,
+    },
+    /// The masked fit fitted no round, or its reference does not see the
+    /// plane it ends on, so there are no cells to measure a surface from.
+    NoCellReading,
+    /// The surface has included texels and no included centre texel, which
+    /// the format refuses.
+    NoCentreTexel,
+    /// The surface has no included texel.
+    NoIncludedTexel,
+    /// The masked fit ended with too few member cells
+    /// ([`MaskedPlaneOutcome::TooFewCells`]), so its plane was not fitted to
+    /// the cells a surface would be read from; the patch is turned to the
+    /// masked-plane normal's answer.
+    TooFewCells,
+}
+
+impl MaskedPlaneSurface {
+    /// The word for it: `measured`, `no_cell_reading`, `no_centre_texel`,
+    /// `no_included_texel` or `too_few_cells`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            MaskedPlaneSurface::Measured { .. } => "measured",
+            MaskedPlaneSurface::NoCellReading => "no_cell_reading",
+            MaskedPlaneSurface::NoCentreTexel => "no_centre_texel",
+            MaskedPlaneSurface::NoIncludedTexel => "no_included_texel",
+            MaskedPlaneSurface::TooFewCells => "too_few_cells",
+        }
+    }
+
+    /// Why no surface was measured, as the report's sentence says it; `None`
+    /// for a measured one.
+    fn reason(&self) -> Option<&'static str> {
+        match self {
+            MaskedPlaneSurface::Measured { .. } => None,
+            MaskedPlaneSurface::NoCellReading => Some("no cells were read"),
+            MaskedPlaneSurface::NoCentreTexel => Some("no centre texel is included"),
+            MaskedPlaneSurface::NoIncludedTexel => Some("no texel is included"),
+            MaskedPlaneSurface::TooFewCells => Some("too few member cells"),
+        }
+    }
+}
+
 /// What [`masked_plane_normal`](super::masked_plane_normal) did, carried by
 /// [`NormalEstimate::MaskedPlane`](super::super::NormalEstimate::MaskedPlane).
 #[derive(Debug, Clone, PartialEq)]
@@ -247,6 +299,10 @@ pub struct MaskedPlaneFit {
     /// The state this call leaves, for the next to start from; `None` where
     /// no round read the plane.
     pub state: Option<MaskedPlaneState>,
+    /// What the step measured of the patch surface, in a value that holds
+    /// patch surfaces; `None` in one that holds none, where it measures no
+    /// surface.
+    pub surface: Option<MaskedPlaneSurface>,
 }
 
 impl std::fmt::Display for MaskedPlaneFit {
@@ -296,6 +352,18 @@ impl std::fmt::Display for MaskedPlaneFit {
             100.0 * self.patch.mask,
             100.0 * self.patch.off
         )?;
-        write!(f, ", masked turn {:.1}\u{b0}", self.masked_turn_deg)
+        write!(f, ", masked turn {:.1}\u{b0}", self.masked_turn_deg)?;
+        match self.surface {
+            None => Ok(()),
+            Some(MaskedPlaneSurface::Measured { included_texels }) => write!(
+                f,
+                "; with a measured patch surface of {included_texels} texels"
+            ),
+            Some(other) => write!(
+                f,
+                "; with no measured patch surface, as {}",
+                other.reason().unwrap_or_default()
+            ),
+        }
     }
 }

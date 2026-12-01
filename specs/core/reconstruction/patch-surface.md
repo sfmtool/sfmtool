@@ -126,14 +126,17 @@ which is never cancelled.
 Where the old value holds no surface, or the new one has no patch frame, the
 new one holds none, so an edit never gives a value a surface it did not hold.
 Holding patch surfaces is a mode of the value, which no edit enters and which
-the conversion below puts a value into and the drop below takes it out of:
-`bench::refine_normals` with the masked-plane normal as its step writes each
-surface it measures after this carry, in a value that holds patch surfaces
-only, in a frame the surface's plane at the centre lies flat in: the patch is
-turned to that plane's normal where the plane's slope is significant against
-its noise, and otherwise keeps the step's answer with the slope taken out of
-the surface
+the conversion below puts a value into and the drop below takes it out of.
+The masked-plane normal measures a surface in a value that holds patch
+surfaces only, in a frame the surface's plane at the centre lies flat in: the
+patch is turned to that plane's normal where the plane's slope is significant
+against its noise, and otherwise keeps the step's answer with the slope taken
+out of the surface
 ([../bench/masked-plane-normal.md § The measured patch surface](../bench/masked-plane-normal.md#the-measured-patch-surface)).
+`bench::refine_normals` with it as its step writes each surface it measures
+after this carry, and a bench track it measured carries the surface to its
+commit, which states it in the record
+([../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface)).
 Where every row and status comes out as it was, the new value shares the old
 one's columns.
 
@@ -422,8 +425,8 @@ with its point:
 | `to_embedded_patches` | each patch whose frame the conversion built again as it was kept, every other carried by the rule |
 | `refit_points`, `refine_normals` (and so Refine All Normals) | each point the run wrote with another frame carried by the rule, the rest kept |
 | Add Image to Tracks | every patch kept; each added observation the default row |
-| `EditedReconstruction::replace_point` (every bench commit, after Fit or a normal step, the overlay retriangulation, every viewer point edit) | rows the record states stored as stated, with the status it states ([edited-reconstruction.md](edited-reconstruction.md#the-patch-surface)); omitted rows carried by the rule from the replaced point's |
-| `EditedReconstruction::add_point` | rows the record states stored as stated, with the status it states; omitted rows unmeasured, since nothing names the patch it continues |
+| `EditedReconstruction::replace_point` (every bench commit, after Fit or a normal step, the overlay retriangulation, every viewer point edit) | rows the record states stored as stated, with the status it states ([edited-reconstruction.md](edited-reconstruction.md#the-patch-surface)); omitted rows carried by the rule from the replaced point's. A bench commit states the patch surface its track carries, carried by the rule from the frame it was read or measured in ([../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface)), and states none for a track that carries none |
+| `EditedReconstruction::add_point` | rows the record states stored as stated, with the status it states; omitted rows unmeasured, since nothing names the patch it continues. A bench commit of a new point states the surface its track carries, as above |
 | `EditedReconstruction::materialize` | moved with their points and observations |
 | `drop_image_adjustments`, `switch_camera_model`, `recompute_*`, `to_minimal`, `fill_keypoints_from_sift` | untouched: no patch frame moves |
 | `clone_with_changes` from Python | as [python-bindings.md](../../python-bindings.md#the-patch-surface) says; a call that drops or reorders points names each new point's source with `source_point_indexes`, and one that changes the point count without it leaves every patch unmeasured |
@@ -456,8 +459,10 @@ surface adds no case of its own:
   ([The stored readings](#the-stored-readings)). `drop_patch_surfaces`
   renders each point it leaves unmeasured that was measured again on its flat
   square. A commit from the bench (a
-  fit or a normal step, then *Commit*) writes the flat render, an
-  approximation of the bitmap, since it holds no photographs.
+  fit or a normal step, then *Commit*) writes the flat render its step made,
+  an approximation of the bitmap, since it holds no photographs; for a point
+  whose surface the masked-plane normal measured on the bench, that is the
+  render through the flat square of the frame the surface was measured in.
 - **Kept**: every edit in the table above that moves patch frames without
   rendering keeps the bitmaps (`apply_se3_transform`, `bundle_adjust`,
   `move_camera`, `resect_images`, `retriangulate_points`, the conversions
@@ -500,7 +505,8 @@ surface adds no case of its own:
   unmeasured point on the flat tile, as without a surface.
 - **Written from the bench's evaluation**: a commit from the bench writes the
   rows its evaluation read through the flat square, which are the point's
-  readings only where the point is unmeasured; so do `--refine-normals`,
+  readings only where the point is unmeasured, measured ones included where
+  the masked-plane normal measured the surface on the bench; so do `--refine-normals`,
   Refine All Normals and `refit_points` for a point the carry leaves
   unmeasured, whose readings they are.
 - **Carried**: every edit in the table above that moves patch frames, points

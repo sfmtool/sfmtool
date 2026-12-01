@@ -5883,7 +5883,12 @@ it at ([track-view.md](track-view.md)
 § "The toolbar"). Its `report` gives the Grown Plane stage's turn, how the
 masked fit ended and after how many rounds, its σ along its weakest and
 strongest directions, the member cells, the mask's share of the patch, the
-share of it off the plane, and the masked fit's own turn. It is refused in
+share of it off the plane, and the masked fit's own turn, and, on a node that
+holds patch surfaces, ends with what the step measured of the patch's
+surface (`; with a measured patch surface of 512 texels`, or `; with no
+measured patch surface, as …`): there the track carries that surface, which
+`get_bench_track`'s `stage_data.patch_surface` reports and `commit_bench_track`
+writes ([track-view.md](track-view.md) § "The toolbar"). It is refused in
 the call, before a photograph is
 read, at the cluster stage, with no patch yet, at infinity and with fewer than
 two `in` observations, in a sentence that starts *"Cannot take the
@@ -6039,6 +6044,15 @@ does not consider, and `stage_data` reports the row the rule picked as
 row `out` clears its standing and has the rule pick again among the rows still
 `in`, so `reference_view_observation` never names an `out` row. No bar judges
 them.
+
+**`stage_data.patch_surface` is the patch surface a commit writes**, on a
+node that holds patch surfaces: `{"status": "measured", "included_texels":
+512}`, or `"unmeasured"` with every texel included, read in the track's patch
+as it stands, so a patch moved off the surface it was measured in reads
+unmeasured; `null` for a track that carries none, as every track does on a
+node with no patch surfaces
+([`../core/bench/editable-track.md`](../core/bench/editable-track.md) § "The
+patch surface").
 
 **`stage_data.reference_observation` is the reference in use**, the row the
 track's stored bitmap is rendered from, and `stage_data.has_bitmap` says whether
