@@ -140,7 +140,9 @@ fn flat_tile(
     .unwrap();
     let rgba: Vec<u8> = rendered
         .data()
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .flat_map(|px| [px[0], px[1], px[2], 255])
         .collect();
     let side = PATCH_RES as usize;

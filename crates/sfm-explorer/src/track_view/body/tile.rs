@@ -531,7 +531,11 @@ pub(super) fn surface_place(
 /// hover view.
 fn paste_middle(picture: &mut egui::ColorImage, tile: &egui::ColorImage) {
     let [w, h] = tile.size;
-    let [x0, y0] = [(picture.size[0] - w) / 2, (picture.size[1] - h) / 2];
+    // The tile's side is the picture's over CONTEXT_FACTOR, which is odd, so
+    // the tile starts one tile's width in from each side for every whole
+    // tile on either side of it.
+    let x0 = w * (CONTEXT_FACTOR as usize / 2);
+    let y0 = h * (CONTEXT_FACTOR as usize / 2);
     for y in 0..h {
         let row = (y0 + y) * picture.size[0] + x0;
         picture.pixels[row..row + w].copy_from_slice(&tile.pixels[y * w..(y + 1) * w]);
