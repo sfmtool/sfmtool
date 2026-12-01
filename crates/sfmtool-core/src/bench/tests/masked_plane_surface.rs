@@ -1089,3 +1089,170 @@ fn render_in_place_score_and_walked_tiles_follow_the_measured_surface() {
     assert_eq!(walked_score(&scored), expected_walk, "score_bitmap's walk");
     assert_eq!(walked_score(&read), expected_walk, "the evaluation's walk");
 }
+
+// ---- Steps that measure no surface -------------------------------------------
+
+/// The roof's measured track turned by each normal step that measures no
+/// surface: the finite-difference normal in both layouts, the grid plane
+/// normal, the grown plane normal and the pairwise-flow normal. Each answers
+/// with the point's patch the flat square of the frame it turned to: the
+/// track carries the unmeasured surface of that frame, the report says the
+/// measured one was discarded, the bitmap carries colour at every texel
+/// where the surface's render left some without, and a commit stores the
+/// default rows with the bitmap a fresh flat render of the committed frame
+/// gives. The masked-plane normal on the same track keeps a measured
+/// surface.
+#[test]
+fn a_step_that_measures_no_surface_leaves_the_flat_square() {
+    use crate::bench::{
+        finite_difference_normal, grid_plane_normal, grown_plane_normal, pairwise_flow_normal,
+        FiniteDifferenceOptions, GridPlaneNormalOptions, GrownPlaneNormalOptions,
+        PairwiseFlowNormalOptions, PieceLayout,
+    };
+    let scene = roof_scene();
+    let (edited, measured) = measured_track(&scene);
+    assert!(
+        held_bitmap(&measured).chunks(4).any(|t| t[3] == 0),
+        "the surface's render leaves some texel without colour"
+    );
+    let views = scene.views();
+    let pool = RegionPool::for_kernel_call();
+    let none = Progress::none();
+    type Step<'a> =
+        Box<dyn Fn(&EditableTrack) -> Result<(EditableTrack, NormalReport), NormalError> + 'a>;
+    let finite = |layout| FiniteDifferenceOptions {
+        layout,
+        ..FiniteDifferenceOptions::default()
+    };
+    let steps: Vec<(&str, Step<'_>)> = vec![
+        (
+            "finite difference",
+            Box::new(|t| {
+                finite_difference_normal(
+                    t,
+                    &edited,
+                    &views,
+                    &pool,
+                    &finite(PieceLayout::Cross),
+                    &none,
+                )
+            }),
+        ),
+        (
+            "finite difference grid",
+            Box::new(|t| {
+                finite_difference_normal(
+                    t,
+                    &edited,
+                    &views,
+                    &pool,
+                    &finite(PieceLayout::Grid),
+                    &none,
+                )
+            }),
+        ),
+        (
+            "grid plane",
+            Box::new(|t| {
+                grid_plane_normal(
+                    t,
+                    &edited,
+                    &views,
+                    &pool,
+                    &GridPlaneNormalOptions::default(),
+                    &none,
+                )
+            }),
+        ),
+        (
+            "grown plane",
+            Box::new(|t| {
+                grown_plane_normal(
+                    t,
+                    &edited,
+                    &views,
+                    &pool,
+                    &GrownPlaneNormalOptions::default(),
+                    &none,
+                )
+            }),
+        ),
+        (
+            "pairwise flow",
+            Box::new(|t| {
+                pairwise_flow_normal(
+                    t,
+                    &edited,
+                    &views,
+                    &pool,
+                    &PairwiseFlowNormalOptions::default(),
+                    &none,
+                )
+            }),
+        ),
+    ];
+    for (name, step) in &steps {
+        let (turned, report) = step(&measured).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(report.surface_discarded, "{name}: {report}");
+        assert!(
+            report
+                .to_string()
+                .ends_with("; measured patch surface discarded, the patch is its flat square"),
+            "{name}: {report}"
+        );
+        let carried = turned
+            .track()
+            .and_then(|p| p.patch_surface_in_frame())
+            .expect("a surface");
+        assert_eq!(carried.status, PatchSurfaceStatus::Unmeasured, "{name}");
+        assert!(carried.height_codes_y_x.iter().all(|&c| c == 0), "{name}");
+        assert!(
+            held_bitmap(&turned).chunks(4).all(|t| t[3] > 0),
+            "{name}: the flat square's render has colour everywhere"
+        );
+
+        let (recon, row) = committed(&edited, &turned);
+        let (status, codes, bits, _) = rows_of(&recon, row);
+        assert_eq!(status, PatchSurfaceStatus::Unmeasured, "{name}");
+        assert!(codes.iter().all(|&c| c == 0), "{name}");
+        let default = sfmtool_sfmr_format::default_visibility_row(&codes);
+        assert!(bits.iter().all(|b| *b == default), "{name}");
+        let frames = crate::patch::PatchCloud::from_stored_patch_frames(&recon)
+            .unwrap()
+            .expect("framed");
+        let wrapped: Vec<_> = views.iter().copied().map(Some).collect();
+        let flat = crate::patch::stored_bitmap::render_patch_cloud_bitmaps(
+            &frames,
+            &recon,
+            &wrapped,
+            &pool,
+            &crate::patch::keypoint_subpixel::KeypointSubpixelParams {
+                resolution: super::BITMAP_R as u32,
+                ..Default::default()
+            },
+            crate::patch::stored_bitmap::UnreferencedPoints::Skip,
+            None,
+            &none,
+        )
+        .expect("rendered");
+        assert_eq!(
+            rendered_of(&recon, row).0,
+            flat.bitmaps
+                .index_axis(ndarray::Axis(0), row)
+                .iter()
+                .copied()
+                .collect::<Vec<u8>>(),
+            "{name}: the committed bitmap is the flat square's"
+        );
+    }
+
+    let (again, report) = masked(&measured, &edited, &scene);
+    assert!(!report.surface_discarded, "{report}");
+    assert_eq!(
+        again
+            .track()
+            .and_then(|p| p.patch_surface_in_frame())
+            .map(|s| s.status),
+        Some(PatchSurfaceStatus::Measured)
+    );
+}

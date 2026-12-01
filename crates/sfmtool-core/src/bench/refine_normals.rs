@@ -16,8 +16,9 @@
 //! `point_record` builds the record a commit would write. What this module adds
 //! is the loop, the skip of points at infinity, the rule for a point the step
 //! leaves unchanged or refuses, the write, which is
-//! [`refit_points`](super::refit_points())'s, and, for the masked-plane
-//! normal in a value that holds patch surfaces, the surface it measures.
+//! [`refit_points`](super::refit_points())'s, and, in a value that holds
+//! patch surfaces, the surface the masked-plane normal measures, or the flat
+//! square the other steps leave in place of a measured surface.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -225,11 +226,14 @@ pub enum RefineNormalsOutcome {
         /// What the step found, in that step's terms.
         by: NormalTurned,
     },
-    /// The step ran and left the normal as it was, so
-    /// the point keeps every column it had. Where no view joined there is no
-    /// plane and no agreement; a large turn on weak evidence carries the
-    /// agreement at the plane it found; the pairwise-flow normal's
-    /// undetermined and unstable outcomes carry nothing.
+    /// The step ran and left the normal as it was, so the point keeps every
+    /// column it had, unless it held a measured patch surface that the step
+    /// discarded ([`RefinedNormal::surface_discarded`]): it is then written
+    /// unmeasured, in the patch frame it had, with the bitmap and readings of
+    /// its flat square. Where no view joined there is no plane and no
+    /// agreement; a large turn on weak evidence carries the agreement at the
+    /// plane it found; the pairwise-flow normal's undetermined and unstable
+    /// outcomes carry nothing.
     LeftUnchanged(NormalLeftUnchanged),
     /// The step refused the point, and it keeps every column it had.
     NotRefined(NormalError),
@@ -254,6 +258,14 @@ pub struct RefinedNormal {
     pub index: u32,
     /// What happened to it.
     pub outcome: RefineNormalsOutcome,
+    /// Whether the run discarded a measured patch surface the point held: a
+    /// step other than the masked-plane normal answered for it, turning its
+    /// normal or leaving it as it was
+    /// ([`NormalReport::surface_discarded`]), and the point was written
+    /// unmeasured, its patch the flat square of its frame. `false` for every
+    /// point the step refused, rendered no bitmap for, skipped or was not
+    /// asked about, which keeps its surface with every other column.
+    pub surface_discarded: bool,
 }
 
 /// What one refinement did, point by point.
@@ -413,6 +425,12 @@ impl RefineNormalsReport {
                 }
             )
         })
+    }
+
+    /// Points whose measured patch surface the run discarded
+    /// ([`RefinedNormal::surface_discarded`]), turned or left unchanged.
+    pub fn discarded_surfaces(&self) -> usize {
+        self.points.iter().filter(|p| p.surface_discarded).count()
     }
 
     /// Points the masked-plane normal left as they were because neither its
@@ -698,9 +716,11 @@ impl From<RefitPointsError> for RefineNormalsError {
 /// default rows, whatever it held before. In a value that holds no patch
 /// surface it measures none and gives the value none: the patch is turned to
 /// the masked-plane normal's answer, as the bench's step turns it. The other
-/// steps measure no surface: a point they turn keeps its patch surface, read
-/// again from its new frame by the rule every edit follows
-/// ([`PointSet::carry_patch_surface`]).
+/// steps measure no surface, so wherever they answer, a measured point is
+/// written unmeasured, its patch the flat square of the frame they answer
+/// with, and its bitmap and readings are rendered and read again on that
+/// square ([`RefinedNormal::surface_discarded`]). This holds also where the
+/// answer leaves the normal as it was. An unmeasured point stays unmeasured.
 ///
 /// **A point the step leaves unchanged or refuses keeps every column it had**
 /// ([`RefineNormalsOutcome::LeftUnchanged`], [`RefineNormalsOutcome::NotRefined`]),
@@ -709,7 +729,9 @@ impl From<RefitPointsError> for RefineNormalsError {
 /// undetermined or unstable, and the masked-plane normal where neither of its
 /// stages found a plane, and so does a point the step renders no bitmap
 /// for in a value that stores one per point
-/// ([`RefineNormalsOutcome::NoBitmap`]). A point whose record
+/// ([`RefineNormalsOutcome::NoBitmap`]). The one exception is a measured
+/// point the grown-plane or pairwise-flow normal leaves unchanged, whose
+/// surface is discarded as above. A point whose record
 /// agrees with the stored one is not rewritten, unless its stored reference
 /// is a pick only the display render made.
 ///
@@ -813,6 +835,7 @@ pub(super) fn refine_normals_in(
                     let status = RefinedNormal {
                         index: p as u32,
                         outcome: RefineNormalsOutcome::NotAsked,
+                        surface_discarded: false,
                     };
                     return Some((status, None));
                 }
@@ -852,11 +875,15 @@ pub(super) fn refine_normals_in(
         let _phase = p_write.phase("write back");
         let mut writes = Vec::new();
         let mut surfaces = Vec::new();
+        let mut flattened = Vec::new();
         for (status, write) in refined {
             if let Some(Write { record, surface }) = write {
                 writes.push((status.index as usize, record));
                 if let Some(surface) = surface {
                     surfaces.push((status.index as usize, surface));
+                }
+                if status.surface_discarded {
+                    flattened.push(status.index);
                 }
             }
             points.push(status);
@@ -887,9 +914,22 @@ pub(super) fn refine_normals_in(
             options.step.fit().refine.sampler,
             progress,
         )?;
+        // A point whose measured surface the step discarded was read on its
+        // flat square by the step's evaluation; rendered and read again here,
+        // its bitmap and readings are those every writer gives an unmeasured
+        // point.
+        crate::patch::observation_reading::render_and_read_again(
+            &mut out,
+            flattened,
+            images,
+            pool,
+            options.step.fit().refine.sampler,
+            progress,
+        )?;
     }
     let report = RefineNormalsReport { points };
-    // Only a run that measures surfaces says how many it measured.
+    // Only a run that measures surfaces says how many it measured, and only
+    // one that discarded surfaces says how many it discarded.
     let measured = match (&options.step, resolution) {
         (RefineNormalsStep::MaskedPlane(_), Some(_)) => format!(
             ", {} with a measured patch surface",
@@ -897,10 +937,14 @@ pub(super) fn refine_normals_in(
         ),
         _ => String::new(),
     };
+    let discarded = match report.discarded_surfaces() {
+        0 => String::new(),
+        n => format!(", {n} measured patch surfaces discarded"),
+    };
     progress_info!(
         progress,
-        "{} of {} finite points turned{measured}, {} unchanged, {} left as they were, {} at \
-         infinity",
+        "{} of {} finite points turned{measured}{discarded}, {} unchanged, {} left as they \
+         were, {} at infinity",
         report.turned(),
         report.read(),
         report.none_joined()
@@ -1015,8 +1059,11 @@ fn refine_one(
     step: &RefineNormalsStep,
     progress: &Progress<'_>,
 ) -> Option<(RefinedNormal, Option<Write>)> {
-    let status = |outcome| RefinedNormal { index, outcome };
-    let left = |why| Some((status(RefineNormalsOutcome::LeftUnchanged(why)), None));
+    let status = |outcome| RefinedNormal {
+        index,
+        outcome,
+        surface_discarded: false,
+    };
     let stored = stored_in_record_order(
         edited
             .point(index)
@@ -1060,38 +1107,43 @@ fn refine_one(
         }
         Err(e) => return Some((status(RefineNormalsOutcome::NotRefined(e)), None)),
     };
-    let by = match &report.estimate {
+    let by: Result<NormalTurned, NormalLeftUnchanged> = match &report.estimate {
         NormalEstimate::GrownPlane(sequence) => match sequence.outcome {
-            GrownPlaneOutcome::NoneJoined => return left(NormalLeftUnchanged::NoneJoined),
-            GrownPlaneOutcome::WeakTurn => {
-                return left(NormalLeftUnchanged::WeakTurn {
-                    turn_deg: sequence.turn_deg.unwrap_or(f64::NAN),
-                    agreement: sequence.agreement(),
-                })
-            }
-            GrownPlaneOutcome::Turned => NormalTurned::GrownPlane {
+            GrownPlaneOutcome::NoneJoined => Err(NormalLeftUnchanged::NoneJoined),
+            GrownPlaneOutcome::WeakTurn => Err(NormalLeftUnchanged::WeakTurn {
+                turn_deg: sequence.turn_deg.unwrap_or(f64::NAN),
+                agreement: sequence.agreement(),
+            }),
+            GrownPlaneOutcome::Turned => Ok(NormalTurned::GrownPlane {
                 joined: sequence.joined(),
                 low_confidence: sequence.precision.is_some_and(|p| p.low_confidence),
                 agreement: sequence.agreement(),
-            },
+            }),
         },
         NormalEstimate::PairwiseFlow(rounds) => match rounds.outcome {
-            PairwiseFlowOutcome::Undetermined => return left(NormalLeftUnchanged::Undetermined),
-            PairwiseFlowOutcome::Unstable => return left(NormalLeftUnchanged::Unstable),
+            PairwiseFlowOutcome::Undetermined => Err(NormalLeftUnchanged::Undetermined),
+            PairwiseFlowOutcome::Unstable => Err(NormalLeftUnchanged::Unstable),
             PairwiseFlowOutcome::Turned | PairwiseFlowOutcome::SinglePair => {
-                NormalTurned::PairwiseFlow {
+                Ok(NormalTurned::PairwiseFlow {
                     single_pair: rounds.outcome == PairwiseFlowOutcome::SinglePair,
                     chosen_radius: rounds.chosen_radius.unwrap_or(f64::NAN),
                     sigma_deg: rounds.sigma_deg.unwrap_or(f64::NAN),
-                }
+                })
             }
         },
-        NormalEstimate::MaskedPlane(fit) => match masked_plane_turned(fit, fit.surface) {
-            Ok(by) => by,
-            Err(why) => return left(why),
-        },
+        NormalEstimate::MaskedPlane(fit) => masked_plane_turned(fit, fit.surface),
         other => unreachable!("each step reports its own estimate, not {other:?}"),
     };
+    // A step that measures no surface answered, so a measured surface the
+    // point held is discarded even where the normal stays as it was: the
+    // point is written unmeasured, with its flat square's bitmap and
+    // readings. Otherwise a normal left unchanged leaves the point as it was.
+    let surface_discarded = report.surface_discarded;
+    if let Err(why) = by {
+        if !surface_discarded {
+            return Some((status(RefineNormalsOutcome::LeftUnchanged(why)), None));
+        }
+    }
 
     let mut record = match point_record(edited, &turned) {
         Ok(record) => record,
@@ -1106,22 +1158,33 @@ fn refine_one(
     // The commit writes every point free; the centre has not moved, so the
     // point's own constraint still describes it.
     record.constraint = stored.constraint;
-    // The surface the masked-plane normal measured, or left unmeasured, on
-    // the turned track, which the record states (`point_record`), so that
+    // The surface the masked-plane normal measured, or left unmeasured, or
+    // the flat square another step left in place of a measured one, on the
+    // turned track, which the record states (`point_record`), so that
     // whether the point changed is decided with it.
     let surface = match &report.estimate {
         NormalEstimate::MaskedPlane(fit) if fit.surface.is_some() => turned
             .track()
             .and_then(|payload| payload.patch_surface.as_deref().cloned()),
+        _ if surface_discarded => turned
+            .track()
+            .and_then(|payload| payload.patch_surface.as_deref().cloned()),
         _ => None,
     };
     let unchanged = stored.agrees_with(&record) && !stored.display_only_reference;
-    Some((
-        status(RefineNormalsOutcome::Turned {
+    let outcome = match by {
+        Ok(by) => RefineNormalsOutcome::Turned {
             turn_deg: report.tilt.degrees,
             unchanged,
             by,
-        }),
+        },
+        Err(why) => RefineNormalsOutcome::LeftUnchanged(why),
+    };
+    Some((
+        RefinedNormal {
+            surface_discarded,
+            ..status(outcome)
+        },
         (!unchanged).then_some(Write { record, surface }),
     ))
 }

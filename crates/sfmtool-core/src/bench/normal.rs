@@ -31,8 +31,10 @@ use super::evaluate::{
     check_observation_views, check_views, evaluate_rendering_bitmap, EvaluateError, EvaluateReport,
 };
 use super::fit::{fit, FitError, FitOptions};
+use super::patch_surface::{stored_frame, TrackPatchSurface};
 use super::steps::{resize_patch, tilt_patch, translate_patch, TiltReport, TrackEditError};
 use super::track::{EditableTrack, Stage, StageKind};
+use sfmtool_sfmr_format::PatchSurfaceStatus;
 
 use crate::features::optical_flow::OpticalFlowError;
 
@@ -357,6 +359,14 @@ pub struct NormalReport {
     pub tilt: TiltReport,
     /// The reading of the turned track.
     pub evaluate: EvaluateReport,
+    /// Whether the track carried a measured patch surface that the step
+    /// discarded: every step but [`masked_plane_normal`] measures no
+    /// surface, so where it answers it leaves the patch its flat square in
+    /// the frame it answers with, the point unmeasured. `false` for the
+    /// masked-plane normal, which states the surface it measured
+    /// ([`MaskedPlaneFit::surface`]), and for a track that carried none or
+    /// an unmeasured one.
+    pub surface_discarded: bool,
 }
 
 impl std::fmt::Display for NormalReport {
@@ -402,7 +412,14 @@ impl std::fmt::Display for NormalReport {
         if let Some(stop) = self.tilt.stopped {
             write!(f, " (stopped by image {})", stop.image)?;
         }
-        write!(f, ", {}", self.evaluate)
+        write!(f, ", {}", self.evaluate)?;
+        if self.surface_discarded {
+            write!(
+                f,
+                "; measured patch surface discarded, the patch is its flat square"
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -530,6 +547,7 @@ pub fn finite_difference_normal(
         normal,
         estimate,
         &options.fit,
+        TurnSurface::Flat,
         progress,
     )
 }
@@ -826,9 +844,59 @@ fn perpendicular_part(normal: Vector3<f64>, line: Vector3<f64>) -> Option<Vector
     (across.norm() > 1e-9).then(|| across.normalize())
 }
 
+/// What [`turn_and_read`] does with the patch surface the track carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TurnSurface {
+    /// Give the turned track the flat square of its frame
+    /// ([`flatten_patch_surface`]): the end of every step that measures no
+    /// surface.
+    Flat,
+    /// Keep the surface the track carries, read in the turned frame by the
+    /// carry rule: the masked-plane normal's, which then states the surface
+    /// it measured.
+    Carried,
+}
+
+/// Give `track` the flat square of its own patch frame in place of a
+/// measured patch surface it carries: the unmeasured surface, the default
+/// rows, with the bitmap dropped as stale where the surface read in the
+/// track's frame changes, so the next render is the flat square's. A track
+/// that carries no surface, or an unmeasured one, is left as it is. Returns
+/// whether the track carried a measured surface.
+///
+/// What a normal step that measures no surface does to the track it turned:
+/// the heights were stated against the plane the step replaced, so the
+/// point's patch is its flat square in the frame the step answers with.
+fn flatten_patch_surface(track: &mut EditableTrack) -> bool {
+    let Stage::Track(payload) = &mut track.stage else {
+        return false;
+    };
+    let Some(resolution) = payload
+        .patch_surface
+        .as_deref()
+        .filter(|surface| surface.status == PatchSurfaceStatus::Measured)
+        .map(|surface| surface.resolution)
+    else {
+        return false;
+    };
+    let Some(frame) = stored_frame(payload) else {
+        return false;
+    };
+    let before = payload.patch_surface_in_frame();
+    payload.patch_surface = Some(Box::new(TrackPatchSurface::unmeasured(frame, resolution)));
+    if payload.patch_surface_in_frame() != before {
+        payload.drop_stale_bitmap();
+    }
+    true
+}
+
 /// Turn the track to `normal` with [`tilt_patch`], read the result back and
 /// render its bitmap, as a fit ends, with every row scored against that
-/// bitmap ([`evaluate_rendering_bitmap`]).
+/// bitmap ([`evaluate_rendering_bitmap`]). With [`TurnSurface::Flat`], a
+/// measured patch surface the track carries is replaced by the flat square
+/// of the turned frame before the reading, so the bitmap and the readings
+/// are the flat square's; this holds also where `normal` is the one the
+/// patch already shows.
 #[allow(clippy::too_many_arguments)]
 fn turn_and_read(
     track: &EditableTrack,
@@ -838,10 +906,15 @@ fn turn_and_read(
     normal: Vector3<f64>,
     estimate: NormalEstimate,
     options: &FitOptions,
+    surface: TurnSurface,
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, NormalReport), NormalError> {
     progress.check_cancel()?;
-    let (turned, tilt) = tilt_patch(track, edited, normal)?;
+    let (mut turned, tilt) = tilt_patch(track, edited, normal)?;
+    let surface_discarded = match surface {
+        TurnSurface::Flat => flatten_patch_surface(&mut turned),
+        TurnSurface::Carried => false,
+    };
     let (rendered, evaluate) = evaluate_rendering_bitmap(
         &turned,
         edited,
@@ -858,6 +931,7 @@ fn turn_and_read(
             estimate,
             tilt,
             evaluate,
+            surface_discarded,
         },
     ))
 }

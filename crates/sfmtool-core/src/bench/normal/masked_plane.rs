@@ -47,12 +47,12 @@ use super::super::patch_surface::{stored_frame, TrackPatchSurface};
 use super::super::steps::tilt_patch;
 use super::super::track::{EditableTrack, Stage};
 use super::grown_plane::solve::angle_deg;
-use super::grown_plane::{grown_plane_normal, GrownPlaneNormalOptions};
+use super::grown_plane::{grown_plane_turning, GrownPlaneNormalOptions};
 use super::pairwise_flow::crops::{render_crops, CropGrid};
 use super::pairwise_flow::model::CommonPlane;
 use super::{
     in_views_once, mean_view_direction, normal_preconditions, patch_frame_of, turn_and_read,
-    view_directions, NormalError, NormalEstimate, NormalReport,
+    view_directions, NormalError, NormalEstimate, NormalReport, TurnSurface,
 };
 
 mod cells;
@@ -318,7 +318,7 @@ impl MaskedPlaneNormalOptions {
 /// half-extents wide that lies on it, after Grown Plane Normal.
 ///
 /// Under [`MaskedPlaneStart::GrownPlaneFirst`] (the default) the track is
-/// first given [`grown_plane_normal`] at
+/// first given [`grown_plane_normal`](super::grown_plane_normal) at
 /// [`MaskedPlaneNormalOptions::grown_plane`], and the masked fit starts from
 /// the normal it leaves the patch at, unless
 /// [`MaskedPlaneNormalOptions::warm_start`] holds a state the step can use,
@@ -523,8 +523,17 @@ fn masked_plane(
     let (grown_plane, from) = match options.start {
         MaskedPlaneStart::GrownPlaneFirst if grown_plane_skipped => (None, track.clone()),
         MaskedPlaneStart::GrownPlaneFirst => {
-            let (turned, report) =
-                grown_plane_normal(track, edited, images, pool, &options.grown_plane, progress)?;
+            // The stage keeps the surface the track carries, as this step's
+            // own turn does: the surface this step states replaces it.
+            let (turned, report) = grown_plane_turning(
+                track,
+                edited,
+                images,
+                pool,
+                &options.grown_plane,
+                TurnSurface::Carried,
+                progress,
+            )?;
             let NormalEstimate::GrownPlane(sequence) = report.estimate else {
                 unreachable!("grown_plane_normal reports a grown-plane estimate")
             };
@@ -701,6 +710,7 @@ fn masked_plane(
         turn_to,
         NormalEstimate::MaskedPlane(Box::new(report)),
         &options.fit,
+        TurnSurface::Carried,
         progress,
     )?;
     // The bits, in that frame, which the turned track holds, for the
