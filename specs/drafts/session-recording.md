@@ -328,7 +328,9 @@ decisions do not force are marked as proposals.
   image. It names the point that has an observation in that image whose
   keypoint is at that pixel, within a radius in pixels.
 - **The position form.** A position and a radius. It names the point whose
-  position is within the radius of the given one.
+  position is within the radius of the given one. The position is the point's
+  homogeneous `xyzw`
+  ([The position form is homogeneous](#the-position-form-is-homogeneous)).
 
 A reconstruction stores every point with at least one observation
 ([formats/sfmr-file-format.md](../formats/sfmr-file-format.md), the
@@ -349,15 +351,70 @@ has to handle each:
 For both, the position form is the only one available, or the recording
 refuses to start on such a value. Which is open.
 
-**A point at infinity** has a direction and no position: its `positions_xyzw`
-row has `w = 0` and a unit direction
-([STANDARDS.md](../STANDARDS.md#points-at-infinity-are-supported)). A distance
-in the world unit from it means nothing. This draft proposes that the position
-form takes the position as `xyzw`, and that for a `w = 0` row the radius is an
-angle between directions. The alternative is that a point at infinity has the
-observation form only. Either way a position-form query with `w = 1` never
-matches a point at infinity and one with `w = 0` never matches a finite point,
-so a direction is not compared with a position.
+### The position form is homogeneous
+
+The maintainer's stated preference, which this draft adopts and lists for
+confirmation under [Open questions](#open-questions), is that the position
+form always uses the point's homogeneous coordinates. The position is `xyzw`
+for every point, finite or at infinity, as the point's row of
+`positions_xyzw` holds it, and there is no separate form for a point at
+infinity ([STANDARDS.md](../STANDARDS.md#points-at-infinity-are-supported)).
+
+**Normalisation.** `(x, y, z, w)` and `(λx, λy, λz, λw)` are the same point, so
+two references to one point compare equal only if the scale is fixed. The
+`.sfmr` format permits any scale and recommends a normalised form: a finite
+point divided through by its `w`, so `w = 1`, and a point at infinity stored
+as a unit-length direction with `w = 0`
+([formats/sfmr-file-format.md](../formats/sfmr-file-format.md), the section
+on `points3d/positions_xyzw` and its recommended normalised form). It tells a
+consumer that relies on that form to normalise on read. The proposal is that a
+point reference is always written in that form, and that the resolver
+normalises both the query and each row it compares it with, so a file written
+by other tooling at another scale resolves the same way. The sign of a
+`w = 0` direction is not a free scale: the format gives it a meaning, from
+each camera centre toward the observed content, so a direction and its
+opposite are different points and the resolver does not treat them as equal.
+Whether every value `sfmtool` holds in memory is already in the normalised
+form has to be checked by the step that builds the resolver.
+
+**What the radius means is open.** A Euclidean radius in the world unit
+applies to a finite point. For a `w = 0` row only an angle between directions
+has a meaning. The options, with their consequences:
+
+- **Two measures chosen by `w`.** A length in the world unit for a `w = 1`
+  query, and an angle for a `w = 0` query. Each is the natural measure for its
+  kind of point. A reference then carries a number whose unit depends on its
+  own `w`, and a `w = 1` query never matches a point at infinity nor a `w = 0`
+  query a finite point.
+- **One measure on the homogeneous coordinate.** For example the angle between
+  the two 4-vectors, each scaled to unit length in four dimensions. It is one
+  number, without a unit, defined for every pair of points, and it lets a far
+  finite point match a point at infinity in the same direction. It is not
+  invariant: the 4-vector of a finite point mixes lengths in the world unit
+  with the `1` in `w`, so the measure changes with the world unit and with
+  where the origin is. Two finite points one metre apart are a large angle
+  near the origin and a small one far from it, and the same reconstruction
+  scaled to millimetres gives other angles. A person cannot read such a
+  radius as a distance.
+- **A measure from a viewpoint.** The angle between the two points as seen
+  from a camera centre covers both kinds and does not depend on the unit, but
+  it needs a camera, which makes it a variant of the observation form.
+
+**A far finite point and a point at infinity in the same direction.** Whether
+a track is stored as a finite point or as a bearing is decided by the
+point-or-bearing test: it fits both models to the track's rays and stores a
+bearing where a depth does not explain the rays better than the noise could
+([core/reconstruction/batch-triangulation-api.md](../core/reconstruction/batch-triangulation-api.md)
+§ "Point or bearing", and the `likelihood` rule of
+[core/reconstruction/triangulation-rules.md](../core/reconstruction/triangulation-rules.md)).
+That spec says finite against infinity is a question of resolvability and not
+of distance. So the same track can be `w = 1` in one reconstruction and
+`w = 0` in another of the same images, and within one session a bundle
+adjustment's storage decision can move a point from one to the other
+([GLOSSARY.md](../GLOSSARY.md), **storage decision**). Under the first option a position-form reference written before
+such a step does not resolve after it. Under the second it can, at a radius
+that depends on the unit. The observation form is unaffected in both cases,
+which is a reason to write it wherever the point has a keypoint.
 
 ### One point-reference type, one resolver
 
@@ -506,10 +563,11 @@ the radii are, and their defaults, is open:
   was applied to, so in a replay this is no difference. It matters to a reader
   who resolves a reference against a version other than the one it was
   written for.
-- **The position form's radius is in the reconstruction's world-space unit**,
-  the scene's own unit where the file names none
-  ([GLOSSARY.md](../GLOSSARY.md), **world-space unit**), or an angle for a
-  point at infinity (above). A bundle adjustment moves every point, and a bake
+- **The position form's radius has no settled meaning yet**
+  ([The position form is homogeneous](#the-position-form-is-homogeneous)).
+  Where it is a length it is in the reconstruction's world-space unit, the
+  scene's own unit where the file names none
+  ([GLOSSARY.md](../GLOSSARY.md), **world-space unit**). A bundle adjustment moves every point, and a bake
   or a scale to the median measurement moves, rotates or scales all of them at
   once, so a position is only comparable with the version it was read from. In
   a replay that is the version the call resolves against. In a transfer the
@@ -875,9 +933,20 @@ which this draft added beside them.
 
 **Point references.**
 
-- The radii and their defaults, whether a radius is stored with the reference
-  or supplied by the caller, and the position form of a point at infinity
-  ([Tolerances](#tolerances), [The two forms](#the-two-forms)).
+- For the maintainer to confirm: the position form always uses the point's
+  homogeneous coordinates, `xyzw` for a finite point and for a point at
+  infinity alike. The draft adopts it as the stated preference.
+- What the position form's radius means on a homogeneous coordinate: a length
+  for finite points and an angle for points at infinity, one measure on the
+  4-vector that depends on the world unit and the origin, or an angle from a
+  viewpoint; and with it whether a far finite point can match a point at
+  infinity in the same direction
+  ([The position form is homogeneous](#the-position-form-is-homogeneous)).
+- Whether a reference and the resolver always use the format's recommended
+  normalised form (`w = 1`, or a unit direction with `w = 0`), and whether
+  every value in memory already holds it.
+- The radii and their defaults, and whether a radius is stored with the
+  reference or supplied by the caller ([Tolerances](#tolerances)).
 - Which form a recorder writes, which observation, and how many
   ([Which form a recorder writes](#which-form-a-recorder-writes)).
 - What a recording does with a value whose points have no pixel or no
@@ -960,8 +1029,9 @@ on the open questions.
    position-form one does not; a list with one reference that matches nothing
    and one that matches two points changes nothing and reports both, with
    their places in the list; a point at infinity resolves by its observation
-   and, if the angle form is kept, by its direction, and never from a `w = 1`
-   query; a negative or non-finite radius, an unknown image name and arrays
+   and by its `xyzw` row, under whichever meaning of the radius is chosen; a
+   query at another homogeneous scale resolves as its normalised form does,
+   and a `w = 0` query does not match the opposite direction; a negative or non-finite radius, an unknown image name and arrays
    of unequal length raise `ValueError` in Python and answer as tool errors
    over MCP; a 5,000-reference `delete_points` gives the same value and map as
    the same call by index; an index and a point ID are still accepted.
