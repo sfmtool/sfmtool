@@ -12,10 +12,12 @@
 //! [`ramp`]. Everything a panel varies — where the ramp's ends sit, what the
 //! colorbar is called — is an argument, so "is higher better?" is answered by
 //! which of [`ERROR_COLORMAP`] and [`QUALITY_COLORMAP`] a caller names and
-//! nowhere else. [`HEIGHT_COLORMAP`] is the third ramp, for a signed quantity
-//! with no better end, sampled through the same [`ramp`]. A per-metric wrapper function would be a third place for that
+//! nowhere else. A per-metric wrapper function would be a third place for that
 //! answer to be written down, and the two panels drifting apart on what a 1 px
 //! error looks like is what that costs.
+//!
+//! [`HEIGHT_COLORMAP`] is a ramp for a signed quantity with no better end, a
+//! patch surface's heights, sampled through the same [`ramp`].
 
 /// A colormap defined by control points (position, r, g, b).
 /// Positions are in [0, 1], colors are in [0, 255].
