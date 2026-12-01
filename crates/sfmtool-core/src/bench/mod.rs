@@ -57,6 +57,7 @@ pub mod geometry_search;
 pub mod measurement;
 pub mod nearby;
 pub mod normal;
+pub mod patch_surface;
 mod read_failure;
 pub mod refine_normals;
 pub mod refit_points;
@@ -118,15 +119,15 @@ pub use normal::{
     GrownPlaneRefusal, GrownPlaneSequence, GrownPlaneTiltStart, GrownPlaneTry,
     GrownPlaneTryOutcome, GrownPlaneView, MaskedPlaneCellClass, MaskedPlaneFit,
     MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneShares, MaskedPlaneStart,
-    MaskedPlaneState, MaskedPlaneWarmStart, NormalError, NormalEstimate, NormalReport,
-    PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions, PairwiseFlowOutcome,
-    PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound, PairwiseFlowRounds, PieceLayout,
-    BENCH_MIN_CELL_ZNCC, MASKED_PLANE_NORMAL,
+    MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart, NormalError, NormalEstimate,
+    NormalReport, PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions,
+    PairwiseFlowOutcome, PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound,
+    PairwiseFlowRounds, PieceLayout, BENCH_MIN_CELL_ZNCC, MASKED_PLANE_NORMAL,
 };
+pub use patch_surface::TrackPatchSurface;
 pub use refine_normals::{
-    refine_normals, MaskedPlaneSurface, NormalLeftUnchanged, NormalTurned, RefineNormalsError,
-    RefineNormalsOptions, RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep,
-    RefinedNormal,
+    refine_normals, NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOptions,
+    RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep, RefinedNormal,
 };
 pub use refit_points::{
     refit_points, RefitOutcome, RefitPoint, RefitPointsError, RefitPointsOptions,

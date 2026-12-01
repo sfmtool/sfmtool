@@ -14,7 +14,7 @@ use pyo3::types::{PyDict, PyList};
 use sfmtool_core::bench::{
     masked_plane_normal as core_masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneFit,
     MaskedPlaneNormalOptions, MaskedPlaneShares, MaskedPlaneStart, MaskedPlaneState,
-    MaskedPlaneWarmStart,
+    MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::progress::{Event, Progress};
@@ -154,6 +154,14 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
         None => None,
     };
     d.set_item("state", state)?;
+    d.set_item("surface", fit.surface.map(|s| s.name()))?;
+    d.set_item(
+        "included_texels",
+        match fit.surface {
+            Some(MaskedPlaneSurface::Measured { included_texels }) => Some(included_texels),
+            _ => None,
+        },
+    )?;
     Ok(d)
 }
 
@@ -218,7 +226,19 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// ``"used"`` or ``"ignored"``) with ``warm_start_reason``, and ``state``
 /// (``half_extent``, ``spacing``, ``side``, ``cells_per_side``, ``classes``
 /// as words, ``heights`` in half-extents and ``selected``, row-major), or
-/// ``None``. With ``record_phases=True`` the report also carries ``phases``,
+/// ``None``, ``surface`` and ``included_texels``.
+///
+/// In a reconstruction that holds patch surfaces the step also measures the
+/// patch's surface, as :func:`refine_normals` does for each point it turns
+/// with ``method="masked_plane"``: the patch is turned to the surface's normal
+/// at its centre where the surface's slope there is significant, and the
+/// returned track carries the surface (:attr:`EditableTrack.patch_surface`),
+/// which a :func:`commit` writes. ``surface`` is ``"measured"``, with
+/// ``included_texels`` its included texels, or why none was measured
+/// (``"no_cell_reading"``, ``"no_centre_texel"``, ``"no_included_texel"`` or
+/// ``"too_few_cells"``), when the track's surface is unmeasured. In a
+/// reconstruction that holds none, ``surface`` and ``included_texels`` are
+/// ``None`` and no surface is measured. With ``record_phases=True`` the report also carries ``phases``,
 /// as :func:`grown_plane_normal`'s.
 ///
 /// Raises ``ValueError`` with the reason when the step is refused.

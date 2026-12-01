@@ -623,7 +623,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           data (at the track stage, the patch frame in get_point's shape, \
                           whose normal is the one tilt_bench_patch takes, and \
                           stage_data.bitmap_pending, true while the bitmap waits to be \
-                          rendered again after its reference row was unpinned), the point \
+                          rendered again after its reference row was unpinned, and \
+                          stage_data.patch_surface, the patch surface a commit writes as \
+                          {status, included_texels}, null where it writes none), the point \
                           it came from, the thresholds, the observations selected in Track \
                           View (selected_observations, which select_bench_observations sets; \
                           empty on a track that is not focused), and every observation with what put it \

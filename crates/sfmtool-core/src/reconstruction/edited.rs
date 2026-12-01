@@ -537,7 +537,7 @@ impl<'a> PointView<'a> {
     }
 
     /// This point's patch frame as stored, when the base carries the frame.
-    fn stored_patch_frame(&self) -> Option<StoredPatchFrame> {
+    pub(crate) fn stored_patch_frame(&self) -> Option<StoredPatchFrame> {
         self.set.stored_patch_frame(self.local)
     }
 

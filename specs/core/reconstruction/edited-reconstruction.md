@@ -606,7 +606,8 @@ with the rows and status the rule of that spec leaves. A record's height row
 observation's bits (`RecordObservation::patch_visibility_y_x_bits`) are
 optional whatever the base carries, as its readings are: a record that states
 none says nothing about them, so a caller that builds a record from what it
-measured, as a bench commit does, need not copy the rows it never read.
+measured, as a bench commit of a track with no patch surface does, need not
+copy the rows it never read.
 
 - **Stated rows are the record's own.** A height row a record states is its
   statement about its own patch frame, and `replace_point` and `add_point`
@@ -658,9 +659,13 @@ measured, as a bench commit does, need not copy the rows it never read.
   the rows, before writing it back, or it states the old rows against the new
   frame and they are stored; one that drops only the height row and the bits
   keeps stating the old status, which must then be one the rule can keep. The
-  writers in the tree that change a frame either build a fresh record that
-  states no rows and no status (every bench commit) or clear the rows and
-  status they read (the overlay retriangulation); the viewer reads
+  writers in the tree that change a frame build a fresh record that states
+  no rows and no status (a bench commit of a track that carries no patch
+  surface), build one that states rows carried into its own frame (a bench
+  commit of a track that carries one,
+  [../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface)),
+  or clear the rows and status they read (the overlay retriangulation); the
+  viewer reads
   records only to hash them. `PointRecord::agrees_with` compares the status
   where both records state it, as it compares the rows.
 

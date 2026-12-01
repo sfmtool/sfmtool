@@ -290,6 +290,10 @@ pub fn track_of_point(
         color: stored.color,
         normal_confidence: view.normal_confidence(),
         condition_number: None,
+        // The point's patch surface, in a value that holds patch surfaces,
+        // stated against its stored frame.
+        patch_surface: crate::bench::patch_surface::TrackPatchSurface::of_point(&view)
+            .map(Box::new),
     };
 
     Ok(EditableTrack {

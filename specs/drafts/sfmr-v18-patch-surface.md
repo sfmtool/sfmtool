@@ -43,9 +43,14 @@ its evaluation read
 The masked-plane normal, run over a reconstruction that holds patch surfaces
 (`bench::refine_normals` with it as the step, and so the viewer's *Refine All
 Normals ▸ Masked Plane* and `sfm xform --refine-normals method=masked_plane`),
-measures each point's surface from its cells and stores it measured; over a
-reconstruction that holds none it measures none
-([core/bench/masked-plane-normal.md § The measured patch surface](../core/bench/masked-plane-normal.md#the-measured-patch-surface)).
+measures each point's surface from its cells and stores it measured, and on a
+bench track (Track View's *Masked Plane Normal*, the wire's
+`fit_bench_track_normal`, `sfmtool.bench.masked_plane_normal`) it puts the
+surface on the track, which carries it, stated against the frame it was
+measured in, to the commit that writes it; over a reconstruction that holds
+none it measures none
+([core/bench/masked-plane-normal.md § The measured patch surface](../core/bench/masked-plane-normal.md#the-measured-patch-surface),
+[core/bench/editable-track.md § The patch surface](../core/bench/editable-track.md#the-patch-surface)).
 A reconstruction is converted into patch surfaces, every point unmeasured,
 and out of them by `SfmrReconstruction::to_patch_surfaces` and
 `drop_patch_surfaces`, which `sfm xform --to-patch-surfaces` and
@@ -59,19 +64,10 @@ square
 ([gui/patch-rendering.md § Measured patch surfaces](../gui/patch-rendering.md#measured-patch-surfaces)).
 What remains:
 
-1. **A measured surface from the bench.** The masked-plane normal on a bench
-   track (Track View's *Masked Plane Normal*, the wire's
-   `fit_bench_track_normal`, `sfmtool.bench.masked_plane_normal`) measures no
-   surface: an editable track carries no patch surface for a commit to store,
-   and a commit into a reconstruction with no patch surface could not store
-   one, since an edit's overlay holds only the columns its base holds. A
-   surface on the bench needs both: the track carrying the rows it was
-   measured with, for the frame they were stated against, and a commit that
-   gives the base the columns.
-2. **Heights texel by texel.** The masked-plane normal's heights are its
+1. **Heights texel by texel.** The masked-plane normal's heights are its
    cells' heights interpolated to the texels, two to six cells across the
    patch's square; nothing fits a texel's height to the photographs.
-3. **The flat renders the bench measures against.** A bench fit, the normal
+2. **The flat renders the bench measures against.** A bench fit, the normal
    steps, `render_bitmap_in_place`, `evaluate_rendering_bitmap` and the
    evaluation's readings render a measured point's tiles through the flat
    square, so a commit from the bench (SfM Explorer's *Commit*, Track at
@@ -87,7 +83,7 @@ What remains:
    ([formats/sfmr-file-format.md § A measured point](../formats/sfmr-file-format.md#a-measured-point)),
    so until then a commit from the bench writes a measured point's rows
    against that definition.
-4. **Rows carried across a change of the surface.** An edit that moves
+3. **Rows carried across a change of the surface.** An edit that moves
    frames without rendering (a bundle adjustment, a retriangulation, a
    resample of a measured patch into a moved frame, or a patch the carry
    leaves unmeasured) carries each observation's row, so a measured point can
@@ -95,14 +91,14 @@ What remains:
    through the surface of a patch that is now unmeasured. Keeping to the
    definition needs those rows read again, or cleared where the edit has no
    photographs.
-5. **Add Image to Tracks with the stored-bitmap template**
+4. **Add Image to Tracks with the stored-bitmap template**
    (`TemplateSource::StoredBitmap`, `template="stored_bitmap"` in Python; the
    default is the rendered template) searches and refines the new view's flat
    render against the stored bitmap, which for a measured point follows its
    surface, and reads its alpha-0 texels as black ([Alpha 0 texels in the
    consumers](#alpha-0-texels-in-the-consumers)). The new view's stored row is
    read through the surface; the search is not.
-6. **The release notes line**, in the release that ships version 18: the
+5. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is

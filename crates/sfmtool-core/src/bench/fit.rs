@@ -1142,6 +1142,9 @@ pub(super) fn fit_track(
         bitmap_pending: false,
         normal_confidence: previous.and_then(|p| p.normal_confidence),
         condition_number: finite(triangulation.condition_number),
+        // The rows stay stated against their own frame, and are carried
+        // into the placed patch when they are read.
+        patch_surface: previous.and_then(|p| p.patch_surface.clone()),
     });
 
     // ── What the fitted track says about itself ──

@@ -26,8 +26,8 @@
 //!   heights, the classes and the mask;
 //! - `fit`: the tilt fitted to the selected cells;
 //! - `report`: the report's public types;
-//! - `surface`: the patch surface measured from the last plane's cells, for
-//!   a run over a reconstruction ([`masked_plane_surface`]).
+//! - `surface`: the patch surface measured from the last plane's cells, in
+//!   a value that holds patch surfaces.
 
 use std::sync::Mutex;
 
@@ -39,11 +39,13 @@ use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
 use crate::reconstruction::edited::EditedReconstruction;
+use sfmtool_sfmr_format::pack_visibility_bits;
 
 use super::super::evaluate::{check_observation_views, check_views};
 use super::super::fit::FitOptions;
+use super::super::patch_surface::{stored_frame, TrackPatchSurface};
 use super::super::steps::tilt_patch;
-use super::super::track::EditableTrack;
+use super::super::track::{EditableTrack, Stage};
 use super::grown_plane::solve::angle_deg;
 use super::grown_plane::{grown_plane_normal, GrownPlaneNormalOptions};
 use super::pairwise_flow::crops::{render_crops, CropGrid};
@@ -63,7 +65,7 @@ mod tests;
 
 pub use report::{
     MaskedPlaneCellClass, MaskedPlaneFit, MaskedPlaneOutcome, MaskedPlaneShares, MaskedPlaneStart,
-    MaskedPlaneState, MaskedPlaneWarmStart,
+    MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 
 use cells::{read_views, summarise, Analysis, CellGrid, ReferenceCells};
@@ -357,6 +359,23 @@ impl MaskedPlaneNormalOptions {
 /// The patch is turned from the normal it was given to the answer with
 /// [`tilt_patch`] and read back, its bitmap
 /// rendered. No keypoint is read or written and the centre does not move.
+///
+/// **In a value that holds patch surfaces it also measures the patch's
+/// surface** (`specs/core/bench/masked-plane-normal.md` § "The measured patch
+/// surface"), at the resolution of the value's surface: the plane read once
+/// more against every `in` view, its cells made into a surface, the patch
+/// turned to the surface's normal at the centre rather than to the masked
+/// fit's answer where the surface's slope there is significant against its
+/// noise (the slope taken out of the surface where it is not), and the
+/// surface's rows, in the frame the turned track holds, put on the turned
+/// track as its [`TrackPatchSurface`], measured, with the visibility bits of
+/// each image of its `in` observations. Where it measures none (the surface
+/// has no included centre texel, the masked fit ended with too few member
+/// cells, or there are no cells to read), the patch is turned to the masked
+/// fit's answer and its track's surface is unmeasured.
+/// [`MaskedPlaneFit::surface`] says which. In a value that holds no patch
+/// surface it measures none and leaves the track's surface as it was.
+///
 /// The report carries the Grown Plane stage's report, the masked fit's
 /// outcome, rounds, σ, member cells, the class shares over the patch's
 /// square and the read square, and the per-cell state the next call can
@@ -399,56 +418,46 @@ pub fn masked_plane_normal(
     options: &MaskedPlaneNormalOptions,
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, NormalReport), NormalError> {
-    masked_plane(track, edited, images, pool, options, None, progress)
-        .map(|(turned, report, _)| (turned, report))
-}
-
-/// [`masked_plane_normal`] that also measures the patch surface its plane
-/// ends on, at `resolution` texels a side: the plane read once more against
-/// every `in` view, its cells made into a surface, the patch turned to the
-/// surface's normal at the centre rather than to the masked fit's answer
-/// where the surface's slope there is significant against its noise (the
-/// slope taken out of the surface where it is not), and the surface's rows
-/// in the frame the turned track holds
-/// (`specs/core/bench/masked-plane-normal.md` § "The measured patch
-/// surface"). The rows are [`surface::NoSurface`] where the surface has no
-/// included centre texel, the masked fit ended with too few member cells,
-/// or it gives no cells to read; the patch is then turned to the masked
-/// fit's answer, as [`masked_plane_normal`] turns it.
-///
-/// The visibility bits are for the images of the turned track's `in`
-/// observations, each once; the stored bitmap's reference observation is the
-/// one the turned track's render holds.
-pub(crate) fn masked_plane_surface(
-    track: &EditableTrack,
-    edited: &EditedReconstruction,
-    images: &[ProjectedImage<'_>],
-    pool: &RegionPool,
-    options: &MaskedPlaneNormalOptions,
-    resolution: usize,
-    progress: &Progress<'_>,
-) -> Result<
-    (
-        EditableTrack,
-        NormalReport,
-        Result<surface::MeasuredRows, surface::NoSurface>,
-    ),
-    NormalError,
-> {
-    let (turned, report, rows) = masked_plane(
-        track,
-        edited,
-        images,
-        pool,
-        options,
-        Some(resolution),
-        progress,
-    )?;
-    Ok((
-        turned,
-        report,
-        rows.unwrap_or(Err(surface::NoSurface::CellsNotRead)),
-    ))
+    // Patch surfaces are a mode of the value: measured only where it holds
+    // them, at their resolution.
+    let resolution = edited
+        .base
+        .point_set
+        .patch_surface()
+        .map(|surface| surface.resolution);
+    let (mut turned, mut report, rows) =
+        masked_plane(track, edited, images, pool, options, resolution, progress)?;
+    if let (Some(rows), Some(resolution)) = (rows, resolution) {
+        let measured = match &rows {
+            Ok(rows) => MaskedPlaneSurface::Measured {
+                included_texels: rows.included() as u32,
+            },
+            Err(surface::NoSurface::CentreExcluded) => MaskedPlaneSurface::NoCentreTexel,
+            Err(surface::NoSurface::NothingIncluded) => MaskedPlaneSurface::NoIncludedTexel,
+            Err(surface::NoSurface::CellsNotRead) => MaskedPlaneSurface::NoCellReading,
+            Err(surface::NoSurface::TooFewCells) => MaskedPlaneSurface::TooFewCells,
+        };
+        if let NormalEstimate::MaskedPlane(fit) = &mut report.estimate {
+            fit.surface = Some(measured);
+        }
+        if let Stage::Track(payload) = &mut turned.stage {
+            payload.patch_surface = stored_frame(payload).map(|frame| {
+                Box::new(match rows {
+                    Ok(rows) => TrackPatchSurface::measured(
+                        frame,
+                        resolution,
+                        rows.codes,
+                        rows.bits
+                            .iter()
+                            .map(|(image, bits)| (*image, pack_visibility_bits(bits)))
+                            .collect(),
+                    ),
+                    Err(_) => TrackPatchSurface::unmeasured(frame, resolution),
+                })
+            });
+        }
+    }
+    Ok((turned, report))
 }
 
 /// The masked-plane normal, measuring its surface at `surface_resolution`
@@ -637,6 +646,7 @@ fn masked_plane(
         samples: fitted.samples,
         warm_start: fitted.warm_start,
         state: fitted.state,
+        surface: None,
     };
     // The surface's heights in the frame the turn to its normal gives. A
     // surface with no included centre texel there leaves the patch

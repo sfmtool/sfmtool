@@ -324,3 +324,304 @@ fn a_roof_falls_away_from_its_ridge_whichever_observation_is_the_reference() {
         assert!(!stray, "a bit is set at an excluded texel");
     }
 }
+
+// ---- On the bench ------------------------------------------------------------
+
+/// The value of [`edited_of`]'s one point facing `facing`, holding patch
+/// surfaces, every point unmeasured.
+fn surface_value(scene: &Scene, facing: Vector3<f64>) -> SfmrReconstruction {
+    super::scene::with_unmeasured_surfaces(
+        (*edited_of(scene, facing).base).clone(),
+        super::BITMAP_R,
+    )
+}
+
+/// Point `p`'s status, height codes, packed bits per observation and stored
+/// frame.
+type Rows = (
+    PatchSurfaceStatus,
+    Vec<i8>,
+    Vec<Vec<u8>>,
+    crate::reconstruction::StoredPatchFrame,
+);
+
+fn rows_of(recon: &SfmrReconstruction, p: usize) -> Rows {
+    use crate::reconstruction::data::test_support::{surface_rows, surface_status};
+    let set = &recon.point_set;
+    set.validate_patch_surface().expect("valid");
+    let (codes, bits) = surface_rows(set, p);
+    (
+        surface_status(set, p),
+        codes,
+        bits,
+        set.stored_patch_frame(p).expect("framed"),
+    )
+}
+
+/// The track of point 0 of `edited`, with point 0 as its origin.
+fn bench_track(edited: &EditedReconstruction) -> EditableTrack {
+    crate::bench::track_of_point(
+        edited,
+        0,
+        Some(Origin {
+            version: 0,
+            point: 0,
+        }),
+    )
+    .expect("a live point")
+}
+
+/// Run the masked-plane normal on `track` at its defaults.
+fn masked(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+    scene: &Scene,
+) -> (EditableTrack, crate::bench::NormalReport) {
+    crate::bench::masked_plane_normal(
+        track,
+        edited,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &crate::bench::MaskedPlaneNormalOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the step runs")
+}
+
+/// Commit `track` into `edited` and materialise the result, with the row
+/// the point took.
+fn committed(edited: &EditedReconstruction, track: &EditableTrack) -> (SfmrReconstruction, usize) {
+    let (next, report) = crate::bench::commit(edited, track).expect("the commit writes");
+    let (recon, map) = next.materialize();
+    let row = map
+        .forward(report.point)
+        .expect("the committed point is live") as usize;
+    (recon, row)
+}
+
+/// Masked Plane Normal on a bench track, then Commit, stores the surface
+/// `refine_normals` stores for the same point, in a value that holds patch
+/// surfaces: the same status, the same height codes, the same visibility
+/// bits for every observation and the same patch frame, each exactly. The
+/// two run the same step on the same track of the same value, and the commit
+/// states the rows in the frame they were measured in, so anything short of
+/// equality is a difference in what the two write. (The bitmap and the
+/// readings are not compared: the run renders and reads the point through
+/// its surface again, and the commit writes the flat ones its step read.)
+/// The roof's two faces make every part of the rows count.
+#[test]
+fn the_bench_commits_the_surface_refine_normals_stores() {
+    let slope = 15f64.to_radians().tan();
+    let n = truth();
+    let scene = Scene::looking_at(&four_views(), WORLD, camera(), roof(n, slope));
+    let recon = surface_value(&scene, n);
+
+    let (run, report) = refine_normals(
+        &recon,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &RefineNormalsOptions {
+            step: RefineNormalsStep::MaskedPlane(Box::default()),
+            point_indexes: None,
+        },
+        &Progress::none(),
+    )
+    .expect("the run refines");
+    assert!(matches!(
+        surface_of(&report),
+        MaskedPlaneSurface::Measured { .. }
+    ));
+
+    let edited = EditedReconstruction::new(Arc::new(recon));
+    let (turned, step) = masked(&bench_track(&edited), &edited, &scene);
+    let NormalEstimate::MaskedPlane(fit) = &step.estimate else {
+        panic!("a masked-plane estimate");
+    };
+    assert_eq!(fit.surface, Some(surface_of(&report)));
+    assert!(
+        step.to_string()
+            .contains("; with a measured patch surface of "),
+        "{step}"
+    );
+    let (bench, row) = committed(&edited, &turned);
+    let bench_rows = rows_of(&bench, row);
+    assert_eq!(bench_rows.0, PatchSurfaceStatus::Measured);
+    assert_eq!(bench_rows, rows_of(&run, 0));
+}
+
+/// In a value that holds no patch surface, Masked Plane Normal on the bench
+/// measures none, puts none on the track and says nothing of one, and the
+/// commit gives the value none.
+#[test]
+fn a_value_without_patch_surfaces_gets_none_from_the_bench() {
+    let scene = Scene::looking_at(
+        &four_views(),
+        WORLD,
+        camera(),
+        super::pairwise_flow_normal::plane(truth(), 30.0, 2.0),
+    );
+    let start = super::pairwise_flow_normal::tilted(truth(), 5.0, 30.0);
+    let edited = edited_of(&scene, start);
+    assert!(!edited.has_patch_surface());
+    let track = bench_track(&edited);
+    assert!(track.track().expect("a track").patch_surface.is_none());
+    let (turned, step) = masked(&track, &edited, &scene);
+    let NormalEstimate::MaskedPlane(fit) = &step.estimate else {
+        panic!("a masked-plane estimate");
+    };
+    assert_eq!(fit.surface, None);
+    assert!(!step.to_string().contains("patch surface"), "{step}");
+    assert!(turned.track().expect("a track").patch_surface.is_none());
+    let (recon, _) = committed(&edited, &turned);
+    assert!(recon.point_set.patch_surface().is_none());
+}
+
+/// A step that moves a measured track's patch (a tilt, a fit, a slide)
+/// leaves its rows stated against the frame they were measured in, and the
+/// commit carries them into the frame it writes by the rule every edit of a
+/// reconstruction follows: what it stores is what `replace_point` stores
+/// when it carries the committed surface itself. A tilt of 6 degrees
+/// resamples the surface, and a slide of three half-extents takes the patch
+/// off it, which leaves it unmeasured.
+#[test]
+fn a_moved_track_commits_its_surface_carried_by_the_reconstruction_rule() {
+    let slope = 15f64.to_radians().tan();
+    let n = truth();
+    let scene = Scene::looking_at(&four_views(), WORLD, camera(), roof(n, slope));
+    let edited = EditedReconstruction::new(Arc::new(surface_value(&scene, n)));
+    let (turned, _) = masked(&bench_track(&edited), &edited, &scene);
+    let measured = turned
+        .track()
+        .and_then(|p| p.patch_surface.as_deref().cloned())
+        .expect("a measured surface");
+    assert_eq!(measured.status, PatchSurfaceStatus::Measured);
+
+    // The measured surface as a reconstruction holds it.
+    let (next, report) = crate::bench::commit(&edited, &turned).expect("written");
+    let point = report.point;
+    let turned = turned.with_origin(1, point);
+    let held = |e: &EditedReconstruction, p: u32| {
+        let (recon, map) = e.materialize();
+        rows_of(&recon, map.forward(p).expect("live") as usize)
+    };
+    let measured_rows = held(&next, point);
+    // Put on the bench again, the point carries the surface it holds.
+    let reloaded = crate::bench::track_of_point(&next, point, None).expect("live");
+    assert_eq!(
+        reloaded.track().and_then(|p| p.patch_surface_in_frame()),
+        Some(measured.clone())
+    );
+
+    // A fit moves nothing of the surface's statement.
+    let (fitted, _) = crate::bench::fit(
+        &turned,
+        &next,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &crate::bench::FitOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the track fits");
+    assert_eq!(
+        fitted.track().and_then(|p| p.patch_surface.as_deref()),
+        Some(&measured)
+    );
+
+    let frame = patch_frame_of(&turned);
+    let (tilted, _) = crate::bench::tilt_patch(
+        &turned,
+        &next,
+        super::pairwise_flow_normal::tilted(frame.normal(), 6.0, 40.0),
+    )
+    .expect("a tilt");
+    let (slid, _) =
+        crate::bench::translate_patch(&turned, &next, frame.u_axis * (3.0 * frame.half_extent[0]))
+            .expect("a slide");
+    for (moved, status) in [
+        (&tilted, PatchSurfaceStatus::Measured),
+        (&slid, PatchSurfaceStatus::Unmeasured),
+    ] {
+        // The bench's commit, which states the rows it carried.
+        let (by_bench, written) = crate::bench::commit(&next, moved).expect("written");
+        // The reconstruction's own rule, carrying the held rows.
+        let mut record = crate::bench::commit::point_record(&next, moved).expect("a record");
+        record.clear_patch_surface();
+        let mut by_rule = next.clone();
+        let replaced = by_rule.replace_point(point, record).expect("replaced");
+        let bench_rows = held(&by_bench, written.point);
+        assert_eq!(bench_rows.0, status);
+        assert_eq!(bench_rows, held(&by_rule, replaced));
+        assert_ne!(bench_rows.1, measured_rows.1, "the rows were carried");
+    }
+}
+
+/// The visibility bits follow the observations: an observation turned `out`
+/// is not written and takes its bits with it, the others keep theirs, and an
+/// observation the step did not measure, here one turned `in` after it,
+/// gets the default row, `1` at every included texel. After the image of an
+/// observation is deleted, the bits of every later image follow it down.
+#[test]
+fn the_visibility_bits_follow_the_observations() {
+    use crate::bench::{set_verdict, Verdict};
+    use sfmtool_sfmr_format::default_visibility_row;
+    let scene = Scene::looking_at(
+        &four_views(),
+        WORLD,
+        camera(),
+        super::pairwise_flow_normal::plane(truth(), 30.0, 2.0),
+    );
+    let edited = EditedReconstruction::new(Arc::new(surface_value(&scene, truth())));
+    let track = bench_track(&edited);
+    let last = track.observations.len() - 1;
+    let (without_last, _) = set_verdict(&track, last, Verdict::Out).expect("a row");
+    let (turned, _) = masked(&without_last, &edited, &scene);
+    let mut surface = turned
+        .track()
+        .and_then(|p| p.patch_surface.as_deref().cloned())
+        .expect("a surface");
+    assert_eq!(surface.status, PatchSurfaceStatus::Measured);
+    let images: Vec<u32> = surface
+        .visibility_y_x_bits
+        .iter()
+        .map(|(i, _)| *i)
+        .collect();
+    assert_eq!(images, vec![0, 1, 2], "bits for the `in` images alone");
+    // A plane every view sees whole: clear one included bit of image 1, so
+    // that its row is told apart from the default one.
+    let included = surface
+        .height_codes_y_x
+        .iter()
+        .position(|&c| c != sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED)
+        .expect("an included texel");
+    surface.visibility_y_x_bits[1].1[included / 8] &= !(1 << (included % 8));
+    let mut turned = turned;
+    if let crate::bench::Stage::Track(payload) = &mut turned.stage {
+        payload.patch_surface = Some(Box::new(surface.clone()));
+    }
+
+    let (recon, row) = committed(&edited, &turned);
+    let (_, codes, bits, _) = rows_of(&recon, row);
+    assert_eq!(bits.len(), 3, "the `out` row is not written");
+    for (k, (_, measured)) in surface.visibility_y_x_bits.iter().enumerate() {
+        assert_eq!(&bits[k], measured, "observation {k}");
+    }
+
+    let (back_in, _) = set_verdict(&turned, last, Verdict::In).expect("a row");
+    let (recon, row) = committed(&edited, &back_in);
+    let (_, _, bits, _) = rows_of(&recon, row);
+    assert_eq!(bits.len(), 4);
+    assert_eq!(bits[1], surface.visibility_y_x_bits[1].1);
+    assert_eq!(bits[3], default_visibility_row(&codes));
+
+    let (deleted, _) = back_in.delete_image(1).expect("the track observes it");
+    let after = deleted
+        .track()
+        .and_then(|p| p.patch_surface.as_deref())
+        .expect("a surface");
+    let images: Vec<u32> = after.visibility_y_x_bits.iter().map(|(i, _)| *i).collect();
+    assert_eq!(images, vec![0, 1]);
+    assert_eq!(
+        after.visibility_y_x_bits[1].1,
+        surface.visibility_y_x_bits[2].1
+    );
+}

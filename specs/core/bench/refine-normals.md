@@ -106,6 +106,8 @@ pub enum NormalTurned {
     },
 }
 
+// The masked-plane normal's own (`MaskedPlaneFit::surface`), in
+// bench/normal/masked_plane/report.rs.
 pub enum MaskedPlaneSurface {
     Measured { included_texels: u32 },
     NoCellReading,
@@ -452,10 +454,14 @@ readings column, and the column's own sampler where it has one.
 
 **The masked-plane normal's surfaces.** In a value that holds patch
 surfaces, after the carry, each point the masked-plane normal turned holds
-the patch surface it measured, at the value's surface resolution: its height
-row, each observation's row of visibility bits (the row of its image) and the
-status measured; or, where it measured none, the default rows (every code 0
-and every bit 1) and the status unmeasured, whatever the point held before.
+the patch surface the step put on its turned track
+([editable-track.md](editable-track.md) § "The patch surface"), at the
+value's surface resolution, read in the frame written: its height row, each
+observation's row of visibility bits (the row of its image, or the default
+row for an image the step measured none for) and the status measured; or,
+where it measured none, the default rows (every code 0 and every bit 1) and
+the status unmeasured, whatever the point held before. A commit of the same
+track from the bench writes the same rows.
 The written points whose surface is measured then have their bitmap
 and readings rendered and read again through it, as above. A value that
 holds no patch surface is given none. In a value with no

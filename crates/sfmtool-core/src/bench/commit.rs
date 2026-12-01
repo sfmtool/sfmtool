@@ -444,9 +444,8 @@ pub(crate) fn point_record(
                     crate::reconstruction::ObservationReading::NOT_MEASURED
                 },
             ),
-            // The bench measures no visibility: a point the commit replaces
-            // keeps its observations' bits where its patch frame is unchanged
-            // (`EditedReconstruction::replace_point`).
+            // Stated below with the track's patch surface where it carries
+            // one.
             patch_visibility_y_x_bits: None,
         });
     }
@@ -469,7 +468,7 @@ pub(crate) fn point_record(
             let n = patch.normal();
             Vector3::new(n.x as f32, n.y as f32, n.z as f32)
         });
-    Ok(PointRecord {
+    let mut record = PointRecord {
         point: Point3D {
             position,
             w: if at_infinity { 0.0 } else { 1.0 },
@@ -490,9 +489,7 @@ pub(crate) fn point_record(
                 .cloned()
                 .expect("checked above")
         }),
-        // The bench holds no height field: a point the commit replaces has
-        // its rows and status carried into its new patch frame by the rule
-        // every edit follows, and a new point is unmeasured.
+        // Stated below where the track carries a patch surface.
         patch_height_codes_y_x: None,
         patch_surface_status: None,
         normal_confidence: edited.has_normal_confidence().then(|| {
@@ -528,7 +525,25 @@ pub(crate) fn point_record(
         }),
         display_only_reference: false,
         reading_options: record_options,
-    })
+    };
+    // The track's patch surface, carried into the frame the record states,
+    // where the value holds patch surfaces at its resolution. A track that
+    // carries none states none: the point a commit replaces then has its
+    // rows carried into the record's frame by the rule every edit follows,
+    // and a new point is unmeasured.
+    let resolution = edited
+        .base
+        .point_set
+        .patch_surface()
+        .map(|surface| surface.resolution);
+    if let Some(surface) = payload
+        .patch_surface
+        .as_ref()
+        .filter(|surface| Some(surface.resolution) == resolution)
+    {
+        surface.state_in(&mut record);
+    }
+    Ok(record)
 }
 
 /// The colour the committed point carries: the centre of the patch bitmap

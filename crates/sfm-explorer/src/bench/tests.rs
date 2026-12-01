@@ -2423,3 +2423,94 @@ fn the_geometry_search_notes_how_its_reads_reached_their_pixels() {
     assert!(assembled > 0, "{note}");
     assert!(note.ends_with(", 0 reads on tiles"), "{note}");
 }
+
+/// On a node that holds patch surfaces, *Masked Plane Normal* measures the
+/// patch's surface onto the bench track and its Action Log row says so;
+/// *Commit* writes it as the point's measured patch surface; and Undo takes
+/// the commit and then the step back, the track's surface with them, while
+/// Redo brings both back. On the same node without patch surfaces the step's
+/// row says nothing of a surface and the commit gives the node none.
+///
+/// On the demo scene, a ground point that four cameras see, its patch turned
+/// 15 degrees off the ground.
+#[test]
+fn the_masked_plane_normal_commits_its_surface_on_a_node_with_patch_surfaces() {
+    use super::NormalStep;
+    use sfmtool_sfmr_format::PatchSurfaceStatus;
+    let (state, id, _, _) = scene_bench_with_turned_normal(scene_ground_point(), 15.0);
+    let turned = state.node(id).expect("loaded").recon().clone();
+    for surfaces in [true, false] {
+        let recon = if surfaces {
+            turned
+                .to_patch_surfaces(&sfmtool_core::progress::Progress::none())
+                .expect("a framed value")
+        } else {
+            turned.clone()
+        };
+        let (mut state, id) = crate::test_support::demo_scene_state_of(recon);
+        let label = state
+            .put_point_on_bench(PointRef::new(id, scene_ground_point()), None)
+            .expect("a live point");
+        let track_status = |state: &AppState| {
+            state
+                .bench_track(id, &label)
+                .and_then(|track| track.track()?.patch_surface_in_frame())
+                .map(|rows| rows.status)
+        };
+        assert_eq!(
+            track_status(&state),
+            surfaces.then_some(PatchSurfaceStatus::Unmeasured),
+            "the track carries the point's unmeasured surface where the node holds one"
+        );
+        state.action_log.clear();
+        state
+            .start_bench_normal(id, &label, NormalStep::MaskedPlane)
+            .expect("a framed finite track");
+        state.finish_background_tasks();
+        let logged = rows(&state);
+        assert!(
+            logged.iter().any(|(_, text)| text
+                .starts_with(&format!("Masked-plane normal of {label}: "))
+                && text.contains("; with a measured patch surface of ") == surfaces
+                && text.contains("patch surface") == surfaces),
+            "{logged:?}"
+        );
+        assert_eq!(
+            track_status(&state),
+            surfaces.then_some(PatchSurfaceStatus::Measured)
+        );
+
+        let committed = state.commit_bench_track(id, &label).expect("committed");
+        let point_status = |state: &AppState, point: u32| {
+            state
+                .node(id)
+                .expect("loaded")
+                .edited()
+                .point(point)
+                .and_then(|view| view.patch_surface_status())
+        };
+        assert_eq!(
+            point_status(&state, committed.point),
+            surfaces.then_some(PatchSurfaceStatus::Measured)
+        );
+        if !surfaces {
+            continue;
+        }
+        state.undo(id).expect("the commit is undone");
+        assert_eq!(
+            point_status(&state, scene_ground_point() as u32),
+            Some(PatchSurfaceStatus::Unmeasured),
+            "the undone commit leaves the point unmeasured"
+        );
+        assert_eq!(track_status(&state), Some(PatchSurfaceStatus::Measured));
+        state.undo(id).expect("the step is undone");
+        assert_eq!(track_status(&state), Some(PatchSurfaceStatus::Unmeasured));
+        state.redo(id).expect("the step is redone");
+        assert_eq!(track_status(&state), Some(PatchSurfaceStatus::Measured));
+        state.redo(id).expect("the commit is redone");
+        assert_eq!(
+            point_status(&state, committed.point),
+            Some(PatchSurfaceStatus::Measured)
+        );
+    }
+}

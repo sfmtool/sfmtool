@@ -1176,7 +1176,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           report gives the Grown Plane stage's turn, the masked fit's outcome \
                           and rounds, its sigma along its weakest and strongest directions, \
                           the member cells, the mask's share of the patch, the share off the \
-                          plane, and the masked fit's own turn. Every method's turn stops \
+                          plane, and the masked fit's own turn. On a reconstruction that holds \
+                          patch surfaces masked_plane also measures the patch's surface, its \
+                          report ends with what it measured, and the track carries the surface \
+                          (get_bench_track's stage_data.patch_surface) to commit_bench_track, \
+                          which writes it. Every method's turn stops \
                           where any observation's camera would see the patch past the tilt \
                           cap, and the step ends by rendering its bitmap again and reading \
                           the track back. Refused at the cluster stage, at infinity, and with fewer \

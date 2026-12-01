@@ -1046,14 +1046,17 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
 /// be read from.
 #[test]
 fn a_masked_fit_with_too_few_cells_measures_no_surface() {
-    use crate::bench::normal::{masked_plane_surface, NoSurface};
     use crate::bench::{
         masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneNormalOptions, MaskedPlaneOutcome,
-        MaskedPlaneState,
+        MaskedPlaneState, MaskedPlaneSurface,
     };
+    use sfmtool_sfmr_format::PatchSurfaceStatus;
     let scene = plane_scene();
     let recon = tilted_value(&scene, &three_points(), 25.0);
-    let edited = EditedReconstruction::new(Arc::new(recon));
+    let plain = EditedReconstruction::new(Arc::new(recon.clone()));
+    let edited = EditedReconstruction::new(Arc::new(
+        recon.to_patch_surfaces(&Progress::none()).expect("framed"),
+    ));
     let track = track_of_point(&edited, 0, None).expect("a live point");
     let half = track
         .track()
@@ -1082,25 +1085,23 @@ fn a_masked_fit_with_too_few_cells_measures_no_surface() {
     let views = scene.views();
     let pool = RegionPool::for_kernel_call();
     for (options, stepped) in [(before_a_step, false), (after_a_step, true)] {
-        let (turned, report, rows) = masked_plane_surface(
-            &track,
-            &edited,
-            &views,
-            &pool,
-            &options,
-            BITMAP_R,
-            &Progress::none(),
-        )
-        .expect("the step runs");
+        let (turned, report) =
+            masked_plane_normal(&track, &edited, &views, &pool, &options, &Progress::none())
+                .expect("the step runs");
         let NormalEstimate::MaskedPlane(fit) = &report.estimate else {
             panic!("a masked-plane estimate");
         };
         assert_eq!(fit.outcome, MaskedPlaneOutcome::TooFewCells, "{fit}");
         assert_eq!(fit.rounds > 0, stepped, "{fit}");
         assert_eq!(fit.state.is_some(), stepped, "{fit}");
-        assert_eq!(rows.err(), Some(NoSurface::TooFewCells));
+        assert_eq!(fit.surface, Some(MaskedPlaneSurface::TooFewCells), "{fit}");
+        let surface = turned
+            .track()
+            .and_then(|payload| payload.patch_surface.as_ref())
+            .expect("the turned track carries a surface");
+        assert_eq!(surface.status, PatchSurfaceStatus::Unmeasured);
         let (answer, _) =
-            masked_plane_normal(&track, &edited, &views, &pool, &options, &Progress::none())
+            masked_plane_normal(&track, &plain, &views, &pool, &options, &Progress::none())
                 .expect("the step runs");
         let normal = |t: &EditableTrack| {
             t.track()
@@ -1122,8 +1123,10 @@ fn a_masked_fit_with_too_few_cells_measures_no_surface() {
 /// a step (`too_few_cells_after_a_step_keeps_where_the_step_left_the_plane`).
 #[test]
 fn a_masked_fit_is_a_turn_when_it_stepped_whatever_ended_it() {
-    use crate::bench::refine_normals::{masked_plane_turned, MaskedPlaneSurface};
-    use crate::bench::{masked_plane_normal, MaskedPlaneFit, MaskedPlaneNormalOptions};
+    use crate::bench::refine_normals::masked_plane_turned;
+    use crate::bench::{
+        masked_plane_normal, MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneSurface,
+    };
     const NO_CELLS: Option<MaskedPlaneSurface> = Some(MaskedPlaneSurface::NoCellReading);
     let scene = plane_scene();
     let recon = tilted_value(&scene, &three_points(), 25.0);
@@ -1333,14 +1336,18 @@ fn dropping_measured_surfaces_renders_and_reads_their_points_on_the_flat_square(
         .collect();
     let images: Vec<u32> = (0..scene.len() as u32).collect();
     let mut out = out;
+    let frame = out.point_set.stored_patch_frame(0).expect("framed");
+    let packed = sfmtool_sfmr_format::pack_visibility_bits(&bits);
     crate::bench::refine_normals::write_surfaces(
         &mut out.point_set,
         vec![(
             0,
-            Some(crate::bench::normal::MeasuredRows {
+            crate::bench::TrackPatchSurface::measured(
+                frame,
+                r,
                 codes,
-                bits: images.iter().map(|&i| (i, bits.clone())).collect(),
-            }),
+                images.iter().map(|&i| (i, packed.clone())).collect(),
+            ),
         )],
     );
     out.point_set.validate_patch_surface().expect("valid");
@@ -1457,8 +1464,8 @@ fn dropping_measured_surfaces_renders_and_reads_their_points_on_the_flat_square(
 /// rows. A value with no patch surface is left without one.
 #[test]
 fn a_measured_point_holds_its_rows_and_one_measured_with_none_is_unmeasured() {
-    use crate::bench::normal::MeasuredRows;
     use crate::bench::refine_normals::write_surfaces;
+    use crate::bench::TrackPatchSurface;
     use crate::reconstruction::data::test_support::{
         default_rows, surface_rows, surface_status, with_test_patch_surface,
     };
@@ -1472,10 +1479,16 @@ fn a_measured_point_holds_its_rows_and_one_measured_with_none_is_unmeasured() {
     codes[0] = PATCH_HEIGHT_EXCLUDED;
     let bits: Vec<bool> = (0..r * r).map(|i| i > 1).collect();
     let images: Vec<u32> = (0..scene.len() as u32).collect();
-    let rows = MeasuredRows {
-        codes: codes.clone(),
-        bits: images.iter().map(|&i| (i, bits.clone())).collect(),
-    };
+    let frame = |p: usize| recon.point_set.stored_patch_frame(p).expect("framed");
+    let rows = TrackPatchSurface::measured(
+        frame(1),
+        r,
+        codes.clone(),
+        images
+            .iter()
+            .map(|&i| (i, pack_visibility_bits(&bits)))
+            .collect(),
+    );
 
     let mut measured = recon.clone();
     with_test_patch_surface(&mut measured, r);
@@ -1487,7 +1500,10 @@ fn a_measured_point_holds_its_rows_and_one_measured_with_none_is_unmeasured() {
     );
     write_surfaces(
         &mut measured.point_set,
-        vec![(0, None), (1, Some(rows.clone()))],
+        vec![
+            (0, TrackPatchSurface::unmeasured(frame(0), r)),
+            (1, rows.clone()),
+        ],
     );
     let set = &measured.point_set;
     set.validate_patch_surface().expect("valid");
@@ -1505,7 +1521,10 @@ fn a_measured_point_holds_its_rows_and_one_measured_with_none_is_unmeasured() {
     // No surface: none is made.
     let mut none = recon.clone();
     assert!(none.point_set.patch_surface().is_none());
-    write_surfaces(&mut none.point_set, vec![(1, Some(rows)), (2, None)]);
+    write_surfaces(
+        &mut none.point_set,
+        vec![(1, rows), (2, TrackPatchSurface::unmeasured(frame(2), r))],
+    );
     assert!(none.point_set.patch_surface().is_none());
 }
 
