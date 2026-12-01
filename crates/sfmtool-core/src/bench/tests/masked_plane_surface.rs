@@ -968,7 +968,8 @@ fn a_fit_renders_its_bitmap_through_the_measured_surface() {
 
 /// `render_bitmap_in_place` and `score_bitmap` on a measured track render
 /// its bitmap and score its rows through the surface: the bitmap is the one
-/// the evaluation rendered through it, and every row's scores, and those of
+/// the evaluation rendered through it, a bitmap for judging is the rule's
+/// pick's tile through it, and every row's scores, and those of
 /// the tile at a pixel a fit refused to walk a row to, are the scorer's on
 /// the tiles through the surface, in `score_bitmap` and in the evaluation.
 #[test]
@@ -1005,6 +1006,35 @@ fn render_in_place_score_and_walked_tiles_follow_the_measured_surface() {
     )
     .expect("rendered");
     assert_eq!(held_bitmap(&rendered), held_bitmap(&turned));
+
+    // A bitmap for judging, the rule's pick among every row with a keypoint,
+    // is that row's tile through the surface: with every row `in`, it is the
+    // render in place given no row, which names the pick.
+    assert!(stale.observations.iter().all(|o| o.verdict == Verdict::In));
+    let judged = crate::bench::fit::render_bitmap_for_judging(
+        &stale,
+        &edited,
+        &views,
+        &pool,
+        &crate::bench::FitOptions::default(),
+        &Progress::none(),
+    )
+    .expect("rendered");
+    let picked = crate::bench::fit::render_bitmap_in_place_from(
+        &stale,
+        &edited,
+        &views,
+        &pool,
+        &crate::bench::FitOptions::default(),
+        None,
+        &Progress::none(),
+    )
+    .expect("rendered");
+    let pick = picked.track().and_then(|p| p.reference).expect("a pick");
+    let tile = tile_through_surface(&picked, &scene, pick, keypoint_of(&picked, pick));
+    let expected = crate::patch::stored_bitmap::bitmap_from_tile(&tile);
+    assert_eq!(held_bitmap(&judged), expected, "the bitmap for judging");
+    assert_eq!(held_bitmap(&picked), expected, "the rule's pick in place");
 
     let bitmap = rendered
         .track()
