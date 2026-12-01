@@ -24,9 +24,11 @@ every respect as the observation form of a point reference, and carries the
 measurement's stored label; a recording holds no measurement-row map;
 `get_measurement` and `select_measurement` accept a measurement reference, so
 that the calls are consistent; and a recording is a directory inside the
-workspace, where its `.sfmr` files are saved. Stated by the maintainer as a preference, not
-yet confirmed as a decision, and adopted here: the position form always uses
-the point's homogeneous coordinates `xyzw`. Not decided: everything under
+workspace, where its `.sfmr` files are saved. Stated by the maintainer as
+preferences, not yet confirmed as decisions, and adopted here: the position
+form always uses the point's homogeneous coordinates `xyzw`; and a
+recording's directory alternates a `.sfmr` file and a `.jsonl` file of the
+edits made after it. Not decided: everything under
 [Open questions](#open-questions), which includes the names
 this draft uses for the feature, the file and its records.
 
@@ -133,9 +135,11 @@ A recording has three uses:
     refer to the workspace's images and `.sift` files as any `.sfmr` in the
     workspace does ([Storage and container](#storage-and-container)).
 
-Beside these, the maintainer has stated a preference that the draft adopts and
-that is not yet a firm decision: the position form always uses the point's
-homogeneous coordinates `xyzw`.
+Beside these, the maintainer has stated two preferences that the draft adopts
+and that are not yet firm decisions: the position form always uses the
+point's homogeneous coordinates `xyzw`; and a recording's directory
+alternates a `.sfmr` file and a `.jsonl` file of the edits made after it
+([Storage and container](#storage-and-container)).
 
 The rest of this draft is proposal. Each part says what it rests on in the code
 and the specs as they stand.
@@ -1107,6 +1111,25 @@ bit-identical across thread counts should be measured before the choice is
 made, since the answer decides how often a replay on the same machine needs
 either.
 
+**What the adopted layout gives.** In the layout this draft adopts for a
+recording's directory, a `.sfmr` snapshot follows each records file
+([Storage and container](#storage-and-container)). That snapshot is the value
+the session held when the records file ended, so a replay of the file has a
+stored value to compare with, and a replay that does not match can resume
+from it. This supplies the "store a snapshot" option above at the snapshots
+the recording takes, and it does not close the open questions:
+
+- It checks a replay at the end of a records file, not after each step. A
+  check after each step still needs a hash or a summary in each record.
+- The comparison with a snapshot has the same choices: equal
+  `content_xxh128`, which the metadata, the bitmaps and one differing bit
+  defeat as described above, or a comparison of the geometry within a
+  tolerance.
+- How closely the snapshots follow the solver steps depends on when a
+  snapshot is taken, which is open. With a snapshot only at each save, a
+  solver step in the middle of a records file has no stored result of its
+  own.
+
 ## Proposal: context records
 
 The actions around an edit show what was looked at before it was made. An
@@ -1236,42 +1259,110 @@ outputs in `sfmr/`, a date, a two-digit counter and a label
 (`20250115-00-frames_1-50`). Whether a recording may be put elsewhere under
 the root, as a `.sfmr` may, is part of the same question.
 
-**The files inside a recording's directory, besides the `.sfmr` files.** What
-form the records take is open:
+**The files inside a recording's directory.** The maintainer's stated
+preference, which this draft adopts and lists for confirmation under
+[Open questions](#open-questions), in the maintainer's words: "The records
+file probably one per saved .sfmr snapshot? E.g. save a .sfmr file, a .jsonl
+file of edits after it, then another .sfmr file, etc". So a recording's
+directory holds a sequence that alternates a `.sfmr` file and a JSON-lines
+(`.jsonl`) file. The first `.sfmr` is the starting file. Each `.jsonl` file
+holds the records of the edits made after the `.sfmr` file before it, one
+record on each line, and the next `.sfmr` file is the next snapshot.
 
-- **One file or one for each step.** One append-only file keeps the records
-  in order and is one thing to read. A file for each step makes a partly
-  written record easy to detect and discard, and makes thousands of small
-  files in a long session.
-- **The repository's archive conventions or plain text.** The project's
-  formats are ZIP archives with zstd-compressed entries and XXH128 section
-  hashes ([formats/archive-container.md](../formats/archive-container.md)).
-  They suit columnar data written once and verified by hash; a recording
-  grows one record at a time, so an archive would be rewritten at intervals
-  or written at the end, and the `.sift` incremental extraction draft
-  proposes append-only chunks for a similar need
-  ([sift-incremental-extraction-amendment.md](sift-incremental-extraction-amendment.md)).
-  A plain text form, such as one JSON object on each line, can be appended
-  to, and a person or an agent can read it with no tool. It has no hash
-  unless one is added, and a many-point record (5,000 point references) is
-  large as text.
-- **Whether [formats/format-versions.md](../formats/format-versions.md)
-  governs it.** That spec is written for the five formats that each have a
-  format crate, and [STANDARDS.md](../STANDARDS.md#every-file-format-has-the-same-io-shape)
-  asks every such format for `read_`, `read_…_metadata`, `write_` and
-  `verify_` in `sfmtool.fileio`, validation in the format crate and `sfm ws
-  upgrade` support. The workspace also holds plain JSON files that carry a
-  version of their own and are not among the five, `.sfm-workspace.json`
-  being one ([workspace/workspace.md](../workspace/workspace.md) §
-  "Versions"). Whether the records are a sixth format under those rules or a
-  versioned workspace file beside them is open. Either way the records need
-  a version, because a recording is read by later releases than the one that
-  wrote it.
+What follows from that layout:
+
+- **A snapshot is a boundary in the records.** A replay can start from any
+  `.sfmr` in the directory and apply only the `.jsonl` file after it. The
+  `.sfmr` after a `.jsonl` file is the value the session held when that
+  records file ended, so it is the expected result of replaying the file
+  ([Verifying a replay](#proposal-verifying-a-replay)).
+- **The records are plain text.** A JSON-lines file is read by a person or an
+  agent with no tool, and a line can be appended as each edit lands. It is
+  not one of the repository's ZIP and zstd archives
+  ([formats/archive-container.md](../formats/archive-container.md)), so it
+  has no section hashes, and a record that names thousands of points is one
+  long line.
+- **What the format rules require of it.**
+  [formats/format-versions.md](../formats/format-versions.md) opens by
+  naming what it covers: "Each of sfmtool's five on-disk formats (`.sfmr`,
+  `.matches`, `.sift`, `.camrig` and `.kdf`) records a format version in its
+  `metadata.json`", and "It holds for all five formats".
+  [STANDARDS.md](../STANDARDS.md#every-file-format-has-the-same-io-shape)
+  sets its I/O shape for "Every sfmtool on-disk format, one per format
+  crate", and lists the same five. As written, neither rule covers a `.jsonl`
+  records file, and neither says what a sixth format without a format crate
+  would owe. Three other standards do apply whatever it is called. A file the
+  viewer or a binding reads is caller input, so a malformed line is an error
+  and never a panic
+  ([STANDARDS.md](../STANDARDS.md#caller-input-never-panics)). The reader and
+  its validation are in Rust, with no Python copy
+  ([STANDARDS.md](../STANDARDS.md#logic-lives-in-rust-not-in-python-wrappers)).
+  And a recording is read by later releases than the one that wrote it, which
+  is the reason format-versions.md gives for a version. The workspace's own
+  plain JSON files are the nearest existing case: `.sfm-workspace.json` and
+  `.sfm-named-image-lists.json` each carry a `version` field, are read and
+  checked in Rust, and are not among the five
+  ([workspace/workspace.md](../workspace/workspace.md) § "Versions",
+  [workspace/named-image-lists.md](../workspace/named-image-lists.md)). So
+  the records file needs at least a version it states and a Rust reader that
+  validates it. Whether it is made a sixth format, with the two rules above
+  extended to name it and to say where its reader lives, or is specified as
+  a versioned workspace file like those two, is for the maintainer.
+- **How the files are named.** The order has to be unambiguous and readable
+  in a directory listing. As a naming proposal: a zero-padded sequence
+  number that counts snapshots, with the records file sharing the number of
+  the `.sfmr` it follows, so that the two sort together:
+
+  ```
+  recordings/20250115-00-seoul_bull/
+  ├── 0000.sfmr      # the starting file
+  ├── 0000.jsonl     # the edits made after 0000.sfmr
+  ├── 0001.sfmr      # the snapshot that ends 0000.jsonl
+  ├── 0001.jsonl
+  └── 0002.sfmr
+  ```
+
+  Whether the names also carry a label or a time is part of the same
+  proposal and open.
+- **Where the context records go.** Either in the same `.jsonl` file as the
+  edit records, in the order things happened, which keeps what was looked at
+  next to the edit it led to and makes a replay skip lines; or in a second
+  file beside it (`0000-context.jsonl`), which keeps the edit file short and
+  loses the interleaving unless every line carries a sequence number or a
+  time. Open.
+- **What ends a records file.** A `.jsonl` file ends when the next snapshot
+  is taken, so the open question of when a snapshot is taken (below) also
+  decides how long each records file is. With a snapshot only at each save,
+  a session saved once has one long records file; with one after every
+  solver step, the files are short and the directory holds many large
+  `.sfmr` files.
+- **A recording that stops without a final snapshot.** If the viewer exits
+  before a snapshot, the directory ends with a `.jsonl` file that has no
+  `.sfmr` after it. Its records can still be replayed from the `.sfmr`
+  before it, but there is no stored result to compare the replay with. If
+  the viewer stops while writing, the last line can be cut short. A reader
+  has to tell a cut line from a whole one, which a line that is not complete
+  JSON does, and this draft proposes that it reports the cut line and reads
+  the records before it. Whether closing a recording always writes a final
+  snapshot is open.
+- **An undo followed by a new edit.** The recording keeps every step
+  ([Cursor moves](#cursor-moves)), and a `.jsonl` file is linear, so the
+  lines read in the order things happened: the edit, the undo as a record of
+  a cursor move, then the new edit. The undone edit's line stays in the file
+  though its version is on no path to the final value. A snapshot is of the
+  value at the cursor when it is taken, so one taken after the new edit
+  holds the value without the undone edit, and one taken between the edit
+  and the undo holds the value with it. A replay that applies every line in
+  order, cursor moves included, reaches the snapshot after the file; a
+  replay that skips undone steps has to work out from the cursor-move
+  records which lines those are.
 
 **The starting file: copied or referred to.** Decision 19 says the `.sfmr`
 files a recording holds are saved in its directory. It does not say whether a
 recording must hold its own copy of the starting file when that file already
-sits in the workspace.
+sits in the workspace. The layout above reads as a copy: its first `.sfmr` is
+the starting file, in the recording's directory. That layout is a stated
+preference awaiting confirmation, so the question stays open with it.
 
 - A copy makes the recording's directory complete as far as `.sfmr` files go,
   and nothing done to the original affects it. The largest reconstruction
@@ -1329,10 +1420,12 @@ files inside the workspace:
 **Snapshots.** How large a snapshot is follows from the numbers above: a full
 `.sfmr` or a minimal one. When one is taken is open. Candidates: at each save,
 where the viewer already writes the value; after each step that runs a solver;
-at an interval of steps or of time; and at the end. A snapshot at each save
-costs nothing extra if the recording refers to the saved file by hash, and
-nothing protects that file from being overwritten by the next save unless the
-recording keeps its own copy.
+at an interval of steps or of time; and at the end. In the adopted layout a
+snapshot is a `.sfmr` file in the recording's directory, and each one ends a
+records file and starts the next. A snapshot at each save then writes the
+value twice, once to the node's own path and once into the recording, unless
+the recording refers to the saved file by hash, and nothing protects that
+file from being overwritten by the next save.
 
 **The files an edit reads.** A recording refers to the photographs, the
 `.sift` files and the index files through the workspace it is in, which keeps
@@ -1487,9 +1580,20 @@ are recorded as one or as every value
 
 - The name of the directory that holds recordings and of each recording's own
   directory; `recordings/` and the `sfm solve` output pattern are proposals.
-- The form of the records: one file or one for each step, the archive
-  conventions or plain text, and whether they are a format under
-  `format-versions.md` or a versioned workspace file.
+- For the maintainer to confirm: a recording's directory alternates a `.sfmr`
+  file and a `.jsonl` file of the edits made after it, the first `.sfmr`
+  being the starting file. The draft adopts it as the stated preference.
+- Whether the `.jsonl` records file is made a sixth format, with
+  `format-versions.md` and the I/O-shape standard extended to name it, or is
+  a versioned workspace file like `.sfm-workspace.json`; either way it
+  states a version and has a Rust reader that validates it.
+- The file names; a zero-padded sequence number shared by a `.sfmr` and the
+  `.jsonl` after it is a proposal.
+- Whether the context records go in the same `.jsonl` file as the edit
+  records or in one beside it.
+- Whether closing a recording always writes a final snapshot, and what a
+  reader does with a trailing `.jsonl` file and with a line cut short; the
+  draft proposes it reports the cut line and reads the records before it.
 - Whether the starting `.sfmr` is copied into the recording's directory or
   referred to where it is, and that only a content hash guards a file that is
   referred to.
@@ -1604,17 +1708,24 @@ on the open questions.
    `.sfmr` saved in a recording's directory resolves its workspace, its
    images and, for a `sift_files` reconstruction, its `.sift` files, at the
    depth the layout puts it, and still does after the workspace is moved; a
-   record cut short by an interrupted write is detected and the records
-   before it still read; a recording with a context record a reader does not
+   `.jsonl` line cut short by an interrupted write is reported and the lines
+   before it still read; a line that is whole JSON and not a valid record, and
+   a records file of a version the reader does not know, are errors that name
+   the file and the line, not panics; a recording with a context record a reader does not
    know still replays; a recording is refused, with the reason, for a
    reconstruction whose workspace does not resolve, if that is what is
    decided.
 6. **Recording in the viewer.** The on and off controls, the mark shown while
    recording, the starting file, snapshots at the chosen times, and context
    records from the Action Log's entries. Tests: a session of each edit kind
-   on the demo scene writes one edit record for each version; an undo and a
-   new edit leave the discarded step in the recording; a write that fails is
-   reported and the edit still lands.
+   on the demo scene writes one edit record for each version, as one line of
+   the `.jsonl` file after the latest `.sfmr`; a snapshot starts a new
+   records file, and the files sort in the order they were written; an undo
+   and a new edit leave the discarded step's line in the file, followed by
+   the cursor move and the new edit, and a snapshot taken after them holds
+   the value without the undone edit; a viewer stopped without a final
+   snapshot leaves a trailing `.jsonl` file that still reads; a write that
+   fails is reported and the edit still lands.
 7. **Replay.** A Python replay and an MCP replay of a recording, each passing
    a record's point references to the edit call as they are and checking the
    step's created points and the result after it. Tests: both replays
