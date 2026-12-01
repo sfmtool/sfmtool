@@ -5347,7 +5347,8 @@ the options Track View's entry runs:
   unchanged only where Grown Plane turns nothing and the masked fit stops
   before its first step. Where the reconstruction holds patch surfaces, each
   point it turns gets the patch surface it measures, the patch turned to that
-  surface's normal at its centre, or is left unmeasured where it measures
+  surface's normal at its centre where the surface's slope there is
+  significant against its noise, or is left unmeasured where it measures
   none; where it holds none, no surface is measured or added
   ([../core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md)
   § "The measured patch surface").

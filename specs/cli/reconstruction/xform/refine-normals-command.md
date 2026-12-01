@@ -128,8 +128,10 @@ stored one, is rewritten:
   one, in which only the rewritten points' observations are measured;
 - with `method=masked_plane`, in a reconstruction that holds patch surfaces,
   its patch surface: the surface the step measured, the point turned to that
-  surface's normal at its centre, its bitmap and readings following the
-  surface; or, where it measured none, the point unmeasured with the default
+  surface's normal at its centre where the surface's slope there is
+  significant against its noise and otherwise kept at the masked fit's answer
+  with that slope taken out of the surface, its bitmap and readings following
+  the surface; or, where it measured none, the point unmeasured with the default
   rows ([masked-plane-normal.md](../../../core/bench/masked-plane-normal.md)
   § "The measured patch surface"). A reconstruction that holds no patch
   surface is given none, and each point is turned to the masked-plane

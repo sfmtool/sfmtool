@@ -243,9 +243,10 @@ method=masked_plane`, each at its default options. Patch surfaces are a mode
 of the value: where the value holds them, for each point it turns it also
 measures the patch surface its plane ends on, reading the plane once more
 against every view, and turns the patch to that surface's normal at its
-centre rather than to the masked fit's answer
-([`masked-plane-normal.md`](masked-plane-normal.md) § "The measured patch
-surface"); the point then holds that surface (§ "Writing the answers"). That
+centre rather than to the masked fit's answer where the surface's slope there
+is significant against its noise, taking that slope out of the surface where
+it is not ([`masked-plane-normal.md`](masked-plane-normal.md) § "The measured
+patch surface"); the point then holds that surface (§ "Writing the answers"). That
 reading adds one round of renders over every view of the point to its cost.
 Where the value holds no patch surface, it measures none and adds none: each
 point is turned to the masked fit's answer and written as the bench's Masked

@@ -256,7 +256,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           only where Grown Plane turns nothing and the masked fit \
                           stops before its first step; where the reconstruction holds patch \
                           surfaces, each point it turns gets the patch surface it measures, its \
-                          patch turned to that surface's normal at the centre, or is left \
+                          patch turned to that surface's normal at the centre where the \
+                          surface's slope there is significant against its noise, or is left \
                           unmeasured where it measures none, and where it holds none no surface \
                           is measured or added. The stored \
                           bitmap is rendered again and each observation's readings taken again. \

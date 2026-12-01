@@ -22,10 +22,14 @@
 //! - **Enclosed regions.** A region of excluded cells that the included cells
 //!   enclose is included with heights filled from its neighbours, unless a
 //!   cell in it is strong evidence of an occluder.
-//! - **The frame** ([`SurfaceCells::centre_plane`]). A robust plane fitted to
-//!   the included measured cells near the centre gives the surface's normal
-//!   there, which the caller turns the patch to, and the height the texels
-//!   are zeroed on.
+//! - **The frame** ([`SurfaceCells::centre_plane`],
+//!   [`SurfaceCells::centre_normal`]). A robust plane fitted to the included
+//!   measured cells near the centre gives the height the texels are zeroed
+//!   on, and the surface's normal there. The caller turns the patch to that
+//!   normal where the plane's slope is significant against its noise; where
+//!   it is not, the patch keeps the masked fit's answer and the slope is
+//!   taken out of every cell height, so the surface's plane at the centre
+//!   lies flat in that frame.
 //! - **Texels** ([`SurfaceCells::heights`]). Each texel of the final frame is
 //!   followed onto the cell surface, its height taken along the frame's
 //!   normal, less the centre plane's height, with what the centre texels
@@ -70,6 +74,12 @@ pub(crate) const LOCAL_PLANE_SIGMA: f64 = 0.5;
 /// centre: about the scale of the readings' window. A first choice, not
 /// tuned.
 pub(crate) const CENTRE_PLANE_SIGMA: f64 = 0.5;
+
+/// The significance the centre plane's slope must exceed for the patch to be
+/// turned to the plane's normal: the χ² of two degrees of freedom that a
+/// slope of pure noise stays under with probability 99.73%, the coverage of
+/// three σ in one dimension. The conventional 3σ, not tuned.
+pub(crate) const CENTRE_SLOPE_SIGNIFICANCE: f64 = 11.83;
 
 /// How many σ from its filled height a cell of an enclosed excluded region,
 /// off the plane and measured in at least [`OCCLUDER_MIN_VIEWS`] views, must
@@ -128,6 +138,9 @@ pub(crate) struct SurfaceCells {
     pub(super) analysis: Analysis,
     /// The masked-plane normal's `max_chi2`.
     pub(super) max_chi2: f64,
+    /// The masked-plane normal's `overlap`: neighbouring cells share
+    /// samples, so their heights' information is this many times too large.
+    pub(super) overlap: f64,
 }
 
 /// The cells made into a surface: which are included, at what height.
@@ -145,6 +158,14 @@ pub(crate) struct CentrePlane {
     /// Its height at the patch centre, half-extents along the read plane's
     /// normal.
     height: f64,
+    /// Its slope `[b, c]`: the height's change per half-extent along the
+    /// read plane's x and y axes.
+    slope: [f64; 2],
+    /// How far the slope is from flat against its noise: `sᵀ C⁻¹ s`, `C`
+    /// the slope's covariance scaled by `overlap` and by the fit's χ² per
+    /// degree of freedom where that is over 1; infinite where `C` is
+    /// singular.
+    significance: f64,
 }
 
 /// Why a point gets no measured surface.
@@ -471,8 +492,8 @@ impl SurfaceCells {
     /// The surface's plane at the centre: a plane fitted to the included
     /// measured cells within three [`CENTRE_PLANE_SIGMA`] of the centre,
     /// weighted by a Gaussian of that σ and each height's inverse variance,
-    /// with Huber's reweighting. `None` with fewer than four such cells or a
-    /// singular fit.
+    /// with Huber's reweighting, and its slope's significance. `None` with
+    /// fewer than four such cells or a singular fit.
     pub(crate) fn centre_plane(&self, surface: &CellSurface) -> Option<CentrePlane> {
         let sigma = CENTRE_PLANE_SIGMA;
         let cells: Vec<[f64; 5]> = (0..self.grid.cells())
@@ -498,11 +519,65 @@ impl SurfaceCells {
         if !full {
             return None;
         }
+        // The slope's covariance: the inverse of the normal matrix at the
+        // fit's final weights, scaled by the overlap and by χ² per degree of
+        // freedom where the cells scatter more than their σ says.
+        let mut normal_matrix = nalgebra::Matrix3::<f64>::zeros();
+        let mut chi2 = 0.0;
+        for c in &cells {
+            let residual = c[2] - f[0] - f[1] * c[0] - f[2] * c[1];
+            let z = residual.abs() / c[3];
+            let robust = if z <= HUBER { 1.0 } else { HUBER / z };
+            let w = c[4] * robust / (c[3] * c[3]);
+            let row = Vector3::new(1.0, c[0], c[1]);
+            normal_matrix += row * row.transpose() * w;
+            chi2 += w * residual * residual;
+        }
+        let dof = (cells.len() - 3) as f64;
+        let inflation = self.overlap * (chi2 / dof).max(1.0);
+        let [b, c] = [f[1], f[2]];
+        let significance = normal_matrix
+            .try_inverse()
+            .and_then(|inverse| {
+                let (cbb, cbc, ccc) = (inverse[(1, 1)], inverse[(1, 2)], inverse[(2, 2)]);
+                let det = cbb * ccc - cbc * cbc;
+                (det > 0.0)
+                    .then(|| (b * b * ccc - 2.0 * b * c * cbc + c * c * cbb) / (det * inflation))
+            })
+            .unwrap_or(f64::INFINITY);
         let p = &self.plane;
         Some(CentrePlane {
-            normal: (p.normal - p.x_axis * f[1] - p.y_axis * f[2]).normalize(),
+            normal: (p.normal - p.x_axis * b - p.y_axis * c).normalize(),
             height: f[0],
+            slope: [b, c],
+            significance,
         })
+    }
+
+    /// The normal the patch is turned to at the centre: `centre`'s, where
+    /// its slope's significance is over [`CENTRE_SLOPE_SIGNIFICANCE`].
+    /// Otherwise `None`, the patch keeping the masked fit's answer, and the
+    /// slope is taken out of every height of `surface`, so that its plane at
+    /// the centre lies flat in the read plane, whose normal is that answer;
+    /// its height at the centre stays. `None`, and `surface` as it was, with
+    /// no `centre`.
+    pub(crate) fn centre_normal(
+        &self,
+        surface: &mut CellSurface,
+        centre: Option<CentrePlane>,
+    ) -> Option<Vector3<f64>> {
+        let plane = centre?;
+        if plane.significance > CENTRE_SLOPE_SIGNIFICANCE {
+            return Some(plane.normal);
+        }
+        let [b, c] = plane.slope;
+        for (k, height) in surface.height.iter_mut().enumerate() {
+            if height.is_finite() {
+                let [x, y] = self.grid.centre_half_extents(k);
+                *height -= b * x + c * y;
+            }
+        }
+        None
     }
 
     /// The index along one axis of the cell grid of grid coordinate `v`

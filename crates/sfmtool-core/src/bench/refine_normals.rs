@@ -84,7 +84,8 @@ pub enum RefineNormalsStep {
     /// belongs to one patch, and no two points share one. In a value that
     /// holds a patch surface, each point it turns also gets the patch surface
     /// it measures: the plane read once more against every view, the patch
-    /// turned to the surface's normal at its centre, and the surface stored as
+    /// turned to the surface's normal at its centre where the surface's slope
+    /// there is significant against its noise, and the surface stored as
     /// the point's measured patch surface, or the point left unmeasured where
     /// it measures none ([`MaskedPlaneSurface`]). In a value that holds none,
     /// no surface is measured or stored.

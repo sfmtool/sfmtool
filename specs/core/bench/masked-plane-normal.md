@@ -515,14 +515,41 @@ from the centre, or on another surface or an occluder) is excluded.
 
 ### The frame
 
-The patch is turned to the surface's normal at its centre, as the format's
-readings of the frame's normal expect of a measured surface: a plane
-`h = a + b·x + c·y` fitted to the included measured cells within
+The format's readings of the frame's normal expect a measured surface whose
+plane at the centre lies flat in the frame. That plane is
+`h = a + b·x + c·y`, fitted to the included measured cells within
 `3 · CENTRE_PLANE_SIGMA` half-extents of the centre, each weighted by a
 Gaussian of `CENTRE_PLANE_SIGMA` (0.5 half-extents) and its inverse variance,
-with five Huber reweightings at 2σ, gives the normal `n − b·x − c·y`, faced
-as the given normal, and its height `a` at the centre. With fewer than four
-such cells or a singular fit, the masked fit's answer is the frame's normal.
+with five Huber reweightings at 2σ, in half-extents on the read plane's axes
+`x`, `y`. It gives the normal `n − b·x − c·y`, faced as the given normal, and
+the height `a` at the centre that the texels are zeroed on. With fewer than
+four such cells or a singular fit there is no such plane, and the masked
+fit's answer is the frame's normal.
+
+Whether the patch is turned to that normal depends on whether the slope
+`s = (b, c)` is significant against its noise. Its covariance `C` is the
+`(b, c)` block of the inverse of `Σ wₖ fₖ fₖᵀ`, with `fₖ = (1, xₖ, yₖ)` and
+`wₖ` each cell's final weight in the fit (its Gaussian times its Huber weight
+over its σ²), scaled by `overlap` (the cells share samples, as in the tilt
+fit) and by the fit's χ² per degree of freedom,
+`Σ wₖ rₖ² / (n − 3)`, where that is over 1 (the cells scatter more than
+their σ says). The significance is `q = sᵀ C⁻¹ s`, infinite where `C` is
+singular, and:
+
+- **Past `CENTRE_SLOPE_SIGNIFICANCE`** (11.83, the χ² of two degrees of
+  freedom that a slope of pure noise stays under with probability 99.73%,
+  the coverage of 3σ), the patch is turned to the plane's normal. Where a
+  part of a surface curves, its slope at the centre differs from the masked
+  fit's plane over the whole square by more than the noise, and the frame
+  follows it.
+- **Otherwise** the patch keeps the masked fit's answer, and `b·x + c·y` is
+  taken out of every included cell's height (`x`, `y` its centre) before
+  the texels are read, so that the plane at the centre lies flat in that
+  frame with its height `a` at the centre kept. The stored surface and its
+  visibility bits are those of the flattened cells. A slope within the noise
+  would otherwise turn the patch by an amount the noise chose, and stored as
+  relief it would be read back as a slope the next time the step runs.
+
 The turn is the bench's tilt with its cap, and the step reads the track back
 as every normal step ends, at the turned frame. Where the surface then has no
 included centre texel, the patch is turned to the masked fit's answer instead
@@ -585,7 +612,8 @@ so it is never measured here.
 
 The surface's settings are constants in
 [masked_plane/surface.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface.rs),
-not options: no caller chooses them yet. Every value is a first choice, set
+not options: no caller chooses them yet. `CENTRE_SLOPE_SIGNIFICANCE` is a
+conventional significance level. Every other value is a first choice, set
 on the synthetic plane and roof and on real points by the agreement of the
 renders through the surface with the flat patch, and none has been varied
 one at a time.
@@ -595,6 +623,7 @@ one at a time.
 | `SHRINK_SIGMAS` | 2 | a measured height within this many σ of its local plane is taken onto it |
 | `LOCAL_PLANE_SIGMA` | 0.5 half-extents | the Gaussian weighting the cells of a cell's local plane |
 | `CENTRE_PLANE_SIGMA` | 0.5 half-extents | the Gaussian weighting the cells of the plane at the centre |
+| `CENTRE_SLOPE_SIGNIFICANCE` | 11.83 | the significance the plane's slope at the centre must exceed for the patch to be turned to its normal: the conventional 3σ for two degrees of freedom, not set on any data |
 | `OCCLUDER_SIGMAS` | 5 | how far from its filled height a cell of an enclosed region is evidence of an occluder |
 | `OCCLUDER_MIN_VIEWS` | 2 | the views that must have measured such a cell |
 | `CONTINUITY_SIGMAS` | 2 | the noise a height step between neighbours may hold beyond its geometric part |
@@ -740,7 +769,14 @@ read square's edge stays out; a member within 2σ of its local plane reads
 over the centre gives no centre texel and no cell at all no texel; a plane
 reads 0 everywhere from a frame raised off it; a cell raised 10σ at the
 centre leaves the centre texels' mean at 0 and the square's corners near the
-centre plane; a step in the surface hides
+centre plane; a plane sloping far past its noise turns the frame to its
+normal, where every texel lies on the plane and reads 0; the same slope
+under a checkerboard scatter of 7.5σ is not significant, keeps the frame,
+and is taken out of every cell height and nothing else, so a second fit reads
+no slope, and the stored surface plus the removed plane is the measured one
+in the world; the significance of an exactly fitted slope is the one its
+weighted normal matrix and the overlap give, and the frame turns at 1.001
+times the slope at the bar and not at 0.999 times it; a step in the surface hides
 the texels below its line of sight from a low camera on its side and none
 from the other side or from above, a camera behind the frame sees nothing,
 and no excluded texel has a bit; a shift of 4.5 χ² per degree of freedom is
