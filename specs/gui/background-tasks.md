@@ -16,7 +16,7 @@ two run at the same time (§ "Two queues"), so a bundle adjustment of one
 reconstruction does not stop a person opening another file or fitting a track
 on another reconstruction's bench. A task started while its queue is busy
 **waits** behind the tasks already waiting there, and starts when they have
-landed. The twenty-one operations are `Open`, which reads files and
+landed. The twenty-three operations are `Open`, which reads files and
 makes them nodes (§ "Opening a file"); the eight whole-value edits, `Bundle
 adjust`, `Convert to embedded patches`, `Convert to patch surfaces`, `Drop
 patch surfaces`, `Retriangulate all points`, `Refit all points`, `Switch camera

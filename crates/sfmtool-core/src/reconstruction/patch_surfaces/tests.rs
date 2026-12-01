@@ -203,3 +203,57 @@ fn both_conversions_stop_when_cancelled() {
         .expect("cancelled");
     assert!(matches!(cancelled, ReconstructionError::Cancelled));
 }
+
+/// Without photographs, the drop clears the readings of the measured points
+/// only: every observation of an unmeasured point, and of the point with no
+/// patch, keeps its row.
+#[test]
+fn the_drop_without_photographs_clears_only_the_measured_points_readings() {
+    use crate::camera::sampler::{Sampler, SamplerChoice};
+    use crate::patch::normal_refine::PatchWindow;
+    use crate::reconstruction::{observation_reading_options, ObservationReadings};
+
+    let mut recon = SfmrReconstruction::demo(6);
+    // Points 0, 1, 3 and 4 measured; point 2 has no patch and point 5 is
+    // unmeasured.
+    with_test_patch_surface(&mut recon, 4);
+    let options = observation_reading_options(
+        SamplerChoice::Fixed(Sampler::Bilinear),
+        24,
+        PatchWindow::Uniform,
+    );
+    let count = recon.point_set.tracks.len();
+    let mut readings = ObservationReadings::not_measured(count, options);
+    for (j, row) in readings.rows.iter_mut().enumerate() {
+        *row = ObservationReading {
+            ellipse_axes: [1.0 + j as f32, 0.5],
+            plain_bitmap_zncc: 0.5,
+            ..ObservationReading::NOT_MEASURED
+        };
+    }
+    recon.point_set.observation_readings = Some(readings.clone());
+    let surface = recon.point_set.patch_surface().unwrap();
+    let measured: Vec<bool> = (0..recon.point_set.points.len())
+        .map(|p| surface.status_of(p) == Some(PatchSurfaceStatus::Measured))
+        .collect();
+    assert_eq!(measured, [true, true, false, true, true, false]);
+
+    let (cleared, how) = recon
+        .drop_patch_surfaces(None, &pool(), &Progress::none())
+        .unwrap();
+    assert_eq!(how, DroppedSurfaces::Cleared);
+    let rows = &cleared
+        .point_set
+        .observation_readings
+        .as_ref()
+        .unwrap()
+        .rows;
+    for (j, track) in cleared.point_set.tracks.iter().enumerate() {
+        let expected = if measured[track.point_index as usize] {
+            ObservationReading::NOT_MEASURED
+        } else {
+            readings.rows[j]
+        };
+        assert_eq!(rows[j], expected, "observation {j}");
+    }
+}
