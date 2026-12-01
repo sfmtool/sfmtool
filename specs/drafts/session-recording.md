@@ -23,8 +23,8 @@ absent endpoint as absent, orders its two endpoints, treats an endpoint in
 every respect as the observation form of a point reference, and carries the
 measurement's stored label; a recording holds no measurement-row map;
 `get_measurement` and `select_measurement` accept a measurement reference, so
-that the calls are consistent; and a recording is a directory inside the
-workspace, where its `.sfmr` files are saved. Stated by the maintainer as
+that the calls are consistent; and recordings go in a directory inside the
+workspace, where their `.sfmr` files are saved. Stated by the maintainer as
 preferences, not yet confirmed as decisions, and adopted here: the position
 form always uses the point's homogeneous coordinates `xyzw`; and a
 recording's directory alternates a `.sfmr` file and a `.jsonl` file of the
@@ -130,10 +130,11 @@ A recording has three uses:
     also applies that sentence, as a principle of the proposal and not as a
     decision, to every call that names a point or a measurement
     ([One shape for every call](#one-shape-for-every-call)).
-19. **A recording is a directory inside the workspace.** The `.sfmr` files it
-    holds, the starting file and any snapshots, are saved there, so that they
-    refer to the workspace's images and `.sift` files as any `.sfmr` in the
-    workspace does ([Storage and container](#storage-and-container)).
+19. **Recordings go in a directory inside the workspace.** The `.sfmr` files
+    of a recording are saved there, so that they refer to the workspace's
+    images and `.sift` files as any `.sfmr` in the workspace does. This draft
+    reads the decision as one directory for each recording
+    ([Storage and container](#storage-and-container)).
 
 Beside these, the maintainer has stated two preferences that the draft adopts
 and that are not yet firm decisions: the position form always uses the
@@ -1170,12 +1171,14 @@ call.
 
 ## Storage and container
 
-Decision 19: a recording is a directory inside the workspace. The `.sfmr`
-files it holds, the starting file and any snapshots, are saved there, so that
-they refer to the workspace's images and `.sift` files as any `.sfmr` in the
-workspace does. In the maintainer's words, "the recordings should go in a
+Decision 19, in the maintainer's words: "the recordings should go in a
 directory inside the workspace, so the .sfmr files saved there can reference
-the images and sift files appropriately".
+the images and sift files appropriately". The `.sfmr` files of a recording
+are saved in that directory and refer to the workspace's images and `.sift`
+files as any `.sfmr` in the workspace does. This draft reads the decision as
+one directory for each recording. Which `.sfmr` files a recording holds, and
+whether the starting file is one of them or is referred to where it already
+is, is discussed below.
 
 ### Why a directory inside the workspace
 
@@ -1212,10 +1215,12 @@ if it does not, the upward search finds the root from any directory under
 it. So a recording's directory needs nothing new, whatever it is called and
 however deep it is.
 
-A `.sfmr` saved outside the workspace resolves its images and `.sift` files
-only while its recorded absolute path still names the workspace, which stops
-being true when either is moved to another machine. That is the case the
-decision avoids. It also excludes the two alternatives this section used to
+A `.sfmr` saved outside the workspace cannot be found by the upward search,
+so it resolves its images and `.sift` files only while its recorded relative
+path or its recorded absolute path still leads to the workspace. The first
+stops holding when the file or the workspace is moved without the other, and
+the second when the workspace is moved or the file is taken to another
+machine. That is the case the decision avoids. It also excludes the two alternatives this section used to
 list: a single container file that can sit anywhere, and a section inside the
 saved `.sfmr`, which could not hold the starting file that decision 1 asks
 for.
@@ -1304,8 +1309,9 @@ What follows from that layout:
   checked in Rust, and are not among the five
   ([workspace/workspace.md](../workspace/workspace.md) § "Versions",
   [workspace/named-image-lists.md](../workspace/named-image-lists.md)). So
-  the records file needs at least a version it states and a Rust reader that
-  validates it. Whether it is made a sixth format, with the two rules above
+  the two standards above require a Rust reader that validates the records
+  file, and this draft proposes that the file states a version, as those two
+  workspace files do. Whether it is made a sixth format, with the two rules above
   extended to name it and to say where its reader lives, or is specified as
   a versioned workspace file like those two, is for the maintainer.
 - **How the files are named.** The order has to be unambiguous and readable
@@ -1585,8 +1591,9 @@ are recorded as one or as every value
   being the starting file. The draft adopts it as the stated preference.
 - Whether the `.jsonl` records file is made a sixth format, with
   `format-versions.md` and the I/O-shape standard extended to name it, or is
-  a versioned workspace file like `.sfm-workspace.json`; either way it
-  states a version and has a Rust reader that validates it.
+  a versioned workspace file like `.sfm-workspace.json`. Either way the
+  standards require a Rust reader that validates it, and this draft proposes
+  that it states a version.
 - The file names; a zero-padded sequence number shared by a `.sfmr` and the
   `.jsonl` after it is a proposal.
 - Whether the context records go in the same `.jsonl` file as the edit
@@ -1711,8 +1718,8 @@ on the open questions.
    `.jsonl` line cut short by an interrupted write is reported and the lines
    before it still read; a line that is whole JSON and not a valid record, and
    a records file of a version the reader does not know, are errors that name
-   the file and the line, not panics; a recording with a context record a reader does not
-   know still replays; a recording is refused, with the reason, for a
+   the file and the line, not panics; a recording with a context record a
+   reader does not know still replays; a recording is refused, with the reason, for a
    reconstruction whose workspace does not resolve, if that is what is
    decided.
 6. **Recording in the viewer.** The on and off controls, the mark shown while
