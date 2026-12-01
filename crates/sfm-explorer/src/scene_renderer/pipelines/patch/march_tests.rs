@@ -55,6 +55,12 @@ fn the_patch_shader_declares_the_march_this_module_mirrors() {
         "let east = mid.x >= 0.5;",
         "let south = mid.y >= 0.5;",
         "if g_lo < 0.0 && g_hi >= 0.0 {",
+        "if all(included) {",
+        "vec3<f32>(big_n.x - z0, big_n.y - d.z, big_n.z),",
+        "if abs(c.z) * b <= 1e-6 * (abs(c.y) + abs(c.x) / max(b, 1e-30)) {",
+        "let disc = c.y * c.y - 4.0 * c.z * c.x;",
+        "let qq = -0.5 * (c.y + select(-root, root, c.y >= 0.0));",
+        "if e >= 0.0 && e <= b && 2.0 * c.z * e + c.y > 0.0 {",
         "if cubic_at(c, mid) < 0.0 {",
         "let uv = clamp((g_o + s_hit * dg + 0.5) / r, vec2<f32>(0.0), vec2<f32>(1.0));",
     ] {
@@ -126,6 +132,45 @@ fn first_rise(c: [f32; 4], a: f32, b: f32) -> Option<f32> {
         }
     }
     None
+}
+
+/// `first_rise_quadratic` in `patch.wgsl`.
+fn first_rise_quadratic(c: [f32; 3], b: f32) -> Option<f32> {
+    if c[2].abs() * b <= 1e-6 * (c[1].abs() + c[0].abs() / b.max(1e-30)) {
+        if c[1] > 0.0 {
+            let root = -c[0] / c[1];
+            if (0.0..=b).contains(&root) {
+                return Some(root);
+            }
+        }
+        return None;
+    }
+    let disc = c[1] * c[1] - 4.0 * c[2] * c[0];
+    if disc < 0.0 {
+        return None;
+    }
+    let root = disc.sqrt();
+    let qq = -0.5 * (c[1] + if c[1] >= 0.0 { root } else { -root });
+    let r1 = qq / c[2];
+    let r2 = if qq != 0.0 { c[0] / qq } else { -1.0 };
+    [r1.min(r2), r1.max(r2)]
+        .into_iter()
+        .find(|&e| (0.0..=b).contains(&e) && 2.0 * c[2] * e + c[1] > 0.0)
+}
+
+/// The march's step to the next cell: across the nearer boundary.
+fn advance(cell: &mut [i32; 2], s_exit: f32, sx: f32, sy: f32, step: [i32; 2]) -> f32 {
+    if sx <= sy {
+        cell[0] += step[0];
+    } else {
+        cell[1] += step[1];
+    }
+    s_exit
+}
+
+/// Whether the walk has left the cells of the square.
+fn outside(cell: [i32; 2], side: i32) -> bool {
+    cell[0] < -1 || cell[0] > side - 1 || cell[1] < -1 || cell[1] > side - 1
 }
 
 /// `fs_surface`'s march over one field of `r × r` codes, for the ray
@@ -200,12 +245,21 @@ fn march(codes: &[i8], r: usize, o: [f32; 3], d: [f32; 3], h_range: (f32, f32)) 
                 big_n[2] - z0 * big_w[2] - d[2] * big_w[1],
                 -d[2] * big_w[2],
             ];
-            let mut cuts = [span, span];
-            if !included.iter().all(|&i| i) {
-                let cx = ((0.5 - f0[0]) / dg[0]).clamp(0.0, span);
-                let cy = ((0.5 - f0[1]) / dg[1]).clamp(0.0, span);
-                cuts = [cx.min(cy), cx.max(cy)];
+            if included.iter().all(|&i| i) {
+                if let Some(e) =
+                    first_rise_quadratic([big_n[0] - z0, big_n[1] - d[2], big_n[2]], span)
+                {
+                    return Some(s_cur + e);
+                }
+                s_cur = advance(&mut cell, s_exit, sx, sy, step);
+                if s_exit >= s_out || outside(cell, side) {
+                    break;
+                }
+                continue;
             }
+            let cx = ((0.5 - f0[0]) / dg[0]).clamp(0.0, span);
+            let cy = ((0.5 - f0[1]) / dg[1]).clamp(0.0, span);
+            let cuts = [cx.min(cy), cx.max(cy)];
             let mut a = 0.0;
             // The three pieces of the shader, ending at the two cuts and at
             // `span`.
@@ -227,15 +281,10 @@ fn march(codes: &[i8], r: usize, o: [f32; 3], d: [f32; 3], h_range: (f32, f32)) 
         if s_exit >= s_out {
             break;
         }
-        if sx <= sy {
-            cell[0] += step[0];
-        } else {
-            cell[1] += step[1];
-        }
-        if cell[0] < -1 || cell[0] > side - 1 || cell[1] < -1 || cell[1] > side - 1 {
+        s_cur = advance(&mut cell, s_exit, sx, sy, step);
+        if outside(cell, side) {
             break;
         }
-        s_cur = s_exit;
     }
     None
 }

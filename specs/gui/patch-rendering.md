@@ -496,12 +496,15 @@ clipped to the box, and starts no nearer than `σ = 0`.
   `fx = 1/2` and `fy = 1/2` into the squares of its four texels, and a root
   counts only in an included texel's square, where `W ≥ 1/4`. A ray crossing an
   excluded texel's square finds nothing there and goes on. With all four
-  corners included `W = 1` across the cell and it is one piece.
-- **Finding the root.** Each piece is cut at the cubic's turning points, so
-  every stretch is monotone, and the first stretch that starts below zero and
-  ends at or above it is bisected 20 times. The answer is exact to `2⁻²⁰` of a
-  stretch, with no step size to choose and no thin feature a fixed step could
-  miss.
+  corners included `W = 1` across the cell, it is one piece, and `N − z` is
+  a quadratic (`first_rise_quadratic`), solved in closed form. Most cells take
+  this path, which costs a square root where the cubic's costs a bisection.
+- **Finding the root.** The quadratic's roots are taken in the order that
+  avoids cancellation, and the first one in the cell at which it is rising is
+  the hit. A cubic piece is cut at its turning points, so every stretch is
+  monotone, and the first stretch that starts below zero and ends at or above
+  it is bisected 20 times, exact to `2⁻²⁰` of a stretch. Neither has a step
+  size to choose or a thin feature a fixed step could miss.
 - **From below.** A ray that starts under the surface never rises through zero
   until it has been above it, so the underside is not drawn; a ray that passes
   out from under an overhang and meets the surface from above draws that hit.

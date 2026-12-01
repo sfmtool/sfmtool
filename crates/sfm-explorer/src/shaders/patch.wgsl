@@ -789,6 +789,38 @@ fn first_rise(c: vec4<f32>, a: f32, b: f32) -> f32 {
     return -1.0;
 }
 
+// The first e in [0, b] where the quadratic c.x + c.y e + c.z e^2 rises
+// through zero, or -1 where it does not: its roots in closed form (in the
+// cancellation-free order), the first in the stretch at which it is rising.
+fn first_rise_quadratic(c: vec3<f32>, b: f32) -> f32 {
+    if abs(c.z) * b <= 1e-6 * (abs(c.y) + abs(c.x) / max(b, 1e-30)) {
+        // Linear: one root, rising when the slope is positive.
+        if c.y > 0.0 {
+            let root = -c.x / c.y;
+            if root >= 0.0 && root <= b {
+                return root;
+            }
+        }
+        return -1.0;
+    }
+    let disc = c.y * c.y - 4.0 * c.z * c.x;
+    if disc < 0.0 {
+        return -1.0;
+    }
+    let root = sqrt(disc);
+    let qq = -0.5 * (c.y + select(-root, root, c.y >= 0.0));
+    let r1 = qq / c.z;
+    let r2 = select(-1.0, c.x / qq, qq != 0.0);
+    let roots = vec2<f32>(min(r1, r2), max(r1, r2));
+    for (var j = 0; j < 2; j++) {
+        let e = roots[j];
+        if e >= 0.0 && e <= b && 2.0 * c.z * e + c.y > 0.0 {
+            return e;
+        }
+    }
+    return -1.0;
+}
+
 @fragment
 fn fs_surface(in: SurfaceOutput) -> SurfaceFragOutput {
     // The ray is o + sigma d: sigma = 0 at this fragment of the box (or of
@@ -886,43 +918,53 @@ fn fs_surface(in: SurfaceOutput) -> SurfaceFragOutput {
                 big_n.z - z0 * big_w.z - d.z * big_w.y,
                 -d.z * big_w.z,
             );
-            // Where a corner is excluded the cell splits at fx = 1/2 and
-            // fy = 1/2 into the squares of its four texels, and a hit counts
-            // only in an included texel's square, where W >= 1/4. With all
-            // four included, W = 1 across the cell and it is one piece.
-            var cuts = vec2<f32>(span, span);
-            if !all(included) {
+            if all(included) {
+                // With all four corners included W = 1 across the cell, and
+                // N - z is the quadratic of the plain bilinear surface less
+                // the ray, solved in closed form: most cells take this path.
+                let e = first_rise_quadratic(
+                    vec3<f32>(big_n.x - z0, big_n.y - d.z, big_n.z),
+                    span,
+                );
+                if e >= 0.0 {
+                    s_hit = s_cur + e;
+                    break;
+                }
+            } else {
+                // Where a corner is excluded the cell splits at fx = 1/2 and
+                // fy = 1/2 into the squares of its four texels, and a hit
+                // counts only in an included texel's square, where W >= 1/4.
                 let cx = clamp((0.5 - f0.x) / dg.x, 0.0, span);
                 let cy = clamp((0.5 - f0.y) / dg.y, 0.0, span);
-                cuts = vec2<f32>(min(cx, cy), max(cx, cy));
-            }
-            var a = 0.0;
-            for (var piece = 0; piece < 3; piece++) {
-                var b = span;
-                if piece < 2 {
-                    b = cuts[piece];
-                }
-                if b > a {
-                    let mid = f0 + 0.5 * (a + b) * dg;
-                    let east = mid.x >= 0.5;
-                    let south = mid.y >= 0.5;
-                    let own = select(
-                        select(included.x, included.y, east),
-                        select(included.z, included.w, east),
-                        south,
-                    );
-                    if own {
-                        let e = first_rise(g, a, b);
-                        if e >= 0.0 {
-                            s_hit = s_cur + e;
-                            break;
-                        }
+                let cuts = vec2<f32>(min(cx, cy), max(cx, cy));
+                var a = 0.0;
+                for (var piece = 0; piece < 3; piece++) {
+                    var b = span;
+                    if piece < 2 {
+                        b = cuts[piece];
                     }
-                    a = b;
+                    if b > a {
+                        let mid = f0 + 0.5 * (a + b) * dg;
+                        let east = mid.x >= 0.5;
+                        let south = mid.y >= 0.5;
+                        let own = select(
+                            select(included.x, included.y, east),
+                            select(included.z, included.w, east),
+                            south,
+                        );
+                        if own {
+                            let e = first_rise(g, a, b);
+                            if e >= 0.0 {
+                                s_hit = s_cur + e;
+                                break;
+                            }
+                        }
+                        a = b;
+                    }
                 }
-            }
-            if s_hit >= 0.0 {
-                break;
+                if s_hit >= 0.0 {
+                    break;
+                }
             }
         }
         if s_exit >= s_out {
