@@ -93,6 +93,11 @@ const ROW_HEIGHT: f32 = 18.0;
 /// below it off the panel.
 const LIST_MAX_HEIGHT: f32 = 220.0;
 
+/// Horizontal space between the items of the point style line, narrower
+/// than egui's default so the label and three buttons fit the Scene panel's
+/// default width.
+const STYLE_LINE_SPACING: f32 = 3.0;
+
 /// Width reserved for each toggle glyph, so labels align across rows whether or
 /// not a row has an interaction cursor.
 const TOGGLE_WIDTH: f32 = 18.0;
@@ -142,6 +147,7 @@ fn point_style_row_id(recon: ReconId, style: PointStyle) -> egui::Id {
         recon,
         match style {
             PointStyle::Dots => "point_style_dots",
+            PointStyle::Squares => "point_style_squares",
             PointStyle::Patches => "point_style_patches",
         },
     )
@@ -1418,12 +1424,15 @@ fn show_points_group(
         });
     });
     // The point style selector, on its own line directly under the Points
-    // row: the row and two word buttons do not fit one line of the panel's
-    // default width without eliding the word "Points" away.
+    // row: the row and the word buttons do not fit one line of the panel's
+    // default width without eliding the word "Points" away. The line's items
+    // sit closer than the panel's usual spacing, so its three buttons fit
+    // that width whole.
     if node.has_patch_data() {
         ui.indent(row_id(id, "point_style"), |ui| {
             ui.horizontal(|ui| {
                 ui.set_height(ROW_HEIGHT);
+                ui.spacing_mut().item_spacing.x = STYLE_LINE_SPACING;
                 ui.add(egui::Label::new(egui::RichText::new("Style").weak()).selectable(false));
                 let before = node.point_style;
                 for (style, response) in point_style_selector(ui, &mut node.point_style) {

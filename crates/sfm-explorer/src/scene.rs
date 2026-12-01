@@ -232,22 +232,34 @@ pub(crate) const SIBLING_HIGHLIGHT_RGB: [u8; 3] = [170, 130, 255];
 /// looking at.
 pub(crate) const TINT_STRENGTH: f32 = 0.7;
 
-/// How a node draws its points: the Scene panel's Dots/Patches selector on the
-/// Points row, and `point_style` on the wire.
+/// How a node draws its points: the Scene panel's Dots/Squares/Patches
+/// selector on the Points row, and `point_style` on the wire.
 ///
-/// Two values and no third: a point is drawn either as its dot or as its
-/// patch, never both. Under [`PointStyle::Patches`] a point that has no patch
-/// is still drawn as a dot. See `specs/gui/scene-graph.md` § "Point style".
+/// A point is drawn once, as its dot or as its patch, never both. Under
+/// [`PointStyle::Squares`] and [`PointStyle::Patches`] a point that has no
+/// patch is still drawn as a dot. The two patch styles differ only on a
+/// measured patch surface: Squares draws every patch as its flat square,
+/// Patches draws a measured patch as its surface. On a reconstruction with no
+/// measured patch they draw the same. See `specs/gui/scene-graph.md` §
+/// "Point style".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PointStyle {
     /// Every point as a round splat.
     Dots,
-    /// Each point that has a patch as its surfel, and every other point as a
-    /// dot.
+    /// Each point that has a patch as its flat, textured square, and every
+    /// other point as a dot.
+    Squares,
+    /// Each point that has a patch as its patch: a measured patch surface as
+    /// that surface, ray-marched, and any other patch as its flat square; every
+    /// other point as a dot.
     Patches,
 }
 
 impl PointStyle {
+    /// Every style, in the selector's order.
+    pub(crate) const ALL: [PointStyle; 3] =
+        [PointStyle::Dots, PointStyle::Squares, PointStyle::Patches];
+
     /// The style a node made from `recon` starts with: Patches when it
     /// carries what the patch pass draws, Dots otherwise.
     pub(crate) fn for_reconstruction(recon: &SfmrReconstruction) -> Self {
@@ -258,11 +270,12 @@ impl PointStyle {
         }
     }
 
-    /// The name on the wire: `"dots"` or `"patches"`.
+    /// The name on the wire: `"dots"`, `"squares"` or `"patches"`.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn wire_name(self) -> &'static str {
         match self {
             PointStyle::Dots => "dots",
+            PointStyle::Squares => "squares",
             PointStyle::Patches => "patches",
         }
     }
@@ -270,19 +283,24 @@ impl PointStyle {
     /// The style a wire name asks for, or `None` for any other string.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn from_wire_name(name: &str) -> Option<Self> {
-        match name {
-            "dots" => Some(PointStyle::Dots),
-            "patches" => Some(PointStyle::Patches),
-            _ => None,
-        }
+        PointStyle::ALL
+            .into_iter()
+            .find(|style| style.wire_name() == name)
     }
 
     /// The selector's label, which the Action Log entry also uses.
     pub(crate) fn label(self) -> &'static str {
         match self {
             PointStyle::Dots => "Dots",
+            PointStyle::Squares => "Squares",
             PointStyle::Patches => "Patches",
         }
+    }
+
+    /// Whether the style draws the points that have a patch as patches:
+    /// Squares and Patches.
+    pub(crate) fn draws_patches(self) -> bool {
+        self != PointStyle::Dots
     }
 }
 
@@ -617,11 +635,11 @@ impl SceneNode {
         carries_patch_data(self.recon())
     }
 
-    /// Whether this node draws patches: its style is [`PointStyle::Patches`]
-    /// and it carries the data the patch pass needs. What the HUD's Patches
-    /// section is shown for.
+    /// Whether this node draws patches: its style is
+    /// [`PointStyle::Squares`] or [`PointStyle::Patches`] and it carries the
+    /// data the patch pass needs. What the HUD's Patches section is shown for.
     pub(crate) fn draws_patches(&self) -> bool {
-        self.point_style == PointStyle::Patches && self.has_patch_data()
+        self.point_style.draws_patches() && self.has_patch_data()
     }
 
     /// The node's **display transform**: the similarity (uniform scale ·

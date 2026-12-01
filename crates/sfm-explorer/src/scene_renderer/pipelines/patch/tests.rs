@@ -149,7 +149,7 @@ fn the_patch_shader_declares_the_read_this_module_mirrors() {
         "return PatchTexel(mean.rgb, mean.a, coverage);",
         "let texel = patch_texel(page, vec2<u32>(col, row), in.uv);",
         "let drawn = texel.coverage >= PATCH_COVERAGE_TO_DRAW && texel.alpha >= uniforms.alpha_cutoff;",
-        "if !outline && (!drawn || in.back_facing != 0u) {",
+        "if !outline && (!drawn || in.back_facing != 0u || in.marched != 0u) {",
         "var rgb = mix(texel.rgb, recon.tint_color.rgb, recon.tint_color.a);",
     ] {
         assert!(
@@ -287,5 +287,94 @@ fn a_tile_with_no_colour_draws_nothing() {
         assert_eq!(texel.coverage, 0.0);
         assert_eq!(texel.rgb, [0.0; 3]);
         assert!(!drawn(texel, 0.0));
+    }
+}
+
+/// A noop device with or without the early depth test feature, which the noop
+/// adapter offers along with every other.
+fn device(features: wgpu::Features) -> wgpu::Device {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::NOOP,
+        backend_options: wgpu::BackendOptions {
+            noop: wgpu::NoopBackendOptions::enabled(),
+            ..Default::default()
+        },
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("noop adapter");
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        ..Default::default()
+    }))
+    .expect("noop device")
+    .0
+}
+
+/// The march's fragment stage declares the early depth test exactly where the
+/// device has the feature, and the shader validates either way: with the
+/// declaration on a device that has it (Vulkan), and without it on one that
+/// does not (DirectX 12, Metal), where the declaration would be refused.
+#[test]
+fn the_march_declares_its_early_depth_test_only_where_the_device_has_it() {
+    let declared = super::surface_shader_source(true);
+    let plain = super::surface_shader_source(false);
+    assert_early_depth_test_declared_on_fs_surface(&declared, &plain);
+
+    for features in [
+        wgpu::Features::SHADER_EARLY_DEPTH_TEST,
+        wgpu::Features::empty(),
+    ] {
+        let device = device(features);
+        let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        super::create(&device);
+        let error = pollster::block_on(errors.pop());
+        assert!(error.is_none(), "{features:?}: {error:?}");
+    }
+    // Without the feature, the declared source is refused: the check above
+    // would catch a source that declared it regardless.
+    let device = device(wgpu::Features::empty());
+    let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let _refused = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("declared without the feature"),
+        source: wgpu::ShaderSource::Wgsl(declared.into()),
+    });
+    assert!(pollster::block_on(errors.pop()).is_some());
+}
+
+/// `declared` is `plain` with `@early_depth_test(less_equal)` added once, as
+/// an attribute of `fs_surface` beside its `@fragment`, in either order and
+/// with any white space between them.
+fn assert_early_depth_test_declared_on_fs_surface(declared: &str, plain: &str) {
+    let attribute = "@early_depth_test(less_equal)";
+    assert_eq!(declared.matches("@early_depth_test").count(), 1);
+    let words: Vec<&str> = declared.split_whitespace().collect();
+    let at = words
+        .iter()
+        .position(|w| w.starts_with("fs_surface("))
+        .expect("the shader has fs_surface");
+    assert_eq!(words[at - 1], "fn");
+    let mut attributes = [words[at - 3], words[at - 2]];
+    attributes.sort();
+    assert_eq!(
+        attributes,
+        ["@early_depth_test(less_equal)", "@fragment"],
+        "fs_surface does not declare {attribute}"
+    );
+    let without: Vec<&str> = words.into_iter().filter(|w| *w != attribute).collect();
+    assert_eq!(without, plain.split_whitespace().collect::<Vec<_>>());
+}
+
+/// The declaration lands on `fs_surface` whichever line endings `patch.wgsl`
+/// was checked out with: a Windows checkout with `core.autocrlf` gives it
+/// CRLF, and the shader the viewer builds must still declare the test there.
+#[test]
+fn the_early_depth_test_is_declared_under_either_line_ending() {
+    let lf = super::SHADER.replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    for plain in [lf, crlf] {
+        let declared = super::declare_early_depth_test(&plain);
+        assert_early_depth_test_declared_on_fs_surface(&declared, &plain);
     }
 }

@@ -119,6 +119,9 @@ pub(super) fn recon_uniforms(
         // The point style, already composed with the patch opacity, so the
         // point pass leaves out exactly the splats the patch pass replaces.
         points_as_patches: u32::from(bundle.display.points_as_patches),
+        // Patches rather than Squares: the measured patch surfaces are marched.
+        patch_surfaces: u32::from(bundle.display.patch_surfaces),
+        _pad: [0; 3],
     }
 }
 

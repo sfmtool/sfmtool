@@ -183,13 +183,15 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                         "point_style",
                         json!({
                             "type": "string",
-                            "enum": ["dots", "patches"],
+                            "enum": ["dots", "squares", "patches"],
                             "description":
                                 "How the points are drawn: dots draws every point as a dot; \
-                                 patches draws each point that has a patch as its patch and the \
-                                 rest as dots. Settable on a reconstruction with no patch data, \
-                                 where patches draws every point as a dot. A file with patch \
-                                 data opens as patches, any other as dots.",
+                                 squares draws each point that has a patch as its flat, \
+                                 textured square and the rest as dots; patches draws them as \
+                                 squares too, except that a measured patch surface is drawn as \
+                                 that surface. Settable on a reconstruction with no patch data, \
+                                 where squares and patches draw every point as a dot. A file \
+                                 with patch data opens as patches, any other as dots.",
                         }),
                     ),
                     (

@@ -198,8 +198,8 @@ fn property(field: Field) -> Value {
 fn description(field: Field) -> &'static str {
     match field {
         Field::ShowPoints => {
-            "Draw the 3D points (the HUD's Points), as dots or patches by each reconstruction's \
-             point_style."
+            "Draw the 3D points (the HUD's Points), as dots, squares or patches by each \
+             reconstruction's point_style."
         }
         Field::ShowCameraImages => "Draw the camera frustums and their images (Camera Images).",
         Field::ShowGrid => "Draw the ground grid (Grid).",

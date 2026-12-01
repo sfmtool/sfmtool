@@ -76,20 +76,25 @@ pub(super) fn glyph_toggle(
 }
 
 /// The point style selector under the Points row: one selectable button per
-/// [`PointStyle`], the node's own style lit, a click on the other setting it.
+/// [`PointStyle`], the node's own style lit, a click on another setting it.
 ///
-/// Each button's response is handed back, in `Dots`, `Patches` order, for the
-/// caller to record where it landed. Each sits under an explicit id for the
-/// reason [`glyph_toggle`] gives, and is named by its label.
+/// Each button's response is handed back, in [`PointStyle::ALL`] order, for
+/// the caller to record where it landed. Each sits under an explicit id for
+/// the reason [`glyph_toggle`] gives, and is named by its label.
 pub(super) fn point_style_selector(
     ui: &mut egui::Ui,
     style: &mut PointStyle,
-) -> [(PointStyle, egui::Response); 2] {
-    [PointStyle::Dots, PointStyle::Patches].map(|option| {
+) -> [(PointStyle, egui::Response); 3] {
+    PointStyle::ALL.map(|option| {
         let tooltip = match option {
             PointStyle::Dots => "Draw every point of this node as a dot",
+            PointStyle::Squares => {
+                "Draw each point of this node that has a patch as its flat square, and the rest \
+                 as dots"
+            }
             PointStyle::Patches => {
-                "Draw each point of this node that has a patch as its patch, and the rest as dots"
+                "Draw each point of this node that has a patch as its patch, a measured patch \
+                 surface as that surface, and the rest as dots"
             }
         };
         let response = ui

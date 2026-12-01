@@ -169,7 +169,7 @@ otherwise claims entirely.
 
 | Section | Control | Range / default | Purpose |
 |---------|---------|-----------------|---------|
-| Layers | Points | on | Toggle point cloud visibility, as dots or patches by each node's point style |
+| Layers | Points | on | Toggle point cloud visibility, as dots, squares or patches by each node's point style |
 | Layers | Camera Images | on | Toggle frustum and image quad visibility |
 | Layers | Grid | on | Toggle ground plane grid |
 | Layers | Points at ∞ | on | Toggle `w = 0` points |
@@ -194,9 +194,9 @@ otherwise claims entirely.
 | Debug | Touchpad counters | — | DirectManipulation `H`/`C`/`U`/`G` counters and handler status |
 
 The whole **Patches** section is omitted while no node draws patches. Whether a
-node's points are drawn as dots or as patches is its point style, the
-Dots/Patches selector under its Points row in the Scene panel, which a node with
-patch frames and bitmaps carries and starts at Patches
+node's points are drawn as dots, squares or patches is its point style, the
+Dots/Squares/Patches selector under its Points row in the Scene panel, which a
+node with patch frames and bitmaps carries and starts at Patches
 ([scene-graph.md](scene-graph.md#point-style)). See
 [patch-rendering.md](patch-rendering.md#ui-controls).
 

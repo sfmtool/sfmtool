@@ -916,6 +916,7 @@ the guards are inert, and the overview row is what it was.
 | `atlas` | `thumbnails`, `patch atlas` | allocating the atlas texture |
 | `tiles` | `thumbnails`, `patch atlas` | filling the atlas and uploading it, one row of cells per call |
 | `scan` | `patch atlas` | finding the points that carry a patch |
+| `heights` | `patch atlas` | filling and uploading the height atlas the measured patch surfaces are marched through, one row of cells per call |
 | `repack` | `patch atlas` | deciding whether the atlas survives, and rewriting the instances when it does |
 
 Two of those are there because of what they revealed, and both are the reason
@@ -940,8 +941,9 @@ tiles.
 
 **A stage that says a count says which count it is**, because a duration with
 no quantity beside it cannot be read as fast or slow. `point spacing` carries
-the points it walked, `scan` carries how many of them held a patch, and `tiles`
-carries the tile count and the tile size.
+the points it walked, `scan` carries how many of them held a patch, `tiles`
+carries the tile count and the tile size, and `heights` how many of the
+patches are marched.
 
 **The stages under a row should account for the row.** The gap between a
 parent's time and its children's is the part nobody named, and on a row that is

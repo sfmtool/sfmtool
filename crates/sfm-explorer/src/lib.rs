@@ -45,6 +45,7 @@ mod elide;
 mod filter_3d;
 mod fonts;
 mod goto_point;
+mod gpu_backend;
 mod image_browser;
 mod image_detail;
 mod image_menu;
@@ -833,35 +834,15 @@ impl App {
             platform::macos::set_dock_icon(app_icon::DOCK_ICON_PNG);
         }
 
-        // Step 2: Raw wgpu setup. Pick the backend per platform: DX12 on
-        // Windows (pairs with the DirectManipulation integration), Metal on
-        // macOS, Vulkan elsewhere. A single hardcoded backend would leave the
-        // surface uncreatable on the others.
-        let backends = if cfg!(target_os = "windows") {
-            wgpu::Backends::DX12
-        } else if cfg!(target_os = "macos") {
-            wgpu::Backends::METAL
-        } else {
-            wgpu::Backends::VULKAN
-        };
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(|e| format!("Could not create the window's GPU surface: {e}"))?;
-
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))
-        .map_err(|e| format!("Could not find a GPU adapter for the window: {e}"))?;
-
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .map_err(|e| format!("Could not create the GPU device: {e}"))?;
+        // Step 2: Raw wgpu setup, on the platform's backends in order of
+        // preference: Vulkan then DirectX 12 on Windows, Metal on macOS,
+        // Vulkan elsewhere (`gpu_backend`).
+        let gpu_backend::WindowGpu {
+            surface,
+            adapter,
+            device,
+            queue,
+        } = gpu_backend::open_window_gpu(window.clone())?;
 
         let size = window.inner_size();
         let mut surface_config = surface

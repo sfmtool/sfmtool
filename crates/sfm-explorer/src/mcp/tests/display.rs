@@ -24,8 +24,8 @@ fn set_reconstruction_display_leaves_the_fields_it_was_not_given() {
 
 /// `point_style` goes out on the scene read and comes back through
 /// `set_reconstruction_display`: a node with no patch data opens as dots, takes
-/// patches and dots again, logs each change in the Scene panel's words, and
-/// reports what it holds.
+/// patches, squares and dots again, logs each change in the Scene panel's
+/// words, and reports what it holds.
 #[test]
 fn point_style_round_trips_through_set_reconstruction_display() {
     let (mut state, mut viewer) = two_reconstructions();
@@ -34,7 +34,7 @@ fn point_style_round_trips_through_set_reconstruction_display() {
     assert!(scene["scene"][1]["display"].get("show_patches").is_none());
 
     let rows = state.action_log.entries().count();
-    for asked in ["patches", "dots"] {
+    for asked in ["patches", "squares", "dots"] {
         // The reply is the scene entry `get_scene` reports, rendered from the
         // node, so reading it back is reading what the node now holds.
         let entry = call(
@@ -55,11 +55,15 @@ fn point_style_round_trips_through_set_reconstruction_display() {
         .collect();
     assert_eq!(
         logged,
-        ["Point style of beta: Patches", "Point style of beta: Dots"]
+        [
+            "Point style of beta: Patches",
+            "Point style of beta: Squares",
+            "Point style of beta: Dots"
+        ]
     );
 }
 
-/// A style other than the two, or a `show_patches`, is refused at the parse,
+/// A style other than the three, or a `show_patches`, is refused at the parse,
 /// so nothing else in the call is applied.
 #[test]
 fn set_reconstruction_display_refuses_an_unknown_point_style() {
@@ -70,7 +74,7 @@ fn set_reconstruction_display_refuses_an_unknown_point_style() {
         "set_reconstruction_display",
         json!({ "reconstruction_label": "beta", "point_style": "both", "visible": false }),
     );
-    assert!(error.0.contains("dots or patches"), "{error}");
+    assert!(error.0.contains("dots, squares or patches"), "{error}");
     let error = refused_call(
         &mut state,
         &mut viewer,

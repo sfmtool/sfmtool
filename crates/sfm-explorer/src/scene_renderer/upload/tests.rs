@@ -2693,10 +2693,13 @@ fn patch_liveness_marks_the_slots_of_deleted_points() {
         center: [0.0; 3],
         w: 1.0,
         u_halfvec: [0.1, 0.0, 0.0],
-        _pad0: 0.0,
+        height_min: 0.0,
         v_halfvec: [0.0, 0.1, 0.0],
         atlas_layer: 0,
         point_index,
+        height_max: 0.0,
+        measured: 0,
+        _pad0: 0,
     };
     let instances = [instance(40), instance(41), instance(42)];
     let deleted: std::collections::HashSet<u32> = [3, 40].into_iter().collect();
@@ -3505,6 +3508,7 @@ fn the_patch_upload_names_its_stages_with_detail_on() {
             "scan",
             "atlas",
             "tiles",
+            "heights",
             "instances",
             "buffers",
         ],
@@ -4366,4 +4370,195 @@ fn a_point_has_a_patch_frame_when_its_u_is_nonzero() {
     sync(&mut r, &device, &queue, RECON, &loaded);
     assert_eq!(surfel_bits(&r), [true, false, true, true, true, true]);
     assert_eq!(surfel_bits(&r), rule, "the packing follows the shared rule");
+}
+
+// ── measured patch surfaces ─────────────────────────────────────────────
+
+/// Give `recon`'s points a patch surface at resolution `r`: point `i` takes
+/// `statuses[i]` and the height codes `codes(i)`, row-major.
+fn with_patch_surface(
+    mut recon: SfmrReconstruction,
+    r: usize,
+    statuses: &[sfmtool_core::PatchSurfaceStatus],
+    codes: impl Fn(usize) -> Vec<i8>,
+) -> SfmrReconstruction {
+    let n = statuses.len();
+    let mut heights = ndarray::Array3::<i8>::zeros((n, r, r));
+    for i in 0..n {
+        let row = codes(i);
+        assert_eq!(row.len(), r * r);
+        for (k, &c) in row.iter().enumerate() {
+            heights[[i, k / r, k % r]] = c;
+        }
+    }
+    let observations = recon.point_set.tracks.len();
+    recon.point_set.patch_surface = Some(Arc::new(sfmtool_core::PatchSurfaceColumns {
+        resolution: r,
+        height_codes_y_x: heights,
+        visibility_y_x_bits: Array2::<u8>::from_elem((observations, (r * r).div_ceil(8)), 0xff),
+        status: ndarray::Array1::from_iter(statuses.iter().map(|&s| s as u8)),
+    }));
+    recon
+}
+
+/// A 4 x 4 ramp of codes with one texel excluded: codes from -20 to 40 in
+/// steps of 4, the excluded texel at index 5.
+fn ramp_codes() -> Vec<i8> {
+    (0..16)
+        .map(|k| if k == 5 { -128 } else { (k as i8) * 4 - 20 })
+        .collect()
+}
+
+/// A measured patch is marched with its codes and the range of its included
+/// heights; a texel whose bitmap carries no colour is excluded from both; an
+/// unmeasured patch, and a measured one at infinity, are drawn flat.
+#[test]
+fn only_a_finite_measured_patch_is_marched_with_its_height_range() {
+    use sfmtool_core::PatchSurfaceStatus::{Measured, Unmeasured};
+    let recon = with_patches(demo(4), 4, &[true; 4], None, None);
+    let mut recon = with_patch_surface(
+        recon,
+        4,
+        &[Measured, Unmeasured, Measured, Measured],
+        |_| ramp_codes(),
+    );
+    // The highest texel of point 2 (index 15, code 40) has no colour.
+    let mut bitmaps = (**recon.point_set.patch_bitmaps_y_x_rgba.as_ref().unwrap()).clone();
+    bitmaps[[2, 3, 3, 3]] = 0;
+    recon.point_set.patch_bitmaps_y_x_rgba = Some(Arc::new(bitmaps));
+    recon.point_set.points[3].w = 0.0;
+    let bitmaps = recon.point_set.patch_bitmaps_y_x_rgba.clone().unwrap();
+    let marched = |i| super::patches::marched_surface(&recon.point_set, i, &bitmaps);
+    let height = |code: i8| sfmtool_sfmr_format::decode_patch_height(code).unwrap();
+
+    let first = marched(0).expect("a measured patch is marched");
+    assert_eq!(first.codes, ramp_codes());
+    assert_eq!(first.height_range, (height(-20), height(40)));
+
+    assert_eq!(marched(1), None, "an unmeasured patch is drawn flat");
+    assert_eq!(marched(3), None, "a patch at infinity is drawn flat");
+
+    let third = marched(2).expect("a measured patch is marched");
+    assert_eq!(third.codes[15], -128, "a texel with no colour is excluded");
+    assert_eq!(third.codes[..15], ramp_codes()[..15]);
+    assert_eq!(third.height_range, (height(-20), height(36)));
+}
+
+/// A patch surface at another resolution than the bitmaps draws every patch
+/// flat rather than reading past a row.
+#[test]
+fn a_patch_surface_at_another_resolution_is_drawn_flat() {
+    use sfmtool_core::PatchSurfaceStatus::Measured;
+    let recon = with_patches(demo(2), 4, &[true; 2], None, None);
+    let recon = with_patch_surface(recon, 2, &[Measured, Measured], |_| vec![0; 4]);
+    let bitmaps = recon.point_set.patch_bitmaps_y_x_rgba.clone().unwrap();
+    assert_eq!(
+        super::patches::marched_surface(&recon.point_set, 0, &bitmaps),
+        None
+    );
+}
+
+/// A measured patch whose every texel is excluded is still marched, with a
+/// range the march never hits: it draws no texel, as the format says.
+#[test]
+fn a_measured_patch_with_no_included_texel_draws_nothing() {
+    use sfmtool_core::PatchSurfaceStatus::Measured;
+    let recon = with_patches(demo(1), 4, &[true], None, None);
+    let recon = with_patch_surface(recon, 4, &[Measured], |_| vec![-128; 16]);
+    let bitmaps = recon.point_set.patch_bitmaps_y_x_rgba.clone().unwrap();
+    let surface =
+        super::patches::marched_surface(&recon.point_set, 0, &bitmaps).expect("still marched");
+    assert!(surface.codes.iter().all(|&c| c == -128));
+    assert_eq!(surface.height_range, (0.0, 0.0));
+}
+
+/// The height atlas is the grid of the colour atlas in one signed byte per
+/// texel when a patch is marched, and a single texel when none is.
+#[test]
+fn the_height_atlas_shares_the_colour_atlas_grid() {
+    use sfmtool_core::PatchSurfaceStatus::{Measured, Unmeasured};
+    let (device, queue) = device();
+    let present = [true, true, false, true, true];
+    let flat = with_patches(demo(present.len()), 16, &present, None, None);
+    let measured = with_patch_surface(
+        flat.clone(),
+        16,
+        &[Measured, Unmeasured, Measured, Measured, Unmeasured],
+        |i| vec![(i as i8) * 10; 256],
+    );
+    let mut r = SceneRenderer::new();
+
+    r.upload_patches(&device, &queue, RECON, &measured, &SILENT);
+    let patch = bundle(&r).patch.as_ref().expect("patches");
+    let height = &patch.height_texture;
+    assert_eq!(height.format(), wgpu::TextureFormat::R8Sint);
+    assert_eq!(
+        (
+            height.width(),
+            height.height(),
+            height.depth_or_array_layers()
+        ),
+        (
+            patch.atlas_texture.width(),
+            patch.atlas_texture.height(),
+            patch.atlas_texture.depth_or_array_layers(),
+        ),
+    );
+
+    r.upload_patches(&device, &queue, RECON, &flat, &SILENT);
+    let height = &bundle(&r).patch.as_ref().expect("patches").height_texture;
+    assert_eq!((height.width(), height.height()), (1, 1));
+}
+
+/// The atlases are kept only while the patch surface column is the same, by
+/// pointer, as the bitmaps are: a new surface rebuilds them.
+#[test]
+fn a_new_base_rebuilds_the_patch_atlas_when_the_patch_surface_changes() {
+    use sfmtool_core::PatchSurfaceStatus::Measured;
+    let (device, queue) = device();
+    let before = with_patch_surface(
+        with_patches(demo(4), 4, &[true; 4], None, None),
+        4,
+        &[Measured; 4],
+        |_| ramp_codes(),
+    );
+    let mut r = SceneRenderer::new();
+    r.upload_patches(&device, &queue, RECON, &before, &SILENT);
+    let atlas = bundle(&r).patch.as_ref().unwrap().atlas_texture.clone();
+
+    // The same surface column, points moved: the atlases are kept.
+    let moved = with_points_moved(before.clone());
+    assert_eq!(
+        r.upload_patches(&device, &queue, RECON, &moved, &SILENT),
+        Uploaded::Reused
+    );
+    assert_eq!(bundle(&r).patch.as_ref().unwrap().atlas_texture, atlas);
+
+    // A new surface column over the same bitmaps: rebuilt.
+    let resurfaced = with_patch_surface(moved, 4, &[Measured; 4], |_| vec![0; 16]);
+    assert_eq!(
+        r.upload_patches(&device, &queue, RECON, &resurfaced, &SILENT),
+        Uploaded::Built(4)
+    );
+    assert_ne!(bundle(&r).patch.as_ref().unwrap().atlas_texture, atlas);
+}
+
+/// Squares draws every patch as its square and Patches marches the measured
+/// ones: the style of the node reaches the shaders as `patch_surfaces`, and
+/// both draw patches where Dots draws none.
+#[test]
+fn the_patches_style_alone_marches_the_measured_surfaces() {
+    use crate::scene::PointStyle;
+    let recon = with_patches(demo(2), 4, &[true; 2], None, None);
+    let mut node = crate::scene::SceneNode::from_path(std::path::Path::new("/a.sfmr"), recon);
+    for (style, as_patches, surfaces) in [
+        (PointStyle::Dots, false, false),
+        (PointStyle::Squares, true, false),
+        (PointStyle::Patches, true, true),
+    ] {
+        node.point_style = style;
+        let display = NodeDisplay::of(&node, None, 1.0);
+        assert_eq!(display.points_as_patches, as_patches, "{style:?}");
+        assert_eq!(display.patch_surfaces, surfaces, "{style:?}");
+    }
 }

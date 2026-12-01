@@ -49,6 +49,9 @@ pub(super) struct PatchResources {
     /// so pointer equality here is an exact answer to "are these the same
     /// tiles", and the answer is yes for every edit the viewer has.
     pub(crate) uploaded_bitmaps: Arc<Array4<u8>>,
+    /// The patch surface column the height atlas was written from, held by
+    /// pointer as the bitmaps are, or `None` for a point set without one.
+    pub(crate) uploaded_surface: Option<Arc<sfmtool_core::PatchSurfaceColumns>>,
     /// The point each instance slot was packed from, in slot order.
     ///
     /// The other half of that question. The atlas is compacted over the points
@@ -61,6 +64,11 @@ pub(super) struct PatchResources {
     /// that GPU memory, which is the whole point of per-node resources.
     #[allow(dead_code)]
     pub(crate) atlas_texture: wgpu::Texture,
+    /// The height atlas, on the colour atlas's grid: each measured patch's
+    /// height codes, which the patch surface pipeline marches through. Held
+    /// for the reason `atlas_texture` is.
+    #[allow(dead_code)]
+    pub(crate) height_texture: wgpu::Texture,
     /// Per-recon `PatchUniforms` — the atlas grid it carries is per-recon, so
     /// the buffer is too, even though the camera half of it is global.
     pub(crate) uniform_buffer: wgpu::Buffer,
@@ -173,6 +181,10 @@ pub(crate) struct NodeDisplay {
     /// Composed once, by `app.rs`'s per-frame mirror, so the two passes cannot
     /// disagree about which of them draws a point.
     pub(crate) points_as_patches: bool,
+    /// Whether the style is Patches, which draws a measured patch surface as
+    /// that surface, where Squares draws it as its flat square. Read only
+    /// where `points_as_patches` is on.
+    pub(crate) patch_surfaces: bool,
     /// Sub-toggle of `show_points`, applied in the point shader so instance
     /// indices (and therefore pick ids) stay unfiltered.
     pub(crate) show_points_at_infinity: bool,
@@ -195,7 +207,8 @@ impl NodeDisplay {
             // Patches draws dots instead: a surfel drawn at no opacity would
             // still write depth and pick ids where nothing shows, and its dot
             // would be left out for it.
-            points_as_patches: node.point_style == PointStyle::Patches && patch_opacity > 0.0,
+            points_as_patches: node.point_style.draws_patches() && patch_opacity > 0.0,
+            patch_surfaces: node.point_style == PointStyle::Patches,
             show_points_at_infinity: node.show_points_at_infinity,
             interactive: node.interactive,
             tint: node.tint,
@@ -212,6 +225,7 @@ impl Default for NodeDisplay {
             show_points: true,
             show_camera_images: true,
             points_as_patches: true,
+            patch_surfaces: true,
             show_points_at_infinity: true,
             interactive: true,
             tint: NodeTint::Original,
