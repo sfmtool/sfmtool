@@ -8,8 +8,11 @@ recording can be replayed both by an agent calling the Python API and by an
 agent calling the viewer's MCP tools, so every recorded edit has a Python call
 and an MCP tool call that take the same parameters; the point-index map of each
 step is part of the record; a point can be identified without its index, by its
-3D position or by an image and a pixel in it; images are identified by name.
-Not decided: everything under [Open questions](#open-questions), which includes
+3D position or by an image and a pixel in it; images are identified by name; a
+recording stores every point reference as a query (an image name and a pixel,
+or a position and a radius) and never as an index; and the Python bindings and
+the MCP handlers resolve such a reference to a point index themselves, so an
+edit call takes point references. Not decided: everything under [Open questions](#open-questions), which includes
 the names this draft uses for the feature, the file and its records.
 
 ## Purpose
@@ -62,6 +65,19 @@ A recording has three uses:
 5. **Images are identified by name.** The name is the image name of
    [GLOSSARY.md](../GLOSSARY.md) § "Image names": the path relative to the
    workspace that `images/names.json.zst` holds.
+6. **A recording stores a point reference as a query, never as an index.** The
+   query has one of two forms: an image name and a pixel coordinate in that
+   image, which is one of the point's observations; or a position and a
+   radius.
+7. **The call resolves the reference.** The Python bindings and the MCP
+   handlers translate a query-based point reference into a point index for
+   the operation. An edit call therefore takes point references and resolves
+   them itself, and whoever replays a recording does no lookup of their own.
+
+Decision 3 was made before decisions 6 and 7 and stands as decided.
+[What the maps are for](#what-the-recorded-maps-are-for) says what the maps do
+in a recording whose records hold no index, and whether they are still wanted
+there is listed for the maintainer under [Open questions](#open-questions).
 
 The rest of this draft is proposal. Each part says what it rests on in the code
 and the specs as they stand.
@@ -105,13 +121,16 @@ its own current actor when the entry is written
 
 A recording stores, for each edit, the operation the edit resolved to and that
 operation's parameters. It does not store the gesture. A brush stroke depends
-on the 3D view, the window size and which points were drawn; the list of point
-indexes it deleted does not. With the resolved operation, a replay needs no
+on the 3D view, the window size and which points were drawn; the set of points
+it deleted does not. With the resolved operation, a replay needs no
 window, and the two surfaces replay the same thing.
 
 The place to capture it is the `AppState` method, since that is the one call
 every source of an edit makes. The method knows the resolved parameters, and
-the version it pushes carries the map.
+the version it pushes carries the map. Where a parameter is a point, the
+method holds its index, and by decision 6 the recorder writes a point
+reference for it in place of the index, read from the value the edit was
+applied to ([How a record refers to a point](#how-a-record-refers-to-a-point)).
 
 An edit that runs on a background worker pushes its version when the task
 lands. Its record is written then, as its Action Log entry is. A cancelled
@@ -141,7 +160,7 @@ Python names from the binding sources that
 
 | Edit | MCP tool | Python call | Gap |
 |------|----------|-------------|-----|
-| Delete points (also the eraser brush's stroke) | `delete_point`, `delete_points` | `ER.delete_point(index)`, `ER.delete_points(indices)` | none |
+| Delete points (also the eraser brush's stroke) | `delete_point`, `delete_points` | `ER.delete_point(index)`, `ER.delete_points(indices)` | Both surfaces take indexes (the tool also a point ID); by decision 7 each has to accept point references, `delete_points` an array of them ([The argument for many points](#the-argument-for-many-points)) |
 | Delete image | `delete_camera_image` | `ER.materialize()`, then `SR.subset_by_image_indices(image_indices, drop_orphaned_points=True)` | The viewer's edit also renumbers the bench and drops measurements with an endpoint in the image; no one Python call does all of it or returns the map |
 | Delete measurement | `delete_measurement` | `SR.clone_with_changes(measurements=...)` replaces the whole section | No Python call deletes one row; `ER` has no binding of `with_measurements` |
 | Move camera | `move_camera_image` (`camera_image`, `world_from_camera` with `rotation_wxyz` and `translation`) | `ER.move_camera(image, quaternion_wxyz, translation)` | Same world-from-camera pose under different parameter names; Python takes the image index only |
@@ -149,7 +168,7 @@ Python names from the binding sources that
 | Add image to tracks | `add_camera_image_to_tracks` (`camera_image`) | `ER.add_image_to_tracks(image, images, *, …)` | The tool's documented call names the image only; the settings are varied in the binding ([gui/edits/add-image-to-tracks.md](../gui/edits/add-image-to-tracks.md)) |
 | Bundle adjust | `bundle_adjust` (`release_focal`, `release_distortion`, `cameras`, `image_prior`, `schedule`, `free_points_cross`, …) | `ER.bundle_adjust(*, opt_f, opt_distortion, releases, image_prior, schedule, free_points_cross, …)` | The release flags have different names on the two surfaces |
 | Switch camera model | `switch_camera_model`, direct or with `proposal: true` | `ER.switch_camera_model(camera_model, *, cameras, coeff_count, theta_fit_deg, spline_domain_deg)` | The proposal form also retriangulates the camera's tracks, which Python cannot do in one call (next row) |
-| Retriangulate | `retriangulate_point`, `retriangulate_all_points` | none for a reconstruction; `sfmtool.reconstruction.triangulate_points` takes arrays | Core's `retriangulate_points` is not bound |
+| Retriangulate | `retriangulate_point`, `retriangulate_all_points` | none for a reconstruction; `sfmtool.reconstruction.triangulate_points` takes arrays | Core's `retriangulate_points` is not bound; `retriangulate_point` takes an index or a point ID and has to accept a point reference |
 | Refit all points | `refit_all_points` | `sfmtool.bench.refit_points(recon, images, *, …)` | The tool's documented call names the reconstruction only; the binding takes the fit's settings |
 | Refine all normals | `refine_all_normals` (`method`) | `sfmtool.bench.refine_normals(recon, images, *, method, …)` | The tool's documented call takes `method` only; the binding takes the step's settings too |
 | Prune covered observations | `prune_covered_observations` (`footprint_fraction`, `ratio`, `min_fine_radius_px`) | `ER.prune_covered_observations(*, footprint_fraction, ratio, min_fine_radius_px, min_observations)` | The tool has no `min_observations`, which is fixed at two on the wire ([gui/mcp-server.md](../gui/mcp-server.md) § "`prune_covered_observations`") |
@@ -160,15 +179,19 @@ Python names from the binding sources that
 | Create Track Here | `create_track_at_pixel` (`camera_image`, `pixel`) | `sfmtool.bench.build_track_at_pixel(…)`, then `commit` | Two Python calls for one tool; the tool reads the node's index files |
 | Find Nearby Tracks | `find_nearby_tracks` (`camera_image`, `pixel`, `commit`, `label`) | `sfmtool.bench.find_nearby_tracks(…)`, then `commit` for each new track | Several Python calls for one tool |
 | Commit a measurement | `commit_bench_measurement` | `sfmtool.bench.commit_measurement(edited, measurement, origin_row)` | none |
-| Bench steps on a track | the bench family: `create_bench_track`, `add_bench_track_observation`, `translate_bench_patch`, `tilt_bench_patch`, `set_bench_observation_verdict`, `fit_bench_track`, `fit_bench_track_normal`, … | `sfmtool.bench`: `create_track`, `add_observation`, `translate_patch`, `tilt_patch`, `set_verdict`, `fit`, `grown_plane_normal`, … | `resize_bench_shape` and `spin_bench_shape` have no Python step of their own name; the bench list has `shape_observation`. The viewer evaluates a track after every step with no call ([Bench steps](#bench-steps-and-the-live-evaluation)) |
+| Bench steps on a track | the bench family: `create_bench_track`, `add_bench_track_observation`, `translate_bench_patch`, `tilt_bench_patch`, `set_bench_observation_verdict`, `fit_bench_track`, `fit_bench_track_normal`, … | `sfmtool.bench`: `create_track`, `add_observation`, `translate_patch`, `tilt_patch`, `set_verdict`, `fit`, `grown_plane_normal`, … | `resize_bench_shape` and `spin_bench_shape` have no Python step of their own name; the bench list has `shape_observation`. `create_bench_track` and `create_bench_tracks` name points by index and have to accept point references. The viewer evaluates a track after every step with no call ([Bench steps](#bench-steps-and-the-live-evaluation)) |
 | Bench steps on a measurement | `create_bench_measurement`, `put_measurement_on_bench`, `set_bench_measurement_label`, `set_bench_measurement_distance`, `set_bench_measurement_endpoint` | `sfmtool.bench`: `start_measurement`, `put_measurement`, `set_measurement_label`, `set_stated_distance`, `set_measurement_endpoint` | With Auto-Commit ticked the viewer commits in the same version; Python commits with a second call |
 | Reframe (set or reset the display transform, `Align to…`) | `set_reconstruction_transform`, `set_reconstruction_transform_from_patch` | none; the transform is the viewer's | `Align to…` has no MCP tool and reads a second reconstruction |
 | Undo, redo, jump to a version | `undo`, `redo`, `jump_to_version` | none; Python has no history | [Cursor moves](#cursor-moves) |
 | Save | `save_reconstruction` | `SR.save(…)` | A viewer save that materialises pending point edits stamps `operation`, `tool` and `tool_version` on the value before it hashes it ([Verifying a replay](#proposal-verifying-a-replay)) |
 
-Three kinds of gap follow from the table, and decision 2 means the proposal has
-to close each one:
+Four kinds of gap follow from the table, and decisions 2 and 7 mean the
+proposal has to close each one:
 
+- **Point arguments.** Every call that names a point takes an index today: the
+  MCP tools a bare index or a point ID, the Python calls an index. Decision 7
+  makes each of them accept a point reference and resolve it
+  ([How a record refers to a point](#how-a-record-refers-to-a-point)).
 - **A missing call.** Retriangulation has no Python call on a reconstruction,
   `Align to…` has no MCP tool, and deleting one measurement, deleting an image
   with its bench and measurements, and scaling to the median measurement have
@@ -240,8 +263,8 @@ One record for each step, in a form that favours neither surface:
 | label | The version's label, the sentence the Edit History panel shows | `Version::label` |
 | point map | The step's `PointMap` | the step list |
 | measurement map | The step's `MeasurementMap` | the step list |
-| point references | For each point the parameters name: its index and its numbering-independent description ([below](#proposal-how-a-record-refers-to-a-point)) | new |
-| created points | The indexes the step created, in creation order | `CreatedPoints::indexes` |
+| point references | Not a field of its own: each point the parameters name is written there as a point reference, with its tolerance, and never as an index ([below](#how-a-record-refers-to-a-point)) | new |
+| created points | How many points the step created, and a point reference for each, in creation order ([Points created during the session](#points-created-during-the-session)) | `CreatedPoints`, the value after the step |
 | result hash | A hash of the value after the step ([Verifying a replay](#proposal-verifying-a-replay)) | `content_xxh128`, in part |
 | report | The numbers the edit reported, such as a bundle adjustment's residual before and after | the edit's report |
 
@@ -266,98 +289,324 @@ The maps of a long session are small. A point deletion's map is one `u32` for
 each deleted point, and a bulk edit's is a sorted list of holes with an entry
 for each addition ([gui/edit-history.md](../gui/edit-history.md) § "The maps").
 
-## Proposal: how a record refers to a point
+### What the recorded maps are for
 
-A record refers to a point in two ways at once.
+By decision 3 each record holds its step's `PointMap`. By decision 6 no record
+names a point by index, so a replay does not need a map to find the point an
+edit acts on. The maps are index statements about the recorded session's own
+versions, and they still serve three purposes:
 
-**The index.** The point's index in the version the step was applied to. Along
-a replay from the same starting file, with every step applied in order, the
-indexes are the same ones, because every step's renumbering is reproduced. The
-index is what both surfaces take: the MCP tools take a bare index or a point
-ID, and the Python calls take an index.
+- **Following a point across steps without a new query.** A reader who has
+  resolved a reference to an index in the version before step `k` learns from
+  the maps which index that point has after step `k + n`, or that a step
+  removed it. Without the maps the reader resolves a reference again in each
+  version, which needs each version's value and can fail where a keypoint or a
+  position moved.
+- **Checking a replay.** A replay computes its own map for each step and
+  compares it with the recorded one. Equal maps mean the step removed, replaced
+  and renumbered the same points. This check is exact and costs the size of
+  the edit, and it applies where a hash of the whole value is too strict
+  ([Verifying a replay](#proposal-verifying-a-replay)). It needs the surfaces
+  to return the map, which most do not today (above).
+- **Reading a recording with no reconstruction loaded.** The maps say how many
+  points each step removed and created, and which later record acts on a point
+  an earlier record created.
 
-**A numbering-independent description.** One or more of the point's
-observations, each as an image name and the keypoint in that image, and the
-point's position as `xyzw`, so a point at infinity is described by its
-direction ([STANDARDS.md](../STANDARDS.md#points-at-infinity-are-supported)).
+Whether these are worth keeping the maps in the record, now that no record
+holds an index for a map to translate, is a question for the maintainer
+([Open questions](#open-questions)).
 
-The description has two jobs:
+## How a record refers to a point
 
-- **A replay checks the index against it.** Before a replay applies a step, it
-  reads the point at the recorded index and compares its observations and
-  position with the description. If they do not match, the replay no longer
-  holds the value the recorded session held, and it stops, naming the step and the point. It
-  does not edit the point at that index.
-- **A recorded edit can be applied to, or compared with, another
-  reconstruction of the same images.** There the indexes mean nothing, and the
-  point is found by its description: the point with an observation at that
-  keypoint in that image, or the point nearest that position.
+Decisions 6 and 7 fix the outline of this section: a record holds a query, and
+the call that receives the query resolves it. The parts below that the
+decisions do not force are marked as proposals.
 
-The existing point ID does part of this and not all of it. `pt3d_{hash}_{index}`
-names a point by the content hash of a base and the point's row there
-([gui/goto-point.md](../gui/goto-point.md) § "The ID forms and the version
-graph"). It is independent of the session, but it resolves only where a loaded
-node has held content with that hash, so it cannot name a point in a different
-reconstruction, and it fails once a replay's values differ from the recorded
-ones by one bit. A record can carry the point ID as well. It does not replace
-the description.
+### The two forms
+
+- **The observation form.** An image name and a pixel coordinate in that
+  image. It names the point that has an observation in that image whose
+  keypoint is at that pixel, within a radius in pixels.
+- **The position form.** A position and a radius. It names the point whose
+  position is within the radius of the given one.
+
+A reconstruction stores every point with at least one observation
+([formats/sfmr-file-format.md](../formats/sfmr-file-format.md), the
+`tracks/observation_counts` constraint), and every observation's pixel in
+`tracks/keypoints_xy`, in both feature modes. So every point of a saved file
+has an observation form. Two values in memory are exceptions, and a recorder
+has to handle each:
+
+- A `sift_files` value read from a version 16 file may lack the keypoint
+  column until a save gathers it from the `.sift` files
+  ([formats/format-versions.md](../formats/format-versions.md) § "What a
+  version change consists of"). Its points have no pixel to write.
+- `SfmrReconstruction.subset_by_image_indices` with
+  `drop_orphaned_points=False` keeps points with no observation. The viewer's
+  own delete-image edit drops them, so this arises only for a value built
+  outside the viewer.
+
+For both, the position form is the only one available, or the recording
+refuses to start on such a value. Which is open.
+
+**A point at infinity** has a direction and no position: its `positions_xyzw`
+row has `w = 0` and a unit direction
+([STANDARDS.md](../STANDARDS.md#points-at-infinity-are-supported)). A distance
+in the world unit from it means nothing. This draft proposes that the position
+form takes the position as `xyzw`, and that for a `w = 0` row the radius is an
+angle between directions. The alternative is that a point at infinity has the
+observation form only. Either way a position-form query with `w = 1` never
+matches a point at infinity and one with `w = 0` never matches a finite point,
+so a direction is not compared with a position.
+
+### One point-reference type, one resolver
+
+*Proposal.* There is one point-reference type, accepted wherever a call takes
+a point, and one resolver, in `sfmtool-core`, that both surfaces call. The
+Python binding and the MCP handler convert their arguments to the type and
+call the resolver; neither holds matching logic of its own
+([STANDARDS.md](../STANDARDS.md#logic-lives-in-rust-not-in-python-wrappers)).
+
+The viewer already resolves a point argument in one place. `get_point` accepts
+what `goto_point::parse_point_query` accepts, a bare index or a
+`pt3d_<hash>_<index>` point ID, as a `PointQuery`, and resolves it through
+`resolve_point_query` ([gui/mcp-server.md](../gui/mcp-server.md) § "`list_camera_images` / `get_camera_image` / `get_camera_intrinsics` / `get_intrinsic_adjustments` / `get_point`",
+[gui/goto-point.md](../gui/goto-point.md) § "Implementation"). That resolver
+is the viewer's: it reads the scene's nodes and their version graphs, which a
+point ID needs and a core value does not have. The proposal relates the two
+this way:
+
+- The two query forms are resolved in core, against one reconstruction value
+  (an `EditedReconstruction`, so that pending point edits are seen).
+- In the viewer, `PointQuery` gains the two query forms beside `Index` and
+  `Qualified`, and `resolve_point_query` passes them to the core resolver for
+  the node the call names. A point argument then has four spellings on the
+  wire and one place that reads them.
+- In Python, a point argument accepts an index or a point reference. A point
+  ID stays a viewer form, since resolving one needs a version graph.
+
+**The index and the point ID stay accepted as arguments.** Decision 6 is about
+what a recording stores. A caller that is not replaying a recording, such as an
+agent that has just read an index from `get_point` or a script that computed a
+mask, keeps passing indexes. The existing point ID does not meet decision 6:
+`pt3d_{hash}_{index}` names a point by the content hash of a base and the
+point's row there ([gui/goto-point.md](../gui/goto-point.md) § "The ID forms
+and the version graph"), so it holds an index, it resolves only where a loaded
+node has held content with that hash, and it stops resolving once a replay's
+values differ from the recorded ones by one bit.
+
+A stored measurement's endpoint is also an image and a pixel, but it is
+resolved by another rule: `resolve_measurement_endpoint` finds the observation
+whose patch square holds the pixel
+([core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)).
+A point reference names the observation whose keypoint is at the pixel. The
+two are kept apart, and a measurement endpoint in a record stays an image name
+and a pixel with the measurement's own meaning.
+
+### Resolution is all or nothing
+
+*Proposal.* A call resolves every reference it was given before it changes
+anything. When any reference matches no point, or more than one, the call
+applies nothing and reports each failed reference with its position in the
+argument and the reason: the image name is not in the reconstruction, no
+observation in that image is within the radius, several are (with how many
+and the nearest two distances), no position is within the radius, or several
+are. This is the rule `delete_points` already follows for indexes: every index
+is checked before any point is deleted
+([gui/document-model.md](../gui/document-model.md) § "Two kinds of edit").
+
+Bad input is an error value, never a panic
+([STANDARDS.md](../STANDARDS.md#caller-input-never-panics)): a radius that is
+negative or not finite, a pixel or a position that is not finite, parallel
+arrays of different lengths, and an unknown image name each return an error
+that the binding raises as `ValueError` and the MCP handler answers as a tool
+error.
+
+Two references in one call that resolve to the same point count once, as an
+index named twice does in `delete_points` today.
+
+### The resolver as a call of its own
+
+*Proposal.* The resolver is also available without an edit: a Python function
+and an MCP tool that take a list of point references and answer, for each one,
+the index it resolves to in the given reconstruction, or why it does not. It
+changes nothing. A caller uses it to see what an edit would act on before
+making it. Run over the references of a recording against another
+reconstruction of the same images, the same answer says which recorded edits
+can be applied there and which cannot.
+
+For a reconstruction with many points the resolver needs an index over the
+observations of each image and one over the positions, built once per value
+and not per call. `sfmtool-core` has a k-d tree over 3D points
+([core/spatial/point-cloud-index.md](../core/spatial/point-cloud-index.md)).
+Whether the per-image lookup is a k-d tree over keypoints or a grid, where the
+indexes are cached, and how a point edit updates them are for the step that
+builds the resolver.
+
+### The argument for many points
+
+A stroke of the eraser brush can delete thousands of points
+([gui/edits/eraser-brush.md](../gui/edits/eraser-brush.md)), so the shape of a
+many-point argument matters. Two shapes, with their consequences:
+
+- **Parallel arrays.** In Python, the observation form is a list of image
+  names with an `(N, 2)` array of pixels, and the position form an `(N, 4)`
+  `xyzw` array, each with one radius for the call or an `(N,)` array of radii.
+  This matches how the bindings already pass per-point data: the getters
+  return `keypoints_xy` as `(M, 2)` `float32`, `positions_xyzw` as `(N, 4)`,
+  and `track_image_indexes` and `track_point_indexes` as index columns
+  ([python-bindings.md](../python-bindings.md) § "Reconstruction array
+  getters"), and those arrays are read-only, so a caller that builds
+  references from them indexes or copies and does not write into them.
+  `image_names` builds a new list on each read, so a caller reads it once
+  outside a loop. Arrays cannot mix the two forms in one argument, so a call
+  takes two groups, one for each form, and either may be empty.
+- **A list of objects.** Each reference is one object naming its form:
+  `{"camera_image": "images/IMG_0042.jpg", "pixel": [412.5, 230.0]}` or
+  `{"position_xyzw": [1.2, 0.4, 3.1, 1.0], "radius": 0.01}`. The forms mix
+  freely and each can carry its own radius. JSON has no arrays of typed
+  numbers, so on the wire this is the natural shape, and it repeats the image
+  name for every point: a 5,000-point stroke in one image repeats one string
+  5,000 times.
+
+This draft proposes the list of objects for MCP, with a grouped variant that
+names an image once and lists its pixels, and parallel arrays for Python, with
+the record stored in the grouped form. Whether Python also accepts the list of
+dicts, so that a record's parameters pass to either surface as they stand
+([One record per edit](#proposal-one-record-per-edit)), is open: accepting
+only arrays means a Python replay converts each record's references, which is
+a reshaping and not a lookup, so decision 7 holds either way.
+
+The MCP surface is not a data channel
+([gui/mcp-server.md](../gui/mcp-server.md) § "Non-goals"). A point-reference
+argument of thousands of entries is an input and not a returned array, but the
+resolver tool's answer for the same list is thousands of rows, so it needs the
+paging or the size limit `find_points` has.
 
 ### Tolerances
 
-Matching a description is not an equality test, and what counts as a match is
-open:
+By decision 6 the position form carries a radius, and this draft proposes that
+the observation form carries one too. The tolerance is part of the reference
+and so part of every edit call that takes one, whoever makes the call. What
+the radii are, and their defaults, is open:
 
-- **Keypoints move.** A refit moves each point's keypoints to where the
-  photographs place them ([core/bench/refit-points.md](../core/bench/refit-points.md)),
-  a bench fit moves one track's, and a camera model switch followed by a
-  retriangulation changes positions but not keypoints. Within one replay the
-  recorded keypoint is the keypoint at that step, so the check can be exact
-  whenever the steps before it reproduced bit for bit. Against another
-  reconstruction it needs a radius in pixels.
-- **Positions move.** A bundle adjustment moves every point, and a bake or a
-  scale to the median measurement moves, rotates or scales all of them at
-  once. A position recorded before such a step is in another coordinate frame
-  than a value after it. Within a replay the check compares the position at
-  the same step. Against another reconstruction the two have to be aligned
-  first, and the scale has to be known, before a distance means anything.
-- **A point may have no usable observation in common.** A point seen in two
-  images of which one was deleted, or a `sift_files` reconstruction whose
-  observations are feature indexes into `.sift` files that were extracted
-  again, leaves less to match on. How many observations a description holds,
-  and which, is open.
+- **The observation form's radius is in pixels of the named image.** A
+  recorder writes the keypoint the observation had in the version the edit
+  was applied to. In a replay whose earlier steps reproduced that version bit
+  for bit the keypoint is equal, so the radius can be zero. Zero makes any
+  difference in a solver step before it a failure to resolve, so a small
+  radius, well under the spacing between keypoints, is the alternative. In a
+  transfer to another reconstruction of the same images the keypoints were
+  detected or refined separately, and the radius has to be of the order of
+  that difference, which is open and may need measuring.
+- **Keypoints move during a session.** A refit moves each point's keypoints to
+  where the photographs place them
+  ([core/bench/refit-points.md](../core/bench/refit-points.md)), and a bench
+  fit moves one track's. A reference is written against the version its edit
+  was applied to, so in a replay this is no difference. It matters to a reader
+  who resolves a reference against a version other than the one it was
+  written for.
+- **The position form's radius is in the reconstruction's world-space unit**,
+  the scene's own unit where the file names none
+  ([GLOSSARY.md](../GLOSSARY.md), **world-space unit**), or an angle for a
+  point at infinity (above). A bundle adjustment moves every point, and a bake
+  or a scale to the median measurement moves, rotates or scales all of them at
+  once, so a position is only comparable with the version it was read from. In
+  a replay that is the version the call resolves against. In a transfer the
+  two reconstructions have to be aligned and brought to one scale first, and
+  the radius is then a judgement about how well they agree.
+- **The radius is stored with the reference or supplied by the caller.** A
+  recorder can write the radius an exact replay needs, and a transfer then
+  overrides it for the whole recording. Or a record stores no radius for the
+  observation form and each call states one. The first keeps a record's
+  parameters complete; the second keeps a recording from stating a tolerance
+  that is wrong for most of its uses.
 - **Several points can match.** Two points can have observations within the
-  radius of one keypoint. The rule for a description that matches more than one
-  point, or none, has to be stated: this draft proposes that a replay stops and
-  a transfer to another reconstruction reports the step as not applied.
+  radius of one pixel. By the all-or-nothing rule the call fails and
+  says so. Whether a caller may ask for the nearest match in place of a
+  failure is open, and for a replay this draft proposes that it may not.
 
-## Proposal: points created during the session
+### Which form a recorder writes
 
-A point the session created has no index in the starting file. The proposal is
-to identify it by the step that created it and its ordinal among the points
-that step created, and to carry it forward through the recorded maps like any
-other point.
+Open, with the consequences of each choice:
 
-The history already records this for the edit that creates points today: the
-commit of a bench track that came off no point stores a `CreatedPoints` with
-the indexes it created in creation order
-([gui/edit-history.md](../gui/edit-history.md) § "The version graph"), and the
-point ID of such a point is the edit's content hash with the point's place
-among that edit's creations. The recording's form differs in one respect: it
-names the step by its place in the recording, not by `point_edit_hash`. That
-hash covers the base's content hash, the observations and the triangulated
-position ([core/reconstruction/edited-reconstruction.md](../core/reconstruction/edited-reconstruction.md)
-§ "Hashes"), so it changes when a replay's base differs by one bit. The step
-and the ordinal do not.
+- **Which form.** The observation form does not change under a bundle
+  adjustment, a bake or a scale, and it is the form another reconstruction of
+  the same images can match without being aligned. The position form does not
+  depend on any one image staying in the reconstruction, and it is the only
+  form for a point with no pixel (above). This draft proposes the observation
+  form wherever the point has a keypoint. Writing both forms for every point
+  gives a reader a second way to find the point, and then the resolver needs a
+  rule for a reference whose two forms disagree.
+- **Which observation.** A point has one observation for each image that sees
+  it. Candidates: the point's reference observation where it stores one
+  (`tracks/reference_observations`), else the first in image order; or the
+  observation in the image the person was looking through when the edit was
+  made, which says more about the session and is not always defined.
+- **How many observations.** One observation resolves the point in a replay. A
+  reference that carries several survives the deletion of an image in a
+  transfer, and lets a resolver require that they agree on one point, which
+  catches a wrong match. It also multiplies the size of a 5,000-point record,
+  and needs a rule for references whose observations resolve to different
+  points: fail, or take the majority.
 
-Whether an edit that creates points always creates them in the same order on
-both surfaces has to be checked for each such edit. *Find Nearby Tracks*
-commits several new points in one version, and the Python replay commits them
-one call at a time.
+## Points created during the session
+
+A point the session created has no index in the starting file. If records
+named points by index, such a point would need a name of its own, such as the
+step that created it and its ordinal among that step's creations. Under
+decision 6 no point is named by an index, and a created point is named like
+any other: once the step has run, the point has observations, and a later
+record that acts on it holds one of them as an image name and a pixel.
+
+So a later edit needs no step-and-ordinal scheme. Two smaller needs
+remain, and this draft proposes meeting them with the record's own fields and
+no separate naming scheme:
+
+- **Saying which points a step created.** The record of a creating step lists
+  a point reference for each point it created, in creation order, read from
+  the value after the step. A reader then knows that a later record's
+  reference names a point this step made, without resolving anything. The
+  history holds the indexes for this today: a commit of a bench track that
+  came off no point stores a `CreatedPoints`
+  ([gui/edit-history.md](../gui/edit-history.md) § "The version graph").
+- **Checking a replay's creations.** A replay resolves each listed reference
+  in its own value after the step. A reference that does not resolve means
+  the replay created a different point.
+
+A point ID for a created point, the edit's content hash with the point's place
+among the edit's creations, is not used in a record, for the reason given
+above for point IDs in general: `point_edit_hash` covers the base's content
+hash ([core/reconstruction/edited-reconstruction.md](../core/reconstruction/edited-reconstruction.md)
+§ "Hashes"), so it changes when a replay's base differs by one bit.
+
+A point created and then acted on within one version has no value in which to
+resolve a reference between the two. *Find Nearby Tracks* commits several new
+points in one version, and a Python replay commits them one call at a time, so
+whether both surfaces create them in the same order still has to be checked
+for each such edit.
 
 ## Proposal: verifying a replay
 
 A replay should be able to confirm, step by step, that it holds the value the
 session held.
+
+**What detects a replay that has diverged.** A record holds no index, so there
+is no check of an index against a description. Four things take its place,
+the first of which follows from decisions 6 and 7 and the rest of which are
+proposed:
+
+- **A reference that does not resolve.** A step whose point reference matches
+  no point, or several, applies nothing and reports it
+  ([Resolution is all or nothing](#resolution-is-all-or-nothing)). The replay
+  stops at that step and names the reference. This catches a missing or moved
+  point. It does not catch a reference that resolves to one point which is not
+  the recorded one, which a radius larger than the keypoint spacing allows.
+- **The step's map.** The replay's map for the step equals the recorded one
+  ([What the recorded maps are for](#what-the-recorded-maps-are-for)).
+- **The step's created points.** Each reference the record lists for a created
+  point resolves in the replay's value after the step.
+- **The result check below**, a hash or a summary of the value after the step.
 
 **What exists.** A reconstruction's content hash is `content_xxh128`: an XXH128
 digest over the section hashes for the metadata, the cameras, the rigs and
@@ -468,9 +717,14 @@ forty images is one entry. Whether the recording keeps the folded form or
 every value is open. Continuous navigation (orbit, pan, zoom) and hover are
 not logged and would not be recorded.
 
-A selected point in a context record uses the same point reference as an edit
-record, so that "the point that was selected before the delete" can be found
-in another reconstruction too.
+A selected point in a context record is written as a point reference, as in
+an edit record and never as an index, so that "the point that was selected
+before the delete" can be found in another reconstruction too. The Action Log
+entry itself names the point by its point ID (`Selected point {pt3d_id}`), so
+the recorder writes the reference from the selected index and the value at
+the cursor, not from the entry's text. A context record is not replayed, so
+its reference is resolved only by a reader who asks, through the resolver
+call.
 
 ## Storage and container
 
@@ -612,10 +866,35 @@ words this draft uses are proposals:
 - Whether a replay may continue after a step whose check failed, and how it
   reports that.
 
-**Point references.** The tolerances listed under
-[Tolerances](#tolerances): the pixel radius, how positions are compared across
-a change of scale or alignment, how many observations a description holds, and
-the rule for no match and for several.
+**The maps, for the maintainer.** Decision 3 puts each step's point map in the
+record, and it was made before decisions 6 and 7. Records now hold no index.
+Are the maps still wanted in the record, for the purposes listed under
+[What the recorded maps are for](#what-the-recorded-maps-are-for), or should
+a recording hold none? The same question applies to the measurement maps,
+which this draft added beside them.
+
+**Point references.**
+
+- The radii and their defaults, whether a radius is stored with the reference
+  or supplied by the caller, and the position form of a point at infinity
+  ([Tolerances](#tolerances), [The two forms](#the-two-forms)).
+- Which form a recorder writes, which observation, and how many
+  ([Which form a recorder writes](#which-form-a-recorder-writes)).
+- What a recording does with a value whose points have no pixel or no
+  observation ([The two forms](#the-two-forms)).
+- The name of the type, of the resolver call and tool, and of the argument
+  keys; `camera_image`, `pixel`, `position_xyzw` and `radius` in this draft
+  are placeholders. The viewer's code already uses "point reference" for a
+  `PointQuery` and has a `PointRef` type that pairs a node with an index, so
+  the new type's name has to be told apart from both.
+- The many-point argument: whether Python accepts the list of objects as well
+  as parallel arrays, and the grouped form on the wire
+  ([The argument for many points](#the-argument-for-many-points)).
+- Whether a call may ask for the nearest match in place of a failure when
+  several points match.
+- Whether every call that takes a point accepts a reference, the read tools
+  included (`get_point`, `select_point`, `set_view`), or only the calls a
+  recording can hold.
 
 **Verification.** Which hash is recorded after a step, what it covers, and
 whether solver steps are compared with a tolerance, backed by a snapshot, or
@@ -659,21 +938,33 @@ on the open questions.
    shared operation and parameter names first, and record them in
    [GLOSSARY.md](../GLOSSARY.md). Tests: for each edit, the MCP tool and the
    Python call run on the demo scene with the same parameters give values with
-   the same `content_xxh128` and the same map.
+   the same `content_xxh128` and the same map. The calls that take a point
+   gain point references in step 3.
 2. **Keep the parameters and the actor with each step.** The history's step
    list gains, for each step, the operation name, its parameters and the
    actor, in memory only. `get_reconstruction_history` reports them and the
    step's maps. Tests: each `AppState` edit stores the parameters it ran with;
-   the eraser brush's stroke stores `delete_points` with its indexes and
-   nothing about the view; a step taken over MCP stores `mcp`.
-3. **Point references.** A core function that describes a point (observations
-   as image name and keypoint, position as `xyzw`) and one that finds the
-   point matching a description in a value, with the tolerances as options,
-   bound to Python. Tests: every point of each checked-in ground truth is
-   found again by its own description; a description taken before a bundle
-   adjustment is found after it within the stated tolerance; a description
-   with no match and one with two matches are reported as such; a point at
-   infinity is described and found by its direction.
+   the eraser brush's stroke stores `delete_points` with its points and
+   nothing about the view; a step taken over MCP stores `mcp`. The points are
+   held as indexes in memory until step 3 gives them a reference form.
+3. **Point references.** In `sfmtool-core`: the point-reference type with its
+   two forms, a function that writes the reference of a point of a value, and
+   the resolver, which resolves a list of references against a value all or
+   nothing and reports each failure. Bound to Python as a call of its own and
+   offered as an MCP tool. Then every edit call that takes a point accepts
+   references on both surfaces, `ER.delete_points` and `delete_points` an
+   array of them, through that one resolver. Tests: every point of each
+   checked-in ground truth resolves to itself from the reference written for
+   it, in both forms, at radius zero; an observation-form reference written
+   before a bundle adjustment resolves to the same point after it, and a
+   position-form one does not; a list with one reference that matches nothing
+   and one that matches two points changes nothing and reports both, with
+   their places in the list; a point at infinity resolves by its observation
+   and, if the angle form is kept, by its direction, and never from a `w = 1`
+   query; a negative or non-finite radius, an unknown image name and arrays
+   of unequal length raise `ValueError` in Python and answer as tool errors
+   over MCP; a 5,000-reference `delete_points` gives the same value and map as
+   the same call by index; an index and a point ID are still accepted.
 4. **Measure determinism.** Run each solver edit on the ground truths at
    several thread counts, and on x86 and arm64 in CI, and record which give
    equal hashes. This decides the verification rule, and belongs in a
@@ -691,13 +982,16 @@ on the open questions.
    on the demo scene writes one edit record for each version; an undo and a
    new edit leave the discarded step in the recording; a write that fails is
    reported and the edit still lands.
-7. **Replay.** A Python replay and an MCP replay of a recording, each checking
-   point references before a step and the result after it. Tests: both replays
-   of a recorded demo-scene session reach the recorded final value; a
-   recording whose starting file was changed stops at the first step whose
-   point reference does not match, naming it; a replay that omits the undone
+7. **Replay.** A Python replay and an MCP replay of a recording, each passing
+   a record's point references to the edit call as they are and checking the
+   step's map, its created points and the result after it. Tests: both replays
+   of a recorded demo-scene session reach the recorded final value; no record
+   of the recording holds a point index; a recording whose starting file was
+   changed stops at the first step whose point reference does not resolve,
+   naming the reference and the reason; a replay that omits the undone
    steps reaches the same value as one that repeats them.
-8. **Transfer to another reconstruction.** Apply a recording's point edits to
-   a second reconstruction of the same images by point reference, reporting
-   each step as applied or not. This step is the least defined and may become
+8. **Transfer to another reconstruction.** Run the resolver call over a
+   recording's point references against a second reconstruction of the same
+   images, with a transfer's radii, and apply the edits whose references all
+   resolve, reporting each step as applied or not. This step is the least defined and may become
    a draft of its own.
