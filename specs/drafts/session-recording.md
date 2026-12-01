@@ -21,9 +21,10 @@ radius 0; and a record refers to a stored distance measurement by its two
 endpoints, each an image name and a pixel; a measurement reference marks an
 absent endpoint as absent, orders its two endpoints, treats an endpoint in
 every respect as the observation form of a point reference, and carries the
-measurement's stored label; a recording holds no measurement-row map; and
+measurement's stored label; a recording holds no measurement-row map;
 `get_measurement` and `select_measurement` accept a measurement reference, so
-that the calls are consistent. Stated by the maintainer as a preference, not
+that the calls are consistent; and a recording is a directory inside the
+workspace, where its `.sfmr` files are saved. Stated by the maintainer as a preference, not
 yet confirmed as a decision, and adopted here: the position form always uses
 the point's homogeneous coordinates `xyzw`. Not decided: everything under
 [Open questions](#open-questions), which includes the names
@@ -127,6 +128,10 @@ A recording has three uses:
     also applies that sentence, as a principle of the proposal and not as a
     decision, to every call that names a point or a measurement
     ([One shape for every call](#one-shape-for-every-call)).
+19. **A recording is a directory inside the workspace.** The `.sfmr` files it
+    holds, the starting file and any snapshots, are saved there, so that they
+    refer to the workspace's images and `.sift` files as any `.sfmr` in the
+    workspace does ([Storage and container](#storage-and-container)).
 
 Beside these, the maintainer has stated a preference that the draft adopts and
 that is not yet a firm decision: the position form always uses the point's
@@ -1142,66 +1147,186 @@ call.
 
 ## Storage and container
 
-Where a recording is stored and in what container is not decided. The
-project's own formats are ZIP archives with zstd-compressed entries and XXH128
-section hashes ([formats/archive-container.md](../formats/archive-container.md)),
-and [formats/format-versions.md](../formats/format-versions.md) governs any new
-format or any change to one. Three options:
+Decision 19: a recording is a directory inside the workspace. The `.sfmr`
+files it holds, the starting file and any snapshots, are saved there, so that
+they refer to the workspace's images and `.sift` files as any `.sfmr` in the
+workspace does. In the maintainer's words, "the recordings should go in a
+directory inside the workspace, so the .sfmr files saved there can reference
+the images and sift files appropriately".
 
-**A. A new container format beside the `.sfmr`.** One archive holding a
-metadata entry, the records, and the starting file and snapshots either
-embedded or named by path and content hash.
+### Why a directory inside the workspace
 
-- It would be the project's sixth format. [STANDARDS.md](../STANDARDS.md#every-file-format-has-the-same-io-shape)
-  then applies: a format crate, `read_`, `read_…_metadata`, `write_` and
-  `verify_` in `sfmtool.fileio`, validation in the format crate, a version
-  constant, `sfm ws upgrade` support and a spec under `specs/formats/` written
-  to stand alone.
-- The container's rules were made for columnar data written once. A recording
-  grows one record at a time over hours. The archive has to be either
-  rewritten at intervals or written at the end, and a viewer that exits
-  abnormally before the end loses the recording. The `.sift` incremental
-  extraction draft proposes append-only chunks for a similar need
+A `.sfmr` file does not hold its photographs or its `.sift` files. It refers
+to them through the workspace
+([workspace/workspace.md](../workspace/workspace.md) § "Workspace References
+in `.sfmr` Files"):
+
+- **The workspace.** The file's metadata records the workspace under a
+  `workspace` key, with a `relative_path` from the file's own directory, an
+  `absolute_path`, and a copy of the workspace's feature settings. A reader
+  resolves the workspace in three steps, each accepted only where the
+  directory holds `.sfm-workspace.json`: the relative path joined to the
+  file's directory, then the absolute path, then a search upward from the
+  file's directory. The function is `resolve_workspace_dir`
+  ([formats/archive-io-crate.md](../formats/archive-io-crate.md)).
+- **The images.** Every name in `images/names.json.zst` is an image name,
+  "relative to the workspace directory, not relative to the `.sfmr` file", so
+  an image resolves to `{resolved_workspace}/{image name}`.
+- **The `.sift` files**, for a `sift_files` reconstruction. Each is at
+  `{workspace}/{image_parent}/{feature_prefix_dir}/{image_basename}.sift`,
+  with the `feature_prefix_dir` taken from the file's own metadata.
+
+A `.sfmr` saved anywhere under the workspace root resolves all three by the
+existing rules, at any depth. [workspace/workspace.md](../workspace/workspace.md)
+§ "Reconstruction Output" says "`.sfmr` reconstruction files can be placed
+anywhere within the workspace", and `sfmr/` at the root is "a default
+convention, not a requirement". A save measures the relative path from the
+directory the file is written to (`SfmrReconstruction::measured_workspace_path`,
+[gui/saving.md](../gui/saving.md) § "Materialise on save"), so a file in a
+recording's directory records the path up to the root from there. If the
+workspace is later moved or copied whole, the relative path still holds, and
+if it does not, the upward search finds the root from any directory under
+it. So a recording's directory needs nothing new, whatever it is called and
+however deep it is.
+
+A `.sfmr` saved outside the workspace resolves its images and `.sift` files
+only while its recorded absolute path still names the workspace, which stops
+being true when either is moved to another machine. That is the case the
+decision avoids. It also excludes the two alternatives this section used to
+list: a single container file that can sit anywhere, and a section inside the
+saved `.sfmr`, which could not hold the starting file that decision 1 asks
+for.
+
+Two things the earlier comparison said about a directory still hold. Every
+record can be on disk as soon as it is written, so a viewer that exits
+abnormally loses nothing already written. And the starting file and the
+snapshots are ordinary `.sfmr` files, which need no new reader.
+
+### A recording needs a workspace
+
+It follows that a reconstruction with no workspace cannot be recorded as the
+decision describes.
+
+- **A file whose workspace does not resolve.** The viewer can open one:
+  [gui/saving.md](../gui/saving.md) says a file whose workspace directory is
+  gone "opens without photographs, as an `embedded_patches` file with
+  thumbnails and bitmaps can". Such a node has no workspace to put a
+  recording's directory in. Whether recording is refused for it, with a
+  sentence saying why, or the person is asked for a workspace, is open.
+- **Demo data.** *Load Demo Data* writes the demo scene as a workspace in the
+  system temporary directory and opens its `demo.sfmr`, and that directory is
+  deleted when the viewer exits ([gui/saving.md](../gui/saving.md) § "The
+  commands", [demo-scene.md](demo-scene.md) § "Load Demo Data"). A recording
+  of the demo node made inside that workspace is deleted with it. A test can
+  use it within one run. A person who wants to keep such a recording needs
+  the workspace written somewhere that lasts, which is open.
+
+### What the decision leaves open
+
+**The directory's names.** The workspace has no mandatory structure beyond its
+marker file. Its named directories are conventions: `sfmr/` for
+reconstructions, `matches/` and `tvg-matches/` for matches, the feature
+directories beside the images, and `.sfm-mipmaps/` at the root for a cache
+that can be deleted
+([workspace/workspace.md](../workspace/workspace.md) § "Workspace Directory
+Layout"). As naming proposals: a `recordings/` directory at the workspace
+root, plain like `sfmr/` because a recording is data and not a cache, and one
+directory for each recording inside it, named as `sfm solve` names its
+outputs in `sfmr/`, a date, a two-digit counter and a label
+(`20250115-00-frames_1-50`). Whether a recording may be put elsewhere under
+the root, as a `.sfmr` may, is part of the same question.
+
+**The files inside a recording's directory, besides the `.sfmr` files.** What
+form the records take is open:
+
+- **One file or one for each step.** One append-only file keeps the records
+  in order and is one thing to read. A file for each step makes a partly
+  written record easy to detect and discard, and makes thousands of small
+  files in a long session.
+- **The repository's archive conventions or plain text.** The project's
+  formats are ZIP archives with zstd-compressed entries and XXH128 section
+  hashes ([formats/archive-container.md](../formats/archive-container.md)).
+  They suit columnar data written once and verified by hash; a recording
+  grows one record at a time, so an archive would be rewritten at intervals
+  or written at the end, and the `.sift` incremental extraction draft
+  proposes append-only chunks for a similar need
   ([sift-incremental-extraction-amendment.md](sift-incremental-extraction-amendment.md)).
+  A plain text form, such as one JSON object on each line, can be appended
+  to, and a person or an agent can read it with no tool. It has no hash
+  unless one is added, and a many-point record (5,000 point references) is
+  large as text.
+- **Whether [formats/format-versions.md](../formats/format-versions.md)
+  governs it.** That spec is written for the five formats that each have a
+  format crate, and [STANDARDS.md](../STANDARDS.md#every-file-format-has-the-same-io-shape)
+  asks every such format for `read_`, `read_…_metadata`, `write_` and
+  `verify_` in `sfmtool.fileio`, validation in the format crate and `sfm ws
+  upgrade` support. The workspace also holds plain JSON files that carry a
+  version of their own and are not among the five, `.sfm-workspace.json`
+  being one ([workspace/workspace.md](../workspace/workspace.md) §
+  "Versions"). Whether the records are a sixth format under those rules or a
+  versioned workspace file beside them is open. Either way the records need
+  a version, because a recording is read by later releases than the one that
+  wrote it.
 
-**B. A directory in the workspace.** A directory holding an append-only record
-file, with the starting file and the snapshots as ordinary `.sfmr` files in it
-or beside it.
+**The starting file: copied or referred to.** Decision 19 says the `.sfmr`
+files a recording holds are saved in its directory. It does not say whether a
+recording must hold its own copy of the starting file when that file already
+sits in the workspace.
 
-- Every record is on disk as soon as it is written, so a crash loses nothing.
-- Snapshots are `.sfmr` files and need no new reader.
-- A directory is not one file to give to someone, has no whole-recording hash,
-  and the record file is still a new format with a version of its own, though
-  not a container format.
+- A copy makes the recording's directory complete as far as `.sfmr` files go,
+  and nothing done to the original affects it. The largest reconstruction
+  measured is 1,354 MB in memory, of which 1,189 MB are thumbnails and patch
+  bitmaps ([gui/document-model.md](../gui/document-model.md) § "The history
+  budget"). A minimal copy, as *Save As Minimal* writes
+  ([gui/saving.md](../gui/saving.md) § "Save As Minimal"), drops those two
+  columns and can be rendered again from the photographs, but then its
+  `content_xxh128` is not the starting value's, and the bitmaps a replay
+  renders can differ by the one level of pixel difference above.
+- A reference, a workspace-relative path with the file's `content_xxh128`,
+  avoids the copy. Nothing protects the file: a later *Save* in the viewer
+  writes over the node's own path, and a person can delete or move it. The
+  content hash lets a replay detect a changed file before it starts and
+  refuse; it cannot bring the file back.
 
-**C. A section inside the saved `.sfmr`.** The saved file carries the records
-of the session that produced it.
+**Moving or copying a recording.** Its `.sfmr` files refer to the workspace's
+images and, in `sift_files` mode, its `.sift` files, and to the index files
+an edit read. A recording copied into another workspace replays only if that
+workspace holds the same images under the same image names, and for edits
+that read them the same `.sift` and index files. A `.sfmr` records per-image
+hashes (`image_file_hashes`, or `sift_content_hashes` in `sift_files` mode),
+so a mismatch can be detected. What a tool that exports a recording has to
+gather, and whether there is one, is open.
 
-- It changes the `.sfmr` format, so it takes a new `.sfmr` version and
-  everything [formats/format-versions.md](../formats/format-versions.md) lists
-  for one.
-- A decision is needed on whether the section is inside `content_xxh128`. If
-  it is, two files with the same reconstruction and different histories hash
-  differently, and point IDs change with the history.
-- It cannot hold the starting file, so decision 1 would be met only by a
-  reference to it, and a session that is never saved has nowhere to record.
+**The workspace's other tools.** Two things about a directory of `.sfmr`
+files inside the workspace:
 
-The existing rules do not decide between A and B. They are a reason against
-C: decision 1 asks for the starting file in the recording, and a `.sfmr`
-holding another whole `.sfmr` is outside what its format describes.
+- **`sfm ws upgrade`** "walks the tree for `.sfmr`, `.matches`, `.camrig` and
+  `.kdf` files" and rewrites each file below the current version at its own
+  path ([cli/workspace/ws-upgrade-command.md](../cli/workspace/ws-upgrade-command.md)
+  § "What it does"). So as it stands it converts the starting file and the
+  snapshots inside a recording. A rewrite at a new format version gives the
+  file a new `content_xxh128`, since the hash covers the metadata and a write
+  refreshes the format version in it
+  ([core/reconstruction/edited-reconstruction.md](../core/reconstruction/edited-reconstruction.md)
+  § "Hashes"). A recording that names its files by hash, or stores a result
+  hash for each step, then no longer agrees with its own files. Whether the
+  upgrade skips recordings, converts them and rewrites the hashes the records
+  hold, or leaves a recording readable only by the releases that read its
+  `.sfmr` version is open, and the read window
+  ([formats/format-versions.md](../formats/format-versions.md) § "The read
+  window") bears on the last of these.
+- **Other listings.** The workspace spec describes no command that lists or
+  cleans a workspace's `.sfmr` files; its "Cleanup" section covers feature
+  directories only, which are deleted by hand
+  ([workspace/workspace.md](../workspace/workspace.md) § "Cleanup"). A person
+  browsing the workspace sees snapshot files as reconstructions, and the
+  viewer opens one as it opens any `.sfmr`. *Build Index Files* on such a
+  node would write its `.kdf` and `.matches` files beside the snapshot,
+  inside the recording
+  ([GLOSSARY.md](../GLOSSARY.md) § "Files beside a reconstruction"). Whether
+  a recording's directory is marked so that tools leave it alone is open.
 
-**The starting file.** Embedding it makes the recording complete by itself.
-Referring to it by path and `content_xxh128` avoids a copy, and the replay
-verifies the hash before it starts. The largest reconstruction measured is
-1,354 MB in memory, of which 1,189 MB are thumbnails and patch bitmaps
-([gui/document-model.md](../gui/document-model.md) § "The history budget"). A
-minimal copy, as *Save As Minimal* writes
-([gui/saving.md](../gui/saving.md) § "Save As Minimal"), drops those two
-columns and can be rendered again from the photographs, but then its
-`content_xxh128` is not the starting value's, and the bitmaps a replay renders
-can differ by the one level of pixel difference above.
-
-**Snapshots.** How large a snapshot is follows from the same numbers: a full
+**Snapshots.** How large a snapshot is follows from the numbers above: a full
 `.sfmr` or a minimal one. When one is taken is open. Candidates: at each save,
 where the viewer already writes the value; after each step that runs a solver;
 at an interval of steps or of time; and at the end. A snapshot at each save
@@ -1209,11 +1334,11 @@ costs nothing extra if the recording refers to the saved file by hash, and
 nothing protects that file from being overwritten by the next save unless the
 recording keeps its own copy.
 
-**The files an edit reads.** A recording that refers to the photographs, the
-`.sift` files and the index files by workspace path and hash stays small and
-depends on the workspace staying as it was. *Build Index Files* and *Build SIFT
-Files* write those files during a session, so a replay has to rebuild them or
-find them unchanged.
+**The files an edit reads.** A recording refers to the photographs, the
+`.sift` files and the index files through the workspace it is in, which keeps
+it small and makes it depend on the workspace staying as it was. *Build Index
+Files* and *Build SIFT Files* write those files during a session, so a replay
+has to rebuild them or find them unchanged.
 
 ## Turning recording on and off
 
@@ -1224,7 +1349,8 @@ open. The questions:
   on gives a recording of the session nobody planned to keep. It also writes
   to disk in every session and needs a rule for where and for how long
   recordings are kept.
-- Where it starts from. A recording needs the starting file, so starting one
+- Where it starts from. A recording needs a workspace to be put in (decision
+  19). It also needs the starting file, so starting one
   on a node with edits not on disk means writing that value first, or
   recording from the version on disk with the steps already in the history,
   which the step list still holds, but without their parameters.
@@ -1259,7 +1385,8 @@ words this draft uses are proposals:
 - One item of a recording: *record*, with *edit record* for a step and
   *context record* for the rest. *Entry* is the Action Log's word, and *step*
   the history's word for what lies between two versions.
-- The file and its extension, if option A or B is chosen.
+- The directory that holds recordings, each recording's own directory, and
+  the records file in it ([Storage and container](#storage-and-container)).
 - The operation names and parameter names shared by the two surfaces, and
   which existing names change to match
   ([One record per edit](#proposal-one-record-per-edit)).
@@ -1355,9 +1482,27 @@ when a recording is read.
 are recorded as one or as every value
 ([Context records](#proposal-context-records)).
 
-**Storage.** The container, where the starting file and snapshots live, when
-a snapshot is taken, and how the photographs and the files beside the
-reconstruction are referred to ([Storage and container](#storage-and-container)).
+**Storage.** What decision 19 leaves open, each with its consequences under
+[What the decision leaves open](#what-the-decision-leaves-open):
+
+- The name of the directory that holds recordings and of each recording's own
+  directory; `recordings/` and the `sfm solve` output pattern are proposals.
+- The form of the records: one file or one for each step, the archive
+  conventions or plain text, and whether they are a format under
+  `format-versions.md` or a versioned workspace file.
+- Whether the starting `.sfmr` is copied into the recording's directory or
+  referred to where it is, and that only a content hash guards a file that is
+  referred to.
+- What a recording moved or copied to another workspace needs with it.
+- Whether `sfm ws upgrade`, which today would rewrite the `.sfmr` files
+  inside a recording and so change their content hashes, skips recordings,
+  converts them with their records, or leaves them.
+- Whether a recording's directory is marked so that other tools and the
+  viewer's file builds leave its `.sfmr` files alone.
+- What recording does for a reconstruction whose workspace does not resolve,
+  and for demo data, whose workspace is deleted when the viewer exits
+  ([A recording needs a workspace](#a-recording-needs-a-workspace)).
+- How large a snapshot is and when one is taken.
 
 **Controls.** Everything under
 [Turning recording on and off](#turning-recording-on-and-off).
@@ -1450,12 +1595,20 @@ on the open questions.
    equal hashes. This decides the verification rule, and belongs in a
    measurements file beside the spec ([TEMPLATE.md](../TEMPLATE.md)
    § "Measurement files").
-5. **The record and its container.** Decide the open storage questions. Write
-   the format spec, and, if it is a container format, the format crate with
-   the I/O shape [STANDARDS.md](../STANDARDS.md#every-file-format-has-the-same-io-shape)
-   requires. Tests: a recording written from a history reads back equal;
-   `verify_` refuses a changed entry; a recording with a context record a
-   reader does not know still replays.
+5. **The recording's directory and its records.** Decide the open storage
+   questions. Write the spec of the directory's layout and of the records,
+   and, if the records are a format under `format-versions.md`, the format
+   crate with the I/O shape
+   [STANDARDS.md](../STANDARDS.md#every-file-format-has-the-same-io-shape)
+   requires. Tests: a recording written from a history reads back equal; a
+   `.sfmr` saved in a recording's directory resolves its workspace, its
+   images and, for a `sift_files` reconstruction, its `.sift` files, at the
+   depth the layout puts it, and still does after the workspace is moved; a
+   record cut short by an interrupted write is detected and the records
+   before it still read; a recording with a context record a reader does not
+   know still replays; a recording is refused, with the reason, for a
+   reconstruction whose workspace does not resolve, if that is what is
+   decided.
 6. **Recording in the viewer.** The on and off controls, the mark shown while
    recording, the starting file, snapshots at the chosen times, and context
    records from the Action Log's entries. Tests: a session of each edit kind
