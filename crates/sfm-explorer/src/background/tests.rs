@@ -1008,8 +1008,8 @@ fn real_task(operation: Operation) -> RealTask {
                 _workspace: None,
             }
         }
-        // The drop, over the same node converted, one point marked measured
-        // so the drop has a point to clear.
+        // The drop, over a converted node with two points marked measured,
+        // so the drop has points to render again.
         "Drop patch surfaces" => {
             let state = crate::state::edits::tests::surfaced_state();
             let id = state.scene[0].id;
