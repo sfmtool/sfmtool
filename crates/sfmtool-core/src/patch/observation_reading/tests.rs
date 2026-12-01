@@ -500,9 +500,11 @@ fn refit_points_stores_a_measured_points_bitmap_and_readings_through_its_surface
 }
 
 /// A measured point whose reference observation does not see the centre
-/// texels has no colour there in its bitmap, so a run that renders it again
-/// through its surface keeps the colour the step's record gave it, the one a
-/// run without the surface stores, rather than storing black.
+/// texels has no colour there in its bitmap, so the step's record, whose
+/// bitmap the evaluation rendered through the surface, keeps the colour the
+/// point had, and a run that renders it again through its surface keeps that
+/// colour rather than storing black. A run without the surface stores the
+/// flat bitmap's centre.
 #[test]
 fn a_measured_point_whose_reference_does_not_see_its_centre_keeps_its_colour() {
     use crate::bench::{refine_normals, RefineNormalsOptions};
@@ -533,6 +535,8 @@ fn a_measured_point_whose_reference_does_not_see_its_centre_keeps_its_colour() {
             columns.visibility_y_x_bits[[j, i / 8]] &= !(1 << (i % 8));
         }
     });
+    let had = recon.point_set.points[p].color;
+    assert_ne!(had, [0, 0, 0]);
     let out = run(&recon);
     let set = &out.point_set;
     assert_eq!(
@@ -555,5 +559,5 @@ fn a_measured_point_whose_reference_does_not_see_its_centre_keeps_its_colour() {
             .index_axis(ndarray::Axis(0), p),
         "the bitmap was rendered again"
     );
-    assert_eq!(set.points[p].color, colour);
+    assert_eq!(set.points[p].color, had);
 }
