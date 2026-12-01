@@ -95,6 +95,8 @@ impl Command {
             Command::ProposeCameraModel { .. } => "propose_camera_model",
             Command::CancelCameraModelProposal { .. } => "cancel_camera_model_proposal",
             Command::ConvertToEmbeddedPatches { .. } => "convert_to_embedded_patches",
+            Command::ConvertToPatchSurfaces { .. } => "convert_to_patch_surfaces",
+            Command::DropPatchSurfaces { .. } => "drop_patch_surfaces",
             Command::GetBench { .. } => "get_bench",
             Command::GetBenchTrack { .. } => "get_bench_track",
             Command::CreateBenchCluster { .. } => "create_bench_cluster",
@@ -227,6 +229,12 @@ impl Command {
                 ..
             }
             | Command::ConvertToEmbeddedPatches {
+                reconstruction_label,
+            }
+            | Command::ConvertToPatchSurfaces {
+                reconstruction_label,
+            }
+            | Command::DropPatchSurfaces {
                 reconstruction_label,
             }
             // The one bench step that writes the reconstruction. Every other
@@ -446,6 +454,8 @@ impl Command {
             | Command::BakeReconstructionTransform { .. }
             | Command::ScaleReconstructionToMedianMeasurement { .. }
             | Command::ConvertToEmbeddedPatches { .. }
+            | Command::ConvertToPatchSurfaces { .. }
+            | Command::DropPatchSurfaces { .. }
             // The two bench steps whose row is an `Edit`, because each is one
             // (`specs/gui/edits/commit-track.md`, `specs/gui/measurement-view.md`).
             | Command::CommitBenchTrack { .. }

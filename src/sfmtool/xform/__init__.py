@@ -33,6 +33,7 @@ from ._find_points_at_infinity import (
 )
 from ._interface import Transform
 from ._localize_keypoints import LocalizeKeypointsTransform
+from ._patch_surfaces import DropPatchSurfacesTransform, ToPatchSurfacesTransform
 from ._point_filters import (
     RemoveIsolatedPointsFilter,
     RemoveLargeFeaturesFilter,
@@ -81,6 +82,8 @@ __all__ = [
     "SimilarityTransform",
     "SwitchCameraModelTransform",
     "ToEmbeddedPatchesTransform",
+    "ToPatchSurfacesTransform",
+    "DropPatchSurfacesTransform",
     "DropThumbnailsTransform",
     "DropPatchBitmapsTransform",
     "AddThumbnailsTransform",

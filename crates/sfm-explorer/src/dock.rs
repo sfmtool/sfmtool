@@ -1506,6 +1506,13 @@ impl TabContext<'_> {
         if let Some(id) = response.convert_to_embedded_patches {
             let _ = self.state.start_convert_to_embedded_patches(id);
         }
+        // Two more bulk edits on a worker, landing as the conversion's does.
+        if let Some(id) = response.convert_to_patch_surfaces {
+            let _ = self.state.start_convert_to_patch_surfaces(id);
+        }
+        if let Some(id) = response.drop_patch_surfaces {
+            let _ = self.state.start_drop_patch_surfaces(id);
+        }
         if let Some(id) = response.retriangulate_all_points {
             let _ = self.state.start_retriangulate_all_points(id);
         }

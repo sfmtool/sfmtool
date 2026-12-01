@@ -43,7 +43,7 @@ pub(crate) fn state() -> (AppState, ReconId) {
 }
 
 /// [`state`] over a reconstruction the caller has built or altered.
-fn state_of(recon: sfmtool_core::SfmrReconstruction) -> (AppState, ReconId) {
+pub(crate) fn state_of(recon: sfmtool_core::SfmrReconstruction) -> (AppState, ReconId) {
     let mut state = AppState::new();
     state.append_node(SceneNode::demo(recon));
     let id = state.selected_recon.expect("a selected reconstruction");

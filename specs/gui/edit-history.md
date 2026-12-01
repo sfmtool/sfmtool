@@ -229,8 +229,9 @@ this one ([edits/resect-image.md](edits/resect-image.md)).
 The edits of a whole reconstruction are on the **reconstruction row's context
 menu** instead, and act on the row right-clicked rather than on the selection:
 `Bundle Adjust...` ([edits/bundle-adjust.md](edits/bundle-adjust.md)),
-`Retriangulate All Points`, `Prune Covered Observations` and
-`Convert to Embedded Patches` ([scene-graph.md](scene-graph.md)).
+`Retriangulate All Points`, `Prune Covered Observations`,
+`Convert to Embedded Patches`, `Convert to Patch Surfaces` and `Drop Patch
+Surfaces` ([scene-graph.md](scene-graph.md)).
 
 ## The Edit History panel
 

@@ -125,13 +125,96 @@ which is never cancelled.
 
 Where the old value holds no surface, or the new one has no patch frame, the
 new one holds none, so an edit never gives a value a surface it did not hold.
-Holding patch surfaces is a mode of the value, which no edit enters:
+Holding patch surfaces is a mode of the value, which no edit enters and which
+the conversion below puts a value into and the drop below takes it out of:
 `bench::refine_normals` with the masked-plane normal as its step writes each
 surface it measures after this carry, in a value that holds patch surfaces
 only
 ([../bench/masked-plane-normal.md § The measured patch surface](../bench/masked-plane-normal.md#the-measured-patch-surface)).
 Where every row and status comes out as it was, the new value shares the old
 one's columns.
+
+**The conversion and the drop**, in
+[`patch_surfaces.rs`](../../../crates/sfmtool-core/src/reconstruction/patch_surfaces.rs),
+put a value into the mode and take it out, as `to_embedded_patches` puts one
+into embedded patches:
+
+```rust
+pub enum DroppedSurfaces { NothingElse, RenderedAgain, Cleared }
+
+impl SfmrReconstruction {
+    pub fn to_patch_surfaces(&self, progress: &Progress<'_>) -> Result<Self, ReconstructionError>;
+    pub fn drop_patch_surfaces(
+        &self,
+        photographs: Option<&[ProjectedImage<'_>]>,
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<(Self, DroppedSurfaces), ReconstructionError>;
+}
+```
+
+`to_patch_surfaces` gives every point an unmeasured patch surface: the default
+rows for a point with a patch surface, finite or at infinity, and zero rows for
+a point with none and its observations
+(`PatchSurfaceColumns::default_rows`), so every value it returns keeps the
+format's rules and the viewer and the readers treat it as the flat squares it
+held. Its resolution is that of the bitmaps a save writes
+(`PointSet::saved_patch_bitmap_resolution`), since the height field and the
+bitmap share one texel grid, and otherwise `default_bitmap_resolution`'s 24.
+Nothing else changes: the bitmaps and readings of an unmeasured point are
+those of its flat square, which they already are. It refuses, with
+`ReconstructionError::Unsupported`, a value with no patch frame, which a
+surface is stated against, in a sentence that names `sfm embed-patches` and
+`sfm xform --to-embedded-patches`, and a value that already holds patch
+surfaces, as `to_embedded_patches` refuses a value that already holds embedded
+patches. It requires the patch frame and not the `embedded_patches` feature
+source because that is the format's own presence rule for the surface. It is
+a pass over every point, so it takes a `Progress`: it counts the points under
+a `patch frames` stage and fills the columns under a `rows` stage, polls the
+cancel flag through the count and between the stages, and a cancelled call
+returns `ReconstructionError::Cancelled` with nothing built.
+
+`drop_patch_surfaces` discards the three columns, measured surfaces with them,
+so each patch is its flat square again, and refuses a value that holds none.
+A value without patch surfaces defines a point's stored bitmap and its
+observation readings as those of its flat square
+([formats/sfmr-file-format.md § A measured point](../../formats/sfmr-file-format.md#a-measured-point)),
+and a measured point's were made through its surface, so the drop makes them
+again for each point it leaves unmeasured that was measured:
+
+- **With photographs**, one view per image, it renders each such point's
+  bitmap again on its flat square from its reference observation, takes the
+  point's colour from the new bitmap's centre texel where that texel carries
+  colour, and reads each of its observations again, by the pass that makes
+  a point `--refine-normals` writes follow its surface (`render_and_read_again`
+  in [`observation_reading.rs`](../../../crates/sfmtool-core/src/patch/observation_reading.rs),
+  the body of `follow_measured_surfaces`), run once the surface is gone
+  (`DroppedSurfaces::RenderedAgain`).
+- **Without photographs**, or in a value with no inline keypoints to read
+  them at, it drops the bitmap column, keeping the reference observations,
+  as `to_embedded_patches` drops bitmaps rendered through frames it
+  replaced, and clears each such point's observation readings to
+  `ObservationReading::NOT_MEASURED`, the row of an observation nothing has
+  read (`DroppedSurfaces::Cleared`).
+- Where no point was measured, or the value stores neither bitmaps nor
+  readings, nothing else changes (`DroppedSurfaces::NothingElse`).
+
+The unmeasured points' rows are those of their flat squares already and are
+kept. The render counts its points through `progress` and polls its cancel
+flag, and a cancelled drop returns `ReconstructionError::Cancelled` with
+nothing built; a photograph that cannot be read is
+`ReconstructionError::Photograph`. Both return a new value from
+`clone_for_edit`, so neither carries the input's content hash. The Python
+bindings `SfmrReconstruction.to_patch_surfaces(progress=None)` and
+`drop_patch_surfaces(images=None, progress=None)` raise a refusal as
+`ValueError`, an unreadable photograph as `OSError` and a stop as
+`InterruptedError`; `sfm xform --to-patch-surfaces` and
+`--drop-patch-surfaces`
+([../../cli/reconstruction/xform/xform-command.md § Representation](../../cli/reconstruction/xform/xform-command.md#representation)),
+SfM Explorer's `Convert to Patch Surfaces` and `Drop Patch Surfaces`
+([../../gui/scene-graph.md](../../gui/scene-graph.md)) and the wire's
+`convert_to_patch_surfaces` and `drop_patch_surfaces`
+([../../gui/mcp-server.md](../../gui/mcp-server.md)) call them.
 
 ## The rule
 
@@ -344,6 +427,8 @@ with its point:
 | `sfm xform --localize-keypoints`, and the compaction `sfm embed-patches` runs | survivors named by `source_point_indexes`: each carried by the rule from its source, its observations matched by image |
 | `sfm xform --add-patch-bitmaps`, `--refine-keypoints` | render at the surface's resolution unless `resolution` is given, so every patch keeps its rows and status (`--refine-keypoints` moves keypoints, not frames); a given `resolution` other than the surface's leaves every patch unmeasured at it |
 | `sfm xform --drop-patch-bitmaps`, `--minimal` | kept |
+| `to_patch_surfaces`, and so `sfm xform --to-patch-surfaces` and Convert to Patch Surfaces | a value with none given every point unmeasured |
+| `drop_patch_surfaces`, and so `sfm xform --drop-patch-surfaces` and Drop Patch Surfaces | dropped, measured rows included; each measured point's bitmap and readings made again on its flat square, or cleared without photographs |
 
 `sfm merge` writes no patch frame, so a merged reconstruction holds no patch
 surface, whatever its inputs hold.
@@ -365,7 +450,9 @@ surface adds no case of its own:
   of each point they write through the flat square, as the bench's steps do,
   and then render each such point the carry rule leaves measured again
   through its surface in its new frame
-  ([The stored readings](#the-stored-readings)). A commit from the bench (a
+  ([The stored readings](#the-stored-readings)). `drop_patch_surfaces`
+  renders each point it leaves unmeasured that was measured again on its flat
+  square. A commit from the bench (a
   fit or a normal step, then *Commit*) writes the flat render, an
   approximation of the bitmap, since it holds no photographs.
 - **Kept**: every edit in the table above that moves patch frames without
@@ -380,7 +467,8 @@ surface adds no case of its own:
   scale keeps the rows too, so the two still agree.
 - **Dropped**, as without a surface: `to_embedded_patches`,
   `--localize-keypoints`, `--refine-keypoints bitmaps=false`,
-  `--drop-patch-bitmaps` and `--minimal`; and the
+  `--drop-patch-bitmaps`, `--minimal`, and `drop_patch_surfaces` without
+  photographs; and the
   bitmap row of a patch a conversion to a point at infinity clears is zero.
 
 ## The stored readings
@@ -404,8 +492,9 @@ surface adds no case of its own:
   Tracks, for the observations it adds, each over the default visibility row;
   and `--refine-normals`, Refine All Normals and `refit_points`, for each
   point they write that the carry rule leaves measured, with its bitmap
-  (`follow_measured_surfaces`). Each of these reads an unmeasured point on the
-  flat tile, as without a surface.
+  (`follow_measured_surfaces`); and `drop_patch_surfaces`, for each point it
+  leaves unmeasured that was measured, on its flat tile. Each of these reads an
+  unmeasured point on the flat tile, as without a surface.
 - **Written from the bench's evaluation**: a commit from the bench writes the
   rows its evaluation read through the flat square, which are the point's
   readings only where the point is unmeasured; so do `--refine-normals`,
@@ -419,7 +508,9 @@ surface adds no case of its own:
 - **Scores cleared or columns dropped**, as without a surface: a change of
   reference observation through `clone_with_changes` clears the point's
   scores, `sfm merge` clears every score, bitmaps at another resolution or
-  from another sampler drop the columns, and `sfm undistort` writes none.
+  from another sampler drop the columns, and `sfm undistort` writes none;
+  `drop_patch_surfaces` without photographs clears the rows of the points it
+  leaves unmeasured that were measured.
 
 The readings are those of the patch the point holds, its surface's render
 where it is measured and the flat square's where it is not

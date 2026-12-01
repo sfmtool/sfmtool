@@ -168,6 +168,32 @@ def _heavy_column_rows(
     ]
 
 
+def _sfmr_patch_surface_resolution(path: Path) -> int | None:
+    """The `R` of a `.sfmr`'s patch surfaces, or `None` where it holds none.
+
+    Read off the height field's entry name,
+    `points3d/patch_height_codes_y_x.{P}.{R}.{R}.int8.zst`, so nothing is
+    decompressed.
+    """
+    import zipfile
+
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+    for name in names:
+        if name.startswith("points3d/patch_height_codes_y_x."):
+            return int(name.split(".")[2])
+    return None
+
+
+def _patch_surface_row(resolution: int | None) -> tuple[str, str]:
+    """The row that says whether a reconstruction holds patch surfaces, the
+    mode `--to-patch-surfaces` converts it into, and at which resolution."""
+    return (
+        "Patch surfaces",
+        f"{resolution}x{resolution}" if resolution is not None else "no",
+    )
+
+
 def _absolute_path_text(workspace_info: dict) -> str:
     """A recorded absolute workspace path, or what an empty one means."""
     absolute = workspace_info.get("absolute_path", "unknown")
@@ -216,6 +242,7 @@ def print_sfmr_summary(path: Path, verbose: bool = False) -> None:
         ("Observations", f"{meta['observation_count']:,}"),
     ]
     rows.extend(_heavy_column_rows(*_sfmr_heavy_columns(path)))
+    rows.append(_patch_surface_row(_sfmr_patch_surface_resolution(path)))
     rows.append(("Image readings", _sfmr_readings_text(path)))
     if meta.get("rig_count"):
         rows.append(
@@ -659,6 +686,8 @@ def print_reconstruction_summary(
         recon.thumbnails_y_x_rgb is not None, recon.patch_bitmap_resolution
     ):
         click.echo(f"  {label}: {value}")
+    label, value = _patch_surface_row(recon.patch_surface_resolution)
+    click.echo(f"  {label}: {value}")
 
     # Image path summarization (optional dependency)
     try:

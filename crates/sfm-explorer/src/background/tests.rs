@@ -691,6 +691,8 @@ fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
     let table = [
         ("Bundle adjust", Slow, true, false),
         ("Convert to embedded patches", Slow, true, false),
+        ("Convert to patch surfaces", Slow, true, false),
+        ("Drop patch surfaces", Slow, true, false),
         ("Retriangulate all points", Slow, true, false),
         ("Refit all points", Slow, true, false),
         ("Refine all normals", Slow, true, false),
@@ -988,6 +990,37 @@ fn real_task(operation: Operation) -> RealTask {
                 id,
                 job: Some(job),
                 _workspace: Some(workspace),
+            }
+        }
+        // The conversion to patch surfaces, over the prune's node, which has a
+        // patch frame per point.
+        "Convert to patch surfaces" => {
+            let mut state = AppState::new();
+            state.append_node(crate::scene_graph::tests::prunable_node("/runs/run_a.sfmr"));
+            let id = state.scene[0].id;
+            let job = state
+                .convert_to_patch_surfaces_job(id)
+                .expect("the fixture has patch frames and no patch surface");
+            RealTask {
+                state,
+                id,
+                job: Some(job),
+                _workspace: None,
+            }
+        }
+        // The drop, over a converted node with two points marked measured,
+        // so the drop has points to render again.
+        "Drop patch surfaces" => {
+            let state = crate::state::edits::tests::surfaced_state();
+            let id = state.scene[0].id;
+            let job = state
+                .drop_patch_surfaces_job(id)
+                .expect("the fixture holds patch surfaces");
+            RealTask {
+                state,
+                id,
+                job: Some(job),
+                _workspace: None,
             }
         }
         // Every point re-solved, over the adjustment's own fixture: it needs

@@ -1593,6 +1593,91 @@ impl PySfmrReconstruction {
         Ok(Self::new(inner))
     }
 
+    /// This reconstruction holding patch surfaces, every point unmeasured,
+    /// as a new reconstruction.
+    ///
+    /// Each point with a patch surface gets the default rows (every texel
+    /// included at height ``0``, every visibility bit of its observations
+    /// ``1``), and a point with no patch surface zero rows, at the stored
+    /// bitmaps' resolution, or at :attr:`default_bitmap_resolution` without
+    /// stored bitmaps. In this mode ``sfmtool.bench.refine_normals`` with
+    /// ``method="masked_plane"`` stores each surface it measures.
+    /// ``progress``, a :class:`~sfmtool.ProgressCounter`, climbs toward the
+    /// point count; the call runs with the GIL released, and Ctrl+C stops it.
+    ///
+    /// Raises:
+    ///     ValueError: The reconstruction has no patch frames (embed its
+    ///         patches first, with :meth:`to_embedded_patches`), or already
+    ///         holds patch surfaces.
+    ///     InterruptedError: The call was stopped.
+    #[pyo3(signature = (*, progress = None))]
+    fn to_patch_surfaces(
+        &self,
+        py: Python<'_>,
+        progress: Option<crate::ProgressCounter>,
+    ) -> PyResult<Self> {
+        let recon = &self.inner;
+        let inner =
+            crate::signals::run_with_progress(py, progress, |p| recon.to_patch_surfaces(p))?
+                .map_err(reconstruction_err)?;
+        Ok(Self::new(inner))
+    }
+
+    /// This reconstruction holding no patch surfaces, as a new
+    /// reconstruction: every height field, status and visibility row is
+    /// discarded, **measured surfaces with them**, and each patch is its flat
+    /// square again.
+    ///
+    /// A measured point's stored bitmap and readings were made through its
+    /// surface. With ``images`` (one decoded image per image of the
+    /// reconstruction, or an :class:`ImagePyramidSet`) each such point's
+    /// bitmap, colour and observation readings are rendered and read again
+    /// on its flat square; without them the patch bitmap column is dropped,
+    /// the reference observations kept, and those points' readings cleared to
+    /// nothing measured. Every other point keeps its rows. ``progress``, a
+    /// :class:`~sfmtool.ProgressCounter`, climbs toward the count of points
+    /// rendered again; the call runs with the GIL released, and Ctrl+C stops
+    /// it.
+    ///
+    /// Returns ``(SfmrReconstruction, how)``, ``how`` being
+    /// ``"nothing_else"`` where no point was measured or the reconstruction
+    /// stores neither bitmaps nor readings, ``"rendered_again"`` or
+    /// ``"cleared"``.
+    ///
+    /// Raises:
+    ///     ValueError: The reconstruction holds no patch surfaces.
+    ///     OSError: A photograph could not be read.
+    ///     InterruptedError: The call was stopped.
+    #[pyo3(signature = (images = None, *, progress = None))]
+    fn drop_patch_surfaces(
+        &self,
+        py: Python<'_>,
+        images: Option<&Bound<'_, PyAny>>,
+        progress: Option<crate::ProgressCounter>,
+    ) -> PyResult<(Self, &'static str)> {
+        use sfmtool_core::camera::sampler::RegionPool;
+        use sfmtool_core::reconstruction::DroppedSurfaces;
+
+        let posed = crate::patches::views::PosedViews::from_reconstruction(&self.inner);
+        let pyramids = images
+            .map(|images| crate::patches::views::resolve_pyramids(&posed, images))
+            .transpose()?;
+        let views = pyramids
+            .as_ref()
+            .map(|pyramids| crate::bench::views_of(&posed, pyramids));
+        let recon = &self.inner;
+        let (inner, how) = crate::signals::run_with_progress(py, progress, |p| {
+            recon.drop_patch_surfaces(views.as_deref(), &RegionPool::for_kernel_call(), p)
+        })?
+        .map_err(reconstruction_err)?;
+        let how = match how {
+            DroppedSurfaces::NothingElse => "nothing_else",
+            DroppedSurfaces::RenderedAgain => "rendered_again",
+            DroppedSurfaces::Cleared => "cleared",
+        };
+        Ok((Self::new(inner), how))
+    }
+
     /// Decide every point with the point-or-bearing test and store it the way
     /// its verdict says, returning a new reconstruction and what changed.
     ///
@@ -2308,4 +2393,17 @@ fn noise_to_py(
         ),
     )?;
     Ok(dict.into_any().unbind())
+}
+
+/// A conversion's refusal as the Python exception it is raised as.
+fn reconstruction_err(e: sfmtool_core::reconstruction::ReconstructionError) -> PyErr {
+    use sfmtool_core::reconstruction::ReconstructionError;
+    let message = e.to_string();
+    match e {
+        ReconstructionError::Cancelled => pyo3::exceptions::PyInterruptedError::new_err(message),
+        ReconstructionError::Photograph(_) | ReconstructionError::SiftRead { .. } => {
+            pyo3::exceptions::PyOSError::new_err(message)
+        }
+        ReconstructionError::Unsupported(_) => PyValueError::new_err(message),
+    }
 }

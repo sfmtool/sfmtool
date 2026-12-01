@@ -93,7 +93,8 @@ colour at its excluded texels and at the texels its reference observation
 does not see, and a point it measured none of is unmeasured
 ([../../core/bench/masked-plane-normal.md](../../core/bench/masked-plane-normal.md)
 § "The measured patch surface"). In one that holds none it measures none and
-adds none, turning each patch as Track View's entry does.
+adds none, turning each patch as Track View's entry does; the reconstruction
+row's `Convert to Patch Surfaces` converts it ([../scene-graph.md](../scene-graph.md)).
 
 When the refinement cannot run, `Refine All Normals` is drawn as a greyed entry
 rather than a submenu, as `Align to` is, since a submenu that does not open

@@ -882,10 +882,12 @@ impl DecodedViews {
     }
 }
 
+mod patch_surfaces;
 mod refine_all_normals;
 mod refit_all_points;
 mod switch_camera_model;
 
+pub(crate) use patch_surfaces::{drop_patch_surfaces_refusal, to_patch_surfaces_refusal};
 pub(crate) use refine_all_normals::{refine_refusal, RefineAllNormalsStep};
 pub(crate) use refit_all_points::refit_refusal;
 

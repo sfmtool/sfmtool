@@ -20,6 +20,7 @@ pub mod measurement_scale;
 pub mod minimal;
 pub mod move_camera;
 pub mod outermost_keypoint;
+mod patch_surfaces;
 pub mod point_correspondence;
 pub mod prune_covered;
 pub mod repeat_observations;
@@ -30,6 +31,8 @@ pub mod triangulation;
 pub use bundle_adjust::{
     bundle_adjust, BundleAdjustError, BundleAdjustOptions, BundleAdjustReport, CameraAdjustment,
 };
+
+pub use patch_surfaces::DroppedSurfaces;
 
 pub use move_camera::{move_camera, MoveCameraError, MoveCameraReport, ReprojectionSample};
 

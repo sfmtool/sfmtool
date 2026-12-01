@@ -387,6 +387,39 @@ impl Operation {
         quiet: false,
     };
 
+    /// One node given an unmeasured patch surface per point, the conversion
+    /// `sfm xform --to-patch-surfaces` runs
+    /// (`specs/core/reconstruction/patch-surface.md`).
+    ///
+    /// Cancellable because `SfmrReconstruction::to_patch_surfaces` polls the
+    /// flag through its count over the points and between its stages, and
+    /// hands back `ReconstructionError::Cancelled` with nothing built.
+    pub(crate) const TO_PATCH_SURFACES: Operation = Operation {
+        name: "Convert to patch surfaces",
+        cancellable: true,
+        kind: Kind::Edit,
+        queue: Queue::Slow,
+        locks: true,
+        quiet: false,
+    };
+
+    /// One node's patch surfaces dropped, its measured points rendered and
+    /// read again on their flat squares, as `sfm xform --drop-patch-surfaces`
+    /// does.
+    ///
+    /// Cancellable because the photographs are decoded with the flag polled
+    /// between them, and `SfmrReconstruction::drop_patch_surfaces` polls it
+    /// before it starts and through the render, and hands back
+    /// `ReconstructionError::Cancelled` with nothing built.
+    pub(crate) const DROP_PATCH_SURFACES: Operation = Operation {
+        name: "Drop patch surfaces",
+        cancellable: true,
+        kind: Kind::Edit,
+        queue: Queue::Slow,
+        locks: true,
+        quiet: false,
+    };
+
     /// Every point of one node re-solved from its own observations, at the
     /// poses and the lenses the value already holds
     /// (`specs/gui/edits/retriangulate-point.md`).
@@ -885,11 +918,13 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 29] = [
+    pub(crate) const ALL: [Operation; 31] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
         Operation::TO_EMBEDDED_PATCHES,
+        Operation::TO_PATCH_SURFACES,
+        Operation::DROP_PATCH_SURFACES,
         Operation::RETRIANGULATE_ALL_POINTS,
         Operation::REFIT_ALL_POINTS,
         Operation::REFINE_ALL_NORMALS,

@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and twenty-one tools. Twenty-six read -- twenty-five that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- eighty-seven
+One hundred and twenty-three tools. Twenty-six read -- twenty-five that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- eighty-nine
 write, six send input, one writes a file, and one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
 `type_text`, read and press the viewer's widgets the way a person's eyes, mouse
@@ -199,6 +199,8 @@ Quit does (§ "`quit`").
 | `propose_camera_model` | write | Open or refit a camera model proposal on one camera, as the Camera Intrinsics panel's *Switch Model…* does; no version |
 | `cancel_camera_model_proposal` | write | Drop the camera model proposal open on one reconstruction; no version |
 | `convert_to_embedded_patches` | write | Change one reconstruction's observations from `.sift` feature indexes to inline keypoints against a patch frame, on a worker thread |
+| `convert_to_patch_surfaces` | write | Give every point of one reconstruction an unmeasured patch surface, on a worker thread |
+| `drop_patch_surfaces` | write | Discard one reconstruction's patch surfaces, measured ones included, rendering those points again on the flat square, on a worker thread |
 | `cancel_background_tasks` | write | Stop the tasks named, or every task running on a worker or waiting for one, when they can be stopped |
 | `get_bench` | read | One reconstruction's bench: every item on it, and the focused item when it is on that bench |
 | `get_bench_track` | read | One track on the bench: its stage, thresholds and every observation |
@@ -257,7 +259,7 @@ Quit does (§ "`quit`").
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
 Every tool is annotated: the twenty-five reads and `screenshot` carry
-`readOnlyHint: true`, the eighty-seven writes `destructiveHint: false` (none of
+`readOnlyHint: true`, the eighty-nine writes `destructiveHint: false` (none of
 them deletes or overwrites a file the person made: `close_reconstruction`
 unloads, it does not delete; `set_window_layout` changes the window and the
 dock, not the layout file the menu saves; an **edit** makes a new version of a
@@ -576,6 +578,7 @@ addressable. No arguments.
       },
       "feature_source": "sift_files",     // or "embedded_patches"
       "has_patch_data": false,            // narrower: the frames *and* the bitmaps
+      "patch_surfaces": false,            // holds patch surfaces (convert_to_patch_surfaces)
       "index_files": {                   // the files beside this node's .sfmr
         "sift_index": {                   //   that a bench search reads
           "state": "current",             // or "stale", or "none"
@@ -4251,6 +4254,7 @@ surviving base point ([document-model.md](document-model.md) § "Two kinds of
 edit"). The fold moves no image index. So `move_camera_image`, `switch_camera_model`,
 `add_camera_image_to_tracks`, `retriangulate_all_points`, `refit_all_points`,
 `refine_all_normals`, `convert_to_embedded_patches`,
+`convert_to_patch_surfaces`, `drop_patch_surfaces`,
 `bake_reconstruction_transform` and
 `scale_reconstruction_to_median_measurement`, which move no
 index of their own, renumber points whenever a point edit is pending, and
@@ -4814,8 +4818,8 @@ got.
 table that say so: this one, `open_reconstruction`,
 `add_camera_image_to_tracks`, `prune_covered_observations`,
 `retriangulate_all_points`, `refit_all_points`, `refine_all_normals`,
-`convert_to_embedded_patches`,
-`create_track_at_pixel`, `find_nearby_tracks`, `build_index_files`, and the
+`convert_to_embedded_patches`, `convert_to_patch_surfaces`,
+`drop_patch_surfaces`, `create_track_at_pixel`, `find_nearby_tracks`, `build_index_files`, and the
 bench's `fit_bench_track`, `fit_bench_track_normal`, `set_bench_track_stage`,
 `search_bench_track_descriptors` and `search_bench_track_geometry`. Each starts
 one of the operations `background::Operation` declares, and each answers
@@ -5158,6 +5162,48 @@ It is refused on a reconstruction that already carries embedded patches -- there
 is no `.sift` left to copy a keypoint from -- in the same sentence the greyed
 `Convert to Embedded Patches` entry in the Scene tree carries
 ([scene-graph.md](scene-graph.md)).
+
+### `convert_to_patch_surfaces` / `drop_patch_surfaces`
+
+The two edits that put a node into the patch surface mode and take it out
+([../core/reconstruction/patch-surface.md](../core/reconstruction/patch-surface.md)),
+the Scene tree's `Convert to Patch Surfaces` and `Drop Patch Surfaces`
+([scene-graph.md](scene-graph.md)).
+
+```jsonc
+// convert_to_patch_surfaces { "reconstruction_label": "seoul_bull" }
+// drop_patch_surfaces       { "reconstruction_label": "seoul_bull" }
+```
+
+`convert_to_patch_surfaces` gives every point an unmeasured patch surface
+through `SfmrReconstruction::to_patch_surfaces`: every texel of a patch
+included at height `0` and seen by every observation, and zero rows for a point
+with no patch surface, at the stored patch bitmaps' resolution, or 24 without
+them. Each patch is still its flat square; `refine_all_normals` with `method`
+`masked_plane` then stores the surface it measures for each point it turns
+([../core/bench/masked-plane-normal.md § The measured patch surface](../core/bench/masked-plane-normal.md#the-measured-patch-surface)).
+`drop_patch_surfaces` discards every height field, status and visibility row
+through `SfmrReconstruction::drop_patch_surfaces`, measured surfaces included,
+and renders each measured point's bitmap and colour and reads its observation
+readings again on its flat square from the photographs, or, where one of them
+cannot be read, drops the bitmap column and clears those points' readings.
+`get_scene`'s `patch_surfaces` says which mode a node is in.
+
+**Both run on a worker thread** and answer the two ways `bundle_adjust` does:
+the version and its report inside 200 ms, a `running: true` handle after it,
+with `"operation": "Convert to patch surfaces"` or `"Drop patch surfaces"`;
+`cancel_background_tasks` stops either, and a cancelled one pushes no version.
+The reports are the Action Log sentences, *"Converted seoul_bull to patch
+surfaces: 280 points unmeasured, 24x24 texels"* and *"Dropped the patch
+surfaces of 280 points of seoul_bull, discarding 31 measured surfaces; those
+points' bitmaps and readings were rendered again on the flat square"*, whose
+last clause says when they were cleared instead ([scene-graph.md](scene-graph.md)).
+Every point keeps its index unless a point edit was pending, whose deleted
+slots close up first (§ "The editing family").
+`convert_to_patch_surfaces` is refused on a node with no patch frames, naming
+`Convert to Embedded Patches`, and on one that already holds patch surfaces;
+`drop_patch_surfaces` on one that holds none; each in the sentence its greyed
+entry in the Scene tree carries.
 
 ### `retriangulate_point` / `retriangulate_all_points`
 
@@ -7383,7 +7429,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and twenty-one tools**, twenty-six of them reads, six of the
+- **The catalog is one hundred and twenty-three tools**, twenty-six of them reads, six of the
   `Input` kind, one of the `Save` kind and one of the `Quit` kind, those eight
   carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

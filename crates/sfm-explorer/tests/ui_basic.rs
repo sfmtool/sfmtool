@@ -1601,7 +1601,9 @@ fn the_scene_panel_lists_the_loaded_reconstruction() {
 /// scene is an `embedded_patches` file with patch frames and photographs in a
 /// workspace that names the `sfmtool` feature tool, so the whole-reconstruction
 /// edits and *Build SIFT Files* apply, *Convert to Embedded Patches* does not,
-/// and *Build Index Files* waits for the `.sift` files it has none of. When each
+/// *Build Index Files* waits for the `.sift` files it has none of, and the
+/// demo holds no patch surfaces, so *Convert to Patch Surfaces* applies and
+/// *Drop Patch Surfaces* does not. When each
 /// entry is enabled is covered headlessly in `scene_graph/tests.rs`; this test
 /// pins a few of them to show the listing reports egui's own state.
 #[test]
@@ -1653,6 +1655,8 @@ fn the_reconstruction_rows_context_menu_lists_every_entry() {
             ("Build SIFT Files", true),
             ("Build Index Files", false),
             ("Convert to Embedded Patches", false),
+            ("Convert to Patch Surfaces", true),
+            ("Drop Patch Surfaces", false),
             ("Close", true),
         ],
     );

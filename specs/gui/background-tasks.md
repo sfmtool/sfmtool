@@ -16,10 +16,11 @@ two run at the same time (§ "Two queues"), so a bundle adjustment of one
 reconstruction does not stop a person opening another file or fitting a track
 on another reconstruction's bench. A task started while its queue is busy
 **waits** behind the tasks already waiting there, and starts when they have
-landed. The twenty-one operations are `Open`, which reads files and
-makes them nodes (§ "Opening a file"); the six whole-value edits, `Bundle
-adjust`, `Convert to embedded patches`, `Retriangulate all points`, `Refit all
-points`, `Switch camera model` and `Prune covered observations`; `Add image to
+landed. The twenty-three operations are `Open`, which reads files and
+makes them nodes (§ "Opening a file"); the eight whole-value edits, `Bundle
+adjust`, `Convert to embedded patches`, `Convert to patch surfaces`, `Drop
+patch surfaces`, `Retriangulate all points`, `Refit all points`, `Switch camera
+model` and `Prune covered observations`; `Add image to
 tracks`; the eleven the bench runs, `Fit track`, `Set track stage`, `Finite
 difference normal`, `Grid plane normal`, `Grown plane normal`, `Pairwise flow
 normal`, `Search descriptors`, `Geometry
@@ -166,6 +167,8 @@ pub(crate) struct Operation {
 |---|---|---|---|
 | Bundle adjust | slow | yes | no |
 | Convert to embedded patches | slow | yes | no |
+| Convert to patch surfaces | slow | yes | no |
+| Drop patch surfaces | slow | yes | no |
 | Retriangulate all points | slow | yes | no |
 | Refit all points | slow | yes | no |
 | Refine all normals | slow | yes | no |

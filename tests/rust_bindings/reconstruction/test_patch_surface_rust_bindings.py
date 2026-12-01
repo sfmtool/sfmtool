@@ -487,3 +487,58 @@ class TestCommands:
             np.testing.assert_array_equal(
                 out.patch_height_codes_y_x, recon.patch_height_codes_y_x[sources]
             )
+
+
+class TestConversion:
+    """``to_patch_surfaces`` and ``drop_patch_surfaces``: the mode a
+    reconstruction is converted into and out of."""
+
+    def test_to_patch_surfaces_gives_every_point_the_default_rows(
+        self, seoul_bull_ground_truth_sfmr
+    ):
+        recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+        assert recon.patch_surface_status is None
+        assert recon.patch_bitmap_resolution is None
+        out = recon.to_patch_surfaces()
+        assert recon.patch_surface_status is None, "the input is unchanged"
+        # No stored bitmaps, so the render's default resolution.
+        assert out.patch_surface_resolution == 24
+        np.testing.assert_array_equal(
+            out.patch_surface_status, np.zeros(recon.point_count, dtype=np.uint8)
+        )
+        np.testing.assert_array_equal(
+            out.patch_height_codes_y_x,
+            np.zeros((recon.point_count, 24, 24), dtype=np.int8),
+        )
+        # 576 texels fill 72 bytes exactly: every bit `1` for a point with a
+        # patch surface, at infinity too, and `0` for one with none.
+        has = points_with_a_patch_surface(read_sfmr(seoul_bull_ground_truth_sfmr))
+        assert has.any()
+        at_infinity = np.asarray(recon.point_is_at_infinity, dtype=bool)
+        assert (has & at_infinity).any()
+        bits = np.zeros((recon.observation_count, 72), dtype=np.uint8)
+        bits[has[recon.track_point_indexes]] = 0xFF
+        np.testing.assert_array_equal(out.patch_visibility_y_x_bits, bits)
+
+    def test_the_conversions_refuse_and_round_trip(
+        self, seoul_bull_ground_truth_sfmr, seoul_bull_workspace_once
+    ):
+        recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+        with pytest.raises(ValueError, match="holds no patch surfaces"):
+            recon.drop_patch_surfaces()
+        surfaces = recon.to_patch_surfaces()
+        with pytest.raises(ValueError, match="already holds patch surfaces"):
+            surfaces.to_patch_surfaces()
+        back, how = surfaces.drop_patch_surfaces()
+        assert how == "nothing_else"
+        assert back.patch_surface_status is None
+        assert back.patch_height_codes_y_x is None
+        assert back.patch_visibility_y_x_bits is None
+        for name in ("positions_xyzw", "normals", "track_point_indexes"):
+            np.testing.assert_array_equal(getattr(back, name), getattr(recon, name))
+        assert back.patches is not None, "the patch frames stay"
+        # A sift_files reconstruction with no patch frames names the step
+        # that embeds its patches.
+        sift = SfmrReconstruction.load(seoul_bull_workspace_once)
+        with pytest.raises(ValueError, match="--to-embedded-patches"):
+            sift.to_patch_surfaces()

@@ -35,7 +35,8 @@ sfm xform in.sfmr out.sfmr --translate 3,5,-2 --rotate 0,1,0,+25deg
 ### Photographs
 
 The steps that read photographs through pyramids (`--refine-normals`,
-`--refine-keypoints`, `--localize-keypoints` and `--add-patch-bitmaps`) read
+`--refine-keypoints`, `--localize-keypoints`, `--add-patch-bitmaps` and
+`--drop-patch-surfaces`) read
 them with
 `ImagePyramidSet.read(recon, cache=…)`
 ([patch-cloud.md](../../../core/patch/patch-cloud.md#cameraviews)), the
@@ -853,6 +854,65 @@ the size `sfm embed-patches` and the viewer's conversion use, for the reasons in
 --to-embedded-patches normal=mean_viewing,extent=feature_size,extent_value=11
 --to-embedded-patches extent=fixed,extent_value=1.0
 ```
+
+#### `--to-patch-surfaces`
+
+Converts a reconstruction to patch surfaces, the mode in which
+`--refine-normals method=masked_plane` stores each patch surface it measures
+([refine-normals-command.md](refine-normals-command.md),
+[masked-plane-normal.md § The measured patch surface](../../../core/bench/masked-plane-normal.md#the-measured-patch-surface)).
+Every point gets an unmeasured patch surface: each texel of its patch square
+included at height `0` and seen by every observation, or zero rows for a point
+with no patch surface, at the stored patch bitmaps' resolution, or 24 without
+them (`SfmrReconstruction.to_patch_surfaces`,
+[patch-surface.md](../../../core/reconstruction/patch-surface.md)). Each patch
+is still its flat square, so nothing else changes. It takes no value and reads
+no files; it echoes its count of points while it runs, as `--refine-normals`
+does, and prints one line:
+
+```
+  Converted to patch surfaces: 280 points unmeasured, 24x24 texels
+```
+
+It requires patch frames, refusing a reconstruction without them with a
+sentence that names `--to-embedded-patches`, and refuses one that already holds
+patch surfaces, as `--to-embedded-patches` refuses one that already holds
+embedded patches. The two chain in one command:
+
+```bash
+sfm xform in.sfmr out.sfmr --to-patch-surfaces --refine-normals method=masked_plane
+sfm xform in.sfmr out.sfmr --to-embedded-patches --to-patch-surfaces --refine-normals method=masked_plane
+```
+
+`sfm inspect` reports the mode on its `Patch surfaces` line
+([inspect-command.md](../inspect-command.md)).
+
+#### `--drop-patch-surfaces`
+
+Takes a reconstruction out of patch surfaces: every height field, status and
+visibility row is discarded, **measured surfaces included**, and each patch is
+its flat square again (`SfmrReconstruction.drop_patch_surfaces`,
+[patch-surface.md](../../../core/reconstruction/patch-surface.md)). A
+reconstruction without patch surfaces defines a point's stored bitmap and
+readings as those of its flat square, so each point that was measured has its
+bitmap, colour and observation readings rendered and read again on its flat
+square from the workspace's photographs (§ "Photographs"); every other point
+keeps its rows. It reads the photographs only where some point was measured
+and the reconstruction stores bitmaps or readings, and a missing photograph
+is a `FileNotFoundError`, as for every step that reads them. It takes no value
+and prints how many points' surfaces it dropped and how many of them were
+measured:
+
+```
+  Dropped the patch surfaces of 280 points, discarding 31 measured surfaces; those points' bitmaps and readings were rendered again on the flat square
+```
+
+The binding, called without photographs, drops the bitmap column and clears
+those points' readings instead, and the line then ends `; the patch bitmaps
+were dropped and those points' readings cleared`; the step reaches that only
+for a reconstruction with no inline keypoints to read at. As the other drop
+steps are, it is a no-op, with the line `No patch surfaces to drop`, on a
+reconstruction that holds none.
 
 ### Heavy Columns
 

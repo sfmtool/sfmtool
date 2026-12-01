@@ -1658,6 +1658,88 @@ fn convert_to_embedded_patches_is_refused_on_an_embedded_node() {
     assert!(state.running_tasks().next().is_none());
 }
 
+/// Run a deferring tool on `run_a` and answer it the way the frame does once
+/// its task has landed, returning the reply and the operation it named.
+fn deferred_call(state: &mut AppState, viewer: &mut Viewer3D, name: &str) -> (Value, String) {
+    let map = json!({ "reconstruction_label": "run_a" })
+        .as_object()
+        .cloned()
+        .expect("an object");
+    let command = tools::parse(name, Some(&map)).expect("a well-formed call");
+    let pending = match agent(state, viewer, command) {
+        Outcome::Deferred(super::super::Deferred::Background(pending)) => pending,
+        Outcome::Done(Err(e)) => panic!("expected a deferral, got refusal: {e}"),
+        _ => panic!("{name} must defer"),
+    };
+    state.finish_background_tasks();
+    let reply = match super::super::edit::background_reply(state, &pending).expect("it finished") {
+        Ok(ToolOutput::Json(value)) => value,
+        Ok(ToolOutput::Png { .. }) => panic!("expected JSON, got an image"),
+        Err(e) => panic!("expected success, got refusal: {e}"),
+    };
+    (reply, pending.operation_name.to_string())
+}
+
+/// `convert_to_patch_surfaces` runs on a worker and answers with the version
+/// it pushed, and `get_scene`'s `patch_surfaces` flips; converting again is
+/// refused in the greyed entry's sentence; `drop_patch_surfaces` flips it
+/// back and is then refused in turn. A node with no patch frames is refused
+/// too.
+#[test]
+fn the_patch_surface_tools_convert_and_drop() {
+    let (mut state, mut viewer) = editable();
+    let label = json!({ "reconstruction_label": "run_a" });
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "convert_to_patch_surfaces",
+        label.clone(),
+    );
+    assert!(error.0.contains("has no patch frames"), "{error}");
+    assert_eq!(version_count(&state), 1);
+
+    let mut state = AppState::new();
+    state.append_node(crate::scene_graph::tests::prunable_node("/runs/run_a.sfmr"));
+    state.select_recon(state.scene[0].id);
+    state.window = Some(FakeWindow::default().info());
+    let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
+    assert_eq!(scene["scene"][0]["patch_surfaces"], json!(false), "{scene}");
+
+    let (reply, operation) = deferred_call(&mut state, &mut viewer, "convert_to_patch_surfaces");
+    assert_eq!(operation, "Convert to patch surfaces");
+    assert_eq!(version_count(&state), 2);
+    let report = reply["report"].as_str().expect("a report");
+    assert!(
+        report.starts_with("Converted run_a to patch surfaces: 120 points unmeasured"),
+        "{report}"
+    );
+    let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
+    assert_eq!(scene["scene"][0]["patch_surfaces"], json!(true), "{scene}");
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "convert_to_patch_surfaces",
+        label.clone(),
+    );
+    assert!(error.0.contains("already holds patch surfaces"), "{error}");
+
+    let (reply, operation) = deferred_call(&mut state, &mut viewer, "drop_patch_surfaces");
+    assert_eq!(operation, "Drop patch surfaces");
+    assert_eq!(version_count(&state), 3);
+    let report = reply["report"].as_str().expect("a report");
+    assert!(
+        report.starts_with(
+            "Dropped the patch surfaces of 120 points of run_a, discarding 0 measured surfaces"
+        ),
+        "{report}"
+    );
+    let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
+    assert_eq!(scene["scene"][0]["patch_surfaces"], json!(false), "{scene}");
+    let error = refused_call(&mut state, &mut viewer, "drop_patch_surfaces", label);
+    assert!(error.0.contains("holds no patch surfaces"), "{error}");
+    assert_eq!(version_count(&state), 3);
+}
+
 /// The id in a handle goes on naming its operation after that operation has
 /// finished, which is what an agent comes back with.
 #[test]
@@ -2865,6 +2947,8 @@ fn every_editing_tool_requires_its_reconstruction_label() {
         ("add_camera_image_to_tracks", json!({ "camera_image": 1 })),
         ("bundle_adjust", json!({})),
         ("convert_to_embedded_patches", json!({})),
+        ("convert_to_patch_surfaces", json!({})),
+        ("drop_patch_surfaces", json!({})),
     ] {
         let error = refused_call(&mut state, &mut viewer, name, arguments);
         assert!(error.0.contains("reconstruction_label"), "{name}: {error}");

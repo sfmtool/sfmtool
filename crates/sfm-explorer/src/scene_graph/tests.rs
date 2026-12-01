@@ -3520,6 +3520,71 @@ fn the_convert_entry_is_greyed_while_the_node_is_busy() {
     state.finish_background_tasks();
 }
 
+// -- Convert to Patch Surfaces and Drop Patch Surfaces ---------------------
+
+/// Whether a click on each of the two entries of `id`'s menu reports the node,
+/// as `(convert, drop)`; each entry is asserted drawn, live or greyed.
+fn patch_surface_clicks(state: &mut AppState, id: crate::scene::ReconId) -> (bool, bool) {
+    let mut reported = [false; 2];
+    for (k, name) in ["to_patch_surfaces", "drop_patch_surfaces"]
+        .into_iter()
+        .enumerate()
+    {
+        let (mut panel, ctx) = settled(state);
+        open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
+        assert!(
+            panel.hit_rect(row_id(id, name)).is_some(),
+            "the menu drew no {name} entry"
+        );
+        let response = click(&mut panel, &ctx, state, row_id(id, name));
+        let field = [
+            response.convert_to_patch_surfaces,
+            response.drop_patch_surfaces,
+        ][k];
+        reported[k] = field == Some(id);
+    }
+    (reported[0], reported[1])
+}
+
+/// The two entries sit directly under `Convert to Embedded Patches`, in that
+/// order. On a node with patch frames and no patch surface the conversion is
+/// live and the drop dead; once converted, the reverse; and on a node with no
+/// patch frames both are dead.
+#[test]
+fn the_patch_surface_entries_sit_under_the_conversion_and_follow_the_mode() {
+    let mut state = AppState::new();
+    state.append_node(prunable_node("/runs/run_a.sfmr"));
+    let id = state.scene[0].id;
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    let rect = |name: &str| {
+        panel
+            .hit_rect(row_id(id, name))
+            .unwrap_or_else(|| panic!("no {name} entry"))
+    };
+    let (embedded, convert, drop) = (
+        rect("to_embedded_patches"),
+        rect("to_patch_surfaces"),
+        rect("drop_patch_surfaces"),
+    );
+    assert!(
+        embedded.bottom() <= convert.top() && convert.bottom() <= drop.top(),
+        "{embedded:?} {convert:?} {drop:?}"
+    );
+    assert!(drop.top() - embedded.bottom() < 2.0 * convert.height() + 1.0);
+
+    assert_eq!(patch_surface_clicks(&mut state, id), (true, false));
+    state
+        .start_convert_to_patch_surfaces(id)
+        .expect("a framed node");
+    state.finish_background_tasks();
+    assert_eq!(patch_surface_clicks(&mut state, id), (false, true));
+
+    let mut state = resectable_scene();
+    let id = state.scene[0].id;
+    assert_eq!(patch_surface_clicks(&mut state, id), (false, false));
+}
+
 /// `Bundle Adjust...` is live on a node with a pixel per observation and a
 /// posed image, sits directly above `Retriangulate All Points`, and reports the
 /// node it was opened on rather than the selection.
