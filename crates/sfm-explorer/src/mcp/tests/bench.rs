@@ -5441,7 +5441,8 @@ fn a_fit_refused_on_a_busy_node_writes_one_row_that_names_the_fit() {
 /// point's unmeasured surface once it is on the bench, and after
 /// `fit_bench_track_normal` with `method` `masked_plane` the surface the step
 /// measured or left unmeasured, which its `report` names; `commit_bench_track`
-/// writes it. On a node without patch surfaces it is `null`.
+/// writes it. On a node without patch surfaces it is `null`, as it is once
+/// the node's surfaces are dropped.
 #[test]
 fn the_masked_plane_reports_and_commits_the_patch_surface_it_measures() {
     use sfmtool_sfmr_format::PatchSurfaceStatus;
@@ -5512,5 +5513,15 @@ fn the_masked_plane_reports_and_commits_the_patch_surface_it_measures() {
             None => None,
         };
         assert_eq!(status, expected, "{committed}");
+        if surfaces {
+            // Dropped from the node, the surfaces are no longer a commit's to
+            // write, though the track still carries its own.
+            state
+                .start_drop_patch_surfaces(id)
+                .expect("a node with patch surfaces");
+            state.finish_background_tasks();
+            assert!(!state.node(id).expect("loaded").edited().has_patch_surface());
+            assert_eq!(surface(&mut state, &mut viewer), json!(null));
+        }
     }
 }

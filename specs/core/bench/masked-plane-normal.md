@@ -449,7 +449,7 @@ reconstruction. `MaskedPlaneFit::surface` says what the step measured
 `NoCentreTexel`, `NoIncludedTexel` or `TooFewCells`), `None` over a
 reconstruction that holds none, and the report's sentence ends with it: `with
 a measured patch surface of 512 texels`, or `with no measured patch surface,
-as too few member cells`.
+as the masked fit found too few member cells`.
 
 The cells-to-rows rules are in
 [masked_plane/surface.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface.rs).

@@ -6049,8 +6049,9 @@ them.
 node that holds patch surfaces: `{"status": "measured", "included_texels":
 512}`, or `"unmeasured"` with every texel included, read in the track's patch
 as it stands, so a patch moved off the surface it was measured in reads
-unmeasured; `null` for a track that carries none, as every track does on a
-node with no patch surfaces
+unmeasured; `null` for a track that carries none, and on a node that holds no
+patch surfaces at its surface's resolution (one whose surfaces were dropped
+after the track was put on the bench), where a commit writes none
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) § "The
 patch surface").
 

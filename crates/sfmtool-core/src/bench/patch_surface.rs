@@ -31,11 +31,11 @@ use super::track::TrackPayload;
 /// measures there. A commit writes it carried into the frame it commits
 /// ([`Self::in_frame`]).
 ///
-/// The bits are kept per image rather than per observation: a track keeps at
-/// most one `in` observation per image, which is the one a commit writes, and
-/// a bit says what that image's photograph shows of the surface, whichever
-/// sighting in it is `in`. An image the track holds no bits for, such as one
-/// a step added, takes the default row.
+/// The bits are kept per image rather than per observation: a bit says what
+/// that image's photograph shows of the surface, whichever sighting in it is
+/// `in`. A point that observes one image twice is read with the first
+/// observation's bits and committed with them for both. An image the track
+/// holds no bits for, such as one a step added, takes the default row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrackPatchSurface {
     /// The patch frame the rows are stated against, as a reconstruction

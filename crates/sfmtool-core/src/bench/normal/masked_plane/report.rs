@@ -228,7 +228,7 @@ impl MaskedPlaneSurface {
             MaskedPlaneSurface::NoCellReading => Some("no cells were read"),
             MaskedPlaneSurface::NoCentreTexel => Some("no centre texel is included"),
             MaskedPlaneSurface::NoIncludedTexel => Some("no texel is included"),
-            MaskedPlaneSurface::TooFewCells => Some("too few member cells"),
+            MaskedPlaneSurface::TooFewCells => Some("the masked fit found too few member cells"),
         }
     }
 }

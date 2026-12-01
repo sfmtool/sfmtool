@@ -3465,9 +3465,11 @@ they were measured in, rather than carrying the rows at each step, resamples
 a surface once however many steps moved the patch, and a patch moved back
 where it was finds its rows unchanged.
 
-**The bits follow the images.** A track keeps at most one `in` observation per
-image, which is the one a commit writes, and a bit says what that image's
-photograph shows of the surface, so the bits are kept per image. An
+**The bits follow the images.** A bit says what that image's photograph shows
+of the surface, whichever sighting in it is `in`, so the bits are kept per
+image. A point that observes one image twice, which the format allows and
+`track_of_point` puts on the bench with both sightings `in`, is read with the
+first observation's bits and committed with them for both. An
 observation turned `out` is not written and its bits are not read; one turned
 `in` again reads them again. An image the surface holds no bits for, such as
 one a step added after the surface was measured, takes the default row, `1` at

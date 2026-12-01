@@ -910,11 +910,10 @@ centre where its slope there is significant, and the track carries the
 surface to *Commit*, which writes it as the point's measured patch surface
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) § "The
 patch surface"). The 3D view's Patches style then draws the committed point
-as that surface. The Action Log row's report ends with what it measured, in
-the words *Refine All Normals* uses: `; with a measured patch surface of 512
-texels`, or `; with no measured patch surface, as too few member cells` (or
-*no cells were read*, *no centre texel is included*, *no texel is
-included*). Every other step that moves the patch (another normal entry,
+as that surface. The Action Log row's report ends with what it measured:
+`; with a measured patch surface of 512 texels`, or `; with no measured patch
+surface, as the masked fit found too few member cells` (or *no cells were
+read*, *no centre texel is included*, *no texel is included*). Every other step that moves the patch (another normal entry,
 *Fit*, a drag) keeps the surface, stated against the frame it was measured
 in, and the commit carries it into the frame it writes by the rule every edit
 follows, which can leave it unmeasured where the patch moved off it. On a

@@ -855,7 +855,8 @@ pub struct TrackPayload {
     /// into the track's frame when they are read
     /// ([`TrackPatchSurface::in_frame`]). `None` where the track has none,
     /// which a commit leaves to the reconstruction's own rule.
-    /// Boxed, being larger than the rest of the payload's fields together.
+    /// Boxed, so that a track carrying none holds one pointer rather than
+    /// the surface's frame and rows.
     pub patch_surface: Option<Box<TrackPatchSurface>>,
 }
 

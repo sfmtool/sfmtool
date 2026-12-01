@@ -1826,11 +1826,20 @@ fn stage_data(track: &EditableTrack, recon: Option<&sfmtool_core::SfmrReconstruc
                 "patch_resolution": recon.map(crate::bench::patch_resolution),
                 // The patch surface a commit writes, in a reconstruction that
                 // holds patch surfaces, read in the track's patch as it now
-                // stands; null for a track that carries none.
-                "patch_surface": payload.patch_surface_in_frame().map(|rows| json!({
-                    "status": rows.status.name(),
-                    "included_texels": rows.included_texels(),
-                })),
+                // stands; null for a track that carries none, and on a node
+                // that holds none at the surface's resolution, where a commit
+                // writes none.
+                "patch_surface": payload
+                    .patch_surface_in_frame()
+                    .filter(|rows| {
+                        recon
+                            .and_then(|r| r.point_set.patch_surface())
+                            .is_some_and(|s| s.resolution == rows.resolution)
+                    })
+                    .map(|rows| json!({
+                        "status": rows.status.name(),
+                        "included_texels": rows.included_texels(),
+                    })),
                 // The row the reference-view rule picked at the last
                 // evaluation, as an index into `observations`, or null.
                 "reference_view_observation": crate::bench::reference_view_pick(track),
