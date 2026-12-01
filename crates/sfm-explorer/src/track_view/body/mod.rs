@@ -63,6 +63,7 @@ use crate::widget_name::set_widget_name;
 
 mod crop;
 mod patch;
+mod patch_surface;
 mod reference;
 mod surface_plot;
 mod table;
@@ -79,6 +80,9 @@ pub(crate) use tile::patch_jacobian;
 
 /// Display size of the track's own patch, left of the toolbar.
 const STORED_PATCH_SIZE: f32 = 64.0;
+
+/// The accessible name of the header's patch surface slot.
+const SURFACE_SLOT_NAME: &str = "Patch surface";
 
 /// Which of the two ways the body draws a track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -361,6 +365,20 @@ pub(crate) struct TrackBody {
     /// [`TrackBody::tiles`], since a step that moves the track gives it a new
     /// `Arc`.
     track_patch: Option<Option<egui::TextureHandle>>,
+    /// The patch surface the header draws beside the track's patch, with its
+    /// height picture uploaded, or `None` until it has been asked for since
+    /// the track moved. The inner `None` is a track with no surface to show
+    /// ([`patch_surface::shown_surface`]). Dropped with [`TrackBody::tiles`].
+    surface: Option<Option<patch_surface::DrawnSurface>>,
+    /// Each observation's visibility overlay, its view's visibility bits drawn
+    /// over its tile, by observation index, uploaded the
+    /// first time its row draws with *Visibility* ticked and dropped with
+    /// [`TrackBody::tiles`].
+    overlays: HashMap<usize, egui::TextureHandle>,
+    /// Whether the *Visibility* box is ticked: each row's tile carries its
+    /// visibility overlay. A tool setting for the reason [`TrackBody::lock`] is,
+    /// on when the viewer starts.
+    show_visibility: bool,
     /// The self-similarity surface plot of each observation, by observation
     /// index, with the surface and tolerance it was drawn from. Checked
     /// against the row's own reading every frame and redrawn when that
@@ -512,6 +530,9 @@ impl TrackBody {
             blurred_bitmaps: HashMap::new(),
             hover_bitmap: None,
             track_patch: None,
+            surface: None,
+            overlays: HashMap::new(),
+            show_visibility: true,
             plots: HashMap::new(),
             rows: Vec::new(),
             build_refusal: None,
@@ -593,6 +614,8 @@ impl TrackBody {
         self.blurred_bitmaps.clear();
         self.hover_bitmap = None;
         self.track_patch = None;
+        self.surface = None;
+        self.overlays.clear();
         if self
             .showing
             .as_ref()
@@ -727,6 +750,7 @@ impl TrackBody {
         ui.horizontal_top(|ui| {
             let kind = patch::BitmapKind::of(track);
             show_track_patch(ui, patch, track.stage_kind(), BodyMode::Edited, kind);
+            self.show_surface_slot(ui, node.recon(), track);
             ui.vertical(|ui| {
                 show_headline(ui, track);
                 self.show_toolbar(ui, state, node, label, track, response);
@@ -791,6 +815,7 @@ impl TrackBody {
         ui.horizontal_top(|ui| {
             let kind = patch::BitmapKind::Patch;
             show_track_patch(ui, patch, track.stage_kind(), BodyMode::Viewed, kind);
+            self.show_surface_slot(ui, node.recon(), track);
             ui.vertical(|ui| {
                 ui.weak(bench_line(on_bench.as_deref()));
                 ui.horizontal_wrapped(|ui| show_evaluation(ui, &self.evaluation));
@@ -1368,6 +1393,136 @@ impl TrackBody {
         texture.as_ref().map(|texture| texture.id())
     }
 
+    /// The patch surface the header draws, uploading its height picture if
+    /// this is the first frame that has asked for it since the track moved.
+    fn ensure_surface(
+        &mut self,
+        ctx: &egui::Context,
+        recon: &SfmrReconstruction,
+        track: &EditableTrack,
+    ) -> Option<&patch_surface::DrawnSurface> {
+        self.surface
+            .get_or_insert_with(|| {
+                patch_surface::shown_surface(recon, track)
+                    .map(|rows| patch_surface::DrawnSurface::new(ctx, rows))
+            })
+            .as_ref()
+    }
+
+    /// The header's patch surface: its height field at the size of the
+    /// track's patch beside it, the ramp and its scale under it, and the
+    /// *Visibility* box. Draws nothing where the track shows no surface.
+    fn show_surface_slot(
+        &mut self,
+        ui: &mut egui::Ui,
+        recon: &SfmrReconstruction,
+        track: &EditableTrack,
+    ) {
+        let Some(drawn) = self.ensure_surface(ui.ctx(), recon, track) else {
+            return;
+        };
+        let heights = drawn.heights.as_ref().map(|(texture, scale)| {
+            (
+                texture.id(),
+                *scale,
+                patch_surface::heights_hover(&drawn.rows, *scale),
+            )
+        });
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let size = STORED_PATCH_SIZE;
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+            set_widget_name(&response, SURFACE_SLOT_NAME);
+            match &heights {
+                Some((texture, scale, hover)) => {
+                    ui.painter().image(
+                        *texture,
+                        rect,
+                        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                        egui::Color32::WHITE,
+                    );
+                    response.on_hover_text(hover.as_str());
+                    // The ramp under the picture, blue to red, and the
+                    // height its ends stand for.
+                    let (bar, _) =
+                        ui.allocate_exact_size(egui::vec2(size, 5.0), egui::Sense::hover());
+                    let steps = 16;
+                    for i in 0..steps {
+                        let t = (i as f32 + 0.5) / steps as f32;
+                        let x0 = bar.left() + bar.width() * i as f32 / steps as f32;
+                        let x1 = bar.left() + bar.width() * (i + 1) as f32 / steps as f32;
+                        ui.painter().rect_filled(
+                            egui::Rect::from_x_y_ranges(x0..=x1, bar.y_range()),
+                            0.0,
+                            crate::colormap::ramp(t, 0.0, 1.0, &crate::colormap::HEIGHT_COLORMAP),
+                        );
+                    }
+                    ui.label(format!("\u{b1}{scale:.2}"));
+                }
+                None => {
+                    ui.painter()
+                        .rect_filled(rect, 2.0, ui.visuals().faint_bg_color);
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "unmeasured",
+                        egui::TextStyle::Small.resolve(ui.style()),
+                        ui.visuals().weak_text_color(),
+                    );
+                    response.on_hover_text(patch_surface::UNMEASURED_HOVER);
+                }
+            }
+            if heights.is_some() {
+                ui.checkbox(&mut self.show_visibility, patch_surface::VISIBILITY_LABEL)
+                    .on_hover_text(patch_surface::VISIBILITY_HOVER);
+            }
+        });
+    }
+
+    /// The visibility overlay of `observation`'s view, where *Visibility* is
+    /// ticked and the track shows a measured surface, uploading it the first
+    /// time its row asks.
+    fn ensure_overlay(
+        &mut self,
+        ctx: &egui::Context,
+        observation: usize,
+        image: u32,
+    ) -> Option<egui::TextureId> {
+        if !self.show_visibility {
+            return None;
+        }
+        let drawn = self.surface.as_ref()?.as_ref()?;
+        if !patch_surface::is_measured(&drawn.rows) {
+            return None;
+        }
+        let texture = self.overlays.entry(observation).or_insert_with(|| {
+            ctx.load_texture(
+                format!("track_view_visibility_{observation}"),
+                patch_surface::visibility_image(&drawn.rows, image),
+                egui::TextureOptions::NEAREST,
+            )
+        });
+        Some(texture.id())
+    }
+
+    /// What the tile's hover view says of `image`'s visibility bits, where
+    /// the track shows a measured patch surface: how many of the patch's
+    /// texels the view sees.
+    fn visibility_caption(&self, image: u32) -> Option<String> {
+        let drawn = self.surface.as_ref()?.as_ref()?;
+        if !patch_surface::is_measured(&drawn.rows) {
+            return None;
+        }
+        let included = drawn.rows.included_texels();
+        let unseen = patch_surface::unseen_texels(&drawn.rows, image);
+        Some(format!(
+            "\u{2022} Patch surface: this view sees {} of the patch's {included} texels; \
+             with Visibility ticked the {unseen} it does not see are tinted cyan on the tile",
+            included - unseen
+        ))
+    }
+
     /// The stored bitmap at full brightness for the *ZNCC* hover, uploading
     /// it if this is the first frame that has asked for it since the track
     /// moved. `None` where the track has no bitmap at the track stage.
@@ -1584,6 +1739,8 @@ impl TrackBody {
         self.blurred_bitmaps.clear();
         self.hover_bitmap = None;
         self.track_patch = None;
+        self.surface = None;
+        self.overlays.clear();
         self.tiles_for = Some(key);
     }
 }

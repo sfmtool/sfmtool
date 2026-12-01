@@ -1807,6 +1807,18 @@ impl TrackBody {
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                     egui::Color32::WHITE,
                 );
+                // The view's visibility bits over its tile, where *Visibility* is
+                // ticked and the track shows a measured patch surface. The
+                // tile is that patch's square seen from this view, so the
+                // bits' texels lie over the tile's.
+                if let Some(overlay) = self.ensure_overlay(ui.ctx(), observation, row.image) {
+                    ui.painter().image(
+                        overlay,
+                        tile_rect,
+                        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                        egui::Color32::WHITE,
+                    );
+                }
             }
             None => {
                 ui.painter()
@@ -1845,6 +1857,9 @@ impl TrackBody {
                             });
                         }
                     }
+                }
+                if let Some(caption) = self.visibility_caption(row.image) {
+                    ui.label(caption);
                 }
             });
         }

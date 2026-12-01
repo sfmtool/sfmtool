@@ -12,7 +12,7 @@
 //! their frame by the rule every edit of a reconstruction follows
 //! ([`carry_patch_surface_rows`], [`carry_visibility_row`]).
 
-use sfmtool_sfmr_format::{visibility_row_bytes, PatchSurfaceStatus};
+use sfmtool_sfmr_format::{unpack_visibility_bits, visibility_row_bytes, PatchSurfaceStatus};
 
 use crate::reconstruction::edited::{PointRecord, PointView};
 use crate::reconstruction::{
@@ -177,6 +177,15 @@ impl TrackPatchSurface {
             &mut row,
         );
         row
+    }
+
+    /// [`Self::visibility_row`] unpacked: whether `image` sees each texel, in
+    /// texel order `y · R + x`.
+    pub fn visible_texels(&self, image: u32) -> Vec<bool> {
+        unpack_visibility_bits(
+            &self.visibility_row(image),
+            self.resolution * self.resolution,
+        )
     }
 
     /// The included texels.

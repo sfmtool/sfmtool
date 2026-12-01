@@ -8,11 +8,12 @@
 //! the `quality` colormap is a GUI-only variant so track length and
 //! max track angle share the same red→yellow→green encoding.
 //!
-//! There are exactly **two** ramps and one way to sample them,
+//! There are exactly **two** ramps for metrics and one way to sample them,
 //! [`ramp`]. Everything a panel varies — where the ramp's ends sit, what the
 //! colorbar is called — is an argument, so "is higher better?" is answered by
 //! which of [`ERROR_COLORMAP`] and [`QUALITY_COLORMAP`] a caller names and
-//! nowhere else. A per-metric wrapper function would be a third place for that
+//! nowhere else. [`HEIGHT_COLORMAP`] is the third ramp, for a signed quantity
+//! with no better end, sampled through the same [`ramp`]. A per-metric wrapper function would be a third place for that
 //! answer to be written down, and the two panels drifting apart on what a 1 px
 //! error looks like is what that costs.
 
@@ -61,6 +62,18 @@ pub(crate) const ERROR_COLORMAP: Colormap = Colormap {
 /// use the same encoding.
 pub(crate) const QUALITY_COLORMAP: Colormap = Colormap {
     stops: &[(0.0, 255, 0, 0), (0.5, 255, 255, 0), (1.0, 0, 200, 0)],
+};
+
+/// Height colormap: blue (below) -> pale grey (zero) -> red (above), a
+/// diverging ramp for a signed quantity whose zero is a reference rather than
+/// an end. Track View draws a patch surface's heights with it, scaled
+/// symmetrically about zero so the pale middle is the flat patch square.
+pub(crate) const HEIGHT_COLORMAP: Colormap = Colormap {
+    stops: &[
+        (0.0, 33, 102, 172),
+        (0.5, 236, 236, 236),
+        (1.0, 178, 24, 43),
+    ],
 };
 
 /// Normalize `value` into `[vmin, vmax]` and sample `map` at it.
