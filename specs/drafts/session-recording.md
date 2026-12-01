@@ -18,11 +18,11 @@ system, the patch half-extent; the position form matches the points within a
 ball of that radius; a reference to a finite point never matches a point at
 infinity, nor the reverse; a point with no patch frame is recorded with
 radius 0; and a record refers to a stored distance measurement by its two
-endpoints, each an image name and a pixel. Stated by the maintainer as a preference, not
-yet confirmed as a decision, and adopted here: the position form always uses
-the point's homogeneous coordinates `xyzw`. Not decided: everything under
-[Open questions](#open-questions), which includes the names this draft uses
-for the feature, the file and its records.
+endpoints, each an image name and a pixel. Stated by the maintainer as a
+preference, not yet confirmed as a decision, and adopted here: the position
+form always uses the point's homogeneous coordinates `xyzw`. Not decided:
+everything under [Open questions](#open-questions), which includes the names
+this draft uses for the feature, the file and its records.
 
 ## Purpose
 
@@ -698,9 +698,11 @@ Open, with the consequences of each choice:
 
 Decision 12: a record refers to a stored distance measurement by its two
 endpoints, each given as an image name and a pixel coordinate in that image.
-By the rule decision 7 sets for points, the Python bindings and the MCP
-handlers translate that reference to the measurement's row, and whoever
-replays a recording does no lookup of their own.
+Decision 7 is about point references. This draft proposes the same rule for
+a measurement reference, since decision 2 asks that both surfaces take a
+record's parameters: the Python bindings and the MCP handlers translate the
+reference to the measurement's row, and whoever replays a recording does no
+lookup of their own.
 
 ### What a stored measurement holds
 
@@ -740,7 +742,7 @@ and deleting an image, which drops the measurements with an endpoint in it
 ### Which calls take a measurement reference
 
 The calls that name a stored measurement by its row today, and so take a
-measurement reference under decision 12:
+measurement reference under that proposal:
 
 - `delete_measurement` (`measurement_index`), which has no single Python call
   ([the edit table](#the-edits-and-the-calls-each-surface-has-for-them)).
@@ -1335,11 +1337,13 @@ on the open questions.
    a record's point references to the edit call as they are and checking the
    step's created points and the result after it. Tests: both replays
    of a recorded demo-scene session reach the recorded final value; no record
-   of the recording holds a point index, a point-index map or a measurement row index; a session
-   that makes a measurement, sets both endpoints, puts it on the bench again
-   and deletes it replays to the recorded value on both surfaces; a recording
-   whose starting file was changed stops at the first step whose point
-   reference does not resolve,
+   of the recording holds a point index, a point-index map or a measurement
+   row index; a session that makes a measurement, sets both endpoints, puts
+   it on the bench again and deletes it replays to the recorded value on both
+   surfaces, which for the Python replay of a session with Auto-Commit ticked
+   waits on the open question about absent endpoints; a recording whose
+   starting file was changed stops at the first step whose point reference
+   does not resolve,
    naming the reference and the reason; a replay that omits the undone
    steps reaches the same value as one that repeats them.
 8. **Transfer to another reconstruction.** Run the resolver call over a
