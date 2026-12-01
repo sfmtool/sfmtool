@@ -1483,7 +1483,7 @@ pub(super) fn triangulate_rays(
 /// Where `from` is one of the `in` rows with a keypoint (the fit passes the
 /// reference the track holds, [`EditableTrack::held_reference`]; the bench's
 /// evaluation passes the row it chose), the bitmap is that row's tile at its
-/// keypoint ([`render_view_tile`]), and that row is the reference. Otherwise
+/// keypoint ([`render_observation_tile`]), and that row is the reference. Otherwise
 /// the bitmap is [`render_patch_bitmap`]: the tile of the observation the reference-view
 /// rule picks among the `in` observations, or no bitmap where it finds no
 /// eligible observation. Nothing moves: the
