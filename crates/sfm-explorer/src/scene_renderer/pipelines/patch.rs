@@ -9,9 +9,12 @@ const SHADER: &str = concat!(
     include_str!("../../shaders/patch.wgsl")
 );
 
-/// The line that opens `fs_surface`, the march's fragment stage, in
+/// The declaration of `fs_surface`, the march's fragment stage, in
 /// `patch.wgsl`, which [`surface_shader_source`] gives its early depth test.
-const SURFACE_FRAGMENT_ENTRY: &str = "@fragment\nfn fs_surface(";
+/// It holds no line break, so it matches whether the file was checked out
+/// with LF or CRLF line endings, and WGSL takes a function's attributes in any
+/// order, so the declaration may go after `@fragment`, just before `fn`.
+const SURFACE_FRAGMENT_ENTRY: &str = "fn fs_surface(";
 
 /// `@early_depth_test(less_equal)`: the march writes the depth of its hit,
 /// which is never nearer than the box face the fragment was rasterized on, so
@@ -26,15 +29,21 @@ const EARLY_DEPTH_TEST: &str = "@early_depth_test(less_equal)";
 /// fragment stage that writes depth runs for every fragment that reaches it;
 /// the picture is the same either way.
 pub(in crate::scene_renderer) fn surface_shader_source(early_depth_test: bool) -> String {
-    debug_assert_eq!(SHADER.matches(SURFACE_FRAGMENT_ENTRY).count(), 1);
     if early_depth_test {
-        SHADER.replace(
-            SURFACE_FRAGMENT_ENTRY,
-            &format!("@fragment {EARLY_DEPTH_TEST}\nfn fs_surface("),
-        )
+        declare_early_depth_test(SHADER)
     } else {
         SHADER.to_owned()
     }
+}
+
+/// `source` with [`EARLY_DEPTH_TEST`] added to the attributes of its one
+/// `fs_surface`.
+fn declare_early_depth_test(source: &str) -> String {
+    debug_assert_eq!(source.matches(SURFACE_FRAGMENT_ENTRY).count(), 1);
+    source.replace(
+        SURFACE_FRAGMENT_ENTRY,
+        &format!("{EARLY_DEPTH_TEST} {SURFACE_FRAGMENT_ENTRY}"),
+    )
 }
 
 /// Resources created by the patch surfel pipeline.

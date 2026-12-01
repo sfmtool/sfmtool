@@ -320,17 +320,7 @@ fn device(features: wgpu::Features) -> wgpu::Device {
 fn the_march_declares_its_early_depth_test_only_where_the_device_has_it() {
     let declared = super::surface_shader_source(true);
     let plain = super::surface_shader_source(false);
-    assert_eq!(
-        declared
-            .matches("@fragment @early_depth_test(less_equal)\nfn fs_surface(")
-            .count(),
-        1
-    );
-    assert!(!plain.contains("@early_depth_test"));
-    assert_eq!(
-        declared.replace(" @early_depth_test(less_equal)", ""),
-        plain
-    );
+    assert_early_depth_test_declared_on_fs_surface(&declared, &plain);
 
     for features in [
         wgpu::Features::SHADER_EARLY_DEPTH_TEST,
@@ -351,4 +341,40 @@ fn the_march_declares_its_early_depth_test_only_where_the_device_has_it() {
         source: wgpu::ShaderSource::Wgsl(declared.into()),
     });
     assert!(pollster::block_on(errors.pop()).is_some());
+}
+
+/// `declared` is `plain` with `@early_depth_test(less_equal)` added once, as
+/// an attribute of `fs_surface` beside its `@fragment`, in either order and
+/// with any white space between them.
+fn assert_early_depth_test_declared_on_fs_surface(declared: &str, plain: &str) {
+    let attribute = "@early_depth_test(less_equal)";
+    assert_eq!(declared.matches("@early_depth_test").count(), 1);
+    let words: Vec<&str> = declared.split_whitespace().collect();
+    let at = words
+        .iter()
+        .position(|w| w.starts_with("fs_surface("))
+        .expect("the shader has fs_surface");
+    assert_eq!(words[at - 1], "fn");
+    let mut attributes = [words[at - 3], words[at - 2]];
+    attributes.sort();
+    assert_eq!(
+        attributes,
+        ["@early_depth_test(less_equal)", "@fragment"],
+        "fs_surface does not declare {attribute}"
+    );
+    let without: Vec<&str> = words.into_iter().filter(|w| *w != attribute).collect();
+    assert_eq!(without, plain.split_whitespace().collect::<Vec<_>>());
+}
+
+/// The declaration lands on `fs_surface` whichever line endings `patch.wgsl`
+/// was checked out with: a Windows checkout with `core.autocrlf` gives it
+/// CRLF, and the shader the viewer builds must still declare the test there.
+#[test]
+fn the_early_depth_test_is_declared_under_either_line_ending() {
+    let lf = super::SHADER.replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    for plain in [lf, crlf] {
+        let declared = super::declare_early_depth_test(&plain);
+        assert_early_depth_test_declared_on_fs_surface(&declared, &plain);
+    }
 }
