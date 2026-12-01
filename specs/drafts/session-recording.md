@@ -21,12 +21,12 @@ radius 0; and a record refers to a stored distance measurement by its two
 endpoints, each an image name and a pixel; a measurement reference marks an
 absent endpoint as absent, orders its two endpoints, treats an endpoint in
 every respect as the observation form of a point reference, and carries the
-measurement's stored label; a recording holds no measurement-row map; and the
-read and selection calls for a measurement accept a measurement reference,
-with the calls on both surfaces made consistent. Stated by the maintainer as a
-preference, not yet confirmed as a decision, and adopted here: the position
-form always uses the point's homogeneous coordinates `xyzw`. Not decided:
-everything under [Open questions](#open-questions), which includes the names
+measurement's stored label; a recording holds no measurement-row map; and
+`get_measurement` and `select_measurement` accept a measurement reference, so
+that the calls are consistent. Stated by the maintainer as a preference, not
+yet confirmed as a decision, and adopted here: the position form always uses
+the point's homogeneous coordinates `xyzw`. Not decided: everything under
+[Open questions](#open-questions), which includes the names
 this draft uses for the feature, the file and its records.
 
 ## Purpose
@@ -112,19 +112,21 @@ A recording has three uses:
     stores them. A reference does not match a measurement that has the same
     endpoints the other way round.
 15. **An endpoint is treated the same as the observation form of a point
-    reference.** Both are an image name and a pixel coordinate, and they have
-    the same fields, the same tolerance rule and defaults, and one resolver
-    code path.
+    reference**, in the maintainer's words "fully the same": both are an
+    image name and a pixel coordinate, and one pixel tolerance covers both.
+    This draft reads that as the same fields, the same tolerance rule and
+    defaults, and one resolver code path.
 16. **A measurement reference carries the measurement's stored label**, and
     the label takes part in the match. A measurement's label is stored and
     explicit. A point or a track has no stored label, which is why a point
     reference has none.
 17. **A recording holds no measurement-row map.**
-18. **The read and selection calls for a measurement accept a measurement
-    reference**, `get_measurement` and `select_measurement` among them. The
-    maintainer gave this as "let's make the APIs consistent and logical",
-    which this draft also applies as a principle to every call that names a
-    point or a measurement ([One shape for every call](#one-shape-for-every-call)).
+18. **The read and selection calls for a measurement, `get_measurement` and
+    `select_measurement`, accept a measurement reference.** The maintainer
+    gave this as "let's make the APIs consistent and logical". This draft
+    also applies that sentence, as a principle of the proposal and not as a
+    decision, to every call that names a point or a measurement
+    ([One shape for every call](#one-shape-for-every-call)).
 
 Beside these, the maintainer has stated a preference that the draft adopts and
 that is not yet a firm decision: the position form always uses the point's
@@ -811,10 +813,10 @@ measurement reference under that proposal:
   ([gui/bench.md](../gui/bench.md) § "Measurement items"). In Python,
   `sfmtool.bench.commit_measurement(edited, measurement, origin_row=None)`
   takes the row from the caller. A recording holds no map (decision 17) for a
-  Python replay to follow the origin with, so this draft proposes that the record of such a
-  commit holds a measurement reference to the row it replaces, written from
-  that row as it stood before the commit, and that the Python call accepts
-  the reference where it takes `origin_row` today.
+  Python replay to follow the origin with, so this draft proposes that the
+  record of such a commit holds a measurement reference to the row it
+  replaces, written from that row as it stood before the commit, and that the
+  Python call accepts the reference where it takes `origin_row` today.
 - The reads and the selection, `get_measurement` and `select_measurement`,
   which by decision 18 accept a measurement reference.
 
@@ -860,8 +862,10 @@ stated distance are later steps on that item
   names the item by its bench label, and its commit half has to name the row
   it replaces. That row has endpoint A alone. By decision 13 the reference
   holds endpoint A, marks endpoint B absent, and holds the row's label, so
-  the row can be named. This is the usual way a measurement is made in the
-  viewer.
+  the row can be named. A Python replay of that step also needs the record of
+  the commit to hold that reference, which is still this draft's proposal
+  ([No measurement-row map](#no-measurement-row-map)). This is the usual way
+  a measurement is made in the viewer.
 
 ### No measurement-row map
 
@@ -1465,7 +1469,9 @@ on the open questions.
    of the recording holds a point index, a point-index map or a measurement
    row index; a session that makes a measurement, sets both endpoints, puts
    it on the bench again and deletes it replays to the recorded value on both
-   surfaces, with Auto-Commit ticked and with it clear; a recording whose
+   surfaces, with Auto-Commit ticked and with it clear, the Python replay
+   with it ticked resting on the proposal that a commit's record holds a
+   reference to the row it replaces; a recording whose
    starting file was changed stops at the first step whose point reference
    does not resolve,
    naming the reference and the reason; a replay that omits the undone
