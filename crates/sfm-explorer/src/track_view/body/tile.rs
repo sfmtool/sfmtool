@@ -370,9 +370,9 @@ pub(super) fn context(
             let pose = crate::scene::cam_from_world(image);
             let anchored = patch_frame.anchored_at_keypoint(camera, &pose, site.pixel);
             // The frame the row's tile is rendered through
-            // (`super::patch::render_patch_frame`), and that frame widened.
-            let frame = anchored.clone().unwrap_or_else(|| patch_frame.clone());
-            let mut wide = frame.clone();
+            // (`super::patch::render_patch_frame`), and that patch frame widened.
+            let tile_patch_frame = anchored.clone().unwrap_or_else(|| patch_frame.clone());
+            let mut wide = tile_patch_frame.clone();
             wide.half_extent = wide.half_extent.map(|h| h * f64::from(k));
             let tile_side = super::patch::PATCH_RES;
             let side = tile_side * k;
@@ -383,7 +383,7 @@ pub(super) fn context(
             let row_surface = row_surface(surface, track, observation);
             if let Some(row_surface) = &row_surface {
                 let tile = super::patch::patch_frame_color_image(
-                    &frame,
+                    &tile_patch_frame,
                     Some(row_surface),
                     camera,
                     &pose,
@@ -407,7 +407,14 @@ pub(super) fn context(
                 let mut t = offset.dot(&wide.v_axis) / wide.half_extent[1];
                 let k = f64::from(k);
                 if let Some((on_s, on_t)) = heights.and_then(|heights| {
-                    surface_place(&frame, heights, camera, &pose, pixel, [s * k, t * k])
+                    surface_place(
+                        &tile_patch_frame,
+                        heights,
+                        camera,
+                        &pose,
+                        pixel,
+                        [s * k, t * k],
+                    )
                 }) {
                     s = on_s / k;
                     t = on_t / k;
@@ -481,10 +488,10 @@ pub(super) fn context(
     }
 }
 
-/// Where photograph pixel `pixel` shows on `heights` laid on `frame`, in
-/// `frame`'s patch coordinates `(s, t)` (`s` along `u`, `t` along `v`, each
+/// Where photograph pixel `pixel` shows on `heights` laid on `patch_frame`,
+/// in `patch_frame`'s patch coordinates `(s, t)` (`s` along `u`, `t` along `v`, each
 /// `-1 ..= 1` across the square), starting from `start`, where the pixel
-/// meets the frame's plane, moved into the square where it lies outside.
+/// meets the patch frame's plane, moved into the square where it lies outside.
 ///
 /// The surface's point at `(s, t)` is the plane's point moved along the
 /// normal by its height `h(s, t)` in half-extents, as
@@ -493,30 +500,31 @@ pub(super) fn context(
 /// by meeting the ray with the plane lifted by the height at the last answer
 /// until the answer stops moving, which it does as long as the surface's
 /// slope, as the view sees it, is less steep than the view's line of sight
-/// (each step shrinks the error by about their ratio). `None` where it does not settle within 64
-/// steps or reaches a place off the surface (an excluded texel or outside the
-/// square), and for a point at infinity, whose surface has no height; the
-/// caller then keeps the place on the plane.
+/// (each step shrinks the error by about their ratio). `None` where it does
+/// not settle within 64 steps or reaches a place off the surface (an excluded
+/// texel or outside the square), and for a point at infinity, whose surface
+/// has no height; the caller then keeps the place on the plane.
 pub(super) fn surface_place(
-    frame: &OrientedPatch,
+    patch_frame: &OrientedPatch,
     heights: &PatchSurfaceHeights,
     camera: &CameraIntrinsics,
     pose: &RigidTransform,
     pixel: [f64; 2],
     start: [f64; 2],
 ) -> Option<(f64, f64)> {
-    if frame.w == 0.0 {
+    if patch_frame.w == 0.0 {
         return None;
     }
-    let lift = frame.normal() * (frame.half_extent[0] * frame.half_extent[1]).sqrt();
+    let lift =
+        patch_frame.normal() * (patch_frame.half_extent[0] * patch_frame.half_extent[1]).sqrt();
     let [mut s, mut t] = start.map(|v| v.clamp(-1.0, 1.0));
     for _ in 0..64 {
         let (height, _) = heights.height_at(s, t)?;
-        let mut lifted = frame.clone();
+        let mut lifted = patch_frame.clone();
         lifted.center += lift * height;
         let offset = lifted.keypoint_plane_offset(camera, pose, pixel)?;
-        let next_s = offset.dot(&frame.u_axis) / frame.half_extent[0];
-        let next_t = offset.dot(&frame.v_axis) / frame.half_extent[1];
+        let next_s = offset.dot(&patch_frame.u_axis) / patch_frame.half_extent[0];
+        let next_t = offset.dot(&patch_frame.v_axis) / patch_frame.half_extent[1];
         let moved = (next_s - s).abs().max((next_t - t).abs());
         (s, t) = (next_s, next_t);
         if moved < 1e-9 {
