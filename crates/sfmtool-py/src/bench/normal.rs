@@ -737,6 +737,7 @@ pub(super) fn normal_report_dict<'py>(
     d.set_item("estimate", estimate_dict(py, &report.estimate)?)?;
     d.set_item("tilt", tilt_report_dict(py, &report.tilt)?)?;
     d.set_item("evaluate", evaluate_report_dict(py, &report.evaluate)?)?;
+    d.set_item("surface_discarded", report.surface_discarded)?;
     d.set_item("text", report.to_string())?;
     Ok(d)
 }
@@ -875,7 +876,10 @@ fn finite_difference_normal(
 /// ``normal`` (the one the patch now shows), ``estimate`` (a dict whose
 /// ``kind`` names where the normal came from), ``tilt`` (the turn, as
 /// :func:`tilt_patch` reports it), ``evaluate`` (the reading the step ended
-/// with, as :func:`evaluate` reports it) and ``text`` (the sentence the viewer
+/// with, as :func:`evaluate` reports it), ``surface_discarded`` (the track
+/// carried a measured patch surface and the step, which measures none, left
+/// the patch its flat square, the surface unmeasured; always ``False`` for
+/// :func:`masked_plane_normal`) and ``text`` (the sentence the viewer
 /// shows). Here ``estimate`` has ``kind`` ``"grid_plane_cells"`` and carries
 /// ``outcome`` (``"turned"``, ``"undetermined"`` or ``"unstable"``), ``stop``
 /// (``"not_run"``, ``"converged"``, ``"cap"``, ``"rejected"``,

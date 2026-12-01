@@ -70,12 +70,16 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// ``patch_visibility_y_x_bits``), its bitmap and readings following the
 /// surface, or is left unmeasured with the default rows where it measured
 /// none. In one that holds none, it measures none and adds none. The other
-/// steps measure none: a point they turn keeps its patch surface, read again
-/// from its new frame.
+/// steps measure none, so a measured point they answer for, turned or with
+/// its normal left unchanged, is written unmeasured with the default rows,
+/// its patch the flat square of its frame, and its bitmap and readings are
+/// rendered and read again on that square; an unmeasured point stays
+/// unmeasured.
 ///
 /// A point at infinity is skipped. Held and ranged points are refined and keep
 /// their constraint. A point the step leaves unchanged or refuses, or renders
-/// no bitmap for in a value that stores one per point, keeps every column it
+/// no bitmap for in a value that stores one per point, but for a measured
+/// surface discarded as above, keeps every column it
 /// had. ``point_indexes`` lists the points to refine (``None``, the default,
 /// refines every finite point); a point not listed keeps every column it had,
 /// and a point listed twice is refined once.
@@ -116,7 +120,9 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// and its masked fit stopped before its first step), ``measured_surfaces``
 /// (points the masked-plane normal turned and gave a measured patch surface;
 /// ``0`` in a reconstruction that holds no patch surface),
-/// ``kept`` (points the
+/// ``discarded_surfaces`` (measured points the grown-plane or pairwise-flow
+/// normal answered for, turned or left unchanged, and wrote unmeasured, on
+/// the flat square of their frame), ``kept`` (points the
 /// step refused or rendered no bitmap for), ``at_infinity`` and
 /// ``not_asked``;
 /// ``median_turn_deg`` (over the turned points; ``nan`` where none was
@@ -125,7 +131,9 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// one dict per point in index order. Each has ``index`` and ``outcome``:
 /// ``"turned"``, ``"none_joined"``, ``"weak_turn"``, ``"undetermined"``,
 /// ``"unstable"``, ``"no_masked_fit"``, ``"not_refined"``, ``"no_bitmap"``, ``"at_infinity"`` or
-/// ``"not_asked"``. A turned point adds ``turn_deg`` and ``unchanged``, and
+/// ``"not_asked"``, and ``surface_discarded`` (whether the run discarded the
+/// point's measured patch surface). A turned point adds ``turn_deg`` and
+/// ``unchanged``, and
 /// from the grown plane ``joined`` (the views that joined the plane),
 /// ``low_confidence`` and ``agreement`` (the mean ``grid_zncc`` at the plane
 /// of the views that joined it or had their shift fitted at it, ``nan`` when
@@ -478,6 +486,7 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
     d.set_item("grown_plane_only", report.grown_plane_only())?;
     d.set_item("no_masked_fit", report.no_masked_fit())?;
     d.set_item("measured_surfaces", report.measured_surfaces())?;
+    d.set_item("discarded_surfaces", report.discarded_surfaces())?;
     d.set_item("kept", report.kept())?;
     d.set_item("at_infinity", report.at_infinity())?;
     d.set_item("not_asked", report.not_asked())?;
@@ -487,6 +496,7 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
     for point in &report.points {
         let p = PyDict::new(py);
         p.set_item("index", point.index)?;
+        p.set_item("surface_discarded", point.surface_discarded)?;
         match &point.outcome {
             RefineNormalsOutcome::Turned {
                 turn_deg,

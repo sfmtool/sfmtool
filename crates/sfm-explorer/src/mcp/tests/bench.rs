@@ -5526,6 +5526,88 @@ fn the_masked_plane_reports_and_commits_the_patch_surface_it_measures() {
     }
 }
 
+/// On a node that holds patch surfaces, `fit_bench_track_normal` with a
+/// `method` that measures no surface, here `grown_plane`, run on a track that
+/// carries a measured surface, leaves the patch its flat square: the `report`
+/// says the measured surface was discarded, `get_bench_track` reports the
+/// surface unmeasured, and `commit_bench_track` writes the point unmeasured
+/// with a bitmap that carries colour at every texel.
+#[test]
+fn a_step_that_measures_no_surface_discards_the_measured_one() {
+    use sfmtool_sfmr_format::PatchSurfaceStatus;
+    const R: usize = 24;
+    let mut recon = crate::state::edits::tests::projected_embedded_demo(12);
+    let points = recon.point_count();
+    recon.point_set.patch_bitmaps_y_x_rgba = Some(std::sync::Arc::new(
+        ndarray::Array4::<u8>::zeros((points, R, R, 4)),
+    ));
+    recon.point_set.reference_observations = Some(vec![0; points]);
+    let recon = recon
+        .to_patch_surfaces(&sfmtool_core::progress::Progress::none())
+        .expect("a framed value");
+    let (mut state, mut viewer) = benchable_with(recon);
+    on_the_bench(&mut state, &mut viewer);
+    let step = |state: &mut AppState, viewer: &mut Viewer3D, method: &str| {
+        worked(
+            state,
+            viewer,
+            "fit_bench_track_normal",
+            json!({ "reconstruction_label": "run_a", "method": method }),
+        )["report"]
+            .as_str()
+            .expect("a report")
+            .to_string()
+    };
+    let status = |state: &mut AppState, viewer: &mut Viewer3D| {
+        call(
+            state,
+            viewer,
+            "get_bench_track",
+            json!({ "reconstruction_label": "run_a" }),
+        )["stage_data"]["patch_surface"]["status"]
+            .clone()
+    };
+    let measured = step(&mut state, &mut viewer, "masked_plane");
+    assert!(
+        measured.contains("; with a measured patch surface of "),
+        "{measured}"
+    );
+    assert_eq!(status(&mut state, &mut viewer), json!("measured"));
+
+    let flat = step(&mut state, &mut viewer, "grown_plane");
+    assert!(
+        flat.contains("; measured patch surface discarded, the patch is its flat square"),
+        "{flat}"
+    );
+    assert_eq!(status(&mut state, &mut viewer), json!("unmeasured"));
+    let committed = call(
+        &mut state,
+        &mut viewer,
+        "commit_bench_track",
+        json!({ "reconstruction_label": "run_a" }),
+    );
+    let point = committed["point"]["index"]
+        .as_u64()
+        .expect("the written point's index") as u32;
+    let id = state.scene[0].id;
+    let record = state
+        .node(id)
+        .expect("loaded")
+        .edited()
+        .point(point)
+        .expect("the committed point")
+        .to_record();
+    assert_eq!(
+        record.patch_surface_status,
+        Some(PatchSurfaceStatus::Unmeasured)
+    );
+    let bitmap = record.patch_bitmap.expect("a bitmap");
+    assert!(
+        bitmap.iter().skip(3).step_by(4).all(|&alpha| alpha > 0),
+        "the flat square's render has colour at every texel"
+    );
+}
+
 /// On a node that holds patch surfaces and stores patch bitmaps,
 /// `fit_bench_track_normal` with `method` `masked_plane` leaves the track's
 /// bitmap rendered through the surface it measured, and `commit_bench_track`

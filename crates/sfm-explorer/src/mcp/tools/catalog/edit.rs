@@ -259,7 +259,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           patch turned to that surface's normal at the centre where the \
                           surface's slope there is significant against its noise, or is left \
                           unmeasured where it measures none, and where it holds none no surface \
-                          is measured or added. The stored \
+                          is measured or added. The grown-plane and pairwise-flow normals \
+                          measure no surface, so where the reconstruction holds patch \
+                          surfaces each measured point they answer for, turned or with its \
+                          normal left unchanged, is left unmeasured, its patch the flat square \
+                          of its frame. The stored \
                           bitmap is rendered again and each observation's readings taken again. \
                           The step trusts \
                           the keypoints it is given, so refit_all_points first where they may \

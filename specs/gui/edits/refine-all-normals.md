@@ -97,6 +97,15 @@ does not see, and a point it measured none of is unmeasured
 adds none, turning each patch as Track View's entry does; the reconstruction
 row's `Convert to Patch Surfaces` converts it ([../scene-graph.md](../scene-graph.md)).
 
+`Grown Plane` and `Pairwise Flow` measure no surface. In a reconstruction
+that holds patch surfaces, each measured point their step answers for, turned
+or with its normal left unchanged, is written unmeasured, its patch the flat
+square of its frame, with its bitmap and readings rendered and read again on
+that square, as Track View's entries leave a measured track
+([../../core/bench/refine-normals.md](../../core/bench/refine-normals.md)
+§ "Writing the answers"). Undo brings the measured surfaces back with the
+rest of the version.
+
 When the refinement cannot run, `Refine All Normals` is drawn as a greyed entry
 rather than a submenu, as `Align to` is, since a submenu that does not open
 cannot say why. It is greyed, with the reason as hover text, by one function,
@@ -231,8 +240,9 @@ bitmap to render), 2 points at infinity skipped, median turn 4.0° (v3 → v4)
 
 ```text
 Refined the normals of seoul_bull with the pairwise-flow normal: 2 of 5 finite
-points turned, 1 of them from a single pair, 3 points left their normal
-unchanged (2 undetermined, 1 unstable), median turn 6.0° (v3 → v4)
+points turned, 1 of them from a single pair, 2 measured patch surfaces
+discarded, 3 points left their normal unchanged (2 undetermined, 1 unstable),
+median turn 6.0° (v3 → v4)
 ```
 
 ```text
@@ -250,7 +260,9 @@ read from a single pair, a point with two observations whose one pair had no
 agreement to check; how many the masked-plane normal turned by its Grown
 Plane stage alone, its masked fit having taken no step; how many it gave a
 measured patch surface, which only a reconstruction that holds patch surfaces
-has; the points whose
+has; how many measured patch surfaces the grown-plane or pairwise-flow normal
+discarded, turned points and points whose normal it kept alike, which only a
+reconstruction that holds patch surfaces with measured points has; the points whose
 normal the step kept, with why (for the grown-plane normal, no view joined or
 a large turn on weak evidence; for the pairwise-flow normal, undetermined or
 unstable, in the glossary's words for those outcomes; for the masked-plane
@@ -296,7 +308,8 @@ over Refit All Points' fixture, and beside the other entries' tests.
   entry carries.
 - **The entry's counts**: over a report holding one point of each kind, the
   sentence names every count; over one holding the pairwise-flow normal's
-  outcomes, it names the single pair, undetermined and unstable counts; over
+  outcomes, it names the single pair, undetermined and unstable counts and
+  the measured patch surfaces discarded; over
   one holding the masked-plane normal's, the Grown Plane alone, measured
   patch surface and no plane found counts; a run
   that turned nothing says so.

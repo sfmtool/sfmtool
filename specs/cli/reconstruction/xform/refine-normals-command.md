@@ -138,8 +138,13 @@ stored one, is rewritten:
   normal's answer; `--to-patch-surfaces` earlier in the chain converts it
   ([xform-command.md](xform-command.md#--to-patch-surfaces)). In a reconstruction that stores no bitmaps, such as a
   minimal file, the readings carry no scores, since there is no stored bitmap
-  to score against. The other methods measure no surface; a point they turn
-  keeps its patch surface, read again from its new frame.
+  to score against;
+- with the grown plane or `method=pairwise_flow`, which measure no surface,
+  in a reconstruction that holds patch surfaces, a measured point's patch
+  surface is discarded: the point is written unmeasured with the default
+  rows, its patch the flat square of its turned frame, and its bitmap and
+  readings are rendered and read again on that square. An unmeasured point
+  stays unmeasured.
 
 Every other point keeps every column it had: a point at infinity, which is
 skipped; a point whose normal the step leaves unchanged (for the grown plane,
@@ -149,6 +154,9 @@ masked-plane normal, one for which neither of its stages found a plane); a point
 the step refused (fewer than two observations, for one); and a turned point
 whose record agrees with the stored one. Such a point's bitmap
 and readings are the ones it came with, and they describe its stored normal.
+The one exception is a measured point whose normal the grown plane or the
+pairwise-flow normal leaves unchanged: its surface is discarded as above,
+in the frame it had, since the step answered which way the patch faces.
 
 The normals the run writes survive the save: `.sfmr` write keeps every stored
 normal and computes only the missing ones, the zero vector
@@ -198,8 +206,10 @@ turned points it read from a single pair, or, for the masked-plane normal, how
 many of the turned points its masked fit took no step on and, where the
 reconstruction holds patch surfaces, how many it gave a measured patch
 surface. The refused count follows the
-step's reasons for leaving a normal unchanged, and the at-infinity count is
-printed only when it is not zero. The figures above are the seoul_bull ground
+step's reasons for leaving a normal unchanged. Then, only when they are not
+zero, come the measured patch surfaces the grown plane or the pairwise-flow
+normal discarded, as `; 12 measured patch surfaces discarded`, and the
+at-infinity count. The figures above are the seoul_bull ground
 truth's. With the grown plane the run takes about 0.4 s on that file and 2 s
 on the kerry_park ground truth on a 32-thread machine
 ([refine-normals.md](../../../core/bench/refine-normals.md) § "Run time");

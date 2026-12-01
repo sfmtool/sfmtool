@@ -54,6 +54,11 @@ measured in, to the commit that writes it; over a reconstruction that holds
 none it measures none
 ([core/bench/masked-plane-normal.md § The measured patch surface](../core/bench/masked-plane-normal.md#the-measured-patch-surface),
 [core/bench/editable-track.md § The patch surface](../core/bench/editable-track.md#the-patch-surface)).
+Every other normal step measures no surface, so wherever it answers, on a
+bench track or in `bench::refine_normals`, it leaves a measured point
+unmeasured, the flat square of the frame it answered with, and its bitmap
+and readings are that square's
+([core/bench/editable-track.md § Estimating the normal](../core/bench/editable-track.md#estimating-the-normal)).
 A reconstruction is converted into patch surfaces, every point unmeasured,
 and out of them by `SfmrReconstruction::to_patch_surfaces` and
 `drop_patch_surfaces`, which `sfm xform --to-patch-surfaces` and

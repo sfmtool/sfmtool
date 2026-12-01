@@ -27,6 +27,13 @@ and `sfm embed-patches` run. The measurements behind its design and its
 defaults are in
 [grown-plane-normal-measurements.md](grown-plane-normal-measurements.md).
 
+It measures no patch surface. In a reconstruction that holds patch surfaces,
+the track it gives back carries the flat square of the frame it answered with,
+unmeasured, in place of a measured surface, and its bitmap and readings are
+that square's, whether it turned the patch or left the normal as it was; its
+report's `surface_discarded` says so ([editable-track.md](editable-track.md)
+§ "Estimating the normal").
+
 In outline, for the views it picks:
 
 - **Within a view** it registers a small window at the patch's anchor first,

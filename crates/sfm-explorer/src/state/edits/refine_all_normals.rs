@@ -175,6 +175,19 @@ fn refine_summary(report: &RefineNormalsReport) -> String {
             ", {measured} of them with a measured patch surface"
         ));
     }
+    // A step that measures no surface leaves a measured point its flat
+    // square, turned or not, as Track View's step does.
+    let discarded = report.discarded_surfaces();
+    if discarded > 0 {
+        text.push_str(&format!(
+            ", {} discarded",
+            counted(
+                discarded,
+                "measured patch surface",
+                "measured patch surfaces"
+            )
+        ));
+    }
     let left = [
         (report.none_joined(), "with no view joined"),
         (report.weak_turn(), "with a large turn on weak evidence"),

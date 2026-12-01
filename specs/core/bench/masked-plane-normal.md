@@ -429,7 +429,10 @@ commit of that track writes it, and `bench::refine_normals`, which runs the
 step on each point's track, stores it as the point's patch surface
 ([refine-normals.md](refine-normals.md) § "Writing the answers"), so a point
 measured on the bench and committed holds the rows the run would store for
-it. Over a reconstruction that holds none, it measures none, reads no view
+it. Its Grown Plane stage, unlike `grown_plane_normal` called on its own,
+keeps the surface the track carries rather than leaving the flat square
+([editable-track.md](editable-track.md) § "Estimating the normal"), since the
+surface this step states replaces it. Over a reconstruction that holds none, it measures none, reads no view
 beyond the masked fit's, leaves the track's patch surface as it was, and
 turns the patch to the masked fit's answer. A reconstruction enters the mode
 by being given patch surface columns with every point unmeasured, which
