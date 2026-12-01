@@ -110,7 +110,7 @@ sfmtool/
 │   │   └── src/
 │   │       ├── main.rs           # Thin entry-point shim (calls into lib.rs)
 │   │       ├── lib.rs            # Winit event loop, wgpu setup, window/DPI plumbing
-│   │       ├── gpu_backend.rs    # The backend the window draws through, Vulkan before DX12 on Windows
+│   │       ├── gpu_backend.rs    # The backend and adapter the window draws through: Vulkan before DX12 on Windows, the high-performance GPU
 │   │       ├── app.rs            # Per-frame pipeline: uploads, render passes, egui pass
 │   │       ├── app_icon.rs       # The embedded window icons
 │   │       ├── dock.rs           # egui_dock Tab enum and TabViewer impl (10 panels)
@@ -721,6 +721,19 @@ eviction.
 
 ## Platform-Specific Details
 
+### GPU adapter
+
+On every platform, and on whichever backend it opens, the viewer asks wgpu
+for the high-performance adapter that can present to the window
+(`gpu_backend::adapter_options`, `PowerPreference::HighPerformance`). wgpu
+drops the adapters that cannot present to the window's surface, orders the
+rest as discrete GPU, integrated GPU, other, virtual GPU, then software, and
+gives the first. A laptop with both an integrated and a discrete GPU draws on
+the discrete one; the integrated GPU is used where it is the only hardware
+adapter, and a discrete GPU that cannot present to the window is never
+chosen. No setting chooses another adapter: the viewer reads neither
+`WGPU_POWER_PREF` nor `WGPU_ADAPTER_NAME`.
+
 ### Windows
 
 - **DirectManipulation API**: Precision touchpad gesture recognition (pan,
@@ -764,6 +777,12 @@ eviction.
   reached, for a check, by hiding the Vulkan driver from the loader: with
   `VK_DRIVER_FILES` and `VK_ICD_FILENAMES` pointing at a file that does not
   exist, Vulkan creates no surface and the viewer opens on DirectX 12.
+- **GPU adapter**: on a laptop with an Intel integrated GPU and an NVIDIA
+  discrete GPU, Vulkan and DirectX 12 both list the integrated GPU first, so
+  a request with no power preference would draw on it. With the
+  high-performance preference (see [GPU adapter](#gpu-adapter) above) the
+  viewer draws on the discrete GPU on both backends, and the startup log line
+  names it.
 
 ### macOS
 
