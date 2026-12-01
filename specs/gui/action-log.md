@@ -973,7 +973,9 @@ Scene-graph tests that read `state.status_message` moved to
 
 - **Persistence.** The log is per session and lives in memory; **Copy** is the
   export. A file sink is the `log` crate's job, and the `log::info!` mirror
-  gives it the same stream.
+  gives it the same stream. Recording a session's edits and the actions around
+  them to a file is proposed in
+  [session-recording.md](../drafts/session-recording.md).
 - **Filtering and search in the panel.** At 10 000 entries and one second of
   coalescing the list is scrollable; an actor filter is the obvious first
   addition if it stops being. The *wire* has one — `get_action_log`'s `actors`
