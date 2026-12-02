@@ -579,6 +579,7 @@ pub enum SearchError {
 pub fn search_geometry(
     track: &EditableTrack,
     observation: usize,                  // the explicit reference appearance
+    edited: &EditedReconstruction,       // says whether it holds patch surfaces
     views: &[ProjectedImage<'_>],         // one per reconstruction image
     pool: &RegionPool,                    // the caller's, for this call
     options: &GeometrySearchOptions,
@@ -587,6 +588,15 @@ pub fn search_geometry(
 
 pub struct GeometrySearchOptions {
     pub selection: ViewSelectParams,      // min_relative_zncc replaced by the track's own bar
+}
+
+impl GeometrySearchOptions {
+    // The surface the search renders `track` through, `None` for the flat square.
+    pub fn render_surface(
+        &self,
+        track: &EditableTrack,
+        edited: &EditedReconstruction,
+    ) -> Option<RenderSurface>;
 }
 
 pub struct GeometrySearchReport {
@@ -2743,6 +2753,24 @@ left byte-for-byte alone, including an `out` verdict or a pin; the source image
 and all other reference images are excluded by the selector itself. Repeating
 the same search is therefore idempotent.
 
+**A measured track is searched through its surface.** Where the track
+carries a measured patch surface and `edited` holds patch surfaces at the
+selection's resolution, the search renders the track through the surface the
+bench renders its tiles through (`RenderSurface`, § "The patch surface"),
+which `GeometrySearchOptions::render_surface` returns: each image with the
+visibility bits the track holds for it, and an image it holds none for,
+such as one the track does not name, with the default row, every included
+texel seen. Patch-view selection then builds the reference's
+support through the surface, scores every view through it by the exact warp,
+and culls with its heights
+([patch-view-selection.md § Through a measured patch surface](../patch/patch-view-selection.md#through-a-measured-patch-surface),
+which gives its measurements on the four ground truths). Any other track is
+searched on the flat square, exactly as one in a value without patch
+surfaces. The search places an admitted image at the patch centre's
+projection and runs no keypoint search, so it has no sub-pixel step of its
+own; the evaluation or fit that follows places the keypoint, through the
+surface where those steps read it.
+
 The operation accepts finite and infinity patches because patch-view selection
 already renders and projects both homogeneous forms. It refuses a cluster-stage
 track, a track with no frame, a source observation with no site, or a reference
@@ -4301,7 +4329,9 @@ keywords beside the constellation query's own; its report is a dict carrying
 or `"own_image"`.
 
 `search_geometry` takes the track, the observation to search from, the
-reconstruction and `images` the way `evaluate` does, plus the view selector's
+reconstruction and `images` the way `evaluate` does, and searches a measured
+track through its surface where the reconstruction holds patch surfaces at
+`resolution`, plus the view selector's
 `resolution`, `min_valid_fraction`, `min_track_views`, `robust_iters` and
 `min_self_agreement` as keywords, each defaulting to the selector's own; the
 admission bar stays the track's `geometry_search_min_relative_zncc`. Its report is a dict
@@ -4350,6 +4380,11 @@ bench versions are listed in [`bench.md`](bench.md) § "Testing".
 - The cluster stage is refused.
 - The real call reports all three phases and stops on cancellation without
   returning a partial track.
+- A measured track's search scores an image the track has no sighting in
+  through its surface, with the default visibility row, and each reference
+  observation with its own bits, bit for bit as the view selection through
+  those surfaces; on the flat square the score differs
+  ([bench/tests/masked_plane_surface.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_surface.rs)).
 
 **Putting a point on the bench.**
 - The track is at the track stage with every observation `in` and pinned, and

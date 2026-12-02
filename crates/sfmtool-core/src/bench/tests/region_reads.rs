@@ -263,23 +263,25 @@ fn a_cluster_evaluation_is_the_same_on_every_read_path() {
     });
 }
 
-/// The fixture's point put on the bench as a track-stage track; the third
-/// image shows the same plane patch, so a geometry search from its first
-/// observation scores and admits it.
-fn track_to_search() -> EditableTrack {
+/// The fixture's value, and its point put on the bench as a track-stage
+/// track; the third image shows the same plane patch, so a geometry search
+/// from its first observation scores and admits it.
+fn track_to_search() -> (EditedReconstruction, EditableTrack) {
     let edited = edited_fixture(&Scene::new(), WORLD);
     let (bench, report) = create_track(&Bench::new(), &edited, 0, &CreateTrackOptions::default())
         .expect("the point goes on the bench");
-    track_of(&bench, &report.label)
+    let track = track_of(&bench, &report.label);
+    (edited, track)
 }
 
 #[test]
 fn a_geometry_search_is_the_same_on_every_read_path() {
-    let track = track_to_search();
+    let (edited, track) = track_to_search();
     assert_the_same_on_every_path(Scene::new, |scene, pool| {
         let (grown, report) = search_geometry(
             &track,
             0,
+            &edited,
             &scene.views(),
             pool,
             &GeometrySearchOptions::default(),
@@ -366,7 +368,7 @@ fn a_read_of_pixels_a_photograph_lacks_fails_the_step() {
         assert_eq!(pool.held_bytes(), 0);
     }
     let scene = Scene::new();
-    let track = track_to_search();
+    let (edited, track) = track_to_search();
     let broken = without_pixels(&scene);
     let mut views = scene.views();
     views[1].source = &broken;
@@ -375,6 +377,7 @@ fn a_read_of_pixels_a_photograph_lacks_fails_the_step() {
         let error = search_geometry(
             &track,
             0,
+            &edited,
             &views,
             &pool,
             &GeometrySearchOptions::default(),

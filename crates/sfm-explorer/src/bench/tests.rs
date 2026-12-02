@@ -2245,7 +2245,7 @@ fn a_geometry_search_reads_only_the_images_that_could_see_the_patch() {
     let (mut state, id) = state_of(recon);
     let label = put_on_bench(&mut state, id);
 
-    let (track, sources) = state
+    let (_, track, sources) = state
         .bench_geometry_search_inputs(id, &label)
         .expect("a framed track");
     let Stage::Track(payload) = &track.stage else {
@@ -2258,6 +2258,7 @@ fn a_geometry_search_reads_only_the_images_that_could_see_the_patch() {
             let image = &image_set.images[i];
             view_could_see_patch(
                 patch,
+                None,
                 &image_set.cameras[image.camera_index as usize],
                 &crate::scene::cam_from_world(image),
             )

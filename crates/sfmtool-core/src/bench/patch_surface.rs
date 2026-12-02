@@ -352,6 +352,14 @@ impl RenderSurface {
         Some(Self { heights, rows })
     }
 
+    /// The carried rows' height field, which every image's tile follows
+    /// ([`Self::of_image`]); a caller that culls views before a geometry
+    /// search passes it to
+    /// [`view_could_see_patch`](crate::patch::view_selection::view_could_see_patch).
+    pub fn heights(&self) -> &PatchSurfaceHeights {
+        &self.heights
+    }
+
     /// What `image`'s tile follows: the height field and the image's
     /// visibility bits ([`TrackPatchSurface::visible_texels`]). `None` where
     /// that tile is the flat render, as

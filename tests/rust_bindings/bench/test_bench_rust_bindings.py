@@ -42,6 +42,7 @@ from sfmtool.bench import (
 )
 from sfmtool.fileio import read_image_rgb
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
+from tests.conftest import SEOUL_BULL_DIR
 
 
 @pytest.fixture(scope="module")
@@ -1792,6 +1793,39 @@ class TestTheGeometrySearch:
         _, track = create_cluster(Bench(), 4, "IMG_0042", (142.0, 197.5), radius_px=7.5)
         with pytest.raises(ValueError, match="track stage"):
             bench_module.search_geometry(track, 0, edited, images)
+
+    def test_a_measured_point_is_searched_through_its_surface(self):
+        """Over seoul_bull v02 in patch surfaces, with point 2's surface
+        measured by the masked-plane normal, the search reads point 2 through
+        its surface: its self-agreement and scores differ from those of the
+        same track searched over the value with no patch surfaces. Point 1,
+        left unmeasured, is searched the same, number for number."""
+        from sfmtool.bench import refine_normals
+
+        path = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
+        recon = SfmrReconstruction.load(str(path)).to_patch_surfaces()
+        images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
+        recon, _ = refine_normals(
+            recon, images, point_indexes=[2], method="masked_plane"
+        )
+        status = np.asarray(recon.patch_surface_status)
+        assert status[2] and not status[1], "test setup: point 2 alone is measured"
+        surfaced = EditedReconstruction(recon)
+        flat = EditedReconstruction(recon.drop_patch_surfaces(images)[0])
+
+        def searched(point, edited):
+            _, track = create_track(Bench(), surfaced, point)
+            _, report = bench_module.search_geometry(track, 0, edited, images)
+            return report["self_agreement"], [
+                (m["image"], m["zncc"]) for m in report["matches"]
+            ]
+
+        through = searched(2, surfaced)
+        on_the_square = searched(2, flat)
+        assert through[1], "test setup: the search admits an image"
+        assert through[0] != on_the_square[0]
+        assert through[1] != on_the_square[1]
+        assert searched(1, surfaced) == searched(1, flat)
 
 
 def test_the_module_reports_its_public_location():

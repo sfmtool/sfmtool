@@ -398,6 +398,7 @@ fn the_kernels_choose_the_sampler_the_bench_reads() {
                     &RegionPool::for_kernel_call(),
                     &[0, 1],
                     Some(&some_kps[..2]),
+                    |_| None,
                     &params,
                     &Progress::none()
                 )

@@ -125,6 +125,7 @@ fn geometry_search_adds_projected_candidate_without_moving_existing_rows() {
     let (grown, report) = search_geometry(
         &track,
         0,
+        &edited,
         &views,
         &RegionPool::for_kernel_call(),
         &GeometrySearchOptions::default(),
@@ -191,6 +192,7 @@ fn geometry_search_is_idempotent_and_keeps_an_existing_verdict() {
     let (once, _) = search_geometry(
         track,
         0,
+        &edited,
         &views,
         &RegionPool::for_kernel_call(),
         &GeometrySearchOptions::default(),
@@ -205,6 +207,7 @@ fn geometry_search_is_idempotent_and_keeps_an_existing_verdict() {
     let (twice, second) = search_geometry(
         &decided,
         0,
+        &edited,
         &views,
         &RegionPool::for_kernel_call(),
         &GeometrySearchOptions::default(),
@@ -228,6 +231,7 @@ fn geometry_search_uses_the_selected_row_even_when_it_is_out() {
     let (_, report) = search_geometry(
         &track,
         0,
+        &edited,
         &scene.views(),
         &RegionPool::for_kernel_call(),
         &GeometrySearchOptions::default(),
@@ -249,10 +253,13 @@ fn geometry_search_refuses_the_cluster_stage() {
         [20.0, 30.0],
         [[1.0, 0.0], [0.0, 1.0]],
     ));
+    let scene = Scene::new();
+    let edited = edited_fixture(&scene, WORLD);
     let error = search_geometry(
         &track,
         0,
-        &Scene::new().views(),
+        &edited,
+        &scene.views(),
         &RegionPool::for_kernel_call(),
         &GeometrySearchOptions::default(),
         &Progress::none(),
@@ -287,6 +294,7 @@ fn geometry_search_reports_phases_and_cancels_without_a_partial_track() {
     search_geometry(
         track,
         0,
+        &edited,
         &scene.views(),
         &RegionPool::for_kernel_call(),
         &GeometrySearchOptions::default(),
@@ -306,6 +314,7 @@ fn geometry_search_reports_phases_and_cancels_without_a_partial_track() {
     let error = search_geometry(
         track,
         0,
+        &edited,
         &scene.views(),
         &RegionPool::for_kernel_call(),
         &GeometrySearchOptions::default(),

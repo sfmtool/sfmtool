@@ -2469,7 +2469,7 @@ impl AppState {
         if let Some(why) = self.bench_geometry_search_refusal(id, label, observation) {
             return Err(why);
         }
-        let (track, sources) = self.bench_geometry_search_inputs(id, label)?;
+        let (edited, track, sources) = self.bench_geometry_search_inputs(id, label)?;
         let label = label.to_string();
         Ok(Box::new(move |progress| {
             if progress.is_cancelled() {
@@ -2493,6 +2493,7 @@ impl AppState {
             let searched = bench::search_geometry(
                 &track,
                 observation,
+                &edited,
                 &views,
                 &pool,
                 &GeometrySearchOptions::default(),
@@ -3201,18 +3202,27 @@ impl AppState {
     /// The geometry search can match any image of the node, unlike an
     /// evaluation whose kernels visit only images the track already names. It
     /// reads the photographs of the track's own images and of every image in
-    /// which [`view_could_see_patch`] holds for the track's patch: the view
-    /// selection tests that same predicate before it reads a view's pixels, so
-    /// the images left out become one-pixel placeholders it never samples.
-    /// A track with no patch is refused before this runs; were it to reach
-    /// here, every image is read.
+    /// which [`view_could_see_patch`] holds for the track's patch, through the
+    /// surface the search renders it through
+    /// ([`GeometrySearchOptions::render_surface`]): the view selection tests
+    /// that same predicate before it reads a view's pixels, so the images left
+    /// out become one-pixel placeholders it never samples. A track with no
+    /// patch is refused before this runs; were it to reach here, every image
+    /// is read.
     ///
     /// [`view_could_see_patch`]: sfmtool_core::patch::view_selection::view_could_see_patch
     fn bench_geometry_search_inputs(
         &mut self,
         id: ReconId,
         label: &str,
-    ) -> Result<(EditableTrack, crate::state::edits::ViewSources), String> {
+    ) -> Result<
+        (
+            EditedReconstruction,
+            EditableTrack,
+            crate::state::edits::ViewSources,
+        ),
+        String,
+    > {
         if let Some(why) = self.busy_refusal(id) {
             return Err(why);
         }
@@ -3225,6 +3235,8 @@ impl AppState {
             .track(label)
             .ok_or_else(|| self.no_such_track(id, label))?;
         let track = (**track).clone();
+        let edited = node.edited().clone();
+        let surface = GeometrySearchOptions::default().render_surface(&track, &edited);
         let image_set = &node.recon().image_set;
         let patch_frame = match &track.stage {
             Stage::Track(payload) => payload.patch_frame.as_ref(),
@@ -3247,6 +3259,7 @@ impl AppState {
                             || crate::scene::image_intrinsics(image_set, i).is_none_or(|camera| {
                                 sfmtool_core::patch::view_selection::view_could_see_patch(
                                     patch,
+                                    surface.as_ref().map(|s| s.heights()),
                                     &camera,
                                     &crate::scene::cam_from_world(image),
                                 )
@@ -3257,7 +3270,7 @@ impl AppState {
             }
         };
         let sources = self.view_sources_for(id, &needed)?;
-        Ok((track, sources))
+        Ok((edited, track, sources))
     }
 
     /// Where `track`'s origin point sits in the version at `node`'s cursor, or

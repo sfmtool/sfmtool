@@ -437,7 +437,10 @@ conservative is in
 cull".
 
 The viewer's geometry search reads the photographs of the track's own images
-and of every image that passes the predicate for the track's patch. The cull
+and of every image that passes the predicate for the track's patch, through
+the height field the search renders a measured track through
+(`GeometrySearchOptions::render_surface`), so the cull spans the heights the
+selection's renders do. The cull
 narrows the search less than one might hope, because it has no occlusion test
 and in a capture that circles an object most cameras face most points. On the
 DaeguMuseumMasks reconstruction it keeps 151 of 368 images for point 30000,

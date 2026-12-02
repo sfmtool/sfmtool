@@ -1685,3 +1685,129 @@ fn the_bench_and_the_batch_localize_through_the_same_surfaces() {
     };
     assert_ne!(localized(&track), localized(&flat));
 }
+
+/// `track` without its observation `row` and without that image's
+/// visibility bits, as though it had never been seen there.
+fn without_row(track: &EditableTrack, row: usize) -> EditableTrack {
+    let mut held_out = track.clone();
+    let image = held_out.observations.remove(row).image;
+    if let crate::bench::Stage::Track(payload) = &mut held_out.stage {
+        if let Some(rows) = payload.patch_surface.as_mut() {
+            rows.visibility_y_x_bits.retain(|(i, _)| *i != image);
+        }
+        payload.reference = payload.reference.map(|r| if r > row { r - 1 } else { r });
+    }
+    held_out
+}
+
+/// A geometry search of a measured track renders it through its surface:
+/// each reference observation with its own image's visibility bits, here
+/// image 1's marked unseen over the top third of the square, and an image
+/// the track has no sighting in, here the roof's fourth view with its
+/// observation removed, with the default row, every included texel seen. The
+/// candidate's score is, bit for bit, the view selection's through exactly
+/// those surfaces; with every view given the default row, or on the flat
+/// square, which the same track gets in a value that holds no patch
+/// surfaces, it differs.
+#[test]
+fn a_geometry_search_scores_a_measured_track_through_its_surface() {
+    let scene = roof_scene();
+    let (edited, turned) = measured_track(&scene);
+    let mut track = without_row(&turned, 3);
+    if let crate::bench::Stage::Track(payload) = &mut track.stage {
+        let rows = payload.patch_surface.as_mut().expect("a surface");
+        let r = rows.resolution;
+        let (_, bits) = rows
+            .visibility_y_x_bits
+            .iter_mut()
+            .find(|(i, _)| *i == 1)
+            .expect("image 1's bits");
+        let mut seen = unpack_visibility_bits(bits, r * r);
+        seen[..r * r / 3].fill(false);
+        *bits = sfmtool_sfmr_format::pack_visibility_bits(&seen);
+    }
+    // Report every image it can score.
+    track.thresholds.geometry_search_min_relative_zncc = 0.0;
+    let views = scene.views();
+    let search = |edited: &EditedReconstruction| {
+        crate::bench::search_geometry(
+            &track,
+            0,
+            edited,
+            &views,
+            &RegionPool::for_kernel_call(),
+            &crate::bench::GeometrySearchOptions::default(),
+            &Progress::none(),
+        )
+        .expect("the search runs")
+        .1
+    };
+    let report = search(&edited);
+    let found = report
+        .matches
+        .iter()
+        .find(|m| m.image == 3)
+        .expect("the fourth view is scored and admitted");
+
+    let payload = track.track().expect("a track");
+    let rows = payload.patch_surface_in_frame().expect("a surface");
+    let heights = crate::reconstruction::PatchSurfaceHeights::from_codes(
+        &rows.height_codes_y_x,
+        rows.resolution,
+    )
+    .expect("decoded");
+    let included: Vec<bool> = (0..rows.resolution * rows.resolution)
+        .map(|k| heights.texel_height(k).is_some())
+        .collect();
+    assert_eq!(rows.visible_texels(3), included, "the default row");
+    assert!(
+        (0..3).any(|i| rows.visible_texels(i) != included),
+        "test setup: some reference view does not see every included texel"
+    );
+    let reference_views: Vec<u32> = track.observations.iter().map(|o| o.image).collect();
+    let reference_pixels: Vec<Option<[f64; 2]>> =
+        track.observations.iter().map(|o| o.site()).collect();
+    let select = |visible: &dyn Fn(u32) -> Vec<bool>| {
+        let selection = crate::patch::view_selection::select_patch_views(
+            payload.patch_frame.as_ref().expect("framed"),
+            &views,
+            &RegionPool::for_kernel_call(),
+            &reference_views,
+            Some(&reference_pixels),
+            |image| {
+                Some(crate::patch::stored_bitmap::BitmapSurface {
+                    heights: heights.clone(),
+                    visible: visible(image),
+                })
+            },
+            &crate::patch::view_selection::ViewSelectParams {
+                min_relative_zncc: 0.0,
+                ..Default::default()
+            },
+            &Progress::none(),
+        )
+        .expect("the selection runs");
+        let k = selection
+            .admitted
+            .iter()
+            .position(|&i| i == 3)
+            .expect("admitted");
+        (selection.scores[k], selection.self_agreement)
+    };
+    let (zncc, agreement) = select(&|image| rows.visible_texels(image));
+    assert_eq!(found.zncc.to_bits(), zncc.to_bits());
+    assert_eq!(report.self_agreement.to_bits(), agreement.to_bits());
+    let (default_zncc, _) = select(&|_| included.clone());
+    assert_ne!(found.zncc.to_bits(), default_zncc.to_bits());
+
+    let mut flat = (*edited.base).clone();
+    flat.point_set.patch_surface = None;
+    let flat = EditedReconstruction::new(Arc::new(flat));
+    let flat_report = search(&flat);
+    let flat_found = flat_report
+        .matches
+        .iter()
+        .find(|m| m.image == 3)
+        .expect("scored on the flat square too");
+    assert_ne!(flat_found.zncc.to_bits(), found.zncc.to_bits());
+}
