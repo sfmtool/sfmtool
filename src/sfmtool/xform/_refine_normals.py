@@ -125,10 +125,12 @@ def _summary(report: dict, method: str) -> str:
             f"{report['weak_turn']} large turn on weak evidence"
         )
     line += f", {report['kept']} refused or with no bitmap"
-    if report["discarded_surfaces"]:
+    discarded = report["discarded_surfaces"]
+    if discarded:
         # The grown-plane and pairwise-flow normals measure no surface, so a
         # measured point they answered for is left its flat square.
-        line += f"; {report['discarded_surfaces']} measured patch surfaces discarded"
+        noun = "surface" if discarded == 1 else "surfaces"
+        line += f"; {discarded} measured patch {noun} discarded"
     if report["at_infinity"]:
         line += f"; {report['at_infinity']} at infinity skipped"
     return line

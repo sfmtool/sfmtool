@@ -939,6 +939,7 @@ pub(super) fn refine_normals_in(
     };
     let discarded = match report.discarded_surfaces() {
         0 => String::new(),
+        1 => ", 1 measured patch surface discarded".to_string(),
         n => format!(", {n} measured patch surfaces discarded"),
     };
     progress_info!(

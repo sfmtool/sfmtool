@@ -219,6 +219,8 @@ def test_summary_counts_the_measured_surfaces_discarded():
         "0 large turn on weak evidence, 0 refused or with no bitmap; "
         "4 measured patch surfaces discarded; 1 at infinity skipped"
     )
+    one = _summary(_report(read=1, turned=1, discarded_surfaces=1), "grown_plane")
+    assert one.endswith("; 1 measured patch surface discarded")
 
 
 def test_pairwise_flow_summary_reports_its_own_outcomes():
