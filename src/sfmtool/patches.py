@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Oriented patches and patch clouds: `OrientedPatch`, `PatchCloud`,
-`CameraViews`, `ImagePyramidSet`, candidate-track spawning, ZNCC
+`BitmapSurface`, `CameraViews`, `ImagePyramidSet`, candidate-track spawning, ZNCC
 self-similarity, blur-matched scoring, photometric RANSAC and the
 consensus atlas.
 

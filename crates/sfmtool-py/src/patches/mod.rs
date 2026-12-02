@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Bindings for the patch (surfel) pipeline: the `OrientedPatch` and
-//! `PatchCloud` types, the `CameraViews`/`ImagePyramidSet` scene inputs, the
+//! `PatchCloud` types, the `BitmapSurface` a render through a measured
+//! patch's surface follows, the `CameraViews`/`ImagePyramidSet` scene inputs, the
 //! photometric RANSAC refiner, the consensus-atlas compositor, candidate
 //! track spawning, the ZNCC self-similarity radius of one tile or of a stack
 //! of bitmaps, and the blur-matched ZNCC between a track's views' tiles.
@@ -15,6 +16,7 @@
 use pyo3::prelude::*;
 
 pub mod args;
+pub mod bitmap_surface;
 pub mod blur_matched;
 pub mod cloud;
 pub mod consensus_atlas;
@@ -30,6 +32,7 @@ pub mod spawn;
 pub mod view_tile;
 pub mod views;
 
+pub use bitmap_surface::PyBitmapSurface;
 pub use cloud::PyPatchCloud;
 pub use oriented_patch::PyOrientedPatch;
 pub use photometric_ransac::PyRansacPhotometricOutput;
@@ -37,6 +40,7 @@ pub use views::{PyCameraViews, PyImagePyramidSet};
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyOrientedPatch>()?;
+    m.add_class::<PyBitmapSurface>()?;
     m.add_class::<PyPatchCloud>()?;
     m.add_class::<PyCameraViews>()?;
     m.add_class::<PyImagePyramidSet>()?;

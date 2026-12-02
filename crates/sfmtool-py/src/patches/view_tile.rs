@@ -1,8 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `OrientedPatch.render_view_tile`: one view's `R×R` tile of a patch, with
-//! the per-view readings the reference-view rule takes on it.
+//! `OrientedPatch.render_view_tile`: one view's `R×R` tile of a patch, flat
+//! or through a measured patch's surface, with the per-view readings the
+//! reference-view rule takes on it.
 
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::exceptions::{PyIndexError, PyValueError};
@@ -11,10 +12,11 @@ use pyo3::types::PyDict;
 
 use sfmtool_core::camera::TiledPhotograph;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
-use sfmtool_core::patch::reference_view::render_view_tile;
+use sfmtool_core::patch::stored_bitmap::render_observation_tile;
 use sfmtool_core::progress::Progress;
 
 use super::args::parse_sampler;
+use super::bitmap_surface::PyBitmapSurface;
 use super::oriented_patch::PyOrientedPatch;
 use super::views::{check_image_matches_camera, PyImagePyramidSet};
 use crate::flow::warp::extract_image_u8;
@@ -40,6 +42,16 @@ impl PyOrientedPatch {
     /// (``sampler="per_view"``), or with the one sampler named. A sample the
     /// warp cannot place on the photograph is black and marked invalid.
     ///
+    /// With ``surface``, the tile is the observation's tile through a measured
+    /// patch's surface, as a measured point's stored bitmap and observation
+    /// readings are rendered: each sample is the photograph where its place on
+    /// the surface projects, the sampler is picked from that mapping's
+    /// Jacobian, and a sample at an excluded texel or at one the surface's
+    /// visibility bits mark unseen is black and invalid, as one off the
+    /// photograph is. ``coverage`` is then the share of valid samples among
+    /// those at included texels. ``None`` renders the flat tile, the tile of
+    /// an unmeasured patch, byte for byte.
+    ///
     /// Args:
     ///     camera: The view's intrinsics.
     ///     cam_from_world: The view's pose.
@@ -54,12 +66,19 @@ impl PyOrientedPatch {
     ///     resolution: ``R``, the tile's side, from 2 to 1024.
     ///     sampler: ``"per_view"`` (default), ``"bilinear_mip"``,
     ///         ``"bilinear"`` or ``"anisotropic"``.
+    ///     surface: The :class:`BitmapSurface` the tile follows, from
+    ///         :meth:`BitmapSurface.of_observation` or
+    ///         :meth:`BitmapSurface.of_new_observation`, or ``None`` (the
+    ///         default) for the flat tile. A render at another resolution than
+    ///         the surface's ``R`` reads the surface at each sample's patch
+    ///         coordinates.
     ///
     /// Returns:
     ///     A dict: ``samples`` the ``(R, R, C)`` uint8 tile (``C`` the
     ///     photograph's channels); ``valid`` the ``(R, R)`` bool array of the
     ///     samples that carry image data; ``sampler`` the sampler's name;
-    ///     ``coverage`` the share of valid samples; ``clipped_share`` the share
+    ///     ``coverage`` the share of valid samples (with ``surface``, of the
+    ///     samples at included texels); ``clipped_share`` the share
     ///     of the photograph's pixels inside the tile's outline that are 0 or
     ///     255 in any colour channel (``None`` when no sample lands on the
     ///     photograph); ``viewing_angle_deg`` and ``tilt_direction_deg``, the
@@ -92,6 +111,7 @@ impl PyOrientedPatch {
         keypoint=None,
         resolution=24,
         sampler="per_view",
+        surface=None,
     ))]
     fn render_view_tile<'py>(
         &self,
@@ -103,6 +123,7 @@ impl PyOrientedPatch {
         keypoint: Option<[f64; 2]>,
         resolution: usize,
         sampler: &str,
+        surface: Option<PyRef<'py, PyBitmapSurface>>,
     ) -> PyResult<Bound<'py, PyDict>> {
         if !(2..=MAX_VIEW_TILE_RESOLUTION).contains(&resolution) {
             return Err(PyValueError::new_err(format!(
@@ -151,13 +172,15 @@ impl PyOrientedPatch {
             cam_from_world: &cam_from_world.inner,
             source,
         };
+        let surface = surface.as_ref().map(|s| &s.inner);
         let tile = py
             .detach(|| {
                 let pool = sfmtool_core::camera::sampler::RegionPool::for_kernel_call();
                 let mut regions =
                     sfmtool_core::camera::sampler::ViewRegions::new(view.source, &pool);
-                render_view_tile(
+                render_observation_tile(
                     &self.inner,
+                    surface,
                     &view,
                     &mut regions,
                     keypoint,

@@ -951,6 +951,38 @@ let tile = render_view_tile_on_surface(
 )?;
 ```
 
+Python reaches the same renders through the `surface=` keyword of
+`OrientedPatch.render_view_tile` and `WarpMap.from_patch`, which takes a
+`sfmtool.patches.BitmapSurface`: the point's height field and one
+observation's visibility bits, looked up in a reconstruction by
+`BitmapSurface.of_observation(recon, point_index, observation)`, the
+observation counted within the point's own track, or by
+`BitmapSurface.of_new_observation(recon, point_index)` for a view that is not
+one of its observations, every included texel seen. Each returns `None` where
+the render is the flat one, as for an unmeasured point, so a caller passes
+the result on as it is, and Python decodes no height code or visibility bit.
+`render_view_tile` with a surface is `render_observation_tile`, the tile a
+measured point's stored bitmap and observation readings are taken on
+([reference-view.md § The stored bitmap](reference-view.md#the-stored-bitmap)):
+with the stored patch frame and the reference observation's keypoint, its
+colour and validity are the stored bitmap.
+`WarpMap.from_patch` with a surface is `from_patch_surface`, which leaves the
+excluded texels `NaN` and applies no visibility bit, so a caller that samples
+it masks with `BitmapSurface.shows_samples(resolution)`, the samples whose
+texel is included and seen ([`BitmapSurface::shows_sample`](../../../crates/sfmtool-core/src/patch/stored_bitmap.rs)):
+
+```python
+from sfmtool.patches import BitmapSurface
+
+surface = BitmapSurface.of_observation(recon, point_index, observation)
+tile = frame.render_view_tile(
+    camera, cam_from_world, images, image_index=image, keypoint=keypoint,
+    resolution=recon.patch_surface_resolution, surface=surface,
+)
+warp = WarpMap.from_patch(frame, camera, cam_from_world, 24, surface=surface)
+seen = surface.shows_samples(24) if surface is not None else None
+```
+
 **The mapping.** With `u = u_axis·half_extent[0]`, `v = v_axis·half_extent[1]`,
 `n = normalize(u × v)` and `e = sqrt(|u × v|)`, pixel `(col, row)` of an
 `r × r` grid samples the place `C + s·u + t·v + h(s, t)·e·n` at its centre
@@ -1030,8 +1062,10 @@ The bindings mirror the Rust API, in
   `OrientedPatch.from_infinity_direction(direction, up_hint, half_extent)` and
   `OrientedPatch.from_affine_shape_at_depth(camera, cam_from_world, keypoint,
   affine_shape, depth)`, which returns `None` on the refusals above.
-- `WarpMap.from_patch(patch, camera, cam_from_world, resolution)` returning a
-  `WarpMap` (then `remap_bilinear` / `remap_aniso` as today).
+- `WarpMap.from_patch(patch, camera, cam_from_world, resolution, *,
+  surface=None)` returning a `WarpMap` (then `remap_bilinear` /
+  `remap_aniso` as today), through a measured patch's surface with a
+  `BitmapSurface` ([§ Through a patch surface](#through-a-patch-surface)).
 - `PatchCloud.from_reconstruction(recon, extent)` and indexing to `OrientedPatch`.
 
 This collapses the visualization to: build one `OrientedPatch` per track point,
