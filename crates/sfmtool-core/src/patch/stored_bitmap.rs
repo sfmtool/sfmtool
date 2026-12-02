@@ -9,10 +9,11 @@
 //! bitmap" are the design.
 //!
 //! **The bitmap.** [`render_patch_bitmap`] renders every view's `R×R` tile at
-//! its keypoint ([`render_view_tile`](crate::patch::reference_view::render_view_tile)), runs the reference-view rule over the
-//! tiles ([`read_track`]), and stores the picked view's tile as it is: its
-//! colour, with alpha `255` on the samples that carry image data and `0` on
-//! the rest ([`bitmap_from_tile`]). The bitmap is then exactly the tile the
+//! its keypoint, through the point's surface where it is measured
+//! ([`render_observation_tile`]), runs the reference-view rule over the tiles
+//! ([`read_track`]), and stores the picked view's tile as it is: its colour,
+//! with alpha `255` on the samples that carry image data and `0` on the rest
+//! ([`bitmap_from_tile`]). The bitmap is then exactly the tile the
 //! rule read, through the patch re-anchored on the reference observation's
 //! keypoint, at the reconstruction's patch resolution, with the sampler the
 //! sampler rule picks for that view. Only the tiles are read: no coarser grid,
@@ -149,12 +150,15 @@ impl BitmapSurface {
     /// reconstruction, `observation` an index into its own track
     /// ([`PointView::observations`]): the surface the bitmap rendered from
     /// that observation at `resolution` follows, or `None` where that render
-    /// is the flat render.
+    /// is the flat render or `observation` is past the track.
     pub fn of_point_view(
         view: &PointView<'_>,
         observation: usize,
         resolution: usize,
     ) -> Option<Self> {
+        if observation >= view.observations().len() {
+            return None;
+        }
         let (point_set, p) = view.point_set_row();
         let row = point_set.observation_offsets[p] + observation;
         Self::of_point(point_set, p, row, resolution)
@@ -254,8 +258,9 @@ impl BitmapSurface {
 /// So the tile's valid samples are the samples on the photograph at texels
 /// that are included and seen: the samples an observation's readings are
 /// taken over. Its Jacobian and sampler are those of the displaced mapping.
-/// `None` renders exactly [`render_view_tile`](crate::patch::reference_view::render_view_tile)'s tile, the tile of an
-/// unmeasured patch. A render at another resolution than the surface's takes,
+/// `None` renders exactly
+/// [`render_view_tile`](crate::patch::reference_view::render_view_tile)'s
+/// tile, the tile of an unmeasured patch. A render at another resolution than the surface's takes,
 /// at each sample, the bit of the texel nearest it.
 ///
 /// # Errors
@@ -307,8 +312,9 @@ pub fn render_observation_tile(
 /// stores a tile, so every texel `surface` marks unseen by the view is
 /// `[0, 0, 0, 0]`, as a sample off the photograph is.
 ///
-/// `None` renders the flat tile, exactly [`render_view_tile`](crate::patch::reference_view::render_view_tile) followed by
-/// [`bitmap_from_tile`], which is the bitmap of an unmeasured patch. At an
+/// `None` renders the flat tile, exactly
+/// [`render_view_tile`](crate::patch::reference_view::render_view_tile)
+/// followed by [`bitmap_from_tile`], which is the bitmap of an unmeasured patch. At an
 /// excluded texel the tile carries no image data, so its alpha is `0`. A
 /// render at another resolution than the surface's takes, at each sample, the
 /// bit of the texel nearest it.
@@ -684,7 +690,8 @@ type RenderedRow = (Vec<u8>, i32);
 /// A point whose stored reference observation
 /// ([`PointSet::reference_observations`](crate::PointSet::reference_observations))
 /// is `≥ 0` gets that observation's tile at its keypoint
-/// ([`render_view_tile`](crate::patch::reference_view::render_view_tile), [`bitmap_from_tile`]) and keeps the reference: the
+/// ([`render_bitmap_on_surface`], through the point's surface where it is
+/// measured) and keeps the reference: the
 /// column says which observation the bitmap is rendered from, so a
 /// reconstruction whose bitmaps were dropped renders the same bitmaps again.
 /// Where that observation's photograph is not to hand, the point gets a zero
