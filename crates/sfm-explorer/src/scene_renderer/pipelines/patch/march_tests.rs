@@ -500,9 +500,26 @@ fn the_patch_shader_declares_the_box_faces_this_module_mirrors() {
 /// above: a ray from below the surface can still meet it from above.
 #[test]
 fn the_box_is_dropped_only_where_no_ray_from_the_camera_can_hit() {
+    // The function's lines up to its closing brace, found by line rather than
+    // by "\n}\n", which a checkout with CRLF line endings does not contain.
     let start = SHADER.find("fn place_surface(").expect("place_surface");
-    let end = start + SHADER[start..].find("\n}\n").expect("its end");
-    let lines: Vec<&str> = SHADER[start..end].lines().map(str::trim).collect();
+    let lines: Vec<&str> = SHADER[start..]
+        .lines()
+        .take_while(|l| *l != "}")
+        .map(str::trim)
+        .collect();
+    // Every mention of surface_clipped is a return on a line of its own, so a
+    // drop written on one line with its condition is not missed below.
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.contains("surface_clipped"))
+            .collect::<Vec<_>>(),
+        lines
+            .iter()
+            .filter(|l| **l == "return surface_clipped();")
+            .collect::<Vec<_>>(),
+    );
     let guards: Vec<&str> = lines
         .iter()
         .enumerate()
