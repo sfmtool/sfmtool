@@ -1692,6 +1692,7 @@ fn evaluate_track(
             images,
             pool,
             &patch_frame,
+            surface,
             &plan.first,
             options,
             &phase,
@@ -1707,6 +1708,7 @@ fn evaluate_track(
                 images,
                 pool,
                 &patch_frame,
+                surface,
                 &round,
                 options,
                 &phase,
@@ -1921,13 +1923,15 @@ fn evaluate_track(
 /// each other observation's shift search against it is where the correlation
 /// says that observation would rather be. Nothing is written back to the track
 /// here -- the peak is reported as a distance, not taken. The localizer reads
-/// through `pool`.
+/// through `pool`, and its sub-pixel step reads each view through `surface`,
+/// the track's measured patch surface, where it is given.
 #[allow(clippy::too_many_arguments)]
 fn read_round(
     track: &EditableTrack,
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
     patch_frame: &OrientedPatch,
+    surface: Option<&RenderSurface>,
     round: &[usize],
     options: &EvaluateOptions,
     progress: &Progress<'_>,
@@ -1967,6 +1971,10 @@ fn read_round(
             budget: options.max_cache_bytes,
         });
     }
+    let surfaces: Vec<Option<BitmapSurface>> = patch_views
+        .iter()
+        .map(|&image| tile_surface(surface, image))
+        .collect();
     let localized = try_localize_patch_keypoints(
         patch_frame,
         images,
@@ -1974,6 +1982,7 @@ fn read_round(
         &patch_views,
         Some(&seeds),
         track_reference(track, round),
+        |k| surfaces[k].as_ref(),
         &params,
         progress,
     )?;

@@ -1009,20 +1009,35 @@ pub(super) fn fit_track(
         options.evaluate.max_seed_offset_px,
     );
 
-    // The track's measured surface, which the refine pass renders each view
-    // through, as the evaluation does.
+    // The track's measured surface, which the localizer's sub-pixel step and
+    // the refine pass render each view through, as the evaluation does, each
+    // at its own resolution.
     let surface = RenderSurface::of_track(
         track,
         &edited.base,
         options.refine.resolution.max(2) as usize,
     );
+    let localize_surface = if options.localize.resolution.max(2) == options.refine.resolution.max(2)
+    {
+        surface.clone()
+    } else {
+        RenderSurface::of_track(
+            track,
+            &edited.base,
+            options.localize.resolution.max(2) as usize,
+        )
+    };
+    let surfaces = RoundSurfaces {
+        localize: localize_surface.as_ref(),
+        refine: surface.as_ref(),
+    };
     let mut fits: HashMap<usize, Fit> = HashMap::new();
     fit_round(
         track,
         images,
         pool,
         patch_frame,
-        surface.as_ref(),
+        surfaces,
         &plan.first,
         options,
         progress,
@@ -1036,7 +1051,7 @@ pub(super) fn fit_track(
             images,
             pool,
             patch_frame,
-            surface.as_ref(),
+            surfaces,
             &round,
             options,
             progress,
@@ -1269,10 +1284,18 @@ struct Fit {
     keypoint: [f64; 2],
 }
 
+/// The track's measured patch surface at the localizer's and at the refiner's
+/// resolution, where it has one at each.
+#[derive(Clone, Copy)]
+struct RoundSurfaces<'a> {
+    localize: Option<&'a RenderSurface>,
+    refine: Option<&'a RenderSurface>,
+}
+
 /// Localize and refine one round's observations against `patch_frame`, and record
-/// where each landed. The refine pass renders each view through `surface`, the
-/// track's measured patch surface, where it is given; the localizer renders the
-/// flat square.
+/// where each landed. The localizer's integer search renders the flat square;
+/// its sub-pixel step and the refine pass render each view through
+/// `surfaces`, the track's measured patch surface, where it is given.
 ///
 /// The round holds one observation per image, so an image index names exactly
 /// one of its observations and the kernels' per-view answers scatter back
@@ -1283,7 +1306,7 @@ fn fit_round(
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
     patch_frame: &OrientedPatch,
-    surface: Option<&RenderSurface>,
+    surfaces: RoundSurfaces<'_>,
     round: &[usize],
     options: &FitOptions,
     progress: &Progress<'_>,
@@ -1308,6 +1331,10 @@ fn fit_round(
     // budget the reading states is checked there, where the widening happens.
     let localized = {
         let mut phase = progress.phase("localize");
+        let views_surfaces: Vec<Option<BitmapSurface>> = patch_views
+            .iter()
+            .map(|&image| tile_surface(surfaces.localize, image))
+            .collect();
         let localized = try_localize_patch_keypoints(
             patch_frame,
             images,
@@ -1315,6 +1342,7 @@ fn fit_round(
             &patch_views,
             Some(&seeds),
             super::evaluate::track_reference(track, round),
+            |k| views_surfaces[k].as_ref(),
             &options.localize,
             &phase,
         )?;
@@ -1323,10 +1351,10 @@ fn fit_round(
     };
     let refined = {
         let mut phase = progress.phase("refine");
-        let surfaces: Vec<Option<BitmapSurface>> = localized
+        let views_surfaces: Vec<Option<BitmapSurface>> = localized
             .views
             .iter()
-            .map(|&image| tile_surface(surface, image))
+            .map(|&image| tile_surface(surfaces.refine, image))
             .collect();
         let refined = refine_patch_keypoints_reporting(
             patch_frame,
@@ -1343,7 +1371,7 @@ fn fit_round(
             localized
                 .reference
                 .and_then(|r| localized.views.iter().position(|&v| v == r)),
-            |k| surfaces[k].as_ref(),
+            |k| views_surfaces[k].as_ref(),
             &KeypointSubpixelParams {
                 min_grazing_cos: options.localize.min_grazing_cos,
                 ..options.refine.clone()

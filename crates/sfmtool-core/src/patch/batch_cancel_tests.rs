@@ -169,6 +169,7 @@ fn a_batch_cancelled_before_it_starts_does_no_work() {
             &patch_views,
             None,
             None,
+            None,
             &params,
             Some(done),
             progress,

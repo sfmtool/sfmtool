@@ -352,6 +352,7 @@ pub fn spawn_candidate_tracks(
         patch_views,
         None,
         None,
+        None,
         &localize_params,
         None,
         &progress.silenced(),

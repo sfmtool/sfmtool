@@ -14,6 +14,7 @@ use sfmtool_core::patch::keypoint_localize::{
     SearchStrategy as LocalizeSearchStrategy,
 };
 use sfmtool_core::patch::normal_refine::ProjectedImage;
+use sfmtool_core::patch::stored_bitmap::BitmapSurface;
 use sfmtool_core::patch::track_views_from_reconstruction;
 
 use super::args::{parse_patch_window, parse_sampler, reference_positions};
@@ -29,7 +30,13 @@ impl PyPatchCloud {
     /// observation's ``R×R`` tile at its own starting keypoint, and each other
     /// view is searched once around its starting keypoint for the shift whose
     /// tile best matches it (an integer search, then a sub-pixel step from a
-    /// quadratic fit over the 3×3 cells around the peak). The reference's keypoint
+    /// quadratic fit over the 3×3 cells around the peak). The integer search
+    /// reads the flat square. Where ``recon`` holds a patch surface at
+    /// ``resolution`` and a point's patch is measured, the sub-pixel step reads
+    /// the scores of the integer peak and its neighbours through that surface
+    /// as each observation sees it, over the texels both it and the reference
+    /// observation see, and the agreement gates read each view and the
+    /// reference through their surfaces. The reference's keypoint
     /// is returned exactly as given. Views that
     /// drift too far, leave the frame, do not pin a position or do not match
     /// the reference are dropped. See
@@ -120,7 +127,8 @@ impl PyPatchCloud {
     ///     keypoints (float64[K, 2]), offsets_px (float64[K]), zncc (float64[K]),
     ///     blur_matched_zncc (float64[K]), reference_image}`` over the **kept**
     ///     views. ``zncc`` is each view's plain ZNCC against the template at its
-    ///     integer peak: ``1.0`` for the reference observation, and NaN for a
+    ///     integer peak, through the patch surface for a measured point:
+    ///     ``1.0`` for the reference observation, and NaN for a
     ///     view that was not searched because there was no template, so guard
     ///     before reducing it. ``blur_matched_zncc`` is each view's blur-matched
     ///     score against the template at its final keypoint, the score the
@@ -302,6 +310,46 @@ impl PyPatchCloud {
             n_images,
         )?;
 
+        // The track row of each (point_index, image_index), where the
+        // reconstruction holds a patch surface: the row whose visibility bits
+        // say which texels that observation sees.
+        let track_rows: Option<std::collections::HashMap<(u32, u32), usize>> = recon_opt
+            .filter(|recon| recon.point_set.patch_surface().is_some())
+            .map(|recon| {
+                recon
+                    .point_set
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .map(|(j, obs)| ((obs.point_index, obs.image_index), j))
+                    .collect()
+            });
+        // Each view's sub-pixel step follows the point's measured surface as
+        // that observation sees it, where the reconstruction holds one at the
+        // localizer's resolution; a view the point has no observation in
+        // reads the flat square. Built per patch as the patch is localized.
+        let point_indexes = &self.inner.point_indexes;
+        let surfaces_of = |i: usize| -> Vec<Option<BitmapSurface>> {
+            let (Some(recon), Some(rows), Some(&pid)) =
+                (recon_opt, &track_rows, point_indexes.get(i))
+            else {
+                return Vec::new();
+            };
+            sets[i]
+                .iter()
+                .map(|&img| {
+                    rows.get(&(pid, img)).and_then(|&row| {
+                        BitmapSurface::of_point(
+                            &recon.point_set,
+                            pid as usize,
+                            row,
+                            resolution as usize,
+                        )
+                    })
+                })
+                .collect()
+        };
+
         let progress_handle = progress.as_ref().map(|p| p.handle());
         // `Progress::none` never cancels, so an error is a photograph that
         // could not be read.
@@ -314,6 +362,7 @@ impl PyPatchCloud {
                     &sets,
                     seeds_per_patch.as_deref(),
                     references.as_deref(),
+                    Some(&surfaces_of),
                     &params,
                     progress_handle.as_deref(),
                     &Progress::none(),

@@ -53,6 +53,14 @@ with those pair readings, so its pick is among the tiles the bitmap can be
 Every render through the surface chooses its sampler from the Jacobian of
 the map through it
 ([core/camera/image-warping.md § Choosing the sampler per view](../core/camera/image-warping.md#choosing-the-sampler-per-view)).
+The keypoint kernels' sub-pixel steps read a measured point's views through
+the surface: the localizer's quadratic through the scores about its integer
+peak (`--localize-keypoints`, the bench evaluation's seed shift, a fit's
+localize pass), whose integer search reads the flat square, and the
+sub-pixel refiner (`--refine-keypoints`, a fit's refine pass, Refit All
+Points)
+([core/patch/patch-keypoint-localization.md § Through a measured patch surface](../core/patch/patch-keypoint-localization.md#through-a-measured-patch-surface),
+[core/patch/keypoint-subpixel-refinement.md § Through a measured patch surface](../core/patch/keypoint-subpixel-refinement.md#through-a-measured-patch-surface)).
 The masked-plane normal, run over a reconstruction that holds patch surfaces
 (`bench::refine_normals` with it as the step, and so the viewer's *Refine All
 Normals ▸ Masked Plane* and `sfm xform --refine-normals method=masked_plane`),
@@ -100,20 +108,10 @@ What remains:
    surface, and reads its alpha-0 texels as black ([Alpha 0 texels in the
    consumers](#alpha-0-texels-in-the-consumers)). The new view's stored row is
    read through the surface; the search is not.
-4. **The localizer's sub-pixel step reads flat scores.** The localizer
-   (`try_localize_patch_keypoints`: the bench evaluation's round, a fit's
-   localize pass, `--localize-keypoints`) searches the integer grid on the
-   flat square, as it is meant to: the search only has to land each view
-   within the sub-pixel refiner's reach, and its widened context tile cannot
-   slide a surface. Its own sub-pixel step, the quadratic through the 3×3
-   scores around the integer peak, reads those flat scores too, so the
-   keypoints `--localize-keypoints` writes on its own, and the evaluation's
-   `seed_shift_px`, are not fitted through the surface. The sub-pixel
-   refiner is: a fit's refine pass, Refit All Points and `--refine-keypoints`
-   render each view of a measured point through the surface
-   ([core/patch/keypoint-subpixel-refinement.md § Through a measured patch surface](../core/patch/keypoint-subpixel-refinement.md#through-a-measured-patch-surface)).
-   The reference-view rule, where the localizer or the refiner resolves a
-   reference with none given (`resolve_reference`), still ranks flat tiles.
+4. **The keypoint kernels' reference-view rule ranks flat tiles.** Where
+   the localizer or the sub-pixel refiner is given no reference, the
+   reference-view rule it runs (`resolve_reference`) ranks the views' flat
+   tiles, not their renders through the surface.
 5. **View selection against flat renders.** The bench's geometry search
    (`select_patch_views`) builds its reference from the track's views and
    scores each candidate on the flat square, for a measured track too. Its

@@ -32,6 +32,17 @@ reference render too poorly — absolutely (`min_absolute_zncc`) or relative to
 the other views (`min_relative_zncc`), by the blur-matched score at the place
 the alignment put them — are **dropped**.
 
+In a reconstruction that holds patch surfaces, the search still reads each
+view of a measured point on the flat square, and its sub-pixel step reads the
+point's surface: the scores of the integer peak and its eight neighbours that
+the step's quadratic is fitted to are read through the surface, each view as
+its own visibility bits say that observation sees it, over the texels both it
+and the reference observation see, and the agreement gates read each view and
+the reference through their surfaces. An unmeasured point, and every point of
+a reconstruction that holds no patch surface or holds one at another
+resolution than the localization's, is localized on the flat square
+([patch-keypoint-localization.md § "Through a measured patch surface"](../../../core/patch/patch-keypoint-localization.md#through-a-measured-patch-surface)).
+
 It is therefore a **structural** operation — the search counterpart of the
 in-place `--refine-keypoints`, with a fundamentally different shape:
 

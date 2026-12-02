@@ -3550,7 +3550,10 @@ fitted to the surface's renders. The localizer before it searches the
 integer grid on the flat square: that search only has to land each sighting
 within the refiner's reach, and its widened context tile, read at every
 shift as a window of one render, cannot slide a surface, whose texels move
-at their own heights. The normal steps' own reads stay on the flat square
+at their own heights. Its sub-pixel step, in a fit's localize pass and in
+the evaluation's reading of each row's `seed_shift_px`, reads the surface
+([../patch/patch-keypoint-localization.md](../patch/patch-keypoint-localization.md)
+§ "Through a measured patch surface"). The normal steps' own reads stay on the flat square
 too: they place and turn the patch, and the masked-plane normal measures the
 surface from them. A track whose surface is
 unmeasured in that frame, one that carries none, and one over a

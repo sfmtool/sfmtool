@@ -96,6 +96,7 @@ fn run_method(
         patch_views,
         Some(seeds),
         base,
+        |_| None,
         &Progress::none(),
     )
     .unwrap();
@@ -125,6 +126,7 @@ fn run_method(
         patch_views,
         Some(seeds),
         reference,
+        |_| None,
         &p,
         &Progress::none(),
     )
@@ -194,6 +196,7 @@ fn rule_pick(
         patch_views,
         Some(seeds),
         None,
+        |_| None,
         base,
         &Progress::none(),
     )

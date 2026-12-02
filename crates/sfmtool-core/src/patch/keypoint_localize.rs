@@ -21,7 +21,10 @@
 //! has one context tile rendered around its starting keypoint, its own tile is
 //! read by the member self-similarity gate, and the tile is searched once for
 //! the shift whose ZNCC against the template is highest, refined to sub-pixel
-//! by a quadratic fit over the 3×3 neighbourhood of the integer peak. Views
+//! by a quadratic fit over the 3×3 neighbourhood of the integer peak. The
+//! search reads the flat square; for a measured point the 3×3 scores the
+//! quadratic is fitted to are read through the patch's surface
+//! ([`try_localize_patch_keypoints`]). Views
 //! whose tile does not fix a 2D position of its own, move too far from
 //! the point's projection, leave the frame, or match the template too poorly
 //! are dropped. Nothing is iterated: the template does not change while the
@@ -40,19 +43,20 @@ mod params;
 mod reference;
 mod search;
 mod seed;
+mod surface;
 
 use crate::camera::sampler::{render_phase, render_source_tile, RegionPool, ViewRegions};
 use crate::camera::{PhotographReadError, WarpMap};
 use crate::patch::cloud::{OrientedPatch, PatchCloud};
 #[cfg(test)]
-use crate::patch::normal_refine::FLAT_NORM_SQ_EPS;
-use crate::patch::normal_refine::{ProjectedImage, Sampler, Support};
+use crate::patch::normal_refine::{build_support, PatchWindow};
+use crate::patch::normal_refine::{
+    weighted_moments_pub, ProjectedImage, Sampler, Support, FLAT_NORM_SQ_EPS,
+};
 use crate::patch::self_similarity::{zncc_self_similarity_radius, PatchTile, SelfSimilarityParams};
+use crate::patch::stored_bitmap::BitmapSurface;
 use crate::patch::PatchCounter;
 use crate::progress::{Cancelled, Progress};
-// Only the reference scorer (`znorm_core`, test-only) needs the moment helper.
-#[cfg(test)]
-use crate::patch::normal_refine::{build_support, weighted_moments_pub, PatchWindow};
 use nalgebra::Point3;
 use rayon::prelude::*;
 
@@ -598,9 +602,9 @@ fn member_self_similarity_radius(
 /// (windowed norm² below [`FLAT_NORM_SQ_EPS`]) is written as zeros (contributes
 /// `0` to the ZNCC rather than a misaligned dot), matching view selection.
 ///
-/// Production [`search_shift`] folds this z-normalization into its correlation
-/// maps; this remains the reference the equivalence test scores against.
-#[cfg(test)]
+/// The search folds this z-normalization into its correlation maps, and the
+/// equivalence test scores against this; the sub-pixel step through a measured
+/// surface scores each render it makes with it.
 fn znorm_core(raw: &[f32], support: &Support, keep_mask: &[bool], out: &mut [f32]) {
     let n = support.pixels.len();
     let mut kc = 0;
@@ -626,9 +630,9 @@ fn znorm_core(raw: &[f32], support: &Support, keep_mask: &[bool], out: &mut [f32
 }
 
 /// Per-channel-averaged ZNCC of a z-normalized core against a unit-norm template
-/// (both laid out `[c * n + k]`). Reference scoring for the equivalence test;
-/// production [`search_shift`] computes the same value by accumulation.
-#[cfg(test)]
+/// (both laid out `[c * n + k]`). The search computes the same value by
+/// accumulation, which the equivalence test checks against this; the sub-pixel
+/// step through a measured surface reads it directly.
 fn template_zncc(core: &[f32], tmpl: &[f32], channels: usize, n: usize) -> f64 {
     let mut s = 0.0;
     for c in 0..channels {
@@ -721,7 +725,9 @@ fn subpixel_peak(peak: f64, py: i64, px: i64, nb: impl Fn(i64, i64) -> Option<f6
 /// pre-filter turns away, has the reference-view rule pick one from the renders
 /// at the starting keypoints. Returns the kept views, their keypoints and their
 /// scores against the template; see [`KeypointLocalization`] and
-/// `specs/core/patch/patch-keypoint-localization.md`.
+/// `specs/core/patch/patch-keypoint-localization.md`. Every view is read on
+/// the flat square: this is [`try_localize_patch_keypoints`] for a patch with
+/// no measured surface.
 ///
 /// The views' photographs are read through `pool`, the region pool the caller
 /// made for this call, with one
@@ -754,6 +760,7 @@ pub fn localize_patch_keypoints(
         patch_views,
         patch_keypoints,
         reference,
+        |_| None,
         params,
         &Progress::none(),
     ) {
@@ -775,6 +782,21 @@ pub fn localize_patch_keypoints(
 /// so a caller that can be cancelled gets [`LocalizeError::Cancelled`] rather
 /// than running the whole set out. A read of a photograph through `pool` that
 /// fails is [`LocalizeError::Photograph`].
+///
+/// `surface` gives, for the view at a position in `patch_views`, the patch's
+/// measured surface as that observation sees it
+/// ([`BitmapSurface::of_observation`] for a stored point), or `None` for the
+/// flat square. The integer search reads the flat square whatever it gives.
+/// For a view with a surface, or any view of a point whose reference has one,
+/// the sub-pixel step re-scores the integer peak and its eight neighbours
+/// through the surface carried by the view's frame as it slides, over the
+/// texels both the view and the reference show, and fits its quadratic to
+/// those scores; that view's `zncc` is the score at the integer peak through
+/// the surface, and the agreement gates read each view's tile and the
+/// reference's bitmap through their surfaces. Where neither the reference nor
+/// a view has a surface, the view is localized exactly as on the flat square.
+/// See `specs/core/patch/patch-keypoint-localization.md` § "Through a measured
+/// patch surface".
 ///
 /// # Example
 ///
@@ -801,6 +823,7 @@ pub fn localize_patch_keypoints(
 ///     patch_views,
 ///     None,
 ///     Some(0),
+///     |_| None, // the flat square: no measured surface
 ///     &KeypointLocalizeParams::default(),
 ///     &Progress::none(),
 /// )?;
@@ -812,13 +835,14 @@ pub fn localize_patch_keypoints(
 /// # }
 /// ```
 #[allow(clippy::too_many_arguments)]
-pub fn try_localize_patch_keypoints(
+pub fn try_localize_patch_keypoints<'s>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     pool: &RegionPool,
     patch_views: &[u32],
     patch_keypoints: Option<&[Option<[f64; 2]>]>,
     reference: Option<usize>,
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     params: &KeypointLocalizeParams,
     progress: &Progress<'_>,
 ) -> Result<KeypointLocalization, LocalizeError> {
@@ -830,6 +854,7 @@ pub fn try_localize_patch_keypoints(
             patch_views,
             patch_keypoints,
             reference,
+            &surface,
             params,
             progress,
         )
@@ -845,7 +870,12 @@ pub fn try_localize_patch_keypoints(
 /// empty list -- and so does a `None` for one view inside a seeded patch's list.
 /// `references`, when given, is parallel to the cloud: per patch, the position
 /// in its patch views of its reference observation, or `None` to have the
-/// reference-view rule pick one. Results are returned in cloud order.
+/// reference-view rule pick one. `surfaces`, when given, is called once per
+/// patch, with the patch's position in the cloud, as that patch is localized,
+/// and gives one entry per patch view: the patch's measured surface as that
+/// observation sees it, or `None` for the flat square, as
+/// [`try_localize_patch_keypoints`] reads it. A view past the end of the list
+/// it gives is read on the flat square. Results are returned in cloud order.
 ///
 /// The photographs are read through `pool`, the region pool the caller made
 /// for this call, with one
@@ -877,6 +907,7 @@ pub fn localize_patch_cloud_keypoints(
     patch_views: &[Vec<u32>],
     patch_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
     references: Option<&[Option<usize>]>,
+    surfaces: Option<&(dyn Fn(usize) -> Vec<Option<BitmapSurface>> + Sync)>,
     params: &KeypointLocalizeParams,
     done: Option<&std::sync::atomic::AtomicUsize>,
     progress: &Progress<'_>,
@@ -917,6 +948,7 @@ pub fn localize_patch_cloud_keypoints(
                 .map(|s| s[i].as_slice())
                 .filter(|s| !s.is_empty());
             let reference = references.and_then(|r| r[i]);
+            let patch_surfaces = surfaces.map(|surfaces| surfaces(i)).unwrap_or_default();
             let out = try_localize_patch_keypoints(
                 patch,
                 views,
@@ -924,6 +956,7 @@ pub fn localize_patch_cloud_keypoints(
                 &patch_views[i],
                 seeds,
                 reference,
+                |k| patch_surfaces.get(k).and_then(Option::as_ref),
                 params,
                 progress,
             );
@@ -1014,5 +1047,7 @@ fn search_shift_ref(
     })
 }
 
+#[cfg(test)]
+mod surface_tests;
 #[cfg(test)]
 mod tests;

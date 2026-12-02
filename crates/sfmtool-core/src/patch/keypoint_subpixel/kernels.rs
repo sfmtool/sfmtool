@@ -32,6 +32,7 @@
 mod render;
 mod score;
 
+pub(in crate::patch) use render::render_core_on_surface;
 pub(super) use render::{
     core_value, core_value_with_jg, try_render_refine_tile, CoreSource, RefineTile,
 };

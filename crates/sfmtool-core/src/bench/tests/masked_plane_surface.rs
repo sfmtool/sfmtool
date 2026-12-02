@@ -1544,3 +1544,144 @@ fn the_bench_and_the_batch_refine_through_the_same_surfaces() {
     }
     assert_ne!(fitted(&track), fitted(&flat));
 }
+
+/// The localizer's sub-pixel step reads a measured point's views through the
+/// same surfaces from the bench and from the batch: given the surface the
+/// bench carries for each image ([`crate::bench::RenderSurface::of_track`])
+/// it places every view where the batch, given the surface of each
+/// observation ([`crate::patch::stored_bitmap::BitmapSurface::of_point`], as
+/// `PatchCloud.localize_keypoints` reads it), places it, and not where the
+/// flat square places it. The bench's evaluation and a bench fit's localize
+/// pass read the surface: the evaluation's seed shifts, and the sightings of
+/// a fit whose refiner takes no step, differ from those of the same track
+/// with its surface dropped.
+#[test]
+fn the_bench_and_the_batch_localize_through_the_same_surfaces() {
+    use crate::bench::{evaluate, fit, EvaluateOptions, FitOptions, RenderSurface};
+    use crate::patch::keypoint_localize::{
+        localize_patch_cloud_keypoints, try_localize_patch_keypoints,
+    };
+    use crate::patch::stored_bitmap::BitmapSurface;
+    use crate::patch::PatchCloud;
+
+    let n = truth();
+    let scene = Scene::looking_at(
+        &four_views(),
+        WORLD,
+        camera(),
+        roof(n, 15f64.to_radians().tan()),
+    );
+    let out = measure(&scene, n, Some(0), false).out;
+    let r = out.point_set.patch_surface().expect("a surface").resolution;
+    let edited = EditedReconstruction::new(Arc::new(out.clone()));
+    let track = bench_track(&edited);
+    let bench = RenderSurface::of_track(&track, &out, r).expect("a measured track");
+
+    let set = &out.point_set;
+    let rows = set.observation_offsets[0]..set.observation_offsets[1];
+    let images: Vec<u32> = rows.clone().map(|j| set.tracks[j].image_index).collect();
+    let keypoints = set.keypoints_xy().expect("keypoints");
+    let seeds: Vec<Option<[f64; 2]>> = rows
+        .clone()
+        .map(|j| Some([f64::from(keypoints[[j, 0]]), f64::from(keypoints[[j, 1]])]))
+        .collect();
+    let batch: Vec<Option<BitmapSurface>> = rows
+        .clone()
+        .map(|j| BitmapSurface::of_point(set, 0, j, r))
+        .collect();
+    assert!(
+        batch.iter().all(Option::is_some),
+        "every observation follows the surface"
+    );
+    let carried: Vec<Option<BitmapSurface>> =
+        images.iter().map(|&image| bench.of_image(image)).collect();
+
+    let views = scene.views();
+    let pool = RegionPool::for_kernel_call();
+    let params = KeypointLocalizeParams {
+        resolution: r as u32,
+        ..KeypointLocalizeParams::default()
+    };
+    let patch = track
+        .track()
+        .and_then(|payload| payload.patch_frame.clone())
+        .expect("a patch frame");
+    let kernel = |surfaces: &[Option<BitmapSurface>]| {
+        try_localize_patch_keypoints(
+            &patch,
+            &views,
+            &pool,
+            &images,
+            Some(&seeds),
+            Some(0),
+            |k| surfaces.get(k).and_then(Option::as_ref),
+            &params,
+            &Progress::none(),
+        )
+        .expect("the localization reads")
+    };
+    let cloud = PatchCloud {
+        patches: vec![patch.clone()],
+        point_indexes: vec![0],
+    };
+    let of_batch = |_: usize| batch.clone();
+    let through_batch = localize_patch_cloud_keypoints(
+        &cloud,
+        &views,
+        &pool,
+        std::slice::from_ref(&images),
+        Some(std::slice::from_ref(&seeds)),
+        Some(&[Some(0)]),
+        Some(&of_batch),
+        &params,
+        None,
+        &Progress::none(),
+    )
+    .expect("the batch reads")
+    .remove(0);
+    let through_bench = kernel(&carried);
+    assert_eq!(through_bench.keypoints, through_batch.keypoints);
+    assert_eq!(through_bench.zncc, through_batch.zncc);
+    assert_ne!(kernel(&[]).keypoints, through_batch.keypoints);
+
+    let mut flat = track.clone();
+    if let crate::bench::Stage::Track(payload) = &mut flat.stage {
+        payload.patch_surface = None;
+    }
+    let shifts = |track: &EditableTrack| {
+        let (read, _) = evaluate(
+            track,
+            &edited,
+            &views,
+            &pool,
+            &EvaluateOptions::default(),
+            &Progress::none(),
+        )
+        .expect("the evaluation runs");
+        read.observations
+            .iter()
+            .map(|o| o.track.as_ref().and_then(|m| m.seed_shift_px))
+            .collect::<Vec<_>>()
+    };
+    let measured_shifts = shifts(&track);
+    assert!(
+        measured_shifts.iter().filter(|s| s.is_some()).count() >= 3,
+        "{measured_shifts:?}"
+    );
+    assert_ne!(measured_shifts, shifts(&flat));
+
+    // With the refiner taking no step, a fit's sightings are where its
+    // localize pass put them.
+    let localized = |track: &EditableTrack| {
+        let mut options = FitOptions::default();
+        options.refine.max_gn_steps = 0;
+        let (fitted, _) =
+            fit(track, &edited, &views, &pool, &options, &Progress::none()).expect("the fit runs");
+        fitted
+            .observations
+            .iter()
+            .map(|o| o.track.as_ref().and_then(|m| m.keypoint))
+            .collect::<Vec<_>>()
+    };
+    assert_ne!(localized(&track), localized(&flat));
+}

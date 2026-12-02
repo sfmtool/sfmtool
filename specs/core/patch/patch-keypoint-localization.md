@@ -15,13 +15,16 @@ defined geometrically in [sfmr-file-format.md](../../formats/sfmr-file-format.md
 ("Observation source"); this spec is one way to obtain them, not part of their
 definition.
 
-It renders the flat square of the patch frame, for a point whose patch
-surface is measured as for any other: its search only has to land each view
-within the [sub-pixel refiner](keypoint-subpixel-refinement.md)'s reach, and
-its widened context tile, read at every shift as a window of one render,
-cannot slide a surface, whose texels move at their own heights. The refiner,
-which a fit runs after it, renders a measured point's views through the
-surface
+Its integer search renders the flat square of the patch frame, for a
+point whose patch surface is measured as for any other: the search only has
+to land each view within a grid px of its peak, and its widened context tile,
+read at every shift as a window of one render, cannot slide a surface, whose
+texels move at their own heights. For a measured point its sub-pixel step
+reads the surface: the integer peak and its eight neighbours are rendered
+through it and scored there, and the quadratic is fitted to those scores
+([Through a measured patch surface](#through-a-measured-patch-surface)). The
+[sub-pixel refiner](keypoint-subpixel-refinement.md), which a fit runs after
+it, renders a measured point's views through the surface too
 ([keypoint-subpixel-refinement.md § The split with the localizer](keypoint-subpixel-refinement.md#the-split-with-the-localizer)).
 
 ## Rust API
@@ -49,8 +52,16 @@ pub fn localize_patch_keypoints(
     params: &KeypointLocalizeParams,
 ) -> Result<KeypointLocalization, PhotographReadError>;
 
-pub fn try_localize_patch_keypoints(
-    /* the same arguments */, progress: &Progress<'_>,
+pub fn try_localize_patch_keypoints<'s>(
+    patch: &OrientedPatch,
+    views: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    patch_views: &[u32],
+    patch_keypoints: Option<&[Option<[f64; 2]>]>,
+    reference: Option<usize>,
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>, // per position in patch_views
+    params: &KeypointLocalizeParams,
+    progress: &Progress<'_>,
 ) -> Result<KeypointLocalization, LocalizeError>;
 // LocalizeError: OutOfMemory { bytes }, Photograph(PhotographReadError), Cancelled
 
@@ -61,6 +72,7 @@ pub fn localize_patch_cloud_keypoints(
     patch_views: &[Vec<u32>],
     patch_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
     references: Option<&[Option<usize>]>,  // parallel to the cloud
+    surfaces: Option<&(dyn Fn(usize) -> Vec<Option<BitmapSurface>> + Sync)>, // per patch
     params: &KeypointLocalizeParams,
     done: Option<&AtomicUsize>,
     progress: &Progress<'_>,
@@ -95,7 +107,16 @@ pub fn view_cache_bytes(params: &KeypointLocalizeParams, channels: usize) -> usi
   that takes the radius from a person runs `try_localize_patch_keypoints`, which
   reports `LocalizeError::OutOfMemory` and `LocalizeError::Cancelled` instead of
   aborting the process. `localize_patch_keypoints` is the same call for callers
-  whose radius is a constant.
+  whose radius is a constant, on the flat square.
+- **The surface is per view, from the caller.** A measured point's surface is
+  one height field, but each observation sees its own texels of it (its
+  visibility bits), and only the caller knows which observation a view is:
+  `surface(k)` is the surface as the view at position `k` of `patch_views`
+  sees it (`BitmapSurface::of_observation` or `of_point` for a stored point,
+  `RenderSurface::of_image` for a bench track), `None` for the flat square.
+  The batch form takes a function of the patch's position in the cloud that
+  builds one patch's list as that patch is localized, so a whole cloud's
+  surfaces are never held at once.
 - **Every read goes through the region pool the caller made.** Each view kept
   past the pre-filter is read through one `ViewRegions`, which its renders for
   the reference-view rule, the template, its search, its search again about a
@@ -242,7 +263,10 @@ For one point with patch views `G`:
      [Sub-pixel step](keypoint-localization-search-cache.md#sub-pixel-hand-off)).
      The view's offset is that shift, and its score is the ZNCC at the
      integer peak. A view no shift could be scored for (its core out of frame
-     at every shift) is dropped.
+     at every shift) is dropped. For a view of a measured point the 3×3
+     scores the quadratic is fitted to are read through the surface instead,
+     after the search made again below
+     ([Through a measured patch surface](#through-a-measured-patch-surface)).
    - **render again at the found keypoint** where the shift is more than
      `REANCHOR_MIN_SHIFT` (1 grid px): the view's frame becomes the patch slid
      onto the keypoint the shift names, a context tile `REANCHOR_MARGIN` (2)
@@ -262,9 +286,10 @@ For one point with patch views `G`:
    bench reads a row against the stored bitmap
    ([blur-matched-zncc.md](blur-matched-zncc.md) § "Scores against the stored
    bitmap"): the template as a stored bitmap (the reference's tile rendered at
-   its keypoint by `render_view_tile`), the view's tile
-   rendered at its final keypoint, and `BitmapScorer` blurring the bitmap
-   alone to the tile's sharpness where it is sharper along every direction.
+   its keypoint by `render_observation_tile`, through its surface where it
+   has one), the view's tile rendered at its final keypoint (through its own
+   surface where it has one), and `BitmapScorer` blurring the bitmap alone to
+   the tile's sharpness where it is sharper along every direction.
    The bitmap's blur assessment is read once per point, when the first view
    needs it. Where both gates are off nothing reads the score and no view is
    rendered for it.
@@ -328,6 +353,108 @@ its keypoint returns that keypoint as given. The reader's relationship
 (`keypoint → anchor`, the format spec) slides the patch onto the emitted
 keypoint's ray; its centre is on the same ray as `center_v`.
 
+## Through a measured patch surface
+
+A measured point's patch is its included texels, each displaced along the
+frame's normal by its height
+([patch-surface.md](../reconstruction/patch-surface.md)), and each
+observation sees only the texels its visibility bits mark. The integer search
+reads the flat square, as above. The sub-pixel step reads the patch itself
+for a view the caller gives a surface, and for every view of a point whose
+reference has one:
+
+- **The template** is the reference's render through its surface at its
+  keypoint, over the window's texels it shows (`BitmapSurface::shows_sample`:
+  included and marked seen), or the flat template over every texel of the
+  window where the reference has no surface. For each view it is z-normalized again over the
+  texels that view shares with it: those its own surface shows, every one
+  where it has none.
+- **The scores.** The integer peak and each of its eight neighbours is the
+  view's frame moved by that cell within its own plane, the surface riding
+  with the frame, which is the slide model of the refiner
+  ([keypoint-subpixel-refinement.md § Through a measured patch surface](keypoint-subpixel-refinement.md#through-a-measured-patch-surface)):
+  each texel's place on the surface moves by the same in-plane step, its
+  height along the normal unchanged. Each cell is rendered directly from the
+  photograph through `WarpMap::from_patch_surface` of the moved frame, with
+  the sampler chosen from the map through the surface
+  (`SamplerChoice::for_observation_on_surface`), and scored over the shared
+  texels by the same per-channel windowed ZNCC the search computes. A
+  neighbour outside the window of the search that found the peak, past
+  `±search` of the view's start, or whose render leaves the photograph or the
+  surface, is missing, as a cell out of the window or out of frame is to the
+  flat step.
+- **The step** is the vertex of the quadratic through those scores, by the
+  same rule as on the flat square (§ "Sub-pixel hand-off" of
+  [keypoint-localization-search-cache.md](keypoint-localization-search-cache.md#sub-pixel-hand-off)),
+  and the view's `zncc` is the score at the integer peak through the surface.
+  A view whose peak cannot be scored there (fewer than eight texels shared
+  with the reference, no channel with texture over them, or a render at the
+  peak off the photograph or the surface) is dropped, as a view the search
+  could not score is. A reference whose surface shows fewer than eight texels
+  at its keypoint, or whose render through it leaves the photograph or the
+  surface, gives nothing to align to, and every view keeps its start,
+  unscored, as where the reference has no tile.
+- **The agreement gates** read the blur-matched score of each view's tile
+  through its surface against the reference's bitmap through its surface
+  (`render_observation_tile`), over the samples both show: the score the
+  bench reads a measured track's rows by. The `max_shift_px` gate reads the
+  keypoint the step placed. The member self-similarity gate reads the view's
+  flat core, as before: it guards the integer search, which is flat.
+- **A view with no surface of a point whose reference has none** is
+  localized exactly as on the flat square, its scores and its gate readings
+  included, even where other views of the point have surfaces.
+
+**Who passes surfaces.** `PatchCloud.localize_keypoints` (and so `sfm xform
+--localize-keypoints`) passes each observation's surface where the
+reconstruction holds a patch surface at the localizer's resolution and the
+point is measured (`BitmapSurface::of_point`). The bench's evaluation, and so
+each row's `seed_shift_px`, and a bench fit's localize pass, and so Refit All
+Points, pass the track's surface in its frame at the localizer's resolution
+(`RenderSurface::of_track`, `of_image`). Candidate spawning and `sfm
+embed-patches` render the flat square: their points have no surface.
+
+**Why the step re-scores, rather than handing the peak to the refiner.** The
+other way to put the sub-pixel step on the surface is to stop at the flat
+integer peak and run the sub-pixel refiner through the surface from there.
+The fit already does that after the localizer; `--localize-keypoints` and the
+evaluation's reading would have to run it too, and the agreement gates, which
+the kernel applies at the keypoint it places, would have to wait for the
+refiner or move out of the kernel to its callers, since the refiner never
+drops a view. Re-scoring costs nine `R×R` renders per view and keeps the gates
+where they are. On the measured copies of the four ground truths below, it
+adds 0.04 s (Seoul bull) to 1.0 s (dino) to a localization that takes 0.02 to
+0.49 s on the flat square, where running the refiner through the surface
+after the localization takes 0.06 to 1.2 s, 18% to 43% more than the
+re-scoring adds. Neither places keypoints much nearer the truth than the
+other on the synthetic relief below.
+
+**Measured.** On copies of the Seoul bull (v02), Kerry Park (v02), dino and
+Seattle backyard ground truths converted with `--add-patch-bitmaps
+--to-patch-surfaces --refine-normals method=masked_plane`, the localization
+`--localize-keypoints` runs (each view seeded at its stored keypoint and
+aligned to its stored reference) moves the non-reference keypoints of
+measured points by a median of 0.02 to 0.06 px from where the flat step puts
+them (90th percentile 0.08 to 0.27 px, at most 2.0 px), and raises their
+blur-matched score, read through the surfaces, in 64% to 73% of them (median
++0.001 to +0.005). That score is read through the surface the step was
+fitted to, so it is not independent evidence. The localization keeps 2 to 5
+views the flat step drops and drops 0 to 3 it keeps, on each dataset, and
+the bench evaluation's seed shifts of measured points change by a median of
+0.005 to 0.025 grid px. Points left unmeasured, and the unconverted files,
+are localized, read, fitted and refitted exactly as before. The
+localization of the measured copies costs 2.7 to 3.1 times the flat step's
+(minimum of five runs). On a synthetic relief from a ray-caster (pink-noise
+albedo, heights of RMS 0.05 half-extents) with the masked-plane surface,
+keypoints localized from 0.5 px off their exact projections end a median of
+0.231 px from them through the surface and 0.236 px with the flat step, the
+mean 0.308 px either way, and running the refiner after either brings the
+mean to 0.300 px; so with the masked-plane heights the step through the
+surface places keypoints no nearer the truth. A unit test with the true
+heights
+([surface_tests.rs](../../../crates/sfmtool-core/src/patch/keypoint_localize/surface_tests.rs))
+places them within 0.02 to 0.04 px of the truth through the surface where
+the flat step leaves 0.34 to 0.54 px.
+
 ## Outputs
 
 `KeypointLocalization` holds parallel arrays over the **kept** views, in the
@@ -341,7 +468,8 @@ input order:
 - `keypoints`: the localized keypoint per kept view, source px; the reference's
   is its starting keypoint, exactly;
 - `offsets_px`: the keypoint's distance from the point's projection, source px;
-- `zncc`: the plain ZNCC against the template at the search's integer peak:
+- `zncc`: the plain ZNCC against the template at the search's integer peak,
+  read through the surface for a view whose sub-pixel step reads it there:
   `1.0` for the reference, `NaN` for a view that was not searched because there
   was no template. No gate reads it;
 - `blur_matched_zncc`: the blur-matched score against the template at the
@@ -746,7 +874,11 @@ faster.
 **The render path is shared.** Each view's context tile is rendered by
 `WarpMap::from_patch` and the sampler's remap, over the patch cloud's frame
 ([patch-cloud.md](patch-cloud.md)), which is camera-model agnostic through
-`ray_to_pixel`. The z-normalization is shared with
+`ray_to_pixel`. The renders through a measured surface are the refiner's
+direct render (`render_core_on_surface` in
+[keypoint_subpixel/kernels/render.rs](../../../crates/sfmtool-core/src/patch/keypoint_subpixel/kernels/render.rs)),
+and the sub-pixel step through the surface is in
+[keypoint_localize/surface.rs](../../../crates/sfmtool-core/src/patch/keypoint_localize/surface.rs). The z-normalization is shared with
 the other patch kernels ([patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)), not
 duplicated, and the reference-view rule's render is
 `stored_bitmap::render_reference`, the one every writer of the stored bitmap
