@@ -497,7 +497,8 @@ fn texels_an_observation_does_not_see_drop_out_of_its_readings() {
 }
 
 /// A hole of excluded texels changes nothing of the tile outside it and the
-/// ring of texels around it, and leaves no data inside it.
+/// ring of texels around it, leaves no data inside it, and does not lower
+/// the tile's coverage, which is over the included texels.
 #[test]
 fn a_hole_changes_the_tile_only_inside_it() {
     let scene = Scene {
@@ -528,7 +529,11 @@ fn a_hole_changes_the_tile_only_inside_it() {
             );
         }
     }
-    assert_eq!(b.coverage, (R * R - 9) as f64 / (R * R) as f64);
+    // The excluded hole is no part of the patch, so the tile covers all of
+    // it; an included texel the view does not see counts against it.
+    assert_eq!(b.coverage, 1.0);
+    let unseen = observation_tile(&photograph, &pose, Some(&with_unseen(&holed, |k| k == 0)));
+    assert_eq!(unseen.coverage, (R * R - 10) as f64 / (R * R - 9) as f64);
 }
 
 /// An observation that sees no texel has no reading, and one that sees too

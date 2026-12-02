@@ -690,10 +690,11 @@ fn unmeasured_and_flat_measured_patches_render_the_bitmaps_of_no_surface() {
 }
 
 /// A measured patch's bitmap follows its surface: only its row changes, with
-/// alpha 0 at its excluded texel and at the texel its reference does not
-/// see. That holds for a point rendered from its stored reference and for one
-/// that names none, which gets the rule's pick, the flat render's pick,
-/// rendered through its surface.
+/// alpha 0 at its excluded texel and at a texel no view sees. That holds for
+/// a point rendered from its stored reference and for one that names none,
+/// which gets the rule's pick among its views' tiles through the surface and
+/// that pick's tile: the same bitmap as a render from that pick stored as
+/// its reference.
 #[test]
 fn a_measured_patchs_bitmap_follows_its_surface_and_no_other_row_changes() {
     use sfmtool_sfmr_format::{encode_patch_height, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED};
@@ -741,15 +742,33 @@ fn a_measured_patchs_bitmap_follows_its_surface_and_no_other_row_changes() {
             let i = excluded.0 * r + excluded.1;
             columns.visibility_y_x_bits[[j, i / 8]] &= !(1 << (i % 8));
         }
-        // The reference's bit at `unseen` (p's stored one, q's the pick).
-        let k = want.reference_observations[point] as usize;
-        let i = unseen.0 * r + unseen.1;
-        columns.visibility_y_x_bits[[offset + k, i / 8]] &= !(1 << (i % 8));
+        // No view sees `unseen`, so the bitmap has no colour there
+        // whichever view the rule picks.
+        for j in offset..set.observation_offsets[point + 1] {
+            let i = unseen.0 * r + unseen.1;
+            columns.visibility_y_x_bits[[j, i / 8]] &= !(1 << (i % 8));
+        }
     }
     set.patch_surface = Some(std::sync::Arc::new(columns));
     set.validate_patch_surface().unwrap();
     let got = render_column(&recon);
-    assert_eq!(got.reference_observations, want.reference_observations);
+    for point in (0..recon.point_count()).filter(|&point| point != q) {
+        assert_eq!(
+            got.reference_observations[point], want.reference_observations[point],
+            "point {point}"
+        );
+    }
+    // q's pick, stored as its reference, renders the bitmap the rule stored.
+    let picked = got.reference_observations[q];
+    assert!(picked >= 0);
+    let mut named = recon.clone();
+    named.point_set.reference_observations.as_mut().unwrap()[q] = picked;
+    assert_eq!(
+        render_column(&named)
+            .bitmaps
+            .slice(ndarray::s![q, .., .., ..]),
+        got.bitmaps.slice(ndarray::s![q, .., .., ..])
+    );
     for point in 0..recon.point_count() {
         let (a, b) = (
             got.bitmaps.slice(ndarray::s![point, .., .., ..]),

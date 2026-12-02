@@ -56,7 +56,7 @@ pub struct ViewTile {
     pub patch_frame: OrientedPatch,        // anchored on the keypoint where it can be
     pub jacobian: Option<[[f64; 2]; 2]>, // image px per grid px at the centre
     pub sampler: Sampler,                // the sampler rule's choice
-    pub coverage: f64,                   // share of valid samples
+    pub coverage: f64,                   // share of valid samples (of a surface's included ones)
     pub clipped_share: Option<f64>,
     pub viewing_angle: Option<ViewingAngle>,
 }
@@ -583,7 +583,12 @@ cost, and is left out of the views the pick is made from
 - **Coverage under `min_coverage`** (`coverage`), `0.9`: a bitmap taken from
   the view's tile would have holes over a tenth of the patch or more. This
   floor is set by decision and is not tuned. Between it and `coverage_band`
-  the coverage penalty applies.
+  the coverage penalty applies. Through a measured patch surface the patch is
+  its included texels, so a tile's coverage is the share of its samples at
+  included texels that carry data (`render_observation_tile`): an excluded
+  texel is a hole in no view's bitmap that another view could fill, and
+  counts against none, while a texel the view does not see, or sees off its
+  photograph, counts against it.
 - **Back-facing** (`back_facing`): the view sees the patch at a viewing angle
   of `90°` or more, edge on or from behind. No patch is drawn on such a view:
   the 3D viewer culls a patch whose outward normal faces away from the camera

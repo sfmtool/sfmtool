@@ -265,16 +265,21 @@ impl BitmapSurface {
 /// One observation's tile of `patch` from `view` at `keypoint`: the view's
 /// tile through `surface`'s heights ([`render_view_tile_on_surface`]), with
 /// every sample `surface` marks unseen carrying no image data, as a sample off
-/// the photograph does: black in its colour channels, not
-/// [`ViewTile::valid`], and counted against the coverage.
+/// the photograph does: black in its colour channels and not
+/// [`ViewTile::valid`].
 ///
 /// So the tile's valid samples are the samples on the photograph at texels
 /// that are included and seen: the samples an observation's readings are
-/// taken over. Its Jacobian and sampler are those of the displaced mapping.
-/// `None` renders exactly
+/// taken over. Its coverage is their share of the samples at included texels,
+/// since the patch is its included texels: an excluded texel counts against
+/// no view, while one the view does not see, or sees off its photograph,
+/// counts against it; a surface with no included sample covers nothing. Its
+/// Jacobian and sampler are those of the displaced mapping. `None` renders
+/// exactly
 /// [`render_view_tile`](crate::patch::reference_view::render_view_tile)'s
-/// tile, the tile of an unmeasured patch. A render at another resolution than the surface's takes,
-/// at each sample, the bit of the texel nearest it.
+/// tile, the tile of an unmeasured patch, whose coverage is over every sample.
+/// A render at another resolution than the surface's takes, at each sample,
+/// the bit of the texel nearest it.
 ///
 /// # Errors
 ///
@@ -315,7 +320,15 @@ pub fn render_observation_tile(
                 tile.samples[[k / r, k % r, c]] = 0;
             }
         }
-        tile.coverage = tile.valid.iter().filter(|&&v| v).count() as f64 / tile.valid.len() as f64;
+        let included = (0..r * r)
+            .filter(|&k| surface.includes_sample(k, r))
+            .count();
+        let valid = tile.valid.iter().filter(|&&v| v).count();
+        tile.coverage = if included == 0 {
+            0.0
+        } else {
+            valid as f64 / included as f64
+        };
     }
     Ok(tile)
 }

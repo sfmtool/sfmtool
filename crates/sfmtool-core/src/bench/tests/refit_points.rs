@@ -1018,6 +1018,15 @@ fn a_refit_point_that_moved_keeps_or_resamples_its_patch_surface() {
         ],
     );
     with_test_patch_surface(&mut recon, BITMAP_R);
+    // Each observation of the measured point sees two thirds of its included
+    // texels, under the reference-view rule's coverage limit, so the rule
+    // would pick none; the point names its first observation as its
+    // reference, which the refit renders its bitmap from.
+    let n = recon.point_count();
+    recon
+        .point_set
+        .reference_observations
+        .get_or_insert_with(|| vec![sfmtool_sfmr_format::NO_REFERENCE_OBSERVATION; n])[1] = 0;
     let (out, report) = refit_over(&scene, &recon);
     let counts = assert_carried_in_place(
         &recon.point_set,
