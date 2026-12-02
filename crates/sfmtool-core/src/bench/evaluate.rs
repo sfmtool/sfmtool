@@ -2242,6 +2242,7 @@ fn slot_semi_axes(measurement: Option<&super::track::TrackMeasurement>) -> Optio
 /// the `reference view` phase of `progress`, whose detail phases time member
 /// coherence's renders. `regions` is parallel to `tiles`, each reading its
 /// observation's photograph.
+#[allow(clippy::too_many_arguments)]
 fn read_reference_view(
     next: &mut EditableTrack,
     images: &[ProjectedImage<'_>],

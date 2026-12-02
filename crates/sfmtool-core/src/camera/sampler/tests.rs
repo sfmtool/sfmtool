@@ -218,9 +218,10 @@ fn a_render_through_a_surface_chooses_from_the_surface_jacobian() {
     let (camera, pose) = camera();
     let rule = SamplerChoice::default();
     let patch = tilted_square(70.0);
-    let keypoint = Some([320.7, 239.6]);
+    let pixel = [320.7, 239.6];
+    let keypoint = Some(pixel);
     let anchored = patch
-        .anchored_at_keypoint(&camera, &pose, keypoint.unwrap())
+        .anchored_at_keypoint(&camera, &pose, pixel)
         .expect("the keypoint's ray meets the patch");
     let flat = rule.for_observation(&patch, &camera, &pose, keypoint, 24);
     assert_eq!(flat, Sampler::Anisotropic);
