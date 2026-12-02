@@ -17,10 +17,21 @@ fn params() -> KeypointLocalizeParams {
     }
 }
 
+/// [`localize_views`], with every view kept.
+fn localize<'s>(
+    scene: &Scene,
+    nudge: [f64; 2],
+    surface_of: impl Fn(usize) -> Option<&'s BitmapSurface>,
+) -> KeypointLocalization {
+    let out = localize_views(scene, nudge, surface_of);
+    assert_eq!(out.views, vec![0, 1, 2, 3], "every view is kept");
+    out
+}
+
 /// Localize every view from its true keypoint moved by `nudge` (the
 /// reference, view 0, unmoved), each view's sub-pixel step read through
 /// `surface_of(view)`.
-fn localize<'s>(
+fn localize_views<'s>(
     scene: &Scene,
     nudge: [f64; 2],
     surface_of: impl Fn(usize) -> Option<&'s BitmapSurface>,
@@ -37,7 +48,7 @@ fn localize<'s>(
             })
         })
         .collect();
-    let out = try_localize_patch_keypoints(
+    try_localize_patch_keypoints(
         &crate::patch::relief_scene::patch(),
         &views,
         crate::camera::sampler::test_pool(),
@@ -48,9 +59,7 @@ fn localize<'s>(
         &params(),
         &Progress::none(),
     )
-    .expect("the localization runs");
-    assert_eq!(out.views, vec![0, 1, 2, 3], "every view is kept");
-    out
+    .expect("the localization runs")
 }
 
 /// Each view's distance from its true keypoint.
@@ -149,4 +158,63 @@ fn a_view_on_the_flat_square_is_localized_as_before() {
         );
     }
     assert_ne!(flat.keypoints[2], mixed.keypoints[2]);
+}
+
+/// A view whose surface shares fewer than eight texels with the reference's
+/// cannot be scored through the surface, and is dropped, as a view the search
+/// cannot score is; the other views are kept.
+#[test]
+fn a_view_that_shares_too_few_texels_with_the_reference_is_dropped() {
+    let scene = Scene::new();
+    let measured = surface(|_, _| false);
+    // Five texels of the top row seen, every other one unseen.
+    let glimpsed = surface(|col, row| !(row == 0 && col < 5));
+    let out = localize_views(&scene, [0.4, -0.3], |k| {
+        Some(if k == 2 { &glimpsed } else { &measured })
+    });
+    assert_eq!(out.views, vec![0, 1, 3]);
+}
+
+/// A measured reference whose surface shows fewer than eight texels gives
+/// nothing to align to: there is no reference, and every view keeps its
+/// start, unscored.
+#[test]
+fn a_reference_that_shows_too_few_texels_aligns_nothing() {
+    let scene = Scene::new();
+    let measured = surface(|_, _| false);
+    let glimpsed = surface(|col, row| !(row == 0 && col < 5));
+    let nudge = [0.4, -0.3];
+    let out = localize(&scene, nudge, |k| {
+        Some(if k == 0 { &glimpsed } else { &measured })
+    });
+    assert_eq!(out.reference, None);
+    let truth = truth(&scene.views());
+    for k in 0..4 {
+        let start = if k == 0 {
+            truth[0]
+        } else {
+            [truth[k][0] + nudge[0], truth[k][1] + nudge[1]]
+        };
+        assert_eq!(out.keypoints[k], start, "view {k} keeps its start");
+        assert!(
+            out.zncc[k].is_nan(),
+            "view {k} is unscored: {}",
+            out.zncc[k]
+        );
+    }
+}
+
+/// A view with no surface of a point whose reference has one is re-scored
+/// over the texels the reference shows, against the reference's render
+/// through its surface: its keypoint and score are not those of the flat
+/// localization.
+#[test]
+fn a_flat_view_of_a_measured_reference_is_scored_against_its_surface() {
+    let scene = Scene::new();
+    let measured = surface(|_, _| false);
+    let nudge = [0.4, -0.3];
+    let flat = localize(&scene, nudge, |_| None);
+    let mixed = localize(&scene, nudge, |k| (k != 1).then_some(&measured));
+    assert_ne!(flat.keypoints[1], mixed.keypoints[1]);
+    assert_ne!(flat.zncc[1], mixed.zncc[1]);
 }
