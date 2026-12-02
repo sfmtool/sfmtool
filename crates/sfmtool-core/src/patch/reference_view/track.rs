@@ -124,7 +124,7 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes> {
 /// photograph (a [`ViewRegions`] or a mutable reference to one). Its keypoint
 /// is `keypoints[v]`; `tiles[v]` is its `R×R` tile
 /// ([`render_observation_tile`](crate::patch::stored_bitmap::render_observation_tile)
-/// of `patch` at that keypoint through `surfaces[v]`, which for no surface
+/// of `patch` at that keypoint through `surface(v)`, which for no surface
 /// is [`render_view_tile`](super::render_view_tile)'s tile), and
 /// `semi_axes[v]` its tile's self-similarity semi-axes
 /// ([`tile_semi_axes`]). A caller that rendered the tiles through the same
@@ -135,9 +135,9 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes> {
 /// ([`member_zncc_matrix_reporting`]), rendered over the views' common support
 /// with member coherence's window at the tiles' resolution `R` and with
 /// `sampler`, anchored at each view's keypoint, and each view through its
-/// surface in `surfaces` where it has one, so the pair term reads the same
-/// surface the tiles were rendered through. `None` reads every view on the
-/// flat square. The cell readings are taken on
+/// surface, `surface(v)`, where it has one, so the pair term reads the same
+/// surface the tiles were rendered through. `|_| None` reads every view on
+/// the flat square. The cell readings are taken on
 /// the tiles themselves and their cells' semi-axes ([`cell_agreement`]):
 /// member coherence renders only
 /// the samples inside its window's disk and common to every member, so its
@@ -156,18 +156,17 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes> {
 ///
 /// # Panics
 ///
-/// Panics if `members`, `keypoints`, `tiles`, `semi_axes` and `surfaces`
-/// (where given) are not parallel, or the tiles differ in resolution or
-/// channels.
+/// Panics if `members`, `keypoints`, `tiles` and `semi_axes` are not
+/// parallel, or the tiles differ in resolution or channels.
 #[allow(clippy::too_many_arguments)]
-pub fn read_track<'r>(
+pub fn read_track<'r, 's>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     members: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
     keypoints: &[Option<[f64; 2]>],
     tiles: &[&ViewTile],
     semi_axes: &[Option<TileSemiAxes>],
-    surfaces: Option<&[Option<&BitmapSurface>]>,
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     sampler: SamplerChoice,
     options: &ReferenceViewOptions,
     progress: &Progress<'_>,
@@ -188,7 +187,7 @@ pub fn read_track<'r>(
         views,
         members,
         Some(keypoints),
-        surfaces,
+        surface,
         &params,
         progress,
     )?;

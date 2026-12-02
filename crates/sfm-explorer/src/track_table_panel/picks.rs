@@ -165,7 +165,10 @@ impl ReferencePicks {
 /// `stored_bitmap::render_reference` at the reconstruction's patch resolution
 /// ([`crate::bench::patch_resolution`]): the pick an evaluation would make
 /// without localising the rows first, through one region pool made for the
-/// call. With fewer than two views there is no pick, as for the bitmap
+/// call. Where the point's patch is measured, each view's tile and member
+/// coherence's render of it follow the surface as the view's bitmap would
+/// (`BitmapSurface::of_point_view`), so the pick is the writers'. With fewer
+/// than two views there is no pick, as for the bitmap
 /// writers, and a read of a photograph that fails, which a whole pyramid read
 /// in place never does, gives no pick either. The patch frame keeps the point's `w`, so a
 /// point at infinity is picked for as any other.
@@ -249,7 +252,7 @@ pub(super) fn pick_reference(
         &views,
         &mut patch_views,
         &keypoints,
-        Some(&surfaces),
+        |k| surfaces[k].as_ref(),
         params.resolution,
         params.sampler,
         &params.reference_view,

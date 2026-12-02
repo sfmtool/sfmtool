@@ -3512,15 +3512,18 @@ rows to. A render of the bitmap (a fit's, `render_bitmap_in_place`,
 `evaluate_rendering_bitmap`'s, a bitmap for judging) is its row's tile
 through the surface, with alpha `0` where the tile carries no image data;
 where the render is given no row and runs the reference-view rule itself, the
-rule chooses among the flat tiles and the chosen row's tile is rendered again
-through the surface, as `render_patch_cloud_bitmaps` renders a point stored
+rule chooses among the rows' tiles through the surface and the chosen row's
+tile is the bitmap, as `render_patch_cloud_bitmaps` renders a point stored
 with no reference. The readings each row carries (the self-similarity
 ellipses, the viewing angle, tilt direction and zoom, the coverage and
 clipped share, the cell readings of the reference-view rule, and the scores
-against the bitmap, which the bars judge) are read on those tiles, so the
-evaluation's own pick, the row an evaluation that renders the bitmap renders
-it from, ranks the rows by their tiles through the surface, with each row's
-pair ZNCC read on member coherence's flat renders. So the
+against the bitmap, which the bars judge) are read on those tiles, and each
+row's pair ZNCC on member coherence's renders through the same surface
+([../patch/member-coherence-validation.md § Members are rendered through a measured patch surface](../patch/member-coherence-validation.md#members-are-rendered-through-a-measured-patch-surface)),
+so the evaluation's own pick, the row an evaluation that renders the bitmap
+renders it from, ranks the rows by their renders through the surface, and is
+the pick a render of the bitmap given no row makes from the same keypoints.
+So the
 bitmap and the readings a commit writes for a measured point are those of
 its surface's render, as
 [../../formats/sfmr-file-format.md](../../formats/sfmr-file-format.md) § "A

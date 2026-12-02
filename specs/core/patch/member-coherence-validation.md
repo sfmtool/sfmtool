@@ -196,6 +196,36 @@ and a threshold picked against projection-anchored numbers is effectively looser
 against these. The two are not the same measurement, and a bar carried across
 without a re-check is a bar whose operating point has moved.
 
+### Members are rendered through a measured patch surface
+
+A track whose patch is measured has a surface its stored bitmap and its
+observations' readings are rendered through
+([../../formats/sfmr-file-format.md § A measured point](../../formats/sfmr-file-format.md#a-measured-point)).
+`member_zncc_matrix_reporting` takes a function from a member's position to
+the surface that member's render follows (`BitmapSurface`: the patch's height field and that
+member's visibility bits), and renders a member with one through it: the
+keypoint-anchored patch's map through the heights
+(`WarpMap::from_patch_surface`), with the sampler the sampler rule picks from
+that map's Jacobian
+([../camera/image-warping.md § Choosing the sampler per view](../camera/image-warping.md#choosing-the-sampler-per-view)).
+The member's validity mask then holds only the samples on the photograph
+whose texel is included and that the member's bit marks seen, so the common
+support is the texels every member sees on the surface, and every pair is
+correlated over the same places on it. A flat patch read over a surface that
+leaves its plane disagrees with itself across views by the parallax the
+heights explain; read through the heights, the members of one surface agree.
+
+A member with no surface renders the flat square, so a track with no
+measured surface, and every caller that passes none, gets the matrix it got
+before surfaces existed, bit for bit. The reference-view rule passes the
+surfaces of a measured track, so its pair ZNCC reads the same renders as the
+tiles it ranks ([reference-view.md](reference-view.md)). The batch over a
+cloud, `validate_patch_cloud_member_coherence`, takes no reconstruction and
+renders every member flat. View selection's reference, which builds its
+support with the same helpers, renders flat as its candidates do
+([patch-view-selection.md](patch-view-selection.md)). Both are listed as
+remaining in [../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md).
+
 ### A textureless member does not sink the track
 
 The shared z-normalization drops a colour channel that is flat in *any* member, for
@@ -642,9 +672,12 @@ pub fn member_zncc_matrix(
 // The same with each member's regions given beside its image (a `ViewRegions`
 // or a mutable reference to one; a member listed twice reads through its first
 // listing's), so the reference-view rule's renders reuse what its tiles read.
+// `member_surface(i)` is the measured patch surface member `i` renders
+// through; `|_| None` renders every member on the flat square.
 pub fn member_zncc_matrix_reporting<'r>(
     patch, views, members: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
-    member_keypoints: Option<&[Option<[f64; 2]>]>, params, progress: &Progress<'_>,
+    member_keypoints: Option<&[Option<[f64; 2]>]>,
+    member_surface: impl Fn(usize) -> Option<&'s BitmapSurface>, params, progress: &Progress<'_>,
 ) -> Result<MemberMatrix, PhotographReadError>;
 pub fn decide_member_coherence(matrix: &MemberMatrix, params) -> MemberDecision;
 pub fn validate_member_coherence(

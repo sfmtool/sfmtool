@@ -1561,7 +1561,7 @@ fn render_bitmap(
         pool,
         &patch_views,
         &keypoints,
-        Some(&surfaces),
+        |k| surfaces[k].as_ref(),
         &params,
         progress,
     )?

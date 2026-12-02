@@ -1746,6 +1746,9 @@ photograph's own detail. It is the Jacobian of the warp from the patch grid to
 the photograph, through the patch frame the row's tile is rendered through, the
 patch re-anchored where the observation sits (`patch::render_patch_frame`), so it
 describes the warp the tile shows and not a separately derived patch frame.
+Where the row's tile follows the track's measured patch surface, the warp is
+the one through the surface, and the Jacobian is that warp's: the zoom the
+bench's evaluation reads for the row's readings.
 
 **The zoom is in patch-grid px at the reconstruction's patch resolution `R`**,
 per photograph pixel: the grid the bench's shift and self-similarity readings
@@ -1762,8 +1765,11 @@ camera with the image's intrinsic adjustment applied) and pose, and where the
 observation sits. The tile, its hover view and the crop's outline are warped
 and projected through the same image intrinsics, so an adjusted image's row
 shows the photograph as that image's lens took it. `tile::patch_jacobian` reads
-it with core's `camera::warp_map::patch_grid_jacobian` at `R` grid px a side,
-with no photograph, and the body caches the answer per row beside the tiles,
+it with core's `camera::warp_map::patch_surface_grid_jacobian` at `R` grid px a
+side, through the row's view of the track's surface (`tile::render_surface`,
+the surface the row's tile is drawn through) and through no surface where the
+tile is the flat square's, when it is `patch_grid_jacobian`'s. It reads no
+photograph, and the body caches the answer per row beside the tiles,
 dropping it whenever it drops them (a step on the track, or the reconstruction
 leaving the scene). So a row whose photograph is still decoding, or cannot be
 read, prints its zoom all the same and keeps its place when the rows are
@@ -1823,7 +1829,11 @@ hover view with the anisotropic sampler where one mip level for both axes would
 read the less compressed axis at least 1.5 times too coarsely
 (`PatchJacobian::sampler`, `tile::tile_sampler`), and with `bilinear_mip`
 otherwise, so a view is drawn with the sampler the bench's evaluation and the
-stored bitmap's render use. Hovering a *Zoom* cell names the sampler and why the
+stored bitmap's render use. Through a measured surface the Jacobian is the one
+through the surface, so the tile is drawn with the sampler chosen from the map
+it is rendered through, as core's tile through the surface is; the hover
+view's flat picture around it is chosen through no surface, as it is
+rendered on the flat plane. Hovering a *Zoom* cell names the sampler and why the
 choice picked it (`table::zoom_sampler_text`): under the rule, the loss against
 the rule's threshold, or that the view is compressed less than √2 along both
 axes; under a fixed choice, that the bench renders every view with that

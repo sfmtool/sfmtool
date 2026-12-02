@@ -614,7 +614,7 @@ pub fn validate_patch_cloud_member_coherence(
                 views,
                 &mut members,
                 kps,
-                None,
+                |_| None,
                 params,
                 progress,
             )

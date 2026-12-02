@@ -45,6 +45,15 @@ self-occluded or disagreeing views are left out.
 This rejects self-occluded / disagreeing views that pure geometric visibility
 would wrongly include.
 
+The reference and every candidate are rendered on the patch's flat square,
+for a track whose patch is measured as for any other: the reference and the
+candidates are compared with each other, so they are rendered alike. The
+support and render helpers the reference is built with take a surface per
+view, as member coherence uses them
+([member-coherence-validation.md § Members are rendered through a measured patch surface](member-coherence-validation.md#members-are-rendered-through-a-measured-patch-surface));
+view selection passes none
+([../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)).
+
 ### Track-view anchoring (opt-in)
 
 Steps 2 and 3's *track-view* half can be **anchored at the track views' stored

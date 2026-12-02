@@ -112,7 +112,7 @@ pub fn member_zncc_matrix(
         views,
         &mut members,
         member_keypoints,
-        None,
+        |_| None,
         params,
         &Progress::none(),
     )
@@ -128,19 +128,20 @@ pub fn member_zncc_matrix(
 ///
 /// # Through a measured patch surface
 ///
-/// `member_surfaces`, when given, is parallel to `members` too: the surface
-/// each member's render follows, its patch's height field and that member's
-/// visibility bits, as its stored bitmap and readings follow them
-/// ([`BitmapSurface`]). A member with a surface is rendered through it on
+/// `member_surface(i)` is the surface member `i` of `members` renders through:
+/// its patch's height field and that member's visibility bits, as its stored
+/// bitmap and readings follow them ([`BitmapSurface`]), `None` for a member
+/// whose render is the flat square's. A member with a surface is rendered through it on
 /// its keypoint-anchored patch
 /// ([`WarpMap::from_patch_surface`](crate::camera::WarpMap::from_patch_surface)),
 /// with the sampler the sampler rule picks from that map's Jacobian, and its
 /// validity mask holds only the samples on the photograph whose texel is
 /// included and seen by it ([`BitmapSurface::shows_sample`]). The common
 /// support is the intersection of those masks, so every pair is scored over
-/// texels that both members see on the surface. A member with no surface,
-/// and every member when `member_surfaces` is `None`, renders the flat
-/// square exactly as it does without surfaces.
+/// texels that both members see on the surface. A member with no surface
+/// renders the flat square exactly as it does without surfaces, so passing
+/// `|_| None` gives [`member_zncc_matrix`]'s matrix. `member_surface` is
+/// asked only about the positions of `members`.
 ///
 /// # Errors
 ///
@@ -149,12 +150,12 @@ pub fn member_zncc_matrix(
 /// # Panics
 ///
 /// As [`member_zncc_matrix`].
-pub fn member_zncc_matrix_reporting<'r>(
+pub fn member_zncc_matrix_reporting<'r, 's>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     members: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
     member_keypoints: Option<&[Option<[f64; 2]>]>,
-    member_surfaces: Option<&[Option<&BitmapSurface>]>,
+    member_surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     params: &MemberCoherenceParams,
     progress: &Progress<'_>,
 ) -> Result<MemberMatrix, PhotographReadError> {
@@ -167,13 +168,6 @@ pub fn member_zncc_matrix_reporting<'r>(
             "member_keypoints must be parallel to members"
         );
     }
-    if let Some(surfaces) = member_surfaces {
-        assert_eq!(
-            surfaces.len(),
-            members.len(),
-            "member_surfaces must be parallel to members"
-        );
-    }
 
     // Dedup first-seen-wins, carrying each survivor's keypoint and regions
     // with it.
@@ -183,8 +177,14 @@ pub fn member_zncc_matrix_reporting<'r>(
         .collect();
     let member_kps: Option<Vec<Option<[f64; 2]>>> =
         member_keypoints.map(|kps| keep.iter().map(|&i| kps[i]).collect());
-    let member_surfaces: Option<Vec<Option<&BitmapSurface>>> =
-        member_surfaces.map(|surfaces| keep.iter().map(|&i| surfaces[i]).collect());
+    // Each kept member's surface; none at all where no member has one, so a
+    // track with no surface takes the flat path whole.
+    let member_surfaces: Vec<Option<&BitmapSurface>> =
+        keep.iter().map(|&i| member_surface(i)).collect();
+    let member_surfaces = member_surfaces
+        .iter()
+        .any(Option::is_some)
+        .then_some(member_surfaces);
     let (members, mut member_regions): (Vec<u32>, Vec<&mut ViewRegions<'r>>) = members
         .iter_mut()
         .enumerate()

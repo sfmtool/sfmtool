@@ -142,6 +142,7 @@ pub fn readings_of(tile: &ViewTile, pair_zncc: Option<f64>, cell_deficit: Option
 pub fn read_track<'r>(patch: &OrientedPatch, views: &[ProjectedImage<'_>],
     members: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)], // each image with its regions
     keypoints: &[Option<[f64; 2]>], tiles: &[&ViewTile], semi_axes: &[Option<TileSemiAxes>],
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>, // what view k's tile follows
     sampler: SamplerChoice, options: &ReferenceViewOptions,
     progress: &Progress<'_>) -> Result<TrackReading, PhotographReadError>;
 
@@ -152,12 +153,12 @@ pub struct ReferenceRender { pub tiles: Vec<ViewTile>, pub semi_axes: Vec<Option
     pub reading: TrackReading }
 pub fn render_reference<'r>(patch: &OrientedPatch, views: &[ProjectedImage<'_>],
     patch_views: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)], // each image with its regions
-    keypoints: &[Option<[f64; 2]>], resolution: u32, sampler: SamplerChoice,
-    options: &ReferenceViewOptions,
+    keypoints: &[Option<[f64; 2]>], surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
+    resolution: u32, sampler: SamplerChoice, options: &ReferenceViewOptions,
     progress: &Progress<'_>) -> Result<ReferenceRender, PhotographReadError>;
 pub fn render_patch_bitmap(patch: &OrientedPatch, views: &[ProjectedImage<'_>],
     pool: &RegionPool, patch_views: &[u32], keypoints: &[[f64; 2]],
-    params: &KeypointSubpixelParams,
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>, params: &KeypointSubpixelParams,
     progress: &Progress<'_>) -> Result<Option<PatchBitmap>, PhotographReadError>;
     // Ok(None) where no view is eligible
 pub struct PatchBitmapColumn { pub bitmaps: Array4<u8>, pub reference_observations: Vec<i32> }
@@ -222,6 +223,26 @@ whole and per cell (`TileSemiAxes`) because one reading of the tile
 (`zncc_self_similarity_parts`) gives both: the rule ranks by the whole tile's,
 and the cell check reads each cell's to tell whether the view holds texture
 there.
+
+**Through a measured patch surface the rule reads what the bitmap would
+be.** `read_track`, `render_reference` and `render_patch_bitmap` take a
+function from a view's position to the surface its tile follows
+(`BitmapSurface`: the point's height field and that view's visibility bits),
+`None` for a view whose tile is the flat square's. A function rather than a
+slice beside the views has no length to disagree with them, so a mismatch
+cannot reach a panic. Each view's tile is then its tile through the surface
+(`render_observation_tile`), and member coherence renders each member through
+the same surface for the pair ZNCCs
+([member-coherence-validation.md § Members are rendered through a measured patch surface](member-coherence-validation.md#members-are-rendered-through-a-measured-patch-surface)),
+so every reading the rule takes of a view is of the render that view's bitmap
+and readings are: the rule picks among the tiles the bitmap can be, and the
+bitmap is its pick's tile as the rule read it. The bench's evaluation, a
+bench fit's bitmap, the writers' render of a point at `-1` and Track Table's
+picks all pass the surfaces, so they pick alike on a measured track. With
+`|_| None` the rule reads the flat tiles and pair
+ZNCCs exactly as without surfaces. The localizer's reference
+(`resolve_reference`) passes none, as the localizer renders flat
+([../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)).
 
 `render_view_tile` returns the tile and its readings together because they
 share the render's patch frame and warp map: the outline the clipped share reads
@@ -1171,14 +1192,16 @@ observation's bits, and is `None` for an unmeasured point, a reconstruction
 without a surface, a render at another resolution than the surface's (whose
 writer leaves every patch unmeasured at it,
 [../reconstruction/patch-surface.md § The rule](../reconstruction/patch-surface.md#the-rule)),
-and a measured point with the default rows; `render_bitmap_on_surface`
+and a measured point with the default rows; `BitmapSurface::of_point_view`
+reads the same for a point of an edited reconstruction (`PointView`), as
+Track Table's picks do; `render_bitmap_on_surface`
 renders the bitmap ([`stored_bitmap.rs`](../../../crates/sfmtool-core/src/patch/stored_bitmap.rs)),
 and with `None` it is `render_view_tile` and `bitmap_from_tile` exactly, so
 every such point renders byte for byte as it did before the surface existed.
 `render_patch_cloud_bitmaps` renders a point with a stored reference through
-it, and for a point at `-1` runs the rule over the flat tiles, as for any
-point, and renders its pick's tile again through the surface, so the pick
-does not depend on the surface. So every writer that stores what
+it, and for a point at `-1` runs the rule over the views' tiles through the
+surface (`BitmapSurface::of_point` for each view) and stores its pick's tile.
+So every writer that stores what
 `render_patch_cloud_bitmaps` renders follows the surface: `--add-patch-bitmaps`,
 `--refine-keypoints` and `sfm embed-patches` (through `render_from_references`;
 the sub-pixel refiner's own `render_bitmaps` tile is flat, and is replaced for
@@ -1186,8 +1209,8 @@ every point with a reference), the viewer's display
 bitmaps and its conversion to embedded patches, and `sfm web-export`. The
 bench's renders (a fit's bitmap, `render_bitmap_in_place`,
 `evaluate_rendering_bitmap`) render through the track's surface where it is
-measured in the track's frame, the rule's pick taken among the flat tiles as
-here, and so a commit from the bench writes that render
+measured in the track's frame, the rule's pick taken among the tiles through
+the surface as here, and so a commit from the bench writes that render
 ([../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface)).
 `--refine-normals`, Refine All Normals and `refit_points` render each point
 they write that the carry rule leaves measured again through its surface in

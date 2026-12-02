@@ -354,18 +354,20 @@ pub struct ReferenceRender {
 /// photograph (a [`ViewRegions`] or a mutable reference to one), and
 /// `keypoints` is parallel to it, in source-image px; a view with no keypoint
 /// is rendered through the patch itself rather than re-anchored.
-/// `surfaces`, when given, is parallel to it too: the surface each view's
-/// tile follows where the point's patch is measured ([`BitmapSurface`]),
-/// `None` for a view whose tile is the flat render.
+/// `surface(k)` is the surface the tile of view `k` of `patch_views` follows
+/// where the point's patch is measured ([`BitmapSurface`]), `None` for a
+/// view whose tile is the flat render; `|_| None` renders every view flat.
 /// The tiles are rendered at `resolution` with the sampler `sampler` picks for
 /// each view, through its surface ([`render_observation_tile`], which for no
-/// surface is [`render_view_tile`](crate::patch::reference_view::render_view_tile)'s tile), each tile's self-similarity read
+/// surface is
+/// [`render_view_tile`](crate::patch::reference_view::render_view_tile)'s
+/// tile), each tile's self-similarity read
 /// ([`tile_semi_axes`]), and the rule's readings taken across them
 /// ([`read_track`]) through the same regions and surfaces, so member
 /// coherence's renders for the rule's pair ZNCCs reuse what the tiles read
 /// and follow the same surface. The rule so picks among the tiles a measured
-/// point's bitmap can be, and its pick's tile is that bitmap. Each render, both the
-/// tiles here and the ones member coherence makes, is timed in the detail
+/// point's bitmap can be, and its pick's tile is that bitmap. Each render,
+/// both the tiles here and the ones member coherence makes, is timed in the detail
 /// phase of `progress` named for its sampler (`render bilinear_mip`,
 /// `render anisotropic`, ...). The rule runs with `options`.
 ///
@@ -375,15 +377,15 @@ pub struct ReferenceRender {
 ///
 /// # Panics
 ///
-/// Panics if `keypoints` or `surfaces` is not parallel to `patch_views` or a
-/// view index is out of range.
+/// Panics if `keypoints` is not parallel to `patch_views` or a view index is
+/// out of range.
 #[allow(clippy::too_many_arguments)]
-pub fn render_reference<'r>(
+pub fn render_reference<'r, 's>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     patch_views: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
     keypoints: &[Option<[f64; 2]>],
-    surfaces: Option<&[Option<BitmapSurface>]>,
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     resolution: u32,
     sampler: SamplerChoice,
     options: &ReferenceViewOptions,
@@ -394,21 +396,12 @@ pub fn render_reference<'r>(
         patch_views.len(),
         "keypoints must be parallel to patch_views"
     );
-    if let Some(surfaces) = surfaces {
-        assert_eq!(
-            surfaces.len(),
-            patch_views.len(),
-            "surfaces must be parallel to patch_views"
-        );
-    }
-    let surfaces: Option<Vec<Option<&BitmapSurface>>> =
-        surfaces.map(|surfaces| surfaces.iter().map(Option::as_ref).collect());
     let resolution = resolution.max(2) as usize;
     let mut tiles: Vec<ViewTile> = Vec::with_capacity(patch_views.len());
     for (k, ((v, view_regions), &kp)) in patch_views.iter_mut().zip(keypoints).enumerate() {
         tiles.push(render_observation_tile(
             patch,
-            surfaces.as_ref().and_then(|s| s[k]),
+            surface(k),
             &views[*v as usize],
             view_regions.borrow_mut(),
             kp,
@@ -426,7 +419,7 @@ pub fn render_reference<'r>(
         keypoints,
         &refs,
         &semi_axes,
-        surfaces.as_deref(),
+        &surface,
         sampler,
         options,
         progress,
@@ -441,9 +434,10 @@ pub fn render_reference<'r>(
 /// Render `patch`'s stored bitmap from the views in `patch_views` at `keypoints`: the
 /// tile of the view the reference-view rule picks ([`render_reference`],
 /// [`bitmap_from_tile`]). `None` with fewer than two views, or where the rule
-/// picks none because no view is eligible. `surfaces`, when given, is
-/// parallel to `patch_views`: each view's tile, and so the bitmap, follows
-/// its surface, and the rule picks among those tiles.
+/// picks none because no view is eligible. `surface(k)` is the surface the
+/// tile of view `k` of `patch_views` follows, `None` for a flat tile: each
+/// view's tile, and so the bitmap, follows its surface, and the rule picks
+/// among those tiles.
 ///
 /// Of `params`, `resolution` and `sampler` shape the tiles and
 /// `reference_view` is the rule's options. The views' photographs are read
@@ -468,7 +462,7 @@ pub fn render_reference<'r>(
 ///     &pool,
 ///     &[0, 1, 2],
 ///     &keypoints,
-///     None,
+///     |_| None,
 ///     &params,
 ///     &Progress::none(),
 /// )? {
@@ -484,16 +478,16 @@ pub fn render_reference<'r>(
 ///
 /// # Panics
 ///
-/// Panics if `keypoints` or `surfaces` is not parallel to `patch_views` or a
-/// view index is out of range.
+/// Panics if `keypoints` is not parallel to `patch_views` or a view index is
+/// out of range.
 #[allow(clippy::too_many_arguments)]
-pub fn render_patch_bitmap(
+pub fn render_patch_bitmap<'s>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     pool: &RegionPool,
     patch_views: &[u32],
     keypoints: &[[f64; 2]],
-    surfaces: Option<&[Option<BitmapSurface>]>,
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
 ) -> Result<Option<PatchBitmap>, PhotographReadError> {
@@ -515,7 +509,7 @@ pub fn render_patch_bitmap(
         views,
         &mut read_views,
         &anchors,
-        surfaces,
+        surface,
         params.resolution,
         params.sampler,
         &params.reference_view,
@@ -851,7 +845,7 @@ pub(crate) fn render_patch_cloud_bitmaps_in(
                         pool,
                         &patch_views,
                         &keypoints,
-                        Some(&surfaces),
+                        |k| surfaces[k].as_ref(),
                         params,
                         progress,
                     )?

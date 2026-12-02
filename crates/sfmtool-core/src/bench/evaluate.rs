@@ -2274,7 +2274,6 @@ fn read_reference_view(
         .iter()
         .map(|(i, _)| tile_surface(surface, next.observations[*i].image))
         .collect();
-    let surfaces: Vec<Option<&BitmapSurface>> = surfaces.iter().map(Option::as_ref).collect();
     let reading = read_track(
         patch_frame,
         images,
@@ -2282,7 +2281,7 @@ fn read_reference_view(
         &keypoints,
         &refs,
         &semi_axes,
-        Some(&surfaces),
+        |k| surfaces[k].as_ref(),
         options.localize.sampler,
         &options.reference_view,
         &phase,

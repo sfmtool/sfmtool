@@ -684,6 +684,9 @@ impl Default for SamplerChoice { /* PerView at DEFAULT_ANISOTROPIC_THRESHOLD = 1
 impl SamplerChoice {
     pub fn for_observation(self, patch: &OrientedPatch, camera: &CameraIntrinsics,
         cam_from_world: &RigidTransform, keypoint: Option<[f64; 2]>, resolution: u32) -> Sampler;
+    // the same, for a render through a measured patch surface
+    pub fn for_observation_on_surface(self, patch: &OrientedPatch,
+        surface: Option<&PatchSurfaceHeights>, /* camera, pose, keypoint, resolution */) -> Sampler;
     pub fn for_patch_frame(self, patch_frame: &OrientedPatch, /* camera, pose, resolution */) -> Sampler;
     pub fn for_jacobian(self, jacobian: Option<[[f64; 2]; 2]>) -> Sampler;
     pub fn for_singular_values(self, singular_values: Option<[f64; 2]>) -> Sampler;
@@ -736,6 +739,21 @@ taps through the photograph's tiles, with the same values
   MCP fields apply the bench evaluation's own `SamplerChoice`
   (`EvaluateOptions::localize.sampler`), so they show the sampler the bench
   used.
+- **Through a measured patch surface.** A render through a measured patch
+  surface (`WarpMap::from_patch_surface`) chooses with
+  `for_observation_on_surface`, which reads the Jacobian of the map through
+  the surface at the tile's centre (`patch_surface_grid_jacobian`) on the same
+  anchored patch, so the choice is read from the map the tile is rendered
+  through. The tiles through a surface do: an observation's tile and the
+  stored bitmap (`render_view_tile_on_surface`), member coherence's renders of
+  a measured track's members, which give the reference-view rule its pair
+  ZNCCs, and Track View's tile of a row that follows the surface, whose
+  *Zoom* column and the MCP fields then read the Jacobian through the surface
+  too. With no surface, or a flat one, the Jacobian is `patch_grid_jacobian`'s
+  and the choice is `for_observation`'s, so a flat or unmeasured point
+  chooses as it does without surfaces. The localizer and the sub-pixel
+  refiner render flat and choose flat
+  ([../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)).
 - **Which keypoint.** Each kernel reads the rule at the keypoint it starts
   from: the stored bitmap's render, the member gates and view selection's track views at the
   stored keypoint, the bench and the localizer at the seed of the round, the

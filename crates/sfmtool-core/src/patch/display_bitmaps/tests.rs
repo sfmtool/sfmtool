@@ -276,7 +276,7 @@ fn a_missing_view_leaves_each_reference_naming_its_own_observation() {
             crate::camera::sampler::test_pool(),
             &patch_views,
             &keypoints,
-            None,
+            |_| None,
             &params,
             &Progress::none(),
         )

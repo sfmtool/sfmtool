@@ -1158,13 +1158,12 @@ fn the_evaluation_the_bench_and_the_writers_pick_through_the_measured_surface() 
                 )
             })
             .collect();
-        let refs: Vec<Option<&BitmapSurface>> = surfaces.iter().map(Option::as_ref).collect();
         member_zncc_matrix_reporting(
             &patch_frame,
             &views,
             &mut members,
             Some(&keypoints),
-            through.then_some(refs.as_slice()),
+            |k| surfaces[k].as_ref().filter(|_| through),
             &MemberCoherenceParams {
                 resolution: r as u32,
                 sampler: EvaluateOptions::default().localize.sampler,

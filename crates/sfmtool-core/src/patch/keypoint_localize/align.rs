@@ -95,7 +95,7 @@ pub(crate) fn resolve_reference<'r>(
         views,
         &mut facing_views,
         &seeds,
-        None,
+        |_| None,
         resolution,
         sampler,
         reference_view,

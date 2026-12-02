@@ -212,7 +212,7 @@ fn the_stored_bitmap_changes_only_where_a_view_moves() {
             crate::camera::sampler::test_pool(),
             &[0, 1, 2],
             &kps,
-            None,
+            |_| None,
             &params,
             &Progress::none(),
         )
@@ -480,7 +480,7 @@ fn every_kernel_reads_the_rule_from_the_stored_frame() {
             crate::camera::sampler::test_pool(),
             &[0, 1],
             &kps,
-            None,
+            |_| None,
             &params,
             &Progress::none(),
         )

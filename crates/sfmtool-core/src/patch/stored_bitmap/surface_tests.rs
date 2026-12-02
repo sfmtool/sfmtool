@@ -775,7 +775,7 @@ fn coherence_matrix(
         &views_of(&camera, observed),
         &mut members_of(observed),
         None,
-        surfaces,
+        |k| surfaces.and_then(|s| s[k]),
         &MemberCoherenceParams {
             resolution: R as u32,
             ..MemberCoherenceParams::default()
@@ -884,7 +884,7 @@ fn the_rule_reads_the_tiles_and_pair_znccs_through_the_surface() {
             &views,
             &mut members_of(&observed),
             &keypoints,
-            surfaces,
+            |k| surfaces.and_then(|s| s[k].as_ref()),
             R as u32,
             params.sampler,
             &params.reference_view,
@@ -899,7 +899,7 @@ fn the_rule_reads_the_tiles_and_pair_znccs_through_the_surface() {
         &views,
         &mut members_of(&observed),
         Some(&keypoints),
-        Some(&seen.iter().map(Some).collect::<Vec<_>>()),
+        |k| Some(&seen[k]),
         &MemberCoherenceParams {
             resolution: R as u32,
             sampler: params.sampler,
@@ -951,7 +951,7 @@ fn the_rule_reads_the_tiles_and_pair_znccs_through_the_surface() {
         crate::camera::sampler::test_pool(),
         &[0, 1, 2],
         &at_centre,
-        Some(&surfaces),
+        |k| surfaces[k].as_ref(),
         &params,
         &Progress::none(),
     )

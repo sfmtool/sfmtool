@@ -544,7 +544,7 @@ pub(in crate::bench) fn fixture_with_columns(
             crate::camera::sampler::test_pool(),
             &patch_views,
             &keypoints,
-            None,
+            |_| None,
             &params,
             &Progress::none(),
         )
