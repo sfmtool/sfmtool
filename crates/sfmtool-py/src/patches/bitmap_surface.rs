@@ -12,12 +12,9 @@ use pyo3::prelude::*;
 use sfmtool_core::patch::stored_bitmap::BitmapSurface;
 use sfmtool_core::reconstruction::PointSet;
 
+use super::view_tile::MAX_VIEW_TILE_RESOLUTION;
 use crate::helpers::read_only;
 use crate::PySfmrReconstruction;
-
-/// The largest render side `BitmapSurface.shows_samples` takes, the side
-/// `OrientedPatch.render_view_tile` renders up to.
-const MAX_SAMPLES_RESOLUTION: usize = 1024;
 
 /// What one observation's render of a measured patch follows: the patch's
 /// height field and, per texel, whether that observation sees it.
@@ -170,9 +167,9 @@ impl PyBitmapSurface {
         py: Python<'py>,
         resolution: usize,
     ) -> PyResult<Bound<'py, PyArray2<bool>>> {
-        if !(1..=MAX_SAMPLES_RESOLUTION).contains(&resolution) {
+        if !(1..=MAX_VIEW_TILE_RESOLUTION).contains(&resolution) {
             return Err(PyValueError::new_err(format!(
-                "resolution must be in 1..={MAX_SAMPLES_RESOLUTION}, got {resolution}"
+                "resolution must be in 1..={MAX_VIEW_TILE_RESOLUTION}, got {resolution}"
             )));
         }
         let r = resolution;

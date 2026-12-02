@@ -28,7 +28,7 @@ use crate::PyCameraIntrinsics;
 /// The tile, its validity mask and the warp map behind them all grow with
 /// `R²`, and a stored patch bitmap is a few tens of samples on a side, so a
 /// side past this is a mistake in the call rather than a tile anyone reads.
-const MAX_VIEW_TILE_RESOLUTION: usize = 1024;
+pub(super) const MAX_VIEW_TILE_RESOLUTION: usize = 1024;
 
 #[pymethods]
 impl PyOrientedPatch {

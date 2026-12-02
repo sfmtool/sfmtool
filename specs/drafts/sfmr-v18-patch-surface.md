@@ -122,7 +122,16 @@ What remains:
    (`PatchCloud.validate_member_coherence` in Python) takes no
    reconstruction, so it has no surface to pass and renders every member
    flat.
-7. **The release notes line**, in the release that ships version 18: the
+7. **Strips and `sfm render-patches` draw the flat square.** The patch-strip
+   montages behind `compare --strips` and `inspect --strips` warp each view
+   of a measured point with the flat square's `WarpMap.from_patch`, and `sfm
+   render-patches` draws each stored bitmap on the patch's flat quad. Python
+   renders through the surface with `sfmtool.patches.BitmapSurface`, passed
+   as `surface=` to `OrientedPatch.render_view_tile` and
+   `WarpMap.from_patch`
+   ([core/patch/patch-cloud.md § Through a patch surface](../core/patch/patch-cloud.md#through-a-patch-surface)),
+   and neither uses it.
+8. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is
