@@ -370,6 +370,13 @@ pub(crate) struct TrackBody {
     /// the track moved. The inner `None` is a track with no surface to show
     /// ([`patch_surface::shown_surface`]). Dropped with [`TrackBody::tiles`].
     surface: Option<Option<patch_surface::DrawnSurface>>,
+    /// The measured patch surface the track-stage tiles and their hover views
+    /// are rendered through ([`tile::render_surface`]), or `None` until it has
+    /// been asked for since the track moved. The inner `None` is a track whose
+    /// tiles are the flat square's. Built once per track rather than per row,
+    /// since it carries the track's rows into its patch frame, and dropped
+    /// with [`TrackBody::tiles`].
+    render_surface: Option<Option<sfmtool_core::bench::RenderSurface>>,
     /// Each observation's visibility overlay, its view's visibility bits drawn
     /// over its tile, by observation index, uploaded the
     /// first time its row draws with *Visibility* ticked and dropped with
@@ -531,6 +538,7 @@ impl TrackBody {
             hover_bitmap: None,
             track_patch: None,
             surface: None,
+            render_surface: None,
             overlays: HashMap::new(),
             show_visibility: true,
             plots: HashMap::new(),
@@ -615,6 +623,7 @@ impl TrackBody {
         self.hover_bitmap = None;
         self.track_patch = None;
         self.surface = None;
+        self.render_surface = None;
         self.overlays.clear();
         if self
             .showing
@@ -1248,6 +1257,10 @@ impl TrackBody {
             return cached.as_ref().map(|texture| texture.id());
         }
         let (image, path) = self.photograph(recon, track, observation)?;
+        let surface = self
+            .render_surface
+            .get_or_insert_with(|| tile::render_surface(recon, track))
+            .as_ref();
         let pool = self.regions.pool();
         let tile = read_picture(
             &mut self.needs,
@@ -1263,6 +1276,7 @@ impl TrackBody {
                     recon,
                     track,
                     observation,
+                    surface,
                     src,
                     pool,
                     format!("bench_tile_{}_{observation}", image.index()),
@@ -1349,6 +1363,10 @@ impl TrackBody {
     ) -> Option<&tile::DrawnContext> {
         if !self.contexts.contains_key(&observation) {
             let (image, path) = self.photograph(recon, track, observation)?;
+            let surface = self
+                .render_surface
+                .get_or_insert_with(|| tile::render_surface(recon, track))
+                .as_ref();
             let pool = self.regions.pool();
             let context = read_picture(
                 &mut self.needs,
@@ -1358,7 +1376,7 @@ impl TrackBody {
                 &path,
                 (observation, Picture::Context),
                 ctx,
-                |src| tile::context(recon, track, observation, src, pool),
+                |src| tile::context(recon, track, observation, surface, src, pool),
             )?;
             let drawn = self.unless_failed(observation, context).map(|context| {
                 tile::DrawnContext::new(
@@ -1740,6 +1758,7 @@ impl TrackBody {
         self.hover_bitmap = None;
         self.track_patch = None;
         self.surface = None;
+        self.render_surface = None;
         self.overlays.clear();
         self.tiles_for = Some(key);
     }

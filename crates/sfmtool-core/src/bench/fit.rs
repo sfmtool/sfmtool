@@ -600,7 +600,7 @@ fn rendered_in_place(
         return Ok(track.clone());
     };
     let ins = track.in_observations();
-    let surface = RenderSurface::of_track(track, edited, bitmap_layout(edited, options).0);
+    let surface = RenderSurface::of_track(track, &edited.base, bitmap_layout(edited, options).0);
     let (bitmap, reference, color) = render_bitmap(
         track,
         edited,
@@ -644,7 +644,7 @@ pub(super) fn render_bitmap_for_judging(
         return Ok(track.clone());
     };
     let keyed: Vec<usize> = (0..track.observations.len()).collect();
-    let surface = RenderSurface::of_track(track, edited, bitmap_layout(edited, options).0);
+    let surface = RenderSurface::of_track(track, &edited.base, bitmap_layout(edited, options).0);
     let (bitmap, _, _) = render_bitmap(
         track,
         edited,
@@ -1119,7 +1119,7 @@ pub(super) fn fit_track(
         RenderSurface::in_frame(
             payload,
             stored_frame_of(position, at_infinity, &placed),
-            edited,
+            &edited.base,
             bitmap_layout(edited, options).0,
         )
     });

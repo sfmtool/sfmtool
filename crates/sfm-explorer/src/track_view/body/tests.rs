@@ -1246,7 +1246,7 @@ fn a_search_candidate_draws_its_tile_where_the_seed_put_it() {
 
     let node = crate::scene::node_by_id(&state.scene, id).expect("loaded");
     let recon = node.recon();
-    let drawn = super::tile::image(recon, &track, candidate, &src, &pool())
+    let drawn = super::tile::image(recon, &track, candidate, None, &src, &pool())
         .unwrap()
         .expect("a tile");
 
@@ -1264,6 +1264,7 @@ fn a_search_candidate_draws_its_tile_where_the_seed_put_it() {
     let sampler = super::tile::tile_sampler(recon, &track, candidate);
     let at_the_seed = super::patch::patch_color_image(
         &patch_frame,
+        None,
         camera,
         &cam_from_world,
         Some(site),
@@ -1300,7 +1301,7 @@ fn a_search_candidate_draws_its_tile_where_the_seed_put_it() {
         (0..map.height()).all(|r| (0..map.width()).all(|c| map.is_valid(c, r))),
         "the slid patch has blank texels in this photograph"
     );
-    let context = super::tile::context(recon, &track, candidate, &src, &pool())
+    let context = super::tile::context(recon, &track, candidate, None, &src, &pool())
         .unwrap()
         .expect("a hover view");
     assert!(
@@ -3576,10 +3577,10 @@ fn tile_and_context(
         .cached_photograph(id, row.image as usize)
         .expect("a cached photograph");
     let recon = state.node(id).expect("loaded").recon();
-    let tile = super::tile::image(recon, &track, observation, &src, &pool())
+    let tile = super::tile::image(recon, &track, observation, None, &src, &pool())
         .unwrap()
         .expect("a tile");
-    let context = super::tile::context(recon, &track, observation, &src, &pool())
+    let context = super::tile::context(recon, &track, observation, None, &src, &pool())
         .unwrap()
         .expect("a context");
     (tile, context)
@@ -5563,9 +5564,17 @@ fn a_tile_reads_the_mip_level_its_warp_shrinks_the_photograph_to() {
         src.level(2),
         &WarpMap::new(w, h, at_level_2),
     ));
-    let tile =
-        super::patch::patch_color_image(&near, &camera, &pose, None, &tiled(&src), &pool(), MIP)
-            .unwrap();
+    let tile = super::patch::patch_color_image(
+        &near,
+        None,
+        &camera,
+        &pose,
+        None,
+        &tiled(&src),
+        &pool(),
+        MIP,
+    )
+    .unwrap();
     assert_eq!(tile, want, "the shrinking tile is not level 2 throughout");
     assert_ne!(
         tile,
@@ -5577,9 +5586,17 @@ fn a_tile_reads_the_mip_level_its_warp_shrinks_the_photograph_to() {
     // pixel, so every texel reads level 0.
     let far = facing_patch([0.0, 0.0, -8.0]);
     let map = tile_map(&far, &camera, &pose);
-    let tile =
-        super::patch::patch_color_image(&far, &camera, &pose, None, &tiled(&src), &pool(), MIP)
-            .unwrap();
+    let tile = super::patch::patch_color_image(
+        &far,
+        None,
+        &camera,
+        &pose,
+        None,
+        &tiled(&src),
+        &pool(),
+        MIP,
+    )
+    .unwrap();
     assert_eq!(
         tile,
         opaque(&remap_bilinear(src.level(0), &map)),
@@ -5650,6 +5667,7 @@ fn a_tilted_patch_is_drawn_with_the_anisotropic_sampler() {
     let src = textured_pyramid();
     let aniso = super::patch::patch_color_image(
         &tilted,
+        None,
         &camera,
         &pose,
         None,
@@ -5658,9 +5676,17 @@ fn a_tilted_patch_is_drawn_with_the_anisotropic_sampler() {
         Sampler::Anisotropic,
     )
     .unwrap();
-    let mip =
-        super::patch::patch_color_image(&tilted, &camera, &pose, None, &tiled(&src), &pool(), MIP)
-            .unwrap();
+    let mip = super::patch::patch_color_image(
+        &tilted,
+        None,
+        &camera,
+        &pose,
+        None,
+        &tiled(&src),
+        &pool(),
+        MIP,
+    )
+    .unwrap();
     assert_ne!(aniso, mip, "the two samplers drew the same tile");
 }
 
@@ -6077,6 +6103,7 @@ fn the_hover_bitmap_is_none_at_the_cluster_stage() {
 
 mod patch_surface;
 mod region_reads;
+mod surface_tiles;
 mod viewed;
 mod zncc_hover;
 
@@ -6628,10 +6655,10 @@ fn a_tile_is_warped_through_its_image_s_own_intrinsics() {
 
     let read = |recon: &sfmtool_core::SfmrReconstruction| {
         let jacobian = super::tile::patch_jacobian(recon, &track, 0).expect("a Jacobian");
-        let tile = super::tile::image(recon, &track, 0, &src, &pool())
+        let tile = super::tile::image(recon, &track, 0, None, &src, &pool())
             .unwrap()
             .expect("a tile");
-        let context = super::tile::context(recon, &track, 0, &src, &pool())
+        let context = super::tile::context(recon, &track, 0, None, &src, &pool())
             .unwrap()
             .expect("a context");
         (jacobian, tile, context.projection_px)
@@ -6673,10 +6700,10 @@ fn a_tile_is_warped_through_its_image_s_lens_corrections() {
 
     let read = |recon: &sfmtool_core::SfmrReconstruction| {
         let jacobian = super::tile::patch_jacobian(recon, &track, 0).expect("a Jacobian");
-        let tile = super::tile::image(recon, &track, 0, &src, &pool())
+        let tile = super::tile::image(recon, &track, 0, None, &src, &pool())
             .unwrap()
             .expect("a tile");
-        let context = super::tile::context(recon, &track, 0, &src, &pool())
+        let context = super::tile::context(recon, &track, 0, None, &src, &pool())
             .unwrap()
             .expect("a context");
         (jacobian, tile, context.projection_px)

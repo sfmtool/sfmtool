@@ -698,3 +698,24 @@ fn scores_leave_out_the_texels_the_bitmap_has_no_colour_at() {
         );
     }
 }
+
+/// A sample shows the surface where the texel under it is included and seen,
+/// on the surface's own grid and on another, and a render of no samples, or a
+/// sample past the render's last, shows none of it rather than panicking.
+#[test]
+fn a_sample_shows_the_surface_where_its_texel_is_included_and_seen() {
+    let mut codes = vec![0i8; 4];
+    codes[0] = PATCH_HEIGHT_EXCLUDED;
+    let surface = BitmapSurface {
+        heights: PatchSurfaceHeights::from_codes(&codes, 2).unwrap(),
+        visible: vec![false, true, false, true],
+    };
+    let same: Vec<bool> = (0..4).map(|k| surface.shows_sample(k, 2)).collect();
+    assert_eq!(same, [false, true, false, true]);
+    // At 4 a side, each texel lies under the 2 x 2 samples nearest it.
+    let wide: Vec<bool> = (0..16).map(|k| surface.shows_sample(k, 4)).collect();
+    let want: Vec<bool> = (0..16).map(|k| (k % 4) >= 2).collect();
+    assert_eq!(wide, want);
+    assert!(!surface.shows_sample(0, 0));
+    assert!(!surface.shows_sample(16, 4));
+}

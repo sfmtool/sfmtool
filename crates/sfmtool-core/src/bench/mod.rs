@@ -124,7 +124,7 @@ pub use normal::{
     PairwiseFlowOutcome, PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound,
     PairwiseFlowRounds, PieceLayout, BENCH_MIN_CELL_ZNCC, MASKED_PLANE_NORMAL,
 };
-pub use patch_surface::TrackPatchSurface;
+pub use patch_surface::{RenderSurface, TrackPatchSurface};
 pub use refine_normals::{
     refine_normals, NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOptions,
     RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep, RefinedNormal,

@@ -8,6 +8,7 @@
 //! re-anchored on the observation's keypoint first ([`render_patch_frame`]), and
 //! [`patch_frame_color_image`] is its body for a patch frame already where it
 //! should be, which the tile's hover view renders a wider patch frame through.
+//! Both warp through a measured patch surface where they are given one.
 //! The tile and its hover view are rendered with the sampler the bench's
 //! evaluation renders the same view with: its sampler choice
 //! (`crate::bench::sampler_choice`, the sampler rule by default) applied to the
@@ -31,6 +32,7 @@ use sfmtool_core::camera::warp_map::singular_values_2x2;
 use sfmtool_core::camera::{CameraIntrinsics, PhotographReadError, TiledPhotograph, WarpMap};
 use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::patch::cloud::OrientedPatch;
+use sfmtool_core::patch::stored_bitmap::BitmapSurface;
 use sfmtool_core::progress::Progress;
 
 /// Render resolution of a row's patch tile, in texels a side. The tile is
@@ -45,12 +47,16 @@ pub(crate) const PATCH_RES: u32 = 64;
 /// `patch_frame` re-anchored on `keypoint` ([`render_patch_frame`]) at
 /// [`PATCH_RES`] texels a side with `sampler`, so the tile shows the surface as
 /// *this* sighting sees it rather than as the point's residual leaves it.
+/// Through `surface` where the row has one, as [`patch_frame_color_image`]
+/// says.
 ///
 /// The warp itself, with no `egui::Context` in it, so what a tile shows is
 /// testable without a texture manager -- which is what lets a headless test
 /// assert that two ways of naming the same place produce the same tile.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn patch_color_image(
     patch_frame: &OrientedPatch,
+    surface: Option<&BitmapSurface>,
     camera: &CameraIntrinsics,
     cam_from_world: &RigidTransform,
     keypoint: Option<[f64; 2]>,
@@ -61,6 +67,7 @@ pub(crate) fn patch_color_image(
     let anchored = render_patch_frame(patch_frame, camera, cam_from_world, keypoint);
     patch_frame_color_image(
         &anchored,
+        surface,
         camera,
         cam_from_world,
         src,
@@ -77,6 +84,17 @@ pub(crate) fn patch_color_image(
 /// Separate so that a wider patch frame can be rendered at the same sampling as
 /// the tile -- a patch frame `k` times as wide at `k` times the resolution --
 /// which is what the tile shows in its hover view.
+///
+/// With a `surface`, the observation's view of a measured patch surface
+/// (`RenderSurface::of_image`), each texel is the photograph where its place
+/// on the surface projects (`WarpMap::from_patch_surface`, which reads the
+/// surface's height between texel centres at a resolution other than its
+/// `R`), and a texel the view does not show of the surface, an excluded texel
+/// or one whose visibility bit is `0` (`BitmapSurface::shows_sample`), has no
+/// colour: it is transparent, as a stored bitmap's alpha-0 texel is drawn.
+/// These are the samples core's `render_observation_tile` leaves without image
+/// data. Without one the tile is the flat square's, `WarpMap::from_patch`'s,
+/// opaque throughout.
 ///
 /// Under [`Sampler::BilinearMip`] each texel is one bilinear sample from the
 /// pyramid level the warp's local compression picks, `round(log2(s_major))`
@@ -96,8 +114,10 @@ pub(crate) fn patch_color_image(
 /// photograph's tiles when the pool cannot hold the regions; either way the
 /// tile is the whole pyramid's, bit for bit, and the regions go back to the
 /// pool when it is rendered.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn patch_frame_color_image(
     patch_frame: &OrientedPatch,
+    surface: Option<&BitmapSurface>,
     camera: &CameraIntrinsics,
     cam_from_world: &RigidTransform,
     src: &TiledPhotograph,
@@ -105,7 +125,13 @@ pub(crate) fn patch_frame_color_image(
     resolution: u32,
     sampler: Sampler,
 ) -> Result<egui::ColorImage, PhotographReadError> {
-    let mut map = WarpMap::from_patch(patch_frame, camera, cam_from_world, resolution);
+    let mut map = WarpMap::from_patch_surface(
+        patch_frame,
+        surface.map(|surface| &surface.heights),
+        camera,
+        cam_from_world,
+        resolution,
+    );
     let tile = render_source_tile(
         &mut ViewRegions::new(src, pool),
         &mut map,
@@ -115,8 +141,12 @@ pub(crate) fn patch_frame_color_image(
     // Expand 3-channel RGB (same channel count as the cached source) to RGBA.
     let (w, h) = (tile.width() as usize, tile.height() as usize);
     let mut rgba = Vec::with_capacity(w * h * 4);
-    for px in tile.data().as_chunks::<3>().0.iter() {
-        rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+    for (k, px) in tile.data().as_chunks::<3>().0.iter().enumerate() {
+        if surface.is_some_and(|surface| !surface.shows_sample(k, w)) {
+            rgba.extend_from_slice(&[0, 0, 0, 0]);
+        } else {
+            rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+        }
     }
     Ok(egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba))
 }
