@@ -210,7 +210,8 @@ bench, *Fit* is pressed and *Commit* is pressed, and nothing else:
      distance rule instead (§ "Constraints"), and the frame is placed there in
      the same way;
    - the stored bitmap is rendered from the reference observation through the
-     placed frame, with the colour at its centre;
+     placed frame, with the colour at its centre where that texel carries
+     colour;
    - the fit ends by evaluating its result: every row's tile is rendered again,
      its self-similarity reading, viewing angle, tilt direction and zoom are
      read, and it is scored against the new bitmap. The record's observation
@@ -397,7 +398,8 @@ point has been fitted. The fits read the copy before anything is written to it.
 - **A point the patch surface keeps measured is rendered and read again.**
   After the write, the patch surface is carried into the written frames
   ([../reconstruction/patch-surface.md § The rule](../reconstruction/patch-surface.md#the-rule)).
-  The fit rendered and read each point through the flat square; each written
+  The fit rendered and read each point through the surface its track carried
+  into the new frame, the surface the carry leaves; each written
   point the carry leaves measured then has its bitmap rendered again from its
   reference observation through its surface in its stored frame, its colour
   set from that bitmap's centre texel (row and column `R / 2`, the texel a

@@ -315,9 +315,11 @@ pub(crate) fn sampler_of_options(options: &ObservationReadingOptions) -> Sampler
 
 /// Render again, through its patch surface, the stored bitmap and the
 /// observation readings of each measured point of `points` in `recon`: what a
-/// bench run that rendered and read those points through the flat square
-/// stores for them once the carry rule has left them measured in their new
-/// frames.
+/// bench run writes for those points once the carry rule has left them
+/// measured in their new frames. The bench's evaluation already reads
+/// through the surface in the new frame, so the bitmap comes out the same,
+/// and the readings are read as every writer with the photographs reads
+/// them.
 ///
 /// A point is rendered from the reference observation `recon` stores for it
 /// ([`render_patch_cloud_bitmaps`](crate::patch::stored_bitmap::render_patch_cloud_bitmaps)),

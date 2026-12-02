@@ -2750,6 +2750,7 @@ fn the_committed_colour_is_the_stored_bitmap_centre() {
     bitmap[[BITMAP_R / 2, BITMAP_R / 2, 0]] = 10;
     bitmap[[BITMAP_R / 2, BITMAP_R / 2, 1]] = 20;
     bitmap[[BITMAP_R / 2, BITMAP_R / 2, 2]] = 30;
+    bitmap[[BITMAP_R / 2, BITMAP_R / 2, 3]] = 255;
     if let Stage::Track(payload) = &mut track.stage {
         payload.bitmap = Some(bitmap);
         payload.color = [99, 99, 99];

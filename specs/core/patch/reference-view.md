@@ -1185,8 +1185,10 @@ the sub-pixel refiner's own `render_bitmaps` tile is flat, and is replaced for
 every point with a reference), the viewer's display
 bitmaps and its conversion to embedded patches, and `sfm web-export`. The
 bench's renders (a fit's bitmap, `render_bitmap_in_place`,
-`evaluate_rendering_bitmap`) render through the flat square, the
-approximation the format allows, and so does a commit from the bench.
+`evaluate_rendering_bitmap`) render through the track's surface where it is
+measured in the track's frame, the rule's pick taken among the flat tiles as
+here, and so a commit from the bench writes that render
+([../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface)).
 `--refine-normals`, Refine All Normals and `refit_points` render each point
 they write that the carry rule leaves measured again through its surface in
 its new frame, from the stored frame, after the write

@@ -159,7 +159,8 @@ a fit ends with: the tile of the held reference or of the `in` sighting the
 reference-view rule picks, at its keypoint, and no new bitmap where the rule
 finds no eligible `in` sighting ([../patch/reference-view.md](../patch/reference-view.md) § "The
 stored bitmap"), on the reconstruction's own bitmap grid where it stores one,
-and the colour is read off the tile's centre. Every row is then scored against
+and the colour is read off the tile's centre where that texel carries colour.
+Every row is then scored against
 the new bitmap, so the rows' bitmap scores are the new bitmap's. A
 reconstruction that stores a bitmap per point can therefore take the track in
 a commit as it is returned.

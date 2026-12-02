@@ -607,11 +607,20 @@ every row.
 ### Status
 
 A patch with rows is measured. Every other patch the step turns is
-unmeasured with the default rows, whatever it held before. Over a whole
-reconstruction a point stored measured has its bitmap rendered and its
-readings read again through the surface, and a point the run leaves as it was
-keeps its rows; a commit from the bench writes the flat bitmap and readings
-the step read ([../reconstruction/patch-surface.md § The stored
+unmeasured with the default rows, whatever it held before. The step reads the
+track back, and renders its bitmap, through the surface the track carried
+when it started, read in the turned frame; once it has put the new surface on
+the track, where that differs from the old one read in the same frame, it
+drops the bitmap, keeping its reference, and reads the track again with
+`evaluate_rendering_bitmap`, which renders the bitmap and reads every row
+through the new surface ([editable-track.md § The patch
+surface](editable-track.md#the-patch-surface)). The report's evaluation is
+that second reading. So a commit from the bench writes the bitmap and the
+readings of the surface it writes. The cells the surface is measured from
+are read through the plane, not through any surface the track carried. Over
+a whole reconstruction a point stored measured has its bitmap rendered and
+its readings read again through the surface, and a point the run leaves as
+it was keeps its rows ([../reconstruction/patch-surface.md § The stored
 bitmap](../reconstruction/patch-surface.md#the-stored-bitmap)). A point at
 infinity is refused by the step, so it is never measured here.
 

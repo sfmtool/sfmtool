@@ -226,8 +226,8 @@ def test_a_measured_points_readings_follow_its_surface_and_its_bits(
     their tiles through its surface, so an observation that sees only half
     the patch reads otherwise than the same observation seeing all of it,
     while every unmeasured point reads as it does without a surface; and
-    ``--refine-normals`` keeps the colour of a measured point whose reference
-    does not see its centre instead of storing black."""
+    ``--refine-normals`` keeps the colour a measured point had when its
+    reference does not see its centre, instead of storing black."""
     from sfmtool.patches import ImagePyramidSet
     from sfmtool.xform import RefineNormalsTransform
 
@@ -272,8 +272,7 @@ def test_a_measured_points_readings_follow_its_surface_and_its_bits(
     )
 
     turned = RefineNormalsTransform().apply(surfaced)
-    without = RefineNormalsTransform().apply(recon)
-    colors, expected = np.asarray(turned.colors), np.asarray(without.colors)
+    colors, expected = np.asarray(turned.colors), np.asarray(surfaced.colors)
     status = np.asarray(turned.patch_surface_status)
     for q in centre_unseen:
         assert status[q] == 1

@@ -31,6 +31,7 @@ from sfmtool.bench import (
     refine_normals,
 )
 from sfmtool.fileio import read_image_rgb
+from sfmtool.patches import ImagePyramidSet
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from tests.conftest import SEOUL_BULL_DIR, TEST_DATA_DIR
 
@@ -1269,6 +1270,61 @@ class TestMaskedPlaneNormal:
         np.testing.assert_array_equal(
             observed(bench, row), observed(run, PAIRWISE_POINT)
         )
+
+    def test_the_bench_commits_the_bitmap_and_readings_refine_normals_stores(
+        self, ground_truth
+    ):
+        """With patch bitmaps, the commit stores the bitmap and readings its
+        evaluation took through the measured surface: the bitmap and colour
+        ``refine_normals`` stores for the same point byte for byte, and the
+        readings to within float rounding (the bench adds the nine cells'
+        sums for a tile's ellipse where a writer with the photographs reads
+        the whole tile's). Its alpha is 0 exactly at the texels that are
+        excluded or that the reference observation does not see."""
+        _, images = ground_truth
+        path = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
+        recon = SfmrReconstruction.load(str(path))
+        bitmaps, references = recon.patches.render_bitmaps(
+            recon, ImagePyramidSet.read(recon)
+        )
+        recon = recon.clone_with_changes(
+            patch_bitmaps=bitmaps, reference_observations=references
+        ).to_patch_surfaces()
+        edited = EditedReconstruction(recon)
+        _, track = create_track(Bench(), edited, PAIRWISE_POINT)
+        turned, report = masked_plane_normal(track, edited, images)
+        assert report["estimate"]["surface"] == "measured"
+        committed, done = commit(edited, turned)
+        bench, forward, _ = committed.materialize()
+        row = int(forward[done["point"]])
+        run, _ = refine_normals(
+            recon, images, point_indexes=[PAIRWISE_POINT], method="masked_plane"
+        )
+        bitmap = bench.patch_bitmaps[row]
+        np.testing.assert_array_equal(bitmap, run.patch_bitmaps[PAIRWISE_POINT])
+        np.testing.assert_array_equal(bench.colors[row], run.colors[PAIRWISE_POINT])
+
+        def rows(rec, point):
+            first = int(np.searchsorted(rec.track_point_indexes, point))
+            count = int(np.count_nonzero(rec.track_point_indexes == point))
+            return first, first + count
+
+        b0, b1 = rows(bench, row)
+        r0, r1 = rows(run, PAIRWISE_POINT)
+        ours, theirs = bench.observation_readings, run.observation_readings
+        for key, value in ours.items():
+            if not isinstance(value, np.ndarray):
+                continue
+            np.testing.assert_allclose(
+                value[b0:b1], theirs[key][r0:r1], rtol=1e-4, atol=1e-6, err_msg=key
+            )
+        codes = bench.patch_height_codes_y_x[row].ravel()
+        reference = int(bench.reference_observations[row])
+        bits = bench.patch_visibility_y_x_bits[b0 + reference]
+        seen = np.unpackbits(bits, bitorder="little")[: codes.size].astype(bool)
+        shown = (codes != -128) & seen
+        np.testing.assert_array_equal(bitmap[..., 3].ravel() > 0, shown)
+        assert not shown.all(), "the surface leaves some texel without colour"
 
 
 def test_repeated_grown_plane_passes_stay_within_sigma_on_a_ground_truth_point():

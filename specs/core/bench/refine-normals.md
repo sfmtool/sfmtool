@@ -398,7 +398,8 @@ surface"):
 3. **The record.** `bench::commit::point_record` builds the `PointRecord` the
    commit writes for the turned track, as for the refit: the stored position,
    the turned frame, the new bitmap and its reference observation, the colour
-   at the bitmap's centre, the root mean square of the evaluated reprojection
+   at the bitmap's centre where that texel carries colour (the track's own
+   colour otherwise), the root mean square of the evaluated reprojection
    errors, the normal the frame states, and per observation, in image order,
    the keypoint, its blur-matched score and its readings. The record's
    constraint is free, as the commit writes it, and the run replaces it with

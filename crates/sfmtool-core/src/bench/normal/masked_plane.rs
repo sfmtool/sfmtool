@@ -41,7 +41,7 @@ use crate::progress::Progress;
 use crate::reconstruction::edited::EditedReconstruction;
 use sfmtool_sfmr_format::pack_visibility_bits;
 
-use super::super::evaluate::{check_observation_views, check_views};
+use super::super::evaluate::{check_observation_views, check_views, evaluate_rendering_bitmap};
 use super::super::fit::FitOptions;
 use super::super::patch_surface::{stored_frame, TrackPatchSurface};
 use super::super::steps::tilt_patch;
@@ -440,8 +440,9 @@ pub fn masked_plane_normal(
         if let NormalEstimate::MaskedPlane(fit) = &mut report.estimate {
             fit.surface = Some(measured);
         }
+        let mut surface_moved = false;
         if let Stage::Track(payload) = &mut turned.stage {
-            payload.patch_surface = stored_frame(payload).map(|frame| {
+            let surface = stored_frame(payload).map(|frame| {
                 Box::new(match rows {
                     Ok(rows) => TrackPatchSurface::measured(
                         frame,
@@ -455,6 +456,30 @@ pub fn masked_plane_normal(
                     Err(_) => TrackPatchSurface::unmeasured(frame, resolution),
                 })
             });
+            // The bitmap and the readings were taken through the surface the
+            // track carried before; a new one makes the bitmap stale.
+            let before = payload.patch_surface_in_frame();
+            payload.patch_surface = surface;
+            surface_moved = payload.patch_surface_in_frame() != before;
+            if surface_moved {
+                payload.drop_stale_bitmap();
+            }
+        }
+        // Read the track again through the surface it now carries, with its
+        // bitmap rendered again through it, so the bitmap and the readings a
+        // commit writes are those of the surface it writes.
+        if surface_moved {
+            let (read, evaluate) = evaluate_rendering_bitmap(
+                &turned,
+                edited,
+                images,
+                pool,
+                &options.fit.evaluate,
+                &options.fit,
+                progress,
+            )?;
+            turned = read;
+            report.evaluate = evaluate;
         }
     }
     Ok((turned, report))

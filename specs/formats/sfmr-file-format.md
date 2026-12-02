@@ -3259,10 +3259,9 @@ The entries:
     where it writes the bitmap they were read against
     ([../core/bench/editable-track.md](../core/bench/editable-track.md) §
     "Commit"), so Track at Pixel's tracks, which reach a file through a commit,
-    are written that way too. The evaluation reads the tiles through the flat
-    square, so a commit does not yet write a measured point's rows as [A
-    measured point](#a-measured-point) defines them
-    ([sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md#what-is-built-and-what-is-not));
+    are written that way too. The evaluation reads a measured point's tiles
+    through its surface, over the texels each observation sees, as [A
+    measured point](#a-measured-point) defines its rows;
     `--refine-normals`,
     Refine All Normals and `refit_points`, which hold the photographs, read
     each measured point they write again through its surface once the carry
@@ -3358,9 +3357,8 @@ its observations' bits change its render.
 So the readings are those of the patch the point holds: a measured point's
 rows are the readings of its render through the surface, and an unmeasured
 point's the readings of its render through the flat square. The point's
-status says which. The writers that do not yet keep to this, a commit from
-the bench and the edits that carry a row across a change of the patch's
-surface, are listed in
+status says which. The writers that do not yet keep to this, the edits that
+carry a row across a change of the patch's surface, are listed in
 [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md#what-is-built-and-what-is-not).
 
 ### 10. Measurements (Optional, version 17+)

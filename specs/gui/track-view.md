@@ -812,6 +812,19 @@ dropped with the tiles, and each row's overlay is built the first time its row
 draws with the box ticked and dropped with them too. The tiles themselves are
 rendered on the flat patch square, which the height field does not bend.
 
+The readings are not flat. For a measured surface the bench's evaluation
+reads each row on its view of the surface, over the texels it sees, and
+renders the bitmap through the surface from the reference
+([`../core/bench/editable-track.md`](../core/bench/editable-track.md) § "The
+patch surface"). So the patch slot shows the bitmap a commit writes, with no
+colour at the texels the reference does not see or that are excluded, and
+the *ZNCC*, *Self-similarity* and *Reference* columns are read on the rows'
+views of the surface, while each row's tile is the flat square's: the panel
+renders the tiles itself, through the flat warp of `patch::patch_color_image`,
+at its display resolution
+([../drafts/sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md#what-is-built-and-what-is-not)
+lists the tiles following the surface as remaining work).
+
 #### The toolbar
 
 In Edited mode, two rows. The first opens with where the focused item's evaluation stands, and
@@ -1920,7 +1933,10 @@ the patch's width:
    because it is not sharper than the row's tile along every direction by the
    ratio of 1.25 or the bitmap's own sharpness could not be read. The row does not
    carry the bitmap's sharpness reading, so the last note names both;
-3. the row's own tile, captioned *This row*.
+3. the row's own tile, captioned *This row*. It is the flat tile the row
+   draws, so for a measured surface it is not the tile the score read, which
+   follows the surface and carries no colour at the texels the row does not
+   see.
 
 In the first two a texel whose alpha is `0`, which carries no colour, is
 transparent, as the header slot draws it (§ "The header").

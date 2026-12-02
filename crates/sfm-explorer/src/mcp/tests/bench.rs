@@ -5525,3 +5525,92 @@ fn the_masked_plane_reports_and_commits_the_patch_surface_it_measures() {
         }
     }
 }
+
+/// On a node that holds patch surfaces and stores patch bitmaps,
+/// `fit_bench_track_normal` with `method` `masked_plane` leaves the track's
+/// bitmap rendered through the surface it measured, and `commit_bench_track`
+/// writes it: the committed point's bitmap carries colour exactly at the
+/// included texels its reference observation sees. `undo` puts the point's
+/// bitmap back and `redo` brings the committed one again.
+#[test]
+fn a_commit_of_a_measured_surface_writes_the_bitmap_rendered_through_it() {
+    use sfmtool_sfmr_format::{unpack_visibility_bits, PATCH_HEIGHT_EXCLUDED};
+    const R: usize = 24;
+    let mut recon = crate::state::edits::tests::projected_embedded_demo(12);
+    let points = recon.point_count();
+    recon.point_set.patch_bitmaps_y_x_rgba = Some(std::sync::Arc::new(
+        ndarray::Array4::<u8>::zeros((points, R, R, 4)),
+    ));
+    recon.point_set.reference_observations = Some(vec![0; points]);
+    let recon = recon
+        .to_patch_surfaces(&sfmtool_core::progress::Progress::none())
+        .expect("a framed value");
+    let (mut state, mut viewer) = benchable_with(recon);
+    on_the_bench(&mut state, &mut viewer);
+    let turned = worked(
+        &mut state,
+        &mut viewer,
+        "fit_bench_track_normal",
+        json!({ "reconstruction_label": "run_a", "method": "masked_plane" }),
+    );
+    let report = turned["report"].as_str().expect("a report");
+    assert!(
+        report.contains("; with a measured patch surface of "),
+        "{report}"
+    );
+    let committed = call(
+        &mut state,
+        &mut viewer,
+        "commit_bench_track",
+        json!({ "reconstruction_label": "run_a" }),
+    );
+    let point = committed["point"]["index"]
+        .as_u64()
+        .expect("the written point's index") as u32;
+    let id = state.scene[0].id;
+    let bitmap_of = |state: &AppState, point: u32| {
+        let record = state
+            .node(id)
+            .expect("loaded")
+            .edited()
+            .point(point)
+            .expect("live")
+            .to_record();
+        (
+            record.patch_bitmap.clone().expect("a bitmap column"),
+            record,
+        )
+    };
+    let (bitmap, record) = bitmap_of(&state, point);
+    let codes = record.patch_height_codes_y_x.expect("a surface");
+    let reference =
+        usize::try_from(record.reference_observation.expect("a column")).expect("a reference");
+    let bits = record.observations[reference]
+        .patch_visibility_y_x_bits
+        .clone()
+        .expect("bits");
+    let seen = unpack_visibility_bits(&bits, R * R);
+    let mut without = 0;
+    for (i, &code) in codes.iter().enumerate() {
+        let shown = code != PATCH_HEIGHT_EXCLUDED && seen[i];
+        let colour = bitmap[[i / R, i % R, 3]] > 0;
+        assert_eq!(colour, shown, "texel {i}");
+        without += usize::from(!shown);
+    }
+    assert!(without > 0, "the surface leaves some texel without colour");
+
+    let label = json!({ "reconstruction_label": "run_a" });
+    call(&mut state, &mut viewer, "undo", label.clone());
+    let stored = state
+        .node(id)
+        .expect("loaded")
+        .edited()
+        .point(BENCH_POINT)
+        .expect("the point is back")
+        .to_record()
+        .patch_bitmap
+        .expect("a bitmap column");
+    assert!(stored.iter().all(|&v| v == 0), "the bitmap the point held");
+    call(&mut state, &mut viewer, "redo", label);
+    assert_eq!(bitmap_of(&state, point).0, bitmap);
+}

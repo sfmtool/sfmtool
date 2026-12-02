@@ -191,7 +191,8 @@ impl From<EditError> for CommitError {
 ///
 /// The record is the track's payload plus its `in` observations' keypoints: the
 /// coordinate it carries, the patch frame it stands on, the patch bitmap, the
-/// colour read from that bitmap's centre, the normal the patch frame states, and one
+/// colour read from that bitmap's centre where it carries colour, the normal
+/// the patch frame states, and one
 /// observation per `in` observation with its keypoint and, in
 /// `observation_confidence` where the column exists, its blur-matched score against
 /// the stored bitmap
@@ -547,11 +548,15 @@ pub(crate) fn point_record(
 }
 
 /// The colour the committed point carries: the centre of the patch bitmap
-/// when there is one, and the colour the payload carries otherwise.
+/// when there is one and its centre carries colour, and the colour the
+/// payload carries otherwise.
 ///
 /// The bitmap is the reference view's render, or a fused mean an older file
 /// stores, so its centre is the colour one photograph (or that mean) shows at
-/// the point, and the point's colour agrees with its own bitmap.
+/// the point, and the point's colour agrees with its own bitmap. A centre
+/// whose alpha is `0` carries no colour: through a measured patch surface it
+/// can be a texel the reference does not see, and the point then keeps the
+/// colour it had, as a writer that renders it again keeps it.
 fn bitmap_color(payload: &TrackPayload) -> [u8; 3] {
     let Some(bitmap) = payload.committable_bitmap() else {
         return payload.color;
@@ -561,6 +566,9 @@ fn bitmap_color(payload: &TrackPayload) -> [u8; 3] {
         return payload.color;
     }
     let (row, col) = (shape[0] / 2, shape[1] / 2);
+    if (shape[2] == 2 || shape[2] == 4) && bitmap[[row, col, shape[2] - 1]] == 0 {
+        return payload.color;
+    }
     let mut color = [0u8; 3];
     for (c, out) in color.iter_mut().enumerate() {
         let channel = if shape[2] >= 3 { c } else { 0 };

@@ -3000,7 +3000,8 @@ embed pass chains --
 all; the `in` results are re-triangulated, the frame is placed at what they
 resolve to (§ "Finite points and bearings") and the patch bitmap is rendered
 from them. The payload takes the coordinate, the frame, the bitmap and the
-observation it is the render of, the colour at that bitmap's centre and the
+observation it is the render of, the colour at that bitmap's centre where
+that texel carries colour (alpha above `0`; the colour it had otherwise) and the
 triangulation's condition number, and the
 `FitReport` carries the classification: which representation the rays earned,
 which outcome of the test settled it, and the numbers behind that.
@@ -3477,6 +3478,50 @@ every included texel, as an observation an edit adds to a reconstruction's
 point does. Deleting an image drops its bits and renumbers the later images'
 (§ "When an image is deleted").
 
+**The evaluation renders and reads through a measured surface.** Where the
+track's surface, read in the frame its tiles are rendered in, is measured,
+and the reconstruction holds patch surfaces at the resolution the tiles are
+rendered at, each tile a row is read on is that row's view of the surface
+(`render_observation_tile`, through `WarpMap::from_patch_surface`): the
+photograph where each texel's place on the surface projects, with no image
+data at an excluded texel or at one the image's bits mark unseen. So are the
+tiles `score_bitmap` scores and the tiles at the pixels a fit refused to walk
+rows to. A render of the bitmap (a fit's, `render_bitmap_in_place`,
+`evaluate_rendering_bitmap`'s, a bitmap for judging) is its row's tile
+through the surface, with alpha `0` where the tile carries no image data;
+where the render is given no row and runs the reference-view rule itself, the
+rule chooses among the flat tiles and the chosen row's tile is rendered again
+through the surface, as `render_patch_cloud_bitmaps` renders a point stored
+with no reference. The readings each row carries (the self-similarity
+ellipses, the viewing angle, tilt direction and zoom, the coverage and
+clipped share, the cell readings of the reference-view rule, and the scores
+against the bitmap, which the bars judge) are read on those tiles, so the
+evaluation's own pick, the row an evaluation that renders the bitmap renders
+it from, ranks the rows by their tiles through the surface, with each row's
+pair ZNCC read on member coherence's flat renders. So the
+bitmap and the readings a commit writes for a measured point are those of
+its surface's render, as
+[../../formats/sfmr-file-format.md](../../formats/sfmr-file-format.md) § "A
+measured point" defines them, and they are what `--refine-normals`, Refine
+All Normals and `refit_points` store for the same point and frame after
+rendering it again: the bitmap and the colour byte for byte, and the
+readings to within float rounding, since the bench reads the whole tile's
+ellipse from the sums of its nine cells and those writers from the whole
+tile's sums. A fit reads the
+surface in the frame it places the patch in, before the payload holds that
+frame. `RenderSurface` in
+[`patch_surface.rs`](../../../crates/sfmtool-core/src/bench/patch_surface.rs)
+decides which surface the tiles follow. The localizer's alignment, the
+sub-pixel refiner, member coherence's pair readings and the normal steps' own
+reads stay on the flat square: they place and turn the patch, and the
+masked-plane normal measures the surface from them. A track whose surface is
+unmeasured in that frame, one that carries none, and one over a
+reconstruction that holds no patch surface, or holds it at another
+resolution, are read and rendered through the flat square, exactly as a
+track with no surface is. Where a bitmap's centre texel carries no colour, as
+where the reference does not see the surface there, the track keeps its
+colour and the commit writes it.
+
 The commit writes the surface in the frame it writes (§ "The commit"). A
 track carrying no surface states none, and the commit leaves the point's
 surface to the reconstruction: the point it replaces has its rows carried into
@@ -3491,7 +3536,8 @@ hold.
 ordinary point edit. It builds a `PointRecord` from the track-stage payload and
 the `in` observations: the coordinate the track carries with the frame's own `w`
 (§ "Finite points and bearings"), the frame it stands on,
-the patch bitmap, the colour read from that bitmap's centre, the normal the
+the patch bitmap, the colour read from that bitmap's centre (the track's own
+colour where the centre texel's alpha is `0`), the normal the
 frame states, the root mean square of what the last evaluation measured as each `in`
 sighting's reprojection error in the point's `rms_reprojection_error` (zero where nothing
 was measured, which is what a point no observation could be scored for carries
@@ -3578,8 +3624,8 @@ then writes the reference rather than `-1`.
 
 Two columns the commit writes are not carried across from the point, so the
 *first* commit of a point put on the bench and left alone is in general a change:
-the colour, which is read from the patch bitmap's centre rather than from the
-stored byte, and the `rms_reprojection_error`, which is the root mean square of what the last evaluation
+the colour, which is read from the patch bitmap's centre, where that texel
+carries colour, rather than from the stored byte, and the `rms_reprojection_error`, which is the root mean square of what the last evaluation
 measured and is zero for a track nothing has read. Everything else round-trips
 exactly, and after that first write the two agree.
 
