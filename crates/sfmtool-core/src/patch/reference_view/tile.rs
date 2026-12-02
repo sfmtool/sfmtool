@@ -47,7 +47,10 @@ pub struct ViewTile {
     pub jacobian: Option<[[f64; 2]; 2]>,
     /// The sampler the tile is rendered with.
     pub sampler: Sampler,
-    /// The share of the tile's samples that carry image data, `0 ..= 1`.
+    /// The share of the tile's samples that carry image data, `0 ..= 1`; of a
+    /// tile through a measured patch surface, the share of its samples at
+    /// included texels
+    /// ([`render_observation_tile`](crate::patch::stored_bitmap::render_observation_tile)).
     pub coverage: f64,
     /// The share of the photograph's pixels under the tile that are clipped
     /// ([`clipped_share`]), or `None` where no sample lands on the photograph.

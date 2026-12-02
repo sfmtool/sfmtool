@@ -17,6 +17,7 @@ use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::self_similarity::{
     zncc_self_similarity_parts, InterleavedTile, SelfSimilarityParams,
 };
+use crate::patch::stored_bitmap::BitmapSurface;
 use crate::progress::Progress;
 
 /// What the reference-view rule read across one track's views, and what it
@@ -122,10 +123,10 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes> {
 /// View `v` is `members[v]`: an image of `views` and what reads its
 /// photograph (a [`ViewRegions`] or a mutable reference to one). Its keypoint
 /// is `keypoints[v]`; `tiles[v]` is its `R×R` tile
-/// ([`render_view_tile`](super::render_view_tile) of `patch` at that
-/// keypoint, or the bench's tile through a measured patch surface,
-/// [`render_observation_tile`](crate::patch::stored_bitmap::render_observation_tile)),
-/// and `semi_axes[v]` its tile's self-similarity semi-axes
+/// ([`render_observation_tile`](crate::patch::stored_bitmap::render_observation_tile)
+/// of `patch` at that keypoint through `surface(v)`, which for no surface
+/// is [`render_view_tile`](super::render_view_tile)'s tile), and
+/// `semi_axes[v]` its tile's self-similarity semi-axes
 /// ([`tile_semi_axes`]). A caller that rendered the tiles through the same
 /// regions has member coherence's renders, which cover the same pixels, reuse
 /// what the tiles read.
@@ -133,7 +134,10 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes> {
 /// The pair ZNCC is the median of the view's row of member coherence's matrix
 /// ([`member_zncc_matrix_reporting`]), rendered over the views' common support
 /// with member coherence's window at the tiles' resolution `R` and with
-/// `sampler`, anchored at each view's keypoint. The cell readings are taken on
+/// `sampler`, anchored at each view's keypoint, and each view through its
+/// surface, `surface(v)`, where it has one, so the pair term reads the same
+/// surface the tiles were rendered through. `|_| None` reads every view on
+/// the flat square. The cell readings are taken on
 /// the tiles themselves and their cells' semi-axes ([`cell_agreement`]):
 /// member coherence renders only
 /// the samples inside its window's disk and common to every member, so its
@@ -155,13 +159,14 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes> {
 /// Panics if `members`, `keypoints`, `tiles` and `semi_axes` are not
 /// parallel, or the tiles differ in resolution or channels.
 #[allow(clippy::too_many_arguments)]
-pub fn read_track<'r>(
+pub fn read_track<'r, 's>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     members: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
     keypoints: &[Option<[f64; 2]>],
     tiles: &[&ViewTile],
     semi_axes: &[Option<TileSemiAxes>],
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     sampler: SamplerChoice,
     options: &ReferenceViewOptions,
     progress: &Progress<'_>,
@@ -177,8 +182,15 @@ pub fn read_track<'r>(
         sampler,
         ..MemberCoherenceParams::default()
     };
-    let matrix =
-        member_zncc_matrix_reporting(patch, views, members, Some(keypoints), &params, progress)?;
+    let matrix = member_zncc_matrix_reporting(
+        patch,
+        views,
+        members,
+        Some(keypoints),
+        surface,
+        &params,
+        progress,
+    )?;
     let pair_zncc: Vec<Option<f64>> = members
         .iter()
         .map(|(image, _)| {

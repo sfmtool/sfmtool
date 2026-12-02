@@ -76,7 +76,7 @@ mod tests;
 pub(crate) use patch::track_patch_image;
 pub(crate) use table::RowSummary;
 #[cfg(any(test, feature = "mcp"))]
-pub(crate) use tile::patch_jacobian;
+pub(crate) use tile::{patch_jacobian, render_surface};
 
 /// Display size of the track's own patch, left of the toolbar.
 const STORED_PATCH_SIZE: f32 = 64.0;
@@ -1340,10 +1340,16 @@ impl TrackBody {
         track: &EditableTrack,
         observation: usize,
     ) -> Option<patch::PatchJacobian> {
-        *self
-            .jacobians
-            .entry(observation)
-            .or_insert_with(|| tile::patch_jacobian(recon, track, observation))
+        if let Some(cached) = self.jacobians.get(&observation) {
+            return *cached;
+        }
+        let surface = self
+            .render_surface
+            .get_or_insert_with(|| tile::render_surface(recon, track))
+            .as_ref();
+        let jacobian = tile::patch_jacobian(recon, track, observation, surface);
+        self.jacobians.insert(observation, jacobian);
+        jacobian
     }
 
     /// The hover view of one row's tile, rendering it if this is the first

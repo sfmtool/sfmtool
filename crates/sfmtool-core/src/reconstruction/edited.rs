@@ -536,6 +536,11 @@ impl<'a> PointView<'a> {
             .map(|s| s.visibility_y_x_bits.index_axis(Axis(0), row))
     }
 
+    /// The point set this point is a row of, and its row there.
+    pub(crate) fn point_set_row(&self) -> (&'a PointSet, usize) {
+        (self.set, self.local)
+    }
+
     /// This point's patch frame as stored, when the base carries the frame.
     pub(crate) fn stored_patch_frame(&self) -> Option<StoredPatchFrame> {
         self.set.stored_patch_frame(self.local)

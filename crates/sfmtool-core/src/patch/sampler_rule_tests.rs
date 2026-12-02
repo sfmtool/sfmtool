@@ -156,6 +156,7 @@ fn unmoved_views_render_the_same_tiles_and_moved_views_do_not() {
             R,
             samplers,
             Some(&some_kps),
+            None,
             &Progress::none(),
         )
         .unwrap()
@@ -211,6 +212,7 @@ fn the_stored_bitmap_changes_only_where_a_view_moves() {
             crate::camera::sampler::test_pool(),
             &[0, 1, 2],
             &kps,
+            |_| None,
             &params,
             &Progress::none(),
         )
@@ -478,6 +480,7 @@ fn every_kernel_reads_the_rule_from_the_stored_frame() {
             crate::camera::sampler::test_pool(),
             &[0, 1],
             &kps,
+            |_| None,
             &params,
             &Progress::none(),
         )

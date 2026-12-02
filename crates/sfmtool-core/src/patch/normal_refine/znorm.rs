@@ -13,6 +13,7 @@ use crate::camera::image::ImageU8;
 use crate::camera::sampler::{render_phase, render_source_tile, Sampler, ViewRegions};
 use crate::camera::{PhotographReadError, WarpMap};
 use crate::patch::cloud::OrientedPatch;
+use crate::patch::stored_bitmap::BitmapSurface;
 use crate::progress::Progress;
 
 use super::level::LevelContext;
@@ -33,6 +34,15 @@ use super::support::{view_render_patch, ViewSamplers};
 /// so a caller that renders a subset of its views passes references to their
 /// regions.
 ///
+/// `view_surfaces`, when given, is parallel to `views`: a view with a
+/// surface is rendered through the patch's surface
+/// ([`WarpMap::from_patch_surface`]) on its keypoint-anchored patch, with the
+/// sampler the sampler rule picks from that map's Jacobian
+/// ([`SamplerChoice::for_observation_on_surface`](crate::camera::sampler::SamplerChoice::for_observation_on_surface)),
+/// as the support `ctx` was built through the same surfaces
+/// ([`build_level_context`](super::build_level_context)). A view without one
+/// renders the flat square, exactly as without surfaces.
+///
 /// # Errors
 ///
 /// The [`PhotographReadError`] of a read that failed.
@@ -49,12 +59,19 @@ pub(in crate::patch) fn normalized_source_stack<'r>(
     resolution: u32,
     samplers: ViewSamplers<'_>,
     view_keypoints: Option<&[Option<[f64; 2]>]>,
+    view_surfaces: Option<&[Option<&BitmapSurface>]>,
     progress: &Progress<'_>,
 ) -> Result<Option<(Vec<f32>, usize)>, PhotographReadError> {
     assert_eq!(regions.len(), views.len(), "one view's regions per view");
-    let Some((mut maps, chosen, channels)) =
-        stack_maps(patch, ctx, views, resolution, samplers, view_keypoints)
-    else {
+    let Some((mut maps, chosen, channels)) = stack_maps(
+        patch,
+        ctx,
+        views,
+        resolution,
+        samplers,
+        view_keypoints,
+        view_surfaces,
+    ) else {
         return Ok(None);
     };
     let mut images: Vec<Option<ImageU8>> = (0..maps.len()).map(|_| None).collect();
@@ -88,7 +105,8 @@ pub(in crate::patch) fn normalized_source_stack<'r>(
 /// Every kept view's warp map over the frozen support and its sampler, with
 /// the stack's channel count (the fewest any kept view has): `None` when a
 /// kept view has no channel, or when `patch` leaves the frame at any support
-/// pixel in any kept view, before anything is resampled.
+/// pixel in any kept view, before anything is resampled. A view with a
+/// surface in `view_surfaces` is mapped and chosen for through it.
 fn stack_maps(
     patch: &OrientedPatch,
     ctx: &LevelContext,
@@ -96,6 +114,7 @@ fn stack_maps(
     resolution: u32,
     samplers: ViewSamplers<'_>,
     view_keypoints: Option<&[Option<[f64; 2]>]>,
+    view_surfaces: Option<&[Option<&BitmapSurface>]>,
 ) -> Option<(Vec<WarpMap>, Vec<Sampler>, usize)> {
     let n_views = ctx.kept.len();
     let channels = ctx
@@ -117,7 +136,14 @@ fn stack_maps(
     for &vi in &ctx.kept {
         let view = &views[vi];
         let rpatch = view_render_patch(patch, view, view_keypoints.and_then(|k| k[vi]));
-        let mut map = WarpMap::from_patch(&rpatch, view.camera, view.cam_from_world, resolution);
+        let heights = view_surfaces.and_then(|s| s[vi]).map(|s| &s.heights);
+        let mut map = WarpMap::from_patch_surface(
+            &rpatch,
+            heights,
+            view.camera,
+            view.cam_from_world,
+            resolution,
+        );
         // Reject a render that pushes any frozen-support pixel out of frame in
         // any kept view: such a pixel renders as 0 (zero-fill on a NaN warp), and
         // several views going black at the same pixels fake cross-view agreement.
@@ -131,6 +157,7 @@ fn stack_maps(
         let sampler = samplers.get(
             vi,
             patch,
+            heights,
             view,
             view_keypoints.and_then(|k| k[vi]),
             resolution,

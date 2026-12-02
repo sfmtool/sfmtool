@@ -303,6 +303,7 @@ fn the_bitmap_is_the_picked_view_s_tile() {
             })
             .collect::<Vec<_>>(),
         &keypoints.iter().map(|&k| Some(k)).collect::<Vec<_>>(),
+        |_| None,
         24,
         params.sampler,
         &params.reference_view,
@@ -323,6 +324,7 @@ fn the_bitmap_is_the_picked_view_s_tile() {
         crate::camera::sampler::test_pool(),
         &[0, 1, 2],
         &keypoints,
+        |_| None,
         &params,
         &Progress::none(),
     )
@@ -364,6 +366,7 @@ fn a_patch_seen_only_from_behind_has_no_bitmap() {
             })
             .collect::<Vec<_>>(),
         &keypoints.iter().map(|&k| Some(k)).collect::<Vec<_>>(),
+        |_| None,
         24,
         params.sampler,
         &params.reference_view,
@@ -382,6 +385,7 @@ fn a_patch_seen_only_from_behind_has_no_bitmap() {
         crate::camera::sampler::test_pool(),
         &[0, 1, 2],
         &keypoints,
+        |_| None,
         &params,
         &Progress::none()
     )
@@ -394,6 +398,7 @@ fn a_patch_seen_only_from_behind_has_no_bitmap() {
         crate::camera::sampler::test_pool(),
         &[0],
         &keypoints[..1],
+        |_| None,
         &params,
         &Progress::none()
     )
@@ -425,6 +430,7 @@ fn edge_render(scene: &Scene, x: f64) -> (OrientedPatch, Vec<[f64; 2]>, Referenc
             })
             .collect::<Vec<_>>(),
         &keypoints.iter().map(|&k| Some(k)).collect::<Vec<_>>(),
+        |_| None,
         24,
         KeypointSubpixelParams::default().sampler,
         &ReferenceViewOptions::default(),
@@ -458,6 +464,7 @@ fn a_view_between_the_coverage_floor_and_full_coverage_is_stored() {
         crate::camera::sampler::test_pool(),
         &[0, 1, 2],
         &keypoints,
+        |_| None,
         &params,
         &Progress::none(),
     )
@@ -491,6 +498,7 @@ fn a_patch_no_view_covers_to_the_floor_has_no_pick() {
         crate::camera::sampler::test_pool(),
         &[0, 1, 2],
         &keypoints,
+        |_| None,
         &params,
         &Progress::none()
     )
@@ -530,6 +538,7 @@ fn with_no_eligible_view_there_is_no_bitmap() {
             })
             .collect::<Vec<_>>(),
         &keypoints.iter().map(|&k| Some(k)).collect::<Vec<_>>(),
+        |_| None,
         24,
         params.sampler,
         &params.reference_view,
@@ -549,6 +558,7 @@ fn with_no_eligible_view_there_is_no_bitmap() {
         crate::camera::sampler::test_pool(),
         &[0, 1, 2],
         &keypoints,
+        |_| None,
         &params,
         &Progress::none()
     )

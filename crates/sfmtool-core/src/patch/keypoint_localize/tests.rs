@@ -2988,6 +2988,7 @@ fn with_no_reference_given_the_rule_picks_one_and_it_is_not_moved() {
             })
             .collect::<Vec<_>>(),
         &seeds,
+        |_| None,
         p.resolution,
         p.sampler,
         &crate::patch::reference_view::ReferenceViewOptions::default(),

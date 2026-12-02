@@ -1090,6 +1090,173 @@ fn render_in_place_score_and_walked_tiles_follow_the_measured_surface() {
     assert_eq!(walked_score(&read), expected_walk, "the evaluation's walk");
 }
 
+/// On a measured track holding no reference, the reference-view rule picks
+/// among the tiles through the surface everywhere it runs: the evaluation's
+/// pick, whose pair ZNCCs are member coherence's through the surface, is the
+/// pick a render of the bitmap given no row makes, and the bitmap is that
+/// row's tile through the surface. Committed with the reference column at
+/// `-1`, the writers' render picks the same observation and stores the same
+/// bitmap, byte for byte.
+#[test]
+fn the_evaluation_the_bench_and_the_writers_pick_through_the_measured_surface() {
+    use crate::bench::patch_surface::{tile_surface, RenderSurface};
+    use crate::patch::member_coherence::{member_zncc_matrix_reporting, MemberCoherenceParams};
+    use crate::patch::stored_bitmap::{
+        render_patch_cloud_bitmaps, BitmapSurface, UnreferencedPoints,
+    };
+    let scene = roof_scene();
+    let (edited, turned) = measured_track(&scene);
+    let mut stale = turned.clone();
+    if let crate::bench::Stage::Track(payload) = &mut stale.stage {
+        payload.drop_stale_bitmap();
+        payload.reference = None;
+    }
+    assert!(stale.observations.iter().all(|o| o.verdict == Verdict::In));
+    let views = scene.views();
+    let pool = RegionPool::for_kernel_call();
+
+    let (read, _) = crate::bench::evaluate(
+        &stale,
+        &edited,
+        &views,
+        &pool,
+        &EvaluateOptions::default(),
+        &Progress::none(),
+    )
+    .expect("read");
+    let standing = |i: usize| read.observations[i].track.as_ref()?.reference_view;
+    let evaluated: Vec<usize> = (0..read.observations.len())
+        .filter(|&i| standing(i).is_some_and(|s| s.reference))
+        .collect();
+    assert_eq!(evaluated.len(), 1, "one row is the evaluation's pick");
+
+    // The evaluation's pair ZNCCs are the medians of member coherence's
+    // rows through the surface, which the flat square's are not.
+    let r = super::BITMAP_R;
+    let surface = RenderSurface::of_track(&read, &edited.base, r).expect("measured");
+    let images: Vec<u32> = read.observations.iter().map(|o| o.image).collect();
+    let keypoints: Vec<Option<[f64; 2]>> = (0..images.len())
+        .map(|i| Some(keypoint_of(&read, i)))
+        .collect();
+    let surfaces: Vec<Option<BitmapSurface>> = images
+        .iter()
+        .map(|&image| tile_surface(Some(&surface), image))
+        .collect();
+    assert!(surfaces.iter().all(Option::is_some));
+    let patch_frame = read
+        .track()
+        .and_then(|p| p.patch_frame.as_ref())
+        .expect("framed")
+        .at_stored_precision();
+    let matrix = |through: bool| {
+        let mut members: Vec<(u32, crate::camera::sampler::ViewRegions<'_>)> = images
+            .iter()
+            .map(|&image| {
+                (
+                    image,
+                    crate::camera::sampler::ViewRegions::new(views[image as usize].source, &pool),
+                )
+            })
+            .collect();
+        member_zncc_matrix_reporting(
+            &patch_frame,
+            &views,
+            &mut members,
+            Some(&keypoints),
+            |k| surfaces[k].as_ref().filter(|_| through),
+            &MemberCoherenceParams {
+                resolution: r as u32,
+                sampler: EvaluateOptions::default().localize.sampler,
+                ..MemberCoherenceParams::default()
+            },
+            &Progress::none(),
+        )
+        .expect("rendered")
+    };
+    let median_row = |m: &crate::patch::member_coherence::MemberMatrix, i: usize| {
+        let mut others: Vec<f64> = (0..m.len())
+            .filter(|&j| j != i)
+            .map(|j| m.get(i, j))
+            .collect();
+        others.sort_by(f64::total_cmp);
+        let n = others.len();
+        if n % 2 == 1 {
+            others[n / 2]
+        } else {
+            (others[n / 2 - 1] + others[n / 2]) / 2.0
+        }
+    };
+    let (through, flat) = (matrix(true), matrix(false));
+    for i in 0..images.len() {
+        let got = read.observations[i]
+            .track
+            .as_ref()
+            .and_then(|m| m.pair_zncc)
+            .expect("a pair ZNCC");
+        let want = median_row(&through, i);
+        assert!((got - want).abs() < 1e-12, "row {i}: {got} against {want}");
+        assert_ne!(got, median_row(&flat, i), "row {i} reads the flat square");
+    }
+
+    let picked = crate::bench::fit::render_bitmap_in_place_from(
+        &stale,
+        &edited,
+        &views,
+        &pool,
+        &crate::bench::FitOptions::default(),
+        None,
+        &Progress::none(),
+    )
+    .expect("rendered");
+    let pick = picked.track().and_then(|p| p.reference).expect("a pick");
+    assert_eq!(pick, evaluated[0], "the bench picks as the evaluation does");
+    let tile = tile_through_surface(&picked, &scene, pick, keypoint_of(&picked, pick));
+    let bitmap = held_bitmap(&picked);
+    assert_eq!(bitmap, crate::patch::stored_bitmap::bitmap_from_tile(&tile));
+
+    let (mut recon, row) = committed(&edited, &picked);
+    let set = &recon.point_set;
+    let within = set.reference_observations.as_ref().expect("a column")[row];
+    assert_eq!(within, pick as i32);
+    recon
+        .point_set
+        .reference_observations
+        .as_mut()
+        .expect("a column")[row] = -1;
+    let frames = crate::patch::PatchCloud::from_stored_patch_frames(&recon)
+        .unwrap()
+        .expect("framed");
+    let wrapped: Vec<_> = views.iter().copied().map(Some).collect();
+    let written = render_patch_cloud_bitmaps(
+        &frames,
+        &recon,
+        &wrapped,
+        &pool,
+        &crate::patch::keypoint_subpixel::KeypointSubpixelParams {
+            resolution: r as u32,
+            ..Default::default()
+        },
+        UnreferencedPoints::Pick,
+        None,
+        &Progress::none(),
+    )
+    .expect("rendered");
+    assert_eq!(
+        written.reference_observations[row], within,
+        "the writers' pick"
+    );
+    assert_eq!(
+        written
+            .bitmaps
+            .index_axis(ndarray::Axis(0), row)
+            .iter()
+            .copied()
+            .collect::<Vec<u8>>(),
+        bitmap,
+        "the writers' bitmap"
+    );
+}
+
 // ---- Steps that measure no surface -------------------------------------------
 
 /// The roof's measured track turned by each normal step that measures no

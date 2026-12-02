@@ -9,10 +9,11 @@
 //! bitmap" are the design.
 //!
 //! **The bitmap.** [`render_patch_bitmap`] renders every view's `R×R` tile at
-//! its keypoint ([`render_view_tile`]), runs the reference-view rule over the
-//! tiles ([`read_track`]), and stores the picked view's tile as it is: its
-//! colour, with alpha `255` on the samples that carry image data and `0` on
-//! the rest ([`bitmap_from_tile`]). The bitmap is then exactly the tile the
+//! its keypoint, through the point's surface where it is measured
+//! ([`render_observation_tile`]), runs the reference-view rule over the tiles
+//! ([`read_track`]), and stores the picked view's tile as it is: its colour,
+//! with alpha `255` on the samples that carry image data and `0` on the rest
+//! ([`bitmap_from_tile`]). The bitmap is then exactly the tile the
 //! rule read, through the patch re-anchored on the reference observation's
 //! keypoint, at the reconstruction's patch resolution, with the sampler the
 //! sampler rule picks for that view. Only the tiles are read: no coarser grid,
@@ -53,12 +54,12 @@ use crate::patch::normal_refine::{
 };
 use crate::patch::pair_sharpness::{bitmap_blur, DEFAULT_MIN_ELLIPSE_RATIO};
 use crate::patch::reference_view::{
-    read_track, render_view_tile, render_view_tile_on_surface, tile_semi_axes,
-    ReferenceViewOptions, TileSemiAxes, TrackReading, ViewTile,
+    read_track, render_view_tile_on_surface, tile_semi_axes, ReferenceViewOptions, TileSemiAxes,
+    TrackReading, ViewTile,
 };
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::bulk_point_order::BulkPointOrder;
-use crate::reconstruction::{PatchSurfaceHeights, PointSet};
+use crate::reconstruction::{PatchSurfaceHeights, PointSet, PointView};
 use sfmtool_sfmr_format::{unpack_visibility_bits, PatchSurfaceStatus};
 
 #[cfg(test)]
@@ -145,6 +146,24 @@ impl BitmapSurface {
         Self::of_observation(point_set, p, observation)
     }
 
+    /// [`Self::of_point`] for the point `view` shows of an edited
+    /// reconstruction, `observation` an index into its own track
+    /// ([`PointView::observations`]): the surface the bitmap rendered from
+    /// that observation at `resolution` follows, or `None` where that render
+    /// is the flat render or `observation` is past the track.
+    pub fn of_point_view(
+        view: &PointView<'_>,
+        observation: usize,
+        resolution: usize,
+    ) -> Option<Self> {
+        if observation >= view.observations().len() {
+            return None;
+        }
+        let (point_set, p) = view.point_set_row();
+        let row = point_set.observation_offsets[p] + observation;
+        Self::of_point(point_set, p, row, resolution)
+    }
+
     /// The surface observation `observation` (an index into `point_set`'s
     /// tracks) of point `p` sees: the point's height row and the
     /// observation's visibility bits. `None` where the observation's render
@@ -195,8 +214,23 @@ impl BitmapSurface {
     /// leaves the sample off the surface for. `false` where `r` is `0` or `k`
     /// is past the render's last sample.
     pub fn shows_sample(&self, k: usize, r: usize) -> bool {
+        self.included_texel_under(k, r)
+            .is_some_and(|i| self.visible.get(i).copied().unwrap_or(false))
+    }
+
+    /// Whether sample `k` (row-major) of an `r × r` render through this
+    /// surface lies on the patch's surface: the texel under it, as
+    /// [`Self::shows_sample`] finds it, is included, whatever the
+    /// observation's visibility bit there. `false` where `r` is `0` or `k` is
+    /// past the render's last sample.
+    pub fn includes_sample(&self, k: usize, r: usize) -> bool {
+        self.included_texel_under(k, r).is_some()
+    }
+
+    /// The texel under sample `k` of an `r × r` render, where it is included.
+    fn included_texel_under(&self, k: usize, r: usize) -> Option<usize> {
         if k >= r.saturating_mul(r) {
-            return false;
+            return None;
         }
         let texel = if self.heights.resolution() == r {
             Some(k)
@@ -206,9 +240,7 @@ impl BitmapSurface {
             let t = 1.0 - ((k / r) as f64 + 0.5) * step;
             self.heights.nearest(s, t)
         };
-        texel.is_some_and(|i| {
-            self.heights.texel_height(i).is_some() && self.visible.get(i).copied().unwrap_or(false)
-        })
+        texel.filter(|&i| self.heights.texel_height(i).is_some())
     }
 
     /// Point `p`'s decoded height row, where `point_set` holds a patch
@@ -233,15 +265,21 @@ impl BitmapSurface {
 /// One observation's tile of `patch` from `view` at `keypoint`: the view's
 /// tile through `surface`'s heights ([`render_view_tile_on_surface`]), with
 /// every sample `surface` marks unseen carrying no image data, as a sample off
-/// the photograph does: black in its colour channels, not
-/// [`ViewTile::valid`], and counted against the coverage.
+/// the photograph does: black in its colour channels and not
+/// [`ViewTile::valid`].
 ///
 /// So the tile's valid samples are the samples on the photograph at texels
 /// that are included and seen: the samples an observation's readings are
-/// taken over. Its Jacobian and sampler are those of the displaced mapping.
-/// `None` renders exactly [`render_view_tile`]'s tile, the tile of an
-/// unmeasured patch. A render at another resolution than the surface's takes,
-/// at each sample, the bit of the texel nearest it.
+/// taken over. Its coverage is their share of the samples at included texels,
+/// since the patch is its included texels: an excluded texel counts against
+/// no view, while one the view does not see, or sees off its photograph,
+/// counts against it; a surface with no included sample covers nothing. Its
+/// Jacobian and sampler are those of the displaced mapping. `None` renders
+/// exactly
+/// [`render_view_tile`](crate::patch::reference_view::render_view_tile)'s
+/// tile, the tile of an unmeasured patch, whose coverage is over every sample.
+/// A render at another resolution than the surface's takes, at each sample,
+/// the bit of the texel nearest it.
 ///
 /// # Errors
 ///
@@ -282,7 +320,15 @@ pub fn render_observation_tile(
                 tile.samples[[k / r, k % r, c]] = 0;
             }
         }
-        tile.coverage = tile.valid.iter().filter(|&&v| v).count() as f64 / tile.valid.len() as f64;
+        let included = (0..r * r)
+            .filter(|&k| surface.includes_sample(k, r))
+            .count();
+        let valid = tile.valid.iter().filter(|&&v| v).count();
+        tile.coverage = if included == 0 {
+            0.0
+        } else {
+            valid as f64 / included as f64
+        };
     }
     Ok(tile)
 }
@@ -292,8 +338,9 @@ pub fn render_observation_tile(
 /// stores a tile, so every texel `surface` marks unseen by the view is
 /// `[0, 0, 0, 0]`, as a sample off the photograph is.
 ///
-/// `None` renders the flat tile, exactly [`render_view_tile`] followed by
-/// [`bitmap_from_tile`], which is the bitmap of an unmeasured patch. At an
+/// `None` renders the flat tile, exactly
+/// [`render_view_tile`](crate::patch::reference_view::render_view_tile)
+/// followed by [`bitmap_from_tile`], which is the bitmap of an unmeasured patch. At an
 /// excluded texel the tile carries no image data, so its alpha is `0`. A
 /// render at another resolution than the surface's takes, at each sample, the
 /// bit of the texel nearest it.
@@ -322,7 +369,8 @@ pub fn render_bitmap_on_surface(
 /// ([`render_reference`]).
 #[derive(Debug, Clone)]
 pub struct ReferenceRender {
-    /// Per view: its `R×R` tile at its keypoint.
+    /// Per view: its `R×R` tile at its keypoint, through its surface where
+    /// it has one.
     pub tiles: Vec<ViewTile>,
     /// Per view: its tile's self-similarity semi-axes, whole and per cell,
     /// in grid px.
@@ -338,12 +386,20 @@ pub struct ReferenceRender {
 /// photograph (a [`ViewRegions`] or a mutable reference to one), and
 /// `keypoints` is parallel to it, in source-image px; a view with no keypoint
 /// is rendered through the patch itself rather than re-anchored.
+/// `surface(k)` is the surface the tile of view `k` of `patch_views` follows
+/// where the point's patch is measured ([`BitmapSurface`]), `None` for a
+/// view whose tile is the flat render; `|_| None` renders every view flat.
 /// The tiles are rendered at `resolution` with the sampler `sampler` picks for
-/// each view ([`render_view_tile`]), each tile's self-similarity read
+/// each view, through its surface ([`render_observation_tile`], which for no
+/// surface is
+/// [`render_view_tile`](crate::patch::reference_view::render_view_tile)'s
+/// tile), each tile's self-similarity read
 /// ([`tile_semi_axes`]), and the rule's readings taken across them
-/// ([`read_track`]) through the same regions, so member coherence's renders
-/// for the rule's pair ZNCCs reuse what the tiles read. Each render, both the
-/// tiles here and the ones member coherence makes, is timed in the detail
+/// ([`read_track`]) through the same regions and surfaces, so member
+/// coherence's renders for the rule's pair ZNCCs reuse what the tiles read
+/// and follow the same surface. The rule so picks among the tiles a measured
+/// point's bitmap can be, and its pick's tile is that bitmap. Each render,
+/// both the tiles here and the ones member coherence makes, is timed in the detail
 /// phase of `progress` named for its sampler (`render bilinear_mip`,
 /// `render anisotropic`, ...). The rule runs with `options`.
 ///
@@ -356,11 +412,12 @@ pub struct ReferenceRender {
 /// Panics if `keypoints` is not parallel to `patch_views` or a view index is
 /// out of range.
 #[allow(clippy::too_many_arguments)]
-pub fn render_reference<'r>(
+pub fn render_reference<'r, 's>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     patch_views: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
     keypoints: &[Option<[f64; 2]>],
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     resolution: u32,
     sampler: SamplerChoice,
     options: &ReferenceViewOptions,
@@ -373,9 +430,10 @@ pub fn render_reference<'r>(
     );
     let resolution = resolution.max(2) as usize;
     let mut tiles: Vec<ViewTile> = Vec::with_capacity(patch_views.len());
-    for ((v, view_regions), &kp) in patch_views.iter_mut().zip(keypoints) {
-        tiles.push(render_view_tile(
+    for (k, ((v, view_regions), &kp)) in patch_views.iter_mut().zip(keypoints).enumerate() {
+        tiles.push(render_observation_tile(
             patch,
+            surface(k),
             &views[*v as usize],
             view_regions.borrow_mut(),
             kp,
@@ -393,6 +451,7 @@ pub fn render_reference<'r>(
         keypoints,
         &refs,
         &semi_axes,
+        &surface,
         sampler,
         options,
         progress,
@@ -407,7 +466,10 @@ pub fn render_reference<'r>(
 /// Render `patch`'s stored bitmap from the views in `patch_views` at `keypoints`: the
 /// tile of the view the reference-view rule picks ([`render_reference`],
 /// [`bitmap_from_tile`]). `None` with fewer than two views, or where the rule
-/// picks none because no view is eligible.
+/// picks none because no view is eligible. `surface(k)` is the surface the
+/// tile of view `k` of `patch_views` follows, `None` for a flat tile: each
+/// view's tile, and so the bitmap, follows its surface, and the rule picks
+/// among those tiles.
 ///
 /// Of `params`, `resolution` and `sampler` shape the tiles and
 /// `reference_view` is the rule's options. The views' photographs are read
@@ -432,6 +494,7 @@ pub fn render_reference<'r>(
 ///     &pool,
 ///     &[0, 1, 2],
 ///     &keypoints,
+///     |_| None,
 ///     &params,
 ///     &Progress::none(),
 /// )? {
@@ -447,14 +510,16 @@ pub fn render_reference<'r>(
 ///
 /// # Panics
 ///
-/// Panics if `keypoints` is not parallel to `patch_views` or a view index is out
-/// of range.
-pub fn render_patch_bitmap(
+/// Panics if `keypoints` is not parallel to `patch_views` or a view index is
+/// out of range.
+#[allow(clippy::too_many_arguments)]
+pub fn render_patch_bitmap<'s>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     pool: &RegionPool,
     patch_views: &[u32],
     keypoints: &[[f64; 2]],
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
 ) -> Result<Option<PatchBitmap>, PhotographReadError> {
@@ -476,6 +541,7 @@ pub fn render_patch_bitmap(
         views,
         &mut read_views,
         &anchors,
+        surface,
         params.resolution,
         params.sampler,
         &params.reference_view,
@@ -650,7 +716,8 @@ type RenderedRow = (Vec<u8>, i32);
 /// A point whose stored reference observation
 /// ([`PointSet::reference_observations`](crate::PointSet::reference_observations))
 /// is `≥ 0` gets that observation's tile at its keypoint
-/// ([`render_view_tile`], [`bitmap_from_tile`]) and keeps the reference: the
+/// ([`render_bitmap_on_surface`], through the point's surface where it is
+/// measured) and keeps the reference: the
 /// column says which observation the bitmap is rendered from, so a
 /// reconstruction whose bitmaps were dropped renders the same bitmaps again.
 /// Where that observation's photograph is not to hand, the point gets a zero
@@ -799,27 +866,24 @@ pub(crate) fn render_patch_cloud_bitmaps_in(
                     None => (Vec::new(), r as i32),
                 }),
                 None if unreferenced == UnreferencedPoints::Skip => None,
-                None => match render_patch_bitmap(
-                    patch,
-                    &present,
-                    pool,
-                    &patch_views,
-                    &keypoints,
-                    params,
-                    progress,
-                )? {
-                    // The rule reads the flat tiles; a measured patch's
-                    // bitmap is its pick's tile through the surface.
-                    Some(b) => {
-                        let i = b.reference;
-                        let rgba = match surface(i) {
-                            Some(surface) => render(i, Some(&surface))?,
-                            None => b.rgba,
-                        };
-                        Some((rgba, within[i] as i32))
-                    }
-                    None => None,
-                },
+                // The rule reads each view's tile through the surface it
+                // follows, so a measured patch's bitmap is its pick's tile
+                // through the surface, as for a stored reference.
+                None => {
+                    let surfaces: Vec<Option<BitmapSurface>> =
+                        (0..patch_views.len()).map(surface).collect();
+                    render_patch_bitmap(
+                        patch,
+                        &present,
+                        pool,
+                        &patch_views,
+                        &keypoints,
+                        |k| surfaces[k].as_ref(),
+                        params,
+                        progress,
+                    )?
+                    .map(|b| (b.rgba, within[b.reference] as i32))
+                }
             };
             if let Some(counter) = done {
                 counter.fetch_add(1, Ordering::Relaxed);

@@ -34,7 +34,7 @@ use crate::patch::keypoint_localize::{
 use crate::patch::keypoint_subpixel::{refine_patch_keypoints_reporting, KeypointSubpixelParams};
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::stored_bitmap::{
-    bitmap_from_tile, render_bitmap_on_surface, render_observation_tile, render_patch_bitmap,
+    bitmap_from_tile, render_observation_tile, render_patch_bitmap, BitmapSurface,
 };
 use crate::progress::{Cancelled, Progress};
 use crate::progress_note;
@@ -1490,9 +1490,9 @@ pub(super) fn triangulate_rays(
 /// keypoints are the ones the fit already settled. The grid is the
 /// reconstruction's own bitmap grid where it stores one, so what is rendered
 /// is a tile the column can hold. Each tile follows `surface`, the track's
-/// measured patch surface in the frame of `patch`, where it is given; the rule
-/// picks among the flat tiles and its pick's tile is rendered again through
-/// the surface. The second value is the row of the track whose tile the
+/// measured patch surface in the frame of `patch`, where it is given, and the
+/// rule picks among those tiles, so the bitmap is its pick's tile as the rule
+/// read it. The second value is the row of the track whose tile the
 /// bitmap is, the third the colour at its centre where that texel carries
 /// colour. The photographs are read through `pool`; a read that fails is
 /// returned as its error.
@@ -1551,39 +1551,26 @@ fn render_bitmap(
         resolution: resolution as u32,
         ..options.refine.clone()
     };
+    let surfaces: Vec<Option<BitmapSurface>> = patch_views
+        .iter()
+        .map(|&image| tile_surface(surface, image))
+        .collect();
     let Some(rendered) = render_patch_bitmap(
         patch,
         images,
         pool,
         &patch_views,
         &keypoints,
+        |k| surfaces[k].as_ref(),
         &params,
         progress,
     )?
     else {
         return Ok((None, None, None));
     };
-    // The rule reads the flat tiles; through a measured surface, the bitmap
-    // is its pick's tile through that surface, as every writer renders it.
     let k = rendered.reference;
-    let rgba = match tile_surface(surface, patch_views[k]) {
-        Some(on) => {
-            let view = &images[patch_views[k] as usize];
-            render_bitmap_on_surface(
-                patch,
-                Some(&on),
-                view,
-                &mut ViewRegions::new(view.source, pool),
-                Some(keypoints[k]),
-                resolution,
-                options.refine.sampler,
-                progress,
-            )?
-        }
-        None => rendered.rgba,
-    };
     // The kernel renders RGBA; the column takes as many channels as it carries.
-    let (bitmap, color) = column_bitmap(&rgba, resolution, channels);
+    let (bitmap, color) = column_bitmap(&rendered.rgba, resolution, channels);
     Ok((Some(bitmap), Some(rows[k]), color))
 }
 

@@ -1261,7 +1261,7 @@ fn a_search_candidate_draws_its_tile_where_the_seed_put_it() {
     let sfmr_image = &recon.image_set.images[row.image as usize];
     let camera = &recon.image_set.cameras[sfmr_image.camera_index as usize];
     let cam_from_world = crate::scene::cam_from_world(sfmr_image);
-    let sampler = super::tile::tile_sampler(recon, &track, candidate);
+    let sampler = super::tile::tile_sampler(recon, &track, candidate, None);
     let at_the_seed = super::patch::patch_color_image(
         &patch_frame,
         None,
@@ -5852,7 +5852,7 @@ fn the_zoom_reads_the_patch_reanchored_on_the_keypoint() {
         "re-anchoring changes nothing here, so this proves less: {want:?} {stored:?}"
     );
 
-    let got = super::patch_jacobian(recon, &track, row).expect("a Jacobian");
+    let got = super::patch_jacobian(recon, &track, row, None).expect("a Jacobian");
     assert_eq!(got.0, want);
 }
 
@@ -5883,7 +5883,7 @@ fn with_no_patch_bitmaps_the_zoom_is_per_grid_px_of_the_evaluation() {
             .anchored_at_keypoint(camera, &pose, site)
             .unwrap_or_else(|| patch.clone());
         let at = |r: usize| patch_grid_jacobian(&anchored, camera, &pose, r).expect("projects");
-        let got = super::patch_jacobian(recon, &track, row).expect("a Jacobian");
+        let got = super::patch_jacobian(recon, &track, row, None).expect("a Jacobian");
         assert_eq!(got.0, at(fallback_resolution()), "row {row}");
         assert_ne!(
             got.0,
@@ -5910,8 +5910,8 @@ fn the_zoom_is_per_grid_px_of_the_stored_patch_bitmaps() {
     assert_eq!(crate::bench::patch_resolution(&at_48), 48);
 
     for row in 0..track.observations.len() {
-        let at_24 = super::patch_jacobian(recon, &track, row).expect("a Jacobian");
-        let got = super::patch_jacobian(&at_48, &track, row).expect("a Jacobian");
+        let at_24 = super::patch_jacobian(recon, &track, row, None).expect("a Jacobian");
+        let got = super::patch_jacobian(&at_48, &track, row, None).expect("a Jacobian");
         let scale = at_24.0.iter().flatten().fold(0.0f64, |m, v| m.max(v.abs()));
         for r in 0..2 {
             for c in 0..2 {
@@ -5945,7 +5945,7 @@ fn each_row_prints_the_jacobian_and_zoom_of_its_own_patch() {
     assert_eq!(panel.rows().len(), 3);
     for row in panel.rows() {
         assert!(row.tile, "row {} drew no tile", row.observation);
-        let jacobian = super::patch_jacobian(recon, &track, row.observation);
+        let jacobian = super::patch_jacobian(recon, &track, row.observation, None);
         assert!(
             jacobian.is_some(),
             "row {} has no Jacobian",
@@ -6654,7 +6654,7 @@ fn a_tile_is_warped_through_its_image_s_own_intrinsics() {
     let own = image_on_own_camera(&adjusted, image);
 
     let read = |recon: &sfmtool_core::SfmrReconstruction| {
-        let jacobian = super::tile::patch_jacobian(recon, &track, 0).expect("a Jacobian");
+        let jacobian = super::tile::patch_jacobian(recon, &track, 0, None).expect("a Jacobian");
         let tile = super::tile::image(recon, &track, 0, None, &src, &pool())
             .unwrap()
             .expect("a tile");
@@ -6699,7 +6699,7 @@ fn a_tile_is_warped_through_its_image_s_lens_corrections() {
     let own = image_on_own_camera(&corrected, image);
 
     let read = |recon: &sfmtool_core::SfmrReconstruction| {
-        let jacobian = super::tile::patch_jacobian(recon, &track, 0).expect("a Jacobian");
+        let jacobian = super::tile::patch_jacobian(recon, &track, 0, None).expect("a Jacobian");
         let tile = super::tile::image(recon, &track, 0, None, &src, &pool())
             .unwrap()
             .expect("a tile");

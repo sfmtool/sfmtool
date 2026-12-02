@@ -127,7 +127,7 @@ fn whole_pyramid_tiles(
             let pose = crate::scene::cam_from_world(&recon.image_set.images[image]);
             let sampler = match reading {
                 Reading::Bilinear => Sampler::Bilinear,
-                _ => tile_sampler(recon, track, observation),
+                _ => tile_sampler(recon, track, observation, None),
             };
             let render = |rendered_frame: &sfmtool_core::patch::cloud::OrientedPatch, side: u32| {
                 let mut map = WarpMap::from_patch(rendered_frame, &camera, &pose, side);
@@ -459,12 +459,12 @@ fn stretched_track_stage_pictures_drawn_through_regions_equal_the_whole_pyramid(
     let track = state.bench_track(id, &label).expect("on the bench").clone();
     let recon = state.node(id).expect("loaded").recon();
     let anisotropic = (0..track.observations.len())
-        .filter(|&o| tile_sampler(recon, &track, o) == Sampler::Anisotropic)
+        .filter(|&o| tile_sampler(recon, &track, o, None) == Sampler::Anisotropic)
         .count();
     // Each such row's pictures differ from the bilinear ones, so a wrong
     // sampler fails the comparison with the whole pyramid.
     for observation in 0..track.observations.len() {
-        if tile_sampler(recon, &track, observation) != Sampler::Anisotropic {
+        if tile_sampler(recon, &track, observation, None) != Sampler::Anisotropic {
             continue;
         }
         let read = whole_pyramid_tiles(&state, id, &track, observation, Reading::Whole);

@@ -754,6 +754,7 @@ fn stored_bitmaps(
             crate::camera::sampler::test_pool(),
             observing,
             &kps,
+            |_| None,
             &params,
             &Progress::none(),
         )
@@ -1033,6 +1034,7 @@ fn without_a_stored_reference_the_rule_picks_one() {
                         })
                         .collect::<Vec<_>>(),
                     &kps,
+                    |_| None,
                     options.localize.resolution,
                     options.localize.sampler,
                     &ReferenceViewOptions::default(),

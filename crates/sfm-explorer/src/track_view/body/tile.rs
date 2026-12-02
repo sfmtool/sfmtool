@@ -69,7 +69,7 @@ use std::borrow::Cow;
 
 use sfmtool_core::bench::{EditableTrack, RenderSurface, Stage};
 use sfmtool_core::camera::sampler::{RegionPool, Sampler, ViewRegions};
-use sfmtool_core::camera::warp_map::patch_grid_jacobian;
+use sfmtool_core::camera::warp_map::patch_surface_grid_jacobian;
 use sfmtool_core::camera::{CameraIntrinsics, PhotographReadError, TiledPhotograph};
 use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::patch::cloud::OrientedPatch;
@@ -108,7 +108,7 @@ pub(super) fn render(
 /// its readings do. `None` where every tile is the flat square's: a track
 /// that carries no measured surface, or a node that holds no patch surfaces
 /// at `R`. Built once per track and passed to [`image()`] and [`context()`].
-pub(super) fn render_surface(
+pub(crate) fn render_surface(
     recon: &SfmrReconstruction,
     track: &EditableTrack,
 ) -> Option<RenderSurface> {
@@ -129,10 +129,14 @@ fn row_surface(
 
 /// The Jacobian at the centre of one observation's track-stage tile, in
 /// photograph pixels per patch-grid px, without the photograph: core's
-/// `patch_grid_jacobian` of the patch re-anchored where the observation sits
-/// ([`super::patch::render_patch_frame`]), the patch frame [`image()`] renders the
-/// tile through, on a grid of `recon`'s patch resolution `R`
-/// ([`crate::bench::patch_resolution`]). What the *Zoom* cell prints the zoom
+/// `patch_surface_grid_jacobian` of the patch re-anchored where the
+/// observation sits ([`super::patch::render_patch_frame`]), the patch frame
+/// [`image()`] renders the tile through, through the row's view of `surface`
+/// ([`render_surface`]) where the tile follows it, on a grid of `recon`'s
+/// patch resolution `R` ([`crate::bench::patch_resolution`]). Through no
+/// surface it is `patch_grid_jacobian`'s, the flat square's. So it is the
+/// Jacobian of the map the tile is rendered through, and the one the bench's
+/// evaluation reads the row's zoom from. What the *Zoom* cell prints the zoom
 /// of and the *Zoom* column orders by, and what `get_bench_track` reports for
 /// the row as `patch_jacobian`. The tile's display resolution
 /// [`super::patch::PATCH_RES`] does not enter it.
@@ -147,25 +151,38 @@ pub(crate) fn patch_jacobian(
     recon: &SfmrReconstruction,
     track: &EditableTrack,
     observation: usize,
+    surface: Option<&RenderSurface>,
 ) -> Option<PatchJacobian> {
     let (patch_frame, camera, pose, keypoint) = track_tile_geometry(recon, track, observation)?;
     let anchored = super::patch::render_patch_frame(patch_frame, &camera, &pose, Some(keypoint));
     let resolution = crate::bench::patch_resolution(recon) as usize;
-    patch_grid_jacobian(&anchored, &camera, &pose, resolution).map(PatchJacobian)
+    let row_surface = row_surface(surface, track, observation);
+    patch_surface_grid_jacobian(
+        &anchored,
+        row_surface.as_ref().map(|surface| &surface.heights),
+        &camera,
+        &pose,
+        resolution,
+    )
+    .map(PatchJacobian)
 }
 
-/// The sampler one observation's track-stage tile and its hover view are
-/// rendered with: the sampler rule applied to [`patch_jacobian`], the choice
-/// the bench's kernels make for the same view, or
-/// [`super::patch::FALLBACK_SAMPLER`] where there is no Jacobian.
+/// The sampler one observation's track-stage tile is rendered with: the
+/// sampler rule applied to [`patch_jacobian`] through `surface`, the choice
+/// the bench's kernels make for the same view rendered through the same
+/// surface, or [`super::patch::FALLBACK_SAMPLER`] where there is no Jacobian.
+/// The hover view's flat picture around the tile chooses through no surface,
+/// as it is rendered on the flat plane.
 pub(crate) fn tile_sampler(
     recon: &SfmrReconstruction,
     track: &EditableTrack,
     observation: usize,
+    surface: Option<&RenderSurface>,
 ) -> Sampler {
-    patch_jacobian(recon, track, observation).map_or(super::patch::FALLBACK_SAMPLER, |jacobian| {
-        jacobian.sampler()
-    })
+    patch_jacobian(recon, track, observation, surface)
+        .map_or(super::patch::FALLBACK_SAMPLER, |jacobian| {
+            jacobian.sampler()
+        })
 }
 
 /// What a track-stage row's tile is warped through: the track's patch, the
@@ -245,7 +262,7 @@ pub(super) fn image(
                 Some(keypoint),
                 src,
                 pool,
-                tile_sampler(recon, track, observation),
+                tile_sampler(recon, track, observation, surface),
             )
             .map(Some)
         }
@@ -376,7 +393,7 @@ pub(super) fn context(
             wide.half_extent = wide.half_extent.map(|h| h * f64::from(k));
             let tile_side = super::patch::PATCH_RES;
             let side = tile_side * k;
-            let sampler = tile_sampler(recon, track, observation);
+            let sampler = tile_sampler(recon, track, observation, None);
             let mut picture = super::patch::patch_frame_color_image(
                 &wide, None, camera, &pose, src, pool, side, sampler,
             )?;
@@ -390,7 +407,7 @@ pub(super) fn context(
                     src,
                     pool,
                     tile_side,
-                    sampler,
+                    tile_sampler(recon, track, observation, surface),
                 )?;
                 paste_middle(&mut picture, &tile);
             }

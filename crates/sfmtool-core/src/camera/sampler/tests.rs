@@ -194,6 +194,65 @@ fn the_patch_frame_form_applies_the_rule_to_the_patch_grid_jacobian() {
     }
 }
 
+/// The heights of a plane through the patch centre at `slope` half-extents
+/// of height per half-extent along `u`, on an `r × r` grid.
+fn sloped(slope: f64, r: usize) -> PatchSurfaceHeights {
+    let codes: Vec<i8> = (0..r * r)
+        .map(|i| {
+            let s = (2 * (i % r) + 1) as f64 / r as f64 - 1.0;
+            sfmtool_sfmr_format::encode_patch_height(slope * s).unwrap()
+        })
+        .collect();
+    PatchSurfaceHeights::from_codes(&codes, r).unwrap()
+}
+
+/// A render through a patch surface chooses its sampler from the Jacobian
+/// of the map through the surface, on the patch re-anchored on the
+/// keypoint, as a tile through the surface is rendered: a square at 70° to
+/// the line of sight is read anisotropically flat, and through a surface
+/// that slopes back toward the camera it is read as the surface it renders
+/// is seen. With no surface, or a flat one, the choice is
+/// [`SamplerChoice::for_observation`]'s.
+#[test]
+fn a_render_through_a_surface_chooses_from_the_surface_jacobian() {
+    let (camera, pose) = camera();
+    let rule = SamplerChoice::default();
+    let patch = tilted_square(70.0);
+    let pixel = [320.7, 239.6];
+    let keypoint = Some(pixel);
+    let anchored = patch
+        .anchored_at_keypoint(&camera, &pose, pixel)
+        .expect("the keypoint's ray meets the patch");
+    let flat = rule.for_observation(&patch, &camera, &pose, keypoint, 24);
+    assert_eq!(flat, Sampler::Anisotropic);
+    let level = sloped(0.0, 24);
+    for surface in [None, Some(&level)] {
+        assert_eq!(
+            rule.for_observation_on_surface(&patch, surface, &camera, &pose, keypoint, 24),
+            flat
+        );
+    }
+    let mut choices = Vec::new();
+    for slope in [-0.9, 0.9] {
+        let heights = sloped(slope, 24);
+        let jacobian = patch_surface_grid_jacobian(&anchored, Some(&heights), &camera, &pose, 24);
+        assert_ne!(jacobian, patch_grid_jacobian(&anchored, &camera, &pose, 24));
+        let chosen =
+            rule.for_observation_on_surface(&patch, Some(&heights), &camera, &pose, keypoint, 24);
+        assert_eq!(chosen, rule.for_jacobian(jacobian), "slope {slope}");
+        choices.push(chosen);
+    }
+    // The slope that turns the surface back toward the camera reads it as
+    // seen nearly face on.
+    assert!(choices.contains(&Sampler::BilinearMip), "{choices:?}");
+    // A fixed choice computes nothing.
+    let fixed = SamplerChoice::from(Sampler::Bilinear);
+    assert_eq!(
+        fixed.for_observation_on_surface(&patch, Some(&sloped(0.9, 24)), &camera, &pose, None, 24),
+        Sampler::Bilinear
+    );
+}
+
 /// A deterministic textured 640 × 480 RGB photograph and its pyramid.
 fn pyramid() -> ImageU8Pyramid {
     let (w, h) = (640u32, 480u32);

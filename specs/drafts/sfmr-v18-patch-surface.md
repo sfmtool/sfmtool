@@ -43,6 +43,16 @@ and reads a track through the measured surface it carries
 and SfM Explorer's Track View draws each row's tile, and the tile in its
 hover view, through the same surface
 ([gui/track-view.md § The patch surface](../gui/track-view.md#the-patch-surface)).
+Member coherence renders a measured track's members through the surface,
+and the reference-view rule, wherever it picks with no row given (the bench's
+evaluation and bitmap render, the writers' render of a point with no stored
+reference, Track Table's picks), ranks the views' tiles through the surface
+with those pair readings, so its pick is among the tiles the bitmap can be
+([core/patch/reference-view.md](../core/patch/reference-view.md),
+[core/patch/member-coherence-validation.md](../core/patch/member-coherence-validation.md)).
+Every render through the surface chooses its sampler from the Jacobian of
+the map through it
+([core/camera/image-warping.md § Choosing the sampler per view](../core/camera/image-warping.md#choosing-the-sampler-per-view)).
 The masked-plane normal, run over a reconstruction that holds patch surfaces
 (`bench::refine_normals` with it as the step, and so the viewer's *Refine All
 Normals ▸ Masked Plane* and `sfm xform --refine-normals method=masked_plane`),
@@ -94,10 +104,25 @@ What remains:
    refiner, which place each sighting on the bench (the evaluation's
    `try_localize_patch_keypoints` round and a fit's localize and refine
    passes) and in `--localize-keypoints` and `--refine-keypoints`, align
-   every view's flat render to the reference's flat render, and member
-   coherence's pair readings read flat renders too, for a measured point as
-   for an unmeasured one.
-5. **The release notes line**, in the release that ships version 18: the
+   every view's flat render to the reference's flat render, for a measured
+   point as for an unmeasured one, and choose each view's sampler from the
+   flat square's Jacobian, as they render. The localizer's own reference
+   (`resolve_reference`) runs the reference-view rule over flat tiles.
+5. **View selection against flat renders.** The bench's geometry search
+   (`select_patch_views`) builds its reference from the track's views and
+   scores each candidate on the flat square, for a measured track too. Its
+   reference shares member coherence's support and render helpers, which take
+   a surface per view, but a reference through the surface scored against
+   flat candidates would compare unlike renders, so the reference and the
+   candidates (a candidate has no visibility bits of its own:
+   `BitmapSurface::of_new_observation`; the affine fast path cannot follow
+   heights) move to the surface together.
+6. **Member coherence over a whole cloud.**
+   `validate_patch_cloud_member_coherence`
+   (`PatchCloud.validate_member_coherence` in Python) takes no
+   reconstruction, so it has no surface to pass and renders every member
+   flat.
+7. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is

@@ -609,12 +609,19 @@ pub fn validate_patch_cloud_member_coherence(
                     )
                 })
                 .collect();
-            let out =
-                member_zncc_matrix_reporting(patch, views, &mut members, kps, params, progress)
-                    .map(|matrix| {
-                        let decision = decide_member_coherence(&matrix, params);
-                        MemberCoherence { matrix, decision }
-                    });
+            let out = member_zncc_matrix_reporting(
+                patch,
+                views,
+                &mut members,
+                kps,
+                |_| None,
+                params,
+                progress,
+            )
+            .map(|matrix| {
+                let decision = decide_member_coherence(&matrix, params);
+                MemberCoherence { matrix, decision }
+            });
             counter.finished();
             Some(out)
         })

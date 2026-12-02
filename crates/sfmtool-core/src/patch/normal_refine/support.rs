@@ -6,6 +6,7 @@
 //! which sampler each view of a multi-view render uses ([`ViewSamplers`]).
 
 use crate::patch::cloud::OrientedPatch;
+use crate::reconstruction::PatchSurfaceHeights;
 
 use super::params::{PatchWindow, ProjectedImage, Sampler, SamplerChoice, FLAT_NORM_SQ_EPS};
 
@@ -363,18 +364,21 @@ pub(in crate::patch) enum ViewSamplers<'a> {
 impl ViewSamplers<'_> {
     /// The sampler for view `index` of the render's `views`, which sees
     /// `patch` at `keypoint` (or at its projection, for `None`), at the patch
-    /// resolution `resolution`.
+    /// resolution `resolution`, rendered through `surface` where it is given
+    /// ([`SamplerChoice::for_observation_on_surface`]).
     pub(in crate::patch) fn get(
         &self,
         index: usize,
         patch: &OrientedPatch,
+        surface: Option<&PatchSurfaceHeights>,
         view: &ProjectedImage<'_>,
         keypoint: Option<[f64; 2]>,
         resolution: u32,
     ) -> Sampler {
         match self {
-            ViewSamplers::Each(choice) => choice.for_observation(
+            ViewSamplers::Each(choice) => choice.for_observation_on_surface(
                 patch,
+                surface,
                 view.camera,
                 view.cam_from_world,
                 keypoint,

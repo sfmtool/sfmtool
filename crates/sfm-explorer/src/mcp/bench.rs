@@ -200,6 +200,8 @@ pub(super) fn get_bench_track(state: &AppState, label: &str, named: Option<&str>
 pub(super) fn observation_rows(state: &AppState, id: ReconId, track: &EditableTrack) -> Vec<Value> {
     let recon = state.node(id).map(|node| node.recon());
     let world_unit = recon.and_then(|recon| recon.metadata.world_space_unit.as_deref());
+    // The surface the rows' tiles follow, as Track View renders them.
+    let surface = recon.and_then(|recon| crate::track_view::body::render_surface(recon, track));
     track
         .observations
         .iter()
@@ -208,14 +210,16 @@ pub(super) fn observation_rows(state: &AppState, id: ReconId, track: &EditableTr
             let image = crate::scene::ImageRef::new(id, observation.image as usize);
             // The Jacobian the *Zoom* column's number is read from, of the
             // warp from the patch grid at the reconstruction's patch
-            // resolution to the photograph, computed without the photograph
-            // exactly as the table computes it. Both are null at
+            // resolution to the photograph, through the measured patch
+            // surface where the row's tile follows one, computed without the
+            // photograph exactly as the table computes it. Both are null at
             // the cluster stage, on a track with no patch yet, for an
             // observation with nothing saying where it sits, and for a patch
             // whose centre is behind the camera or outside the camera model's
             // domain; `patch_zoom` is null as well for a patch seen edge on.
-            let jacobian = recon
-                .and_then(|recon| crate::track_view::body::patch_jacobian(recon, track, index));
+            let jacobian = recon.and_then(|recon| {
+                crate::track_view::body::patch_jacobian(recon, track, index, surface.as_ref())
+            });
             json!({
                 "observation": index,
                 "camera_image": observation.image,
