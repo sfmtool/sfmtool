@@ -806,6 +806,14 @@ fn tilted_plane() -> Scene {
     }
 }
 
+/// [`observed`] of [`tilted_plane`], ray cast once and shared by the tests
+/// that read it, since the three photographs are most of their time.
+fn tilted_observed() -> &'static [(RigidTransform, TiledPhotograph)] {
+    static OBSERVED: std::sync::OnceLock<Vec<(RigidTransform, TiledPhotograph)>> =
+        std::sync::OnceLock::new();
+    OBSERVED.get_or_init(|| observed(&tilted_plane()))
+}
+
 /// Member coherence through the measured surface correlates each pair of
 /// observations over the texture at the same places on it, so every pair
 /// agrees far better than over the flat square, whose renders of a surface
@@ -814,7 +822,7 @@ fn tilted_plane() -> Scene {
 /// `(flat, surface)` ZNCC is printed for the record.
 #[test]
 fn pair_znccs_through_the_surface_follow_it() {
-    let observed = observed(&tilted_plane());
+    let observed = tilted_observed();
     let surface = measured(&tilted_plane());
     let flat = coherence_matrix(&observed, None);
     let through = coherence_matrix(&observed, Some(&[Some(&surface); 3]));
@@ -841,7 +849,7 @@ fn pair_znccs_through_the_surface_follow_it() {
 /// whole, member coherence's matrix is the flat square's, bit for bit.
 #[test]
 fn pair_znccs_with_no_surface_or_a_flat_one_are_the_flat_squares() {
-    let observed = observed(&tilted_plane());
+    let observed = tilted_observed();
     let flat = coherence_matrix(&observed, None);
     let level = BitmapSurface {
         heights: PatchSurfaceHeights::from_codes(&[0; R * R], R).unwrap(),
@@ -867,7 +875,7 @@ fn pair_znccs_with_no_surface_or_a_flat_one_are_the_flat_squares() {
 /// through its surface. Without surfaces it reads the flat tiles.
 #[test]
 fn the_rule_reads_the_tiles_and_pair_znccs_through_the_surface() {
-    let observed = observed(&tilted_plane());
+    let observed = tilted_observed();
     let surface = measured(&tilted_plane());
     // The second observation does not see two texels.
     let seen = [
@@ -993,7 +1001,7 @@ fn the_rule_reads_the_tiles_and_pair_znccs_through_the_surface() {
 #[test]
 fn a_member_s_share_is_of_the_included_texels() {
     let scene = tilted_plane();
-    let observed = observed(&scene);
+    let observed = tilted_observed();
     let half = BitmapSurface {
         heights: PatchSurfaceHeights::from_codes(&scene.codes(|k| k % R < R / 2), R).unwrap(),
         visible: vec![true; R * R],
