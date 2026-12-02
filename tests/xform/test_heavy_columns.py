@@ -691,7 +691,9 @@ def test_refine_keypoints_runs_at_the_surface_s_resolution_and_keeps_it(
 ):
     """The refinement moves keypoints, not patch frames, so at the surface's
     resolution every row is kept, and the bitmaps it writes follow the
-    surface."""
+    surface. A measured point's views are refined through its surface, so
+    some of its keypoints land elsewhere than on the flat square; an
+    unmeasured point's land exactly where they do without a surface."""
     recon = _surfaced(embedded_sfmr_once, 12, drop_bitmaps=True)
     refined = RefineKeypointsTransform(max_gn_steps=2).apply(recon)
     assert refined.patch_bitmap_resolution == 12
@@ -700,7 +702,13 @@ def test_refine_keypoints_runs_at_the_surface_s_resolution_and_keeps_it(
     flat = RefineKeypointsTransform(max_gn_steps=2, resolution=12).apply(
         _without_surface(recon)
     )
-    np.testing.assert_array_equal(flat.keypoints_xy, refined.keypoints_xy)
+    measured = np.asarray(recon.patch_surface_status)[
+        np.asarray(recon.track_point_indexes)
+    ].astype(bool)
+    kp, flat_kp = np.asarray(refined.keypoints_xy), np.asarray(flat.keypoints_xy)
+    assert (~measured).any() and measured.any()
+    np.testing.assert_array_equal(flat_kp[~measured], kp[~measured])
+    assert not np.array_equal(flat_kp[measured], kp[measured])
     _assert_bitmaps_follow_the_surface(refined, flat)
 
 
