@@ -308,7 +308,10 @@ def _candidates(recon, pyramids, template):
         IMAGE, pyramids, template=template
     )
     cands = report["candidates"]
-    return {int(p): {c: cands[c][k] for c in MEASURED_COLUMNS} for k, p in enumerate(cands["point"])}
+    return {
+        int(p): {c: cands[c][k] for c in MEASURED_COLUMNS}
+        for k, p in enumerate(cands["point"])
+    }
 
 
 def _same(a, b):
