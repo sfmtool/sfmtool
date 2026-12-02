@@ -451,9 +451,11 @@ included texels share one height a segment for the ray to find it in.
   times that across, enough to fill any view), with the view's axes read off
   `view_proj`, and the other faces are not drawn. Every ray from the camera is
   rasterized once on the quad and starts its march there.
-- **From below.** A camera at or below `height_min` sees only the surface's
-  underside, which is not drawn, as a surfel's back is not: the box is a
-  clipped vertex.
+- **From below.** The box is drawn whatever side of the surface the camera is
+  on. A camera below `height_min` sees the surface's underside, which the
+  march does not draw, but a ray from there can pass up through the underside
+  and then meet a part that rises more steeply than the ray, from above; that
+  part faces the camera and is drawn.
 - A deleted point, a point the Track Table filter leaves out of this draw, and
   every box of a node in Squares (`ReconUniforms::patch_surfaces` is 0) are
   clipped vertices too. The patch surface draw also skips a node whose style is
@@ -507,7 +509,8 @@ clipped to the box, and starts no nearer than `σ = 0`.
   size to choose or a thin feature a fixed step could miss.
 - **From below.** A ray that starts under the surface never rises through zero
   until it has been above it, so the underside is not drawn; a ray that passes
-  out from under an overhang and meets the surface from above draws that hit.
+  up through the underside, or out from under an overhang, and then meets the
+  surface from above draws that hit.
 
 `pipelines/patch/march_tests.rs` mirrors the march in `f32` on the CPU, pins
 the shader's lines it follows, and checks it against `PatchSurfaceHeights`
