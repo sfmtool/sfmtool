@@ -74,7 +74,7 @@ alike:
 - **The geometric cull spans the heights** (§ "The geometric cull").
 
 A caller with no surface passes none, and the selection is the same, bit for
-bit, as before surfaces existed. The bench's geometry search is the caller
+bit, as one that reads only the flat square. The bench's geometry search is the caller
 that passes surfaces
 ([editable-track.md § Searching by geometry](../bench/editable-track.md#searching-by-geometry));
 `select_patch_cloud_views` and `PatchCloud.select_views` pass none, since a
@@ -102,7 +102,12 @@ points have a reference on the flat square and none through the surface,
 so they admit their track alone. Every flip of a held-out
 observation is a score near the admission bar except one seattle_backyard
 point, whose held-out view scored 0.925 on the flat square and is not
-admitted through the surface.
+admitted through the surface. That point's visibility bits leave eight of
+its ten track views seeing less than 60% of the window over its included
+texels, below `min_valid_fraction`, so the reference is built from the other
+two alone. Their self-agreement of 0.98 sets the bar at 0.69, and the
+held-out view scores 0.66 on their common support; given every texel seen,
+the same heights admit it at 0.91.
 
 [view_selection/tests.rs](../../../crates/sfmtool-core/src/patch/view_selection/tests.rs)
 holds the kernel to this: a candidate through a ramp surface scores, bit for

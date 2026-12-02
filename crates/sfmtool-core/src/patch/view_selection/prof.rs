@@ -142,7 +142,7 @@ pub fn report(patches: usize, wall_secs: f64) {
     );
     eprintln!(
         "[sfmtool-profile]   verbatim {}  candidates-scored {}  candidates-admitted {}  \
-         affine-scored {} (mip level>0: {}, anisotropic: {})  affine-fallbacks {}           through-surface {}",
+         affine-scored {} (mip level>0: {}, anisotropic: {})  affine-fallbacks {}  through-surface {}",
         N_VERBATIM.load(Ordering::Relaxed),
         N_CANDIDATES.load(Ordering::Relaxed),
         N_ADMITTED.load(Ordering::Relaxed),

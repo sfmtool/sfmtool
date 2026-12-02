@@ -229,10 +229,10 @@ impl std::fmt::Display for GeometrySearchReport {
 /// patch centre's projection, with no keypoint search, so the search has no
 /// sub-pixel step of its own; the next evaluation or fit places it.
 ///
-/// Every admitted view not already named by the track is appended at the patch centre's
-/// projection, which is its keypoint, with the projected patch frame converted
-/// to the cluster seed convention. Existing observations, verdicts and measurements are never
-/// moved or overwritten.
+/// Every admitted view not already named by the track is appended at the
+/// patch centre's projection, which is its keypoint, with the projected patch
+/// frame converted to the cluster seed convention. Existing observations,
+/// verdicts and measurements are never moved or overwritten.
 ///
 /// Progress reports `build reference`, `score views`, and `add candidates`,
 /// and cancellation returns no partially-grown track. The view selection
