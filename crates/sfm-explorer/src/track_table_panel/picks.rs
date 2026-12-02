@@ -45,7 +45,7 @@ use sfmtool_core::camera::PhotographCache;
 use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::patch::keypoint_subpixel::KeypointSubpixelParams;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
-use sfmtool_core::patch::stored_bitmap::render_reference;
+use sfmtool_core::patch::stored_bitmap::{render_reference, BitmapSurface};
 use sfmtool_core::progress::Progress;
 use sfmtool_core::EditedReconstruction;
 
@@ -232,6 +232,12 @@ pub(super) fn pick_reference(
         resolution: crate::bench::patch_resolution(recon),
         ..KeypointSubpixelParams::default()
     };
+    // Each view's tile follows the point's measured patch surface, as its
+    // bitmap would, so the rule picks among the tiles the bitmap can be.
+    let surfaces: Vec<Option<BitmapSurface>> = found
+        .iter()
+        .map(|f| BitmapSurface::of_point_view(&view, f.0, params.resolution as usize))
+        .collect();
     let pool = RegionPool::for_kernel_call();
     let mut patch_views: Vec<(u32, ViewRegions<'_>)> = views
         .iter()
@@ -243,6 +249,7 @@ pub(super) fn pick_reference(
         &views,
         &mut patch_views,
         &keypoints,
+        Some(&surfaces),
         params.resolution,
         params.sampler,
         &params.reference_view,

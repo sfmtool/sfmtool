@@ -7,6 +7,7 @@
 
 use crate::camera::WarpMap;
 use crate::patch::cloud::OrientedPatch;
+use crate::patch::stored_bitmap::BitmapSurface;
 
 use super::params::{ProjectedImage, MIN_MASK_PIXELS};
 use super::support::view_render_patch;
@@ -26,22 +27,36 @@ pub(in crate::patch) struct LevelContext {
 
 /// Per-pixel validity of `patch` in `view` (window support only). When
 /// `keypoint` is given, the patch is slid onto its ray so the mask matches
-/// where pixels are actually sampled (the keypoint-anchored render).
+/// where pixels are actually sampled (the keypoint-anchored render). Through
+/// `surface`, the map is the displaced one
+/// ([`WarpMap::from_patch_surface`]) and a pixel is valid only where the
+/// surface shows it to the view ([`BitmapSurface::shows_sample`]): its texel
+/// is included and the view's visibility bit marks it seen.
 fn view_valid_mask(
     patch: &OrientedPatch,
     view: &ProjectedImage<'_>,
     resolution: u32,
     w_full: &[f64],
     keypoint: Option<[f64; 2]>,
+    surface: Option<&BitmapSurface>,
 ) -> Vec<bool> {
     let patch = view_render_patch(patch, view, keypoint);
-    let map = WarpMap::from_patch(&patch, view.camera, view.cam_from_world, resolution);
+    let map = WarpMap::from_patch_surface(
+        &patch,
+        surface.map(|s| &s.heights),
+        view.camera,
+        view.cam_from_world,
+        resolution,
+    );
     let r = resolution;
     let mut mask = vec![false; (r as usize) * (r as usize)];
     for row in 0..r {
         for col in 0..r {
             let p = (row * r + col) as usize;
-            if w_full[p] > 0.0 && map.is_valid(col, row) {
+            if w_full[p] > 0.0
+                && map.is_valid(col, row)
+                && surface.is_none_or(|s| s.shows_sample(p, r as usize))
+            {
                 mask[p] = true;
             }
         }
@@ -57,6 +72,11 @@ fn view_valid_mask(
 ///
 /// `view_keypoints`, when given, is parallel to `views`: a view's mask is built
 /// through its keypoint-anchored render ([`view_render_patch`]).
+/// `view_surfaces`, when given, is parallel to `views` too: a view with a
+/// surface has its mask built through the patch's surface and limited to the
+/// samples the surface shows it, so the common support holds only texels
+/// that every kept view sees on the surface. `None`, or a `None` entry,
+/// builds that view's mask on the flat square, exactly as without surfaces.
 pub(in crate::patch) fn build_level_context(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
@@ -64,6 +84,7 @@ pub(in crate::patch) fn build_level_context(
     w_full: &[f64],
     min_valid_fraction: f64,
     view_keypoints: Option<&[Option<[f64; 2]>]>,
+    view_surfaces: Option<&[Option<&BitmapSurface>]>,
 ) -> Option<LevelContext> {
     let support_mass: f64 = w_full.iter().filter(|&&w| w > 0.0).sum();
     if support_mass <= 0.0 {
@@ -83,6 +104,7 @@ pub(in crate::patch) fn build_level_context(
             resolution,
             w_full,
             view_keypoints.and_then(|k| k[i]),
+            view_surfaces.and_then(|s| s[i]),
         );
         let mass: f64 = mask
             .iter()

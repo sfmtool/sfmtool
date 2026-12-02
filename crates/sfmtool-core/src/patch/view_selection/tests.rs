@@ -862,6 +862,7 @@ fn affine_sampling_matches_exact_render_on_mild_distortion() {
         resolution,
         ViewSamplers::Frozen(&[Sampler::Bilinear]),
         None,
+        None,
         &Progress::none(),
     )
     .unwrap()
@@ -981,6 +982,7 @@ fn affine_vs_exact_score(sampler: Sampler) -> usize {
         p.resolution,
         ViewSamplers::Each(p.sampler),
         None,
+        None,
         &Progress::none(),
     )
     .unwrap()
@@ -1036,6 +1038,7 @@ fn affine_mip_sampling_matches_exact_mip_render() {
             .collect::<Vec<_>>(),
         resolution,
         ViewSamplers::Frozen(&[Sampler::BilinearMip]),
+        None,
         None,
         &Progress::none(),
     )
@@ -1113,6 +1116,7 @@ fn affine_mip_selection_matches_exact_selection() {
                 .collect::<Vec<_>>(),
             p.resolution,
             ViewSamplers::Each(p.sampler),
+            None,
             None,
             &Progress::none(),
         )
@@ -1426,6 +1430,7 @@ fn affine_aniso_sampling_matches_exact_render_on_an_oblique_view() {
             .collect::<Vec<_>>(),
         resolution,
         ViewSamplers::Frozen(&[Sampler::Anisotropic]),
+        None,
         None,
         &Progress::none(),
     )

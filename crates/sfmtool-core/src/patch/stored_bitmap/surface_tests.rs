@@ -12,6 +12,10 @@ use crate::camera::image::ImageU8;
 use crate::camera::sampler::test_regions;
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::{RigidTransform, RotQuaternion};
+use crate::patch::member_coherence::{
+    member_zncc_matrix_reporting, MemberCoherenceParams, MemberMatrix,
+};
+use crate::patch::reference_view::render_view_tile;
 use crate::reconstruction::data::value_noise;
 
 const SIDE: u32 = 400;
@@ -718,4 +722,261 @@ fn a_sample_shows_the_surface_where_its_texel_is_included_and_seen() {
     assert_eq!(wide, want);
     assert!(!surface.shows_sample(0, 0));
     assert!(!surface.shows_sample(16, 4));
+}
+
+// ---- Member coherence and the reference-view rule through a surface ---------
+
+/// The scene's three observations, the reference camera first: each one's
+/// pose and photograph.
+fn observed(scene: &Scene) -> Vec<(RigidTransform, TiledPhotograph)> {
+    std::iter::once(REFERENCE)
+        .chain(OTHERS)
+        .map(|centre| {
+            let pose = looking_at_patch(centre);
+            let photograph = scene.photograph(&pose);
+            (pose, photograph)
+        })
+        .collect()
+}
+
+/// The views of `observed`, all through `camera`.
+fn views_of<'a>(
+    camera: &'a CameraIntrinsics,
+    observed: &'a [(RigidTransform, TiledPhotograph)],
+) -> Vec<ProjectedImage<'a>> {
+    observed
+        .iter()
+        .map(|(pose, photograph)| ProjectedImage {
+            camera,
+            cam_from_world: pose,
+            source: photograph,
+        })
+        .collect()
+}
+
+/// Each of `observed` as a member, image `i` read through its own regions.
+fn members_of(observed: &[(RigidTransform, TiledPhotograph)]) -> Vec<(u32, ViewRegions<'_>)> {
+    observed
+        .iter()
+        .enumerate()
+        .map(|(i, (_, photograph))| (i as u32, test_regions(photograph)))
+        .collect()
+}
+
+/// Member coherence's matrix of the scene's observations at the tiles'
+/// resolution, each member through its surface in `surfaces` where given.
+fn coherence_matrix(
+    observed: &[(RigidTransform, TiledPhotograph)],
+    surfaces: Option<&[Option<&BitmapSurface>]>,
+) -> MemberMatrix {
+    let camera = camera();
+    member_zncc_matrix_reporting(
+        &patch(),
+        &views_of(&camera, observed),
+        &mut members_of(observed),
+        None,
+        surfaces,
+        &MemberCoherenceParams {
+            resolution: R as u32,
+            ..MemberCoherenceParams::default()
+        },
+        &Progress::none(),
+    )
+    .unwrap()
+}
+
+/// The matrix's off-diagonal entries, row-major.
+fn pairs(matrix: &MemberMatrix) -> Vec<f64> {
+    let k = matrix.len();
+    (0..k)
+        .flat_map(|i| (0..k).filter(move |&j| j != i).map(move |j| (i, j)))
+        .map(|(i, j)| matrix.get(i, j))
+        .collect()
+}
+
+/// The scene of a plane turned 31° from the patch frame: `h = −0.6·s`.
+fn tilted_plane() -> Scene {
+    Scene {
+        depth: |x, _| CENTRE[2] + 0.6 * x,
+    }
+}
+
+/// Member coherence through the measured surface correlates each pair of
+/// observations over the texture at the same places on it, so every pair
+/// agrees far better than over the flat square, whose renders of a surface
+/// tilted 31° from it disagree. A texel one member does not see leaves the
+/// common support, so a member that sees less shrinks it. Each pair's
+/// `(flat, surface)` ZNCC is printed for the record.
+#[test]
+fn pair_znccs_through_the_surface_follow_it() {
+    let observed = observed(&tilted_plane());
+    let surface = measured(&tilted_plane());
+    let flat = coherence_matrix(&observed, None);
+    let through = coherence_matrix(&observed, Some(&[Some(&surface); 3]));
+    for (f, s) in pairs(&flat).into_iter().zip(pairs(&through)) {
+        println!("pair ZNCC: flat {f:.4}, surface {s:.4}");
+        assert!(s.is_finite() && f.is_finite(), "{f} {s}");
+        assert!(1.0 - s < 0.25 * (1.0 - f), "surface {s} against flat {f}");
+    }
+    // The second observation does not see the left quarter of the surface.
+    let partly = with_unseen(&surface, |k| k % R < R / 4);
+    let less = coherence_matrix(
+        &observed,
+        Some(&[Some(&surface), Some(&partly), Some(&surface)]),
+    );
+    assert!(
+        0 < less.n_support && less.n_support < through.n_support,
+        "{} against {}",
+        less.n_support,
+        through.n_support
+    );
+}
+
+/// With no surface for any member, and with a flat surface every member sees
+/// whole, member coherence's matrix is the flat square's, bit for bit.
+#[test]
+fn pair_znccs_with_no_surface_or_a_flat_one_are_the_flat_squares() {
+    let observed = observed(&tilted_plane());
+    let flat = coherence_matrix(&observed, None);
+    let level = BitmapSurface {
+        heights: PatchSurfaceHeights::from_codes(&[0; R * R], R).unwrap(),
+        visible: vec![true; R * R],
+    };
+    let bits = |m: &MemberMatrix| -> Vec<u64> {
+        m.zncc
+            .iter()
+            .chain(m.zncc_coarse.iter().flatten())
+            .map(|z| z.to_bits())
+            .collect()
+    };
+    for surfaces in [[None; 3], [Some(&level); 3]] {
+        let same = coherence_matrix(&observed, Some(&surfaces));
+        assert_eq!(same.n_support, flat.n_support);
+        assert_eq!(bits(&same), bits(&flat));
+    }
+}
+
+/// The reference-view rule given the views' surfaces reads each view's tile
+/// through its surface and takes its pair ZNCCs from member coherence's
+/// matrix through the same surfaces, and the stored bitmap is its pick's tile
+/// through its surface. Without surfaces it reads the flat tiles.
+#[test]
+fn the_rule_reads_the_tiles_and_pair_znccs_through_the_surface() {
+    let observed = observed(&tilted_plane());
+    let surface = measured(&tilted_plane());
+    // The second observation does not see two texels.
+    let seen = [
+        surface.clone(),
+        with_unseen(&surface, |k| k == 3 || k == 4 * R + 9),
+        surface.clone(),
+    ];
+    let surfaces: Vec<Option<BitmapSurface>> = seen.iter().cloned().map(Some).collect();
+    let camera = camera();
+    let views = views_of(&camera, &observed);
+    let keypoints: Vec<Option<[f64; 2]>> = vec![None; 3];
+    let params = KeypointSubpixelParams {
+        resolution: R as u32,
+        ..Default::default()
+    };
+    let render = |surfaces: Option<&[Option<BitmapSurface>]>| {
+        render_reference(
+            &patch(),
+            &views,
+            &mut members_of(&observed),
+            &keypoints,
+            surfaces,
+            R as u32,
+            params.sampler,
+            &params.reference_view,
+            &Progress::none(),
+        )
+        .unwrap()
+    };
+    let through = render(Some(&surfaces));
+    let flat = render(None);
+    let matrix = member_zncc_matrix_reporting(
+        &patch(),
+        &views,
+        &mut members_of(&observed),
+        Some(&keypoints),
+        Some(&seen.iter().map(Some).collect::<Vec<_>>()),
+        &MemberCoherenceParams {
+            resolution: R as u32,
+            sampler: params.sampler,
+            ..MemberCoherenceParams::default()
+        },
+        &Progress::none(),
+    )
+    .unwrap();
+    for v in 0..3 {
+        let (pose, photograph) = &observed[v];
+        assert_eq!(
+            through.tiles[v],
+            observation_tile(photograph, pose, Some(&seen[v]))
+        );
+        assert_eq!(flat.tiles[v], observation_tile(photograph, pose, None));
+        let mut others: Vec<f64> = (0..3)
+            .filter(|&j| j != v)
+            .map(|j| matrix.get(v, j))
+            .collect();
+        others.sort_by(f64::total_cmp);
+        // Two others: the median is their mean.
+        let median = (others[0] + others[1]) / 2.0;
+        let got = through.reading.pair_zncc[v].expect("a pair ZNCC");
+        assert!(
+            (got - median).abs() < 1e-12,
+            "view {v}: {got} against {median}"
+        );
+        assert!(
+            through.reading.pair_zncc[v] > flat.reading.pair_zncc[v],
+            "view {v}: {:?} against {:?}",
+            through.reading.pair_zncc,
+            flat.reading.pair_zncc
+        );
+    }
+    let pick = through.reading.choice.reference.expect("a pick");
+    // The bitmap's views at each one's projection of the centre, as
+    // `render_reference` renders a view with no keypoint.
+    let at_centre: Vec<[f64; 2]> = observed
+        .iter()
+        .map(|(pose, _)| {
+            let c = pose.transform_point_homogeneous(Vector3::from(CENTRE), 1.0);
+            let (x, y) = camera.ray_to_pixel([c.x, c.y, c.z]).expect("in view");
+            [x, y]
+        })
+        .collect();
+    let stored = render_patch_bitmap(
+        &patch(),
+        &views,
+        crate::camera::sampler::test_pool(),
+        &[0, 1, 2],
+        &at_centre,
+        Some(&surfaces),
+        &params,
+        &Progress::none(),
+    )
+    .unwrap()
+    .expect("a bitmap");
+    let (pose, photograph) = &observed[stored.reference];
+    let camera_view = ProjectedImage {
+        camera: &camera,
+        cam_from_world: pose,
+        source: photograph,
+    };
+    let expected = render_bitmap_on_surface(
+        &patch(),
+        Some(&seen[stored.reference]),
+        &camera_view,
+        &mut test_regions(photograph),
+        Some(at_centre[stored.reference]),
+        R,
+        params.sampler,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(stored.rgba, expected);
+    assert_eq!(
+        stored.reference, pick,
+        "the keypoint at the centre picks alike"
+    );
 }

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use nalgebra::{Point3, Vector3};
 use sfmtool_core::bench::{EditableTrack, RenderSurface};
-use sfmtool_core::camera::sampler::{render_source_tile, SamplerChoice, ViewRegions};
+use sfmtool_core::camera::sampler::{render_source_tile, ViewRegions};
 use sfmtool_core::camera::{CameraIntrinsics, CameraModel, TiledPhotograph, WarpMap};
 use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::patch::cloud::OrientedPatch;
@@ -134,7 +134,7 @@ fn flat_tile(
     let rendered = render_source_tile(
         &mut ViewRegions::new(src, &pool()),
         &mut map,
-        tile_sampler(recon, track, observation),
+        tile_sampler(recon, track, observation, None),
         &Progress::none(),
     )
     .unwrap();
@@ -156,7 +156,8 @@ fn alphas(image: &egui::ColorImage) -> Vec<u8> {
 
 /// Each row's tile of a measured track is the row's render through the
 /// surface, core's `render_observation_tile` at the tile's resolution with the
-/// row's sampler: equal colour at every sample that render carries data at, and
+/// bench's sampler rule, which chooses from the Jacobian of the map through
+/// the surface: equal colour at every sample that render carries data at, and
 /// no colour (alpha 0) at every sample it carries none at. The view that does
 /// not see texels 5 and 6 loses them as well as the excluded texel 0, the
 /// other views only texel 0, and the heights move the samples off the flat
@@ -190,7 +191,7 @@ fn a_measured_tracks_tile_is_its_render_through_the_surface() {
             &mut ViewRegions::new(&src, &pool),
             Some(crate::bench::observation_site(row).unwrap().pixel),
             PATCH_RES as usize,
-            SamplerChoice::Fixed(tile_sampler(recon, &track, observation)),
+            crate::bench::sampler_choice(),
             &Progress::none(),
         )
         .unwrap();

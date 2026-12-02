@@ -52,12 +52,15 @@ use crate::camera::remap::{
     remap_aniso_with_grad_into, remap_aniso_with_pyramid, remap_bilinear_held, remap_bilinear_mip,
     remap_bilinear_mip_with_grad_into, remap_bilinear_with_grad_held_into, HeldLevel,
 };
-use crate::camera::warp_map::{patch_grid_jacobian, singular_values_2x2};
+use crate::camera::warp_map::{
+    patch_grid_jacobian, patch_surface_grid_jacobian, singular_values_2x2,
+};
 use crate::camera::{CameraIntrinsics, WarpMap};
 use crate::geometry::RigidTransform;
 use crate::patch::cloud::OrientedPatch;
 use crate::progress::{Phase, Progress};
 use crate::progress_note;
+use crate::reconstruction::PatchSurfaceHeights;
 
 /// How to sample a photograph's pyramid when rendering a patch tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -330,9 +333,32 @@ impl SamplerChoice {
     /// Jacobian by a small fraction, so two of these can choose differently
     /// only for a view whose `L` lies that close to `a`, or whose `σ_major`
     /// lies that close to a level boundary `2^(l + 0.5)`, where `L` doubles.
+    ///
+    /// A render through a measured patch surface chooses with
+    /// [`Self::for_observation_on_surface`] instead, so its choice is read
+    /// from the map it renders through.
     pub fn for_observation(
         self,
         patch: &OrientedPatch,
+        camera: &CameraIntrinsics,
+        cam_from_world: &RigidTransform,
+        keypoint: Option<[f64; 2]>,
+        resolution: u32,
+    ) -> Sampler {
+        self.for_observation_on_surface(patch, None, camera, cam_from_world, keypoint, resolution)
+    }
+
+    /// [`Self::for_observation`] for a render through the patch's surface
+    /// ([`WarpMap::from_patch_surface`]): the rule reads the Jacobian of the
+    /// displaced map at the tile's centre ([`patch_surface_grid_jacobian`])
+    /// on the same re-anchored patch frame, so the sampler is chosen from the
+    /// map the tile is rendered through. `None`, or a flat surface (every
+    /// texel included at height `0`), chooses exactly as
+    /// [`Self::for_observation`] does.
+    pub fn for_observation_on_surface(
+        self,
+        patch: &OrientedPatch,
+        surface: Option<&PatchSurfaceHeights>,
         camera: &CameraIntrinsics,
         cam_from_world: &RigidTransform,
         keypoint: Option<[f64; 2]>,
@@ -344,7 +370,13 @@ impl SamplerChoice {
                 let anchored =
                     keypoint.and_then(|kp| patch.anchored_at_keypoint(camera, cam_from_world, kp));
                 let patch_frame = anchored.as_ref().unwrap_or(patch);
-                self.for_patch_frame(patch_frame, camera, cam_from_world, resolution)
+                self.for_jacobian(patch_surface_grid_jacobian(
+                    patch_frame,
+                    surface,
+                    camera,
+                    cam_from_world,
+                    resolution as usize,
+                ))
             }
         }
     }

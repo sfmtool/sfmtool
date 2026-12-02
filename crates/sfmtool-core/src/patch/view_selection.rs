@@ -194,6 +194,7 @@ fn build_reference(
             w_full,
             params.min_valid_fraction,
             track_keypoints,
+            None,
         )
     }) else {
         return Ok(None);
@@ -212,6 +213,7 @@ fn build_reference(
             params.resolution,
             ViewSamplers::Each(params.sampler),
             track_keypoints,
+            None,
             renders,
         )
     })?
@@ -742,6 +744,7 @@ fn candidate_zncc(
             std::slice::from_mut(regions),
             params.resolution,
             ViewSamplers::Frozen(&[sampler]),
+            None,
             None,
             renders,
         )

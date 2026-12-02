@@ -25,6 +25,7 @@ use crate::patch::normal_refine::{
 };
 use crate::patch::pair_sharpness::TrackBlurs;
 use crate::patch::self_similarity::{zncc_self_similarity_radius, PatchTile, SelfSimilarityParams};
+use crate::patch::stored_bitmap::BitmapSurface;
 use crate::progress::Progress;
 use crate::progress_note;
 
@@ -111,6 +112,7 @@ pub fn member_zncc_matrix(
         views,
         &mut members,
         member_keypoints,
+        None,
         params,
         &Progress::none(),
     )
@@ -124,6 +126,22 @@ pub fn member_zncc_matrix(
 /// first listing, as the matrix counts it once. `member_keypoints`, when
 /// given, is parallel to `members`.
 ///
+/// # Through a measured patch surface
+///
+/// `member_surfaces`, when given, is parallel to `members` too: the surface
+/// each member's render follows, its patch's height field and that member's
+/// visibility bits, as its stored bitmap and readings follow them
+/// ([`BitmapSurface`]). A member with a surface is rendered through it on
+/// its keypoint-anchored patch
+/// ([`WarpMap::from_patch_surface`](crate::camera::WarpMap::from_patch_surface)),
+/// with the sampler the sampler rule picks from that map's Jacobian, and its
+/// validity mask holds only the samples on the photograph whose texel is
+/// included and seen by it ([`BitmapSurface::shows_sample`]). The common
+/// support is the intersection of those masks, so every pair is scored over
+/// texels that both members see on the surface. A member with no surface,
+/// and every member when `member_surfaces` is `None`, renders the flat
+/// square exactly as it does without surfaces.
+///
 /// # Errors
 ///
 /// As [`member_zncc_matrix`].
@@ -136,6 +154,7 @@ pub fn member_zncc_matrix_reporting<'r>(
     views: &[ProjectedImage<'_>],
     members: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
     member_keypoints: Option<&[Option<[f64; 2]>]>,
+    member_surfaces: Option<&[Option<&BitmapSurface>]>,
     params: &MemberCoherenceParams,
     progress: &Progress<'_>,
 ) -> Result<MemberMatrix, PhotographReadError> {
@@ -148,6 +167,13 @@ pub fn member_zncc_matrix_reporting<'r>(
             "member_keypoints must be parallel to members"
         );
     }
+    if let Some(surfaces) = member_surfaces {
+        assert_eq!(
+            surfaces.len(),
+            members.len(),
+            "member_surfaces must be parallel to members"
+        );
+    }
 
     // Dedup first-seen-wins, carrying each survivor's keypoint and regions
     // with it.
@@ -157,6 +183,8 @@ pub fn member_zncc_matrix_reporting<'r>(
         .collect();
     let member_kps: Option<Vec<Option<[f64; 2]>>> =
         member_keypoints.map(|kps| keep.iter().map(|&i| kps[i]).collect());
+    let member_surfaces: Option<Vec<Option<&BitmapSurface>>> =
+        member_surfaces.map(|surfaces| keep.iter().map(|&i| surfaces[i]).collect());
     let (members, mut member_regions): (Vec<u32>, Vec<&mut ViewRegions<'r>>) = members
         .iter_mut()
         .enumerate()
@@ -198,6 +226,7 @@ pub fn member_zncc_matrix_reporting<'r>(
             &members,
             &mut member_regions,
             member_kps.as_deref(),
+            member_surfaces.as_deref(),
             params,
             resolution,
             &mut zncc,
@@ -236,7 +265,8 @@ pub fn coarse_factors_for(resolution: u32) -> Vec<u32> {
 
 /// Render the members over one frozen common support, member `m` read through
 /// `regions[m]`, and fill the off-diagonal pairwise ZNCC, at full scale and at
-/// each coarse scale in `coarse_factors`. Returns the size of that common
+/// each coarse scale in `coarse_factors`, each member through its surface in
+/// `member_surfaces` where it has one. Returns the size of that common
 /// support (`0` when none could be built), or the error of a read that failed.
 /// Leaves every table untouched for members (or whole tracks) the support /
 /// validity / texture gates drop.
@@ -251,6 +281,7 @@ fn fill_member_zncc(
     members: &[u32],
     regions: &mut [&mut ViewRegions<'_>],
     member_keypoints: Option<&[Option<[f64; 2]>]>,
+    member_surfaces: Option<&[Option<&BitmapSurface>]>,
     params: &MemberCoherenceParams,
     resolution: u32,
     zncc: &mut [f64],
@@ -276,6 +307,7 @@ fn fill_member_zncc(
         &w_full,
         params.min_valid_fraction,
         member_keypoints,
+        member_surfaces,
     ) else {
         return Ok(0);
     };
@@ -294,6 +326,7 @@ fn fill_member_zncc(
         resolution,
         ViewSamplers::Each(params.sampler),
         member_keypoints,
+        member_surfaces,
         progress,
     )?
     else {

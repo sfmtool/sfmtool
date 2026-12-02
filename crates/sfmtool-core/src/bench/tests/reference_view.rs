@@ -704,6 +704,7 @@ fn a_point_no_view_covers_whole_stores_the_rule_s_pick() {
             })
             .collect::<Vec<_>>(),
         &anchors(&keypoints),
+        None,
         24,
         params.sampler,
         &params.reference_view,
@@ -726,6 +727,7 @@ fn a_point_no_view_covers_whole_stores_the_rule_s_pick() {
         crate::camera::sampler::test_pool(),
         &images,
         &keypoints,
+        None,
         &params,
         &Progress::none(),
     )

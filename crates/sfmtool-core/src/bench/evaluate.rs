@@ -56,7 +56,7 @@ use crate::patch::self_similarity::{
     SelfSimilarityParams,
 };
 use crate::patch::stored_bitmap::{
-    bitmap_from_tile, render_observation_tile, stored_bitmap_planes, BitmapScorer,
+    bitmap_from_tile, render_observation_tile, stored_bitmap_planes, BitmapScorer, BitmapSurface,
 };
 use crate::progress::{Cancelled, Progress};
 use crate::progress_note;
@@ -1878,6 +1878,7 @@ fn evaluate_track(
         &mut next,
         images,
         &patch_frame,
+        surface,
         &in_tiles,
         &mut in_regions,
         options,
@@ -2234,7 +2235,9 @@ fn slot_semi_axes(measurement: Option<&super::track::TrackMeasurement>) -> Optio
 /// observation's row of member coherence's matrix, rendered over the
 /// observations' common support with member coherence's window at the
 /// evaluation's resolution and sampler, anchored at each observation's
-/// keypoint, and the cell readings are taken on the tiles already rendered.
+/// keypoint and through the surface its tile follows (`surface`, the track's
+/// [`RenderSurface`], where it has one), and the cell readings are taken on
+/// the tiles already rendered.
 /// The rule ranks by the self-similarity ellipse each slot carries. Timed as
 /// the `reference view` phase of `progress`, whose detail phases time member
 /// coherence's renders. `regions` is parallel to `tiles`, each reading its
@@ -2243,6 +2246,7 @@ fn read_reference_view(
     next: &mut EditableTrack,
     images: &[ProjectedImage<'_>],
     patch_frame: &OrientedPatch,
+    surface: Option<&RenderSurface>,
     tiles: &[(usize, &ViewTile)],
     regions: &mut [&mut ViewRegions<'_>],
     options: &EvaluateOptions,
@@ -2266,6 +2270,11 @@ fn read_reference_view(
         .map(|(i, _)| slot_semi_axes(next.observations[*i].track.as_ref()))
         .collect();
     let refs: Vec<&ViewTile> = tiles.iter().map(|(_, tile)| *tile).collect();
+    let surfaces: Vec<Option<BitmapSurface>> = tiles
+        .iter()
+        .map(|(i, _)| tile_surface(surface, next.observations[*i].image))
+        .collect();
+    let surfaces: Vec<Option<&BitmapSurface>> = surfaces.iter().map(Option::as_ref).collect();
     let reading = read_track(
         patch_frame,
         images,
@@ -2273,6 +2282,7 @@ fn read_reference_view(
         &keypoints,
         &refs,
         &semi_axes,
+        Some(&surfaces),
         options.localize.sampler,
         &options.reference_view,
         &phase,
