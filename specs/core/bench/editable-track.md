@@ -1738,7 +1738,9 @@ pixel the evaluation writes:
 - `tilt_direction_deg`: the direction in the patch's plane, from `u` towards
   `v`, of the ray from the camera, along which the view foreshortens the patch
   and an error in the normal shears the tile; `None` within `0.1°` of facing;
-- `coverage`: the share of the tile's samples on the photograph;
+- `coverage`: the share of the tile's samples on the photograph; through a
+  measured surface, the share of its samples at included texels that are on
+  the photograph and seen by the row's image;
 - `clipped_share`: the share of the photograph's own pixels inside the tile's
   outline that are `0` or `255` in any colour channel.
 
