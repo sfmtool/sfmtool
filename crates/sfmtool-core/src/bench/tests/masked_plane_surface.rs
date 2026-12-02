@@ -1423,3 +1423,124 @@ fn a_step_that_measures_no_surface_leaves_the_flat_square() {
         Some(PatchSurfaceStatus::Measured)
     );
 }
+
+/// A bench fit's refine pass and `PatchCloud.refine_keypoints` render a
+/// measured point's views through the same surfaces: the surface the bench
+/// carries for each image ([`crate::bench::RenderSurface::of_track`]) is the
+/// one the batch reads for that observation
+/// ([`crate::patch::stored_bitmap::BitmapSurface::of_point`]), so the refiner
+/// moves every view to the same keypoint from either, and those keypoints are
+/// not the flat square's. A bench fit of the measured track places its
+/// sightings elsewhere than a fit of the same track with its surface dropped,
+/// so the fit's refine pass reads the surface.
+#[test]
+fn the_bench_and_the_batch_refine_through_the_same_surfaces() {
+    use crate::bench::{fit, FitOptions, RenderSurface};
+    use crate::patch::keypoint_subpixel::{
+        refine_patch_keypoints_reporting, KeypointSubpixelParams,
+    };
+    use crate::patch::stored_bitmap::BitmapSurface;
+
+    let n = truth();
+    let scene = Scene::looking_at(
+        &four_views(),
+        WORLD,
+        camera(),
+        roof(n, 15f64.to_radians().tan()),
+    );
+    let measured = measure(&scene, n, Some(0), false);
+    let out = measured.out;
+    let r = out.point_set.patch_surface().expect("a surface").resolution;
+    let edited = EditedReconstruction::new(Arc::new(out.clone()));
+    let track = bench_track(&edited);
+    let bench = RenderSurface::of_track(&track, &out, r).expect("a measured track");
+
+    let set = &out.point_set;
+    let rows = set.observation_offsets[0]..set.observation_offsets[1];
+    let images: Vec<u32> = rows.clone().map(|j| set.tracks[j].image_index).collect();
+    let keypoints = set.keypoints_xy().expect("keypoints");
+    let seeds: Vec<Option<[f64; 2]>> = rows
+        .clone()
+        .map(|j| Some([f64::from(keypoints[[j, 0]]), f64::from(keypoints[[j, 1]])]))
+        .collect();
+    let batch: Vec<Option<BitmapSurface>> = rows
+        .clone()
+        .map(|j| BitmapSurface::of_point(set, 0, j, r))
+        .collect();
+    let carried: Vec<Option<BitmapSurface>> =
+        images.iter().map(|&image| bench.of_image(image)).collect();
+    assert!(
+        batch.iter().all(Option::is_some),
+        "every observation follows the surface"
+    );
+    // Compared texel by texel: an excluded texel's height is `NaN`, which
+    // the fields' `==` never finds equal.
+    let texels = |s: &BitmapSurface| {
+        let r2 = s.heights.resolution() * s.heights.resolution();
+        let heights: Vec<Option<f64>> = (0..r2).map(|k| s.heights.texel_height(k)).collect();
+        (heights, s.visible.clone())
+    };
+    assert_eq!(
+        carried.iter().flatten().map(texels).collect::<Vec<_>>(),
+        batch.iter().flatten().map(texels).collect::<Vec<_>>()
+    );
+    assert!(
+        batch
+            .iter()
+            .flatten()
+            .any(|s| s.heights.texel_height(0).is_none()
+                || (0..r * r).any(|k| s.heights.texel_height(k).is_some_and(|h| h != 0.0))),
+        "the surface is not the flat square"
+    );
+
+    let views = scene.views();
+    let pool = RegionPool::for_kernel_call();
+    let params = KeypointSubpixelParams {
+        resolution: r as u32,
+        ..KeypointSubpixelParams::default()
+    };
+    let patch = track
+        .track()
+        .and_then(|payload| payload.patch_frame.clone())
+        .expect("a patch frame");
+    let refine = |surfaces: &[Option<BitmapSurface>]| {
+        refine_patch_keypoints_reporting(
+            &patch,
+            &views,
+            &pool,
+            &images,
+            Some(&seeds),
+            Some(0),
+            |k| surfaces.get(k).and_then(Option::as_ref),
+            &params,
+            &Progress::none(),
+        )
+        .expect("the refinement reads")
+        .keypoints
+    };
+    let through_batch = refine(&batch);
+    assert_eq!(refine(&carried), through_batch);
+    assert_ne!(refine(&[]), through_batch);
+
+    let fitted = |track: &EditableTrack| {
+        let (fitted, _) = fit(
+            track,
+            &edited,
+            &views,
+            &pool,
+            &FitOptions::default(),
+            &Progress::none(),
+        )
+        .expect("the fit runs");
+        fitted
+            .observations
+            .iter()
+            .map(|o| o.track.as_ref().and_then(|m| m.keypoint))
+            .collect::<Vec<_>>()
+    };
+    let mut flat = track.clone();
+    if let crate::bench::Stage::Track(payload) = &mut flat.stage {
+        payload.patch_surface = None;
+    }
+    assert_ne!(fitted(&track), fitted(&flat));
+}

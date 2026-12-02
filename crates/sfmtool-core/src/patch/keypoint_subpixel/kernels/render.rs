@@ -13,10 +13,12 @@ use crate::camera::image::ImageF32WithGrad;
 use crate::progress::Progress;
 
 use crate::camera::sampler::{render_source_tile, render_source_tile_with_grad_into, ViewRegions};
+use crate::camera::warp_map::{source_x_period, wrap_difference};
 use crate::camera::{PhotographReadError, WarpMap};
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::keypoint_localize::shifted_center;
 use crate::patch::normal_refine::{ProjectedImage, Sampler, Support};
+use crate::reconstruction::PatchSurfaceHeights;
 
 use crate::patch::keypoint_subpixel::prof;
 
@@ -714,18 +716,60 @@ pub(in crate::patch::keypoint_subpixel) fn render_refine_tile(
     })
 }
 
-/// Value core at offset `(au, av)`: a [`RefineTile::read_core`] when the view
-/// has a tile and the offset is inside its coverage (the expected path), else
-/// the direct [`render_core`] fallback (a coarse-grid view has no tile — see
-/// [`try_render_refine_tile`]; an out-of-coverage read on a tiled view is
-/// counted in [`prof::N_TILE_FALLBACK`]). `regions` reads `view`'s photograph
-/// for the fallback.
+/// What a view's core is read from: the flat square, through the view's
+/// [`RefineTile`] where it has one and by a direct render otherwise, or the
+/// patch's measured surface, by a direct render at every offset.
+#[derive(Clone, Copy)]
+pub(in crate::patch::keypoint_subpixel) enum CoreSource<'a> {
+    /// The flat square, with the view's render-once tile where it has one.
+    Plane(Option<&'a RefineTile>),
+    /// The patch's height field, carried with the frame as it slides.
+    Surface(&'a PatchSurfaceHeights),
+}
+
+/// `patch` moved within its own plane by `(au, av)` grid px
+/// ([`shifted_center`]), with its axes, size and `w` exactly as they are: the
+/// frame a render through the surface at that offset is cut through, so the
+/// heights, stated against the frame's axes, ride with it.
+fn slid_frame(patch: &OrientedPatch, au: f64, av: f64, wpp_u: f64, wpp_v: f64) -> OrientedPatch {
+    let mut frame = patch.clone();
+    frame.center = shifted_center(patch, au, av, wpp_u, wpp_v);
+    frame
+}
+
+/// The `R×R` map through `heights` of `patch` slid by `(au, av)`
+/// ([`WarpMap::from_patch_surface`]).
 #[allow(clippy::too_many_arguments)]
-pub(in crate::patch::keypoint_subpixel) fn core_value(
+fn surface_map(
     patch: &OrientedPatch,
+    heights: &PatchSurfaceHeights,
+    view: &ProjectedImage<'_>,
+    au: f64,
+    av: f64,
+    wpp_u: f64,
+    wpp_v: f64,
+    resolution: u32,
+) -> WarpMap {
+    WarpMap::from_patch_surface(
+        &slid_frame(patch, au, av, wpp_u, wpp_v),
+        Some(heights),
+        view.camera,
+        view.cam_from_world,
+        resolution,
+    )
+}
+
+/// [`render_core`] through the patch's measured surface: each support pixel is
+/// the photograph where its texel's place on the surface projects, with the
+/// surface carried by the frame slid by `(au, av)`. `false` (leaving `out`
+/// untouched) when a support pixel is off the photograph or off the surface;
+/// the caller's support holds only texels on it.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::patch::keypoint_subpixel) fn render_surface_core(
+    patch: &OrientedPatch,
+    heights: &PatchSurfaceHeights,
     view: &ProjectedImage<'_>,
     regions: &mut ViewRegions<'_>,
-    tile: Option<&RefineTile>,
     au: f64,
     av: f64,
     wpp_u: f64,
@@ -737,6 +781,203 @@ pub(in crate::patch::keypoint_subpixel) fn core_value(
     out: &mut [f32],
     progress: &Progress<'_>,
 ) -> Result<bool, PhotographReadError> {
+    prof::RENDER_VALUE.time(|| {
+        let mut map = surface_map(patch, heights, view, au, av, wpp_u, wpp_v, resolution);
+        let n = support.pixels.len();
+        if support.pixels.iter().any(|&p| {
+            let (col, row) = (
+                (p % resolution as usize) as u32,
+                (p / resolution as usize) as u32,
+            );
+            !map.is_valid(col, row)
+        }) {
+            return Ok(false);
+        }
+        let img = render_source_tile(regions, &mut map, sampler, progress)?;
+        for (k, &p) in support.pixels.iter().enumerate() {
+            let (col, row) = (
+                (p % resolution as usize) as u32,
+                (p / resolution as usize) as u32,
+            );
+            for c in 0..channels {
+                out[c * n + k] = img.get_pixel(col, row, c as u32) as f32;
+            }
+        }
+        Ok(true)
+    })
+}
+
+/// The slide Jacobian of a render through the patch's surface at offset
+/// `(au, av)`: per support pixel, how far its photograph position moves per
+/// grid px the frame slides, `[[dx/dau, dx/dav], [dy/dau, dy/dav]]`.
+///
+/// A slide moves every texel's place on the surface by the same step within
+/// the frame's plane, its height along the normal unchanged, so this is the
+/// projection's derivative along the plane's axes at each texel's own place
+/// on the surface, not the map's Jacobian over the grid, which also follows
+/// the change in height from texel to texel. It is read as central
+/// differences of [`WarpMap::from_patch_surface`] maps of the frame slid one
+/// grid px either way along each axis, one-sided where one of the two is off
+/// the photograph. `None` when neither side of an axis lands for some pixel.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::patch::keypoint_subpixel) fn surface_slide_jacobian(
+    patch: &OrientedPatch,
+    heights: &PatchSurfaceHeights,
+    view: &ProjectedImage<'_>,
+    at: &WarpMap,
+    au: f64,
+    av: f64,
+    wpp_u: f64,
+    wpp_v: f64,
+    resolution: u32,
+    support: &Support,
+) -> Option<Vec<[[f64; 2]; 2]>> {
+    let side = |du: f64, dv: f64| {
+        surface_map(
+            patch,
+            heights,
+            view,
+            au + du,
+            av + dv,
+            wpp_u,
+            wpp_v,
+            resolution,
+        )
+    };
+    let (u_plus, u_minus, v_plus, v_minus) = (
+        side(1.0, 0.0),
+        side(-1.0, 0.0),
+        side(0.0, 1.0),
+        side(0.0, -1.0),
+    );
+    let period = source_x_period(view.camera);
+    let r = resolution as usize;
+    let mut out = Vec::with_capacity(support.pixels.len());
+    for &p in &support.pixels {
+        let (col, row) = ((p % r) as u32, (p / r) as u32);
+        let centre = at.get(col, row);
+        let centre = [f64::from(centre.0), f64::from(centre.1)];
+        let point = |map: &WarpMap| {
+            map.is_valid(col, row).then(|| {
+                let (x, y) = map.get(col, row);
+                [f64::from(x), f64::from(y)]
+            })
+        };
+        let difference = |to: [f64; 2], from: [f64; 2], k: usize| {
+            let d = to[k] - from[k];
+            match period {
+                Some(period) if k == 0 => wrap_difference(d, period),
+                _ => d,
+            }
+        };
+        let axis = |plus: Option<[f64; 2]>, minus: Option<[f64; 2]>| -> Option<[f64; 2]> {
+            match (plus, minus) {
+                (Some(a), Some(b)) => Some([difference(a, b, 0) / 2.0, difference(a, b, 1) / 2.0]),
+                (Some(a), None) => Some([difference(a, centre, 0), difference(a, centre, 1)]),
+                (None, Some(b)) => Some([difference(centre, b, 0), difference(centre, b, 1)]),
+                (None, None) => None,
+            }
+        };
+        let du = axis(point(&u_plus), point(&u_minus))?;
+        let dv = axis(point(&v_plus), point(&v_minus))?;
+        out.push([[du[0], dv[0]], [du[1], dv[1]]]);
+    }
+    Some(out)
+}
+
+/// [`render_core_with_jg`] through the patch's measured surface: the value
+/// core at `(au, av)` and `∂I/∂δ = ∇_src I · D`, with `D` the slide Jacobian
+/// ([`surface_slide_jacobian`]) in place of the map's grid Jacobian. `false`
+/// (leaving the outputs untouched) when a support pixel is off the photograph
+/// or off the surface, or its slide Jacobian cannot be read.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::patch::keypoint_subpixel) fn render_surface_core_with_jg(
+    patch: &OrientedPatch,
+    heights: &PatchSurfaceHeights,
+    view: &ProjectedImage<'_>,
+    regions: &mut ViewRegions<'_>,
+    au: f64,
+    av: f64,
+    wpp_u: f64,
+    wpp_v: f64,
+    resolution: u32,
+    sampler: Sampler,
+    support: &Support,
+    channels: usize,
+    g: &mut [f32],
+    jg_u: &mut [f32],
+    jg_v: &mut [f32],
+    img_scratch: &mut ImageF32WithGrad,
+    progress: &Progress<'_>,
+) -> Result<bool, PhotographReadError> {
+    prof::RENDER_GRAD.time(|| {
+        let mut map = surface_map(patch, heights, view, au, av, wpp_u, wpp_v, resolution);
+        let r = resolution as usize;
+        if support
+            .pixels
+            .iter()
+            .any(|&p| !map.is_valid((p % r) as u32, (p / r) as u32))
+        {
+            return Ok(false);
+        }
+        let Some(slide) = surface_slide_jacobian(
+            patch, heights, view, &map, au, av, wpp_u, wpp_v, resolution, support,
+        ) else {
+            return Ok(false);
+        };
+        render_source_tile_with_grad_into(regions, &mut map, sampler, img_scratch, progress)?;
+        let n = support.pixels.len();
+        let stride = img_scratch.width() as usize * channels;
+        let value = img_scratch.value();
+        let grad_x = img_scratch.grad_x();
+        let grad_y = img_scratch.grad_y();
+        for (k, (&p, d)) in support.pixels.iter().zip(&slide).enumerate() {
+            let row_off = (p / r) * stride + (p % r) * channels;
+            for c in 0..channels {
+                let idx = row_off + c;
+                let (gx, gy) = (f64::from(grad_x[idx]), f64::from(grad_y[idx]));
+                g[c * n + k] = value[idx];
+                jg_u[c * n + k] = (d[0][0] * gx + d[1][0] * gy) as f32;
+                jg_v[c * n + k] = (d[0][1] * gx + d[1][1] * gy) as f32;
+            }
+        }
+        Ok(true)
+    })
+}
+
+/// Value core at offset `(au, av)`: through the surface, a direct
+/// [`render_surface_core`]; on the flat square, a [`RefineTile::read_core`]
+/// when the view has a tile and the offset is inside its coverage (the
+/// expected path), else the direct [`render_core`] fallback (a coarse-grid
+/// view has no tile — see [`try_render_refine_tile`]; an out-of-coverage read
+/// on a tiled view is counted in [`prof::N_TILE_FALLBACK`]). `regions` reads
+/// `view`'s photograph for the direct renders.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::patch::keypoint_subpixel) fn core_value(
+    patch: &OrientedPatch,
+    view: &ProjectedImage<'_>,
+    regions: &mut ViewRegions<'_>,
+    source: CoreSource<'_>,
+    au: f64,
+    av: f64,
+    wpp_u: f64,
+    wpp_v: f64,
+    resolution: u32,
+    sampler: Sampler,
+    support: &Support,
+    channels: usize,
+    out: &mut [f32],
+    progress: &Progress<'_>,
+) -> Result<bool, PhotographReadError> {
+    let tile = match source {
+        CoreSource::Surface(heights) => {
+            return render_surface_core(
+                patch, heights, view, regions, au, av, wpp_u, wpp_v, resolution, sampler, support,
+                channels, out, progress,
+            );
+        }
+        CoreSource::Plane(tile) => tile,
+    };
     if let Some(tile) = tile {
         debug_assert_eq!(tile.channels, channels);
         match prof::VALUE_READ.time(|| tile.read_core(au, av, resolution as usize, support, out)) {
@@ -752,7 +993,8 @@ pub(in crate::patch::keypoint_subpixel) fn core_value(
 
 /// Value + patch-grid-Jacobian core at offset `(au, av)` for the GN step.
 ///
-/// Tile path: reads **only** the two Jacobian planes ([`RefineTile::read_jg`])
+/// Through the surface: a direct [`render_surface_core_with_jg`], which fills
+/// `g` too. Tile path: reads **only** the two Jacobian planes ([`RefineTile::read_jg`])
 /// — the value core in `g` is required to already hold the tile read at
 /// `(au, av)` (the GN loop's invariant: the last successful score evaluation
 /// was at the current offset — see [`refine_one_view`](crate::patch::keypoint_subpixel::refine_one_view)).
@@ -764,7 +1006,7 @@ pub(in crate::patch::keypoint_subpixel) fn core_value_with_jg(
     patch: &OrientedPatch,
     view: &ProjectedImage<'_>,
     regions: &mut ViewRegions<'_>,
-    tile: Option<&RefineTile>,
+    source: CoreSource<'_>,
     au: f64,
     av: f64,
     wpp_u: f64,
@@ -779,6 +1021,30 @@ pub(in crate::patch::keypoint_subpixel) fn core_value_with_jg(
     img_scratch: &mut ImageF32WithGrad,
     progress: &Progress<'_>,
 ) -> Result<bool, PhotographReadError> {
+    let tile = match source {
+        CoreSource::Surface(heights) => {
+            return render_surface_core_with_jg(
+                patch,
+                heights,
+                view,
+                regions,
+                au,
+                av,
+                wpp_u,
+                wpp_v,
+                resolution,
+                sampler,
+                support,
+                channels,
+                g,
+                jg_u,
+                jg_v,
+                img_scratch,
+                progress,
+            );
+        }
+        CoreSource::Plane(tile) => tile,
+    };
     if let Some(tile) = tile {
         debug_assert_eq!(tile.channels, channels);
         match prof::GRAD_READ

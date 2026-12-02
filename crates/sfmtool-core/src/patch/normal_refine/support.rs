@@ -82,6 +82,24 @@ pub(in crate::patch) fn middle_span(resolution: u32) -> std::ops::Range<usize> {
 }
 
 impl Support {
+    /// The part of this support whose pixels `keep` accepts (`keep` takes a
+    /// linear `row * R + col` index), with the position in `pixels` of each
+    /// pixel it keeps, in order. Its weights are the kept pixels' own, and its
+    /// total weight is their sum.
+    pub(in crate::patch) fn subset(&self, keep: impl Fn(usize) -> bool) -> (Support, Vec<usize>) {
+        let positions: Vec<usize> = (0..self.pixels.len())
+            .filter(|&k| keep(self.pixels[k]))
+            .collect();
+        let weights: Vec<f64> = positions.iter().map(|&k| self.weights[k]).collect();
+        let support = Support {
+            pixels: positions.iter().map(|&k| self.pixels[k]).collect(),
+            sqrt_weights: positions.iter().map(|&k| self.sqrt_weights[k]).collect(),
+            total_weight: weights.iter().sum(),
+            weights,
+        };
+        (support, positions)
+    }
+
     /// The positions in `pixels` that fall inside the grid's [`middle_span`]
     /// square, in order: the subset a middle ZNCC is read over.
     pub(in crate::patch) fn middle(&self, resolution: u32) -> Vec<usize> {
