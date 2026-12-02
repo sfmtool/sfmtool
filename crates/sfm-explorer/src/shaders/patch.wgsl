@@ -614,11 +614,10 @@ fn place_surface(
     let row_h = uxv * inv_det;
     let q = uniforms.camera_pos - centre;
     let p_cam = vec3<f32>(dot(q, row_s), dot(q, row_t), dot(q, row_h));
-    // From at or below the lowest height every ray meets the surface's
-    // underside first, which is not drawn, as a surfel's back is not.
-    if p_cam.z <= in.height_min {
-        return surface_clipped();
-    }
+    // A camera below the lowest height is not a reason to skip the box: a ray
+    // from there can pass up through the underside, which the march does not
+    // draw, and then meet a part that rises more steeply than the ray, from
+    // above. That part faces the camera, so the box is drawn from every side.
     let lo = vec3<f32>(-1.0, -1.0, in.height_min - BOX_PADDING);
     let hi = vec3<f32>(1.0, 1.0, in.height_max + BOX_PADDING);
 

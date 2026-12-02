@@ -474,6 +474,168 @@ fn the_march_passes_through_excluded_texels_as_the_core_reads_them() {
     assert!(worst < 2e-4, "the march's hit is {worst} off the walk's");
 }
 
+/// The lines of `place_surface` that choose which faces of a box are drawn,
+/// which `box_draw` below mirrors.
+#[test]
+fn the_patch_shader_declares_the_box_faces_this_module_mirrors() {
+    for line in [
+        "let lo = vec3<f32>(-1.0, -1.0, in.height_min - BOX_PADDING);",
+        "let hi = vec3<f32>(1.0, 1.0, in.height_max + BOX_PADDING);",
+        "let inside = all(p_cam >= lo - margin) && all(p_cam <= hi + margin);",
+        "let a = face / 2u;",
+        "let side = face % 2u;",
+        "let beyond = select(p_cam[a] < lo[a], p_cam[a] > hi[a], side == 1u);",
+    ] {
+        assert!(
+            SHADER.lines().any(|l| l.trim() == line),
+            "patch.wgsl does not declare `{line}`"
+        );
+    }
+}
+
+/// `place_surface` drops a box's vertex for these reasons alone: the patch is
+/// not marched in this draw, its frame is degenerate, the camera is inside
+/// the box and the face is not the quad, or the camera is not beyond the face.
+/// None of them is the camera's height, so a box is drawn from below as from
+/// above: a ray from below the surface can still meet it from above.
+#[test]
+fn the_box_is_dropped_only_where_no_ray_from_the_camera_can_hit() {
+    let start = SHADER.find("fn place_surface(").expect("place_surface");
+    let end = start + SHADER[start..].find("\n}\n").expect("its end");
+    let lines: Vec<&str> = SHADER[start..end].lines().map(str::trim).collect();
+    let guards: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| **l == "return surface_clipped();")
+        .map(|(i, _)| {
+            *lines[..i]
+                .iter()
+                .rev()
+                .find(|l| l.starts_with("if "))
+                .expect("a guard")
+        })
+        .collect();
+    assert_eq!(
+        guards,
+        [
+            "if in.measured == 0u || recon.patch_surfaces == 0u || in.w == 0.0",
+            "if area <= 0.0 {",
+            "if face != 0u {",
+            "if !beyond {",
+        ],
+    );
+}
+
+/// How `place_surface` draws a box for a camera at `p_cam` in patch
+/// coordinates.
+#[derive(Debug, PartialEq)]
+enum BoxDraw {
+    /// The camera is inside the box, or within `margin` of it: the box is
+    /// replaced by a quad just past the near plane, and every ray starts its
+    /// march at the camera.
+    Inside,
+    /// The faces drawn, in the shader's order: face `2 a + side` lies on axis
+    /// `a`, at `lo` for side 0 and at `hi` for side 1.
+    Faces([bool; 6]),
+}
+
+/// `place_surface`'s choice of faces, for the box `lo` to `hi` and the margin
+/// within which the camera counts as inside it.
+fn box_draw(p_cam: [f32; 3], lo: [f32; 3], hi: [f32; 3], margin: [f32; 3]) -> BoxDraw {
+    if (0..3).all(|k| p_cam[k] >= lo[k] - margin[k] && p_cam[k] <= hi[k] + margin[k]) {
+        return BoxDraw::Inside;
+    }
+    BoxDraw::Faces(std::array::from_fn(|face| {
+        let (a, side) = (face / 2, face % 2);
+        if side == 1 {
+            p_cam[a] > hi[a]
+        } else {
+            p_cam[a] < lo[a]
+        }
+    }))
+}
+
+/// Where the ray `camera + σ d` enters the box `lo` to `hi`, and the face it
+/// enters through, numbered as in [`BoxDraw::Faces`].
+fn box_entry(camera: [f32; 3], d: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> ([f32; 3], usize) {
+    let (mut s_in, mut face) = (f32::NEG_INFINITY, 0);
+    for k in 0..3 {
+        let (t1, t2) = ((lo[k] - camera[k]) / d[k], (hi[k] - camera[k]) / d[k]);
+        if t1.min(t2) > s_in {
+            s_in = t1.min(t2);
+            face = 2 * k + usize::from(d[k] < 0.0);
+        }
+    }
+    (std::array::from_fn(|k| camera[k] + s_in * d[k]), face)
+}
+
+/// A camera below the surface's lowest height still sees a part that rises
+/// more steeply than its ray. The field is flat at -0.5 across most of the
+/// square and climbs to 0.9 toward +s, a slope of 2.8 half-extents per unit
+/// of s. Each ray below rises at less than that, starts under the lowest
+/// height, and meets the climb from above: one after passing up through the
+/// flat part's underside, one after entering through the side of the box
+/// above the flat part, and one from a camera close enough to count as inside
+/// the box. The box is drawn for each, through the face the ray enters by, and
+/// the march from there hits where the brute walk does.
+#[test]
+fn a_camera_below_the_surface_sees_a_steep_rise_from_above() {
+    const R: usize = 8;
+    let column = [-0.5, -0.5, -0.5, -0.5, -0.5, 0.2, 0.9, 0.9];
+    let codes: Vec<i8> = (0..R * R)
+        .map(|i| sfmtool_sfmr_format::encode_patch_height(column[i % R]).expect("in range"))
+        .collect();
+    let heights = PatchSurfaceHeights::from_codes(&codes, R).expect("a field");
+    let low = codes
+        .iter()
+        .map(|&c| height_of_code(c))
+        .fold(f32::INFINITY, f32::min);
+    let high = codes
+        .iter()
+        .map(|&c| height_of_code(c))
+        .fold(f32::NEG_INFINITY, f32::max);
+    let (lo, hi) = ([-1.0, -1.0, low - 1e-3], [1.0, 1.0, high + 1e-3]);
+    let near = [0.05; 3];
+
+    for (camera, target, entering) in [
+        // Up through the underside of the flat part: the bottom face.
+        ([-0.8, 0.1, -1.2], [0.2, 0.1, 0.0], Some(4)),
+        // Through the side of the box at s = -1, above the flat part.
+        ([-3.0, 0.1, -0.8], [0.6, 0.1, 0.6], Some(0)),
+        // From just under the box, inside its margin.
+        ([-0.8, 0.1, low - 0.03], [0.6, 0.1, 0.6], None),
+    ] {
+        assert!(camera[2] < low, "the camera is below the surface");
+        let d: [f32; 3] = std::array::from_fn(|k| target[k] - camera[k]);
+        let o = match (box_draw(camera, lo, hi, near), entering) {
+            (BoxDraw::Faces(faces), Some(face)) => {
+                let (o, entry_face) = box_entry(camera, d, lo, hi);
+                assert_eq!(
+                    entry_face, face,
+                    "the ray from {camera:?} enters by face {face}"
+                );
+                assert!(
+                    faces[face],
+                    "face {face} is drawn for {camera:?}: {faces:?}"
+                );
+                o
+            }
+            (BoxDraw::Inside, None) => camera,
+            (drawn, _) => panic!("the camera at {camera:?} draws {drawn:?}"),
+        };
+        let marched = march(&codes, R, o, d, (lo[2], hi[2]))
+            .unwrap_or_else(|| panic!("the ray from {camera:?} misses the rise"));
+        let (before, after) = brute_hit(&heights, o, d, 1e-4).expect("the walk's hit");
+        assert!(
+            (before - 2e-4..=after + 2e-4).contains(&(marched as f64)),
+            "the march hits at {marched}, the walk between {before} and {after}"
+        );
+        // The hit is on the climb, not on the flat part's underside.
+        let s = o[0] + marched * d[0];
+        assert!(s > 0.125, "the hit is at s = {s}, not on the climb");
+    }
+}
+
 /// A ray that starts below the surface and stays there finds nothing: only
 /// a crossing from above is a hit, so the underside is not drawn.
 #[test]
