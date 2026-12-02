@@ -424,7 +424,7 @@ where one side is off the photograph. This is chosen over an analytic
   would need this fallback anyway.
 - *It is accurate and cheap enough.* The projection is smooth over one grid
   px (a fraction of a source px to a few px), so the central difference's
-  error is third order in the step, far below the map's own `f32` rounding
+  error is second order in the step, far below the map's own `f32` rounding
   (about `10⁻⁴` of a px on a 4000 px photograph, relative error of order
   `10⁻⁴`). An error in `D_k` only turns the Gauss-Newton step; every step is
   accepted on the value's score, so it cannot make a view worse. The four
@@ -476,7 +476,10 @@ Points re-triangulates them it falls on two of the four (median −0.006 to
 +0.003 px). On a synthetic relief from a ray-caster (pink-noise albedo,
 heights of RMS 0.05 half-extents) with the masked-plane surface, keypoints
 refined from their exact projections end a median of 0.213 px from them
-through the surface and 0.237 px on the flat square. A unit test with the
+through the surface and 0.237 px on the flat square; refined from 0.5 px
+off them, they end 0.22 px from them either way, so with the masked-plane
+heights the surface places keypoints no closer to the
+truth. A unit test with the
 true heights ([surface_tests.rs](../../../crates/sfmtool-core/src/patch/keypoint_subpixel/surface_tests.rs)) recovers 0.5 px offsets to within 0.004 px
 through the surface where the flat square leaves 0.3 to 0.55 px. The cost of
 `refine_keypoints` on the measured copies is 1.45× (dino) to 2.8× (Kerry
