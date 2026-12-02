@@ -300,11 +300,11 @@ def test_bad_input_raises(measured):
 UNMEASURED = [3, 60, 120]
 
 
-def _keypoints(recon, images, kernel, resolution):
+def _keypoints(recon, images, kernel, resolution, **options):
     """Run ``kernel`` (a ``PatchCloud`` keypoint method's name) over
-    ``MEASURED`` and ``UNMEASURED`` at ``resolution``, each view seeded at its
-    stored keypoint and aligned to the point's stored reference, and give
-    each point's views and keypoints."""
+    ``MEASURED`` and ``UNMEASURED`` at ``resolution`` with ``options``, each
+    view seeded at its stored keypoint and aligned to the point's stored
+    reference, and give each point's views and keypoints."""
     offsets = np.concatenate([[0], np.cumsum(recon.observation_counts)]).astype(int)
     keypoints = recon.keypoints_xy
     track_images = recon.track_image_indexes
@@ -324,6 +324,7 @@ def _keypoints(recon, images, kernel, resolution):
         point_indexes=points,
         patch_keypoints=seeds,
         reference_images=references,
+        **options,
     )
     return {
         int(d["point_index"]): (np.asarray(d["views"]), np.asarray(d["keypoints"]))
@@ -331,7 +332,7 @@ def _keypoints(recon, images, kernel, resolution):
     }
 
 
-def _assert_follows_surfaces(measured, kernel):
+def _assert_follows_surfaces(measured, kernel, **options):
     """At the surface's resolution, ``kernel`` places each measured point's
     keypoints elsewhere than it does with the surfaces dropped, and each
     unmeasured point's exactly where it does; at another resolution it
@@ -341,8 +342,8 @@ def _assert_follows_surfaces(measured, kernel):
     assert not recon.patch_surface_status[UNMEASURED].any()
     flat, _ = recon.drop_patch_surfaces()
     r = recon.patch_surface_resolution
-    through = _keypoints(recon, images, kernel, r)
-    plain = _keypoints(flat, images, kernel, r)
+    through = _keypoints(recon, images, kernel, r, **options)
+    plain = _keypoints(flat, images, kernel, r, **options)
     for p in MEASURED:
         (views, kps), (plain_views, plain_kps) = through[p], plain[p]
         assert views.shape != plain_views.shape or not np.array_equal(kps, plain_kps), p
@@ -350,8 +351,8 @@ def _assert_follows_surfaces(measured, kernel):
         np.testing.assert_array_equal(through[p][0], plain[p][0])
         np.testing.assert_array_equal(through[p][1], plain[p][1])
     other = r // 2
-    elsewhere = _keypoints(recon, images, kernel, other)
-    plain_elsewhere = _keypoints(flat, images, kernel, other)
+    elsewhere = _keypoints(recon, images, kernel, other, **options)
+    plain_elsewhere = _keypoints(flat, images, kernel, other, **options)
     for p in MEASURED + UNMEASURED:
         np.testing.assert_array_equal(elsewhere[p][0], plain_elsewhere[p][0])
         np.testing.assert_array_equal(elsewhere[p][1], plain_elsewhere[p][1])
@@ -361,3 +362,18 @@ def test_refine_keypoints_follows_the_surfaces_at_their_resolution(measured):
     """``PatchCloud.refine_keypoints`` renders a measured point's views through
     the surface each observation sees, only at the surface's own resolution."""
     _assert_follows_surfaces(measured, "refine_keypoints")
+
+
+def test_localize_keypoints_follows_the_surfaces_at_their_resolution(measured):
+    """``PatchCloud.localize_keypoints`` reads a measured point's sub-pixel
+    step through the surface each observation sees, only at the surface's own
+    resolution. Its gates are off, so every view of a point is kept and placed
+    in both runs."""
+    _assert_follows_surfaces(
+        measured,
+        "localize_keypoints",
+        max_shift_px=1e9,
+        min_relative_zncc=0.0,
+        min_absolute_zncc=0.0,
+        max_member_zncc_self_similarity_radius=0.0,
+    )
