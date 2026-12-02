@@ -28,8 +28,9 @@ pub static TOTAL: Phase = Phase::new("localize_total");
 /// caller names the reference, else the reference-view rule over the renders
 /// at the starting keypoints. Its renders are timed here, not in [`RENDER`].
 pub static REFERENCE: Phase = Phase::new("reference");
-/// Per-view context tile render (`render_context`), one per view, and the
-/// reference's own tile.
+/// The localizer's renders (`render_context`): each view's context tile, the
+/// reference's own tile, the agreement gates' tiles, and, for a measured
+/// point, the sub-pixel step's renders through the surface.
 pub static RENDER: Phase = Phase::new("render_context");
 /// Sub-phase of [`RENDER`]: `WarpMap::from_patch` -- the per-pixel camera
 /// projection of the context tile.
