@@ -107,7 +107,16 @@ def _keypoints(track):
 
 
 def _check_common(report, before, after):
-    assert set(report) == {"normal", "estimate", "tilt", "evaluate", "text"}
+    assert set(report) == {
+        "normal",
+        "estimate",
+        "tilt",
+        "evaluate",
+        "surface_discarded",
+        "text",
+    }
+    # The value holds no patch surface, so there is none to discard.
+    assert report["surface_discarded"] is False
     np.testing.assert_allclose(report["normal"], _normal(after), atol=1e-9)
     np.testing.assert_allclose(report["tilt"]["normal"], report["normal"])
     assert report["evaluate"]["stage"] == "track"

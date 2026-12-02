@@ -83,7 +83,8 @@ def _summary(report: dict, method: str) -> str:
     """The one-line ``xform`` summary of a refinement's report.
 
     The figures after the turned count and the reasons a normal was left
-    unchanged are those of ``method``'s step.
+    unchanged are those of ``method``'s step. The measured patch surfaces the
+    step discarded are counted where there are any.
     """
     line = f"  Turned {report['turned']} of {report['read']} normals"
     if method == "masked_plane":
@@ -124,6 +125,12 @@ def _summary(report: dict, method: str) -> str:
             f"{report['weak_turn']} large turn on weak evidence"
         )
     line += f", {report['kept']} refused or with no bitmap"
+    discarded = report["discarded_surfaces"]
+    if discarded:
+        # The grown-plane and pairwise-flow normals measure no surface, so a
+        # measured point they answered for is left its flat square.
+        noun = "surface" if discarded == 1 else "surfaces"
+        line += f"; {discarded} measured patch {noun} discarded"
     if report["at_infinity"]:
         line += f"; {report['at_infinity']} at infinity skipped"
     return line

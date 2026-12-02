@@ -36,6 +36,13 @@ with the questions about its settings and rules that are still open. The
 measurements behind its design and defaults are in
 [pairwise-flow-normal-measurements.md](pairwise-flow-normal-measurements.md).
 
+It measures no patch surface. In a reconstruction that holds patch surfaces,
+the track it gives back carries the flat square of the frame it answered with,
+unmeasured, in place of a measured surface, and its bitmap and readings are
+that square's, also where the normal is undetermined or unstable and left as
+it was; its report's `surface_discarded` says so
+([editable-track.md](editable-track.md) § "Estimating the normal").
+
 Builds on: [../features/optical-flow.md](../features/optical-flow.md), the DIS
 optical flow it reads; [../camera/image-warping.md](../camera/image-warping.md)
 § "Choosing the sampler per view", the sampler its crops are rendered with.

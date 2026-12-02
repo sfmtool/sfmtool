@@ -69,6 +69,7 @@ use super::super::track::EditableTrack;
 use super::grid_plane::{working_side, MAX_WORKING_RESOLUTION, MIN_WORKING_RESOLUTION};
 use super::{
     normal_preconditions, patch_frame_of, turn_and_read, NormalError, NormalEstimate, NormalReport,
+    TurnSurface,
 };
 
 mod combine;
@@ -941,6 +942,29 @@ pub fn grown_plane_normal(
     options: &GrownPlaneNormalOptions,
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, NormalReport), NormalError> {
+    grown_plane_turning(
+        track,
+        edited,
+        images,
+        pool,
+        options,
+        TurnSurface::Flat,
+        progress,
+    )
+}
+
+/// [`grown_plane_normal`], with what the turn does to the patch surface the
+/// track carries given: the masked-plane normal's Grown Plane stage keeps it
+/// ([`TurnSurface::Carried`]), since that step states its own surface.
+pub(super) fn grown_plane_turning(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+    images: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    options: &GrownPlaneNormalOptions,
+    surface: TurnSurface,
+    progress: &Progress<'_>,
+) -> Result<(EditableTrack, NormalReport), NormalError> {
     check_views(edited, images)?;
     normal_preconditions(track)?;
     check_observation_views(track, images)?;
@@ -1010,6 +1034,7 @@ pub fn grown_plane_normal(
             patch_frame.normal(),
             NormalEstimate::GrownPlane(Box::new(sequence)),
             &options.fit,
+            surface,
             &turn,
         );
     };
@@ -1151,6 +1176,7 @@ pub fn grown_plane_normal(
             patch_frame.normal(),
             NormalEstimate::GrownPlane(Box::new(sequence)),
             &options.fit,
+            surface,
             &turn,
         );
     };
@@ -1188,6 +1214,7 @@ pub fn grown_plane_normal(
             patch_frame.normal(),
             NormalEstimate::GrownPlane(Box::new(sequence)),
             &options.fit,
+            surface,
             &turn,
         );
     }
@@ -1207,6 +1234,7 @@ pub fn grown_plane_normal(
         normal,
         NormalEstimate::GrownPlane(Box::new(sequence)),
         &options.fit,
+        surface,
         &turn,
     )
 }

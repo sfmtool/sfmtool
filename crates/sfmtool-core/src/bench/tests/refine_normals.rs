@@ -4,8 +4,9 @@
 //! Refining every finite point's normal: each turned point's answer is the
 //! bench's Grown Plane Normal and Commit of it, its centre and its keypoints
 //! do not move, a point at infinity is skipped and counted, a point the step
-//! leaves unchanged
-//! or refuses keeps every column it had, held and ranged points are refined
+//! leaves unchanged or refuses keeps every column it had, a measured patch
+//! surface is discarded wherever a step that measures none answers, and
+//! kept where it refuses, held and ranged points are refined
 //! and keep their constraint, and the run reports its points, can be
 //! cancelled and refuses what it cannot refine.
 //!
@@ -330,21 +331,7 @@ fn a_flat_wall_turns_nothing_and_every_point_keeps_its_columns() {
 #[test]
 fn a_point_with_one_observation_is_refused_and_left_as_it_was() {
     let scene = plane_scene();
-    let mut recon = tilted_value(&scene, &three_points(), 25.0);
-    // Point 0 keeps only its first observation.
-    let n = scene.len();
-    let keep: Vec<usize> = (0..recon.point_set.tracks.len())
-        .filter(|&row| row == 0 || row >= n)
-        .collect();
-    let set = &mut recon.point_set;
-    set.tracks = keep.iter().map(|&row| set.tracks[row]).collect();
-    let Some(keypoints_xy) = set.keypoints_xy.as_mut() else {
-        panic!("embedded_patches");
-    };
-    *keypoints_xy = keypoints_xy.select(ndarray::Axis(0), &keep);
-    set.observation_counts[0] = 1;
-    set.observation_confidence = Some(vec![200; keep.len()]);
-    recon.rebuild_derived_fields();
+    let recon = with_one_observation(tilted_value(&scene, &three_points(), 25.0), scene.len());
 
     let (out, report) = refine_over(&scene, &recon);
     assert_eq!(
@@ -1198,6 +1185,7 @@ fn a_masked_fit_is_a_turn_when_it_stepped_whatever_ended_it() {
             unchanged: false,
             by,
         },
+        surface_discarded: false,
     };
     let report = RefineNormalsReport {
         points: [
@@ -1571,43 +1559,249 @@ fn each_turned_bitmap_is_the_render_of_the_frame_the_value_stores() {
     );
 }
 
-/// A turned point's measured patch is resampled into its new frame and stays
-/// measured, an unmeasured one stays unmeasured, and a point the run leaves
-/// as it was keeps its rows.
-#[test]
-fn a_turned_point_has_its_patch_surface_resampled_and_an_unturned_one_keeps_it() {
-    use crate::reconstruction::data::test_support::{
-        assert_carried_in_place, with_test_patch_surface, CarryCounts,
+/// Point 0 of `recon` keeping only its first observation of the `n` images,
+/// so the step refuses it.
+fn with_one_observation(mut recon: SfmrReconstruction, n: usize) -> SfmrReconstruction {
+    let keep: Vec<usize> = (0..recon.point_set.tracks.len())
+        .filter(|&row| row == 0 || row >= n)
+        .collect();
+    let set = &mut recon.point_set;
+    set.tracks = keep.iter().map(|&row| set.tracks[row]).collect();
+    let Some(keypoints_xy) = set.keypoints_xy.as_mut() else {
+        panic!("embedded_patches");
     };
-    use crate::reconstruction::PatchFrameEdit;
-    let scene = plane_scene();
-    let mut recon = tilted_value(&scene, &three_points(), 25.0);
-    with_test_patch_surface(&mut recon, BITMAP_R);
-    let (out, report) = refine_over(&scene, &recon);
-    assert_eq!(report.turned(), 3, "{report:?}");
-    let counts =
-        assert_carried_in_place(&recon.point_set, &out.point_set, PatchFrameEdit::Compared);
+    *keypoints_xy = keypoints_xy.select(ndarray::Axis(0), &keep);
+    set.observation_counts[0] = 1;
+    set.observation_confidence = Some(vec![200; keep.len()]);
+    recon.rebuild_derived_fields();
+    recon
+}
+
+/// The bitmaps a writer renders for `recon`'s points from their stored
+/// references, and the readings it takes against them, under the options of
+/// `recon`'s readings column.
+fn fresh_render_and_read(
+    scene: &Scene,
+    recon: &SfmrReconstruction,
+) -> (
+    ndarray::Array4<u8>,
+    Vec<crate::reconstruction::ObservationReading>,
+) {
+    use crate::patch::cloud::PatchCloud;
+    use crate::patch::observation_reading::{read_cloud_observations, sampler_of_options};
+    use crate::patch::stored_bitmap::{render_patch_cloud_bitmaps, UnreferencedPoints};
+    let views = scene.views();
+    let wrapped: Vec<_> = views.iter().copied().map(Some).collect();
+    let cloud = PatchCloud::from_stored_patch_frames(recon)
+        .unwrap()
+        .expect("framed");
+    let options = recon
+        .point_set
+        .observation_readings
+        .as_ref()
+        .expect("read")
+        .options;
+    let sampler = sampler_of_options(&options);
+    let pool = RegionPool::for_kernel_call();
+    let rendered = render_patch_cloud_bitmaps(
+        &cloud,
+        recon,
+        &wrapped,
+        &pool,
+        &crate::patch::keypoint_subpixel::KeypointSubpixelParams {
+            resolution: BITMAP_R as u32,
+            sampler,
+            ..Default::default()
+        },
+        UnreferencedPoints::Skip,
+        None,
+        &Progress::none(),
+    )
+    .expect("rendered");
+    let mut with_bitmaps = recon.clone();
+    with_bitmaps.point_set.patch_bitmaps_y_x_rgba = Some(Arc::new(rendered.bitmaps.clone()));
+    let read = read_cloud_observations(
+        &cloud,
+        &with_bitmaps,
+        &wrapped,
+        &pool,
+        options.resolution as usize,
+        sampler,
+        None,
+        &Progress::none(),
+    )
+    .expect("read");
+    (rendered.bitmaps, read.rows)
+}
+
+/// Assert that point `p` of `out` is unmeasured with its default rows, and
+/// that its bitmap and readings are those a writer renders and reads on its
+/// flat square.
+fn assert_flat_square(scene: &Scene, out: &SfmrReconstruction, p: usize) {
+    use crate::reconstruction::data::test_support::{default_rows, surface_rows, surface_status};
+    use sfmtool_sfmr_format::PatchSurfaceStatus;
+    let set = &out.point_set;
+    set.validate_patch_surface().expect("valid");
     assert_eq!(
-        counts,
-        CarryCounts {
-            resampled: 2,
-            stayed_unmeasured: 1,
-            ..CarryCounts::default()
-        }
+        surface_status(set, p),
+        PatchSurfaceStatus::Unmeasured,
+        "point {p}"
+    );
+    assert_eq!(surface_rows(set, p), default_rows(set, p), "point {p}");
+    let (bitmaps, readings) = fresh_render_and_read(scene, out);
+    let stored = set.patch_bitmaps_y_x_rgba.as_deref().expect("bitmaps");
+    assert_eq!(
+        stored.index_axis(ndarray::Axis(0), p),
+        bitmaps.index_axis(ndarray::Axis(0), p),
+        "point {p}: the bitmap"
+    );
+    let run = set.observation_offsets[p]..set.observation_offsets[p + 1];
+    assert_eq!(
+        set.observation_readings.as_ref().expect("read").rows[run.clone()],
+        readings[run],
+        "point {p}: the readings"
+    );
+}
+
+/// A step that measures no surface discards a measured point's surface
+/// wherever it answers: a measured point the grown plane normal turns is
+/// written unmeasured, with the default rows and the bitmap and readings a
+/// writer gives its flat square, and is reported; an unmeasured point stays
+/// unmeasured, and a measured point the step refuses keeps its rows and
+/// every other column.
+#[test]
+fn a_turned_measured_point_is_left_unmeasured_on_its_flat_square() {
+    use crate::reconstruction::data::test_support::{
+        surface_rows, surface_status, with_test_patch_surface,
+    };
+    use sfmtool_sfmr_format::PatchSurfaceStatus;
+    let scene = plane_scene();
+    let mut recon = with_one_observation(tilted_value(&scene, &three_points(), 25.0), scene.len());
+    recon.point_set.reference_observations = Some(vec![0; 3]);
+    with_test_patch_surface(&mut recon, BITMAP_R);
+    for p in 0..2 {
+        assert_eq!(
+            surface_status(&recon.point_set, p),
+            PatchSurfaceStatus::Measured
+        );
+    }
+    let (out, report) = refine_over(&scene, &recon);
+    assert_eq!(
+        outcome_of(&report, 0),
+        &RefineNormalsOutcome::NotRefined(NormalError::TooFewObservations(1))
+    );
+    assert_eq!(report.turned(), 2, "{report:?}");
+    assert_eq!(report.discarded_surfaces(), 1, "{report:?}");
+    let discarded: Vec<bool> = report.points.iter().map(|p| p.surface_discarded).collect();
+    assert_eq!(discarded, [false, true, false]);
+
+    // The refused point keeps its measured rows and its record.
+    assert_eq!(
+        surface_status(&out.point_set, 0),
+        PatchSurfaceStatus::Measured
+    );
+    assert_eq!(
+        surface_rows(&out.point_set, 0),
+        surface_rows(&recon.point_set, 0)
+    );
+    assert!(record_of(&recon, 0).agrees_with(&record_of(&out, 0)));
+    // The measured point turned is unmeasured on its flat square, and the
+    // unmeasured one stays unmeasured.
+    assert!(degrees(frame_normal(&out, 1), truth()) < 2.0);
+    assert_flat_square(&scene, &out, 1);
+    assert_eq!(
+        surface_status(&out.point_set, 2),
+        PatchSurfaceStatus::Unmeasured
     );
 
-    let flat = Scene::looking_at(&wide_centres(), WORLD, camera(), |_, _| 127.5);
-    let mut recon = tilted_value(&flat, &three_points(), 15.0);
+    // The pairwise-flow normal, the run's other step that measures no
+    // surface, does the same.
+    let (out, report) = refine_by_flow(&scene, &recon, &PairwiseFlowNormalOptions::default(), &[1]);
+    assert_eq!(report.turned(), 1, "{report:?}");
+    assert_eq!(report.discarded_surfaces(), 1, "{report:?}");
+    assert_flat_square(&scene, &out, 1);
+}
+
+/// A step that answers and leaves the normal as it was still discards a
+/// measured point's surface: on the flat wall the grown plane normal turns
+/// nothing, and each measured point is written unmeasured in the frame it
+/// had, with its keypoints, the default rows and its flat square's bitmap
+/// and readings, while the unmeasured point keeps every column it had. The
+/// bench's step answers the same way.
+#[test]
+fn a_measured_point_whose_normal_is_left_unchanged_is_left_unmeasured() {
+    use crate::reconstruction::data::test_support::with_test_patch_surface;
+    let scene = Scene::looking_at(&wide_centres(), WORLD, camera(), |_, _| 127.5);
+    let mut recon = tilted_value(&scene, &three_points(), 15.0);
+    recon.point_set.reference_observations = Some(vec![0; 3]);
     with_test_patch_surface(&mut recon, BITMAP_R);
-    let (out, report) = refine_over(&flat, &recon);
+    let (out, report) = refine_over(&scene, &recon);
     assert_eq!(report.turned(), 0, "{report:?}");
-    let counts =
-        assert_carried_in_place(&recon.point_set, &out.point_set, PatchFrameEdit::Compared);
+    assert_eq!(report.none_joined(), 3, "{report:?}");
+    assert_eq!(report.discarded_surfaces(), 2, "{report:?}");
+    assert_eq!(out.point_set.keypoints_xy(), recon.point_set.keypoints_xy());
+    for p in 0..2 {
+        assert_eq!(
+            out.point_set.stored_patch_frame(p),
+            recon.point_set.stored_patch_frame(p),
+            "point {p}: the frame is kept"
+        );
+        assert_flat_square(&scene, &out, p);
+    }
+    assert!(record_of(&recon, 2).agrees_with(&record_of(&out, 2)));
+
+    let edited = EditedReconstruction::new(Arc::new(recon));
+    let track = track_of_point(&edited, 0, None).expect("a live point");
+    let (turned, step) = grown_plane_normal(
+        &track,
+        &edited,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &GrownPlaneNormalOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the step answers");
+    let NormalEstimate::GrownPlane(sequence) = &step.estimate else {
+        panic!("a grown-plane estimate");
+    };
+    assert_eq!(sequence.outcome, GrownPlaneOutcome::NoneJoined);
+    assert!(step.surface_discarded, "{step}");
+    let carried = turned
+        .track()
+        .and_then(|p| p.patch_surface_in_frame())
+        .expect("a surface");
     assert_eq!(
-        counts,
-        CarryCounts {
-            unchanged: 3,
-            ..CarryCounts::default()
-        }
+        carried.status,
+        sfmtool_sfmr_format::PatchSurfaceStatus::Unmeasured
+    );
+}
+
+/// A value whose every point is unmeasured is refined as one that holds no
+/// patch surface: the same report, frames, bitmaps, colours, keypoints and
+/// readings, with no surface discarded and every point still unmeasured.
+#[test]
+fn unmeasured_points_are_refined_as_points_with_no_surface() {
+    use crate::reconstruction::data::test_support::{default_rows, surface_rows};
+    let scene = plane_scene();
+    let plain = tilted_value(&scene, &three_points(), 25.0);
+    let surfaced = super::scene::with_unmeasured_surfaces(plain.clone(), BITMAP_R);
+    let (a, report_a) = refine_over(&scene, &plain);
+    let (b, report_b) = refine_over(&scene, &surfaced);
+    assert_eq!(report_a, report_b);
+    assert_eq!(report_b.discarded_surfaces(), 0);
+    assert_eq!(report_b.turned(), 3, "{report_b:?}");
+    let (a, b) = (&a.point_set, &b.point_set);
+    assert_eq!(a.patch_u_halfvec_xyz, b.patch_u_halfvec_xyz);
+    assert_eq!(a.patch_v_halfvec_xyz, b.patch_v_halfvec_xyz);
+    assert_eq!(a.patch_bitmaps_y_x_rgba, b.patch_bitmaps_y_x_rgba);
+    assert_eq!(a.keypoints_xy(), b.keypoints_xy());
+    assert_eq!(a.reference_observations, b.reference_observations);
+    for p in 0..3 {
+        assert_eq!(a.points[p].color, b.points[p].color);
+        assert_eq!(surface_rows(b, p), default_rows(b, p));
+    }
+    assert_eq!(
+        a.observation_readings.as_ref().expect("read").rows,
+        b.observation_readings.as_ref().expect("read").rows
     );
 }

@@ -59,7 +59,7 @@ use super::super::steps::tilt_patch;
 use super::super::track::EditableTrack;
 use super::{
     normal_preconditions, patch_frame_of, perpendicular_part, turn_and_read, NormalError,
-    NormalEstimate, NormalReport,
+    NormalEstimate, NormalReport, TurnSurface,
 };
 
 mod detail;
@@ -577,6 +577,7 @@ pub fn grid_plane_normal(
         normal,
         NormalEstimate::GridPlaneCells(Box::new(report)),
         &options.fit,
+        TurnSurface::Flat,
         progress,
     )
 }

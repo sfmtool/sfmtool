@@ -1180,7 +1180,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           patch surfaces masked_plane also measures the patch's surface, its \
                           report ends with what it measured, and the track carries the surface \
                           (get_bench_track's stage_data.patch_surface) to commit_bench_track, \
-                          which writes it. Every method's turn stops \
+                          which writes it. Every other method measures no surface: on a track \
+                          that carries a measured surface it leaves the patch its flat square, \
+                          unmeasured, also where it leaves the normal unchanged, and its report \
+                          ends saying the measured surface was discarded. Every method's turn stops \
                           where any observation's camera would see the patch past the tilt \
                           cap, and the step ends by rendering its bitmap again and reading \
                           the track back. Refused at the cluster stage, at infinity, and with fewer \

@@ -422,7 +422,7 @@ def xform(ctx, input_path, output_path, **kwargs):
     \b
     Optimization:
       --bundle-adjust [PARAMS]            Apply bundle adjustment (cameras=, cross=, principal_point=, image_*=, scanlines=)
-      --refine-normals [method=NAME]      Turn each patch to its grown-plane or pairwise-flow normal (reads source images)
+      --refine-normals [method=NAME]      Turn each patch to its grown-plane, pairwise-flow or masked-plane normal (reads source images)
       --refine-keypoints [PARAMS]         Refine per-observation keypoints to sub-pixel (reads source images)
       --localize-keypoints [PARAMS]       Cross-view keypoint search; drops non-registering views (reads source images)
 

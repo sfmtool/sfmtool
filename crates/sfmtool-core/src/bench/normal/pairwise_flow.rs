@@ -42,7 +42,7 @@ use super::super::fit::FitOptions;
 use super::super::track::EditableTrack;
 use super::{
     in_views_once, mean_view_direction, normal_preconditions, patch_frame_of, turn_and_read,
-    view_directions, NormalError, NormalEstimate, NormalReport,
+    view_directions, NormalError, NormalEstimate, NormalReport, TurnSurface,
 };
 
 pub(super) mod crops;
@@ -469,6 +469,7 @@ pub fn pairwise_flow_normal(
         answer.unwrap_or(given),
         NormalEstimate::PairwiseFlow(Box::new(report)),
         &options.fit,
+        TurnSurface::Flat,
         progress,
     )
 }

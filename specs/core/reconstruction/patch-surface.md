@@ -137,6 +137,17 @@ out of the surface
 after this carry, and a bench track it measured carries the surface to its
 commit, which states it in the record
 ([../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface)).
+Every other normal step (the finite-difference normal in both layouts, the
+grid plane normal, the grown plane normal and the pairwise-flow normal)
+measures no surface, and the heights a measured surface holds are stated
+against the plane such a step replaces. So wherever one of them answers, on
+the bench or in `bench::refine_normals`, it leaves a measured point
+unmeasured, the flat square of the frame it answered with, also where it
+leaves the normal as it was, and the bitmap and readings are rendered and
+read on that square
+([../bench/editable-track.md § Estimating the normal](../bench/editable-track.md#estimating-the-normal),
+[../bench/refine-normals.md § Writing the answers](../bench/refine-normals.md#writing-the-answers)).
+A step that refuses leaves the point as it was.
 Where every row and status comes out as it was, the new value shares the old
 one's columns.
 
@@ -318,7 +329,7 @@ render that follows a surface reads too
 ([../patch/patch-cloud.md § Through a patch surface](../patch/patch-cloud.md#through-a-patch-surface)).
 
 **The surface stays where it is.** A bundle adjustment, a retriangulation, a
-camera move, a refit and a normal step all leave a point with a new patch
+camera move and a refit all leave a point with a new patch
 frame and give no account of why it moved, and the routine sees only the old
 frame, the new frame and the old rows. It treats every such edit alike: the
 surface the old rows describe, each included texel at `C + s·u + t·v + h·e·n`
@@ -423,7 +434,8 @@ with its point:
 | `classify_points_at_infinity`, `materialize_points_at_infinity` | each point that crossed unmeasured |
 | `find_points_at_infinity` | every existing patch kept; an appended bearing unmeasured, with the default rows for it and its observations |
 | `to_embedded_patches` | each patch whose frame the conversion built again as it was kept, every other carried by the rule |
-| `refit_points`, `refine_normals` (and so Refine All Normals) | each point the run wrote with another frame carried by the rule, the rest kept |
+| `refit_points` | each point the run wrote with another frame carried by the rule, the rest kept |
+| `refine_normals` (and so Refine All Normals and `--refine-normals`) | each point the masked-plane normal turned as it measured it, measured or unmeasured; each measured point the grown-plane or pairwise-flow normal answered for, turned or not, unmeasured; every other point the run wrote with another frame carried by the rule, the rest kept |
 | Add Image to Tracks | every patch kept; each added observation the default row |
 | `EditedReconstruction::replace_point` (every bench commit, after Fit or a normal step, the overlay retriangulation, every viewer point edit) | rows the record states stored as stated, with the status it states ([edited-reconstruction.md](edited-reconstruction.md#the-patch-surface)); omitted rows carried by the rule from the replaced point's. A bench commit states the patch surface its track carries, carried by the rule from the frame it was read or measured in ([../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface)), and states none for a track that carries none |
 | `EditedReconstruction::add_point` | rows the record states stored as stated, with the status it states; omitted rows unmeasured, since nothing names the patch it continues. A bench commit of a new point states the surface its track carries, as above |
@@ -463,7 +475,10 @@ surface adds no case of its own:
   `--refine-normals`, Refine All Normals and `refit_points` write the same
   bitmap from the same steps, and then render each point the carry rule
   leaves measured again through its surface in its new frame, which gives
-  that bitmap again ([The stored readings](#the-stored-readings)).
+  that bitmap again ([The stored readings](#the-stored-readings)), and
+  `--refine-normals` and Refine All Normals render each point whose measured
+  surface the grown-plane or pairwise-flow normal discarded again on its flat
+  square.
 - **Kept**: every edit in the table above that moves patch frames without
   rendering keeps the bitmaps (`apply_se3_transform`, `bundle_adjust`,
   `move_camera`, `resect_images`, `retriangulate_points`, the conversions

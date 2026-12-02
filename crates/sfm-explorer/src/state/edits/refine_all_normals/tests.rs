@@ -265,6 +265,7 @@ fn the_entry_counts_what_happened_to_each_point() {
             .map(|(k, outcome)| RefinedNormal {
                 index: k as u32,
                 outcome,
+                surface_discarded: false,
             })
             .collect(),
     };
@@ -285,10 +286,12 @@ fn a_run_that_turned_nothing_says_so() {
             RefinedNormal {
                 index: 0,
                 outcome: RefineNormalsOutcome::AtInfinity,
+                surface_discarded: false,
             },
             RefinedNormal {
                 index: 1,
                 outcome: RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoneJoined),
+                surface_discarded: false,
             },
         ],
     };
@@ -300,8 +303,9 @@ fn a_run_that_turned_nothing_says_so() {
 }
 
 /// A pairwise-flow run's sentence names the points read from a single pair
-/// among the turned ones, and its undetermined and unstable points among
-/// those whose normal was left unchanged.
+/// among the turned ones, the measured patch surfaces it discarded, and its
+/// undetermined and unstable points among those whose normal was left
+/// unchanged.
 #[test]
 fn the_entry_names_the_pairwise_flow_outcomes() {
     let turned = |single_pair| RefineNormalsOutcome::Turned {
@@ -327,13 +331,17 @@ fn the_entry_names_the_pairwise_flow_outcomes() {
             .map(|(k, outcome)| RefinedNormal {
                 index: k as u32,
                 outcome,
+                // A measured point turned, and one whose normal was left
+                // unchanged, each left its flat square.
+                surface_discarded: k == 0 || k == 2,
             })
             .collect(),
     };
     assert_eq!(
         super::refine_summary(&report),
-        "2 of 5 finite points turned, 1 of them from a single pair, 3 points left their \
-         normal unchanged (2 undetermined, 1 unstable), median turn 6.0\u{b0}"
+        "2 of 5 finite points turned, 1 of them from a single pair, 2 measured patch \
+         surfaces discarded, 3 points left their normal unchanged (2 undetermined, \
+         1 unstable), median turn 6.0\u{b0}"
     );
 }
 
@@ -377,6 +385,7 @@ fn the_entry_names_the_masked_plane_outcomes() {
             .map(|(k, outcome)| RefinedNormal {
                 index: k as u32,
                 outcome,
+                surface_discarded: false,
             })
             .collect(),
     };

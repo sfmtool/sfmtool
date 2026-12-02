@@ -3083,6 +3083,25 @@ also refuses an observation naming an image `images` holds no view for, as
 `NormalError::Evaluate(EvaluateError::NoView { image })`, before it reads any
 view.
 
+**Only the masked-plane normal states a patch surface.** In a reconstruction
+that holds patch surfaces, the other four measure none, and the heights a
+measured surface holds are stated against the plane the step replaces. So
+wherever one of them answers, it gives the track it returns the unmeasured
+surface of the frame it turned the patch to, the flat square of that frame
+with the default rows, before it reads the track back: the bitmap and the
+readings are the flat square's, and `NormalReport::surface_discarded` says
+that a measured surface was discarded, which the step's sentence ends with
+("measured patch surface discarded, the patch is its flat square"). This
+holds where the step leaves the normal as it was, as the grid plane normal
+does when undetermined or unstable, the grown plane normal when no view
+joined or the turn is large on weak evidence, and the pairwise-flow normal
+when undetermined or unstable, since the step still answered which way the
+patch faces. A track that carries an unmeasured surface, or none, keeps it
+as it was. A refused step returns no track, so the track keeps its surface
+with everything else. The masked-plane normal states the surface it
+measured, and its Grown Plane stage keeps the surface the track carries,
+which the masked plane then replaces (§ "The patch surface").
+
 **`finite_difference_normal` reads the normal from where smaller pieces fit.**
 Along each of the patch's two in-plane axes it places `pieces` square pieces
 that together span the patch's side, neighbours overlapping by `overlap` of a
@@ -3446,14 +3465,17 @@ point's rows and status, and the bits of the first observation of each image,
 stated against its stored frame; `masked_plane_normal` puts the surface it
 measures there, measured, or unmeasured where it measured none, in the frame
 it turned the patch to ([masked-plane-normal.md](masked-plane-normal.md)
-§ "The measured patch surface"). A track built any other way (a cluster
+§ "The measured patch surface"); and each other normal step that answers
+puts there the unmeasured surface of the frame it turned the patch to, in
+place of a measured one (§ "Estimating the normal"). A track built any other way (a cluster
 upgraded, Track at Pixel, a split's second half) carries none, and a track
 over a reconstruction that holds none carries none.
 
-**No step that moves the patch touches the rows.** A tilt, a spin, a resize,
-a slide, a drag, a fit and every other normal step change the patch frame and
-leave the rows stated against the frame they were stated against; a
-duplicate carries them with everything else. They are read in the track's
+**No step that only moves the patch touches the rows.** A tilt, a spin, a
+resize, a slide, a drag and a fit change the patch frame and leave the rows
+stated against the frame they were stated against; a duplicate carries them
+with everything else. A normal step does more than move the patch: it
+answers which way the surface faces, so it states the rows itself, as above. They are read in the track's
 frame as it stands (`TrackPayload::patch_surface_in_frame`, through
 `TrackPatchSurface::in_frame`) by the rule every edit of a reconstruction
 follows, `carry_patch_surface_rows` and `carry_visibility_row`

@@ -158,6 +158,7 @@ def _report(**counts) -> dict:
         "grown_plane_only": 0,
         "no_masked_fit": 0,
         "measured_surfaces": 0,
+        "discarded_surfaces": 0,
         "kept": 0,
         "at_infinity": 0,
         "not_asked": 0,
@@ -197,6 +198,29 @@ def test_summary_with_nothing_turned_has_no_median_or_agreement():
         "  Turned 0 of 3 normals; left unchanged: 3 no view joined, "
         "0 large turn on weak evidence, 0 refused or with no bitmap"
     )
+
+
+def test_summary_counts_the_measured_surfaces_discarded():
+    line = _summary(
+        _report(
+            read=5,
+            turned=3,
+            none_joined=2,
+            discarded_surfaces=4,
+            at_infinity=1,
+            median_turn_deg=5.0,
+            mean_agreement=0.9,
+        ),
+        "grown_plane",
+    )
+    assert line == (
+        "  Turned 3 of 5 normals (median turn 5.0°, mean agreement 0.90; "
+        "0 low-confidence); left unchanged: 2 no view joined, "
+        "0 large turn on weak evidence, 0 refused or with no bitmap; "
+        "4 measured patch surfaces discarded; 1 at infinity skipped"
+    )
+    one = _summary(_report(read=1, turned=1, discarded_surfaces=1), "grown_plane")
+    assert one.endswith("; 1 measured patch surface discarded")
 
 
 def test_pairwise_flow_summary_reports_its_own_outcomes():

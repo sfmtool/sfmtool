@@ -171,7 +171,13 @@ def test_a_large_turn_on_weak_evidence_keeps_its_normal(sample, images):
         sample, images, point_indexes=[_WEAK_TURN_ROW], **_WEAK_TURN_OPTIONS
     )
     status = report["points"][_WEAK_TURN_ROW]
-    assert set(status) == {"index", "outcome", "turn_deg", "agreement"}
+    assert set(status) == {
+        "index",
+        "outcome",
+        "surface_discarded",
+        "turn_deg",
+        "agreement",
+    }
     assert status["outcome"] == "weak_turn"
     assert status["turn_deg"] >= _WEAK_TURN_OPTIONS["weak_turn_deg"]
     assert report["read"] == report["weak_turn"] == 1
@@ -321,6 +327,7 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
     assert set(turned) == {
         "index",
         "outcome",
+        "surface_discarded",
         "turn_deg",
         "unchanged",
         "single_pair",
@@ -355,7 +362,11 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
         point_indexes=[2],
         max_normal_from_mean_view_deg=20.0,
     )
-    assert report["points"][2] == {"index": 2, "outcome": "unstable"}
+    assert report["points"][2] == {
+        "index": 2,
+        "outcome": "unstable",
+        "surface_discarded": False,
+    }
     assert report["read"] == 1
     assert report["unstable"] == 1 and report["turned"] == 0
     np.testing.assert_array_equal(np.asarray(out.normals), before)
@@ -370,7 +381,11 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
         rounds=1,
         flow_patch_size=4096,
     )
-    assert report["points"][2] == {"index": 2, "outcome": "undetermined"}
+    assert report["points"][2] == {
+        "index": 2,
+        "outcome": "undetermined",
+        "surface_discarded": False,
+    }
     assert report["undetermined"] == 1
 
     # Every keyword of the step is taken; an empty list refines nothing.
@@ -386,7 +401,7 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
     measures no surface and adds none; no other point is touched. Given
     patch surfaces (every point unmeasured), the same run measures point 2's
     surface, which the returned value holds and a saved file of it
-    verifies."""
+    verifies; the grown plane normal run on that value then discards it."""
     recon = SfmrReconstruction.load(
         str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")
     )
@@ -399,6 +414,7 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
     assert set(turned) == {
         "index",
         "outcome",
+        "surface_discarded",
         "turn_deg",
         "unchanged",
         "grown_plane_turned",
@@ -459,6 +475,18 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
     assert (codes != -128).sum() == turned["included_texels"]
     path = tmp_path / "measured.sfmr"
     out.save(str(path), operation="test")
+    valid, errors = verify_sfmr(str(path))
+    assert valid, errors
+
+    # The grown plane normal measures no surface, so it discards the one
+    # point 2 holds and leaves the point unmeasured, with the default rows.
+    flat, report = refine_normals(out, images, point_indexes=[2])
+    assert report["points"][2]["surface_discarded"] is True
+    assert report["discarded_surfaces"] == 1
+    assert not np.asarray(flat.patch_surface_status).any()
+    assert not np.asarray(flat.patch_height_codes_y_x)[2].any()
+    path = tmp_path / "flat.sfmr"
+    flat.save(str(path), operation="test")
     valid, errors = verify_sfmr(str(path))
     assert valid, errors
 

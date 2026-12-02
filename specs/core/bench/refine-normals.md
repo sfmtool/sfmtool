@@ -15,7 +15,8 @@ points not on the list as they are. An option runs the pairwise-flow normal
 or the masked-plane normal as the per-point step instead (§ "Choosing the
 step"); in a reconstruction that holds patch surfaces, the masked-plane
 normal also measures each turned point's patch surface, which the point then
-holds.
+holds, while the other two measure none and leave a measured point they
+answer for unmeasured, its patch the flat square of its frame.
 
 It is what a reviewer wants when the patches of a reconstruction face the wrong
 way, for instance after a solve that stored each patch facing its cameras
@@ -78,6 +79,7 @@ pub struct RefineNormalsReport {
 pub struct RefinedNormal {
     pub index: u32, // in the input and in the returned value alike
     pub outcome: RefineNormalsOutcome,
+    pub surface_discarded: bool, // a measured patch surface the run discarded
 }
 
 pub enum RefineNormalsOutcome {
@@ -185,6 +187,11 @@ refit, it takes a list of the points to refine (below).
   not trust; for the pairwise-flow normal, undetermined says the photographs
   carry too little evidence about the tilt, unstable that the evidence does
   not settle (the glossary's **turned** / **undetermined** / **unstable**).
+- **`surface_discarded` is a field of the status, not an outcome.** Whether
+  a step that measures no surface discarded a measured patch surface is a
+  question about the point's data, which a `Turned` point and a
+  `LeftUnchanged` one can both answer yes to, so it sits beside the outcome
+  rather than doubling every outcome that can carry it.
 - **`NormalTurned` carries what each step found** where it turned the patch.
   The turn and whether the record was rewritten mean the same for either
   step, so they are `Turned`'s own fields; the views that joined, the low
@@ -254,6 +261,14 @@ Where the value holds no patch surface, it measures none and adds none: each
 point is turned to the masked fit's answer and written as the bench's Masked
 Plane Normal and Commit write it.
 
+The grown-plane and pairwise-flow normals measure no patch surface. In a
+value that holds patch surfaces, a measured point either step answers for,
+turned or left unchanged, is written unmeasured, its patch the flat square of
+the frame the step answered with (§ "Writing the answers"), as the bench's
+step leaves it ([editable-track.md](editable-track.md) § "Estimating the
+normal"). An unmeasured point stays unmeasured, and a point the step refuses
+keeps its surface with every other column.
+
 ### The report
 
 `RefineNormalsOutcome` says what the run did to one point:
@@ -289,19 +304,21 @@ Plane Normal and Commit write it.
     member cells, so no surface is read at its plane).
 - `LeftUnchanged(NoneJoined)`: no view joined the plane, or the reference-view
   rule found no reference, so there is no plane and no agreement. The point
-  keeps every column it had.
+  keeps every column it had, unless its measured patch surface was discarded
+  (below).
 - `LeftUnchanged(WeakTurn { turn_deg, agreement })`: a view joined, but the
   turn to the plane is large on weak evidence, so the step kept the normal.
   `agreement` is the joined views' at the plane found and not turned to, so it
   says how well they agree on that plane, not on the normal the point keeps.
-  The point keeps every column it had.
+  The point keeps every column it had, unless its measured patch surface was
+  discarded.
 - `LeftUnchanged(Undetermined)`: the pairwise-flow normal found too little
   evidence about the tilt (`PairwiseFlowOutcome::Undetermined`). The point
-  keeps every column it had.
+  keeps every column it had, unless its measured patch surface was discarded.
 - `LeftUnchanged(Unstable)`: the pairwise-flow normal's pairs are precise but
   disagree at every radius, or its answer is too far from the mean viewing
   direction (`PairwiseFlowOutcome::Unstable`). The point keeps every column
-  it had.
+  it had, unless its measured patch surface was discarded.
 - `LeftUnchanged(NoMaskedFit)`: the masked-plane normal found no plane: its
   Grown Plane stage left the normal as it was and its masked fit stopped
   before its first step, with too few member cells or no reference view. The
@@ -317,14 +334,20 @@ Plane Normal and Commit write it.
   did not look at it, and it keeps every column it had. A point at infinity
   not on the list is `NotAsked`.
 
+`RefinedNormal::surface_discarded` says the run discarded a measured patch
+surface the point held: the grown-plane or pairwise-flow normal answered for
+it, `Turned` or `LeftUnchanged`, and the point was written unmeasured. It is
+`false` for every other status and for the masked-plane normal, whose
+`surface` says what it measured.
+
 The counts are read off the statuses: `read` (every status but `AtInfinity`
 and `NotAsked`), `turned`, `unchanged`, `low_confidence` (of the points the
 grown plane turned), `single_pair` (of the points the pairwise-flow normal
 turned), `grown_plane_only` (of the points the masked-plane normal turned,
 those whose masked fit took no step), `measured_surfaces` (of the points the
 masked-plane normal turned, those it gave a measured patch surface; 0 in a
-value that holds no patch surface),
-`none_joined`, `weak_turn`,
+value that holds no patch surface), `discarded_surfaces` (the points whose
+`surface_discarded` is set), `none_joined`, `weak_turn`,
 `undetermined`, `unstable`, `no_masked_fit`, `kept`
 (`NotRefined` and `NoBitmap`), `at_infinity`, `not_asked`, `with_error(is)`,
 `median_turn_deg` (over every turned point, whichever step turned it; `NaN` where none
@@ -410,7 +433,11 @@ nothing for the point, although the step read its track back (the
 pairwise-flow normal reads it back at the normal it was given under
 `Undetermined` and `Unstable`): the readings it took at the stored normal
 are not what was asked for, and a point the run did not turn keeps its
-columns as a point the refit cannot place keeps its own.
+columns as a point the refit cannot place keeps its own. The one exception is
+a measured point the grown-plane or pairwise-flow normal answered for: the
+step left its track the flat square of its frame, so the run writes the
+record step 3 builds from it, the frame and keypoints as stored and the point
+unmeasured (§ "Writing the answers").
 
 ### Points at infinity
 
@@ -452,6 +479,17 @@ patch surface the carry into its turned frame leaves measured has its bitmap
 and readings rendered and read again through its surface, as there; the
 sampler of the step's `fit.refine` renders the bitmap where the value has no
 readings column, and the column's own sampler where it has one.
+
+**The surfaces the other steps discard.** In a value that holds patch
+surfaces, each point whose measured surface the grown-plane or pairwise-flow
+normal discarded (`surface_discarded`) holds the unmeasured surface its turned
+track carries: the default rows, every code 0 and every bit 1, and the status
+unmeasured. Its bitmap and readings are then rendered and read again on its
+flat square, with the same samplers, so they are what every writer with the
+photographs gives an unmeasured point; the step's evaluation had already read
+the track on that square. Every other point those steps write keeps the rows
+the carry gives it, which for an unmeasured point are the default rows of its
+new frame.
 
 **The masked-plane normal's surfaces.** In a value that holds patch
 surfaces, after the carry, each point the masked-plane normal turned holds
@@ -618,9 +656,10 @@ binding does ([`refit-points.md`](refit-points.md) § "Python binding"), with
 the counts `read`, `turned`, `unchanged`, `low_confidence`, `single_pair`,
 `none_joined`, `weak_turn`, `undetermined`, `unstable`, `grown_plane_only`,
 `no_masked_fit`, `measured_surfaces` (0 in a value that holds no patch
-surface), `kept`, `at_infinity`
+surface), `discarded_surfaces`, `kept`, `at_infinity`
 and `not_asked`, `median_turn_deg`, `mean_agreement`, and `points`, one dict
-per point in index order with its `index` and `outcome`: `"turned"`,
+per point in index order with its `index`, its `surface_discarded` and its
+`outcome`: `"turned"`,
 `"none_joined"`, `"weak_turn"`, `"undetermined"`, `"unstable"`,
 `"no_masked_fit"`, `"not_refined"`, `"no_bitmap"`, `"at_infinity"` or `"not_asked"`. The kinds
 of `LeftUnchanged` are outcomes of their own, named as each step's report
@@ -705,6 +744,19 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   reference is the masked fit's turn without the Grown Plane stage, one that
   stopped before its first step is `NoMaskedFit` without it and a turn by
   Grown Plane alone with it, and `grown_plane_only` counts only the last.
+- **The surfaces the other steps discard**: in a value with test surfaces
+  (two points measured, one unmeasured) whose first point keeps one
+  observation, the grown plane refuses point 0, which keeps its measured rows
+  and its record, turns point 1, which comes back unmeasured with the default
+  rows and the bitmap and readings `render_patch_cloud_bitmaps` and
+  `read_cloud_observations` give its flat square, and leaves point 2
+  unmeasured; the pairwise-flow normal does the same to point 1. On the flat
+  wall the grown plane turns nothing and each measured point still comes back
+  unmeasured on its flat square in the frame it had, with its keypoints, while
+  the unmeasured point keeps its record; the bench's step there reports
+  `NoneJoined` with the surface discarded. A value whose every point is
+  unmeasured is refined as one with no patch surface: the same report, frames,
+  bitmaps, colours, keypoints and readings.
 - **The agreement**: each of the three points turned on the textured plane has
   an agreement over 0.5 and at most 1, and `mean_agreement` is their mean; on
   the flat wall no point is turned and `mean_agreement` is `NaN`.
@@ -733,7 +785,8 @@ that direction, is `"unstable"` and keeps its normal; `method="masked_plane"`
 on the same point, turned with the masked fit's numbers, no surface measured
 or added, and no other point touched, and on the same file given patch
 surfaces, with a measured patch surface, which the returned value holds and a
-saved file of it verifies; a flow keyword
+saved file of it verifies, and which the grown plane run on that value then
+discards, leaving the point unmeasured with every code 0; a flow keyword
 reaching the step (a flow patch wider than every crop makes point 2
 `"undetermined"`), every keyword of the step taken, and an unknown method, a
 keyword of the other step and the step's own refusals raised as `ValueError`.

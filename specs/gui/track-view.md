@@ -1012,10 +1012,22 @@ patch surface"). The 3D view's Patches style then draws the committed point
 as that surface. The Action Log row's report ends with what it measured:
 `; with a measured patch surface of 512 texels`, or `; with no measured patch
 surface, as the masked fit found too few member cells` (or *no cells were
-read*, *no centre texel is included*, *no texel is included*). Every other step that moves the patch (another normal entry,
-*Fit*, a drag) keeps the surface, stated against the frame it was measured
-in, and the commit carries it into the frame it writes by the rule every edit
-follows, which can leave it unmeasured where the patch moved off it. On a
+read*, *no centre texel is included*, *no texel is included*). The other
+normal entries (*Finite Diff Normal*, *Grid Plane Normal*, *Grown Plane
+Normal*, *Pairwise Flow Normal*) measure no surface: wherever one answers on a
+track that carries a measured surface, turned or with the normal left as it
+was, it leaves the track the flat square of its frame, unmeasured, so the
+height-field slot reads `unmeasured`, every tile is the flat square's, and the
+3D view's Patches style draws the committed point as its square; its Action
+Log row's report ends `; measured patch surface discarded, the patch is its
+flat square`
+([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
+"Estimating the normal"). A refused step changes nothing. Every other step
+that moves the patch (*Fit*, a drag) keeps the surface, stated against the
+frame it was measured in, and the commit carries it into the frame it writes
+by the rule every edit follows, which can leave it unmeasured where the patch
+moved off it. Undo of a normal entry brings a discarded surface back with the
+track. On a
 node with no patch surfaces the step measures none and its row says nothing
 of one. An Undo or Redo of the step takes its surface back or brings it
 back with the track, and an Undo of the *Commit* takes it out of the node.
@@ -1100,6 +1112,10 @@ mode takes all of them but the duplicate and the move, and it drops the copy's
 *Surface Tiling Mode* box on the toolbar's second row, after *Lock*, and the
 steps it takes are
 [bench/surface_tiling.rs](../../crates/sfm-explorer/src/bench/surface_tiling.rs).
+Its *Pairwise Flow Normal* steps are Track View's own, so on a node that
+holds patch surfaces a copy of a measured point comes out of the sequence
+the flat square of its frame, unmeasured, and *Commit* writes it so (§ "The
+patch surface").
 
 ```rust
 impl TrackView {
