@@ -770,7 +770,8 @@ fn gate_is_on(bar: f64) -> bool {
 ///
 /// The two agreement gates read each placed view's **blur-matched score**
 /// against `bitmap`, the template as a stored bitmap: the view's tile rendered
-/// at its final keypoint ([`render_view_tile`]) and read by [`BitmapScorer`],
+/// at its final keypoint, through its surface where it has one
+/// ([`render_observation_tile`]), and read by [`BitmapScorer`],
 /// the bitmap blurred to the tile's sharpness where blur matching selects it,
 /// as the bench reads a row against the stored bitmap. The alignment itself
 /// read the unblurred template. `bitmap` is `None` where neither gate is on,
