@@ -248,7 +248,9 @@ fn unmeasured_and_default_measured_patches_read_as_without_a_surface() {
 }
 
 /// A measured point's observations are read on their tiles through its
-/// surface, over the texels each sees, and no other point's rows change.
+/// surface, over the texels each sees, and no other point's rows change. The
+/// point of an edited reconstruction gives each observation the same surface
+/// (`BitmapSurface::of_point_view`).
 #[test]
 fn a_measured_point_is_read_through_its_surface_and_no_other_row_changes() {
     let plain = seoul_bull();
@@ -306,6 +308,21 @@ fn a_measured_point_is_read_through_its_surface_and_no_other_row_changes() {
         assert_eq!(got.rows[j].zoom, zoom, "observation {j}");
         assert!(got.rows[j].blur_matched_bitmap_zncc.is_finite());
     }
+    // The same surfaces read through the point of an edited reconstruction,
+    // by the index into its own track; none past the track or at another
+    // resolution than the surface's.
+    let edited = crate::EditedReconstruction::new(Arc::new(recon.clone()));
+    let view = edited.point(p as u32).expect("a live point");
+    // An excluded texel's height is NaN, so the surfaces compare by their
+    // printed form.
+    for (k, j) in (start..end).enumerate() {
+        let got = BitmapSurface::of_point_view(&view, k, R).expect("a surface");
+        let want = BitmapSurface::of_observation(set, p, j).expect("a surface");
+        assert_eq!(format!("{got:?}"), format!("{want:?}"), "observation {k}");
+        assert_eq!(BitmapSurface::of_point_view(&view, k, R + 1), None);
+    }
+    assert_eq!(BitmapSurface::of_point_view(&view, end - start, R), None);
+    assert_eq!(BitmapSurface::of_point_view(&view, usize::MAX, R), None);
 }
 
 /// `--refine-normals`' run with the grown plane, which measures no surface,

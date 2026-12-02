@@ -139,7 +139,7 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes>;
 pub fn tile_max_radius() -> f64; // the cap of tile_semi_axes' reading and the bench's, 3
 pub fn readings_of(tile: &ViewTile, pair_zncc: Option<f64>, cell_deficit: Option<f64>,
     semi_axes: Option<[f64; 2]>) -> ReferenceReadings;
-pub fn read_track<'r>(patch: &OrientedPatch, views: &[ProjectedImage<'_>],
+pub fn read_track<'r, 's>(patch: &OrientedPatch, views: &[ProjectedImage<'_>],
     members: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)], // each image with its regions
     keypoints: &[Option<[f64; 2]>], tiles: &[&ViewTile], semi_axes: &[Option<TileSemiAxes>],
     surface: impl Fn(usize) -> Option<&'s BitmapSurface>, // what view k's tile follows
@@ -151,12 +151,12 @@ pub struct PatchBitmap { pub rgba: Vec<u8>, pub reference: usize } // the pick
 pub fn bitmap_from_tile(tile: &ViewTile) -> Vec<u8>; // alpha 255 on the photograph
 pub struct ReferenceRender { pub tiles: Vec<ViewTile>, pub semi_axes: Vec<Option<TileSemiAxes>>,
     pub reading: TrackReading }
-pub fn render_reference<'r>(patch: &OrientedPatch, views: &[ProjectedImage<'_>],
+pub fn render_reference<'r, 's>(patch: &OrientedPatch, views: &[ProjectedImage<'_>],
     patch_views: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)], // each image with its regions
     keypoints: &[Option<[f64; 2]>], surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     resolution: u32, sampler: SamplerChoice, options: &ReferenceViewOptions,
     progress: &Progress<'_>) -> Result<ReferenceRender, PhotographReadError>;
-pub fn render_patch_bitmap(patch: &OrientedPatch, views: &[ProjectedImage<'_>],
+pub fn render_patch_bitmap<'s>(patch: &OrientedPatch, views: &[ProjectedImage<'_>],
     pool: &RegionPool, patch_views: &[u32], keypoints: &[[f64; 2]],
     surface: impl Fn(usize) -> Option<&'s BitmapSurface>, params: &KeypointSubpixelParams,
     progress: &Progress<'_>) -> Result<Option<PatchBitmap>, PhotographReadError>;

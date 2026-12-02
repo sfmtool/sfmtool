@@ -679,7 +679,7 @@ pub fn member_zncc_matrix(
 // listing's), so the reference-view rule's renders reuse what its tiles read.
 // `member_surface(i)` is the measured patch surface member `i` renders
 // through; `|_| None` renders every member on the flat square.
-pub fn member_zncc_matrix_reporting<'r>(
+pub fn member_zncc_matrix_reporting<'r, 's>(
     patch, views, members: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
     member_keypoints: Option<&[Option<[f64; 2]>]>,
     member_surface: impl Fn(usize) -> Option<&'s BitmapSurface>, params, progress: &Progress<'_>,

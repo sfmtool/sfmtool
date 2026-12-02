@@ -818,7 +818,11 @@ texels it sees, and renders the bitmap through the surface from the reference
 patch surface"). So the patch slot shows the bitmap a commit writes, with no
 colour at the texels the reference does not see or that are excluded, and
 the *ZNCC*, *Self-similarity* and *Reference* columns are read on the rows'
-views of the surface. Each row's tile is drawn through the same surface: the
+views of the surface. A row's coverage, which the *Reference* column's
+`partial` term and floor read, is then the share of its tile's samples at
+included texels that carry data: an excluded texel counts against no row,
+and an included texel the row's image does not see, or sees off its
+photograph, counts against it. Each row's tile is drawn through the same surface: the
 panel asks core's `RenderSurface::of_track` which surface the track's tiles
 follow, at the node's patch resolution `R` (`crate::bench::patch_resolution`),
 the rule and the resolution the evaluation renders the rows by, so a row's
