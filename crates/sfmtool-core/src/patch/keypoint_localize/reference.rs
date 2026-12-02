@@ -23,6 +23,16 @@
 //! Tracks, the caller, reads the references' and the new view's scores against
 //! the template blur-matched, as the bench reads a row against the stored
 //! bitmap, and keeps only the pairwise ZNCCs from here for its pair rule.
+//!
+//! For a measured point, whose references are given their surfaces, every
+//! render of a reference and of the new view at its keypoint goes through the
+//! patch's surface, and a template texel with no colour (excluded, unseen by
+//! the reference, or with alpha `0` in a stored bitmap) takes no part: the
+//! search's integer peak is found on the new view's flat context tile against
+//! the template over the texels it shows, and the sub-pixel step about that
+//! peak and every score are read through the surface, over the texels both
+//! renders show. See `specs/core/reconstruction/add-image-to-tracks.md` §
+//! "Through a measured patch surface".
 
 use std::borrow::BorrowMut;
 
@@ -30,6 +40,7 @@ use super::align::{Template, REANCHOR_MARGIN, REANCHOR_MIN_SHIFT};
 use super::search::{
     search_shift, search_shift_plus_descent, window_reading, SearchScratch, ShiftResult,
 };
+use super::surface::{surface_subpixel, SurfaceTemplate, SurfaceView};
 use super::{
     extract_core, member_self_similarity_radius, project, render_context, resolve_reference,
     seed_frame, shifted_center, KeypointLocalizeParams, LocalizeError,
@@ -37,9 +48,12 @@ use super::{
 use crate::camera::sampler::ViewRegions;
 use crate::camera::PhotographReadError;
 use crate::patch::cloud::OrientedPatch;
-use crate::patch::keypoint_subpixel::ReferenceTemplate;
-use crate::patch::normal_refine::{build_support, znormalize_into_kept, ProjectedImage, Support};
+use crate::patch::keypoint_subpixel::{render_core_on_surface, ReferenceTemplate};
+use crate::patch::normal_refine::{
+    build_support, znormalize_into_kept, ProjectedImage, Sampler, Support, MIN_MASK_PIXELS,
+};
 use crate::patch::reference_view::ReferenceViewOptions;
+use crate::patch::stored_bitmap::BitmapSurface;
 use crate::progress::Progress;
 
 /// Below this windowed norm² a channel of one core is flat and contributes `0`
@@ -96,10 +110,12 @@ pub struct TrackReferences {
     /// as the search reads it, parallel to [`Self::references`]. The reference
     /// observation reads exactly `1.0` where the template is its render. No
     /// bar of Add Image to Tracks reads it; it reads its own blur-matched
-    /// scores.
+    /// scores. Where the references were read through their surfaces, it is
+    /// read over the texels both the reference and the template show.
     pub zncc: Vec<f64>,
     /// The pairwise ZNCC between references, row-major `n × n` with `1.0` on the
-    /// diagonal.
+    /// diagonal; where the references were read through their surfaces, each
+    /// over the texels both show (`NaN` where fewer than eight are).
     pub pair_zncc: Vec<f64>,
     resolution: u32,
     support: Support,
@@ -109,14 +125,66 @@ pub struct TrackReferences {
     /// The z-normalised reference cores over the kept channels, one per
     /// reference, each `kept · n` long with `√w` folded in.
     cores: Vec<Vec<f32>>,
-    /// The template, never blurred.
+    /// The template, never blurred, over [`Self::template_support`].
     template: Template,
+    /// The texels of the window the template shows, which the search reads
+    /// it over: the whole window, or, through a measured surface, the texels
+    /// with colour.
+    template_support: Support,
     /// The `R×R` RGBA bitmap the template was read from, where it is a stored
     /// bitmap.
     bitmap: Option<Vec<u8>>,
     /// The reference observation's image index and keypoint, where the
     /// template is its render.
     anchor: Option<(u32, [f64; 2])>,
+    /// Whether a reference was given a measured surface: the references are
+    /// then read through their surfaces and the template over the texels it
+    /// shows.
+    on_surface: bool,
+    /// The reference observation's surface, where the template is its render
+    /// through it.
+    anchor_surface: Option<BitmapSurface>,
+    /// Per reference, its raw core with the texels its render shows, parallel
+    /// to [`Self::references`]: what a score through a surface pairs a view
+    /// with.
+    shown_cores: Vec<ShownCore>,
+    /// The template's raw core with the texels it shows.
+    template_core: ShownCore,
+}
+
+/// One render's raw core over the window's support, `channels` planar
+/// `[c · n + k]`, with the texels it shows: every texel on the flat square,
+/// those its surface shows through one. A texel it does not show holds `0`
+/// and is never read.
+struct ShownCore {
+    channels: usize,
+    raw: Vec<f32>,
+    /// Per sample of the `R×R` grid, row-major, whether the render shows it.
+    shown: Vec<bool>,
+}
+
+impl ShownCore {
+    /// A render that shows every texel of the window.
+    fn whole(channels: usize, raw: Vec<f32>, resolution: usize) -> Self {
+        Self {
+            channels,
+            raw,
+            shown: vec![true; resolution * resolution],
+        }
+    }
+
+    /// The texels shown, as a part of `support`, with the raw core over them.
+    fn over_shown(&self, support: &Support) -> (Support, Vec<f32>) {
+        let (part, positions) = support.subset(|p| self.shown[p]);
+        let (n, m) = (support.pixels.len(), part.pixels.len());
+        let mut raw = vec![0f32; self.channels * m];
+        for c in 0..self.channels {
+            for (k, &q) in positions.iter().enumerate() {
+                raw[c * m + k] = self.raw[c * n + q];
+            }
+        }
+        (part, raw)
+    }
 }
 
 /// One searched view: where its correlation peak put the keypoint.
@@ -172,6 +240,21 @@ impl TrackReferences {
     /// pick from the references' renders at their keypoints. Of `params`,
     /// `resolution`, `window`, `sampler` and `min_grazing_cos` are read.
     ///
+    /// `surface` gives, for the reference at a position in `references`, the
+    /// point's measured surface as that observation sees it
+    /// ([`BitmapSurface::of_observation`]), or `None` for the flat square.
+    /// Where it gives one for any reference, each reference with a surface is
+    /// rendered through it over the texels it shows, and one whose render
+    /// through it leaves the photograph or the surface, or shows fewer than
+    /// eight texels, is left out, as one whose core leaves the frame; the
+    /// template is then read over the texels it shows: a stored bitmap's
+    /// texels whose alpha is above `0`, or the texels the reference
+    /// observation's render through its surface shows. The pairwise ZNCCs and
+    /// each reference's ZNCC against the template are read over the texels
+    /// both renders show. Where it gives none, everything is read on the flat
+    /// square over the whole window. The reference-view rule's pick ranks the
+    /// flat tiles either way.
+    ///
     /// # Errors
     ///
     /// The [`PhotographReadError`] of a read of a reference's photograph that
@@ -187,13 +270,14 @@ impl TrackReferences {
     /// Panics if `keypoints` is not parallel to `references`, or a reference
     /// is out of range for `views`.
     #[allow(clippy::too_many_arguments)]
-    pub fn build<'r>(
+    pub fn build<'r, 's>(
         patch: &OrientedPatch,
         views: &[ProjectedImage<'_>],
         references: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
         keypoints: &[[f64; 2]],
         reference: Option<usize>,
         bitmap: Option<&[u8]>,
+        surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
         params: &KeypointLocalizeParams,
         progress: &Progress<'_>,
     ) -> Result<Result<Self, NoTemplate>, PhotographReadError> {
@@ -210,6 +294,7 @@ impl TrackReferences {
         ];
         let support = build_support(params.window, resolution);
         let n = support.pixels.len();
+        let on_surface = (0..references.len()).any(|k| surface(k).is_some());
 
         let mut kept_refs = Vec::with_capacity(references.len());
         // The position in `references` of each kept reference.
@@ -217,6 +302,7 @@ impl TrackReferences {
         let mut kept_keypoints = Vec::with_capacity(references.len());
         let mut given = None;
         let mut raws: Vec<(usize, Vec<f32>)> = Vec::with_capacity(references.len());
+        let mut shown_cores: Vec<ShownCore> = Vec::with_capacity(references.len());
         for (k, ((image, regions), &kp)) in references.iter_mut().zip(keypoints).enumerate() {
             let image = *image;
             let view = &views[image as usize];
@@ -251,6 +337,35 @@ impl TrackReferences {
             };
             let mut raw = vec![0f32; tile.channels * n];
             if extract_core(&tile, &support, r, 0, 0, &mut raw) {
+                // Through a measured surface, the reference's core is its
+                // render through its surface over the texels it shows.
+                let shown_core = match surface(k) {
+                    Some(s) => {
+                        let sampler = params.sampler.for_observation_on_surface(
+                            patch,
+                            Some(&s.heights),
+                            view.camera,
+                            view.cam_from_world,
+                            Some(kp),
+                            resolution,
+                        );
+                        match render_shown(
+                            &patch_frame,
+                            Some(s),
+                            view,
+                            regions.borrow_mut(),
+                            wpp,
+                            resolution,
+                            sampler,
+                            &support,
+                            progress,
+                        )? {
+                            Some(core) => core,
+                            None => continue,
+                        }
+                    }
+                    None => ShownCore::whole(tile.channels, raw.clone(), r),
+                };
                 if reference == Some(k) {
                     given = Some(kept_refs.len());
                 }
@@ -258,6 +373,7 @@ impl TrackReferences {
                 kept_slots.push(k);
                 kept_keypoints.push(kp);
                 raws.push((tile.channels, raw));
+                shown_cores.push(shown_core);
             }
         }
         if raws.len() < 2 {
@@ -286,52 +402,109 @@ impl TrackReferences {
         let cores: Vec<Vec<f32>> = (0..views_n).map(|v| xs[v * cn..][..cn].to_vec()).collect();
 
         // The template: the stored bitmap, else the bitmap the point would
-        // store, rendered from the references at their keypoints.
-        let stored =
-            bitmap.and_then(|b| Template::from_bitmap(b, 4, r, &support).map(|t| (t, b.to_vec())));
-        let (template, template_kind, reference, bitmap) = match stored {
-            Some((template, b)) => (template, TemplateKind::StoredBitmap, given, Some(b)),
-            None => {
-                let seeds: Vec<Option<[f64; 2]>> =
-                    kept_keypoints.iter().copied().map(Some).collect();
-                let mut kept: Vec<(u32, &mut ViewRegions<'r>)> = references
-                    .iter_mut()
-                    .enumerate()
-                    .filter(|(k, _)| kept_slots.binary_search(k).is_ok())
-                    .map(|(_, (v, r))| (*v, r.borrow_mut()))
-                    .collect();
-                let Some(a) = resolve_reference(
-                    patch,
-                    views,
-                    &mut kept,
-                    &seeds,
-                    given,
-                    params.min_grazing_cos,
-                    resolution,
-                    params.sampler,
-                    &ReferenceViewOptions::default(),
-                    &progress.silenced(),
-                )?
-                else {
-                    return Ok(Err(NoTemplate::NoReferenceView));
-                };
-                let (ch, raw) = &raws[a];
-                let Some(template) = Template::from_raw(raw, *ch, &support) else {
-                    return Ok(Err(NoTemplate::TooFewReferences));
-                };
-                (template, TemplateKind::ReferenceObservation, Some(a), None)
+        // store, rendered from the references at their keypoints. Through a
+        // measured surface, over the texels it shows.
+        let stored = bitmap.and_then(|b| {
+            if b.len() != r * r * 4 {
+                return None;
             }
-        };
+            let core = ShownCore {
+                channels: 3,
+                raw: (0..3)
+                    .flat_map(|c| support.pixels.iter().map(move |&p| f32::from(b[p * 4 + c])))
+                    .collect(),
+                shown: (0..r * r)
+                    .map(|p| !on_surface || b[p * 4 + 3] > 0)
+                    .collect(),
+            };
+            let (template, template_support) = if on_surface {
+                let (part, raw) = core.over_shown(&support);
+                if part.pixels.len() < MIN_MASK_PIXELS {
+                    return None;
+                }
+                (Template::from_raw(&raw, 3, &part)?, part)
+            } else {
+                (
+                    Template::from_bitmap(b, 4, r, &support)?,
+                    support.subset(|_| true).0,
+                )
+            };
+            Some((template, template_support, b.to_vec(), core))
+        });
+        let (template, template_support, template_kind, reference, bitmap, template_core) =
+            match stored {
+                Some((template, template_support, b, core)) => (
+                    template,
+                    template_support,
+                    TemplateKind::StoredBitmap,
+                    given,
+                    Some(b),
+                    core,
+                ),
+                None => {
+                    let seeds: Vec<Option<[f64; 2]>> =
+                        kept_keypoints.iter().copied().map(Some).collect();
+                    let mut kept: Vec<(u32, &mut ViewRegions<'r>)> = references
+                        .iter_mut()
+                        .enumerate()
+                        .filter(|(k, _)| kept_slots.binary_search(k).is_ok())
+                        .map(|(_, (v, r))| (*v, r.borrow_mut()))
+                        .collect();
+                    let Some(a) = resolve_reference(
+                        patch,
+                        views,
+                        &mut kept,
+                        &seeds,
+                        given,
+                        params.min_grazing_cos,
+                        resolution,
+                        params.sampler,
+                        &ReferenceViewOptions::default(),
+                        &progress.silenced(),
+                    )?
+                    else {
+                        return Ok(Err(NoTemplate::NoReferenceView));
+                    };
+                    let core = &shown_cores[a];
+                    let (template, template_support) = if on_surface {
+                        let (part, raw) = core.over_shown(&support);
+                        (Template::from_raw(&raw, core.channels, &part), part)
+                    } else {
+                        let (ch, raw) = &raws[a];
+                        (
+                            Template::from_raw(raw, *ch, &support),
+                            support.subset(|_| true).0,
+                        )
+                    };
+                    let Some(template) = template else {
+                        return Ok(Err(NoTemplate::TooFewReferences));
+                    };
+                    let core = ShownCore {
+                        channels: core.channels,
+                        raw: core.raw.clone(),
+                        shown: core.shown.clone(),
+                    };
+                    (
+                        template,
+                        template_support,
+                        TemplateKind::ReferenceObservation,
+                        Some(a),
+                        None,
+                        core,
+                    )
+                }
+            };
         let rendered_from =
             |v: usize| template_kind == TemplateKind::ReferenceObservation && reference == Some(v);
 
-        let zncc = raws
-            .iter()
-            .enumerate()
-            .map(|(v, (ch, raw))| {
+        let zncc = (0..views_n)
+            .map(|v| {
                 if rendered_from(v) {
                     1.0
+                } else if on_surface {
+                    shared_zncc(&template_core, &shown_cores[v], &template.mask, &support)
                 } else {
+                    let (ch, raw) = &raws[v];
                     let core = znorm_masked(raw, *ch, &template.mask, &support);
                     masked_zncc(&core, &template.values, n)
                 }
@@ -340,7 +513,11 @@ impl TrackReferences {
         let mut pair_zncc = vec![1.0; views_n * views_n];
         for a in 0..views_n {
             for b in (a + 1)..views_n {
-                let z = dot(&cores[a], &cores[b]) / kept as f64;
+                let z = if on_surface {
+                    shared_zncc(&shown_cores[a], &shown_cores[b], &core_mask, &support)
+                } else {
+                    dot(&cores[a], &cores[b]) / kept as f64
+                };
                 pair_zncc[a * views_n + b] = z;
                 pair_zncc[b * views_n + a] = z;
             }
@@ -348,6 +525,9 @@ impl TrackReferences {
         let anchor = reference
             .filter(|&a| rendered_from(a))
             .map(|a| (kept_refs[a], kept_keypoints[a]));
+        let anchor_surface = reference
+            .filter(|&a| rendered_from(a))
+            .and_then(|a| surface(kept_slots[a]).cloned());
         Ok(Ok(Self {
             references: kept_refs,
             template_kind,
@@ -360,19 +540,33 @@ impl TrackReferences {
             core_mask,
             cores,
             template,
+            template_support,
             bitmap,
             anchor,
+            on_surface,
+            anchor_surface,
+            shown_cores,
+            template_core,
         }))
     }
 
     /// The template as the sub-pixel refiner
     /// ([`refine_view_against_reference`](crate::patch::keypoint_subpixel::refine_view_against_reference))
-    /// takes it: the bitmap the template was read from, or the reference
-    /// observation at its keypoint.
+    /// takes it: the bitmap the template was read from, read over its texels
+    /// with colour where the references were read through their surfaces, or
+    /// the reference observation at its keypoint, with the surface its render
+    /// follows.
     pub fn refine_template(&self) -> ReferenceTemplate<'_> {
         match (&self.bitmap, self.anchor) {
-            (Some(bitmap), _) => ReferenceTemplate::Bitmap(bitmap),
-            (None, Some((image, keypoint))) => ReferenceTemplate::Observation { image, keypoint },
+            (Some(bitmap), _) => ReferenceTemplate::Bitmap {
+                bitmap,
+                through_surface: self.on_surface,
+            },
+            (None, Some((image, keypoint))) => ReferenceTemplate::Observation {
+                image,
+                keypoint,
+                surface: self.anchor_surface.as_ref(),
+            },
             (None, None) => unreachable!("a template is a bitmap or an observation's render"),
         }
     }
@@ -385,6 +579,12 @@ impl TrackReferences {
     /// Whether there are no references (never true of a built value).
     pub fn is_empty(&self) -> bool {
         self.references.is_empty()
+    }
+
+    /// Whether a view whose renders follow `surface` is read through the
+    /// surface: it has one, or the references were read through theirs.
+    fn reads_surface(&self, surface: Option<&BitmapSurface>) -> bool {
+        self.on_surface || surface.is_some()
     }
 
     /// Search `view` once for the shift that best matches the template, over
@@ -406,14 +606,28 @@ impl TrackReferences {
     /// texture can put a stronger correlation a pattern period away, and the
     /// start (the projection) is the evidence for which period is meant.
     ///
+    /// `surface` is the point's measured surface as the view sees it
+    /// ([`BitmapSurface::of_new_observation`] for a view the point does not
+    /// have), or `None` for the flat square. The integer search reads the flat
+    /// context tile either way, against the template over the texels it shows.
+    /// Where the view has a surface, or the references were read through
+    /// theirs, the sub-pixel step about the integer peak is the localizer's
+    /// through the surface: the peak and its eight neighbours rendered through
+    /// the view's surface carried by its frame slid to each, scored over the
+    /// texels both it and the template show, and the vertex of the quadratic
+    /// through those scores; [`ViewSearch::peak_zncc`] is the score at the
+    /// peak there. A peak that cannot be scored through the surface leaves no
+    /// keypoint. Otherwise the step is the flat search's own quadratic.
+    ///
     /// `regions` reads `view`'s photograph; a read that fails is
     /// [`LocalizeError::Photograph`].
     #[allow(clippy::too_many_arguments)]
-    pub fn search(
+    pub fn search<'r>(
         &self,
         patch: &OrientedPatch,
-        view: &ProjectedImage<'_>,
-        regions: &mut ViewRegions<'_>,
+        view: &ProjectedImage<'r>,
+        regions: &mut ViewRegions<'r>,
+        surface: Option<&BitmapSurface>,
         seed: Option<[f64; 2]>,
         ascend_on_edge: bool,
         params: &KeypointLocalizeParams,
@@ -462,30 +676,23 @@ impl TrackReferences {
         if kept == 0 {
             return Ok(out);
         }
+        let support = &self.template_support;
         let mut scratch = SearchScratch::default();
         scratch.try_reserve_grids((2 * margin + 1) as usize)?;
         scratch.tmpl.clear();
         scratch
             .tmpl
-            .extend_from_slice(&self.template.values[..kept * self.support.pixels.len()]);
-        let Some(mut sh) = search_shift(
-            &tile,
-            &mut scratch,
-            &self.support,
-            mask,
-            kept,
-            r,
-            margin,
-            c0,
-            c0,
-        ) else {
+            .extend_from_slice(&self.template.values[..kept * support.pixels.len()]);
+        let Some(mut sh) =
+            search_shift(&tile, &mut scratch, support, mask, kept, r, margin, c0, c0)
+        else {
             return Ok(out);
         };
         if ascend_on_edge && sh.on_edge(margin) {
             if let Some(local) = search_shift_plus_descent(
                 &tile,
                 &mut scratch,
-                &self.support,
+                support,
                 mask,
                 kept,
                 r,
@@ -503,6 +710,10 @@ impl TrackReferences {
         out.at_edge = sh.on_edge(margin);
         let center = shifted_center(&patch_frame, sh.dx, sh.dy, self.wpp[0], self.wpp[1]);
         out.keypoint = project(view, &center, patch.w).map(|(x, y)| [x, y]);
+        // The search that placed the peak: the frame its shifts are read on,
+        // its integer peak, that frame's offset from the start in grid px and
+        // the search's `±margin`.
+        let mut placed = (patch_frame.clone(), sh, [0.0; 2], margin);
         // As the localizer does: past `REANCHOR_MIN_SHIFT` the shift was read
         // as a sub-window of a render about the seed, so the view is rendered
         // again through the patch slid onto the keypoint found and searched
@@ -537,7 +748,7 @@ impl TrackReferences {
                 if let Some(again) = search_shift(
                     &tile,
                     &mut scratch,
-                    &self.support,
+                    support,
                     mask,
                     kept,
                     r,
@@ -552,11 +763,73 @@ impl TrackReferences {
                         let center =
                             shifted_center(&frame, again.dx, again.dy, self.wpp[0], self.wpp[1]);
                         out.keypoint = project(view, &center, patch.w).map(|(x, y)| [x, y]);
+                        placed = (frame, again, [sh.dx, sh.dy], REANCHOR_MARGIN);
                     }
                 }
             }
         }
+        if out.keypoint.is_some() && self.reads_surface(surface) {
+            // Through the surface, the quadratic is fitted to scores read
+            // through it about the integer peak, within the search that placed
+            // it and the first search's window.
+            let (frame, peak, frame_offset, peak_margin) = placed;
+            let allowed = |col: i64, row: i64| {
+                col.abs() <= peak_margin
+                    && row.abs() <= peak_margin
+                    && window_reading(
+                        [frame_offset[0] + col as f64, frame_offset[1] + row as f64],
+                        margin,
+                    )
+                    .is_some()
+            };
+            let target = SurfaceView {
+                view,
+                regions,
+                patch_frame: &frame,
+                surface,
+                sampler: params.sampler.for_observation_on_surface(
+                    patch,
+                    surface.map(|s| &s.heights),
+                    view.camera,
+                    view.cam_from_world,
+                    seed,
+                    self.resolution,
+                ),
+            };
+            let template = self.surface_template();
+            match surface_subpixel(
+                &template,
+                target,
+                [peak.ix, peak.iy],
+                allowed,
+                self.wpp[0],
+                self.wpp[1],
+                self.resolution,
+                progress,
+            )? {
+                Some((off, score)) => {
+                    out.peak_zncc = score;
+                    let center = shifted_center(&frame, off[0], off[1], self.wpp[0], self.wpp[1]);
+                    out.keypoint = project(view, &center, patch.w).map(|(x, y)| [x, y]);
+                }
+                None => {
+                    out.peak_zncc = f64::NAN;
+                    out.keypoint = None;
+                }
+            }
+        }
         Ok(out)
+    }
+
+    /// The template as the localizer's sub-pixel step through a surface reads
+    /// it: its raw core over the texels it shows.
+    fn surface_template(&self) -> SurfaceTemplate {
+        let (support, raw) = self.template_core.over_shown(&self.support);
+        SurfaceTemplate {
+            support,
+            raw,
+            channels: self.template_core.channels,
+        }
     }
 
     /// Score `view` at `keypoint` (source px): render its core there and take
@@ -564,18 +837,24 @@ impl TrackReferences {
     ///
     /// The same measurement [`Self::build`] took of each reference, so the
     /// numbers are comparable with [`Self::zncc`] and [`Self::pair_zncc`].
+    /// `surface` is the view's, as [`Self::search`] takes it: where the view
+    /// has one, or the references were read through theirs, the core is
+    /// rendered through it over the texels it shows, and each ZNCC is read
+    /// over the texels both renders show (`NaN` where fewer than eight are).
     /// `Ok(None)` when the slide refuses the keypoint (`seed_frame`), the core
-    /// leaves the frame or its tile is too large to allocate.
+    /// leaves the frame (or the surface) or its tile is too large to allocate.
     ///
     /// # Errors
     ///
     /// The [`PhotographReadError`] of a read of `view`'s photograph, through
     /// `regions`, that failed.
+    #[allow(clippy::too_many_arguments)]
     pub fn score(
         &self,
         patch: &OrientedPatch,
         view: &ProjectedImage<'_>,
         regions: &mut ViewRegions<'_>,
+        surface: Option<&BitmapSurface>,
         keypoint: [f64; 2],
         params: &KeypointLocalizeParams,
         progress: &Progress<'_>,
@@ -585,6 +864,42 @@ impl TrackReferences {
         let (patch_frame, followed) = seed_frame(patch, view, Some(keypoint));
         if !followed {
             return Ok(None);
+        }
+        if self.reads_surface(surface) {
+            let sampler = params.sampler.for_observation_on_surface(
+                patch,
+                surface.map(|s| &s.heights),
+                view.camera,
+                view.cam_from_world,
+                Some(keypoint),
+                self.resolution,
+            );
+            let Some(core) = render_shown(
+                &patch_frame,
+                surface,
+                view,
+                regions,
+                self.wpp,
+                self.resolution,
+                sampler,
+                &self.support,
+                progress,
+            )?
+            else {
+                return Ok(None);
+            };
+            let zncc = shared_zncc(
+                &self.template_core,
+                &core,
+                &self.template.mask,
+                &self.support,
+            );
+            let pair_zncc = self
+                .shown_cores
+                .iter()
+                .map(|reference| shared_zncc(reference, &core, &self.core_mask, &self.support))
+                .collect();
+            return Ok(Some(ViewScore { zncc, pair_zncc }));
         }
         let tile = match render_context(
             &patch_frame,
@@ -625,6 +940,114 @@ impl TrackReferences {
             .map(|core| masked_zncc(&against_cores, core, n))
             .collect();
         Ok(Some(ViewScore { zncc, pair_zncc }))
+    }
+}
+
+/// The raw core of `patch_frame` in `view` over `support`, rendered directly
+/// through `surface` over the texels it shows (every texel where it is
+/// `None`), with what it shows. `Ok(None)` where it shows fewer than
+/// [`MIN_MASK_PIXELS`] texels or its render leaves the photograph or the
+/// surface.
+#[allow(clippy::too_many_arguments)]
+fn render_shown(
+    patch_frame: &OrientedPatch,
+    surface: Option<&BitmapSurface>,
+    view: &ProjectedImage<'_>,
+    regions: &mut ViewRegions<'_>,
+    wpp: [f64; 2],
+    resolution: u32,
+    sampler: Sampler,
+    support: &Support,
+    progress: &Progress<'_>,
+) -> Result<Option<ShownCore>, PhotographReadError> {
+    let r = resolution as usize;
+    let shown: Vec<bool> = (0..r * r)
+        .map(|p| surface.is_none_or(|s| s.shows_sample(p, r)))
+        .collect();
+    let (part, positions) = support.subset(|p| shown[p]);
+    let m = part.pixels.len();
+    if m < MIN_MASK_PIXELS {
+        return Ok(None);
+    }
+    let channels = view.source.channels() as usize;
+    let mut values = vec![0f32; channels * m];
+    if !render_core_on_surface(
+        patch_frame,
+        surface.map(|s| &s.heights),
+        view,
+        regions,
+        0.0,
+        0.0,
+        wpp[0],
+        wpp[1],
+        resolution,
+        sampler,
+        &part,
+        channels,
+        &mut values,
+        &progress.silenced(),
+    )? {
+        return Ok(None);
+    }
+    let n = support.pixels.len();
+    let mut raw = vec![0f32; channels * n];
+    for c in 0..channels {
+        for (k, &q) in positions.iter().enumerate() {
+            raw[c * n + q] = values[c * m + k];
+        }
+    }
+    Ok(Some(ShownCore {
+        channels,
+        raw,
+        shown,
+    }))
+}
+
+/// The channel-averaged windowed ZNCC of two renders over the texels both
+/// show, each channel `mask` keeps z-normalized over those texels alone. A
+/// channel either render lacks is skipped; one flat in either counts `0`, as
+/// on the flat square. `NaN` where fewer than [`MIN_MASK_PIXELS`] texels are
+/// shown by both, or no channel is compared.
+fn shared_zncc(a: &ShownCore, b: &ShownCore, mask: &[bool], support: &Support) -> f64 {
+    let n = support.pixels.len();
+    let shared: Vec<usize> = (0..n)
+        .filter(|&k| a.shown[support.pixels[k]] && b.shown[support.pixels[k]])
+        .collect();
+    if shared.len() < MIN_MASK_PIXELS {
+        return f64::NAN;
+    }
+    let total: f64 = shared.iter().map(|&k| support.weights[k]).sum();
+    let moments = |raw: &[f32]| {
+        let (mut s1, mut s2) = (0.0f64, 0.0f64);
+        for &k in &shared {
+            let (w, x) = (support.weights[k], f64::from(raw[k]));
+            s1 += w * x;
+            s2 += w * x * x;
+        }
+        let mean = s1 / total;
+        (mean, s2 - s1 * mean)
+    };
+    let (mut sum, mut count) = (0.0, 0usize);
+    for (c, &keep) in mask.iter().enumerate() {
+        if !keep || c >= a.channels || c >= b.channels {
+            continue;
+        }
+        count += 1;
+        let (ra, rb) = (&a.raw[c * n..][..n], &b.raw[c * n..][..n]);
+        let ((ma, na), (mb, nb)) = (moments(ra), moments(rb));
+        if na < FLAT_NORM_SQ || nb < FLAT_NORM_SQ {
+            continue;
+        }
+        let cross: f64 = shared
+            .iter()
+            .map(|&k| support.weights[k] * (f64::from(ra[k]) - ma) * (f64::from(rb[k]) - mb))
+            .sum();
+        sum += cross / (na * nb).sqrt();
+    }
+    if count == 0 {
+        f64::NAN
+    } else {
+        sum / count as f64
     }
 }
 

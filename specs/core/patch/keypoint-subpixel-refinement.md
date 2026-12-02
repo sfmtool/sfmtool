@@ -83,8 +83,9 @@ pub fn refine_view_against_reference(
   `refine_patch_keypoints` is that refinement reporting to no `progress`
   ([Through a measured patch surface](#through-a-measured-patch-surface)).
   `refine_patch_cloud_keypoints`, whose one caller is candidate spawning (new
-  points, which have no surface), and `refine_view_against_reference` render
-  the flat square.
+  points, which have no surface), renders the flat square.
+  `refine_view_against_reference` takes the target's surface as an argument
+  of its own, and the reference's with its template (below).
 
 - **The reference is an argument**, as in the localizer: the caller knows the
   point's stored reference observation, or the reference a bench track holds,
@@ -115,13 +116,24 @@ pub fn refine_view_against_reference(
   template already, either the point's stored bitmap or its reference
   observation, and only the new view's keypoint is in question.
   `ReferenceTemplate` names those two cases, so the caller does not render the
-  reference itself. A `ReferenceTemplate::Bitmap` is read by its colour bytes
-  alone, its alpha unread, so a texel whose alpha is `0` enters the template
-  as black
-  ([drafts/sfmr-v18-patch-surface.md § Alpha 0 texels in the consumers](../../drafts/sfmr-v18-patch-surface.md#alpha-0-texels-in-the-consumers)). It returns `None` when the bitmap is not on the
-  refinement's grid, the reference does not render in frame or has a different
-  channel count from the target, the target does not project into its frame,
-  or the target's core is out of frame at its seed.
+  reference itself, and each carries what the template shows through a
+  measured surface: a `Bitmap`'s `through_surface` says the bitmap is a
+  measured point's, rendered through its surface, so only its texels whose
+  alpha is above `0` take part (an excluded texel, one the reference does not
+  see, and one off its photograph carry no colour); an `Observation`'s
+  `surface` is the reference observation's, which its render follows. The
+  target's surface (`target_surface`, `BitmapSurface::of_new_observation` for
+  an observation an edit adds) is a separate argument. Where the target or
+  the template has a surface, the target is solved through its surface over
+  the texels both show, as a view of a measured point is in
+  `refine_patch_keypoints_reporting`
+  ([Through a measured patch surface](#through-a-measured-patch-surface));
+  otherwise on the flat square over the whole window, a bitmap's alpha unread.
+  It returns `None` when the bitmap is not on the refinement's grid, the
+  reference does not render in frame (or through its surface) or has a
+  different channel count from the target, the template and the target share
+  fewer than eight texels, the target does not project into its frame, or the
+  target's core is out of frame at its seed.
 - **The batch form is parallel over points** (rayon). Its `Progress` receives a
   `patches` count, is polled for cancellation before each patch (a cancelled
   batch returns `PhotographReadError::Cancelled`), and, when detailed, times
@@ -460,7 +472,11 @@ reconstruction holds a patch surface at the refinement's resolution and the
 point is measured. A bench fit's refine pass, and so Refit All Points, passes
 the track's surface in its frame (`RenderSurface::of_track`), the surface its
 evaluation renders through ([editable-track.md](../bench/editable-track.md)).
-Candidate spawning and Add Image to Tracks render the flat square.
+Add Image to Tracks passes the new view its surface with the default
+visibility row and the template its reference's, for a measured point at the
+kernels' grid
+([add-image-to-tracks.md § Through a measured patch surface](../reconstruction/add-image-to-tracks.md#through-a-measured-patch-surface)).
+Candidate spawning renders the flat square.
 
 **Measured.** On copies of the Seoul bull (v02), Kerry Park (v02), dino and
 Seattle backyard ground truths converted with `--add-patch-bitmaps

@@ -1527,11 +1527,19 @@ fn refining_one_view_against_the_reference_recovers_a_planted_offset() {
             ReferenceTemplate::Observation {
                 image: 0,
                 keypoint: [p0.0, p0.1],
+                surface: None,
             },
             0.02,
         ),
         // The stored bitmap is the same render quantized to `u8`.
-        ("bitmap", ReferenceTemplate::Bitmap(&bitmap), 0.05),
+        (
+            "bitmap",
+            ReferenceTemplate::Bitmap {
+                bitmap: &bitmap,
+                through_surface: false,
+            },
+            0.05,
+        ),
     ];
     for (name, template, tolerance) in templates {
         let (kp, score) = refine_view_against_reference(
@@ -1541,6 +1549,7 @@ fn refining_one_view_against_the_reference_recovers_a_planted_offset() {
             template,
             3,
             [p3.0, p3.1],
+            None,
             &bl,
             &Progress::none(),
         )
@@ -1559,9 +1568,13 @@ fn refining_one_view_against_the_reference_recovers_a_planted_offset() {
         &patch,
         &views,
         &mut crate::camera::sampler::test_regions((&views)[3_usize].source),
-        ReferenceTemplate::Bitmap(&bitmap[..bitmap.len() - 4]),
+        ReferenceTemplate::Bitmap {
+            bitmap: &bitmap[..bitmap.len() - 4],
+            through_surface: false,
+        },
         3,
         [p3.0, p3.1],
+        None,
         &bl,
         &Progress::none()
     )

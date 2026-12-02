@@ -410,8 +410,12 @@ reconstruction holds a patch surface at the localizer's resolution and the
 point is measured (`BitmapSurface::of_point`). The bench's evaluation, and so
 each row's `seed_shift_px`, and a bench fit's localize pass, and so Refit All
 Points, pass the track's surface in its frame at the localizer's resolution
-(`RenderSurface::of_track`, `of_image`). Candidate spawning and `sfm
-embed-patches` render the flat square: their points have no surface.
+(`RenderSurface::of_track`, `of_image`). Add Image to Tracks, whose search is
+`TrackReferences::search`, fits the same sub-pixel step through a measured
+point's surface about its own flat integer peak
+([add-image-to-tracks.md § Through a measured patch surface](../reconstruction/add-image-to-tracks.md#through-a-measured-patch-surface)).
+Candidate spawning and `sfm embed-patches` render the flat square: their
+points have no surface.
 
 **Why the step re-scores, rather than handing the peak to the refiner.** The
 other way to put the sub-pixel step on the surface is to stop at the flat

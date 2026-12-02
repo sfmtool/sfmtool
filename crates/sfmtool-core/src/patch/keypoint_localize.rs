@@ -1048,6 +1048,8 @@ fn search_shift_ref(
 }
 
 #[cfg(test)]
+mod reference_surface_tests;
+#[cfg(test)]
 mod surface_tests;
 #[cfg(test)]
 mod tests;

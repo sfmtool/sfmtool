@@ -325,7 +325,6 @@ fn refine_patch_keypoints_impl<'s>(
     // Channel count is the first view's image channels; the warp renders at that
     // count, and all reconstruction images share it.
     let channels = views[states[0].idx as usize].source.channels() as usize;
-    let mut raw = vec![0f32; channels * n];
     let mut scratch = GnScratch::new(channels * n);
 
     // Render-once context tiles, one per (point, view) pair, centred at each
@@ -454,23 +453,14 @@ fn refine_patch_keypoints_impl<'s>(
             let masked = match (states[si].surface, &whole) {
                 (None, Some(_)) => None,
                 (own, _) => {
-                    let (view_support, positions) = shown
-                        .subset(|p| own.is_none_or(|s| s.shows_sample(p, resolution as usize)));
-                    let m = view_support.pixels.len();
-                    if m < MIN_MASK_PIXELS {
+                    let Some(masked) =
+                        template_for_view(shown, values, channels, own, resolution as usize)
+                    else {
                         // Too little seen in common to align on: the view
                         // keeps its seed, unscored.
                         continue;
-                    }
-                    let nr = shown.pixels.len();
-                    for c in 0..channels {
-                        for (k, &q) in positions.iter().enumerate() {
-                            raw[c * m + k] = values[c * nr + q];
-                        }
-                    }
-                    let mut tmpl = vec![0f32; channels * m];
-                    znorm_core(&raw, &view_support, channels, &mut tmpl);
-                    Some((view_support, tmpl))
+                    };
+                    Some(masked)
                 }
             };
             let (view_support, tmpl) = match &masked {
@@ -542,6 +532,37 @@ fn refine_patch_keypoints_impl<'s>(
         }
     }
     Ok(out)
+}
+
+/// The reference's raw core `values` over `shown` (`channels` planar
+/// `[c · n + k]`), cut to the texels that a view whose renders follow `own`
+/// shows too (every texel of `shown` where `own` is `None`), and z-normalized
+/// over them with `√w` folded in: the support that view is scored over and
+/// the template it is scored against. `None` where fewer than
+/// [`MIN_MASK_PIXELS`] texels are left.
+fn template_for_view(
+    shown: &Support,
+    values: &[f32],
+    channels: usize,
+    own: Option<&BitmapSurface>,
+    resolution: usize,
+) -> Option<(Support, Vec<f32>)> {
+    let (view_support, positions) =
+        shown.subset(|p| own.is_none_or(|s| s.shows_sample(p, resolution)));
+    let m = view_support.pixels.len();
+    if m < MIN_MASK_PIXELS {
+        return None;
+    }
+    let nr = shown.pixels.len();
+    let mut raw = vec![0f32; channels * m];
+    for c in 0..channels {
+        for (k, &q) in positions.iter().enumerate() {
+            raw[c * m + k] = values[c * nr + q];
+        }
+    }
+    let mut tmpl = vec![0f32; channels * m];
+    znorm_core(&raw, &view_support, channels, &mut tmpl);
+    Some((view_support, tmpl))
 }
 
 /// What a view whose renders follow `surface` (or the flat square, through
@@ -875,14 +896,27 @@ fn finalize(
 #[derive(Debug, Clone, Copy)]
 pub enum ReferenceTemplate<'a> {
     /// An `R×R` RGBA patch bitmap on the refinement's grid, row-major, as a
-    /// `.sfmr` stores it. Its alpha is not read.
-    Bitmap(&'a [u8]),
+    /// `.sfmr` stores it.
+    Bitmap {
+        /// The bitmap.
+        bitmap: &'a [u8],
+        /// Whether the bitmap is a measured point's, its reference
+        /// observation's render through the point's surface: then only its
+        /// texels whose alpha is above `0` take part, since a texel with
+        /// alpha `0` (excluded, unseen by the reference, or off its
+        /// photograph) carries no colour. Otherwise its alpha is not read.
+        through_surface: bool,
+    },
     /// The reference observation: its image index and keypoint, source px.
     Observation {
         /// The reference observation's image index into `views`.
         image: u32,
         /// The reference observation's keypoint, source px.
         keypoint: [f64; 2],
+        /// The patch's measured surface as the reference observation sees it
+        /// ([`BitmapSurface::of_observation`]), which its render follows, or
+        /// `None` for the flat square.
+        surface: Option<&'a BitmapSurface>,
     },
 }
 
@@ -897,10 +931,22 @@ pub enum ReferenceTemplate<'a> {
 /// sub-pixel step of adding an observation to an existing track
 /// (`specs/core/reconstruction/add-image-to-tracks.md`).
 ///
-/// `Ok(None)` when the template is not on the refinement's grid or its reference
-/// does not render in frame, the reference's channel count differs from the
-/// target's, the target does not project into its frame, or the target's core
-/// is out of frame at its seed.
+/// `target_surface` is the patch's measured surface as the target sees it
+/// ([`BitmapSurface::of_new_observation`] for an observation an edit adds), or
+/// `None` for the flat square. Where the target or the template has a surface
+/// (a [`ReferenceTemplate::Bitmap`] whose `through_surface` is set, or a
+/// [`ReferenceTemplate::Observation`] with one), the solve reads only the
+/// window's texels that both show, with the template z-normalized again over
+/// them, and renders the target at every offset through its surface carried
+/// by its frame as it slides, as [`refine_patch_keypoints_reporting`] does, so
+/// a texel of the template with no colour takes no part. Otherwise the target
+/// is refined on the flat square against the template over the whole window.
+///
+/// `Ok(None)` when the template is not on the refinement's grid or its
+/// reference does not render in frame (or through its surface), the
+/// reference's channel count differs from the target's, the template and the
+/// target share fewer than eight texels, the target does not project into its
+/// frame, or the target's core is out of frame at its seed.
 ///
 /// `target_regions` reads the target's photograph, which every read of the
 /// target shares; the reference observation, where it is the template, is
@@ -923,28 +969,56 @@ pub fn refine_view_against_reference(
     template: ReferenceTemplate<'_>,
     target: u32,
     target_keypoint: [f64; 2],
+    target_surface: Option<&BitmapSurface>,
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
 ) -> Result<Option<([f64; 2], f64)>, PhotographReadError> {
     let resolution = params.resolution.max(2);
+    let r = resolution as usize;
     let wpp_u = 2.0 * patch.half_extent[0] / resolution as f64;
     let wpp_v = 2.0 * patch.half_extent[1] / resolution as f64;
     let support = build_support(params.window, resolution);
     let n = support.pixels.len();
     let target_view = &views[target as usize];
     let channels = target_view.source.channels() as usize;
+    let through_surface = target_surface.is_some()
+        || match template {
+            ReferenceTemplate::Bitmap {
+                through_surface, ..
+            } => through_surface,
+            ReferenceTemplate::Observation { surface, .. } => surface.is_some(),
+        };
 
-    let mut raw = vec![0f32; channels * n];
-    let mut tmpl = vec![0f32; channels * n];
-    match template {
-        ReferenceTemplate::Bitmap(bitmap) => {
-            let r = resolution as usize;
-            if bitmap.len() != r * r * 4 {
-                return Ok(None);
-            }
-            bitmap_core(bitmap, r, &support, channels, &mut raw);
+    // The texels the template shows: the whole window on the flat square;
+    // through a surface, a bitmap's texels with colour, or the texels the
+    // reference observation's surface shows.
+    if let ReferenceTemplate::Bitmap { bitmap, .. } = template {
+        if bitmap.len() != r * r * 4 {
+            return Ok(None);
         }
-        ReferenceTemplate::Observation { image, keypoint } => {
+    }
+    let shown = match template {
+        _ if !through_surface => support.subset(|_| true).0,
+        ReferenceTemplate::Bitmap { bitmap, .. } => support.subset(|p| bitmap[p * 4 + 3] > 0).0,
+        ReferenceTemplate::Observation { surface, .. } => {
+            support
+                .subset(|p| surface.is_none_or(|s| s.shows_sample(p, r)))
+                .0
+        }
+    };
+    if shown.pixels.len() < MIN_MASK_PIXELS {
+        return Ok(None);
+    }
+    let mut raw = vec![0f32; channels * shown.pixels.len()];
+    match template {
+        ReferenceTemplate::Bitmap { bitmap, .. } => {
+            bitmap_core(bitmap, r, &shown, channels, &mut raw);
+        }
+        ReferenceTemplate::Observation {
+            image,
+            keypoint,
+            surface,
+        } => {
             let view = &views[image as usize];
             if view.source.channels() as usize != channels {
                 return Ok(None);
@@ -953,8 +1027,9 @@ pub fn refine_view_against_reference(
             if !followed {
                 return Ok(None);
             }
-            let sampler = params.sampler.for_observation(
+            let sampler = params.sampler.for_observation_on_surface(
                 patch,
+                surface.map(|s| &s.heights),
                 view.camera,
                 view.cam_from_world,
                 Some(keypoint),
@@ -964,14 +1039,14 @@ pub fn refine_view_against_reference(
                 &patch_frame,
                 view,
                 &mut ViewRegions::new(view.source, target_regions.pool()),
-                CoreSource::Plane(None),
+                core_source(surface, None),
                 0.0,
                 0.0,
                 wpp_u,
                 wpp_v,
                 resolution,
                 sampler,
-                &support,
+                &shown,
                 channels,
                 &mut raw,
                 progress,
@@ -980,7 +1055,18 @@ pub fn refine_view_against_reference(
             }
         }
     }
-    znorm_core(&raw, &support, channels, &mut tmpl);
+    // The support the target is scored over and its template: the whole
+    // window on the flat square, the texels both show through a surface.
+    let (view_support, tmpl) = if through_surface {
+        let Some(masked) = template_for_view(&shown, &raw, channels, target_surface, r) else {
+            return Ok(None);
+        };
+        masked
+    } else {
+        let mut tmpl = vec![0f32; channels * n];
+        znorm_core(&raw, &support, channels, &mut tmpl);
+        (support, tmpl)
+    };
 
     let Some(proj) = project(target_view, &patch.center, patch.w) else {
         return Ok(None);
@@ -997,36 +1083,42 @@ pub fn refine_view_against_reference(
         off: [0.0; 2],
         proj: [proj.0, proj.1],
         score: f64::NAN,
-        sampler: params.sampler.for_observation(
+        sampler: params.sampler.for_observation_on_surface(
             patch,
+            target_surface.map(|s| &s.heights),
             target_view.camera,
             target_view.cam_from_world,
             Some(target_keypoint),
             resolution,
         ),
-        surface: None,
+        surface: target_surface,
     };
     let mut scratch = GnScratch::new(channels * n);
     let pad = (params.max_offset_px.max(0.0).ceil() as u32).max(1) + 2;
-    let tile = try_render_refine_tile(
-        &state.patch_frame,
-        target_view,
-        target_regions,
-        [0.0; 2],
-        wpp_u,
-        wpp_v,
-        resolution,
-        pad,
-        state.sampler,
-        &mut scratch.img,
-        progress,
-    )?;
+    // A target rendered through its surface has no render-once tile: it
+    // renders directly at every offset.
+    let tile = match target_surface {
+        Some(_) => None,
+        None => try_render_refine_tile(
+            &state.patch_frame,
+            target_view,
+            target_regions,
+            [0.0; 2],
+            wpp_u,
+            wpp_v,
+            resolution,
+            pad,
+            state.sampler,
+            &mut scratch.img,
+            progress,
+        )?,
+    };
     refine_one_view(
         target_view,
         target_regions,
         tile.as_ref(),
         &mut state,
-        &support,
+        &view_support,
         &tmpl,
         channels,
         resolution,
@@ -1041,7 +1133,7 @@ pub fn refine_view_against_reference(
         target_view,
         target_regions,
         &mut state,
-        &support,
+        &view_support,
         &tmpl,
         channels,
         resolution,
