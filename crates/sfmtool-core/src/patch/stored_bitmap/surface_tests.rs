@@ -824,8 +824,8 @@ fn tilted_observed() -> &'static [(RigidTransform, TiledPhotograph)] {
 fn pair_znccs_through_the_surface_follow_it() {
     let observed = tilted_observed();
     let surface = measured(&tilted_plane());
-    let flat = coherence_matrix(&observed, None);
-    let through = coherence_matrix(&observed, Some(&[Some(&surface); 3]));
+    let flat = coherence_matrix(observed, None);
+    let through = coherence_matrix(observed, Some(&[Some(&surface); 3]));
     for (f, s) in pairs(&flat).into_iter().zip(pairs(&through)) {
         println!("pair ZNCC: flat {f:.4}, surface {s:.4}");
         assert!(s.is_finite() && f.is_finite(), "{f} {s}");
@@ -834,7 +834,7 @@ fn pair_znccs_through_the_surface_follow_it() {
     // The second observation does not see the left quarter of the surface.
     let partly = with_unseen(&surface, |k| k % R < R / 4);
     let less = coherence_matrix(
-        &observed,
+        observed,
         Some(&[Some(&surface), Some(&partly), Some(&surface)]),
     );
     assert!(
@@ -850,7 +850,7 @@ fn pair_znccs_through_the_surface_follow_it() {
 #[test]
 fn pair_znccs_with_no_surface_or_a_flat_one_are_the_flat_squares() {
     let observed = tilted_observed();
-    let flat = coherence_matrix(&observed, None);
+    let flat = coherence_matrix(observed, None);
     let level = BitmapSurface {
         heights: PatchSurfaceHeights::from_codes(&[0; R * R], R).unwrap(),
         visible: vec![true; R * R],
@@ -863,7 +863,7 @@ fn pair_znccs_with_no_surface_or_a_flat_one_are_the_flat_squares() {
             .collect()
     };
     for surfaces in [[None; 3], [Some(&level); 3]] {
-        let same = coherence_matrix(&observed, Some(&surfaces));
+        let same = coherence_matrix(observed, Some(&surfaces));
         assert_eq!(same.n_support, flat.n_support);
         assert_eq!(bits(&same), bits(&flat));
     }
@@ -885,7 +885,7 @@ fn the_rule_reads_the_tiles_and_pair_znccs_through_the_surface() {
     ];
     let surfaces: Vec<Option<BitmapSurface>> = seen.iter().cloned().map(Some).collect();
     let camera = camera();
-    let views = views_of(&camera, &observed);
+    let views = views_of(&camera, observed);
     let keypoints: Vec<Option<[f64; 2]>> = vec![None; 3];
     let params = KeypointSubpixelParams {
         resolution: R as u32,
@@ -895,7 +895,7 @@ fn the_rule_reads_the_tiles_and_pair_znccs_through_the_surface() {
         render_reference(
             &patch(),
             &views,
-            &mut members_of(&observed),
+            &mut members_of(observed),
             &keypoints,
             |k| surfaces.and_then(|s| s[k].as_ref()),
             R as u32,
@@ -910,7 +910,7 @@ fn the_rule_reads_the_tiles_and_pair_znccs_through_the_surface() {
     let matrix = member_zncc_matrix_reporting(
         &patch(),
         &views,
-        &mut members_of(&observed),
+        &mut members_of(observed),
         Some(&keypoints),
         |k| Some(&seen[k]),
         &MemberCoherenceParams {
@@ -1006,14 +1006,14 @@ fn a_member_s_share_is_of_the_included_texels() {
         heights: PatchSurfaceHeights::from_codes(&scene.codes(|k| k % R < R / 2), R).unwrap(),
         visible: vec![true; R * R],
     };
-    let scored = coherence_matrix(&observed, Some(&[Some(&half); 3]));
+    let scored = coherence_matrix(observed, Some(&[Some(&half); 3]));
     assert!(scored.n_support > 0);
     for z in pairs(&scored) {
         assert!(z.is_finite(), "{:?}", pairs(&scored));
     }
     // The third member sees only the top quarter of the included half.
     let little = with_unseen(&half, |k| k / R >= R / 4);
-    let dropped = coherence_matrix(&observed, Some(&[Some(&half), Some(&half), Some(&little)]));
+    let dropped = coherence_matrix(observed, Some(&[Some(&half), Some(&half), Some(&little)]));
     assert!(dropped.get(0, 1).is_finite());
     assert!(dropped.get(0, 2).is_nan() && dropped.get(1, 2).is_nan());
 }
