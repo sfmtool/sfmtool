@@ -16,6 +16,7 @@ use sfmtool_core::progress::Progress;
 
 use crate::geometry::rigid_transform::PyRigidTransform;
 use crate::geometry::rot_quaternion::PyRotQuaternion;
+use crate::patches::bitmap_surface::PyBitmapSurface;
 use crate::patches::views::PyImagePyramidSet;
 use crate::patches::PyOrientedPatch;
 use crate::PyCameraIntrinsics;
@@ -143,22 +144,37 @@ impl PyWarpMap {
     /// Then ``remap_bilinear`` / ``remap_aniso`` render the patch's appearance.
     /// See ``specs/core/patch/patch-cloud.md``.
     ///
+    /// With ``surface``, each entry is where the pixel's place on a measured
+    /// patch's surface projects, the flat square's point moved along the
+    /// patch normal by the surface's height there, and a pixel at an excluded
+    /// texel is NaN, as one off the photograph is. The map does not apply the
+    /// surface's visibility bits: :meth:`BitmapSurface.shows_samples` gives
+    /// the pixels the observation sees. ``None``, or a flat surface, builds
+    /// the flat map, entry for entry. See
+    /// ``specs/core/patch/patch-cloud.md`` § "Through a patch surface".
+    ///
     /// Args:
     ///     patch: The OrientedPatch in world coordinates.
     ///     camera: Source camera intrinsics.
     ///     cam_from_world: World-to-camera pose of the source camera.
     ///     resolution: Patch grid side length in pixels.
+    ///     surface: The :class:`BitmapSurface` the map follows, or ``None``
+    ///         (the default) for the flat square. A map at another resolution
+    ///         than the surface's ``R`` reads the surface's height at each
+    ///         pixel's patch coordinates.
     #[staticmethod]
-    #[pyo3(signature = (patch, camera, cam_from_world, resolution))]
+    #[pyo3(signature = (patch, camera, cam_from_world, resolution, *, surface=None))]
     fn from_patch(
         patch: &PyOrientedPatch,
         camera: &PyCameraIntrinsics,
         cam_from_world: &PyRigidTransform,
         resolution: u32,
+        surface: Option<PyRef<'_, PyBitmapSurface>>,
     ) -> Self {
         Self {
-            inner: WarpMap::from_patch(
+            inner: WarpMap::from_patch_surface(
                 &patch.inner,
+                surface.as_ref().map(|s| &s.inner.heights),
                 &camera.inner,
                 &cam_from_world.inner,
                 resolution,

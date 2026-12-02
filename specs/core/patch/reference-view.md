@@ -1525,10 +1525,16 @@ of, the reference in use, and `EditableTrack.reference_view_observation` the
 row the rule picked.
 
 `OrientedPatch.render_view_tile(camera, cam_from_world, image, *,
-image_index=None, keypoint=None, resolution=24, sampler="per_view")` renders one
-view's tile (`render_view_tile`) from a numpy photograph or from an
-`ImagePyramidSet` with `image_index`, and returns a dict: `samples` `(R, R, C)`
-uint8, `valid` `(R, R)` bool, `sampler`, `coverage`, `clipped_share`,
+image_index=None, keypoint=None, resolution=24, sampler="per_view",
+surface=None)` renders one view's tile from a numpy photograph or from an
+`ImagePyramidSet` with `image_index`: the flat tile (`render_view_tile`), or
+with a `BitmapSurface` the tile through a measured patch's surface
+(`render_observation_tile`), so at the stored frame and the reference
+observation's keypoint a measured point's tile is its stored bitmap
+([patch-cloud.md § Through a patch surface](patch-cloud.md#through-a-patch-surface)).
+It returns a dict: `samples` `(R, R, C)`
+uint8, `valid` `(R, R)` bool, `sampler`, `coverage` (through a surface, over
+the samples at included texels), `clipped_share`,
 `viewing_angle_deg`, `tilt_direction_deg`, `jacobian` `(2, 2)` or `None`, and
 `patch_frame`, the `OrientedPatch` the tile was rendered through. It raises
 `ValueError` for a `resolution` outside 2 to 1024, a keypoint that is not

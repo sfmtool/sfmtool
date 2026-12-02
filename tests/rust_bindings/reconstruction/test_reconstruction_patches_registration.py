@@ -21,6 +21,7 @@ _RECONSTRUCTION_FUNCTIONS = (
 )
 _PATCHES_CLASSES = (
     "OrientedPatch",
+    "BitmapSurface",
     "PatchCloud",
     "CameraViews",
     "ImagePyramidSet",

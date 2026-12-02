@@ -330,6 +330,25 @@ seen, and every other observation on the flat tile, as the format spec defines
 the readings
 ([formats/sfmr-file-format.md § A measured point](formats/sfmr-file-format.md#a-measured-point)).
 
+A script renders one observation's tile through a measured point's surface
+with `sfmtool.patches.BitmapSurface`, which it does not construct but looks
+up: `BitmapSurface.of_observation(recon, point_index, observation)`, the
+observation counted within the point's own track as
+`reference_observations` counts it, and `of_new_observation(recon,
+point_index)` for a view outside the track, every included texel seen. Each
+is `None` where the render is the flat one (a reconstruction without a
+surface, an unmeasured point, a measured point with the default rows), and
+an index past the points or the track raises `IndexError`. Its result goes
+to the `surface=` keyword of `OrientedPatch.render_view_tile`, whose tile at
+the stored frame and the reference observation's keypoint is then the
+point's stored bitmap, and of `WarpMap.from_patch`; `None` there renders
+flat, byte for byte. The object's `heights` (`(R, R)` `float64`, `NaN`
+excluded) and `visible` (`(R, R)` `bool`) are read-only arrays, and
+`shows_samples(resolution)` is the `(resolution, resolution)` mask of the
+samples whose texel is included and seen, which a caller sampling the warp
+map applies, since the map leaves out only the excluded texels
+([core/patch/patch-cloud.md § Through a patch surface](core/patch/patch-cloud.md#through-a-patch-surface)).
+
 `SfmrReconstruction.to_patch_surfaces(progress=None)` converts a
 reconstruction with patch frames and no patch surface into patch surfaces,
 every point unmeasured, and returns the new reconstruction.
@@ -532,7 +551,8 @@ Paths in the *Source* column are relative to
 | Source | Exposes | Spec |
 |--------|---------|------|
 | [patches/oriented_patch.rs](../crates/sfmtool-py/src/patches/oriented_patch.rs), [cloud.rs](../crates/sfmtool-py/src/patches/cloud.rs), [views.rs](../crates/sfmtool-py/src/patches/views.rs), [render_bitmaps.rs](../crates/sfmtool-py/src/patches/render_bitmaps.rs) | `OrientedPatch`, `PatchCloud`, `CameraViews`, `ImagePyramidSet` and `ImagePyramidSet.read(recon_or_paths, workspace_dir=None, cache=None, progress=None)`, which reads a reconstruction's photographs or a list of paths through a `PhotographCache` (`get_photographs` in [photographs.rs](../crates/sfmtool-py/src/photographs.rs), over `PhotographCache::get_many`), holding no pixel, a `CameraViews` raising `TypeError`, `PatchCloud.render_bitmaps` | [patch-cloud.md](core/patch/patch-cloud.md) |
-| [patches/view_tile.rs](../crates/sfmtool-py/src/patches/view_tile.rs) | `OrientedPatch.render_view_tile`: one view's `R×R` tile with its coverage, clipped share, viewing angle and tilt direction | [reference-view.md](core/patch/reference-view.md) |
+| [patches/view_tile.rs](../crates/sfmtool-py/src/patches/view_tile.rs) | `OrientedPatch.render_view_tile`: one view's `R×R` tile with its coverage, clipped share, viewing angle and tilt direction, flat or, with `surface=`, through a measured patch's surface (`render_observation_tile`) | [reference-view.md](core/patch/reference-view.md) |
+| [patches/bitmap_surface.rs](../crates/sfmtool-py/src/patches/bitmap_surface.rs) | `BitmapSurface`, with `of_observation`, `of_new_observation`, `resolution`, `heights`, `visible` and `shows_samples` | [patch-cloud.md § Through a patch surface](core/patch/patch-cloud.md#through-a-patch-surface) |
 | [patches/select_views.rs](../crates/sfmtool-py/src/patches/select_views.rs) | `PatchCloud.select_views` | [patch-view-selection.md](core/patch/patch-view-selection.md) |
 | [patches/localize_keypoints.rs](../crates/sfmtool-py/src/patches/localize_keypoints.rs) | `PatchCloud.localize_keypoints` | [patch-keypoint-localization.md](core/patch/patch-keypoint-localization.md) |
 | [patches/refine_keypoints.rs](../crates/sfmtool-py/src/patches/refine_keypoints.rs) | `PatchCloud.refine_keypoints` | [keypoint-subpixel-refinement.md](core/patch/keypoint-subpixel-refinement.md) |
@@ -598,7 +618,7 @@ Paths in the *Source* column are relative to
 | Source | Exposes | Spec |
 |--------|---------|------|
 | [flow/optical.rs](../crates/sfmtool-py/src/flow/optical.rs) | `compute_optical_flow`, `compute_optical_flow_with_init`, `compute_optical_flow_timed`, `compose_flow`, `advect_points`, `gpu_available`, `matcher_image_to_gray` | [optical-flow.md](core/features/optical-flow.md), [gpu-optical-flow.md](core/features/gpu-optical-flow.md) |
-| [flow/warp.rs](../crates/sfmtool-py/src/flow/warp.rs) | `WarpMap`, whose `remap_bilinear(image, *, image_index=None)` samples an array or one photograph of an `ImagePyramidSet` at full resolution (`render_source_tile` with the bilinear sampler), and `ImagePyramid` | [image-warping.md](core/camera/image-warping.md) |
+| [flow/warp.rs](../crates/sfmtool-py/src/flow/warp.rs) | `WarpMap`, whose `remap_bilinear(image, *, image_index=None)` samples an array or one photograph of an `ImagePyramidSet` at full resolution (`render_source_tile` with the bilinear sampler) and whose `from_patch(patch, camera, cam_from_world, resolution, *, surface=None)` maps the patch's grid flat or through a `BitmapSurface` (`WarpMap::from_patch_surface`), and `ImagePyramid` | [image-warping.md](core/camera/image-warping.md); `from_patch` in [patch-cloud.md](core/patch/patch-cloud.md#through-a-patch-surface) |
 
 ### `spatial`
 
