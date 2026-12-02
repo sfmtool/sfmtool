@@ -53,7 +53,9 @@ either mode, and
 [body/](../../crates/sfm-explorer/src/track_view/body/) is the one body that
 draws both modes: `mod.rs` the header, the toolbar and the boxes, `table.rs` the
 observation table, `tile.rs` the tile each row draws and its hover view,
-`crop.rs` the values of a row's crop read off its track, `surface_plot.rs` the self-similarity surface plot, `reference.rs` the
+`crop.rs` the values of a row's crop read off its track, `surface_plot.rs` the self-similarity surface plot,
+[`patch_surface.rs`](../../crates/sfm-explorer/src/track_view/body/patch_surface.rs)
+the pictures of the track's patch surface (§ "The patch surface"), `reference.rs` the
 *Reference* column's cells, hover text and sort key,
 [`zncc_hover.rs`](../../crates/sfm-explorer/src/track_view/body/zncc_hover.rs)
 the *ZNCC* cell's hover at the track stage, and `patch.rs` the warp a
@@ -742,6 +744,73 @@ all-zero bitmap, which is how a point with no stored patch is written, is not
 drawn. The viewed point's hover text over it is the one the
 Track Table's *Patch* cell shows (`patch_pictures::STORED_PATCH_HOVER`). The
 upload is kept against the track's `Arc` and dropped with the tiles.
+
+#### The patch surface
+
+On a node that holds patch surfaces
+([`../formats/sfmr-file-format.md`](../formats/sfmr-file-format.md#patch-surface-optional-version-18)),
+a track-stage track carries the rows a commit writes for its point: the
+height field and its status, and the visibility bits of each image. The panel
+draws them in both modes, in two places: the **height field** in the header,
+beside the track's own patch, and each view's **visibility bits** over that
+row's tile. On a node with no patch surfaces, at the cluster stage, and for a
+track that carries no surface, neither is drawn and the header is as above.
+
+**The rows drawn are the ones a commit would write**: the track's rows carried
+into its patch frame as it now stands (`TrackPayload::patch_surface_in_frame`,
+[`../core/bench/editable-track.md`](../core/bench/editable-track.md) § "The
+patch surface"), and only where the node holds patch surfaces at their
+resolution (`patch_surface::shown_surface`). These are the rows
+`get_bench_track`'s `stage_data.patch_surface` describes. The track keeps its
+rows in the frame they were measured in, and a step that moves the patch
+moves where they lie on it, so a picture of the rows in that frame would not
+be what *Commit* writes. The panel already shows the bitmap a commit writes in
+the patch slot, and the surface follows the same rule. For the viewed track
+the carried rows are the point's stored rows, since its frame is the point's.
+
+**The height field** is a slot of the patch slot's size, 64 points square, to
+the right of it. Each included texel is coloured by its height on a diverging
+ramp (`colormap::HEIGHT_COLORMAP`): pale grey at `0`, the flat patch square,
+running to red above it and to blue below it, along the patch's normal. The
+ramp is scaled symmetrically to the largest height of the included texels, so
+the deepest colour is the tallest bump on this patch, and a surface whose
+included texels are all at `0` is pale grey throughout. An **excluded texel**
+is hatched: grey diagonal stripes with the panel showing between them, the
+same hatch the tiles use. The picture is built at a whole number of pixels per
+texel, at least 64 across (`patch_surface::picture_scale`), so the stripes
+have room. Under the slot are a thin strip of the ramp, blue to red, and the
+scale its ends stand for in half-extents, `±0.97`, in the panel's ordinary
+text. The slot's hover says what the picture is, the scale in half-extents (a
+half-extent is half the patch's side), that hatched texels are not part of the
+patch, and how many of the `R × R` texels are.
+
+An **unmeasured** surface, the flat square of its frame, draws the slot as an
+empty frame with the word `unmeasured` in it, and its hover says that every
+view counts as seeing all of the patch and that *Masked Plane Normal* measures
+it. It has no visibility bits to draw, so it has no *Visibility* box.
+
+**The *Visibility* box**, under the scale and only for a measured surface,
+draws each view's visibility bits over its row's tile, and is ticked when the
+viewer starts. The tile is the patch's square seen from that view, so the
+texels line up with the tile's: an included texel the view does not see is
+tinted cyan at about half opacity (`patch_surface::UNSEEN_TINT`), an excluded
+texel is hatched in black stripes, and a texel the view sees is left clear. An
+image the track holds no bits for, such as one a search added, takes the
+default row and sees every included texel. Cyan reads over the warm, green and
+grey of most photographs and over the black where a tile runs off its
+photograph, which a darkening would not, and nothing else in the panel is
+cyan: the outlines are magenta and purple-grey, the projection ring amber, the
+bars green and red, and the ramp's blue is dark. It is ticked by default
+because the bits are what a person looks at a measured surface for, and the
+tint leaves the photograph readable under it. Like *Lock*, the box is a tool
+setting of the body: kept for the session, not in a version, not saved with
+the layout and not on the wire. The tile's hover view ends with a line saying
+how many of the patch's included texels the view sees.
+
+The height picture and the carried rows are built once per track `Arc` and
+dropped with the tiles, and each row's overlay is built the first time its row
+draws with the box ticked and dropped with them too. The tiles themselves are
+rendered on the flat patch square, which the height field does not bend.
 
 #### The toolbar
 
@@ -2507,6 +2576,19 @@ texels, so their geometry is checked without reading pixels off the screen.
   patch frame (§ "A point with no patch frame"), a row click, which selects
   and reveals with no row selection, and a double-click, which asks for
   camera view.
+- **The patch surface** (§ "The patch surface"):
+  [track_view/body/tests/patch_surface.rs](../../crates/sfm-explorer/src/track_view/body/tests/patch_surface.rs).
+  The pictures are built headless from hand-made rows: an included texel at
+  the largest height is the ramp's red end, at minus that its blue end and at
+  `0` its pale middle, with the scale that largest height; a flat measured
+  surface is the middle throughout with a scale of `0`; an excluded texel is
+  grey on the hatch's stripes and transparent between them. A view's overlay
+  tints the included texels its bits leave out, leaves the others clear and
+  hatches the excluded ones in black, and an image with no bits of its own
+  sees every included texel. Whole frames on the demo node with a measured
+  surface paint the scale and the *Visibility* box and give each drawn tile
+  an overlay, none with the box cleared; with an unmeasured surface they paint
+  `unmeasured` and no box; and on a node with no patch surfaces neither.
 - **Edited mode and the table**:
   [body/tests.rs](../../crates/sfm-explorer/src/track_view/body/tests.rs).
   These tests establish the rest of § "One body in two modes", section by

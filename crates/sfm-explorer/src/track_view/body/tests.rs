@@ -6075,6 +6075,7 @@ fn the_hover_bitmap_is_none_at_the_cluster_stage() {
 
 // ── Viewed mode ─────────────────────────────────────────────────────────────
 
+mod patch_surface;
 mod region_reads;
 mod viewed;
 mod zncc_hover;
