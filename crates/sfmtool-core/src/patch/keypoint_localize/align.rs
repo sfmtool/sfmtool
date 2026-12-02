@@ -500,7 +500,7 @@ pub(super) fn align_to_reference<'r, 's>(
                 let target = SurfaceView {
                     view,
                     regions: &mut st.regions,
-                    frame: &st.patch_frame,
+                    patch_frame: &st.patch_frame,
                     surface: st.surface,
                     sampler: st.surface_sampler,
                 };

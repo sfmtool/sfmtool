@@ -42,7 +42,7 @@ pub(super) struct SurfaceView<'a, 'r> {
     pub(super) regions: &'a mut ViewRegions<'r>,
     /// The view's frame, the patch slid onto its start (or onto the keypoint
     /// a search made again found).
-    pub(super) frame: &'a OrientedPatch,
+    pub(super) patch_frame: &'a OrientedPatch,
     /// The view's own surface, or `None` for the flat square.
     pub(super) surface: Option<&'a BitmapSurface>,
     /// The sampler the view's renders through `surface` use.
@@ -117,7 +117,7 @@ pub(super) fn surface_subpixel(
             prof::count(&prof::N_RENDER, 1);
             let rendered = prof::RENDER.time(|| {
                 render_core_on_surface(
-                    target.frame,
+                    target.patch_frame,
                     heights,
                     target.view,
                     target.regions,
