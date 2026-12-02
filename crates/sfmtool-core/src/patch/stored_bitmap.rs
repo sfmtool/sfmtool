@@ -214,8 +214,23 @@ impl BitmapSurface {
     /// leaves the sample off the surface for. `false` where `r` is `0` or `k`
     /// is past the render's last sample.
     pub fn shows_sample(&self, k: usize, r: usize) -> bool {
+        self.included_texel_under(k, r)
+            .is_some_and(|i| self.visible.get(i).copied().unwrap_or(false))
+    }
+
+    /// Whether sample `k` (row-major) of an `r × r` render through this
+    /// surface lies on the patch's surface: the texel under it, as
+    /// [`Self::shows_sample`] finds it, is included, whatever the
+    /// observation's visibility bit there. `false` where `r` is `0` or `k` is
+    /// past the render's last sample.
+    pub fn includes_sample(&self, k: usize, r: usize) -> bool {
+        self.included_texel_under(k, r).is_some()
+    }
+
+    /// The texel under sample `k` of an `r × r` render, where it is included.
+    fn included_texel_under(&self, k: usize, r: usize) -> Option<usize> {
         if k >= r.saturating_mul(r) {
-            return false;
+            return None;
         }
         let texel = if self.heights.resolution() == r {
             Some(k)
@@ -225,9 +240,7 @@ impl BitmapSurface {
             let t = 1.0 - ((k / r) as f64 + 0.5) * step;
             self.heights.nearest(s, t)
         };
-        texel.is_some_and(|i| {
-            self.heights.texel_height(i).is_some() && self.visible.get(i).copied().unwrap_or(false)
-        })
+        texel.filter(|&i| self.heights.texel_height(i).is_some())
     }
 
     /// Point `p`'s decoded height row, where `point_set` holds a patch

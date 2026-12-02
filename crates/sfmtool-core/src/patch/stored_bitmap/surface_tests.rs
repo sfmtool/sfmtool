@@ -980,3 +980,27 @@ fn the_rule_reads_the_tiles_and_pair_znccs_through_the_surface() {
         "the keypoint at the centre picks alike"
     );
 }
+
+/// A member's share of the patch is taken over the surface's included
+/// texels: with the left half of the square excluded, every member still
+/// passes the validity gate and every pair is scored, while a member that
+/// does not see most of the included half is left unscored.
+#[test]
+fn a_member_s_share_is_of_the_included_texels() {
+    let scene = tilted_plane();
+    let observed = observed(&scene);
+    let half = BitmapSurface {
+        heights: PatchSurfaceHeights::from_codes(&scene.codes(|k| k % R < R / 2), R).unwrap(),
+        visible: vec![true; R * R],
+    };
+    let scored = coherence_matrix(&observed, Some(&[Some(&half); 3]));
+    assert!(scored.n_support > 0);
+    for z in pairs(&scored) {
+        assert!(z.is_finite(), "{:?}", pairs(&scored));
+    }
+    // The third member sees only the top quarter of the included half.
+    let little = with_unseen(&half, |k| k / R >= R / 4);
+    let dropped = coherence_matrix(&observed, Some(&[Some(&half), Some(&half), Some(&little)]));
+    assert!(dropped.get(0, 1).is_finite());
+    assert!(dropped.get(0, 2).is_nan() && dropped.get(1, 2).is_nan());
+}

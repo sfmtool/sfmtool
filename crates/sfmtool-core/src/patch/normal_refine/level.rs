@@ -75,8 +75,13 @@ fn view_valid_mask(
 /// `view_surfaces`, when given, is parallel to `views` too: a view with a
 /// surface has its mask built through the patch's surface and limited to the
 /// samples the surface shows it, so the common support holds only texels
-/// that every kept view sees on the surface. `None`, or a `None` entry,
-/// builds that view's mask on the flat square, exactly as without surfaces.
+/// that every kept view sees on the surface. Such a view's valid fraction is
+/// taken over the window's samples on the surface's included texels rather
+/// than the whole window, since the patch is its included texels: an
+/// excluded texel is no part of it for any view, while a texel the view
+/// does not see, or sees off its photograph, still counts against it.
+/// `None`, or a `None` entry, builds that view's mask on the flat square and
+/// gates it over the whole window, exactly as without surfaces.
 pub(in crate::patch) fn build_level_context(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
@@ -98,13 +103,14 @@ pub(in crate::patch) fn build_level_context(
         if !patch.is_front_facing(view.cam_from_world) {
             continue;
         }
+        let surface = view_surfaces.and_then(|s| s[i]);
         let mask = view_valid_mask(
             patch,
             view,
             resolution,
             w_full,
             view_keypoints.and_then(|k| k[i]),
-            view_surfaces.and_then(|s| s[i]),
+            surface,
         );
         let mass: f64 = mask
             .iter()
@@ -112,7 +118,16 @@ pub(in crate::patch) fn build_level_context(
             .filter(|(&m, _)| m)
             .map(|(_, &w)| w)
             .sum();
-        if mass / support_mass >= min_valid_fraction {
+        let of_mass = match surface {
+            Some(surface) => w_full
+                .iter()
+                .enumerate()
+                .filter(|&(p, &w)| w > 0.0 && surface.includes_sample(p, resolution as usize))
+                .map(|(_, &w)| w)
+                .sum(),
+            None => support_mass,
+        };
+        if of_mass > 0.0 && mass / of_mass >= min_valid_fraction {
             kept.push(i);
             masks.push(mask);
         }

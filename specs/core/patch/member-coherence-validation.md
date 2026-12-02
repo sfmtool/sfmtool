@@ -211,7 +211,12 @@ that map's Jacobian
 The member's validity mask then holds only the samples on the photograph
 whose texel is included and that the member's bit marks seen, so the common
 support is the texels every member sees on the surface, and every pair is
-correlated over the same places on it. A flat patch read over a surface that
+correlated over the same places on it. The per-member gate,
+`min_valid_fraction`, takes a member's share over the window's samples on
+the included texels rather than over the whole window: the patch is its
+included texels, so an excluded texel counts against no member, while one
+the member does not see, or sees off its photograph, counts against it as an
+off-photograph sample does on the flat square. A flat patch read over a surface that
 leaves its plane disagrees with itself across views by the parallax the
 heights explain; read through the heights, the members of one surface agree.
 
