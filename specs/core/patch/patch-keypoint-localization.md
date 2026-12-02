@@ -399,7 +399,7 @@ reference has one:
   (`render_observation_tile`), over the samples both show: the score the
   bench reads a measured track's rows by. The `max_shift_px` gate reads the
   keypoint the step placed. The member self-similarity gate reads the view's
-  flat core, as before: it guards the integer search, which is flat.
+  flat core: it guards the integer search, which is flat.
 - **A view with no surface of a point whose reference has none** is
   localized exactly as on the flat square, its scores and its gate readings
   included, even where other views of the point have surfaces.
@@ -441,7 +441,7 @@ fitted to, so it is not independent evidence. The localization keeps 2 to 5
 views the flat step drops and drops 0 to 3 it keeps, on each dataset, and
 the bench evaluation's seed shifts of measured points change by a median of
 0.005 to 0.025 grid px. Points left unmeasured, and the unconverted files,
-are localized, read, fitted and refitted exactly as before. The
+are localized, read, fitted and refitted exactly as on the flat square. The
 localization of the measured copies costs 2.7 to 3.1 times the flat step's
 (minimum of five runs). On a synthetic relief from a ray-caster (pink-noise
 albedo, heights of RMS 0.05 half-extents) with the masked-plane surface,

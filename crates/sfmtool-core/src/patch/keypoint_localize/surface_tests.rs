@@ -4,7 +4,8 @@
 //! The localizer's sub-pixel step through a measured patch surface, on the
 //! synthetic relief the refiner's tests use: recovery of the true keypoints
 //! where the flat square is biased, the step on a flat surface landing where
-//! the flat step does, and views with no surface localized as before.
+//! the flat step does, and views with no surface localized as on the flat
+//! square.
 
 use super::*;
 use crate::patch::relief_scene::{surface, truth, Scene, RES};
