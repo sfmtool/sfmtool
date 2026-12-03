@@ -363,3 +363,28 @@ def test_the_normal_confidence_travels_with_the_patch(measured, tmp_path):
     assert read_sfmr_patch(plain)["normal_confidence"] is None
     loaded, _, _ = _load(confident, plain)
     assert loaded.normal_confidence[recon.point_count] == 0
+
+
+def test_a_changed_copy_names_no_source_file(tmp_path):
+    """``clone_with_changes`` with no change is still the file it was read
+    from and keeps its hash; with a change it is not, so it carries no
+    hash, and a patch saved from it names no source file rather than one
+    that does not hold its points."""
+    recon = SfmrReconstruction.load(
+        str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")
+    )
+    file_hash = recon.content_xxh128
+    assert len(file_hash) == 32
+    assert recon.clone_with_changes().content_xxh128 == file_hash
+
+    colors = recon.colors.copy()
+    colors[0] = 255 - colors[0]
+    changed = recon.clone_with_changes(colors=colors)
+    assert changed.content_xxh128 == ""
+
+    from_file = tmp_path / "from-file.sfmr-patch.json"
+    recon.save_patch(1, from_file)
+    assert read_sfmr_patch(from_file)["source"]["content_xxh128"] == file_hash
+    from_copy = tmp_path / "from-copy.sfmr-patch.json"
+    changed.save_patch(1, from_copy)
+    assert read_sfmr_patch(from_copy)["source"]["content_xxh128"] is None

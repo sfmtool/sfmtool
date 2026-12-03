@@ -94,11 +94,13 @@ pub(crate) fn clone_with_changes(
     py: Python<'_>,
     kwargs: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<SfmrReconstruction> {
-    let mut recon = inner.clone();
-
-    let Some(kw) = kwargs else {
-        return Ok(recon);
+    // With no change the copy is still the file the source was read from, so
+    // it keeps that file's hashes; with any change it is not, and carries none
+    // (the rule on `SfmrReconstruction::content_hash`).
+    let Some(kw) = kwargs.filter(|kw| !kw.is_empty()) else {
+        return Ok(inner.clone());
     };
+    let mut recon = inner.clone_for_edit();
 
     let old_point_count = recon.point_set.points.len();
     // Any one of the three track arrays marks the tracks as replaced in this

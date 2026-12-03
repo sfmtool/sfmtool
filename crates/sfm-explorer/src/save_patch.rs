@@ -30,6 +30,12 @@ pub(crate) const SAVE_PATCH_HINT: &str =
     "Write this point, its patch and the photographs that see it to a patch file \
      (.sfmr-patch.json).";
 
+/// The hover text of File ▸ *Save Patch...*, which acts on the selection
+/// rather than on a point the pointer names.
+pub(crate) const SAVE_SELECTED_PATCH_HINT: &str =
+    "Write the selected point, its patch and the photographs that see it to a patch file \
+     (.sfmr-patch.json).";
+
 /// The end of a patch file's name.
 pub(crate) const PATCH_FILE_SUFFIX: &str = ".sfmr-patch.json";
 

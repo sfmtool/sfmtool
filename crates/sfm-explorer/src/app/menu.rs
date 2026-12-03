@@ -110,7 +110,7 @@ pub(super) fn show(
                         patch_point.is_ok(),
                         egui::Button::new(crate::save_patch::SAVE_PATCH_LABEL),
                     )
-                    .on_hover_text(crate::save_patch::SAVE_PATCH_HINT)
+                    .on_hover_text(crate::save_patch::SAVE_SELECTED_PATCH_HINT)
                     .on_disabled_hover_text(
                         patch_point.as_ref().err().cloned().unwrap_or_default(),
                     );

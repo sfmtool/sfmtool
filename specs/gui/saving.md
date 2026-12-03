@@ -339,10 +339,11 @@ the camera centre, the visibility bits and the pixel each texel lands on
 It is the last entry of the 3D view's point menu
 ([viewport-navigation.md](viewport-navigation.md) § "The point context menu")
 and of Image Detail's menu, where it names the point the feature under the
-pointer observes; `File > Save Patch...` saves the selected point, as `Edit >
-Delete Point` deletes it, greyed with *"Select a point to save its patch."* when
-none is selected (`AppState::selected_point_to_save`) ([multi-panel-image-browser.md](multi-panel-image-browser.md)
-§ "Image Detail: the context menu"); the Track Table's rows have no menu to carry it. The
+pointer observes ([multi-panel-image-browser.md](multi-panel-image-browser.md)
+§ "Image Detail: the context menu"). `File > Save Patch...` saves the selected
+point, as `Edit > Delete Point` deletes it, greyed with *"Select a point to save
+its patch."* when none is selected (`AppState::selected_point_to_save`). The
+Track Table's rows have no menu to carry it. The
 code is [save_patch.rs](../../crates/sfm-explorer/src/save_patch.rs), and the
 dialog is `save_patch_with_dialog` in
 [app/save.rs](../../crates/sfm-explorer/src/app/save.rs).
@@ -355,10 +356,12 @@ does not grey it, since saving reads the version shown and changes nothing.
 What only the save finds out, such as an observation in an image with no pose,
 is reported when the save is made.
 
-Choosing it reports `PointGesture::SavePatch`, which selects the point, as
-every point gesture does, and leaves the request for the app, which puts up
-the platform's native save dialog once the dock has laid out its panels, outside every
-panel. The dialog is filtered to `.json` and offers the name
+Choosing it leaves a request to save the point
+(`AppState::request_save_patch`), which the app takes and answers with the
+platform's native save dialog once the dock has laid out its panels, outside
+every panel. The two point menus leave it through `PointGesture::SavePatch`,
+which first selects the point, as every point gesture does; the File menu
+entry leaves it directly, since its point is the selection already. The dialog is filtered to `.json` and offers the name
 `<stem>-point<index>.sfmr-patch.json`, the stem the node's file's (its label
 for a node from no file) and the index the point's in the version shown. It
 opens in the directory a patch file was last saved into through it this
