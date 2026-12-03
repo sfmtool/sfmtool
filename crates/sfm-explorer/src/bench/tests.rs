@@ -2298,10 +2298,9 @@ fn a_geometry_search_reads_only_the_images_that_could_see_the_patch() {
 /// its surface, as the search renders it. The point's patch is widened
 /// twentyfold, so that its heights move its projection by whole pixels, and
 /// its surface is measured one half-extent farther from the cameras than its
-/// square; one image not in the track is moved
-/// sideways to where the flat square lies off its frame but the surface
-/// reaches into it: that image's photograph is read, not left a placeholder
-/// the search would sample.
+/// square; one image not in the track is moved sideways to where the flat
+/// square lies off its frame but the surface reaches into it: that image's
+/// photograph is read, not left a placeholder the search would sample.
 #[test]
 fn a_geometry_search_reads_an_image_only_the_measured_surface_reaches_into() {
     use sfmtool_core::bench::{GeometrySearchOptions, Stage};

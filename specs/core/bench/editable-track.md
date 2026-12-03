@@ -4329,12 +4329,12 @@ keywords beside the constellation query's own; its report is a dict carrying
 or `"own_image"`.
 
 `search_geometry` takes the track, the observation to search from, the
-reconstruction and `images` the way `evaluate` does, and searches a measured
-track through its surface where the reconstruction holds patch surfaces at
-`resolution`, plus the view selector's
+reconstruction and `images` the way `evaluate` does, plus the view selector's
 `resolution`, `min_valid_fraction`, `min_track_views`, `robust_iters` and
 `min_self_agreement` as keywords, each defaulting to the selector's own; the
-admission bar stays the track's `geometry_search_min_relative_zncc`. Its report is a dict
+admission bar stays the track's `geometry_search_min_relative_zncc`. It
+searches a measured track through its surface where the reconstruction holds
+patch surfaces at `resolution`. Its report is a dict
 carrying `observation`, `observation_count`, `image`, `reference_views`,
 `self_agreement`, `added`, `already_in_track`, `sentence` and `matches`, one
 dict per admitted image with its `image`, `zncc`, `pixel` and `found`.
