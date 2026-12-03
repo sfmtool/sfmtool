@@ -73,6 +73,13 @@ _AXIS_LABEL = {
 }
 
 
+def _scored(strip) -> bool:
+    """Whether a rendered strip has an NCC: it was rendered, and some pair of
+    its views shares a sample both carry image data at. A strip with none has
+    no place in an NCC ranking."""
+    return strip is not None and not np.isnan(strip[1])
+
+
 def _overview_rows(
     candidates,
     r1: _SolveStrips,
@@ -155,7 +162,7 @@ def _overview_rows(
     for p1, p2, dist, a1, a2 in pool:
         s1 = r1.strip(p1, tile=_PATCH, max_views=cap)
         s2 = r2.strip(p2, tile=_PATCH, max_views=cap)
-        if s1 is not None and s2 is not None:
+        if _scored(s1) and _scored(s2):
             scored.append((p1, p2, dist, a1, a2, s1[1], s2[1]))
     take(
         "largest NCC gap (quality differs)",
@@ -366,7 +373,7 @@ def render_comparison_strips(
             for p1id, p2id, dist, a1, a2 in candidates:
                 s1 = r1.strip(p1id, tile=_PATCH, max_views=cap)
                 s2 = r2.strip(p2id, tile=_PATCH, max_views=cap)
-                if s1 is None or s2 is None:
+                if not (_scored(s1) and _scored(s2)):
                     continue
                 val = min(s1[1], s2[1]) if rank == "ncc" else abs(s1[1] - s2[1])
                 scored.append((p1id, p2id, dist, a1, a2, val))

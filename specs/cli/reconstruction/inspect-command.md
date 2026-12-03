@@ -99,11 +99,12 @@ the left:
    carries one with a texel whose alpha is above `0` (the un-blended RGB
    patch, a texel whose alpha is `0` drawn black whatever its colour bytes
    hold, since it carries no colour, with the bitmap's alpha channel shown as
-   a grayscale tile beside it), otherwise the cross-view consensus (the mean
-   of the point's per-view core patches at the surfel orientation);
-3. the **observation strip** — one tile per observing view, the point's oriented
-   surfel projected into that view, padded with surrounding context and a border
-   at the patch extent (see `--context`). Each tile is labeled with the image
+   a grayscale tile beside it), otherwise the cross-view consensus: at each
+   sample, the mean of the point's per-view core tiles ([Tiles](#tiles)) over
+   the views whose tile carries image data there, black where none does;
+3. the **observation strip** — one tile per observing view, the point's patch
+   as that view shows it ([Tiles](#tiles)), padded with surrounding context and
+   a border at the patch extent (see `--context`). Each tile is labeled with the image
    index (top) and, at the bottom, that observation's per-view NCC against the
    other views (`n`) and its reprojection error in pixels (`e`). Each tile also
    carries a **view-obliquity marker**: a magenta line from the patch-extent box
@@ -113,6 +114,46 @@ the left:
    that view's camera, projected onto the patch tangent plane, so its length and
    direction show how oblique — and thus how foreshortened/distortion-prone — that
    view of the surfel is. Points at infinity carry no marker.
+
+### Tiles
+
+Every tile, here and in [`sfm compare --strips`](compare-command.md#side-by-side-patch-strips---strips),
+is rendered in the point's patch frame: its stored frame in an
+`embedded_patches` reconstruction, the one `PatchCloud.from_reconstruction`
+builds for a `sift_files` one, or the frame a normal refinement left it with
+([Feature source](#feature-source)). The tile's columns step along the frame's
+`u` and its rows along `-v`, so the frame's in-plane rotation is the tile's.
+A tile is `OrientedPatch.render_view_tile` of that frame in the view's
+photograph, at the patch's own position (no keypoint anchor), `32` samples a
+side, one bilinear sample per texel (`sampler="bilinear"`).
+
+For a point with a measured patch surface
+([core/reconstruction/patch-surface.md](../../core/reconstruction/patch-surface.md)),
+each view's tile is rendered through the surface that view's observation sees,
+`BitmapSurface.of_observation(recon, point, observation)` passed as
+`surface=`: each sample is the photograph where its place on the surface
+projects, and a sample at an excluded texel or at one the observation's
+visibility bits mark unseen carries no image data and is black, as a sample off
+the photograph is. An unmeasured point, and every point of a reconstruction
+that holds no patch surface, renders the flat square of its frame.
+
+With context (`--context` here, `--strips-context` in `sfm compare`), the tile
+is the frame widened about its centre (`OrientedPatch.with_half_extent`) and
+rendered flat at the same sampling, and for a measured point the patch's own
+square in its middle is replaced by its render through the surface, which lines
+up with the flat render sample for sample. The surface's heights cover only the
+patch's square, so around it the tile continues the plane they are stated
+against, as SfM Explorer's Track View hover view does. The context side is the
+patch's `32` plus the same margin on each side, so a requested side that
+differs from `32` by an odd number is rounded down by one.
+
+The NCC between two views' tiles (`n` per view, `NCC` per point) is the
+Gaussian-weighted NCC over the samples of the patch's own square that both
+tiles carry image data at, the mean over the colour channels; a sample at an
+excluded or unseen texel, or off the photograph, in either tile takes no part.
+A point's `NCC` is the mean over its pairs of views that share such a sample,
+and a view's `n` the mean over its pairs; with no such pair it is `nan`. A
+stored bitmap takes no part in the NCC.
 
 ### Point specs
 
@@ -162,7 +203,7 @@ reconstruction's photographs are all read once, with
 strips; an `embedded_patches` one reads only the photographs its listed points
 are seen in, each when a strip first renders a view of it, with
 `ImagePyramidSet.read([path], cache=…)`. A strip samples a photograph with
-`WarpMap.remap_bilinear(set, image_index=…)`. A photograph out of core, in a
+`OrientedPatch.render_view_tile(…, set, image_index=…)`. A photograph out of core, in a
 workspace whose `.sfm-workspace.json` has `mipmap_options`, is read from its
 mipmap, made first when it is missing or stale
 ([mipmaps.md](../../core/camera/mipmaps.md)). In core the pixels are those of
@@ -179,8 +220,8 @@ See `specs/core/patch/sift-to-patch-reconstruction.md` for the conversion.
 
 ### Points at infinity
 
-A listed point at infinity (`w=0`) is rendered via its tangent-sphere infinity
-patch (`OrientedPatch.from_infinity_direction`); its reference patch is the
+A listed point at infinity (`w=0`) is rendered via its patch frame, the
+tangent-sphere infinity patch the format stores for it; its reference patch is the
 cross-view consensus (the refiner does not adapt infinity normals, so no bitmap
 is produced).
 

@@ -3,10 +3,11 @@
 
 """Per-reconstruction surfel engine for the ``compare --strips`` montage.
 
-``_SolveStrips`` wraps one reconstruction and renders any of its points as an
-oriented-surfel patch strip (one tile per observing view), and exposes the
-per-point quantities the montage ranks on (triangulation angle, image radius,
-keypoint feature size, world footprint). The ranking, row selection, and montage
+``_SolveStrips`` wraps one reconstruction and renders any of its points as a
+patch strip (one tile per observing view, each the point's patch frame, or its
+measured patch surface, as that view shows it), and exposes the per-point
+quantities the montage ranks on (triangulation angle, image radius, keypoint
+feature size, world footprint). The ranking, row selection, and montage
 assembly live in ``_compare``.
 """
 
@@ -19,12 +20,20 @@ import numpy as np
 
 from ._ncc import gauss_window, render_track_strip
 from .._sfmtool.reconstruction import SfmrReconstruction
-from .._sfmtool.patches import ImagePyramidSet, OrientedPatch, PatchCloud
+from .._sfmtool.patches import (
+    BitmapSurface,
+    ImagePyramidSet,
+    OrientedPatch,
+    PatchCloud,
+)
 from .._sfmtool.geometry import RigidTransform
-from .._sfmtool.flow import WarpMap
 
 # One rendered strip: (strip image, mean pairwise NCC, number of views shown).
 Strip = tuple[np.ndarray, float, int]
+
+# One rendered view of a patch: the float32 samples and the bool mask of the
+# samples that carry image data.
+Tile = tuple[np.ndarray, np.ndarray]
 
 
 def _corner_label(tile: np.ndarray, text: str) -> None:
@@ -113,11 +122,17 @@ class _SolveStrips:
                 exclude_points_at_infinity=exclude_points_at_infinity,
             )
         self._cloud_index = {int(p): i for i, p in enumerate(self.cloud.point_indexes)}
-        # Grown-plane normals `refine` turned, by point index; they take the place
-        # of the cloud's stored normal when the strips render.
-        self._refined_normals: dict[int, np.ndarray] = {}
+        # The points `refine` changed, by point index, with the reconstruction
+        # it left them in: their patch frames and surfaces take the place of
+        # the stored ones when the strips render.
+        self._refined_frames: dict[int, OrientedPatch] = {}
+        self._refined: SfmrReconstruction | None = None
 
         self.obs: dict[int, list[int]] = {}
+        # Each (point, image)'s observation index within the point's own track,
+        # the first where the point is seen twice in one image: the index
+        # `BitmapSurface.of_observation` reads the visibility bits at.
+        self._observation: dict[tuple[int, int], int] = {}
         # Per-observation (image_index, feature_index) for feature-size lookups.
         # `track_feature_indexes` is sift_files-only (None on embedded_patches),
         # and only the feature-size/world-size rankings need it, so build feat_obs
@@ -132,6 +147,9 @@ class _SolveStrips:
         kxy = recon.keypoints_xy
         kxy = np.asarray(kxy, np.float64) if kxy is not None else None
         self.kpt_obs: dict[int, dict[int, tuple[float, float]]] = {}
+        # The track rows are grouped by point, in point order, so a row's
+        # index within its point's run is its observation index.
+        track_counts: dict[int, int] = {}
         for k, (pid, im) in enumerate(
             zip(
                 np.asarray(recon.track_point_indexes).tolist(),
@@ -139,8 +157,10 @@ class _SolveStrips:
             )
         ):
             lst = self.obs.setdefault(int(pid), [])
+            track_counts[int(pid)] = track_counts.get(int(pid), 0) + 1
             if im not in lst:
                 lst.append(int(im))
+                self._observation[(int(pid), int(im))] = track_counts[int(pid)] - 1
             if feats is not None:
                 self.feat_obs.setdefault(int(pid), []).append((int(im), int(feats[k])))
             if kxy is not None:
@@ -195,9 +215,11 @@ class _SolveStrips:
         Runs ``sfmtool.bench.refine_normals`` on the listed points, converting a
         ``sift_files`` recon to ``embedded_patches`` first, since the run reads
         each point's patch frame and keypoints. The strips then render each
-        turned point at its new normal; a point the run did not turn keeps its
-        stored one. Raises ``ValueError`` with the run's sentence when it refuses
-        the reconstruction, leaving every normal as stored.
+        point the run changed, turned or with its measured patch surface
+        discarded, in the patch frame and surface the run left it with; a point
+        the run did not change keeps its stored ones. Raises ``ValueError``
+        with the run's sentence when it refuses the reconstruction, leaving
+        every point as stored.
         """
         from ..bench import refine_normals
 
@@ -210,50 +232,97 @@ class _SolveStrips:
         refined, report = refine_normals(
             recon, images, point_indexes=[int(p) for p in point_ids]
         )
-        normals = np.asarray(refined.normals, np.float64)
-        for point in report["points"]:
-            if point["outcome"] == "turned":
-                pid = int(point["index"])
-                self._refined_normals[pid] = normals[pid]
+        changed = [
+            int(point["index"])
+            for point in report["points"]
+            if point["outcome"] == "turned" or point.get("surface_discarded", False)
+        ]
+        if changed:
+            cloud = refined.patches
+            index = {int(p): i for i, p in enumerate(cloud.point_indexes)}
+            for pid in changed:
+                if pid in index:
+                    self._refined_frames[pid] = cloud[index[pid]]
+            self._refined = refined
         return float(report["mean_agreement"])
 
-    def _normal(self, pid: int) -> np.ndarray:
-        refined = self._refined_normals.get(int(pid))
+    def _frame(self, pid: int) -> OrientedPatch | None:
+        """The point's patch frame: the one ``refine`` left it with, else the
+        stored one (built by ``PatchCloud.from_reconstruction`` for a
+        ``sift_files`` recon); ``None`` when the point has none."""
+        refined = self._refined_frames.get(int(pid))
         if refined is not None:
             return refined
         i = self._cloud_index.get(int(pid))
-        if i is None:
-            return np.array([0.0, 0.0, 1.0])
-        n = np.asarray(self.cloud[i].normal, np.float64)
-        return n if np.linalg.norm(n) > 0.5 else np.array([0.0, 0.0, 1.0])
-
-    def _half(self, pid: int) -> float:
-        i = self._cloud_index.get(int(pid))
-        return float(self.cloud[i].half_extent[0]) if i is not None else 1e-2
+        return self.cloud[i] if i is not None else None
 
     def _w(self, pid: int) -> float:
         """Homogeneous weight of the point's patch: ``1.0`` finite, ``0.0`` at
         infinity (a direction rather than a position)."""
-        i = self._cloud_index.get(int(pid))
-        return float(self.cloud[i].w) if i is not None else 1.0
+        frame = self._frame(pid)
+        return float(frame.w) if frame is not None else 1.0
 
-    def _oriented_patch(self, pid: int, *, up: np.ndarray, ext: float) -> OrientedPatch:
-        """Build the surfel for ``pid``: a finite oriented patch, or a
-        tangent-sphere patch when the point is at infinity (``w == 0``)."""
-        center = self.positions[int(pid)]
-        if self._w(pid) == 0.0:
-            return OrientedPatch.from_infinity_direction(
-                center.tolist(), up.tolist(), [ext, ext]
-            )
-        return OrientedPatch.from_center_normal(
-            center.tolist(), self._normal(pid).tolist(), up.tolist(), [ext, ext]
+    def _surface(self, pid: int, i: int) -> BitmapSurface | None:
+        """The patch surface image ``i``'s observation of ``pid`` sees, or
+        ``None`` where its render is the flat render, as an unmeasured point's
+        is."""
+        recon = self._refined if int(pid) in self._refined_frames else self.recon
+        k = self._observation.get((int(pid), int(i)))
+        if k is None:
+            return None
+        return BitmapSurface.of_observation(recon, int(pid), k)
+
+    def _render_view(
+        self,
+        frame: OrientedPatch,
+        surface: BitmapSurface | None,
+        i: int,
+        res: int,
+    ) -> Tile:
+        """Render image ``i``'s ``res``x``res`` tile of ``frame``, through
+        ``surface`` where it is given, as ``OrientedPatch.render_view_tile``
+        renders it with one bilinear sample per texel: the samples as float32
+        and the mask of those that carry image data."""
+        images, index = self._view(i)
+        tile = frame.render_view_tile(
+            self.cam_of[i],
+            self.pose_of[i],
+            images,
+            image_index=index,
+            resolution=res,
+            sampler="bilinear",
+            surface=surface,
+        )
+        return (
+            np.asarray(tile["samples"], np.float32),
+            np.asarray(tile["valid"], bool),
         )
 
-    def _render_view(self, patch: OrientedPatch, i: int, res: int) -> np.ndarray:
-        """Render image ``i``'s ``res``x``res`` tile of ``patch`` as float32."""
-        wm = WarpMap.from_patch(patch, self.cam_of[i], self.pose_of[i], res)
-        images, index = self._view(i)
-        return np.asarray(wm.remap_bilinear(images, image_index=index), np.float32)
+    def _render_context(
+        self,
+        frame: OrientedPatch,
+        surface: BitmapSurface | None,
+        i: int,
+        margin: int,
+    ) -> Tile:
+        """Render image ``i``'s tile of ``frame`` with ``margin`` samples of
+        context on each side, at the strips' sampling: the frame widened about
+        its centre and rendered flat, and, for a point with a surface, the
+        patch's own square replaced by its render through the surface, which
+        lines up with the flat render sample for sample. The surface's heights
+        cover only the patch's square, so the context continues the plane they
+        are stated against."""
+        side = self.patch + 2 * margin
+        k = side / self.patch
+        h_u, h_v = frame.half_extent
+        wide = frame.with_half_extent([h_u * k, h_v * k])
+        samples, valid = self._render_view(wide, None, i, side)
+        if surface is not None:
+            inner, inner_valid = self._render_view(frame, surface, i, self.patch)
+            end = margin + self.patch
+            samples[margin:end, margin:end] = inner
+            valid[margin:end, margin:end] = inner_valid
+        return samples, valid
 
     def _stored_bitmap(self, pid: int) -> np.ndarray | None:
         """The stored patch bitmap for ``pid`` (RGBA, colour channels RGB), the
@@ -297,24 +366,36 @@ class _SolveStrips:
 
         For a stored bitmap, the un-blended RGB patch plus its alpha as a
         grayscale tile beside it (so the tile is wider than it is tall).
-        Otherwise the cross-view consensus: the mean of the point's per-view core
-        patches rendered at the surfel orientation, a single ``tile``x``tile``
-        square. ``None`` if the point has no observations and no stored bitmap.
+        Otherwise the cross-view consensus: at each sample, the mean over the
+        views whose tile carries image data there of the point's per-view core
+        patches, rendered as the strip renders them, black where no view does;
+        a single ``tile``x``tile`` square. ``None`` if the point has no
+        observations and no stored bitmap, or no patch frame.
         """
         pid = int(pid)
         bmp = self._stored_bitmap(pid)
         if bmp is not None:
             return self._bitmap_ref_tile(bmp, tile)
         obs_imgs = sorted(self.obs.get(pid, []))
-        if not obs_imgs:
+        frame = self._frame(pid)
+        if not obs_imgs or frame is None:
             return None
         if max_views and len(obs_imgs) > max_views:
             sel = np.linspace(0, len(obs_imgs) - 1, max_views).round().astype(int)
             obs_imgs = [obs_imgs[i] for i in dict.fromkeys(sel.tolist())]
-        up = self.rot_of[obs_imgs[0]].T @ np.array([0.0, 1.0, 0.0])
-        patch = self._oriented_patch(pid, up=up, ext=self._half(pid))
-        cores = [self._render_view(patch, i, self.patch) for i in obs_imgs]
-        mean = np.stack([np.asarray(c, np.float64) for c in cores]).mean(0)
+        cores = [
+            self._render_view(frame, self._surface(pid, i), i, self.patch)
+            for i in obs_imgs
+        ]
+        samples = np.stack([c for c, _ in cores])
+        valid = np.stack([v for _, v in cores])
+        weight = valid.astype(np.float32)
+        if samples.ndim == 4:
+            weight = weight[..., None]
+        count = weight.sum(0)
+        mean = np.where(
+            count > 0, (samples * weight).sum(0) / np.maximum(count, 1.0), 0.0
+        )
         p8 = np.clip(mean, 0, 255).astype(np.uint8)
         # `cores` are RGB, rendered from the RGB source images, as the montage is.
         rgb = p8 if p8.ndim == 3 else cv2.cvtColor(p8, cv2.COLOR_GRAY2RGB)
@@ -439,10 +520,18 @@ class _SolveStrips:
     ) -> Strip | None:
         """Render point ``pid`` as a patch strip; ``(strip, mean_ncc, n)`` or None.
 
+        Each tile is the point's patch frame (``_frame``) as that view shows
+        it, and for a point with a measured patch surface the surface as the
+        view's observation sees it (``_surface``): a sample at an excluded
+        texel, at one the observation does not see, or off the photograph is
+        black and takes no part in the NCC. ``None`` when the point has no
+        observations or no patch frame.
+
         With ``context`` (in pixels, ``> patch``) each tile renders a wider
-        ``context``x``context`` window around the point at the same sampling
-        density, with a 1px box marking the validated extent; NCC is still scored
-        on that inner region.
+        window around the point at the same sampling density, ``context``
+        rounded down to the patch's parity so the patch's own square lines up
+        with the window's samples (``_render_context``), with a 1px box marking
+        the validated extent; NCC is still scored on that inner region.
 
         With ``annotate`` each tile is also labeled with that observation's NCC
         against the other views and its reprojection error (px).
@@ -455,31 +544,27 @@ class _SolveStrips:
         so they get no marker.
         """
         obs_imgs = sorted(self.obs.get(int(pid), []))
-        if not obs_imgs:
+        frame = self._frame(pid)
+        if not obs_imgs or frame is None:
             return None
         if max_views and len(obs_imgs) > max_views:
             # Evenly-spaced representative subset of the sorted views so the
             # columns stay compact (already deduplicated when self.obs is built).
             sel = np.linspace(0, len(obs_imgs) - 1, max_views).round().astype(int)
             obs_imgs = [obs_imgs[i] for i in dict.fromkeys(sel.tolist())]
-        up = self.rot_of[obs_imgs[0]].T @ np.array([0.0, 1.0, 0.0])
 
-        if context and context > self.patch:
-            render_res = context
-            ext = self._half(pid) * (context / self.patch)
-            inner = ((context - self.patch) // 2, self.patch)
-        else:
-            render_res = self.patch
-            ext = self._half(pid)
-            inner = None
-        patch = self._oriented_patch(pid, up=up, ext=ext)
+        margin = (context - self.patch) // 2 if context and context > self.patch else 0
+        inner = (margin, self.patch) if margin > 0 else None
 
-        def patch_of(i: int) -> np.ndarray:
-            return self._render_view(patch, i, render_res)
+        def patch_of(i: int) -> Tile:
+            surface = self._surface(pid, i)
+            if inner is None:
+                return self._render_view(frame, surface, i, self.patch)
+            return self._render_context(frame, surface, i, margin)
 
         reproj = [self.reproj_error(pid, i) for i in obs_imgs] if annotate else None
         normal_offsets = (
-            self._normal_offsets(pid, patch, obs_imgs) if normal_dot else None
+            self._normal_offsets(pid, frame, obs_imgs) if normal_dot else None
         )
         w = gauss_window(self.patch)
         return render_track_strip(
