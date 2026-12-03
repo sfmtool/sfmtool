@@ -260,7 +260,7 @@ def _render_image(
     Where it draws no point as its surface the image is drawn exactly as with
     no ``surfaces``; otherwise the points it draws are left out of the flat
     squares and composited from its layer instead, coloured in ``flat`` mode
-    by ``point_colors`` (every point's color), with ``scale``, ``u_vec`` and
+    by ``point_colors`` (every point's colour), with ``scale``, ``u_vec`` and
     ``v_vec`` giving each flat square's per-pixel distance.
     """
     rot = np.asarray(

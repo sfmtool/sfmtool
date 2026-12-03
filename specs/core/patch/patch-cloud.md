@@ -1065,7 +1065,7 @@ pub struct PatchSurfaceRender {
     pub points: Vec<usize>,
     pub normals: Vec<[f32; 3]>,
     pub colors: Vec<[f32; 3]>,  // RGB 0..255; empty without color
-    pub alphas: Vec<f32>,       // 0..1; empty without colour
+    pub alphas: Vec<f32>,       // 0..1; empty without color
 }
 pub fn render_patch_surfaces(
     recon: &SfmrReconstruction,
@@ -1132,9 +1132,9 @@ normal, on 32 threads, the median of the first eight photographs at their own
 size takes 0.02 s on kerry_park (480 × 480) and seoul_bull, 0.05 s on
 seattle_backyard and 0.4 s on dino_dog_toy (2040 × 1536), and at a
 `pixel_scale` of 3 from 0.17 s to 3.5 s. `PatchSurfaceRenderError` refuses an
-image past the images, an empty canvas or one with more pixels than an index holds, a scale that is not
-finite and above `0`, `color` with no stored bitmaps, and inconsistent patch
-frame columns. Python calls it as `SfmrReconstruction.render_patch_surfaces`,
+image past the images, an empty canvas or one with more pixels than an index
+holds, a scale that is not finite and above `0`, `color` with no stored
+bitmaps, and inconsistent patch frame columns. Python calls it as `SfmrReconstruction.render_patch_surfaces`,
 which returns a dict of read-only arrays, and
 [`sfm render-patches`](../../cli/visualization/render-patches-command.md#measured-patch-surfaces)
 composites it.
