@@ -517,7 +517,7 @@ impl View<'_> {
         let y0 = (y_min - 1.0).floor().max(0.0);
         let x1 = (x_max + 1.0).ceil().min(w);
         let y1 = (y_max + 1.0).ceil().min(h);
-        (x1 > x0 && y1 > y0).then(|| [x0 as usize, y0 as usize, x1 as usize, y1 as usize])
+        (x1 > x0 && y1 > y0).then_some([x0 as usize, y0 as usize, x1 as usize, y1 as usize])
     }
 }
 
@@ -551,7 +551,7 @@ fn march_both(
         s_in = s_in.max(t1.min(t2));
         s_out = s_out.min(t1.max(t2));
     }
-    if !(s_out > s_in) {
+    if s_out.partial_cmp(&s_in) != Some(std::cmp::Ordering::Greater) {
         return None;
     }
     let entry = origin + s_in * d;

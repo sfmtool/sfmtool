@@ -156,7 +156,8 @@ impl PatchSurfaceHeights {
     /// let heights = PatchSurfaceHeights::from_codes(&[0, right, 0, right], 2).unwrap();
     /// // Between the centres, at s = ±1/2, the height rises 0.5 over one unit of s.
     /// let [ds, dt] = heights.slope_at(0.0, 0.0).unwrap();
-    /// assert!((ds - 0.5).abs() < 1e-3 && dt == 0.0);
+    /// // The code nearest 0.5 is within half a code step, about 0.005, of it.
+    /// assert!((ds - 0.5).abs() < 0.005 && dt == 0.0);
     /// // Past the outermost centres the reading is clamped and flat.
     /// assert_eq!(heights.slope_at(0.9, 0.0).unwrap()[0], 0.0);
     /// ```

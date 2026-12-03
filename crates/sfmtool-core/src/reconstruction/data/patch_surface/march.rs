@@ -78,7 +78,8 @@ pub fn march_patch_surface(
         return None;
     }
     let finite = origin.iter().chain(&direction).all(|x| x.is_finite());
-    if !finite || !(height_range.0 <= height_range.1) {
+    let (low, high) = height_range;
+    if !finite || low.is_nan() || high.is_nan() || low > high {
         return None;
     }
     let r = resolution;
