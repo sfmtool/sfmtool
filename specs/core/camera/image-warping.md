@@ -747,13 +747,14 @@ taps through the photograph's tiles, with the same values
   through. The tiles through a surface do: an observation's tile and the
   stored bitmap (`render_view_tile_on_surface`), member coherence's renders of
   a measured track's members, which give the reference-view rule its pair
-  ZNCCs, and Track View's tile of a row that follows the surface, whose
+  ZNCCs, the sub-pixel refiner's renders of a view it fits through the
+  surface, and Track View's tile of a row that follows the surface, whose
   *Zoom* column and the MCP fields then read the Jacobian through the surface
   too. With no surface, or a flat one, the Jacobian is `patch_grid_jacobian`'s
   and the choice is `for_observation`'s, so a flat or unmeasured point
-  chooses as it does without surfaces. The localizer and the sub-pixel
-  refiner render flat and choose flat
-  ([../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)).
+  chooses as it does without surfaces. The localizer renders flat and
+  chooses flat
+  ([../patch/keypoint-subpixel-refinement.md § The split with the localizer](../patch/keypoint-subpixel-refinement.md#the-split-with-the-localizer)).
 - **Which keypoint.** Each kernel reads the rule at the keypoint it starts
   from: the stored bitmap's render, the member gates and view selection's track views at the
   stored keypoint, the bench and the localizer at the seed of the round, the

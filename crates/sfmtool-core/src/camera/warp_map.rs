@@ -59,7 +59,7 @@ pub struct WarpMap {
 
 /// The source `x` period of `camera`'s image, if it wraps: `2π·fx` for an
 /// equirectangular camera, whose `x` wraps at the longitude `±π`.
-fn source_x_period(camera: &CameraIntrinsics) -> Option<f64> {
+pub(crate) fn source_x_period(camera: &CameraIntrinsics) -> Option<f64> {
     camera
         .model
         .is_equirectangular()
@@ -68,7 +68,7 @@ fn source_x_period(camera: &CameraIntrinsics) -> Option<f64> {
 
 /// `d` brought into `±period/2` by whole periods: the shorter way round a
 /// coordinate that wraps with that period.
-fn wrap_difference(d: f64, period: f64) -> f64 {
+pub(crate) fn wrap_difference(d: f64, period: f64) -> f64 {
     d - period * (d / period).round()
 }
 

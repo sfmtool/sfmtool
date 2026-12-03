@@ -35,8 +35,12 @@ pub fn refine_patch_keypoints(
     params: &KeypointSubpixelParams,
 ) -> Result<KeypointRefinement, PhotographReadError>;
 
-pub fn refine_patch_keypoints_reporting(/* the same */, progress: &Progress<'_>)
-    -> Result<KeypointRefinement, PhotographReadError>;
+pub fn refine_patch_keypoints_reporting<'s>(
+    /* the arguments of refine_patch_keypoints up to `reference`, then */
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>, // per position in patch_views
+    params: &KeypointSubpixelParams,
+    progress: &Progress<'_>,
+) -> Result<KeypointRefinement, PhotographReadError>;
 
 pub fn refine_patch_cloud_keypoints(
     cloud: &PatchCloud,
@@ -67,6 +71,20 @@ pub fn refine_view_against_reference(
 ```
 
 **Why it is shaped this way.**
+
+- **A view's surface is an argument.** `surface(k)` is the measured patch
+  surface the view at position `k` of `patch_views` is rendered through: the
+  point's height field with that observation's visibility bits
+  (`BitmapSurface::of_point` for a stored point, `RenderSurface::of_image` on
+  the bench), or `None` for the flat square. Callers already build these, one
+  per observation, for the stored bitmap's render and the readings, so the
+  refiner takes the same values rather than a reconstruction. Where every
+  entry is `None` the refinement is the flat one, and
+  `refine_patch_keypoints` is that refinement reporting to no `progress`
+  ([Through a measured patch surface](#through-a-measured-patch-surface)).
+  `refine_patch_cloud_keypoints`, whose one caller is candidate spawning (new
+  points, which have no surface), and `refine_view_against_reference` render
+  the flat square.
 
 - **The reference is an argument**, as in the localizer: the caller knows the
   point's stored reference observation, or the reference a bench track holds,
@@ -345,6 +363,140 @@ adapted to fractional reads:
   better (mean +0.00015 overall; on the tail 88.9% of the moved observations
   score higher, mean +0.0028): the smoother spline value and gradient let the
   solve converge further where the `u8`-quantized direct evaluations stalled.
+
+## Through a measured patch surface
+
+A measured point's patch is its included texels, each displaced along the
+frame's normal by its height
+([patch-surface.md](../reconstruction/patch-surface.md)), and each
+observation sees only the texels its visibility bits mark. A view given a
+surface is refined against that patch rather than the flat square.
+
+**How a keypoint shift moves the render.** The patch keeps its frame. A
+view's keypoint names where its photograph sees the frame's centre, so the
+view's render at its seed is the patch slid onto the seed's ray
+(`seed_frame`), the surface riding with the frame
+(`render_observation_tile` renders the same frame). The flat refiner models a
+shift of the keypoint as a further move of that frame within its own plane,
+`δ` grid px along its axes, and maps the reached offset back to a keypoint by
+projecting the moved centre; the refiner through a surface keeps that model
+unchanged. The surface rides with the frame, so the move carries every
+texel's place on the surface, `X_k = C + s_k·u + t_k·v + h_k·e·n`, by the
+same in-plane step `Δ(δ) = δ_u·wpp_u·û − δ_v·wpp_v·v̂`, its height along the
+normal unchanged. The render at `δ` is therefore
+`WarpMap::from_patch_surface` of the frame moved by `δ`, texel `k` reading
+the photograph at `π(X_k + Δ(δ))`.
+
+Two consequences follow, and they are why the surface path differs from the
+flat one:
+
+- **No render-once tile.** On the flat square, the render at `δ` is a
+  sub-window of one render of a wider plane, which is what the
+  [render-once context tile](#render-once-context-tile) reads. Through a
+  surface, texel `k` keeps its own height `h_k` as it moves, so the render
+  at `δ` is not a sub-window of any one render: two texels at different
+  heights cross different places of the photograph for the same step. A view
+  with a surface therefore renders directly at every offset its solve tries,
+  as a coarse-grid view on the flat square does.
+- **The derivative is the slide's, not the grid's.** The image Jacobian is
+  `∂I/∂δ = ∇_src I · D_k`, with `D_k = ∂π(X_k + Δ)/∂δ`, the projection's
+  derivative along the frame's in-plane axes at each texel's own place on the
+  surface. The map's grid Jacobian (`WarpMap::get_jacobian`), which the flat
+  path uses because there a slide and a step across the grid are the same
+  move, here also follows the change in height between neighbouring texels,
+  `∂h/∂col · e · n`, which a slide does not; on a sloped surface the two
+  differ by a large part of a pixel per grid px.
+
+**How `D_k` is computed.** By central differences of the warp: the maps
+`from_patch_surface` builds for the frame moved one grid px either way along
+each axis, `D_k[:, a] = (map(δ + e_a)_k − map(δ − e_a)_k) / 2`, one-sided
+where one side is off the photograph. This is chosen over an analytic
+`D_k = Dπ(X_k) · [wpp_u·û, −wpp_v·v̂]` for three reasons:
+
+- *It reuses the surface machinery.* The maps are the same constructor that
+  renders the value, so the derivative is that of the map the value is read
+  through, including how it handles a point at infinity, an equirectangular
+  seam (the `x` differences are taken the short way round) and the
+  interpolated projection grid of a fisheye camera; an analytic form would
+  restate `X_k` outside `from_patch_surface`.
+- *Every camera model has it.* `ray_to_pixel_with_jacobian` has no analytic
+  form for the multi-coefficient fisheye models or equirectangular, which
+  would need this fallback anyway.
+- *It is accurate and cheap enough.* The projection is smooth over one grid
+  px (a fraction of a source px to a few px), so the central difference's
+  error is second order in the step, far below the map's own `f32` rounding
+  (about `10⁻⁴` of a px on a 4000 px photograph, relative error of order
+  `10⁻⁴`). An error in `D_k` only turns the Gauss-Newton step; every step is
+  accepted on the value's score, so it cannot make a view worse. The four
+  maps are projections only, `4·R²` of them per Gauss-Newton step, with no
+  photograph read; the render they accompany reads `R²` samples through the
+  sampler.
+
+**Which texels take part.** A view with a surface, or any view of a point
+whose reference has one, is scored over the window's texels that both the
+reference's surface and its own show (`BitmapSurface::shows_sample`: the
+texel is included and that observation's bit marks it seen). The reference
+is rendered once over the texels its surface shows, and for each view the
+template is z-normalized again over the texels that view shares with it, so
+an excluded texel, or one either observation does not see, is no part of the
+view's score, of its Gauss-Newton step or of the in-frame test. A view left
+with fewer than eight such texels keeps its seed, unscored. A view with no
+surface of a point whose reference has none is refined exactly as on the
+flat square, against the template over the whole window and through its
+tile; this holds even where other views of the point have surfaces.
+
+**Sampler, reference and stored bitmap.** A view with a surface chooses its
+sampler from the map through it (`SamplerChoice::for_observation_on_surface`),
+as every render through a surface does
+([image-warping.md](../camera/image-warping.md#choosing-the-sampler-per-view)).
+With no reference given, the reference-view rule still picks among flat
+tiles (`resolve_reference`, shared with the localizer, which renders the flat
+square). With `render_bitmaps`, the stored bitmap is the reference's tile
+through its surface (`render_observation_tile`).
+
+**Who passes surfaces.** `PatchCloud.refine_keypoints` (and so `sfm xform
+--refine-keypoints`) passes each observation's surface where the
+reconstruction holds a patch surface at the refinement's resolution and the
+point is measured. A bench fit's refine pass, and so Refit All Points, passes
+the track's surface in its frame (`RenderSurface::of_track`), the surface its
+evaluation renders through ([editable-track.md](../bench/editable-track.md)).
+Candidate spawning and Add Image to Tracks render the flat square.
+
+**Measured.** On copies of the Seoul bull (v02), Kerry Park (v02), dino and
+Seattle backyard ground truths converted with `--add-patch-bitmaps
+--to-patch-surfaces --refine-normals method=masked_plane`, `--refine-keypoints`
+through the surface moves the non-reference keypoints of measured points by
+a median of 0.02 to 0.06 px from where the flat refiner puts them (90th
+percentile 0.10 to 0.27 px), and raises their ZNCC against the stored bitmap,
+read through the surface, in 73% to 92% of them (mean +0.001 to +0.004).
+That ZNCC is the quantity the surface path maximizes, so it is not
+independent evidence; the points' RMS reprojection error at their unchanged
+positions rises slightly (median +0.001 to +0.015 px), and after Refit All
+Points re-triangulates them it falls on two of the four (median −0.006 to
++0.003 px). On a synthetic relief from a ray-caster (pink-noise albedo,
+heights of RMS 0.05 half-extents) with the masked-plane surface, keypoints
+refined from their exact projections end a median of 0.213 px from them
+through the surface and 0.237 px on the flat square; refined from 0.5 px
+off them, they end 0.22 px from them either way, so with the masked-plane
+heights the surface places keypoints no closer to the
+truth. A unit test with the
+true heights ([surface_tests.rs](../../../crates/sfmtool-core/src/patch/keypoint_subpixel/surface_tests.rs)) recovers 0.5 px offsets to within 0.004 px
+through the surface where the flat square leaves 0.3 to 0.55 px. The cost of
+`refine_keypoints` on the measured copies is 1.45× (dino) to 2.8× (Kerry
+Park) the flat refiner's; on the unconverted files it is unchanged.
+
+### The split with the localizer
+
+The localizer's integer search runs on the flat square, and the sub-pixel
+steps run through the surface. The integer search only has to land each view
+within the refiner's reach, a grid px or so, and its widened context tile is
+read at every shift as a window of one render, which a render through a
+surface cannot be: its texels move at their own heights. The localizer's own
+sub-pixel step, the quadratic it fits through the 3×3 scores around its
+integer peak, reads those flat scores, so a keypoint that
+`--localize-keypoints` writes on its own is placed on the flat square
+([drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md),
+item 4); a bench fit runs this refiner after it.
 
 ## Outputs
 

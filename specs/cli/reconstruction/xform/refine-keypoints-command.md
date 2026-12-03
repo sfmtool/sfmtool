@@ -21,6 +21,14 @@ binding does no grid search, **changes no view membership**, and is **never
 worse than the seed** (a step is accepted only if it raises the ECC score and
 stays in frame). Points at infinity are refined like finite ones, not skipped.
 
+In a reconstruction that holds patch surfaces, a measured point's views are
+rendered through its surface, each as its own visibility bits say that
+observation sees it, and each is scored only over the texels both it and the
+reference observation see; an unmeasured point, and every point of a
+reconstruction that holds no patch surface or holds one at another
+resolution than the refinement's, is refined on the flat square
+([keypoint-subpixel-refinement.md § "Through a measured patch surface"](../../../core/patch/keypoint-subpixel-refinement.md#through-a-measured-patch-surface)).
+
 It is therefore a **pure in-place modifier** — the keypoint counterpart of
 `--refine-normals`:
 

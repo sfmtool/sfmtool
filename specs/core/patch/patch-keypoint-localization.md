@@ -15,6 +15,15 @@ defined geometrically in [sfmr-file-format.md](../../formats/sfmr-file-format.md
 ("Observation source"); this spec is one way to obtain them, not part of their
 definition.
 
+It renders the flat square of the patch frame, for a point whose patch
+surface is measured as for any other: its search only has to land each view
+within the [sub-pixel refiner](keypoint-subpixel-refinement.md)'s reach, and
+its widened context tile, read at every shift as a window of one render,
+cannot slide a surface, whose texels move at their own heights. The refiner,
+which a fit runs after it, renders a measured point's views through the
+surface
+([keypoint-subpixel-refinement.md § The split with the localizer](keypoint-subpixel-refinement.md#the-split-with-the-localizer)).
+
 ## Rust API
 
 The kernel is in

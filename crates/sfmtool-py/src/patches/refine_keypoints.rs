@@ -29,8 +29,12 @@ impl PyPatchCloud {
     /// (a step is accepted only if it raises the ECC score and stays in frame).
     /// Points at infinity (``w == 0``) are refined like finite ones, not
     /// skipped. The seed must already be close (≲ 1 px) — putting it in the
-    /// basin is the caller's job (e.g. :meth:`localize_keypoints`). See
-    /// ``specs/core/patch/keypoint-subpixel-refinement.md``.
+    /// basin is the caller's job (e.g. :meth:`localize_keypoints`). Where
+    /// ``recon`` holds a patch surface at ``resolution`` and a point's patch is
+    /// measured, each of its observations is rendered through that surface as
+    /// the observation sees it and scored only over the texels both it and
+    /// the reference observation see; every other point is refined on the
+    /// flat square. See ``specs/core/patch/keypoint-subpixel-refinement.md``.
     ///
     /// Args:
     ///     recon: The reconstruction the cloud was built from (cameras, poses, and
@@ -323,6 +327,21 @@ impl PyPatchCloud {
                 })
             });
 
+        // The track row of each (point_index, image_index), where the
+        // reconstruction holds a patch surface: the row whose visibility bits
+        // say which texels that observation sees.
+        let track_rows: Option<std::collections::HashMap<(u32, u32), usize>> = recon_opt
+            .filter(|recon| recon.point_set.patch_surface().is_some())
+            .map(|recon| {
+                recon
+                    .point_set
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .map(|(j, obs)| ((obs.point_index, obs.image_index), j))
+                    .collect()
+            });
+
         // This binding inlines its own per-patch loop (for lazy per-point seed
         // construction) rather than calling `refine_patch_cloud_keypoints`, so it
         // brackets the shared remap-sampler counters itself; under
@@ -334,7 +353,9 @@ impl PyPatchCloud {
         // One region pool for the call, which every patch's reads draw on.
         let pool = sfmtool_core::camera::sampler::RegionPool::for_kernel_call();
         let results = py.detach(|| {
-            use sfmtool_core::patch::keypoint_subpixel::refine_patch_keypoints;
+            use sfmtool_core::patch::keypoint_subpixel::refine_patch_keypoints_reporting;
+            use sfmtool_core::patch::stored_bitmap::BitmapSurface;
+            use sfmtool_core::progress::Progress;
             self.inner
                 .patches
                 .par_iter()
@@ -351,14 +372,36 @@ impl PyPatchCloud {
                             .as_ref()
                             .map(|m| set.iter().map(|&img| m.get(&(pid, img)).copied()).collect())
                     };
-                    let out = refine_patch_keypoints(
+                    // Each view's renders follow the point's measured surface as
+                    // that observation sees it, where the reconstruction holds
+                    // one at the refinement's resolution; a view the point has
+                    // no observation in renders the flat square.
+                    let surfaces: Vec<Option<BitmapSurface>> = match (recon_opt, &track_rows) {
+                        (Some(recon), Some(rows)) => set
+                            .iter()
+                            .map(|&img| {
+                                rows.get(&(pid, img)).and_then(|&row| {
+                                    BitmapSurface::of_point(
+                                        &recon.point_set,
+                                        pid as usize,
+                                        row,
+                                        resolution as usize,
+                                    )
+                                })
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    let out = refine_patch_keypoints_reporting(
                         patch,
                         &views,
                         &pool,
                         set,
                         per_view_seeds.as_deref(),
                         references.as_ref().and_then(|r| r[i]),
+                        |k| surfaces.get(k).and_then(Option::as_ref),
                         &params,
+                        &Progress::none(),
                     );
                     // Bump the shared work counter per patch for a Python progress poller.
                     if let Some(c) = &progress_handle {

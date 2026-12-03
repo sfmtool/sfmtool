@@ -2999,7 +2999,8 @@ question about the *other* hypothesis.
 embed pass chains --
 [`localize_patch_keypoints`](../patch/patch-keypoint-localization.md) then
 `refine_patch_keypoints` -- against the frame the track carries, bearing and
-all; the `in` results are re-triangulated, the frame is placed at what they
+all, the refine pass rendering each view through the track's measured patch
+surface where it carries one (§ "The patch surface"); the `in` results are re-triangulated, the frame is placed at what they
 resolve to (§ "Finite points and bearings") and the patch bitmap is rendered
 from them. The payload takes the coordinate, the frame, the bitmap and the
 observation it is the render of, the colour at that bitmap's centre where
@@ -3541,10 +3542,17 @@ frame. `RenderSurface` in
 decides which surface the tiles follow, and SfM Explorer's Track View draws
 each row's tile through the same one
 ([../../gui/track-view.md](../../gui/track-view.md) § "The patch surface").
-The localizer's alignment, the
-sub-pixel refiner, member coherence's pair readings and the normal steps' own
-reads stay on the flat square: they place and turn the patch, and the
-masked-plane normal measures the surface from them. A track whose surface is
+A fit's refine pass, and so each point
+of `refit_points`, renders every view through the surface too
+([../patch/keypoint-subpixel-refinement.md](../patch/keypoint-subpixel-refinement.md)
+§ "Through a measured patch surface"), so the keypoints a fit settles are
+fitted to the surface's renders. The localizer before it searches the
+integer grid on the flat square: that search only has to land each sighting
+within the refiner's reach, and its widened context tile, read at every
+shift as a window of one render, cannot slide a surface, whose texels move
+at their own heights. The normal steps' own reads stay on the flat square
+too: they place and turn the patch, and the masked-plane normal measures the
+surface from them. A track whose surface is
 unmeasured in that frame, one that carries none, and one over a
 reconstruction that holds no patch surface, or holds it at another
 resolution, are read and rendered through the flat square, exactly as a

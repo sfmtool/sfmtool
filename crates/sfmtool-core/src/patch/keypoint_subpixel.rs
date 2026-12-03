@@ -70,7 +70,8 @@ use crate::camera::sampler::{RegionPool, ViewRegions};
 use crate::camera::PhotographReadError;
 use crate::patch::cloud::{OrientedPatch, PatchCloud};
 use crate::patch::keypoint_localize::{project, resolve_reference, seed_frame, shifted_center};
-use crate::patch::normal_refine::{build_support, ProjectedImage, Support};
+use crate::patch::normal_refine::{build_support, ProjectedImage, Support, MIN_MASK_PIXELS};
+use crate::patch::stored_bitmap::{render_observation_tile, BitmapSurface};
 use crate::progress::Progress;
 use rayon::prelude::*;
 
@@ -85,12 +86,11 @@ pub use params::{KeypointRefinement, KeypointSubpixelParams};
 // Rendering + scoring kernels consumed by the Gauss–Newton orchestration below.
 use crate::camera::sampler::render_phase;
 use crate::patch::normal_refine::Sampler;
-use crate::patch::reference_view::render_view_tile;
 use crate::patch::stored_bitmap::bitmap_from_tile;
 use crate::patch::PatchCounter;
 use kernels::{
     core_value, core_value_with_jg, ecc_score, solve_2x2, try_render_refine_tile, view_jacobian,
-    znorm_core, RefineTile,
+    znorm_core, CoreSource, RefineTile,
 };
 
 // Render entry points + the coarse-grid gate re-exported into this module's
@@ -105,13 +105,15 @@ use crate::camera::WarpMap;
 #[cfg(test)]
 use crate::patch::normal_refine::PatchWindow;
 #[cfg(test)]
+use crate::patch::reference_view::render_view_tile;
+#[cfg(test)]
 use kernels::{
     grid_to_source_scale, render_core, render_core_with_jg, render_refine_tile,
     TILE_MAX_GRID_TO_SOURCE,
 };
 
 /// One view's mutable refinement state.
-struct ViewState {
+struct ViewState<'s> {
     /// Image index into the caller's `views` slice.
     idx: u32,
     /// The view's starting keypoint as given, source px (`None` starts at the
@@ -137,6 +139,9 @@ struct ViewState {
     /// so the GN steps, the template and the stored bitmap all read the view
     /// through one sampler.
     sampler: Sampler,
+    /// The patch's measured surface as this view sees it, which every render of
+    /// the view follows; `None` renders the flat square.
+    surface: Option<&'s BitmapSurface>,
 }
 
 /// Refine the per-view keypoints of one oriented patch by forward-additive ECC
@@ -160,6 +165,10 @@ struct ViewState {
 /// made for this call, with one [`ViewRegions`] per view, which every read of
 /// that view shares.
 ///
+/// Every view is rendered through the flat square: this is
+/// [`refine_patch_keypoints_reporting`] for a patch with no measured surface,
+/// reporting to no `progress`.
+///
 /// # Errors
 ///
 /// The [`PhotographReadError`] of a read of a view's photograph that failed.
@@ -179,27 +188,49 @@ pub fn refine_patch_keypoints(
         patch_views,
         patch_keypoints,
         reference,
+        |_| None,
         params,
         &Progress::none(),
     )
 }
 
-/// [`refine_patch_keypoints`] reporting to `progress`: a detailed `progress`
-/// times the renders of each sampler in its own detail phase
-/// ([`crate::camera::sampler::render_phase`]). Nothing here polls for
+/// [`refine_patch_keypoints`] through the patch's measured surface, reporting
+/// to `progress`.
+///
+/// `surface` gives, for the view at a position in `patch_views`, the surface
+/// its renders follow ([`BitmapSurface::of_observation`] for a stored point),
+/// or `None` for the flat square. A view with a surface is rendered at every
+/// offset its solve tries through the surface carried by its frame as the
+/// frame slides ([`WarpMap::from_patch_surface`](crate::camera::WarpMap::from_patch_surface)),
+/// and its sampler is chosen from the Jacobian of that map
+/// ([`SamplerChoice::for_observation_on_surface`](crate::camera::sampler::SamplerChoice::for_observation_on_surface)).
+/// A view is scored only over the window's texels that the reference
+/// observation's surface and its own both show (each included and marked seen
+/// by that observation), with the template z-normalized again over them; a
+/// view where fewer than eight such texels remain keeps its seed, unscored.
+/// Where neither the reference nor a view has a surface, the view is refined
+/// exactly as [`refine_patch_keypoints`] refines it. The stored bitmap, with
+/// [`KeypointSubpixelParams::render_bitmaps`], is the reference's tile through
+/// its surface ([`render_observation_tile`]). See
+/// `specs/core/patch/keypoint-subpixel-refinement.md` § "Through a measured
+/// patch surface".
+///
+/// A detailed `progress` times the renders of each sampler in its own detail
+/// phase ([`crate::camera::sampler::render_phase`]). Nothing here polls for
 /// cancellation; the batch callers do, between patches.
 ///
 /// # Errors
 ///
 /// As [`refine_patch_keypoints`].
 #[allow(clippy::too_many_arguments)]
-pub fn refine_patch_keypoints_reporting(
+pub fn refine_patch_keypoints_reporting<'s>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     pool: &RegionPool,
     patch_views: &[u32],
     patch_keypoints: Option<&[Option<[f64; 2]>]>,
     reference: Option<usize>,
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
 ) -> Result<KeypointRefinement, PhotographReadError> {
@@ -211,23 +242,24 @@ pub fn refine_patch_keypoints_reporting(
             patch_views,
             patch_keypoints,
             reference,
+            &surface,
             params,
             progress,
         )
     })
 }
 
-/// Untimed body of [`refine_patch_keypoints`] (split so the enclosing
-/// [`prof::TOTAL`] phase is a single wrap covering both batch entries — the
-/// Rust [`refine_patch_cloud_keypoints`] and the PyO3 binding's inlined loop).
+/// Untimed body of [`refine_patch_keypoints_reporting`] (split so the enclosing
+/// [`prof::TOTAL`] phase is a single wrap covering every entry).
 #[allow(clippy::too_many_arguments)]
-fn refine_patch_keypoints_impl(
+fn refine_patch_keypoints_impl<'s>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     pool: &RegionPool,
     patch_views: &[u32],
     patch_keypoints: Option<&[Option<[f64; 2]>]>,
     reference: Option<usize>,
+    surface: &dyn Fn(usize) -> Option<&'s BitmapSurface>,
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
 ) -> Result<KeypointRefinement, PhotographReadError> {
@@ -243,7 +275,7 @@ fn refine_patch_keypoints_impl(
     // the point in-frame can't be refined; it is dropped from the set entirely
     // (it has no seed to keep), matching the localizer's projection gate.
     let mut seen = std::collections::HashSet::new();
-    let mut states: Vec<ViewState> = Vec::new();
+    let mut states: Vec<ViewState<'s>> = Vec::new();
     for (k, &i) in patch_views.iter().enumerate() {
         if !seen.insert(i) {
             continue;
@@ -254,8 +286,10 @@ fn refine_patch_keypoints_impl(
         };
         let seed = patch_keypoints.and_then(|seeds| seeds[k]);
         let (patch_frame, seed_is_keypoint) = seed_frame(patch, view, seed);
-        let sampler = params.sampler.for_observation(
+        let view_surface = surface(k);
+        let sampler = params.sampler.for_observation_on_surface(
             patch,
+            view_surface.map(|s| &s.heights),
             view.camera,
             view.cam_from_world,
             seed,
@@ -270,6 +304,7 @@ fn refine_patch_keypoints_impl(
             proj: [proj.0, proj.1],
             score: f64::NAN,
             sampler,
+            surface: view_surface,
         });
     }
 
@@ -287,7 +322,6 @@ fn refine_patch_keypoints_impl(
     // count, and all reconstruction images share it.
     let channels = views[states[0].idx as usize].source.channels() as usize;
     let mut raw = vec![0f32; channels * n];
-    let mut znorm = vec![0f32; channels * n];
     let mut scratch = GnScratch::new(channels * n);
 
     // Render-once context tiles, one per (point, view) pair, centred at each
@@ -296,10 +330,17 @@ fn refine_patch_keypoints_impl(
     // reads its view's tile; a coarse-grid view gets no tile (`None` — it
     // keeps the exact direct-render path, see `try_render_refine_tile`), and
     // an out-of-coverage offset (expected never, given the line-search bound)
-    // falls back to a direct render.
+    // falls back to a direct render. A view rendered through its surface gets
+    // none either: a slide moves each texel's place on the surface at its own
+    // height, so no one render of a wider plane holds its renders at other
+    // offsets, and it renders directly at each.
     let pad = (params.max_offset_px.max(0.0).ceil() as u32).max(1) + 2;
     let mut tiles: Vec<Option<RefineTile>> = Vec::with_capacity(states.len());
     for (st, view_regions) in states.iter().zip(regions.iter_mut()) {
+        if st.surface.is_some() {
+            tiles.push(None);
+            continue;
+        }
         let _phase = render_phase(progress, st.sampler, 1);
         tiles.push(try_render_refine_tile(
             &st.patch_frame,
@@ -346,33 +387,37 @@ fn refine_patch_keypoints_impl(
         )
     })?;
 
-    // The template `T`: the reference's core at its own keypoint,
-    // z-normalized with `√w` folded in. Never blurred. A reference whose
-    // keypoint the slide refuses has no core there.
-    let template: Option<Vec<f32>> = match anchor {
+    // The reference's raw core at its own keypoint, over the window's texels
+    // its render shows: every texel on the flat square, the texels its surface
+    // shows it otherwise. Never blurred. A reference whose keypoint the slide
+    // refuses has no core there.
+    let reference_core: Option<(Support, Vec<f32>)> = match anchor {
         Some(a) if !states[a].seed_is_keypoint => None,
         Some(a) => {
             let st = &states[a];
-            core_value(
-                &st.patch_frame,
-                &views[st.idx as usize],
-                &mut regions[a],
-                tiles[a].as_ref(),
-                st.off[0],
-                st.off[1],
-                wpp_u,
-                wpp_v,
-                resolution,
-                st.sampler,
-                &support,
-                channels,
-                &mut raw,
-                progress,
-            )?
-            .then(|| {
-                znorm_core(&raw, &support, channels, &mut znorm);
-                znorm.clone()
-            })
+            let shown = match st.surface {
+                Some(s) => support.subset(|p| s.shows_sample(p, resolution as usize)).0,
+                None => support.subset(|_| true).0,
+            };
+            let mut values = vec![0f32; channels * shown.pixels.len()];
+            let rendered = shown.pixels.len() >= MIN_MASK_PIXELS
+                && core_value(
+                    &st.patch_frame,
+                    &views[st.idx as usize],
+                    &mut regions[a],
+                    core_source(st.surface, tiles[a].as_ref()),
+                    st.off[0],
+                    st.off[1],
+                    wpp_u,
+                    wpp_v,
+                    resolution,
+                    st.sampler,
+                    &shown,
+                    channels,
+                    &mut values,
+                    progress,
+                )?;
+            rendered.then_some((shown, values))
         }
         None => None,
     };
@@ -380,25 +425,66 @@ fn refine_patch_keypoints_impl(
     // keypoint (out of frame, flat, or refused by the slide) is no reference:
     // nothing is aligned, every view keeps its seed unscored, and no stored
     // bitmap is rendered.
-    if template.is_none() {
+    if reference_core.is_none() {
         anchor = None;
     }
 
-    // Move every view but the reference against `T`, once.
-    if let Some(tmpl) = &template {
-        if let Some(a) = anchor {
-            states[a].score = 1.0;
-        }
+    // Move every view but the reference against the template, once.
+    if let (Some((shown, values)), Some(a)) = (&reference_core, anchor) {
+        states[a].score = 1.0;
+        // The template over the whole window, z-normalized with `√w` folded
+        // in: what a view on the flat square is scored against while the
+        // reference is on it too.
+        let whole: Option<Vec<f32>> = states[a].surface.is_none().then(|| {
+            let mut tmpl = vec![0f32; channels * n];
+            znorm_core(values, &support, channels, &mut tmpl);
+            tmpl
+        });
         for si in 0..states.len() {
             if Some(si) == anchor {
                 continue;
             }
+            // Any surface limits the view to the texels both it and the
+            // reference are shown, with the template z-normalized over those
+            // alone.
+            let masked = match (states[si].surface, &whole) {
+                (None, Some(_)) => None,
+                (own, _) => {
+                    let (view_support, positions) = shown
+                        .subset(|p| own.is_none_or(|s| s.shows_sample(p, resolution as usize)));
+                    let m = view_support.pixels.len();
+                    if m < MIN_MASK_PIXELS {
+                        // Too little seen in common to align on: the view
+                        // keeps its seed, unscored.
+                        continue;
+                    }
+                    let nr = shown.pixels.len();
+                    for c in 0..channels {
+                        for (k, &q) in positions.iter().enumerate() {
+                            raw[c * m + k] = values[c * nr + q];
+                        }
+                    }
+                    let mut tmpl = vec![0f32; channels * m];
+                    znorm_core(&raw, &view_support, channels, &mut tmpl);
+                    Some((view_support, tmpl))
+                }
+            };
+            let (view_support, tmpl) = match &masked {
+                Some((view_support, tmpl)) => (view_support, tmpl.as_slice()),
+                None => (
+                    &support,
+                    whole
+                        .as_deref()
+                        .expect("a reference on the flat square has the whole template"),
+                ),
+            };
+            let view = &views[states[si].idx as usize];
             refine_one_view(
-                &views[states[si].idx as usize],
+                view,
                 &mut regions[si],
                 tiles[si].as_ref(),
                 &mut states[si],
-                &support,
+                view_support,
                 tmpl,
                 channels,
                 resolution,
@@ -410,10 +496,10 @@ fn refine_patch_keypoints_impl(
             )?;
             reanchor(
                 patch,
-                &views[states[si].idx as usize],
+                view,
                 &mut regions[si],
                 &mut states[si],
-                &support,
+                view_support,
                 tmpl,
                 channels,
                 resolution,
@@ -434,11 +520,13 @@ fn refine_patch_keypoints_impl(
     out.reference = anchor;
     if params.render_bitmaps {
         // The stored bitmap is the reference's tile at its keypoint, which the
-        // refinement did not move; where there is no reference there is none.
+        // refinement did not move, through its surface where it has one; where
+        // there is no reference there is none.
         if let Some(a) = anchor {
             let st = &states[a];
-            let tile = render_view_tile(
+            let tile = render_observation_tile(
                 patch,
+                st.surface,
                 &views[st.idx as usize],
                 &mut regions[a],
                 Some(out.keypoints[a]),
@@ -450,6 +538,18 @@ fn refine_patch_keypoints_impl(
         }
     }
     Ok(out)
+}
+
+/// What a view whose renders follow `surface` (or the flat square, through
+/// `tile`, where it is `None`) reads its core from.
+fn core_source<'a>(
+    surface: Option<&'a BitmapSurface>,
+    tile: Option<&'a RefineTile>,
+) -> CoreSource<'a> {
+    match surface {
+        Some(surface) => CoreSource::Surface(&surface.heights),
+        None => CoreSource::Plane(tile),
+    }
 }
 
 /// The raw core of an `R×R` RGBA `bitmap` over `support`, `channels` channels
@@ -504,10 +604,11 @@ impl GnScratch {
 }
 
 /// Solve one view's offset by forward-additive ECC Gauss–Newton against the frozen
-/// `tmpl`, with the never-worse guard. `tile` is the view's render-once context
-/// tile (every evaluation reads it; `None` for a coarse-grid view, which
-/// renders directly); `scratch` holds the reused render / z-norm buffers
-/// (value plus the per-axis pre-composed image Jacobian).
+/// `tmpl`, with the never-worse guard, scored over `support`. `tile` is the
+/// view's render-once context tile (every evaluation reads it; `None` for a
+/// coarse-grid view, which renders directly, and for a view rendered through its
+/// surface, which renders directly through it); `scratch` holds the reused
+/// render / z-norm buffers (value plus the per-axis pre-composed image Jacobian).
 ///
 /// **`g` invariant.** At the top of every GN iteration `scratch.g` holds the
 /// value core at the current offset `cur`: the seed score fills it, and a step
@@ -523,7 +624,7 @@ fn refine_one_view(
     view: &ProjectedImage<'_>,
     regions: &mut ViewRegions<'_>,
     tile: Option<&RefineTile>,
-    st: &mut ViewState,
+    st: &mut ViewState<'_>,
     support: &Support,
     tmpl: &[f32],
     channels: usize,
@@ -543,6 +644,7 @@ fn refine_one_view(
     } = scratch;
     let n = support.pixels.len();
     let sampler = st.sampler;
+    let source = core_source(st.surface, tile);
     // Every offset is read on the view's own frame, slid onto its seed.
     let patch = &st.patch_frame.clone();
 
@@ -553,8 +655,8 @@ fn refine_one_view(
                     zbuf: &mut [f32]|
      -> Result<Option<f64>, PhotographReadError> {
         if !core_value(
-            patch, view, regions, tile, off[0], off[1], wpp_u, wpp_v, resolution, sampler, support,
-            channels, g, progress,
+            patch, view, regions, source, off[0], off[1], wpp_u, wpp_v, resolution, sampler,
+            support, channels, g, progress,
         )? {
             return Ok(None);
         }
@@ -579,8 +681,8 @@ fn refine_one_view(
         // the no-tile / out-of-coverage path. If any support pixel is out of
         // frame the local Jacobian is ill-defined here: stop.
         if !core_value_with_jg(
-            patch, view, regions, tile, cur[0], cur[1], wpp_u, wpp_v, resolution, sampler, support,
-            channels, g, jg_u, jg_v, img, progress,
+            patch, view, regions, source, cur[0], cur[1], wpp_u, wpp_v, resolution, sampler,
+            support, channels, g, jg_u, jg_v, img, progress,
         )? {
             break;
         }
@@ -641,7 +743,9 @@ fn refine_one_view(
 const REANCHOR_MIN_OFFSET: f64 = 0.5;
 
 /// Where `st`'s refined offset is past [`REANCHOR_MIN_OFFSET`], render its tile
-/// again through the patch slid onto the keypoint it reached and solve again
+/// again through the patch slid onto the keypoint it reached (a view rendered
+/// through its surface has no tile, and renders through the surface carried by
+/// that frame) and solve again
 /// from there, within what is left of `max_offset_px` of its seed. The second
 /// solve's result is kept only where it scores at least what the first
 /// reached, so the refinement still never ends below its seed. `regions`
@@ -651,7 +755,7 @@ fn reanchor(
     patch: &OrientedPatch,
     view: &ProjectedImage<'_>,
     regions: &mut ViewRegions<'_>,
-    st: &mut ViewState,
+    st: &mut ViewState<'_>,
     support: &Support,
     tmpl: &[f32],
     channels: usize,
@@ -675,19 +779,22 @@ fn reanchor(
     if !followed {
         return Ok(());
     }
-    let tile = try_render_refine_tile(
-        &frame,
-        view,
-        regions,
-        [0.0; 2],
-        wpp_u,
-        wpp_v,
-        resolution,
-        pad,
-        st.sampler,
-        &mut scratch.img,
-        progress,
-    )?;
+    let tile = match st.surface {
+        Some(_) => None,
+        None => try_render_refine_tile(
+            &frame,
+            view,
+            regions,
+            [0.0; 2],
+            wpp_u,
+            wpp_v,
+            resolution,
+            pad,
+            st.sampler,
+            &mut scratch.img,
+            progress,
+        )?,
+    };
     let kept = (st.patch_frame.clone(), st.off, st.score, st.keypoint);
     // The frame slid onto the reached keypoint stands as the view's start: a
     // zero offset from it is that keypoint.
@@ -853,7 +960,7 @@ pub fn refine_view_against_reference(
                 &patch_frame,
                 view,
                 &mut ViewRegions::new(view.source, target_regions.pool()),
-                None,
+                CoreSource::Plane(None),
                 0.0,
                 0.0,
                 wpp_u,
@@ -893,6 +1000,7 @@ pub fn refine_view_against_reference(
             Some(target_keypoint),
             resolution,
         ),
+        surface: None,
     };
     let mut scratch = GnScratch::new(channels * n);
     let pad = (params.max_offset_px.max(0.0).ceil() as u32).max(1) + 2;
@@ -1029,6 +1137,7 @@ pub fn refine_patch_cloud_keypoints(
                 &patch_views[i],
                 seeds,
                 references.and_then(|r| r[i]),
+                |_| None,
                 params,
                 progress,
             );
@@ -1043,5 +1152,7 @@ pub fn refine_patch_cloud_keypoints(
         .collect()
 }
 
+#[cfg(test)]
+mod surface_tests;
 #[cfg(test)]
 mod tests;

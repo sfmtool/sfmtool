@@ -1993,7 +1993,7 @@ fn tile_read_out_of_coverage_falls_back_to_direct_render() {
         &patch,
         &views[0],
         &mut crate::camera::sampler::test_regions(views[0].source),
-        Some(&tile),
+        CoreSource::Plane(Some(&tile)),
         au,
         av,
         wpp_u,

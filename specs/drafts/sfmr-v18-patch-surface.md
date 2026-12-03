@@ -100,14 +100,20 @@ What remains:
    surface, and reads its alpha-0 texels as black ([Alpha 0 texels in the
    consumers](#alpha-0-texels-in-the-consumers)). The new view's stored row is
    read through the surface; the search is not.
-4. **Keypoint fitting against flat renders.** The localizer and the sub-pixel
-   refiner, which place each sighting on the bench (the evaluation's
-   `try_localize_patch_keypoints` round and a fit's localize and refine
-   passes) and in `--localize-keypoints` and `--refine-keypoints`, align
-   every view's flat render to the reference's flat render, for a measured
-   point as for an unmeasured one, and choose each view's sampler from the
-   flat square's Jacobian, as they render. The localizer's own reference
-   (`resolve_reference`) runs the reference-view rule over flat tiles.
+4. **The localizer's sub-pixel step reads flat scores.** The localizer
+   (`try_localize_patch_keypoints`: the bench evaluation's round, a fit's
+   localize pass, `--localize-keypoints`) searches the integer grid on the
+   flat square, as it is meant to: the search only has to land each view
+   within the sub-pixel refiner's reach, and its widened context tile cannot
+   slide a surface. Its own sub-pixel step, the quadratic through the 3×3
+   scores around the integer peak, reads those flat scores too, so the
+   keypoints `--localize-keypoints` writes on its own, and the evaluation's
+   `seed_shift_px`, are not fitted through the surface. The sub-pixel
+   refiner is: a fit's refine pass, Refit All Points and `--refine-keypoints`
+   render each view of a measured point through the surface
+   ([core/patch/keypoint-subpixel-refinement.md § Through a measured patch surface](../core/patch/keypoint-subpixel-refinement.md#through-a-measured-patch-surface)).
+   The reference-view rule, where the localizer or the refiner resolves a
+   reference with none given (`resolve_reference`), still ranks flat tiles.
 5. **View selection against flat renders.** The bench's geometry search
    (`select_patch_views`) builds its reference from the track's views and
    scores each candidate on the flat square, for a measured track too. Its
