@@ -699,3 +699,31 @@ fn a_subset_keeps_an_absent_endpoint_absent() {
         vec![row([None, at(2)], "half"), row([None, None], "bare")]
     );
 }
+
+/// Each of the three edits that build a changed reconstruction from this one
+/// returns a value that carries no file's hashes: what it holds is no longer
+/// the file the source was read from, which is the rule `content_hash` states.
+/// A copy that kept them would be named, by a patch file, a point id or a
+/// reader of `base_content_hash`, as the file it no longer is.
+#[test]
+fn edits_that_change_the_content_drop_the_files_hashes() {
+    let mut recon = SfmrReconstruction::demo(12);
+    recon.content_hash.content_xxh128 = "ab".repeat(16);
+    let n = recon.point_count();
+    let images = recon.image_count() as u32;
+
+    let rot = RotQuaternion::from_nalgebra(UnitQuaternion::from_euler_angles(0.1, 0.0, 0.0));
+    let moved = recon.apply_se3_transform(&Se3Transform::new(rot, V3::new(1.0, 0.0, 0.0), 2.0));
+    assert_eq!(moved.content_hash.content_xxh128, "");
+
+    let kept: Vec<u32> = (1..images).collect();
+    let subset = recon.subset_by_image_indices(&kept, true).unwrap();
+    assert_eq!(subset.content_hash.content_xxh128, "");
+
+    let mask: Vec<bool> = (0..n).map(|p| p != 0).collect();
+    let filtered = recon.filter_points_by_mask(&mask);
+    assert_eq!(filtered.content_hash.content_xxh128, "");
+
+    // The source keeps its own.
+    assert_eq!(recon.content_hash.content_xxh128, "ab".repeat(16));
+}

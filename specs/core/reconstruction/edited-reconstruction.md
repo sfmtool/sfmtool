@@ -297,7 +297,8 @@ let pose = &recon.image_set.images[0];
 let colour = recon.point_set.points[0].color;
 
 // A point-side edit, with the derived indexes restored afterwards.
-let mut edited = recon.clone();          // shares the thumbnails and bitmaps
+let mut edited = recon.clone_for_edit(); // shares the thumbnails and bitmaps,
+                                         // and drops the file's hashes
 edited.point_set.points.truncate(100);
 edited.point_set.observation_counts.truncate(100);
 edited.point_set.tracks.retain(|t| t.point_index < 100);
