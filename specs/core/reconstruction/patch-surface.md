@@ -419,6 +419,68 @@ infinity, whatever its mask.
   patch by a fortieth of a texel leave the codes as one keep would. Only a
   change large enough to move the codes is followed.
 
+## Marching a ray through the surface
+
+[`march_patch_surface`](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/march.rs)
+finds where a ray first meets a patch's surface from above, the side its
+normal points to, and `PatchSurfaceHeights::slope_at` gives the surface's
+slope there, from which a caller takes the surface's normal:
+
+```rust
+pub fn march_patch_surface(
+    codes: &[i8],
+    resolution: usize,
+    origin: [f32; 3],
+    direction: [f32; 3],
+    height_range: (f32, f32),
+) -> Option<f32>;
+
+impl PatchSurfaceHeights {
+    pub fn slope_at(&self, s: f64, t: f64) -> Option<[f64; 2]>;
+}
+```
+
+The march works in patch coordinates `(s, t, h)`, `s` along `u`, `t` along
+`v`, `h` in half-extents along `n`, on the ray `origin + σ · direction`, and
+returns the `σ` of the hit, never below `0`. It searches the box
+`[−1, 1]² × height_range`, so the caller gives the lowest and highest
+included height padded by a little (`10⁻³` half-extents, as the viewer pads),
+which gives a field of one height a segment to be crossed in. A texel coded
+`−128` is a hole the ray passes through; a caller that draws colour passes
+the codes with every texel whose bitmap alpha is `0` set to `−128`, as SfM
+Explorer's height atlas stores them. Codes that are not `R²` long, `R = 0`, a
+coordinate that is not finite or an empty range give `None`.
+
+The surface it finds is the one `PatchSurfaceHeights::height_at` reads, the
+format's default reading. The march walks the cells between texel centres
+that the ray crosses, in order, and in each solves for the crossing in closed
+form: where all four corners are included the reading is bilinear and the
+crossing a quadratic in `σ`; where one is excluded the reading is a ratio of
+bilinear sums and the crossing a cubic, cut at its turning points and
+bisected 20 times, in each included texel's quarter of the cell only. A ray
+that meets the surface from below passes through it, and one that then meets
+it from above hits there.
+
+It is the CPU copy of SfM Explorer's `fs_surface`, in that shader's `f32`
+arithmetic step for step
+([gui/patch-rendering.md § Measured patch surfaces](../../gui/patch-rendering.md#measured-patch-surfaces)),
+so a render on the CPU and the viewer draw the same surface; the viewer's
+`march_tests.rs` pins the shader's lines it follows. Since its arithmetic is
+`f32`, a caller starts the ray near the box, as the shader starts it on the
+box's face, rather than at a far camera whose coordinates `f32` would round.
+Core's tests check it against `height_at` walked in steps of `10⁻⁴` along
+hundreds of rays over random fields, with and without excluded texels.
+
+`slope_at` is `[∂h/∂s, ∂h/∂t]` of that same reading: of the renormalised
+bilinear interpolation within a cell, and `0` across the half texel past the
+outermost centres, where the reading is clamped. On a line between two cells,
+where the reading has a kink, it takes the cell on the side of the higher `s`
+and the lower `t`. A surface point is `C + s·u + t·v + h·e·n`, so its tangents
+are `u + ∂h/∂s · e·n` and `v + ∂h/∂t · e·n`, and their cross product is the
+surface's normal on the side `n` points to.
+`sfm render-patches` draws measured surfaces with both
+([../patch/patch-cloud.md § Rendering measured surfaces into a photograph](../patch/patch-cloud.md#rendering-measured-surfaces-into-a-photograph)).
+
 ## The edits
 
 Every edit that produces a reconstruction from another follows the rule. In

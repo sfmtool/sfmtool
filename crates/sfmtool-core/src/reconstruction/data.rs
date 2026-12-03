@@ -67,9 +67,9 @@ pub use image_set::{ImageSet, PerImageAdjustments};
 #[cfg(test)]
 pub(crate) use patch_surface::test_support;
 pub use patch_surface::{
-    carry_patch_surface_rows, carry_visibility_row, OldPatchRows, PatchFrameEdit,
-    PatchSurfaceCarry, PatchSurfaceHeights, StoredPatchFrame, PATCH_SURFACE_KEEP_TEXELS,
-    PATCH_SURFACE_MIN_RESAMPLED_SHARE,
+    carry_patch_surface_rows, carry_visibility_row, march_patch_surface, OldPatchRows,
+    PatchFrameEdit, PatchSurfaceCarry, PatchSurfaceHeights, StoredPatchFrame,
+    PATCH_SURFACE_KEEP_TEXELS, PATCH_SURFACE_MIN_RESAMPLED_SHARE,
 };
 pub(crate) use point_set::observation_confidence_byte;
 pub use point_set::{patch_bitmap_is_stored, ObservationSource, PointSet};

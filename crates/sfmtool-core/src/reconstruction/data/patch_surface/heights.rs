@@ -133,4 +133,77 @@ impl PatchSurfaceHeights {
         // The nearest corner is included and weighs at least 1/4.
         Some((sum / weight, nearest))
     }
+
+    /// The surface's slope at `(s, t)`, `[∂h/∂s, ∂h/∂t]` in half-extents per
+    /// unit of `s` and of `t`, of the surface [`Self::height_at`] reads, or
+    /// `None` where the point is not on the surface.
+    ///
+    /// It is the derivative of that reading: of the bilinear interpolation
+    /// with an excluded corner's weight dropped and the rest renormalised,
+    /// and `0` along an axis in the half texel past the outermost centres,
+    /// where the reading is clamped. On a line between two cells, where the
+    /// reading has a kink, it is the slope on the side of the higher `s` and
+    /// of the lower `t`. A render takes the world normal of the surface from
+    /// it: with `e` and `n` as [`Self`]'s heights are read, the tangents are
+    /// `u + ∂h/∂s · e · n` and `v + ∂h/∂t · e · n`.
+    ///
+    /// ```
+    /// use sfmtool_core::reconstruction::PatchSurfaceHeights;
+    /// use sfmtool_sfmr_format::encode_patch_height;
+    ///
+    /// // A 2 × 2 field rising from 0 on the left column to 0.5 on the right.
+    /// let right = encode_patch_height(0.5).unwrap();
+    /// let heights = PatchSurfaceHeights::from_codes(&[0, right, 0, right], 2).unwrap();
+    /// // Between the centres, at s = ±1/2, the height rises 0.5 over one unit of s.
+    /// let [ds, dt] = heights.slope_at(0.0, 0.0).unwrap();
+    /// // The code nearest 0.5 is within half a code step, about 0.005, of it.
+    /// assert!((ds - 0.5).abs() < 0.005 && dt == 0.0);
+    /// // Past the outermost centres the reading is clamped and flat.
+    /// assert_eq!(heights.slope_at(0.9, 0.0).unwrap()[0], 0.0);
+    /// ```
+    pub fn slope_at(&self, s: f64, t: f64) -> Option<[f64; 2]> {
+        let nearest = self.nearest(s, t)?;
+        if self.heights[nearest].is_nan() {
+            return None;
+        }
+        let r = self.resolution;
+        if r == 1 {
+            return Some([0.0, 0.0]);
+        }
+        let top = (r - 1) as f64;
+        let half = r as f64 / 2.0;
+        let gx = (s + 1.0) * half - 0.5;
+        let gy = (1.0 - t) * half - 0.5;
+        let (fx, fy) = (gx.clamp(0.0, top), gy.clamp(0.0, top));
+        // ∂fx/∂s and ∂fy/∂t, zero where the reading is clamped. On the
+        // outermost centres the side of higher s (higher gx) and of lower t
+        // (higher gy) is taken, as on every other line between cells.
+        let dfx_ds = if (0.0..top).contains(&gx) { half } else { 0.0 };
+        let dfy_dt = if (0.0..top).contains(&gy) { -half } else { 0.0 };
+        let (x0, y0) = (
+            (fx.floor() as usize).min(r - 2),
+            (fy.floor() as usize).min(r - 2),
+        );
+        let (wx, wy) = (fx - x0 as f64, fy - y0 as f64);
+        // N and W of the reading N / W, and their derivatives in wx and wy.
+        let (mut n, mut w) = (0.0, 0.0);
+        let (mut n_x, mut w_x, mut n_y, mut w_y) = (0.0, 0.0, 0.0, 0.0);
+        for (dy, ky, ky_d) in [(0, 1.0 - wy, -1.0), (1, wy, 1.0)] {
+            for (dx, kx, kx_d) in [(0, 1.0 - wx, -1.0), (1, wx, 1.0)] {
+                let h = self.heights[(y0 + dy) * r + x0 + dx];
+                if !h.is_nan() {
+                    n += kx * ky * h;
+                    w += kx * ky;
+                    n_x += kx_d * ky * h;
+                    w_x += kx_d * ky;
+                    n_y += kx * ky_d * h;
+                    w_y += kx * ky_d;
+                }
+            }
+        }
+        // The nearest corner is included and weighs at least 1/4, so W > 0.
+        let dh_dwx = (n_x * w - n * w_x) / (w * w);
+        let dh_dwy = (n_y * w - n * w_y) / (w * w);
+        Some([dh_dwx * dfx_ds, dh_dwy * dfy_dt])
+    }
 }

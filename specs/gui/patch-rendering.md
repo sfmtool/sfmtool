@@ -513,12 +513,15 @@ clipped to the box, and starts no nearer than `σ = 0`.
   up through the underside, or out from under an overhang, and then meets the
   surface from above draws that hit.
 
-`pipelines/patch/march_tests.rs` mirrors the march in `f32` on the CPU, pins
-the shader's lines it follows, and checks it against `PatchSurfaceHeights`
-walked in steps of `10⁻⁴` along hundreds of rays over random fields, with and
-without excluded texels: the two agree on which rays hit, and on where to
-within a step. The noop device runs no shader, so that is the check of the
-march itself.
+The march has one CPU copy, in `f32` like the shader,
+`march_patch_surface` in `sfmtool-core`
+([core/reconstruction/patch-surface.md § Marching a ray through the surface](../core/reconstruction/patch-surface.md#marching-a-ray-through-the-surface)),
+which `sfm render-patches` draws measured patches with.
+`pipelines/patch/march_tests.rs` pins the shader's lines that copy follows,
+and core checks the copy against `PatchSurfaceHeights` walked in steps of
+`10⁻⁴` along hundreds of rays over random fields, with and without excluded
+texels: the two agree on which rays hit, and on where to within a step. The
+noop device runs no shader, so that is the check of the march itself.
 
 ### The hit
 
