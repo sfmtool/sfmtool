@@ -2416,9 +2416,14 @@ fn a_right_click_opens_the_point_menu_on_the_point_under_the_click() {
     assert_menu(
         &file,
         &[
+            ("Open...", true),
+            ("Save", true),
+            ("Save As...", true),
             ("Save As Minimal...", true),
             ("Save Patch...", true),
             ("Close All", true),
+            ("Load Demo Data...", true),
+            ("Quit", true),
         ],
     );
 }
