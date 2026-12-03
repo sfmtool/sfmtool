@@ -948,12 +948,9 @@ pub fn bitmap_planes(rgba: &[u8], resolution: usize) -> TilePlanes {
 /// Whether texel `p` (row-major) of an `R×R` RGBA bitmap carries colour: its
 /// alpha is above `0`. A texel whose alpha is `0` carries no colour, whatever
 /// its colour bytes hold (`specs/formats/sfmr-file-format.md`, the bitmaps'
-/// entry), so no reader of a stored bitmap reads them.
-///
-/// # Panics
-///
-/// Panics if texel `p` is past the end of `rgba`.
-pub fn texel_has_colour(rgba: &[u8], p: usize) -> bool {
+/// entry), so no reader of a stored bitmap reads them. Its callers pass a
+/// texel of a bitmap they have checked is `R×R×4`.
+pub(in crate::patch) fn texel_has_colour(rgba: &[u8], p: usize) -> bool {
     rgba[p * 4 + 3] > 0
 }
 
