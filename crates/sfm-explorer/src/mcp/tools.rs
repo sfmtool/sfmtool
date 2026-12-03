@@ -39,9 +39,10 @@ pub(crate) enum ToolKind {
     /// reconstruction holds. Never a file on disk: an edit makes a new version
     /// in memory, and undo puts it back.
     Write,
-    /// Writes a file. One tool, `save_reconstruction`, and the reason the kind
-    /// exists at all: it is the only call on this surface that can overwrite
-    /// something the human cannot undo by name.
+    /// Writes a file the call names. Two tools, `save_reconstruction` and
+    /// `save_point_patch`, and the reason the kind exists at all: they are the
+    /// calls on this surface that can overwrite, by name, something the human
+    /// cannot undo.
     Save,
     /// Presses what a person could press: `click`, `hover`, `drag`, `scroll`,
     /// `press_key` and `type_text`. What the input then does is decided by the

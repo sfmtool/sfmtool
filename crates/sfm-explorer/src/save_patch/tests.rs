@@ -17,10 +17,13 @@ use crate::state::edits::PointGesture;
 use crate::state::AppState;
 use crate::test_support::{framed, FRAMELESS_POINT};
 
-/// A state holding [`framed`] as a node read from `dir/bull.sfmr`, selected.
+/// A state holding [`framed`] as a node read from `dir/bull.sfmr`, selected,
+/// carrying the content hash that file would state, as a loaded node does.
 fn state_in(dir: &Path) -> (AppState, ReconId) {
+    let mut recon = framed(16);
+    recon.content_hash = recon.content_xxh128().expect("a hashable demo");
     let mut state = AppState::new();
-    let id = state.append_node(SceneNode::from_path(&dir.join("bull.sfmr"), framed(16)));
+    let id = state.append_node(SceneNode::from_path(&dir.join("bull.sfmr"), recon));
     (state, id)
 }
 
@@ -74,6 +77,10 @@ fn an_unedited_point_is_written_from_the_base() {
     let data = read_sfmr_patch(&path).unwrap();
     let base = &state.node(id).unwrap().edited().base;
     assert_eq!(data.source.point_index, 5);
+    assert_eq!(
+        data.source.content_xxh128.as_deref(),
+        Some(base.content_hash.content_xxh128.as_str())
+    );
     let p = &base.point_set.points[5];
     assert_eq!(
         data.position_xyzw,
@@ -129,6 +136,15 @@ fn a_rewritten_point_is_written_from_the_materialised_version() {
     let data = read_sfmr_patch(&path).unwrap();
     // Point 6 goes back to its base slot, and point 0's slot closes up.
     assert_eq!(data.source.point_index, 5);
+    let text = newest_text(&state);
+    assert!(
+        text.contains(&format!(
+            "Saved point {rewritten} of bull at {} as a patch file, as point 5 of the \
+             version materialised, to ",
+            state.node(id).unwrap().history.current_version().serial
+        )),
+        "{text}"
+    );
     assert_eq!(data.source.content_xxh128, None);
     assert_eq!(
         &data.position_xyzw[..3],
@@ -209,4 +225,60 @@ fn the_gesture_selects_the_point_and_asks_for_the_dialog_once() {
     assert_eq!(state.selected_point, Some(point));
     assert_eq!(state.take_save_patch_request(), Some(point));
     assert_eq!(state.take_save_patch_request(), None);
+}
+
+/// After Delete Image the base is a new reconstruction, not the file the node
+/// was read from: a point it left unedited is written from it, under its index
+/// there, with the deleted image's observation gone and no content hash, since
+/// that base was read from no file. Naming the file's hash would point a reader
+/// at a file whose point at that index is another point, or the same point
+/// seen by one more photograph.
+#[test]
+fn after_delete_image_the_file_names_no_hash() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = state_in(dir.path());
+    let deleted = state.node(id).unwrap().edited().base.image_set.images[0]
+        .name
+        .clone();
+    state
+        .delete_image(crate::scene::ImageRef::new(id, 0))
+        .unwrap();
+    let edited = state.node(id).unwrap().edited();
+    assert!(!edited.has_edits(), "Delete Image builds a new base");
+    let point = (0..edited.base_point_count() as u32)
+        .find(|&p| {
+            save_patch_refusal(edited, p).is_none() && edited.track_image_indices(p).len() >= 2
+        })
+        .expect("a point left with a patch and two views");
+    let path = dir.path().join("after-delete.sfmr-patch.json");
+
+    state
+        .save_point_patch(PointRef::new(id, point as usize), &path)
+        .unwrap();
+
+    let data = read_sfmr_patch(&path).unwrap();
+    assert_eq!(data.source.content_xxh128, None);
+    assert_eq!(data.source.point_index, u64::from(point));
+    assert!(data.observations.iter().all(|o| o.image_name != deleted));
+}
+
+/// File ▸ *Save Patch...* acts on the selected point: greyed with a sentence
+/// when none is selected or the selected one has no patch, and otherwise the
+/// point, which it hands to the same request the point menus leave.
+#[test]
+fn the_file_menu_entry_saves_the_selected_point() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = state_in(dir.path());
+    assert_eq!(
+        state.selected_point_to_save(),
+        Err(super::NO_SELECTED_POINT.to_string())
+    );
+
+    state.select_point(PointRef::new(id, FRAMELESS_POINT));
+    let why = state.selected_point_to_save().expect_err("no patch frame");
+    assert!(why.contains("has no patch"), "{why}");
+
+    let point = PointRef::new(id, 6);
+    state.select_point(point);
+    assert_eq!(state.selected_point_to_save(), Ok(point));
 }

@@ -405,8 +405,9 @@ impl ServerHandler for Viewer {
 /// `destructiveHint: false`, because none of them touches a file on disk:
 /// `close_reconstruction` unloads a reconstruction, it does not delete one, and
 /// an edit makes a new version the human can undo. Three kinds are annotated
-/// `destructiveHint: true`: `save_reconstruction`, which can overwrite a file,
-/// the input tools, which can press the menu items that save, quit or open a
+/// `destructiveHint: true`: the `Save` tools, `save_reconstruction` and
+/// `save_point_patch`, each of which can overwrite a file by name, the input
+/// tools, which can press the menu items that save, quit or open a
 /// file chooser, and `quit`, which with its force argument loses every change
 /// that is not on disk.
 pub(super) fn advertise(spec: &tools::ToolSpec) -> Tool {

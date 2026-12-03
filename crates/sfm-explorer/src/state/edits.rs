@@ -1061,8 +1061,9 @@ impl AppState {
             // Measurement View beside the panel, as Edit on Bench raises
             // Track View.
             PointGesture::NewMeasurementHere(spot) => self.start_measurement_at_point(spot, from),
-            // The dialog is the app's to put up, after the frame: a modal
-            // native dialog inside a tab body would hold the dock borrowed.
+            // The dialog is the app's to put up, once the dock has laid out
+            // its panels: a modal native dialog inside a tab body would hold
+            // the dock borrowed.
             PointGesture::SavePatch(point) => self.request_save_patch(point),
         }
     }

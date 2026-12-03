@@ -4186,7 +4186,8 @@ different number for a maximized window and the same one for a normal window
 ### The editing family
 
 The tools that give a node a new version or move its cursor, plus the read
-that lists the versions and the one that writes a file. What they share is
+that lists the versions and the two that write a file of the node,
+`save_reconstruction` and `save_point_patch`. What they share is
 stated once here rather than under each tool.
 
 **Each one is a single `AppState` call**, for example `delete_point`,
@@ -6920,12 +6921,13 @@ outside the machine.
    driving their viewer through DNS rebinding. A real MCP client sends no
    `Origin` at all and is unaffected. `rmcp`'s `Host` allowlist — loopback by
    default — is left as it is.
-4. **Three tools write to disk, and none deletes a file.** `save_reconstruction`
+4. **Four tools write to disk, and none deletes a file.** `save_reconstruction`
    writes an `.sfmr` over the node's own file or to a path it is given
    (§ "`save_reconstruction`"), `save_point_patch` writes one point's patch
-   file to a path it is given (§ "`save_point_patch`"), and
+   file to a path it is given (§ "`save_point_patch`"),
    `build_index_files` writes a reconstruction's SIFT index and cluster
-   patches beside its `.sfmr`. Nothing
+   patches beside its `.sfmr`, and `build_sift_files` writes the images'
+   `.sift` files in the node's workspace. Nothing
    else in this surface writes a file, though an input tool can click File ▸
    Save as a person can (§ "The tool surface"). `close_reconstruction` unloads
    a reconstruction and leaves its file where it is.

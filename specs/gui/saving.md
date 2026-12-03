@@ -339,7 +339,9 @@ the camera centre, the visibility bits and the pixel each texel lands on
 It is the last entry of the 3D view's point menu
 ([viewport-navigation.md](viewport-navigation.md) § "The point context menu")
 and of Image Detail's menu, where it names the point the feature under the
-pointer observes ([multi-panel-image-browser.md](multi-panel-image-browser.md)
+pointer observes; `File > Save Patch...` saves the selected point, as `Edit >
+Delete Point` deletes it, greyed with *"Select a point to save its patch."* when
+none is selected (`AppState::selected_point_to_save`) ([multi-panel-image-browser.md](multi-panel-image-browser.md)
 § "Image Detail: the context menu"); the Track Table's rows have no menu to carry it. The
 code is [save_patch.rs](../../crates/sfm-explorer/src/save_patch.rs), and the
 dialog is `save_patch_with_dialog` in
@@ -355,7 +357,7 @@ is reported when the save is made.
 
 Choosing it reports `PointGesture::SavePatch`, which selects the point, as
 every point gesture does, and leaves the request for the app, which puts up
-the platform's native save dialog once the frame has drawn, outside every
+the platform's native save dialog once the dock has laid out its panels, outside every
 panel. The dialog is filtered to `.json` and offers the name
 `<stem>-point<index>.sfmr-patch.json`, the stem the node's file's (its label
 for a node from no file) and the index the point's in the version shown. It
@@ -373,7 +375,10 @@ point's index in it. A point an edit added or rewrote is in the version's
 overlay only, so it is written from the version materialised, which is what a
 save of the node would write: the file's `point_index` is the index that save
 would give the point, and its `content_xxh128` is `null`, since that value was
-read from no file. The node is left as it was: no version, no dirty mark, no
+read from no file. A base itself carries the hash of the file the node was read
+from only while it is that file's content: a base that Delete Image, Bake
+Transform or Scale to Median Measurement builds carries none, so a point saved
+from it names no hash either, rather than a file that does not hold it. The node is left as it was: no version, no dirty mark, no
 re-pointing.
 
 **The outcome is an Action Log row of kind `File`**, which the status line
@@ -382,6 +387,10 @@ shows:
 ```
 Saved point 275 of seoul_bull at v7 as a patch file to C:\work\seoul_bull-point275.sfmr-patch.json
 ```
+
+For a point saved from the version materialised whose index there differs, the
+row names both: *"Saved point 312 of seoul_bull at v9 as a patch file, as point
+274 of the version materialised, to …"*.
 
 A refusal or a failed write is a failed row carrying the reason, *"Cannot
 save point 2 of seoul_bull: Point 2 has no patch: its patch frame is zero."*
@@ -449,16 +458,19 @@ the File menu is the windowed `ui_basic` suite's.
 *Save Patch...* is tested in
 [save_patch/tests.rs](../../crates/sfm-explorer/src/save_patch/tests.rs): the
 refusals and their sentences; that an unedited point is written from the base,
-with its index, its position and its track's images, one `File` row the status
-line shows and the node untouched; that a point an edit rewrote is written from
-the version materialised, at the index a save gives it and with no content
-hash; that a refusal or a failed write writes no file and records nothing,
+with the file's content hash, its index, its position and its track's images,
+one `File` row the status line shows and the node untouched; that a point an
+edit rewrote is written from the version materialised, at the index a save
+gives it, with no content hash and a row naming both indexes; that after
+Delete Image a point is written with no content hash and without the deleted
+image's observation; the File menu entry's rule; that a refusal or a failed write writes no file and records nothing,
 leaving that to the caller; the name and directory the dialog is offered; and
 that the gesture selects the point and asks for the dialog once. The menu
 entries are tested where the menus are: live and greyed in the 3D view's
 point menu (`viewer_3d/tests.rs`), and Image Detail's rule
 (`image_detail/tests.rs`); the windowed `ui_basic` suite lists the entry,
-enabled, on a point of the seoul bull ground truth.
+enabled, on a point of the seoul bull ground truth, in the point menu and then
+in the File menu, and greyed in the File menu with nothing loaded.
 
 ## Non-goals
 

@@ -4575,11 +4575,20 @@ fn save_point_patch_refusals_write_nothing() {
         .collect();
     assert_eq!(kinds, [Kind::File, Kind::File]);
 
+    // No path is refused at the parse, before the state is asked: no file is
+    // written anywhere and the Action Log gains no row.
+    let logged = rows(&state).len();
     let error = refused_call(
         &mut state,
         &mut viewer,
         "save_point_patch",
         json!({ "reconstruction_label": "bull", "point": 5 }),
     );
-    assert!(error.0.contains("path"), "{error}");
+    assert_eq!(error.0, "save_point_patch needs path.");
+    assert_eq!(rows(&state).len(), logged);
+    let written: Vec<_> = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert!(written.is_empty(), "{written:?}");
 }

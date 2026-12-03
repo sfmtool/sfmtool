@@ -8,7 +8,7 @@
 //! The entry is in the 3D view's point menu and in Image Detail's menu, where
 //! it reports `PointGesture::SavePatch`; `AppState::apply_point_gesture`
 //! selects the point and leaves the request here, and the app asks for a path
-//! through the native save dialog once the frame is drawn
+//! through the native save dialog once the dock has laid out its panels
 //! (`app/save.rs`). The `save_point_patch` MCP tool calls
 //! [`AppState::save_point_patch`] with a path of its own. See
 //! `specs/gui/saving.md` § "Save Patch".
@@ -33,6 +33,9 @@ pub(crate) const SAVE_PATCH_HINT: &str =
 /// The end of a patch file's name.
 pub(crate) const PATCH_FILE_SUFFIX: &str = ".sfmr-patch.json";
 
+/// Why File ▸ *Save Patch...* is greyed with no point selected.
+pub(crate) const NO_SELECTED_POINT: &str = "Select a point to save its patch.";
+
 /// Why Image Detail's entry is greyed where there is no feature.
 pub(crate) const NO_FEATURE: &str = "There is no feature here, so there is no point to save.";
 
@@ -45,7 +48,7 @@ pub(crate) const UNMATCHED_FEATURE: &str =
 #[derive(Debug, Default)]
 pub(crate) struct SavePatchState {
     /// The point a menu entry asked to save, waiting for the app to put up
-    /// the save dialog after the frame.
+    /// the save dialog once the dock has laid out its panels.
     pub(crate) request: Option<PointRef>,
     /// The directory the dialog last saved a patch file into, this session,
     /// where the next dialog opens.
@@ -106,6 +109,22 @@ impl AppState {
         self.save_patch.request = Some(point);
     }
 
+    /// The selected point, when File ▸ *Save Patch...* can save it, or why the
+    /// entry is greyed: no point is selected, or the selected point has no
+    /// patch to save ([`save_patch_refusal`]).
+    pub(crate) fn selected_point_to_save(&self) -> Result<PointRef, String> {
+        let point = self
+            .selected_point
+            .ok_or_else(|| NO_SELECTED_POINT.to_string())?;
+        let node = self
+            .node(point.recon)
+            .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
+        match save_patch_refusal(node.edited(), point.point) {
+            Some(why) => Err(why),
+            None => Ok(point),
+        }
+    }
+
     /// Take the point a menu entry asked to save, if any.
     pub(crate) fn take_save_patch_request(&mut self) -> Option<PointRef> {
         self.save_patch.request.take()
@@ -139,7 +158,8 @@ impl AppState {
     /// A point an edit added or rewrote is saved from the version
     /// materialised, which is what a save of the node would write, so the
     /// file's index is the one that save would give the point and the file
-    /// names no content hash. The node is left as it was.
+    /// names no content hash; the Action Log row then names both indexes. The
+    /// node is left as it was.
     ///
     /// On success the Action Log, and with it the status line, says what was
     /// written where. A refusal is returned rather than recorded, because the
@@ -156,15 +176,17 @@ impl AppState {
         if let Some(why) = save_patch_refusal(edited, index) {
             return Err(format!("Cannot save point {index} of {label}: {why}"));
         }
-        let written = if (index as usize) < edited.base_point_count() {
+        // The index the file records, which is the overlay's own for a base
+        // row and the materialised value's for a point an edit made.
+        let (written, in_file) = if (index as usize) < edited.base_point_count() {
             // Live and below the base's count, so the base's own row.
-            edited.base.save_patch(index as usize, path)
+            (edited.base.save_patch(index as usize, path), index)
         } else {
             let (value, map) = edited.materialize();
             let materialised = map
                 .forward(index)
                 .expect("a live point is in the materialised value");
-            value.save_patch(materialised as usize, path)
+            (value.save_patch(materialised as usize, path), materialised)
         };
         written.map_err(|e| {
             format!(
@@ -175,10 +197,18 @@ impl AppState {
         self.action_log.record_done(
             Kind::File,
             started,
-            format!(
-                "Saved point {index} of {label} at {serial} as a patch file to {}",
-                path.display()
-            ),
+            if in_file == index {
+                format!(
+                    "Saved point {index} of {label} at {serial} as a patch file to {}",
+                    path.display()
+                )
+            } else {
+                format!(
+                    "Saved point {index} of {label} at {serial} as a patch file, as point \
+                     {in_file} of the version materialised, to {}",
+                    path.display()
+                )
+            },
             Vec::new(),
         );
         Ok(())
