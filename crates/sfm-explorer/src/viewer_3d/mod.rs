@@ -880,12 +880,15 @@ impl Viewer3D {
     /// that shows the spot the menu was opened on
     /// ([`crate::measurements::spot_pixel`]), and, with a measurement item
     /// focused, `Set Endpoint A Here` and `Set Endpoint B Here`, which set
-    /// that endpoint to it.
+    /// that endpoint to it; and last, after a separator, `Save Patch...`,
+    /// which writes the point as a patch file through the save dialog.
     ///
     /// The measurement entries are greyed with the reason where a step on the
     /// bench they edit is refused, the point has no reference pixel
     /// ([`crate::measurements::reference_pixel`]), or, for the endpoint
-    /// entries, the point is on a node other than the item's.
+    /// entries, the point is on a node other than the item's. `Save Patch...`
+    /// is greyed with the reason where the point has no patch to save
+    /// ([`crate::save_patch::save_patch_refusal`]).
     fn show_point_entries(
         &mut self,
         response: &egui::Response,
@@ -900,7 +903,11 @@ impl Viewer3D {
             .as_ref()
             .map(|target| target.at_point(scene, spot).err());
         let start_refusal = self.measurement_start.at_point(scene, spot).err();
-        let mut rects = Vec::with_capacity(5);
+        let save_refusal = scene
+            .iter()
+            .find(|node| node.id == point.recon)
+            .and_then(|node| crate::save_patch::save_patch_refusal(node.edited(), point.point));
+        let mut rects = Vec::with_capacity(6);
         crate::context_menu::once_decided(response, open, self.menu_at).show(|ui| {
             let mut entry = |ui: &mut egui::Ui,
                              text: &'static str,
@@ -971,6 +978,16 @@ impl Viewer3D {
                         ui.close();
                     }
                 }
+            }
+            ui.separator();
+            if entry(
+                ui,
+                crate::save_patch::SAVE_PATCH_LABEL,
+                save_refusal.as_deref(),
+                crate::save_patch::SAVE_PATCH_HINT,
+            ) {
+                self.point_menu = Some(PointGesture::SavePatch(point));
+                ui.close();
             }
         });
         self.menu_entry_rects = rects;

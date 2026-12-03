@@ -4927,6 +4927,7 @@ dependencies = [
  "sfmtool-core",
  "sfmtool-matches-format",
  "sfmtool-sfmr-format",
+ "sfmtool-sfmr-patch-format",
  "sfmtool-sift-format",
  "skrifa",
  "tempfile",

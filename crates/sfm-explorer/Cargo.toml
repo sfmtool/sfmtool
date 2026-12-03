@@ -209,6 +209,10 @@ wgpu = { version = "30", features = ["noop"] }
 # dev-dependency rather than a dependency.
 sfmtool-sfmr-format = { path = "../sfmtool-sfmr-format" }
 
+# The Save Patch tests read the patch file back with the format's own reader,
+# for the same reason.
+sfmtool-sfmr-patch-format = { path = "../sfmtool-sfmr-patch-format" }
+
 # The descriptor-index tests write a workspace's worth of `.sift` files and a
 # `.kdf` over them, and want the directory gone when the test ends.
 tempfile = "3"

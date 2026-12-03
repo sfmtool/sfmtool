@@ -154,6 +154,16 @@ item each frame (`Viewer3D::endpoint_target`), and the entry reports
 `PointGesture::SetEndpointHere`, which `AppState::set_endpoint_at_point`
 carries out after the point is selected.
 
+After another separator comes `Save Patch...`, last: it writes the point as a
+patch file, from the version shown, through the save dialog
+([saving.md](saving.md) § "Save Patch"). It is greyed with the reason as hover
+text where the point has no patch to save: the reconstruction holds no patch
+frames or no inline keypoints, or the point's patch frame is zero
+(`save_patch::save_patch_refusal`). A running operation does not grey it, since
+saving changes nothing. It reports `PointGesture::SavePatch`, which selects the
+point and leaves the dialog to `app.rs`; Image Detail's menu offers the same
+entry and reports the same request.
+
 `Edit on Bench` is what ticking Track View's *Edit* box over the selected
 point does, reached from the viewport: `AppState::put_point_on_bench`, which
 focuses the item already there when one came from that point. It raises that

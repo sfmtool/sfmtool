@@ -68,6 +68,7 @@ mod progress;
 mod repaint;
 mod resect;
 mod save_minimal_prompt;
+mod save_patch;
 mod scene;
 mod scene_graph;
 mod scene_renderer;

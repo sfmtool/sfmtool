@@ -369,6 +369,13 @@ pub(crate) enum Command {
         /// measuring it; needs `path`.
         workspace_path: Option<String>,
     },
+    /// Write one point as a patch file at a path, as the point menus'
+    /// *Save Patch...* does after its dialog.
+    SavePointPatch {
+        reconstruction_label: String,
+        point: crate::goto_point::PointQuery,
+        path: PathBuf,
+    },
     DeletePoint {
         reconstruction_label: String,
         point: crate::goto_point::PointQuery,
@@ -1776,6 +1783,16 @@ pub(crate) fn apply_with_window(
             path.as_deref(),
             minimal,
             workspace_path.as_deref(),
+        )),
+        Command::SavePointPatch {
+            reconstruction_label,
+            point,
+            path,
+        } => done(edit::save_point_patch(
+            state,
+            &reconstruction_label,
+            &point,
+            &path,
         )),
         Command::DeletePoint {
             reconstruction_label,

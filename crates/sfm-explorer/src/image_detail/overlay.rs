@@ -180,6 +180,30 @@ pub(crate) fn edit_on_bench_entry(
     }
 }
 
+/// Which point the menu's *Save Patch...* entry would save, and why it is
+/// greyed when it would save none.
+///
+/// The point is the one Edit on Bench names, the feature under the place the
+/// menu was opened at; it is greyed where there is no feature, where the
+/// feature observes no point, and where the point has no patch to save
+/// ([`crate::save_patch::save_patch_refusal`]). A busy node does not grey it:
+/// saving reads the version shown and changes nothing.
+pub(crate) fn save_patch_entry(
+    edited: &EditedReconstruction,
+    feature: Option<FeatureHit>,
+) -> Result<usize, String> {
+    match feature {
+        Some(FeatureHit::Point(point)) => {
+            match crate::save_patch::save_patch_refusal(edited, point as u32) {
+                Some(why) => Err(why),
+                None => Ok(point),
+            }
+        }
+        Some(FeatureHit::Unmatched) => Err(crate::save_patch::UNMATCHED_FEATURE.to_string()),
+        None => Err(crate::save_patch::NO_FEATURE.to_string()),
+    }
+}
+
 /// Why Edit on Bench is greyed over a keypoint the solve matched to no point.
 pub(crate) const UNMATCHED_FEATURE: &str =
     "That feature belongs to no 3D point, so there is no track to put on the bench.";
@@ -618,6 +642,29 @@ impl ImageDetail {
                         ui.close();
                     }
                 }
+            }
+
+            // ── Save Patch ──
+            //
+            // Last, after a separator, as in the 3D view's point menu: the
+            // point the feature under the place the menu was opened at
+            // observes, the one Edit on Bench would stage.
+            ui.separator();
+            let button = egui::Button::new(crate::save_patch::SAVE_PATCH_LABEL);
+            let point = save_patch_entry(edited, hit);
+            let clicked = match &point {
+                Ok(_) => ui
+                    .add(button)
+                    .on_hover_text(crate::save_patch::SAVE_PATCH_HINT)
+                    .clicked(),
+                Err(why) => {
+                    ui.add_enabled(false, button).on_disabled_hover_text(why);
+                    false
+                }
+            };
+            if clicked {
+                response.save_patch = point.ok();
+                ui.close();
             }
         });
 

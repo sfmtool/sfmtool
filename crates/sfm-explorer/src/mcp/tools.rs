@@ -416,6 +416,11 @@ pub(crate) fn parse(
             minimal: args.optional_bool("minimal")?.unwrap_or(false),
             workspace_path: args.optional_string("workspace_path")?,
         },
+        "save_point_patch" => Command::SavePointPatch {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            point: args.point("point")?,
+            path: std::path::PathBuf::from(args.required_string("path")?),
+        },
         "delete_point" => Command::DeletePoint {
             reconstruction_label: args.required_string("reconstruction_label")?,
             point: args.point("point")?,

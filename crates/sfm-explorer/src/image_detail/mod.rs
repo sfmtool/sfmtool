@@ -358,6 +358,11 @@ pub(crate) struct ImageDetailResponse {
     /// ends in a layout operation and so has to outlive the tab body: `show`
     /// turns it into the [`PointGesture`] `app.rs` drains after the frame.
     pub(crate) edit_on_bench: Option<usize>,
+    /// `Save Patch...` was chosen on a feature: ask for a path and write the
+    /// point it observes as a patch file. Read by the panel itself, as
+    /// `edit_on_bench` is, and turned into the same [`PointGesture`] the 3D
+    /// view's point menu reports.
+    pub(crate) save_patch: Option<usize>,
     /// The pixel *Find Nearby Tracks* was chosen at, in source-image
     /// coordinates: the pixel the context menu was opened at. The tracks the
     /// photographs agree on near it are put on the node's bench and the new
@@ -937,6 +942,7 @@ impl ImageDetail {
             new_measurement: None,
             create_track_here: None,
             edit_on_bench: None,
+            save_patch: None,
             find_nearby_tracks: None,
             select_bench_row: None,
             bench_edit: None,
@@ -1337,6 +1343,9 @@ impl ImageDetail {
         // request `app.rs` applies once the dock is back in the state.
         if let Some(point) = response.edit_on_bench {
             self.point_gesture = Some(PointGesture::EditOnBench(PointRef::new(recon_id, point)));
+        }
+        if let Some(point) = response.save_patch {
+            self.point_gesture = Some(PointGesture::SavePatch(PointRef::new(recon_id, point)));
         }
         if let Some(point) = double_click_point {
             self.target_point = Some(PointRef::new(recon_id, point));

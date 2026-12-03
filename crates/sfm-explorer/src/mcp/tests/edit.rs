@@ -4431,3 +4431,155 @@ fn a_stopped_race_reply_says_where_the_trailing_solve_was_stopped() {
         "the stopped solve is not the one chosen"
     );
 }
+
+// ── save_point_patch ─────────────────────────────────────────────────────
+
+/// A state holding [`crate::test_support::framed`] as a node read from
+/// `dir/bull.sfmr`, selected.
+fn framed_state(dir: &std::path::Path) -> (AppState, Viewer3D) {
+    let mut state = AppState::new();
+    state.append_node(SceneNode::from_path(
+        &dir.join("bull.sfmr"),
+        crate::test_support::framed(16),
+    ));
+    (state, Viewer3D::new())
+}
+
+/// `save_point_patch` writes a file the format's reader reads back as the
+/// point asked for, by index and by `pt3d_` id, and leaves the node as it
+/// was: no version, and not dirty.
+#[test]
+fn save_point_patch_writes_the_point_and_leaves_the_node() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut state, mut viewer) = framed_state(tmp.path());
+    let path = tmp.path().join("bull-point7.sfmr-patch.json");
+    let serial = state.scene[0].history.current_version().serial.to_string();
+
+    let reply = call(
+        &mut state,
+        &mut viewer,
+        "save_point_patch",
+        json!({
+            "reconstruction_label": "bull",
+            "point": 7,
+            "path": path.display().to_string(),
+        }),
+    );
+    assert_eq!(
+        reply,
+        json!({
+            "reconstruction_label": "bull",
+            "point": 7,
+            "path": path.display().to_string(),
+            "serial": serial,
+        })
+    );
+    let data = sfmtool_sfmr_patch_format::read_sfmr_patch(&path).unwrap();
+    let base = &state.scene[0].edited().base;
+    assert_eq!(data.source.point_index, 7);
+    let p = &base.point_set.points[7];
+    assert_eq!(
+        data.position_xyzw,
+        [p.position.x, p.position.y, p.position.z, p.w]
+    );
+    let track: Vec<String> = base
+        .track_image_indices(7)
+        .into_iter()
+        .map(|i| base.image_set.images[i].name.clone())
+        .collect();
+    let names: Vec<String> = data
+        .observations
+        .iter()
+        .map(|o| o.image_name.clone())
+        .collect();
+    assert_eq!(names, track);
+    assert_eq!(version_count(&state), 1);
+    assert!(!state.is_dirty(state.scene[0].id));
+    let (_, failed, text) = rows(&state).pop().unwrap();
+    assert!(!failed);
+    assert!(
+        text.starts_with(&format!(
+            "Saved point 7 of bull at {serial} as a patch file to "
+        )),
+        "{text}"
+    );
+
+    // A `pt3d_` id names the same kind of point, in its own reconstruction.
+    let id = crate::point_ids::mint(&state.scene[0], 9).expect("a point id");
+    let by_id = tmp.path().join("by-id.sfmr-patch.json");
+    call(
+        &mut state,
+        &mut viewer,
+        "save_point_patch",
+        json!({
+            "reconstruction_label": "bull",
+            "point": id,
+            "path": by_id.display().to_string(),
+        }),
+    );
+    let data = sfmtool_sfmr_patch_format::read_sfmr_patch(&by_id).unwrap();
+    assert_eq!(data.source.point_index, 9);
+}
+
+/// A point with no patch frame and a path in a directory that does not exist
+/// are refused in `AppState`'s words, each with one failed `File` row and no
+/// file; a call with no path is refused at the parse.
+#[test]
+fn save_point_patch_refusals_write_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut state, mut viewer) = framed_state(tmp.path());
+
+    let frameless = tmp.path().join("frameless.sfmr-patch.json");
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "save_point_patch",
+        json!({
+            "reconstruction_label": "bull",
+            "point": crate::test_support::FRAMELESS_POINT,
+            "path": frameless.display().to_string(),
+        }),
+    );
+    assert!(
+        error
+            .0
+            .starts_with("Cannot save point 2 of bull: Point 2 has no patch"),
+        "{error}"
+    );
+    assert!(!frameless.exists());
+
+    let nowhere = tmp.path().join("missing").join("p.sfmr-patch.json");
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "save_point_patch",
+        json!({
+            "reconstruction_label": "bull",
+            "point": 5,
+            "path": nowhere.display().to_string(),
+        }),
+    );
+    assert!(
+        error.0.starts_with("Cannot save point 5 of bull to "),
+        "{error}"
+    );
+    assert!(!nowhere.exists());
+
+    let failed = failures(&state);
+    assert_eq!(failed.len(), 2, "{:?}", rows(&state));
+    let kinds: Vec<Kind> = state
+        .action_log
+        .entries()
+        .filter(|entry| entry.failed)
+        .map(|entry| entry.kind)
+        .collect();
+    assert_eq!(kinds, [Kind::File, Kind::File]);
+
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "save_point_patch",
+        json!({ "reconstruction_label": "bull", "point": 5 }),
+    );
+    assert!(error.0.contains("path"), "{error}");
+}

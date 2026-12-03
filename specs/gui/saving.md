@@ -13,7 +13,8 @@ This spec describes the three save commands (Save, Save As and the minimal
 copy Save As Minimal writes), what a save does to the node's
 history, the marks that say a node has changes the disk does not, the prompt
 that stands between unsaved changes and a close, and what the Action Log
-records. What a version is, and how the cursor walks, are
+records; and *Save Patch...*, which writes one point of the node as a patch
+file rather than the whole reconstruction. What a version is, and how the cursor walks, are
 [document-model.md](document-model.md) and
 [edit-history.md](edit-history.md).
 
@@ -327,6 +328,69 @@ there was not, so the row says exactly what `set_disk_serial` was given.
 node came from no file (Save), the version at the cursor was released to keep
 the node inside the history budget, or the write itself failed.
 
+## Save Patch
+
+*Save Patch...* writes one point of a reconstruction as a **patch file**, a
+small `.sfmr-patch.json` file holding the point, its patch frame, patch
+surface and stored bitmap, and for each photograph that sees it the keypoint,
+the camera centre, the visibility bits and the pixel each texel lands on
+([formats/sfmr-patch-file-format.md](../formats/sfmr-patch-file-format.md),
+[core/reconstruction/patch-file.md](../core/reconstruction/patch-file.md)).
+It is the last entry of the 3D view's point menu
+([viewport-navigation.md](viewport-navigation.md) § "The point context menu")
+and of Image Detail's menu, where it names the point the feature under the
+pointer observes ([multi-panel-image-browser.md](multi-panel-image-browser.md)
+§ "Image Detail: the context menu"); the Track Table's rows have no menu to carry it. The
+code is [save_patch.rs](../../crates/sfm-explorer/src/save_patch.rs), and the
+dialog is `save_patch_with_dialog` in
+[app/save.rs](../../crates/sfm-explorer/src/app/save.rs).
+
+**The entry is drawn greyed, with the reason as hover text, where the point
+has no patch to save** (G3): the reconstruction holds no patch frames, the
+point's patch frame is zero, or the reconstruction holds no inline keypoints to
+take the observations from (`save_patch_refusal`). A task running on the node
+does not grey it, since saving reads the version shown and changes nothing.
+What only the save finds out, such as an observation in an image with no pose,
+is reported when the save is made.
+
+Choosing it reports `PointGesture::SavePatch`, which selects the point, as
+every point gesture does, and leaves the request for the app, which puts up
+the platform's native save dialog once the frame has drawn, outside every
+panel. The dialog is filtered to `.json` and offers the name
+`<stem>-point<index>.sfmr-patch.json`, the stem the node's file's (its label
+for a node from no file) and the index the point's in the version shown. It
+opens in the directory a patch file was last saved into through it this
+session, else in the node's file's directory. A dismissed dialog writes nothing
+and logs nothing, as Save As's does.
+
+**What is written is the version at the cursor**, the committed
+reconstruction the 3D view draws, never a track on the bench: the bench holds
+proposals that are not yet the reconstruction, and the point's committed
+version is what another reconstruction of the same photographs can be
+compared with. A point the version has not edited is written from the
+version's base, so the file's `source` names the base's content hash and the
+point's index in it. A point an edit added or rewrote is in the version's
+overlay only, so it is written from the version materialised, which is what a
+save of the node would write: the file's `point_index` is the index that save
+would give the point, and its `content_xxh128` is `null`, since that value was
+read from no file. The node is left as it was: no version, no dirty mark, no
+re-pointing.
+
+**The outcome is an Action Log row of kind `File`**, which the status line
+shows:
+
+```
+Saved point 275 of seoul_bull at v7 as a patch file to C:\work\seoul_bull-point275.sfmr-patch.json
+```
+
+A refusal or a failed write is a failed row carrying the reason, *"Cannot
+save point 2 of seoul_bull: Point 2 has no patch: its patch frame is zero."*
+or *"Cannot save point 5 of seoul_bull to <path>: …"* with the format's own
+error. Nothing in the save panics on what the file system or the
+reconstruction gives it. The `save_point_patch` MCP tool makes the same save
+with a path of its own ([mcp-server.md](mcp-server.md) §
+"`save_point_patch`").
+
 ## Testing
 
 `crates/sfm-explorer/src/state/save/tests.rs` covers the save path headlessly:
@@ -381,6 +445,20 @@ being typed; and that answering writes a copy carrying the stated path while
 cancelling writes no file, mints no version and logs nothing. The native file
 dialog that names the file cannot be driven from a test, so the item's presence in
 the File menu is the windowed `ui_basic` suite's.
+
+*Save Patch...* is tested in
+[save_patch/tests.rs](../../crates/sfm-explorer/src/save_patch/tests.rs): the
+refusals and their sentences; that an unedited point is written from the base,
+with its index, its position and its track's images, one `File` row the status
+line shows and the node untouched; that a point an edit rewrote is written from
+the version materialised, at the index a save gives it and with no content
+hash; that a refusal or a failed write writes no file and records nothing,
+leaving that to the caller; the name and directory the dialog is offered; and
+that the gesture selects the point and asks for the dialog once. The menu
+entries are tested where the menus are: live and greyed in the 3D view's
+point menu (`viewer_3d/tests.rs`), and Image Detail's rule
+(`image_detail/tests.rs`); the windowed `ui_basic` suite lists the entry,
+enabled, on a point of the seoul bull ground truth.
 
 ## Non-goals
 

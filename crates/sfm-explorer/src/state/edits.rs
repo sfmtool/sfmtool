@@ -937,6 +937,9 @@ pub(crate) enum PointGesture {
     /// endpoint A at the pixel that shows this spot on the point, and show
     /// Measurement View.
     NewMeasurementHere(crate::measurements::PointSpot),
+    /// `Save Patch...` was chosen: ask for a path and write the point as a
+    /// patch file ([`crate::save_patch`]).
+    SavePatch(PointRef),
 }
 
 impl AppState {
@@ -1029,7 +1032,8 @@ impl AppState {
         let point = match request {
             PointGesture::Opened(point)
             | PointGesture::EditOnBench(point)
-            | PointGesture::Retriangulate(point) => point,
+            | PointGesture::Retriangulate(point)
+            | PointGesture::SavePatch(point) => point,
             PointGesture::SetEndpointHere(spot, _) | PointGesture::NewMeasurementHere(spot) => {
                 spot.point
             }
@@ -1057,6 +1061,9 @@ impl AppState {
             // Measurement View beside the panel, as Edit on Bench raises
             // Track View.
             PointGesture::NewMeasurementHere(spot) => self.start_measurement_at_point(spot, from),
+            // The dialog is the app's to put up, after the frame: a modal
+            // native dialog inside a tab body would hold the dock borrowed.
+            PointGesture::SavePatch(point) => self.request_save_patch(point),
         }
     }
 

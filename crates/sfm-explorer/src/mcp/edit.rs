@@ -176,6 +176,32 @@ pub(super) fn save_reconstruction(
     }))
 }
 
+/// `save_point_patch`: write one point as a patch file at `path`, from the
+/// version at the cursor, as the point menus' *Save Patch...* does once its
+/// dialog has named a path ([`AppState::save_point_patch`]).
+///
+/// The node is left as it was, so the reply names the point, the file and the
+/// version it was written from rather than a new version.
+pub(super) fn save_point_patch(
+    state: &mut AppState,
+    label: &str,
+    query: &PointQuery,
+    path: &Path,
+) -> JsonReply {
+    let id = resolve_reconstruction(state, Some(label))?;
+    let point = resolve_point_in(state, id, query)?;
+    state
+        .save_point_patch(point, path)
+        .map_err(ToolError::new)?;
+    let node = state.node(id).expect("just resolved");
+    Ok(json!({
+        "reconstruction_label": node.label,
+        "point": point.point,
+        "path": path.display().to_string(),
+        "serial": node.history.current_version().serial.to_string(),
+    }))
+}
+
 // ── The edit families ───────────────────────────────────────────────────
 
 pub(super) fn delete_point(state: &mut AppState, label: &str, query: &PointQuery) -> JsonReply {

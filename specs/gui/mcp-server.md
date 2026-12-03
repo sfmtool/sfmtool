@@ -124,9 +124,9 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and twenty-three tools. Twenty-six read -- twenty-five that answer with JSON, and
+One hundred and twenty-four tools. Twenty-six read -- twenty-five that answer with JSON, and
 `screenshot`, which closes the loop by handing back a picture -- eighty-nine
-write, six send input, one writes a file, and one quits the viewer. `get_widgets`
+write, six send input, two write a file each, and one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
 `type_text`, read and press the viewer's widgets the way a person's eyes, mouse
 and keyboard do (§ "`get_widgets`", § "`click` / `hover`", § "`drag`",
@@ -249,6 +249,7 @@ Quit does (§ "`quit`").
 | `build_index_files` | write | Build one reconstruction's SIFT index and, from it, its cluster patches, beside its `.sfmr`, and open both, on a worker thread |
 | `close_index_files` | write | Let go of the index files open beside one reconstruction |
 | `save_reconstruction` | write file | Write the version at the cursor to disk, or with `minimal` a minimal copy of it, with `workspace_path` stating the workspace path it records |
+| `save_point_patch` | write file | Write one point of the version at the cursor as a patch file (`.sfmr-patch.json`) at a path, as the point menus' *Save Patch...* does |
 | `screenshot` | observe | PNG of the window, or of one panel, optionally cropped and with its widget listing |
 | `get_widgets` | read | Every widget drawn in the window or one panel, with its rectangle, role, name and state, and the dialogs and menus open above the dock |
 | `click` | input | Press and release a mouse button at a point of the window or a panel, or on a widget from a listing, as a person's mouse does, and report what was under the pointer and the dialogs and menus open after it |
@@ -271,12 +272,13 @@ photographs. Every one of these files can be built again from the photographs), 
 of them `openWorldHint: false`. Every
 `inputSchema` is closed (`additionalProperties: false`).
 
-**Eight tools are annotated `destructiveHint: true`**, and a client that
+**Nine tools are annotated `destructiveHint: true`**, and a client that
 treats a destructive tool differently, with a confirmation or a stricter
-policy, should treat these eight differently and none of the others:
+policy, should treat these nine differently and none of the others:
 
-- **`save_reconstruction`**, the one tool whose `ToolKind` is `Save`. It is the
-  only call that names a file and can overwrite what no undo brings back.
+- **`save_reconstruction`** and **`save_point_patch`**, the two tools whose
+  `ToolKind` is `Save`. They are the only calls that name a file and can
+  overwrite what no undo brings back.
 - **The six input tools**, `click`, `hover`, `drag`, `scroll`, `press_key`
   and `type_text`, whose `ToolKind` is `Input`. Each does no more than press
   what a person could press, but what it presses is decided by the widget it
@@ -4461,6 +4463,35 @@ an override only says something about a copy written somewhere else. Stating one
 on a plain save writes a version carrying the stated metadata, since the metadata
 is inside the content hash ([saving.md](saving.md) § "Materialise on save").
 
+### `save_point_patch`
+
+```jsonc
+// save_point_patch { "reconstruction_label": "seoul_bull", "point": 275,
+//                    "path": "C:/work/seoul_bull-point275.sfmr-patch.json" }
+{ "reconstruction_label": "seoul_bull",
+  "point": 275,                                   // its index in that version
+  "path": "C:/work/seoul_bull-point275.sfmr-patch.json",
+  "serial": "v7" }                                // the version it was written from
+```
+
+`AppState::save_point_patch`, what the 3D view's and Image Detail's
+*Save Patch...* entry calls once its dialog has named a path
+([saving.md](saving.md) § "Save Patch"): the point, by index or by
+`pt3d_` id as every point argument takes it, written as a patch file
+([formats/sfmr-patch-file-format.md](../formats/sfmr-patch-file-format.md))
+from the version at the cursor, the committed reconstruction the 3D view
+draws, never from a track on the bench. The node is left as it was: no
+version, no dirty mark, no re-pointing. A file already at the path is
+replaced, which is why the tool is of the `Save` kind. The success row is
+the menu's own, *"Saved point 275 of seoul_bull at v7 as a patch file to
+…"*, and a refusal is the menu's sentence, *"Cannot save point 2 of
+seoul_bull: Point 2 has no patch: its patch frame is zero."*, recorded as a
+failed `File` row by the drain. It is refused for a point the version does
+not hold, a reconstruction with no patch frames or no inline keypoints, a
+point whose patch frame is zero, a point observed in an image with no pose,
+and a path that cannot be written. `path` is required: the surface opens no
+dialog (§ "Non-goals").
+
 ### `delete_point` / `delete_points` / `delete_camera_image`
 
 ```jsonc
@@ -6889,10 +6920,12 @@ outside the machine.
    driving their viewer through DNS rebinding. A real MCP client sends no
    `Origin` at all and is unaffected. `rmcp`'s `Host` allowlist — loopback by
    default — is left as it is.
-4. **Two tools write to disk, and none deletes a file.** `save_reconstruction`
+4. **Three tools write to disk, and none deletes a file.** `save_reconstruction`
    writes an `.sfmr` over the node's own file or to a path it is given
-   (§ "`save_reconstruction`"), and `build_index_files` writes a
-   reconstruction's SIFT index and cluster patches beside its `.sfmr`. Nothing
+   (§ "`save_reconstruction`"), `save_point_patch` writes one point's patch
+   file to a path it is given (§ "`save_point_patch`"), and
+   `build_index_files` writes a reconstruction's SIFT index and cluster
+   patches beside its `.sfmr`. Nothing
    else in this surface writes a file, though an input tool can click File ▸
    Save as a person can (§ "The tool surface"). `close_reconstruction` unloads
    a reconstruction and leaves its file where it is.
@@ -7254,6 +7287,12 @@ where a test hands no host over.
 - **`save_reconstruction` with `workspace_path` states the path**: the file
   written carries the stated `workspace.relative_path` rather than one measured
   from where it landed, and a stated path with no path of its own is refused.
+- **`save_point_patch` writes the point and leaves the node**: the file the
+  format's reader reads back names the point's index, its position and its
+  track's images, by index and by `pt3d_` id, and the node gains no version;
+  a point with no patch frame, a path in a directory that does not exist and
+  a call with no `path` are each refused, and the first two leave a failed
+  `File` row.
 - **`open_reconstruction` defers and answers with the reconstruction**: the
   pending reply names `Open`, the landed answer is the node's entry with
   `already_open: false`, and a second open of the same path is `scene (2)` with
@@ -7451,8 +7490,8 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and twenty-three tools**, twenty-six of them reads, six of the
-  `Input` kind, one of the `Save` kind and one of the `Quit` kind, those eight
+- **The catalog is one hundred and twenty-four tools**, twenty-six of them reads, six of the
+  `Input` kind, two of the `Save` kind and one of the `Quit` kind, those nine
   carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and
   `layout`, with the `window` section's five keys under it, and `screenshot`'s
@@ -7705,7 +7744,7 @@ Other candidates, in rough order of value:
 - **No headless mode.** The window is the point. An MCP server with no window
   behind it would be a worse `sfm inspect`.
 - **No dialogs on an agent's behalf.** `save_reconstruction` takes a path and
-  opens no chooser when it has none. A modal `rfd` dialog stops the
+  opens no chooser when it has none, and `save_point_patch` requires one. A modal `rfd` dialog stops the
   GUI thread pumping, so every queued tool call would time out behind a window
   only the human can answer. A `click` can still press a menu item that opens
   one, as a person's click would, and the same wait follows.

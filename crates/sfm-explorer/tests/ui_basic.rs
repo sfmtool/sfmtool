@@ -2404,6 +2404,7 @@ fn a_right_click_opens_the_point_menu_on_the_point_under_the_click() {
             ("Edit on Bench", true),
             ("Retriangulate Point", true),
             ("New Measurement from Here", true),
+            ("Save Patch...", true),
         ],
     );
 }
