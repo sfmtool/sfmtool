@@ -208,6 +208,7 @@ fn select(
         &RegionPool::for_kernel_call(),
         track_views,
         track_keypoints,
+        |_| None,
         params,
         &Progress::none(),
     )
@@ -234,6 +235,7 @@ fn reference_of(
         track,
         &mut regions,
         None,
+        &vec![None; track.len()],
         w_full,
         params,
         &Progress::none(),
@@ -965,6 +967,7 @@ fn affine_vs_exact_score(sampler: Sampler) -> usize {
             None,
             p.resolution,
         ),
+        None,
         &Progress::none(),
     )
     .expect("a photograph in memory reads")
@@ -1628,6 +1631,7 @@ fn the_selector_reports_its_phases_and_cancels_instead_of_returning_a_partial_se
         &RegionPool::for_kernel_call(),
         &track,
         None,
+        |_| None,
         &params(),
         &Progress::to(&sink),
     )
@@ -1660,6 +1664,7 @@ fn the_selector_reports_its_phases_and_cancels_instead_of_returning_a_partial_se
         &RegionPool::for_kernel_call(),
         &track,
         None,
+        |_| None,
         &params(),
         &cancelled,
     )
@@ -1680,6 +1685,7 @@ fn the_cull_keeps_a_camera_that_sees_the_patch() {
     let cam = pinhole();
     assert!(view_could_see_patch(
         &plane_patch(),
+        None,
         &cam,
         &plane_scene_pose([0.6, 0.0, 0.0])
     ));
@@ -1695,7 +1701,7 @@ fn the_cull_rejects_a_camera_the_patch_is_behind() {
         patch.is_front_facing(&pose),
         "test setup: only cheirality rejects"
     );
-    assert!(!view_could_see_patch(&patch, &pinhole(), &pose));
+    assert!(!view_could_see_patch(&patch, None, &pinhole(), &pose));
 }
 
 #[test]
@@ -1703,7 +1709,12 @@ fn the_cull_rejects_a_camera_the_patch_faces_away_from() {
     // Beyond the plane: the patch's normal points back toward z < PLANE_Z.
     let pose = plane_scene_pose([0.0, 0.0, 8.0]);
     assert!(!plane_patch().is_front_facing(&pose));
-    assert!(!view_could_see_patch(&plane_patch(), &pinhole(), &pose));
+    assert!(!view_could_see_patch(
+        &plane_patch(),
+        None,
+        &pinhole(),
+        &pose
+    ));
 }
 
 #[test]
@@ -1717,10 +1728,11 @@ fn the_cull_rejects_a_footprint_entirely_off_frame() {
     let (x, _) = cam.ray_to_pixel([c.x, c.y, c.z]).unwrap();
     assert!(x < -60.0, "test setup: centre at x = {x}");
     assert!(patch.is_front_facing(&pose) && is_in_front(&patch, &cam, &pose));
-    assert!(!view_could_see_patch(&patch, &cam, &pose));
+    assert!(!view_could_see_patch(&patch, None, &cam, &pose));
     // Far off frame as well.
     assert!(!view_could_see_patch(
         &patch,
+        None,
         &cam,
         &plane_scene_pose([40.0, 0.0, 0.0])
     ));
@@ -1736,7 +1748,7 @@ fn the_cull_keeps_a_footprint_partly_in_frame() {
     let c = pose.transform_point(&patch.center);
     let (x, _) = cam.ray_to_pixel([c.x, c.y, c.z]).unwrap();
     assert!(x < 0.0, "test setup: centre at x = {x}");
-    assert!(view_could_see_patch(&patch, &cam, &pose));
+    assert!(view_could_see_patch(&patch, None, &cam, &pose));
 }
 
 #[test]
@@ -1744,11 +1756,11 @@ fn the_cull_handles_a_point_at_infinity() {
     let cam = pinhole();
     // Camera translation is irrelevant for w = 0.
     let ahead = plane_scene_pose([25.0, -3.0, 7.0]);
-    assert!(view_could_see_patch(&infinity_patch(), &cam, &ahead));
+    assert!(view_could_see_patch(&infinity_patch(), None, &cam, &ahead));
     // The canonical identity camera looks down world -z, directly away from
     // the direction +z.
     let away = RigidTransform::from_wxyz_translation([1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0]);
-    assert!(!view_could_see_patch(&infinity_patch(), &cam, &away));
+    assert!(!view_could_see_patch(&infinity_patch(), None, &cam, &away));
     // A direction 60 degrees off the optical axis is in front of the camera
     // but outside its roughly 32-degree half field of view.
     let a = 60f64.to_radians();
@@ -1758,7 +1770,7 @@ fn the_cull_handles_a_point_at_infinity() {
         [0.05, 0.05],
     );
     assert!(is_in_front(&off_axis, &cam, &ahead));
-    assert!(!view_could_see_patch(&off_axis, &cam, &ahead));
+    assert!(!view_could_see_patch(&off_axis, None, &cam, &ahead));
 }
 
 #[test]
@@ -1774,7 +1786,7 @@ fn the_cull_keeps_a_view_whose_footprint_does_not_fully_project() {
         [40.0, 40.0],
     );
     assert!(patch.is_front_facing(&pose) && is_in_front(&patch, &cam, &pose));
-    assert!(view_could_see_patch(&patch, &cam, &pose));
+    assert!(view_could_see_patch(&patch, None, &cam, &pose));
 }
 
 /// The cull changes which photographs a caller must supply, never the
@@ -1805,7 +1817,8 @@ fn culled_views_as_placeholders_select_identically() {
         .iter()
         .enumerate()
         .map(|(i, v)| {
-            track.contains(&(i as u32)) || view_could_see_patch(&patch, v.camera, v.cam_from_world)
+            track.contains(&(i as u32))
+                || view_could_see_patch(&patch, None, v.camera, v.cam_from_world)
         })
         .collect();
     assert_eq!(
@@ -1850,4 +1863,257 @@ fn culled_views_as_placeholders_select_identically() {
         let bits = |s: &ViewSelection| s.scores.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
         assert_eq!(bits(&full), bits(&cut), "{sampler:?}");
     }
+}
+
+// ── Through a patch surface ──────────────────────────────────────────────────
+
+/// A `15 × 15` surface over [`plane_patch`] at [`params`]' resolution: a
+/// ramp across the columns from `-0.45` to `0.45` half-extents, every texel
+/// included and seen.
+fn ramp_surface() -> BitmapSurface {
+    let r = params().resolution as usize;
+    let codes: Vec<i8> = (0..r * r).map(|k| ((k % r) as i8 - 7) * 8).collect();
+    BitmapSurface {
+        heights: PatchSurfaceHeights::from_codes(&codes, r).expect("a 15 x 15 field"),
+        visible: vec![true; r * r],
+    }
+}
+
+/// [`params`] admitting every view it can score, so each candidate's score is
+/// reported.
+fn admit_every_scored_view() -> ViewSelectParams {
+    ViewSelectParams {
+        min_relative_zncc: 0.0,
+        min_self_agreement: -1.0,
+        ..params()
+    }
+}
+
+/// A candidate rendered through a surface whose heights are not all `0` is
+/// scored by the exact warp through it, against a reference rendered through
+/// the same surface: its score is, bit for bit, the score of its render
+/// through `WarpMap::from_patch_surface` over the support of the track
+/// views' renders through the surface. The same view on the flat square
+/// takes the affine fast path, and scores differently.
+#[test]
+fn a_candidate_through_a_surface_is_scored_by_the_exact_warp_through_it() {
+    let scene = Scene::new(
+        &[[0.4, 0.0, 0.0], [-0.4, 0.0, 0.0], [0.0, 0.4, 0.0]],
+        &[texture as fn(f64, f64) -> f64; 3],
+    );
+    let views = scene.views();
+    let patch = plane_patch();
+    let p = admit_every_scored_view();
+    let surface = ramp_surface();
+    let flat = select(&patch, &views, &[0, 1], None, &p);
+    assert_eq!(flat.admitted, [0, 1, 2], "test setup: the candidate scores");
+    let through = select_patch_views(
+        &patch,
+        &views,
+        &RegionPool::for_kernel_call(),
+        &[0, 1],
+        None,
+        |_| Some(surface.clone()),
+        &p,
+        &Progress::none(),
+    )
+    .expect("photographs in memory read");
+    assert_eq!(through.admitted, [0, 1, 2]);
+
+    // The reference, rendered through the surface in both track views.
+    let w_full = window_weights(p.window, p.resolution);
+    let pool = RegionPool::for_kernel_call();
+    let mut regions: Vec<ViewRegions<'_>> = [0usize, 1]
+        .iter()
+        .map(|&i| ViewRegions::new(views[i].source, &pool))
+        .collect();
+    let (reference, agreement) = build_reference(
+        &patch,
+        &views,
+        &[0, 1],
+        &mut regions,
+        None,
+        &[Some(&surface), Some(&surface)],
+        &w_full,
+        &p,
+        &Progress::none(),
+    )
+    .expect("photographs in memory read")
+    .expect("a reference through the surface");
+    assert_eq!(agreement.to_bits(), through.self_agreement.to_bits());
+    let single_ctx = LevelContext {
+        kept: vec![0],
+        pixels: reference.ctx.pixels.clone(),
+        weights: reference.ctx.weights.clone(),
+    };
+    let sqrt_weights: Vec<f32> = single_ctx
+        .weights
+        .iter()
+        .map(|&w| w.sqrt() as f32)
+        .collect();
+
+    // The candidate, rendered through the surface by the exact warp.
+    let sampler = p.sampler.for_observation_on_surface(
+        &patch,
+        Some(&surface.heights),
+        views[2].camera,
+        views[2].cam_from_world,
+        None,
+        p.resolution,
+    );
+    let (raw, channels) = normalized_source_stack(
+        &patch,
+        &single_ctx,
+        &[views[2]],
+        &mut [ViewRegions::new(views[2].source, &pool)],
+        p.resolution,
+        ViewSamplers::Frozen(&[sampler]),
+        None,
+        Some(&[Some(&surface)]),
+        &Progress::none(),
+    )
+    .expect("photographs in memory read")
+    .expect("the candidate covers the support");
+    let exact = score_raw_against_reference(&raw, channels, &reference, &single_ctx, &sqrt_weights)
+        .expect("the candidate scores");
+    assert_eq!(through.scores[2].to_bits(), exact.to_bits());
+
+    // On the flat square the same view would take the affine fast path, so
+    // the score above is not the fast path's.
+    assert!(affine_core_map(&patch, &views[2], p.resolution, sampler).is_some());
+    assert_ne!(flat.scores[2].to_bits(), through.scores[2].to_bits());
+}
+
+/// A surface whose field is flat, every texel included at height `0` and
+/// seen, renders as the flat square: the selection is the same, bit for bit,
+/// as one given no surface, the affine fast path included. The patch is
+/// small and turned 10° off the plane, so its map into a candidate passes
+/// the affine fit's bound without being exactly affine, and the fast path's
+/// score differs from the exact warp's.
+#[test]
+fn a_flat_surface_selects_as_the_flat_square() {
+    let scene = Scene::new(
+        &[
+            [0.4, 0.0, 0.0],
+            [-0.4, 0.0, 0.0],
+            [0.0, 0.4, 0.0],
+            [0.35, 0.2, 0.1],
+        ],
+        &[texture as fn(f64, f64) -> f64; 4],
+    );
+    let views = scene.views();
+    let a = 10f64.to_radians();
+    let patch = OrientedPatch::from_center_normal(
+        Point3::new(0.0, 0.0, PLANE_Z),
+        Vector3::new(a.sin(), 0.0, -a.cos()),
+        Vector3::new(0.0, 1.0, 0.0),
+        [0.15, 0.15],
+    );
+    let p = admit_every_scored_view();
+    let r = p.resolution as usize;
+    let flat_surface = BitmapSurface {
+        heights: PatchSurfaceHeights::from_codes(&vec![0; r * r], r).expect("a field"),
+        visible: vec![true; r * r],
+    };
+    let none = select(&patch, &views, &[0, 1], None, &p);
+    let flat = select_patch_views(
+        &patch,
+        &views,
+        &RegionPool::for_kernel_call(),
+        &[0, 1],
+        None,
+        |_| Some(flat_surface.clone()),
+        &p,
+        &Progress::none(),
+    )
+    .expect("photographs in memory read");
+    assert_eq!(none.admitted, [0, 1, 2, 3], "test setup: every view scored");
+    assert_eq!(format!("{flat:?}"), format!("{none:?}"));
+
+    // Test setup: the exact warp would score some candidate differently.
+    let w_full = window_weights(p.window, p.resolution);
+    let (reference, _) = reference_of(&patch, &views, &[0, 1], &w_full, &p).expect("a reference");
+    let single_ctx = LevelContext {
+        kept: vec![0],
+        pixels: reference.ctx.pixels.clone(),
+        weights: reference.ctx.weights.clone(),
+    };
+    let sqrt_weights: Vec<f32> = single_ctx
+        .weights
+        .iter()
+        .map(|&w| w.sqrt() as f32)
+        .collect();
+    let pool = RegionPool::for_kernel_call();
+    let differs = [2usize, 3].iter().any(|&k| {
+        let sampler = p.sampler.for_observation(
+            &patch,
+            views[k].camera,
+            views[k].cam_from_world,
+            None,
+            p.resolution,
+        );
+        let affine = affine_core_map(&patch, &views[k], p.resolution, sampler).is_some();
+        let (raw, channels) = normalized_source_stack(
+            &patch,
+            &single_ctx,
+            &[views[k]],
+            &mut [ViewRegions::new(views[k].source, &pool)],
+            p.resolution,
+            ViewSamplers::Frozen(&[sampler]),
+            None,
+            None,
+            &Progress::none(),
+        )
+        .expect("photographs in memory read")
+        .expect("in frame");
+        let exact =
+            score_raw_against_reference(&raw, channels, &reference, &single_ctx, &sqrt_weights)
+                .expect("scores");
+        affine && exact.to_bits() != none.scores[k].to_bits()
+    });
+    assert!(
+        differs,
+        "test setup: the exact warp scores a candidate differently"
+    );
+}
+
+/// The cull through a surface spans its heights: a patch whose flat square
+/// lies entirely left of the frame, but whose surface, one half-extent
+/// farther from the camera, reaches into the frame, is kept, since the
+/// selection would render some of its samples in the frame.
+#[test]
+fn the_cull_keeps_a_view_only_the_surface_reaches_into() {
+    let cam = pinhole();
+    let pose = plane_scene_pose([3.0, 0.0, 0.0]);
+    let patch = plane_patch();
+    let r = params().resolution;
+    // Every texel at height `-1`: one half-extent away from the camera.
+    let far = PatchSurfaceHeights::from_codes(&vec![-127; (r * r) as usize], r as usize)
+        .expect("a field");
+    let in_frame = |map: &WarpMap| {
+        (0..r).any(|row| {
+            (0..r).any(|col| {
+                let (x, y) = map.get(col, row);
+                map.is_valid(col, row)
+                    && (0.0..IMG_W as f32).contains(&x)
+                    && (0.0..IMG_H as f32).contains(&y)
+            })
+        })
+    };
+    assert!(
+        !in_frame(&WarpMap::from_patch(&patch, &cam, &pose, r)),
+        "test setup: the flat square is off the frame"
+    );
+    assert!(
+        in_frame(&WarpMap::from_patch_surface(
+            &patch,
+            Some(&far),
+            &cam,
+            &pose,
+            r
+        )),
+        "test setup: the surface reaches into the frame"
+    );
+    assert!(!view_could_see_patch(&patch, None, &cam, &pose));
+    assert!(view_could_see_patch(&patch, Some(&far), &cam, &pose));
 }

@@ -505,6 +505,7 @@ pub(super) fn finish(
         let grown = search_geometry(
             &track,
             q,
+            ctx.edited,
             ctx.views,
             ctx.pool,
             &GeometrySearchOptions::default(),

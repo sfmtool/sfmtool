@@ -1211,8 +1211,9 @@ counts `images`, and notes `{k} read from disk, {r} reused from the cache`, then
 then `, {u} unreadable` for a step that can do without some photographs, then
 the cache's occupancy afterwards as `cache {x} of {y} GiB`. The geometry search
 reads only the photographs of the track's own images and of the images that
-could see the track's patch by geometry alone (`view_could_see_patch`); the
-rest are placeholders the selection never samples.
+could see the track's patch by geometry alone (`view_could_see_patch`, through
+the heights of a measured track's surface); the rest are placeholders the
+selection never samples.
 
 **The decode has a share of the bar, not all of it.** It counts its images to
 the end of the range it is handed, and the collector never lets the fraction go

@@ -1019,7 +1019,7 @@ fn surface_displacement(patch: &OrientedPatch) -> Option<Vector3<f64>> {
 }
 
 /// [`surface_displacement`] in the camera frame of `cam_from_world`.
-fn surface_normal_step(
+pub(crate) fn surface_normal_step(
     patch: &OrientedPatch,
     cam_from_world: &RigidTransform,
 ) -> Option<Vector3<f64>> {

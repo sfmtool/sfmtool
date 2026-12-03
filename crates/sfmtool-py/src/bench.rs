@@ -2421,7 +2421,11 @@ fn search_report_dict<'py>(py: Python<'py>, report: &SearchReport) -> PyResult<B
 /// unpinned.
 ///
 /// This is the single-point form of the view expansion ``sfm embed-patches``
-/// runs. An admitted image arrives at the patch centre's projection, seeded
+/// runs. A track that carries a measured patch surface, where ``edited`` holds
+/// patch surfaces at ``resolution``, is searched through its surface: each
+/// image with the visibility bits the track holds for it, and an image the
+/// track does not name with every included texel seen. An admitted image arrives
+/// at the patch centre's projection, seeded
 /// with the projected patch as its shape, and ``out`` and unpinned: the next
 /// :func:`evaluate` or :func:`fit` judges it. The admission bar is the track's
 /// own ``geometry_search_min_relative_zncc`` threshold, as it is in the viewer.
@@ -2479,6 +2483,7 @@ fn search_geometry(
     let (next, report) = core_search_geometry(
         &track.inner,
         observation,
+        &edited.inner,
         &views,
         &RegionPool::for_kernel_call(),
         &options,

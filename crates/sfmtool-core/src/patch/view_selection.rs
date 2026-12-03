@@ -34,7 +34,9 @@
 //! project, or the patch comes close to the frame border (where the exact path
 //! owns the out-of-frame rejection semantics). See
 //! `specs/core/patch/patch-view-selection.md` for the accepted admission-flip
-//! loss and the measured numbers.
+//! loss and the measured numbers. A view rendered through a patch surface
+//! whose heights are not all `0` is always scored by the exact warp, since an
+//! affine map of the square cannot follow the heights.
 //!
 //! Every pixel is read through the render entry points
 //! (`specs/core/camera/view-region-pyramids.md`), with the region pool the
@@ -45,6 +47,7 @@
 
 use crate::camera::remap::mip_level_for_sigma;
 use crate::camera::sampler::{render_phase, render_source_affine, RegionPool, ViewRegions};
+use crate::camera::warp_map::surface_normal_step;
 use crate::camera::{CameraIntrinsics, PhotographReadError};
 use crate::patch::cloud::{OrientedPatch, PatchCloud};
 use crate::patch::normal_refine::{
@@ -52,8 +55,10 @@ use crate::patch::normal_refine::{
     weighted_moments_pub, window_weights, znormalize_into_kept, ConsensusScratch, LevelContext,
     PatchWindow, ProjectedImage, Sampler, SamplerChoice, ViewSamplers, FLAT_NORM_SQ_EPS,
 };
+use crate::patch::stored_bitmap::BitmapSurface;
 use crate::patch::PatchCounter;
 use crate::progress::Progress;
+use crate::reconstruction::PatchSurfaceHeights;
 use rayon::prelude::*;
 
 pub mod prof;
@@ -167,9 +172,12 @@ struct Reference {
 
 /// Build the robust reference from the track views and report the track's
 /// self-agreement. `track_views` indexes into `views`, and `track_regions`,
-/// parallel to it, reads each track view. `Ok(None)` when no reference could
-/// be built (fewer than `min_track_views` track views survive the validity
-/// gates, or there is no common support / textured channel).
+/// parallel to it, reads each track view. `track_surfaces`, parallel to it
+/// too, holds the surface each track view is rendered through, `None` for the
+/// flat square: the support then holds only the samples every kept view sees
+/// on its surface. `Ok(None)` when no reference could be built (fewer than
+/// `min_track_views` track views survive the validity gates, or there is no
+/// common support / textured channel).
 #[allow(clippy::too_many_arguments)]
 fn build_reference(
     patch: &OrientedPatch,
@@ -177,6 +185,7 @@ fn build_reference(
     track_views: &[u32],
     track_regions: &mut [ViewRegions<'_>],
     track_keypoints: Option<&[Option<[f64; 2]>]>,
+    track_surfaces: &[Option<&BitmapSurface>],
     w_full: &[f64],
     params: &ViewSelectParams,
     renders: &Progress<'_>,
@@ -194,7 +203,7 @@ fn build_reference(
             w_full,
             params.min_valid_fraction,
             track_keypoints,
-            None,
+            Some(track_surfaces),
         )
     }) else {
         return Ok(None);
@@ -213,7 +222,7 @@ fn build_reference(
             params.resolution,
             ViewSamplers::Each(params.sampler),
             track_keypoints,
-            None,
+            Some(track_surfaces),
             renders,
         )
     })?
@@ -583,17 +592,28 @@ const FOOTPRINT_SAMPLES: usize = 9;
 /// the views that pass: a view it rejects is never sampled, so a placeholder
 /// in its slot changes nothing.
 ///
+/// `surface` is the height field the view's render follows, where it follows
+/// one ([`WarpMap::from_patch_surface`](crate::camera::WarpMap::from_patch_surface)),
+/// so a caller that culls before a selection passes the field the selection
+/// renders the view through. `None`, a flat field, or a point at infinity
+/// (whose heights move no sample) tests the flat square.
+///
 /// The footprint test is conservative. It projects a 9 × 9 grid of points
 /// spanning the patch (the same `[-1, 1]` extent a render covers,
 /// in the camera frame the render uses, so a point at infinity is handled
 /// through its homogeneous weight), widens their pixel bounding box by the
 /// largest step between neighbouring samples plus one pixel, and rejects only
-/// when that box lies entirely outside `[0, width) × [0, height)`. If any
-/// sample fails to project, the view is kept. A render whose every sample
-/// misses the frame fails the selection's coverage test anyway, so the cull
-/// never rejects a view the selection would have admitted.
+/// when that box lies entirely outside `[0, width) × [0, height)`. Through a
+/// surface the grid is projected twice, displaced along the patch normal to
+/// the field's lowest and to its highest included height, so the box holds
+/// every place a height between them can move a sample to, and a sample's
+/// step to its twin in the other grid counts among the neighbouring steps.
+/// If any sample fails to project, the view is kept. A render whose every
+/// sample misses the frame fails the selection's coverage test anyway, so the
+/// cull never rejects a view the selection would have admitted.
 pub fn view_could_see_patch(
     patch: &OrientedPatch,
+    surface: Option<&PatchSurfaceHeights>,
     camera: &CameraIntrinsics,
     cam_from_world: &crate::geometry::RigidTransform,
 ) -> bool {
@@ -604,42 +624,64 @@ pub fn view_could_see_patch(
     let q0 = rot * patch.center.coords + cam_from_world.translation * patch.w;
     let qu = (rot * patch.u_axis) * patch.half_extent[0];
     let qv = (rot * patch.v_axis) * patch.half_extent[1];
+    // The displacements of the grids projected: none for the flat square,
+    // else the camera-frame normal step to the lowest and to the highest
+    // included height.
+    let layers: Option<[nalgebra::Vector3<f64>; 2]> = surface
+        .filter(|s| !s.is_flat())
+        .and_then(|s| s.height_range())
+        .and_then(|(low, high)| {
+            surface_normal_step(patch, cam_from_world).map(|n| [n * low, n * high])
+        });
+    let layer_count = if layers.is_some() { 2 } else { 1 };
     let n = FOOTPRINT_SAMPLES;
-    let mut pixels = [[0.0f64; 2]; FOOTPRINT_SAMPLES * FOOTPRINT_SAMPLES];
-    for r in 0..n {
-        let t = -1.0 + 2.0 * r as f64 / (n - 1) as f64;
-        for c in 0..n {
-            let s = -1.0 + 2.0 * c as f64 / (n - 1) as f64;
-            let ray = q0 + qu * s + qv * t;
-            let Some((x, y)) = camera
-                .ray_to_pixel([ray.x, ray.y, ray.z])
-                .filter(|(x, y)| x.is_finite() && y.is_finite())
-            else {
-                return true;
-            };
-            pixels[r * n + c] = [x, y];
+    let mut pixels = [[0.0f64; 2]; 2 * FOOTPRINT_SAMPLES * FOOTPRINT_SAMPLES];
+    for layer in 0..layer_count {
+        for r in 0..n {
+            let t = -1.0 + 2.0 * r as f64 / (n - 1) as f64;
+            for c in 0..n {
+                let s = -1.0 + 2.0 * c as f64 / (n - 1) as f64;
+                let ray = q0 + qu * s + qv * t;
+                let ray = match &layers {
+                    Some(offsets) => ray + offsets[layer],
+                    None => ray,
+                };
+                let Some((x, y)) = camera
+                    .ray_to_pixel([ray.x, ray.y, ray.z])
+                    .filter(|(x, y)| x.is_finite() && y.is_finite())
+                else {
+                    return true;
+                };
+                pixels[(layer * n + r) * n + c] = [x, y];
+            }
         }
     }
+    let pixels = &pixels[..layer_count * n * n];
     // The largest step between neighbouring samples bounds how far the
     // footprint can bulge past the sampled points between them.
     let mut step = 0.0f64;
-    for r in 0..n {
-        for c in 0..n {
-            let p = pixels[r * n + c];
-            if c + 1 < n {
-                let q = pixels[r * n + c + 1];
-                step = step.max((q[0] - p[0]).hypot(q[1] - p[1]));
-            }
-            if r + 1 < n {
-                let q = pixels[(r + 1) * n + c];
-                step = step.max((q[0] - p[0]).hypot(q[1] - p[1]));
+    let mut widen = |p: [f64; 2], q: [f64; 2]| step = step.max((q[0] - p[0]).hypot(q[1] - p[1]));
+    for layer in 0..layer_count {
+        for r in 0..n {
+            for c in 0..n {
+                let k = (layer * n + r) * n + c;
+                let p = pixels[k];
+                if c + 1 < n {
+                    widen(p, pixels[k + 1]);
+                }
+                if r + 1 < n {
+                    widen(p, pixels[k + n]);
+                }
+                if layer + 1 < layer_count {
+                    widen(p, pixels[k + n * n]);
+                }
             }
         }
     }
     let pad = step + 1.0;
     let (mut x0, mut y0) = (f64::INFINITY, f64::INFINITY);
     let (mut x1, mut y1) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
-    for p in &pixels {
+    for p in pixels {
         x0 = x0.min(p[0]);
         x1 = x1.max(p[0]);
         y0 = y0.min(p[1]);
@@ -654,6 +696,14 @@ pub fn view_could_see_patch(
 /// regions. `Ok(None)` when the render does not cover the reference support
 /// (a masked pixel falls out of frame) — the candidate is then not scoreable
 /// and is rejected.
+///
+/// With a `surface` whose field is not flat the view is rendered through it
+/// by the exact warp
+/// ([`WarpMap::from_patch_surface`](crate::camera::WarpMap::from_patch_surface)):
+/// an affine map of the square cannot follow the heights. A flat field moves
+/// no sample off the square's map, so it takes the affine fast path as the
+/// flat square does; either way the samples scored are the reference's
+/// support.
 ///
 /// `single_ctx` is the reference's frozen support re-expressed as a one-view
 /// context (`kept = [0]`, the reference's `pixels` / `weights`); it is built once
@@ -679,6 +729,7 @@ fn candidate_zncc(
     params: &ViewSelectParams,
     raw_scratch: &mut Vec<f32>,
     sampler: Sampler,
+    surface: Option<&BitmapSurface>,
     renders: &Progress<'_>,
 ) -> Result<Option<f64>, PhotographReadError> {
     // Affine fast path: project the four patch corners exactly, fit the
@@ -690,8 +741,15 @@ fn candidate_zncc(
     // walks the map's constant footprint. A view the fit declines (corner
     // fails to project, residual over the curvature bound, or too close to the
     // sampled level's frame border) is scored by the exact warp below, so the
-    // fast path never decides rejection on its own.
-    let fit = prof::AFFINE_MAP.time(|| affine_core_map(patch, view, params.resolution, sampler));
+    // fast path never decides rejection on its own. A view rendered through
+    // a surface whose heights are not all 0 skips it: the heights move the
+    // samples off the square's affine image.
+    let follows_heights = surface.is_some_and(|s| !s.heights.is_flat());
+    let fit = if follows_heights {
+        None
+    } else {
+        prof::AFFINE_MAP.time(|| affine_core_map(patch, view, params.resolution, sampler))
+    };
     if let Some((map, level)) = fit {
         let _phase = render_phase(renders, sampler, 1);
         prof::count(&prof::N_AFFINE, 1);
@@ -728,9 +786,14 @@ fn candidate_zncc(
             sqrt_weights,
         ));
     }
-    prof::count(&prof::N_AFFINE_FALLBACK, 1);
+    if follows_heights {
+        prof::count(&prof::N_SURFACE, 1);
+    } else {
+        prof::count(&prof::N_AFFINE_FALLBACK, 1);
+    }
 
     let single = [*view];
+    let single_surface = [surface];
     // Render over the reference's frozen support. `normalized_source_stack`
     // returns the *raw* (un-compacted) per-original-channel pixel stack and
     // rejects (returns `None`) if any support pixel is out of frame in this
@@ -745,7 +808,7 @@ fn candidate_zncc(
             params.resolution,
             ViewSamplers::Frozen(&[sampler]),
             None,
-            None,
+            Some(&single_surface),
             renders,
         )
     })?
@@ -856,6 +919,23 @@ fn score_raw_against_reference(
 /// keypoints gets; the admission rule, the gates and the returned fields are
 /// otherwise unchanged.
 ///
+/// # Through a patch surface
+///
+/// `view_surface` gives, by image index, the surface the patch's render in
+/// that view follows ([`BitmapSurface`]: the patch's height field and the
+/// view's visibility bits), or `None` for the flat square. A caller whose
+/// point is measured passes each track view its own bits and each candidate,
+/// which has no bits of its own, the default row, every included texel seen
+/// ([`BitmapSurface::of_new_observation`]). The reference's support then holds
+/// only the samples every kept track view sees on the surface, each view is
+/// rendered through the surface with the sampler the rule picks from that
+/// warp's Jacobian, by the exact warp wherever the heights are not all `0`
+/// (an affine map of the square cannot follow them), and the geometric cull
+/// spans the surface's heights
+/// ([`view_could_see_patch`]). A caller with no surfaces passes `|_| None`,
+/// and the selection is the same, bit for bit, as one that reads only the
+/// flat square.
+///
 /// # Progress
 ///
 /// `progress` reports two phases, `build reference` and `score views`, counts
@@ -875,12 +955,14 @@ fn score_raw_against_reference(
 /// # Panics
 ///
 /// Panics if `track_keypoints` is given and is not parallel to `track_views`.
+#[allow(clippy::too_many_arguments)]
 pub fn select_patch_views(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     pool: &RegionPool,
     track_views: &[u32],
     track_keypoints: Option<&[Option<[f64; 2]>]>,
+    view_surface: impl Fn(u32) -> Option<BitmapSurface>,
     params: &ViewSelectParams,
     progress: &Progress<'_>,
 ) -> Result<ViewSelection, PhotographReadError> {
@@ -891,6 +973,7 @@ pub fn select_patch_views(
             pool,
             track_views,
             track_keypoints,
+            &view_surface,
             params,
             progress,
             progress,
@@ -949,6 +1032,7 @@ fn select_patch_views_impl(
     pool: &RegionPool,
     track_views: &[u32],
     track_keypoints: Option<&[Option<[f64; 2]>]>,
+    view_surface: &dyn Fn(u32) -> Option<BitmapSurface>,
     params: &ViewSelectParams,
     progress: &Progress<'_>,
     renders: &Progress<'_>,
@@ -981,6 +1065,10 @@ fn select_patch_views_impl(
     let track_kps: Option<Vec<Option<[f64; 2]>>> =
         track_keypoints.map(|kps| keep.iter().map(|&i| kps[i]).collect());
     let is_track = seen; // the dedup set doubles as the membership test
+    let track_surfaces: Vec<Option<BitmapSurface>> =
+        track_views.iter().map(|&i| view_surface(i)).collect();
+    let track_surface_refs: Vec<Option<&BitmapSurface>> =
+        track_surfaces.iter().map(Option::as_ref).collect();
 
     // One view's regions per track view, which its reference render and its
     // own score share.
@@ -999,6 +1087,7 @@ fn select_patch_views_impl(
                 &track_views,
                 &mut track_regions,
                 track_kps.as_deref(),
+                &track_surface_refs,
                 &w_full,
                 &params,
                 renders,
@@ -1056,9 +1145,11 @@ fn select_patch_views_impl(
         let kp = track_kps.as_ref().and_then(|k| k[t]);
         let rpatch = view_render_patch(patch, view, kp);
         // The sampler the rule picks for this observation, as every other
-        // kernel rendering it picks it.
-        let sampler = params.sampler.for_observation(
+        // kernel rendering it picks it: from the map it is rendered through.
+        let surface = track_surface_refs[t];
+        let sampler = params.sampler.for_observation_on_surface(
             patch,
+            surface.map(|s| &s.heights),
             view.camera,
             view.cam_from_world,
             kp,
@@ -1078,6 +1169,7 @@ fn select_patch_views_impl(
                         &params,
                         &mut raw_scratch,
                         sampler,
+                        surface,
                         renders,
                     )
                 })?
@@ -1115,11 +1207,15 @@ fn select_patch_views_impl(
         }
         score_progress.check_cancel()?;
         let view = &views[i as usize];
+        // The surface this candidate is rendered through: the patch's heights
+        // with the default visibility row, a candidate having no bits.
+        let surface = view_surface(i);
+        let heights = surface.as_ref().map(|s| &s.heights);
         // Geometric visibility, before any pixel of this view is read: the
         // patch must face this camera, its centre must be in front of it, and
         // its footprint must overlap the image. A caller that culled views by
         // the same predicate may have left a placeholder in this slot.
-        if !view_could_see_patch(patch, view.camera, view.cam_from_world) {
+        if !view_could_see_patch(patch, heights, view.camera, view.cam_from_world) {
             scored_views += 1;
             score_progress.count(scored_views, Some(total_views), "view");
             continue;
@@ -1129,8 +1225,9 @@ fn select_patch_views_impl(
         prof::count(&prof::N_CANDIDATES, 1);
         // A candidate has no keypoint: it is rendered, and its sampler read, at
         // the patch's projection.
-        let sampler = params.sampler.for_observation(
+        let sampler = params.sampler.for_observation_on_surface(
             patch,
+            heights,
             view.camera,
             view.cam_from_world,
             None,
@@ -1148,6 +1245,7 @@ fn select_patch_views_impl(
                 &params,
                 &mut raw_scratch,
                 sampler,
+                surface.as_ref(),
                 renders,
             )
         })?;
@@ -1182,6 +1280,8 @@ fn select_patch_views_impl(
 ///
 /// `track_keypoints`, when given, is parallel to `track_views` in both
 /// dimensions and anchors the track views' renders — see [`select_patch_views`].
+/// Every patch is read on its flat square: a [`PatchCloud`] carries no patch
+/// surface.
 ///
 /// `done`, when given, is bumped once per patch, for a caller polling progress
 /// from another thread. `progress` receives a `patches` count about every
@@ -1249,6 +1349,7 @@ pub fn select_patch_cloud_views(
                     pool,
                     tv,
                     kps,
+                    &|_| None,
                     params,
                     &Progress::none(),
                     progress,

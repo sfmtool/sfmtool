@@ -69,6 +69,13 @@ default visibility row it is written with, and under either template the
 texels with no colour (alpha `0` in a stored bitmap, or excluded or unseen
 by the reference observation) take no part
 ([core/reconstruction/add-image-to-tracks.md § Through a measured patch surface](../core/reconstruction/add-image-to-tracks.md#through-a-measured-patch-surface)).
+The bench's geometry search (Track View's geometry search, the wire's
+`search_bench_track_geometry`, `sfmtool.bench.search_geometry`) renders a
+measured track's reference observations through its surface with their own
+visibility bits and each image it considers with the default row, scores
+every view through the surface by the exact warp, and culls views with the
+surface's heights
+([core/patch/patch-view-selection.md § Through a measured patch surface](../core/patch/patch-view-selection.md#through-a-measured-patch-surface)).
 The masked-plane normal, run over a reconstruction that holds patch surfaces
 (`bench::refine_normals` with it as the step, and so the viewer's *Refine All
 Normals ▸ Masked Plane* and `sfm xform --refine-normals method=masked_plane`),
@@ -123,21 +130,12 @@ What remains:
    to Tracks has no stored reference observation to render its template
    from, the reference-view rule it runs (`resolve_reference`) ranks the
    views' flat tiles, not their renders through the surface.
-5. **View selection against flat renders.** The bench's geometry search
-   (`select_patch_views`) builds its reference from the track's views and
-   scores each candidate on the flat square, for a measured track too. Its
-   reference shares member coherence's support and render helpers, which take
-   a surface per view, but a reference through the surface scored against
-   flat candidates would compare unlike renders, so the reference and the
-   candidates (a candidate has no visibility bits of its own:
-   `BitmapSurface::of_new_observation`; the affine fast path cannot follow
-   heights) move to the surface together.
-6. **Member coherence over a whole cloud.**
+5. **Member coherence over a whole cloud.**
    `validate_patch_cloud_member_coherence`
    (`PatchCloud.validate_member_coherence` in Python) takes no
    reconstruction, so it has no surface to pass and renders every member
    flat.
-7. **Strips and `sfm render-patches` draw the flat square.** The patch-strip
+6. **Strips and `sfm render-patches` draw the flat square.** The patch-strip
    montages behind `compare --strips` and `inspect --strips` warp each view
    of a measured point with the flat square's `WarpMap.from_patch`, and `sfm
    render-patches` draws each stored bitmap on the patch's flat quad. Python
@@ -146,7 +144,7 @@ What remains:
    `WarpMap.from_patch`
    ([core/patch/patch-cloud.md § Through a patch surface](../core/patch/patch-cloud.md#through-a-patch-surface)),
    and neither uses it.
-8. **The release notes line**, in the release that ships version 18: the
+7. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is

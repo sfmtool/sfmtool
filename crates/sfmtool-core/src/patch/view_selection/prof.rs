@@ -85,6 +85,9 @@ pub static N_AFFINE_ANISO: AtomicU64 = AtomicU64::new(0);
 /// the mapped patch came too close to the frame border — scored by the exact
 /// warp instead.
 pub static N_AFFINE_FALLBACK: AtomicU64 = AtomicU64::new(0);
+/// Views rendered through a measured patch surface, which the exact warp
+/// scores since an affine map cannot follow heights.
+pub static N_SURFACE: AtomicU64 = AtomicU64::new(0);
 
 const PHASES: [&Phase; 11] = [
     &TOTAL,
@@ -112,6 +115,7 @@ pub fn reset() {
             &N_AFFINE_MIP,
             &N_AFFINE_ANISO,
             &N_AFFINE_FALLBACK,
+            &N_SURFACE,
         ],
     );
     crate::camera::remap::prof::reset();
@@ -138,7 +142,7 @@ pub fn report(patches: usize, wall_secs: f64) {
     );
     eprintln!(
         "[sfmtool-profile]   verbatim {}  candidates-scored {}  candidates-admitted {}  \
-         affine-scored {} (mip level>0: {}, anisotropic: {})  affine-fallbacks {}",
+         affine-scored {} (mip level>0: {}, anisotropic: {})  affine-fallbacks {}  through-surface {}",
         N_VERBATIM.load(Ordering::Relaxed),
         N_CANDIDATES.load(Ordering::Relaxed),
         N_ADMITTED.load(Ordering::Relaxed),
@@ -146,6 +150,7 @@ pub fn report(patches: usize, wall_secs: f64) {
         N_AFFINE_MIP.load(Ordering::Relaxed),
         N_AFFINE_ANISO.load(Ordering::Relaxed),
         N_AFFINE_FALLBACK.load(Ordering::Relaxed),
+        N_SURFACE.load(Ordering::Relaxed),
     );
     crate::camera::remap::prof::report();
 }

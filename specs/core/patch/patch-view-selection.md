@@ -45,14 +45,77 @@ self-occluded or disagreeing views are left out.
 This rejects self-occluded / disagreeing views that pure geometric visibility
 would wrongly include.
 
-The reference and every candidate are rendered on the patch's flat square,
-for a track whose patch is measured as for any other: the reference and the
-candidates are compared with each other, so they are rendered alike. The
-support and render helpers the reference is built with take a surface per
-view, as member coherence uses them
-([member-coherence-validation.md § Members are rendered through a measured patch surface](member-coherence-validation.md#members-are-rendered-through-a-measured-patch-surface));
-view selection passes none
-([../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)).
+### Through a measured patch surface
+
+A caller whose point has a measured patch surface passes, per image, the
+surface the patch's render in that view follows (`BitmapSurface`: the
+patch's height field and the view's visibility bits), and the reference and
+every candidate are rendered through it, so the two compared are rendered
+alike:
+
+- **Track views** take their own visibility bits. The reference's support is
+  built through the surface, as member coherence builds its own
+  ([member-coherence-validation.md § Members are rendered through a measured patch surface](member-coherence-validation.md#members-are-rendered-through-a-measured-patch-surface)):
+  it holds only the samples every kept track view sees on the surface, and a
+  view's valid share is taken over the samples on the included texels.
+- **Candidates** have no visibility bits of their own, so each takes the
+  default row, every included texel seen, the row an observation added by an
+  edit is written with (`BitmapSurface::of_new_observation`, and on the bench
+  `RenderSurface::of_image` for an image the track holds no bits for).
+- **Every view whose heights are not all `0` is scored by the exact warp**
+  through the surface (`WarpMap::from_patch_surface`): an affine map of the
+  square cannot follow the heights, so § "Affine candidate scoring" does not
+  apply to it. A flat field moves no sample off the square's map and takes
+  the affine fast path as the flat square does.
+- Each view's sampler is the one the sampler rule picks from the Jacobian of
+  the map it is rendered through
+  ([image-warping.md](../camera/image-warping.md) § "Choosing the sampler per
+  view").
+- **The geometric cull spans the heights** (§ "The geometric cull").
+
+A caller with no surface passes none, and the selection is the same, bit for
+bit, as one that reads only the flat square. The bench's geometry search is the caller
+that passes surfaces
+([editable-track.md § Searching by geometry](../bench/editable-track.md#searching-by-geometry));
+`select_patch_cloud_views` and `PatchCloud.select_views` pass none, since a
+patch cloud carries no surface.
+
+On the four checked-in ground truths converted with `sfm xform
+--add-patch-bitmaps --to-patch-surfaces --refine-normals method=masked_plane`,
+the geometry search through the surface, against the same search on the flat
+square, gives:
+
+| dataset | measured points | self-agreement higher through the surface | held-out observation found, flat → surface | images admitted outside the track, flat → surface | time per search, flat → surface |
+|---|---|---|---|---|---|
+| seoul_bull v02 | 245 | 167 | 224 → 226 of 228 | 185 → 194 | 0.97 → 0.97 ms |
+| kerry_park v02 | 354 | 235 | 334 → 333 of 345 | 1316 → 1324 | 2.5 → 3.1 ms |
+| dino_dog_toy v01 | 1239 | 947 | 1224 → 1225 of 1230 | 14212 → 14487 | 4.8 → 5.4 ms |
+| seattle_backyard v01 | 278 | 202 of 276 | 267 → 265 of 272 | 337 → 396 | 1.8 → 1.8 ms |
+
+The held-out columns take every measured point with three or more
+observations, remove one observation that is not the one searched from,
+with its visibility bits, and search from the point's reference observation;
+the images admitted outside the track are those the ground truth's track
+does not name, which counts images that see the point but were never matched
+as well as wrong ones. The times are on one thread. Two seattle_backyard
+points have a reference on the flat square and none through the surface,
+so they admit their track alone. Every flip of a held-out
+observation is a score near the admission bar except one seattle_backyard
+point, whose held-out view scored 0.925 on the flat square and is not
+admitted through the surface. That point's visibility bits leave eight of
+its ten track views seeing less than 60% of the window over its included
+texels, below `min_valid_fraction`, so the reference is built from the other
+two alone. Their self-agreement of 0.98 sets the bar at 0.69, and the
+held-out view scores 0.66 on their common support; given every texel seen,
+the same heights admit it at 0.91.
+
+[view_selection/tests.rs](../../../crates/sfmtool-core/src/patch/view_selection/tests.rs)
+holds the kernel to this: a candidate through a ramp surface scores, bit for
+bit, its exact render through the surface against a reference rendered
+through it, where the flat square would take the affine fast path; a flat
+field selects bit for bit as no surface, on a view where the affine and
+exact scores differ; and the cull keeps a view that only the surface, one
+half-extent farther from the camera, reaches into.
 
 ### Track-view anchoring (opt-in)
 
@@ -122,6 +185,7 @@ pub fn select_patch_views(
     pool: &RegionPool,                 // the caller's, for this call
     track_views: &[u32],
     track_keypoints: Option<&[Option<[f64; 2]>]>,
+    view_surface: impl Fn(u32) -> Option<BitmapSurface>, // by image index; `|_| None` for the flat square
     params: &ViewSelectParams,
     progress: &Progress<'_>,
 ) -> Result<ViewSelection, PhotographReadError>;
@@ -190,7 +254,8 @@ fit call the `_reporting` one.
 Each view is rendered with the sampler the sampler rule picks for it
 ([image-warping.md](../camera/image-warping.md) § "Choosing the sampler per
 view"): a track view at its keypoint, a candidate at its projection, as every
-other kernel picks it for the same observation.
+other kernel picks it for the same observation, from the map through the
+view's surface where it has one.
 
 `projected_patch_frame` is the selector consumer's projection companion: it
 returns an admitted view's centre pixel and projected `u`/`v` half-frame under
@@ -207,6 +272,7 @@ The pixel-free half of the candidate test is one public predicate:
 /// footprint overlaps the image. Reads no pixels.
 pub fn view_could_see_patch(
     patch: &OrientedPatch,
+    surface: Option<&PatchSurfaceHeights>, // the field the view's render follows
     camera: &CameraIntrinsics,
     cam_from_world: &RigidTransform,
 ) -> bool;
@@ -220,6 +286,16 @@ predicate rejects is never sampled. The viewer's geometry search does this, so
 it reads the photographs of the track's own images and of the images that pass,
 not of every image ([photograph-cache.md](../camera/photograph-cache.md) § "The
 geometric cull").
+
+Through a surface (`surface: Option<&PatchSurfaceHeights>`, the field the
+selection renders the view through), the grid is projected twice, displaced
+along the patch normal to the field's lowest and to its highest included
+height, and the bounding box takes both grids, with a sample's step to its
+twin in the other grid among the neighbouring steps: every height between
+the two moves a sample to a place inside that box. A flat field, a point at
+infinity (whose heights move no sample) and `None` test the flat square
+alone. The viewer culls with the field `GeometrySearchOptions::render_surface`
+returns, the one the search renders the track through.
 
 The cull is **conservative**: it rejects a view only when the full selection
 would also reject it, so it changes the time a search takes and never its

@@ -17,7 +17,9 @@ use crate::camera::PhotographReadError;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::view_selection::{projected_patch_frame, select_patch_views, ViewSelectParams};
 use crate::progress::{Cancelled, Progress};
+use crate::reconstruction::edited::EditedReconstruction;
 
+use super::patch_surface::RenderSurface;
 use super::search::Found;
 use super::steps::{add_observation, ObservationSeed};
 use super::track::{ClusterPayload, EditableTrack, Provenance, Stage, StageKind, Verdict};
@@ -31,6 +33,28 @@ pub struct GeometrySearchOptions {
     /// `geometry_search_min_relative_zncc` when the search runs. That bar belongs to the track, where the panel and
     /// threshold step expose it, rather than to one invocation.
     pub selection: ViewSelectParams,
+}
+
+impl GeometrySearchOptions {
+    /// The surface a geometry search with these options renders `track`
+    /// through in `edited`: the one the bench renders its tiles through
+    /// ([`RenderSurface::of_track`]) at the selection's resolution, or `None`
+    /// where the search reads the flat square. A caller that culls views
+    /// before the search, as SfM Explorer does to read fewer photographs,
+    /// passes its height field to
+    /// [`view_could_see_patch`](crate::patch::view_selection::view_could_see_patch),
+    /// so the cull and the search test the same footprint.
+    pub fn render_surface(
+        &self,
+        track: &EditableTrack,
+        edited: &EditedReconstruction,
+    ) -> Option<RenderSurface> {
+        RenderSurface::of_track(
+            track,
+            &edited.base,
+            self.selection.resolution.max(2) as usize,
+        )
+    }
 }
 
 /// Why a geometry search was refused.
@@ -192,11 +216,23 @@ impl std::fmt::Display for GeometrySearchReport {
 ///
 /// Finite patches and direction patches (`w == 0`) use
 /// [`select_patch_views`]'s existing projection, front-facing,
-/// cheirality, support, self-agreement and relative-ZNCC gates. Every admitted
-/// view not already named by the track is appended at the patch centre's
-/// projection, which is its keypoint, with the projected patch frame converted
-/// to the cluster seed convention. Existing observations, verdicts and measurements are never
-/// moved or overwritten.
+/// cheirality, support, self-agreement and relative-ZNCC gates.
+///
+/// A track that carries a measured patch surface, in an `edited` whose
+/// reconstruction holds patch surfaces at the selection's resolution, is
+/// searched through its surface: the surface the bench renders its tiles
+/// through ([`GeometrySearchOptions::render_surface`]). Each image is
+/// rendered with the visibility bits the track holds for it, and an image it
+/// holds none for, such as one the track does not name, with the default
+/// row, every included texel seen ([`RenderSurface::of_image`]). Any other
+/// track is searched on the flat square. An admitted image arrives at the
+/// patch centre's projection, with no keypoint search, so the search has no
+/// sub-pixel step of its own; the next evaluation or fit places it.
+///
+/// Every admitted view not already named by the track is appended at the
+/// patch centre's projection, which is its keypoint, with the projected patch
+/// frame converted to the cluster seed convention. Existing observations,
+/// verdicts and measurements are never moved or overwritten.
 ///
 /// Progress reports `build reference`, `score views`, and `add candidates`,
 /// and cancellation returns no partially-grown track. The view selection
@@ -206,6 +242,7 @@ impl std::fmt::Display for GeometrySearchReport {
 pub fn search_geometry(
     track: &EditableTrack,
     observation: usize,
+    edited: &EditedReconstruction,
     views: &[ProjectedImage<'_>],
     pool: &RegionPool,
     options: &GeometrySearchOptions,
@@ -271,12 +308,14 @@ pub fn search_geometry(
         min_relative_zncc: track.thresholds.geometry_search_min_relative_zncc,
         ..options.selection.clone()
     };
+    let surface = options.render_surface(track, edited);
     let selection = select_patch_views(
         patch,
         views,
         pool,
         &reference_views,
         Some(&reference_pixels),
+        |image| surface.as_ref().and_then(|s| s.of_image(image)),
         &params,
         &select_progress,
     )?;

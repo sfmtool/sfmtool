@@ -2245,7 +2245,7 @@ fn a_geometry_search_reads_only_the_images_that_could_see_the_patch() {
     let (mut state, id) = state_of(recon);
     let label = put_on_bench(&mut state, id);
 
-    let (track, sources) = state
+    let (_, track, sources) = state
         .bench_geometry_search_inputs(id, &label)
         .expect("a framed track");
     let Stage::Track(payload) = &track.stage else {
@@ -2258,6 +2258,7 @@ fn a_geometry_search_reads_only_the_images_that_could_see_the_patch() {
             let image = &image_set.images[i];
             view_could_see_patch(
                 patch,
+                None,
                 &image_set.cameras[image.camera_index as usize],
                 &crate::scene::cam_from_world(image),
             )
@@ -2290,6 +2291,114 @@ fn a_geometry_search_reads_only_the_images_that_could_see_the_patch() {
         )),
         "{}",
         rows[0].1
+    );
+}
+
+/// The geometry search's photographs of a measured track are culled through
+/// its surface, as the search renders it. The point's patch is widened
+/// twentyfold, so that its heights move its projection by whole pixels, and
+/// its surface is measured one half-extent farther from the cameras than its
+/// square; one image not in the track is moved sideways to where the flat
+/// square lies off its frame but the surface reaches into it: that image's
+/// photograph is read, not left a placeholder the search would sample.
+#[test]
+fn a_geometry_search_reads_an_image_only_the_measured_surface_reaches_into() {
+    use sfmtool_core::bench::{GeometrySearchOptions, Stage};
+    use sfmtool_core::patch::view_selection::view_could_see_patch;
+    use sfmtool_sfmr_format::{pack_visibility_bits, PatchSurfaceStatus};
+
+    let moved = 3;
+    let resolution = GeometrySearchOptions::default().selection.resolution as usize;
+    let mut recon = projected_embedded_demo(12);
+    for halfvec in [
+        recon.point_set.patch_u_halfvec_xyz.as_mut(),
+        recon.point_set.patch_v_halfvec_xyz.as_mut(),
+    ] {
+        halfvec
+            .expect("framed")
+            .row_mut(POINT as usize)
+            .mapv_inplace(|x| x * 20.0);
+    }
+    let mut recon = recon
+        .to_patch_surfaces(&sfmtool_core::progress::Progress::none())
+        .expect("a framed value");
+    {
+        let mut columns = (**recon.point_set.patch_surface.as_ref().expect("held")).clone();
+        assert_eq!(columns.resolution, resolution, "test setup");
+        columns
+            .height_codes_y_x
+            .index_axis_mut(ndarray::Axis(0), POINT as usize)
+            .fill(-127);
+        columns.status[POINT as usize] = PatchSurfaceStatus::Measured as u8;
+        let seen = pack_visibility_bits(&vec![true; resolution * resolution]);
+        let first = recon.point_set.observation_offsets[POINT as usize];
+        let count = recon.point_set.observation_counts[POINT as usize] as usize;
+        for row in first..first + count {
+            columns
+                .visibility_y_x_bits
+                .row_mut(row)
+                .assign(&ndarray::ArrayView1::from(&seen[..]));
+        }
+        recon.point_set.patch_surface = Some(Arc::new(columns));
+    }
+    // The track and its surface, as the bench puts the point on.
+    let (mut state, id) = state_of(recon.clone());
+    let label = put_on_bench(&mut state, id);
+    let track = state.bench_track(id, &label).expect("on the bench").clone();
+    assert!(
+        track
+            .observations
+            .iter()
+            .all(|o| (o.image as usize) < moved),
+        "test setup: the moved image is not in the track"
+    );
+    let surface = GeometrySearchOptions::default()
+        .render_surface(&track, state.node(id).expect("loaded").edited())
+        .expect("the track is searched through its measured surface");
+    let Stage::Track(payload) = &track.stage else {
+        panic!("a point goes on the bench at the track stage");
+    };
+    let patch = payload.patch_frame.clone().expect("a framed track");
+
+    // Slide the moved image's camera sideways from image 0's pose until
+    // the flat square leaves its frame.
+    let step = 0.2 * f64::from(crate::state::edits::tests::PATCH_HALF_EXTENT);
+    let culls = |recon: &sfmtool_core::SfmrReconstruction| {
+        let image_set = &recon.image_set;
+        let image = &image_set.images[moved];
+        let camera = &image_set.cameras[image.camera_index as usize];
+        let pose = crate::scene::cam_from_world(image);
+        (
+            view_could_see_patch(&patch, None, camera, &pose),
+            view_could_see_patch(&patch, Some(surface.heights()), camera, &pose),
+        )
+    };
+    let start = recon.image_set.images[0].clone();
+    let mut only_through = false;
+    for k in 0..2000 {
+        let image = &mut recon.image_set.images[moved];
+        image.quaternion_wxyz = start.quaternion_wxyz;
+        image.translation_xyz =
+            start.translation_xyz + nalgebra::Vector3::new(step * f64::from(k), 0.0, 0.0);
+        let (flat, through) = culls(&recon);
+        if !flat {
+            only_through = through;
+            break;
+        }
+    }
+    assert!(
+        only_through,
+        "test setup: a pose the flat cull rejects and the surface cull keeps"
+    );
+    let (mut state, id) = state_of(recon);
+    let label = put_on_bench(&mut state, id);
+    let (_, _, sources) = state
+        .bench_geometry_search_inputs(id, &label)
+        .expect("a framed track");
+    assert!(
+        sources.read_images().contains(&moved),
+        "{:?}",
+        sources.read_images()
     );
 }
 

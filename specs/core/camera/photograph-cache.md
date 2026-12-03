@@ -437,7 +437,10 @@ conservative is in
 cull".
 
 The viewer's geometry search reads the photographs of the track's own images
-and of every image that passes the predicate for the track's patch. The cull
+and of every image that passes the predicate for the track's patch, through
+the height field the search renders a measured track through
+(`GeometrySearchOptions::render_surface`), so the cull spans the heights the
+selection's renders do. The cull
 narrows the search less than one might hope, because it has no occlusion test
 and in a capture that circles an object most cameras face most points. On the
 DaeguMuseumMasks reconstruction it keeps 151 of 368 images for point 30000,
@@ -1531,10 +1534,12 @@ reopening the same file reuses the pixels, and the budget bounds the memory
 - [view_selection/tests.rs](../../../crates/sfmtool-core/src/patch/view_selection/tests.rs):
   the cull on a camera behind the patch, one the patch faces away from, a
   footprint off frame or partly in frame, a point at infinity, a footprint that
-  does not fully project, and a selection that is identical when the culled
-  views are placeholders.
+  does not fully project, a view that only a surface's heights bring into
+  frame, and a selection that is identical when the culled views are
+  placeholders.
 - In the viewer: [bench/tests.rs](../../../crates/sfm-explorer/src/bench/tests.rs)
-  (the geometry search reads only the images that could see the patch),
+  (the geometry search reads only the images that could see the patch, and,
+  for a measured track, an image that only its surface reaches into),
   [state/edits/tests.rs](../../../crates/sfm-explorer/src/state/edits/tests.rs)
   (a second step reads nothing from disk, an unreadable photograph refuses the
   step, deleting an image keeps the decoded photographs, and the conversion to

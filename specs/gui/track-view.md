@@ -2424,7 +2424,8 @@ In Edited mode only:
   ([`index-files.md`](index-files.md) § "Building the .sift files"). At the track stage
   the menu also carries *Find matches by geometry*, which projects the patch into
   every camera and appends each newly admitted image, unpinned and `out`, with
-  `sweep` provenance
+  `sweep` provenance, reading the patch through the track's surface where it
+  carries a measured one
   ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
   "Searching by geometry"); it is absent at the cluster stage, which has no
   geometry to project, and needs no index. Both searches run as cancellable

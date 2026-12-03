@@ -406,6 +406,7 @@ fn the_view_selection_is_the_same_on_every_read_path() {
             pool,
             &tracks[0],
             None,
+            |_| None,
             &params,
             &Progress::none(),
         )
