@@ -1064,9 +1064,9 @@ The bindings mirror the Rust API, in
   affine_shape, depth)`, which returns `None` on the refusals above.
 - `OrientedPatch.with_half_extent(half_extent)`, the same patch with another
   half-extent, its centre, axes and `w` kept. A render of the copy with `k`
-  times the half-extent at `k` times the resolution holds the original's
-  render in its middle, sample for sample, with the plane continued around
-  it, which is how the strip montages draw their context tiles
+  times the half-extent at `k` times the resolution, where the added samples
+  split evenly between the two sides, holds the original's render in its
+  middle, sample for sample, with the plane continued around it, which is how the strip montages draw their context tiles
   ([inspect-command.md § Tiles](../../cli/reconstruction/inspect-command.md#tiles)).
   A half-extent that is not positive and finite raises `ValueError`.
 - `WarpMap.from_patch(patch, camera, cam_from_world, resolution, *,

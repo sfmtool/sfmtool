@@ -170,9 +170,10 @@ impl PyOrientedPatch {
 
     /// The same patch with another half-extent: its centre, axes and ``w``
     /// kept, so a render of the copy at ``k`` times the resolution of a render
-    /// of this patch, with the half-extent ``k`` times this patch's, puts this
-    /// patch's samples in its middle, sample for sample, with the plane
-    /// continued around them.
+    /// of this patch, with the half-extent ``k`` times this patch's and the
+    /// added samples split evenly between the two sides, puts this patch's
+    /// samples in its middle, sample for sample, with the plane continued
+    /// around them.
     ///
     /// Args:
     ///     half_extent: The new world-space half-size along ``(u, v)``, each
