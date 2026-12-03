@@ -65,6 +65,7 @@ sfmtool-archive-io = { path = "../sfmtool-archive-io" }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 sfmtool-sift-format = { path = "../sfmtool-sift-format" }
 sfmtool-camrig-format = { path = "../sfmtool-camrig-format" }
+sfmtool-sfmr-patch-format = { path = "../sfmtool-sfmr-patch-format" }
 sfmtool-matches-format = { path = "../sfmtool-matches-format" }
 sfmtool-kdf-format = { path = "../sfmtool-kdf-format" }
 sfmtool-progress = { path = "../sfmtool-progress" }

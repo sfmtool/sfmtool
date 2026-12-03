@@ -433,11 +433,12 @@ Ctrl+C during one of them reaches Python once it returns.
 
 ## Format errors
 
-The readers, writers and verifiers of the `.sfmr`, `.sift`, `.matches`,
-`.camrig` and `.kdf` formats raise one exception class for each error variant,
-whichever format it came from. That covers the `fileio` functions, the
-`SiftFile` and `MatchesFile` handles, `SiftWriteQueue`,
-`SfmrReconstruction.load`, `from_data` and `save`,
+The readers, writers and verifiers of the `.sfmr`, `.sfmr-patch.json`,
+`.sift`, `.matches`, `.camrig` and `.kdf` formats raise one exception class
+for each error variant, whichever format it came from. That covers the
+`fileio` functions, the `SiftFile` and `MatchesFile` handles,
+`SiftWriteQueue`, `SfmrReconstruction.load`, `from_data`, `save`,
+`save_patch` and `load_patch`,
 `SphericalTileRig.read_camrig` and `write_camrig`, and the `.sift` reads of
 `bench.NearbyTrackSources`. Each format crate's error enum has the same
 shared variants, and
@@ -511,6 +512,7 @@ Paths in the *Source* column are relative to
 | [fileio/sift.rs](../crates/sfmtool-py/src/fileio/sift.rs) | `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift`, `verify_sift`, `SiftFile`, `SiftWriteQueue` | [sift-file-format.md](formats/sift-file-format.md); `SiftWriteQueue` in [sift-command.md](cli/image-feature/sift-command.md#extraction-orchestration-pipelining) |
 | [fileio/matches.rs](../crates/sfmtool-py/src/fileio/matches.rs), [matches_file.rs](../crates/sfmtool-py/src/fileio/matches_file.rs) | `read_matches`, `read_matches_metadata`, `write_matches`, `write_clusters_matches`, `verify_matches`, `MatchesFile` | [matches-file-format.md](formats/matches-file-format.md) |
 | [fileio/camrig.rs](../crates/sfmtool-py/src/fileio/camrig.rs) | `read_camrig`, `read_camrig_metadata`, `write_camrig`, `verify_camrig`, and the image-pattern helpers `validate_camrig_pattern`, `camrig_pattern_to_glob`, `camrig_pattern_matches`, `camrig_pattern_matches_any_padding`, `camrig_pattern_frame_index` | [camrig-file-format.md](formats/camrig-file-format.md) |
+| [fileio/sfmr_patch.rs](../crates/sfmtool-py/src/fileio/sfmr_patch.rs) | `read_sfmr_patch`, `read_sfmr_patch_metadata`, `write_sfmr_patch`, `verify_sfmr_patch`; the dict is columnar, one array per per-observation value | [sfmr-patch-file-format.md](formats/sfmr-patch-file-format.md) |
 | [fileio/colmap_binary.rs](../crates/sfmtool-py/src/fileio/colmap_binary.rs), [colmap_db.rs](../crates/sfmtool-py/src/fileio/colmap_db.rs) | `read_colmap_binary`, `write_colmap_binary`, `write_colmap_db`, `read_colmap_db_matches` | [colmap-interop.md](formats/colmap-interop.md) |
 | [fileio/image.rs](../crates/sfmtool-py/src/fileio/image.rs) | `image_dimensions`, `image_has_alpha`, `read_image_rgb`, `read_image_rgba`, `write_image_rgb`, `write_image_rgba` | `image_dimensions` none; the others in [reading-and-writing-images.md](core/camera/reading-and-writing-images.md) |
 | [fileio/web_export.rs](../crates/sfmtool-py/src/fileio/web_export.rs) | `write_web_export(recon, out_dir, *, …, cache=None)`, reading the photographs through the `PhotographCache` it is given, or a cache of the default budget it makes for the call | [web-export-command.md](cli/visualization/web-export-command.md) |
@@ -541,6 +543,7 @@ Paths in the *Source* column are relative to
 | [reconstruction/switch_camera_model.rs](../crates/sfmtool-py/src/reconstruction/switch_camera_model.rs) | the `switch_camera_model` method of both reconstruction classes, `SfmrReconstruction.outermost_keypoints` | [switch-camera-model.md](core/reconstruction/switch-camera-model.md), [outermost-keypoint.md](core/reconstruction/outermost-keypoint.md) |
 | [reconstruction/measurement_endpoint.rs](../crates/sfmtool-py/src/reconstruction/measurement_endpoint.rs) | `SfmrReconstruction.resolve_measurement_endpoint`, `SfmrReconstruction.resolve_distance_measurements` | [measurement-endpoint.md](core/reconstruction/measurement-endpoint.md) |
 | [reconstruction/measurement_scale.rs](../crates/sfmtool-py/src/reconstruction/measurement_scale.rs) | `SfmrReconstruction.distance_measurement_scale` | [measurement-scale.md](core/reconstruction/measurement-scale.md) |
+| [reconstruction/patch_file.rs](../crates/sfmtool-py/src/reconstruction/patch_file.rs) | `SfmrReconstruction.save_patch`, `SfmrReconstruction.load_patch` | [patch-file.md](core/reconstruction/patch-file.md) |
 | [reconstruction/drop_image_adjustments.rs](../crates/sfmtool-py/src/reconstruction/drop_image_adjustments.rs) | `SfmrReconstruction.drop_image_adjustments`, `SfmrReconstruction.varied_image_adjustments` | [drop-image-adjustments.md](core/reconstruction/drop-image-adjustments.md); `varied_image_adjustments` in [switch-camera-model.md](core/reconstruction/switch-camera-model.md) |
 | [reconstruction/triangulate_points.rs](../crates/sfmtool-py/src/reconstruction/triangulate_points.rs) | `triangulate_points`, `VERDICT_CODES` | [triangulation-rules.md](core/reconstruction/triangulation-rules.md) |
 | [reconstruction/demo_scene.rs](../crates/sfmtool-py/src/reconstruction/demo_scene.rs) | `DemoScene` | [demo-scene.md](drafts/demo-scene.md) § "Python binding" |

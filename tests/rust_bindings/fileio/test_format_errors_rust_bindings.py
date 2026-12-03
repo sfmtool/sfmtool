@@ -3,8 +3,8 @@
 
 """The exception each format error raises, for each file format.
 
-The `.sfmr`, `.sift`, `.matches` and `.camrig` bindings map their errors
-through one table (`crates/sfmtool-py/src/format_errors.rs`): an I/O failure is
+The `.sfmr`, `.sift`, `.matches`, `.camrig` and `.sfmr-patch.json` bindings
+map their errors through one table (`crates/sfmtool-py/src/format_errors.rs`): an I/O failure is
 an `OSError` of the subclass for its kind, a file that cannot be parsed is an
 `OSError`, data a writer was handed that breaks a rule of the format is a
 `ValueError`, and a `.sfmr` that holds something this build cannot apply is a
@@ -12,8 +12,10 @@ an `OSError` of the subclass for its kind, a file that cannot be parsed is an
 (`SiftFile` and `MatchesFile` among them), verifier and writers (`write_sift`,
 `SiftWriteQueue`, `write_matches`, `write_clusters_matches`, `write_sfmr`,
 `write_camrig`), through `SfmrReconstruction`'s `load`, `from_data` and
-`save`, through `SphericalTileRig`'s `.camrig` reader and writer, and through
-the `.sift` reads of `bench.NearbyTrackSources`. The `.kdf` cases are in
+`save`, through `SphericalTileRig`'s `.camrig` reader and writer, through
+the `.sift` reads of `bench.NearbyTrackSources`, and through the patch file's
+readers, verifier and writer and `SfmrReconstruction.save_patch` and
+`load_patch`. The `.kdf` cases are in
 `spatial/test_kdf_rust_bindings.py`.
 """
 
@@ -36,15 +38,19 @@ from sfmtool.fileio import (
     read_sift,
     read_sift_metadata,
     read_sift_partial,
+    read_sfmr_patch,
+    read_sfmr_patch_metadata,
     verify_camrig,
     verify_matches,
     verify_sfmr,
     verify_sift,
+    verify_sfmr_patch,
     write_camrig,
     write_clusters_matches,
     write_matches,
     write_sfmr,
     write_sift,
+    write_sfmr_patch,
     MatchesFile,
     SiftFile,
     SiftWriteQueue,
@@ -379,3 +385,49 @@ def test_a_missing_sift_for_the_nearby_sources_is_a_file_not_found_error(tmp_pat
     missing = tmp_path / "missing.sift"
     with pytest.raises(FileNotFoundError, match="missing.sift"):
         bench.NearbyTrackSources(edited, sift=[str(missing)] * edited.image_count)
+
+
+def test_a_patch_file_error_goes_through_the_table(tmp_path):
+    """A `.sfmr-patch.json` file is one JSON text, not a ZIP archive, so it
+    has no ZIP error; its other variants raise as the archive formats' do,
+    through its readers, its verifier, its writer and
+    `SfmrReconstruction.save_patch` and `load_patch`."""
+    recon = SfmrReconstruction.load(str(_SFMR))
+    good = tmp_path / "good.sfmr-patch.json"
+    recon.save_patch(0, str(good))
+    readers = [read_sfmr_patch, read_sfmr_patch_metadata, recon.load_patch]
+
+    missing = str(tmp_path / "missing.sfmr-patch.json")
+    for call in [*readers, verify_sfmr_patch]:
+        with pytest.raises(FileNotFoundError, match="missing"):
+            call(missing)
+
+    junk = tmp_path / "junk.sfmr-patch.json"
+    junk.write_text("{not json")
+    for call in readers:
+        with pytest.raises(OSError, match="JSON error") as info:
+            call(str(junk))
+        assert type(info.value) is OSError
+
+    value = json.loads(good.read_text())
+    value["reference_observation"] = 99
+    bad = tmp_path / "bad.sfmr-patch.json"
+    bad.write_text(json.dumps(value))
+    for call in readers:
+        with pytest.raises(OSError, match="Invalid format") as info:
+            call(str(bad))
+        assert type(info.value) is OSError
+
+    data = read_sfmr_patch(str(good))
+    data["reference_observation"] = 99
+    with pytest.raises(ValueError, match="Invalid format"):
+        write_sfmr_patch(str(tmp_path / "never.sfmr-patch.json"), data)
+
+    parent = tmp_path / "a_file"
+    parent.write_bytes(b"")
+    with pytest.raises(_NO_DIRECTORY):
+        write_sfmr_patch(
+            str(parent / "out.sfmr-patch.json"), read_sfmr_patch(str(good))
+        )
+    with pytest.raises(_NO_DIRECTORY):
+        recon.save_patch(0, str(parent / "out.sfmr-patch.json"))

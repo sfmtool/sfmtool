@@ -10,6 +10,7 @@ members = [
     "crates/sfmtool-matches-format",
     "crates/sfmtool-camrig-format",
     "crates/sfmtool-kdf-format",
+    "crates/sfmtool-sfmr-patch-format",
     "crates/sfmtool-colmap",
     "crates/sfmtool-core",
     "crates/sfm-explorer",

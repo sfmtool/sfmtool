@@ -1,8 +1,8 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Readers, writers and verifiers for the `.sfmr`, `.sift`, `.matches` and
-`.camrig` formats, COLMAP binary and database interop, the image readers
+"""Readers, writers and verifiers for the `.sfmr`, `.sfmr-patch.json`,
+`.sift`, `.matches` and `.camrig` formats, COLMAP binary and database interop, the image readers
 `read_image_rgb` and `read_image_rgba` (the decoder the Rust code reads
 photographs with; `y_x_rgb` / `y_x_rgba` `uint8` arrays, EXIF orientation
 ignored), their inverses the image writers `write_image_rgb` and
