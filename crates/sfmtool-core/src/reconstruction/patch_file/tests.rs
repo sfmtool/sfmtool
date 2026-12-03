@@ -69,6 +69,11 @@ fn fixture() -> SfmrReconstruction {
             .map(|i| if i == 2 { -1 } else { (i % 2) as i32 })
             .collect(),
     );
+    recon.point_set.normal_confidence = Some(
+        (0..p)
+            .map(|i| if i == 5 { 0 } else { 100 + i as u8 })
+            .collect(),
+    );
     recon.rebuild_derived_fields();
     recon
 }
@@ -145,6 +150,8 @@ fn a_saved_patch_loads_back_as_the_point_it_was() {
     assert_eq!(new.patch_v_halfvec, old.patch_v_halfvec);
     assert_eq!(new.patch_bitmap, old.patch_bitmap);
     assert_eq!(new.reference_observation, old.reference_observation);
+    assert_eq!(new.normal_confidence, Some(103));
+    assert_eq!(new.normal_confidence, old.normal_confidence);
     assert_eq!(new.patch_surface_status, Some(PatchSurfaceStatus::Measured));
     assert_eq!(new.patch_height_codes_y_x, old.patch_height_codes_y_x);
     assert_eq!(new.observations.len(), old.observations.len());
@@ -178,7 +185,15 @@ fn a_saved_patch_loads_back_as_the_point_it_was() {
 
 #[test]
 fn texel_pixels_follow_the_surface_and_land_on_the_keypoint() {
-    let recon = fixture();
+    // Every keypoint of point 3 five pixels from where its centre projects,
+    // so a map of the patch not slid onto the keypoint lands elsewhere.
+    let mut recon = fixture();
+    let rows = recon.point_set.observation_offsets[3]..recon.point_set.observation_offsets[4];
+    let keypoints = recon.point_set.keypoints_xy.as_mut().unwrap();
+    for j in rows {
+        keypoints[[j, 0]] += 4.0;
+        keypoints[[j, 1]] -= 3.0;
+    }
     let data = recon.patch_file_data(3).unwrap();
     let flat = {
         let mut r = recon.clone();
@@ -200,13 +215,21 @@ fn texel_pixels_follow_the_surface_and_land_on_the_keypoint() {
                 }
             }
         }
-        // The flat square's centre texels straddle the keypoint, which the
-        // patch is slid onto.
+        // The flat square's four centre texels straddle the keypoint, which
+        // the patch is slid onto, five pixels from the centre's projection.
         let c = R / 2;
-        let mean_x = (flat_obs.texel_pixels_y_x_xy[[c - 1, c - 1, 0]]
-            + flat_obs.texel_pixels_y_x_xy[[c, c, 0]])
-            / 2.0;
-        assert!((mean_x - flat_obs.keypoint_xy[0]).abs() < 0.05);
+        for axis in 0..2 {
+            let mean = [(c - 1, c - 1), (c - 1, c), (c, c - 1), (c, c)]
+                .iter()
+                .map(|&(y, x)| flat_obs.texel_pixels_y_x_xy[[y, x, axis]])
+                .sum::<f32>()
+                / 4.0;
+            assert!(
+                (mean - flat_obs.keypoint_xy[axis]).abs() < 0.05,
+                "axis {axis}: {mean} against the keypoint {:?}",
+                flat_obs.keypoint_xy
+            );
+        }
     }
 }
 
@@ -393,4 +416,24 @@ fn what_cannot_be_saved_or_loaded_is_refused() {
         ),
         Err(PatchFileError::Format(SfmrPatchError::IoPath { .. }))
     ));
+}
+
+#[test]
+fn the_normal_confidence_is_the_file_s_or_zero() {
+    let recon = fixture();
+    let mut data = recon.patch_file_data(4).unwrap();
+    assert_eq!(data.normal_confidence, Some(104));
+    let n = recon.point_count();
+    let (loaded, _, _) = load(&recon, &data);
+    assert_eq!(loaded.point_set.normal_confidence.as_ref().unwrap()[n], 104);
+    // A file that states none gives the point none.
+    data.normal_confidence = None;
+    let (loaded, _, _) = load(&recon, &data);
+    assert_eq!(loaded.point_set.normal_confidence.as_ref().unwrap()[n], 0);
+    // A target without the column gives none, whatever the file says.
+    let mut bare = recon.clone();
+    bare.point_set.normal_confidence = None;
+    assert_eq!(bare.patch_file_data(4).unwrap().normal_confidence, None);
+    let (loaded, _, _) = load(&bare, &recon.patch_file_data(4).unwrap());
+    assert!(loaded.point_set.normal_confidence.is_none());
 }

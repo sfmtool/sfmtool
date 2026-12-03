@@ -51,6 +51,7 @@ fn sample() -> SfmrPatchData {
         position_xyzw: [0.1, 0.2, 0.30000000000000004, 1.0],
         color_rgb: [200, 100, 7],
         rms_reprojection_error_px: 0.4375,
+        normal_confidence: Some(200),
         patch_u_halfvec_xyz: [0.1, 0.0, 0.0],
         patch_v_halfvec_xyz: [0.0, 0.1, 0.001],
         resolution: R,
@@ -154,6 +155,7 @@ fn a_patch_without_a_surface_or_bitmap_round_trips() {
     data.patch_surface = None;
     data.patch_bitmap_y_x_rgba = None;
     data.reference_observation = None;
+    data.normal_confidence = None;
     data.source.content_xxh128 = None;
     data.source.world_space_unit = None;
     for o in &mut data.observations {
@@ -161,6 +163,7 @@ fn a_patch_without_a_surface_or_bitmap_round_trips() {
     }
     let text = sfmr_patch_to_string(&data).unwrap();
     assert!(text.contains("\"patch_surface\": null"));
+    assert!(text.contains("\"normal_confidence\": null"));
     let back = parse_sfmr_patch(&text).unwrap();
     assert_eq!(back.patch_surface, None);
     assert_eq!(back.patch_bitmap_y_x_rgba, None);
@@ -389,4 +392,52 @@ fn verify_reports_a_broken_file_and_errors_on_a_missing_one() {
         read_sfmr_patch(&missing),
         Err(SfmrPatchError::IoPath { .. })
     ));
+}
+
+#[test]
+fn a_resolution_past_the_bound_is_refused_before_any_grid_is_sized() {
+    // A few megabytes of text that names a grid of 10¹² texels: a million
+    // empty bitmap rows beside a resolution of a million. Refused, rather
+    // than allocated.
+    let data = sample();
+    let text = edited_text(&data, |v| {
+        v["resolution"] = 1_000_000.into();
+        v["patch_surface"] = serde_json::Value::Null;
+        v["patch_bitmap_y_x_rgba"] = serde_json::Value::Array(vec!["".into(); 1_000_000]);
+        for o in v["observations"].as_array_mut().unwrap() {
+            o["patch_visibility_y_x"] = serde_json::Value::Null;
+        }
+    });
+    assert!(text.len() > 2_000_000);
+    assert!(invalid(&text).contains("resolution is 1000000, not an integer from 1 to 1024"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("huge.sfmr-patch.json");
+    std::fs::write(&path, &text).unwrap();
+    let (ok, errors) = verify_sfmr_patch(&path).unwrap();
+    assert!(
+        !ok && errors[0].contains("resolution is 1000000"),
+        "{errors:?}"
+    );
+    // Within the bound, a bitmap whose rows are the wrong length is refused
+    // before the bitmap is made.
+    let text = edited_text(&data, |v| v["resolution"] = 1024.into());
+    assert!(invalid(&text).contains("has 4 rows, not 1024"));
+    let mut big = data.clone();
+    big.resolution = 0;
+    assert!(big.validate().unwrap_err().contains("resolution is 0"));
+}
+
+#[test]
+fn an_excluded_texel_lands_on_no_pixel() {
+    let mut data = sample();
+    data.observations[2].texel_pixels_y_x_xy[[0, 3, 0]] = 1.0;
+    data.observations[2].texel_pixels_y_x_xy[[0, 3, 1]] = 2.0;
+    assert!(data
+        .validate()
+        .unwrap_err()
+        .contains("the texel is excluded"));
+    let text = edited_text(&sample(), |v| {
+        v["observations"][0]["texel_pixels_y_x_xy"][0][3] = serde_json::json!([1.0, 2.0]);
+    });
+    assert!(invalid(&text).contains("(0, 3)"));
 }

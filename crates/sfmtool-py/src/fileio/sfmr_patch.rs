@@ -64,6 +64,7 @@ pub(crate) fn sfmr_patch_to_py<'py>(
     )?;
     d.set_item("color_rgb", data.color_rgb.to_vec().into_pyarray(py))?;
     d.set_item("rms_reprojection_error_px", data.rms_reprojection_error_px)?;
+    d.set_item("normal_confidence", data.normal_confidence)?;
     d.set_item(
         "patch_u_halfvec_xyz",
         data.patch_u_halfvec_xyz.to_vec().into_pyarray(py),
@@ -227,6 +228,9 @@ fn sfmr_patch_from_py(data: &Bound<'_, PyDict>) -> PyResult<SfmrPatchData> {
         position_xyzw: fixed(get_item(data, "position_xyzw")?, "position_xyzw")?,
         color_rgb: fixed(get_item(data, "color_rgb")?, "color_rgb")?,
         rms_reprojection_error_px: get_item(data, "rms_reprojection_error_px")?.extract()?,
+        normal_confidence: get_optional_item(data, "normal_confidence")?
+            .map(|v| v.extract())
+            .transpose()?,
         patch_u_halfvec_xyz: fixed(
             get_item(data, "patch_u_halfvec_xyz")?,
             "patch_u_halfvec_xyz",
@@ -251,7 +255,8 @@ fn sfmr_patch_from_py(data: &Bound<'_, PyDict>) -> PyResult<SfmrPatchData> {
 /// ``content_xxh128`` (the source ``.sfmr``'s, or ``None``), ``point_index``
 /// and ``world_space_unit`` (or ``None``); ``position_xyzw`` (``(4,)``
 /// float64, ``w`` 1 or 0), ``color_rgb`` (``(3,)`` uint8),
-/// ``rms_reprojection_error_px``; ``patch_u_halfvec_xyz`` and
+/// ``rms_reprojection_error_px``, ``normal_confidence`` (``0`` to ``255``, or
+/// ``None``); ``patch_u_halfvec_xyz`` and
 /// ``patch_v_halfvec_xyz`` (``(3,)`` float32); ``resolution`` ``R``;
 /// ``patch_surface_status`` (``"measured"``, ``"unmeasured"`` or ``None``)
 /// and ``patch_height_codes_y_x`` (``(R, R)`` int8, ``-128`` excluded, or

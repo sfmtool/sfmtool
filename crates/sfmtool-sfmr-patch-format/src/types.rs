@@ -8,7 +8,8 @@ use std::path::PathBuf;
 use ndarray::{Array2, Array3};
 use sfmtool_sfmr_format::{
     patch_normal, point_has_patch_surface, validate_patch_surface, world_space_unit_in_metres,
-    PatchSurfaceColumns, PatchSurfaceContext, PatchSurfaceStatus, WORLD_SPACE_UNITS,
+    PatchSurfaceColumns, PatchSurfaceContext, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED,
+    WORLD_SPACE_UNITS,
 };
 
 /// The value of a file's `format` key.
@@ -20,6 +21,22 @@ pub const SFMR_PATCH_FORMAT_VERSION: u32 = 1;
 /// The fewest observations a file holds: a point seen by fewer photographs
 /// cannot be triangulated, so it is not a point.
 pub const SFMR_PATCH_MIN_OBSERVATIONS: usize = 2;
+
+/// The largest `R` a file may state. A grid of `R × R` texels is read into
+/// memory, so the bound keeps a small file from asking for an enormous one;
+/// patches are rendered at a few dozen texels a side.
+pub const SFMR_PATCH_MAX_RESOLUTION: usize = 1024;
+
+/// Check a file's `R` against `1..=SFMR_PATCH_MAX_RESOLUTION`.
+pub(crate) fn check_resolution(r: usize) -> Result<(), String> {
+    if (1..=SFMR_PATCH_MAX_RESOLUTION).contains(&r) {
+        Ok(())
+    } else {
+        Err(format!(
+            "resolution is {r}, not an integer from 1 to {SFMR_PATCH_MAX_RESOLUTION}"
+        ))
+    }
+}
 
 /// How far the stated `normal_xyz` and `half_extent` may differ from the ones
 /// `u` and `v` give: each normal component by this much, and the half-extent
@@ -108,6 +125,9 @@ pub struct SfmrPatchData {
     /// between the point's projection through the source's cameras and each
     /// keypoint, when the file was written.
     pub rms_reprojection_error_px: f64,
+    /// The confidence in the point's normal, `0` (no support from the data)
+    /// to `255` (fully derived from the data), where the source holds one.
+    pub normal_confidence: Option<u8>,
     /// The patch frame's `u` half-extent vector, in world units.
     pub patch_u_halfvec_xyz: [f32; 3],
     /// The patch frame's `v` half-extent vector, in world units.
@@ -212,10 +232,21 @@ impl SfmrPatchData {
             );
         }
         let r = self.resolution;
-        let texels = r
-            .checked_mul(r)
-            .filter(|_| r > 0)
-            .ok_or_else(|| format!("resolution is {r}, not a positive integer"))?;
+        check_resolution(r)?;
+        let texels = r * r;
+        if let Some(surface) = &self.patch_surface {
+            if surface.height_codes_y_x.shape() != [r, r] {
+                return Err(format!(
+                    "patch_surface.height_codes_y_x has shape {:?}, not [{r}, {r}]",
+                    surface.height_codes_y_x.shape()
+                ));
+            }
+        }
+        let excluded = |y: usize, x: usize| {
+            self.patch_surface
+                .as_ref()
+                .is_some_and(|s| s.height_codes_y_x[[y, x]] == PATCH_HEIGHT_EXCLUDED)
+        };
         let m = self.observations.len();
         if m < SFMR_PATCH_MIN_OBSERVATIONS {
             return Err(format!(
@@ -276,6 +307,11 @@ impl SfmrPatchData {
                          [{px}, {py}]; a texel's pixel is two finite numbers or none"
                     ));
                 }
+                if excluded(y, x) && !px.is_nan() {
+                    return Err(format!(
+                        "observation {k}'s texel_pixels_y_x_xy at texel ({y}, {x}) is \n                         [{px}, {py}], and the texel is excluded; an excluded texel lands on no \n                         pixel"
+                    ));
+                }
             }
             match (&obs.patch_visibility_y_x, &self.patch_surface) {
                 (Some(bits), Some(_)) if bits.shape() != [r, r] => {
@@ -300,12 +336,6 @@ impl SfmrPatchData {
             }
         }
         if let Some(surface) = &self.patch_surface {
-            if surface.height_codes_y_x.shape() != [r, r] {
-                return Err(format!(
-                    "patch_surface.height_codes_y_x has shape {:?}, not [{r}, {r}]",
-                    surface.height_codes_y_x.shape()
-                ));
-            }
             let columns = self.surface_columns(surface, texels);
             let ws = [w];
             validate_patch_surface(

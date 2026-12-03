@@ -51,6 +51,7 @@ struct PointJson {
     position_xyzw: [f64; 4],
     color_rgb: [u8; 3],
     rms_reprojection_error_px: f64,
+    normal_confidence: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -123,6 +124,9 @@ fn check_header(format: Option<&str>, version: Option<u32>) -> Result<(), SfmrPa
 fn from_json(file: FileJson) -> Result<SfmrPatchData, SfmrPatchError> {
     let invalid = SfmrPatchError::InvalidFormat;
     let r = file.resolution;
+    // Before any grid is sized by it, so a file cannot make the reader
+    // allocate more than the largest grid the format allows.
+    check_resolution(r).map_err(invalid)?;
     Ok(SfmrPatchData {
         source: SfmrPatchSource {
             content_xxh128: file.source.content_xxh128,
@@ -132,6 +136,7 @@ fn from_json(file: FileJson) -> Result<SfmrPatchData, SfmrPatchError> {
         position_xyzw: file.point.position_xyzw,
         color_rgb: file.point.color_rgb,
         rms_reprojection_error_px: file.point.rms_reprojection_error_px,
+        normal_confidence: file.point.normal_confidence,
         patch_u_halfvec_xyz: file.patch_frame.u_halfvec_xyz,
         patch_v_halfvec_xyz: file.patch_frame.v_halfvec_xyz,
         resolution: r,
@@ -230,16 +235,16 @@ fn parse_bitmap(rows: &[String], r: usize) -> Result<Array3<u8>, SfmrPatchError>
             rows.len()
         )));
     }
+    if let Some((y, row)) = rows.iter().enumerate().find(|(_, row)| row.len() != 8 * r) {
+        return Err(invalid(format!(
+            "patch_bitmap_y_x_rgba row {y} has {} characters, not {} (8 hex digits a texel)",
+            row.chars().count(),
+            8 * r
+        )));
+    }
     let mut bitmap = Array3::<u8>::zeros((r, r, 4));
     for (y, row) in rows.iter().enumerate() {
         let bytes = row.as_bytes();
-        if bytes.len() != 8 * r {
-            return Err(invalid(format!(
-                "patch_bitmap_y_x_rgba row {y} has {} characters, not {} (8 hex digits a texel)",
-                row.chars().count(),
-                8 * r
-            )));
-        }
         for (i, pair) in bytes.as_chunks::<2>().0.iter().enumerate() {
             let value = std::str::from_utf8(pair.as_slice())
                 .ok()
@@ -269,14 +274,18 @@ fn parse_visibility(rows: &[String], r: usize, k: usize) -> Result<Array2<bool>,
             rows.len()
         )));
     }
+    if let Some((y, row)) = rows
+        .iter()
+        .enumerate()
+        .find(|(_, row)| row.len() != r || !row.bytes().all(|b| b == b'0' || b == b'1'))
+    {
+        return Err(invalid(format!(
+            "observation {k}'s patch_visibility_y_x row {y} is {row:?}, not {r} characters \
+             each 0 or 1"
+        )));
+    }
     let mut bits = Array2::<bool>::from_elem((r, r), false);
     for (y, row) in rows.iter().enumerate() {
-        if row.len() != r || !row.bytes().all(|b| b == b'0' || b == b'1') {
-            return Err(invalid(format!(
-                "observation {k}'s patch_visibility_y_x row {y} is {row:?}, not {r} characters \
-                 each 0 or 1"
-            )));
-        }
         for (x, b) in row.bytes().enumerate() {
             bits[[y, x]] = b == b'1';
         }
@@ -366,8 +375,15 @@ pub(crate) fn to_text(data: &SfmrPatchData) -> String {
     line(
         4,
         format!(
-            "\"rms_reprojection_error_px\": {}",
+            "\"rms_reprojection_error_px\": {},",
             number(data.rms_reprojection_error_px)
+        ),
+    );
+    line(
+        4,
+        format!(
+            "\"normal_confidence\": {}",
+            or_null(data.normal_confidence.map(|c| c.to_string()))
         ),
     );
     line(2, "},".to_string());

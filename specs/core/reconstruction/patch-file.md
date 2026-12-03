@@ -86,7 +86,11 @@ bitmap resolution. Each observation's texel pixels are the warp map of the
 patch slid onto that observation's keypoint, the square its tile is cut
 through (`OrientedPatch::seen_at_keypoint`), through the patch's height field
 where the point is measured (`WarpMap::from_patch_surface`), and through the
-flat square where it is unmeasured or the reconstruction holds no surface. The
+flat square where it is unmeasured or the reconstruction holds no surface.
+Through the flat square, a fisheye or equirectangular camera's map at 16
+texels a side or more is interpolated on a coarse grid, within `0.02` px of
+the exact projection, as the tile render's is; through a measured surface
+every texel is projected exactly. The
 file therefore holds the pixels a render of that observation's tile samples,
 and someone with the photograph draws the same tile from it. The bitmap is
 written only where it is saved with the reconstruction and stores a patch:
@@ -110,9 +114,13 @@ feature for it.
 The point takes the file's position, colour and patch frame. Its normal is the
 frame's for a finite point where the target holds normals, and zero
 otherwise, as a point at infinity's normal is. Its RMS error is measured
-against the target's cameras. The columns the file says nothing about take
-their "nothing measured" value: a free constraint, a normal confidence and
-observation confidences of zero, and no observation readings.
+against the target's cameras. Where the target holds normal confidences, the
+point takes the file's, and `0`, no support from the data, where the file
+states none or the point is at infinity, whose normal is zero. The columns
+the file says nothing about take their "nothing measured" value: a free
+constraint, observation confidences of zero, and no observation readings.
+Saving writes the point's normal confidence where the reconstruction holds
+the column, and `null` otherwise.
 
 **The patch surface.** Where the target holds patch surfaces at the file's
 resolution, the point keeps the file's height field, status and visibility
@@ -167,14 +175,16 @@ rotations.
 
 **Reprojection.** The file stores the RMS error `ρ` of its `N` observations in
 the source. In a target that agrees with the source, the errors are the
-source's. At least half of a set of errors are at least their median, so the
-median is at most `√2·ρ` over all `N`, and an error is at most `√N·ρ`. The
-tolerances are twice those bounds, `2ρ` for the median and `2√N·ρ` for the
-maximum, with a floor of one pixel (`MIN_REPROJECTION_TOLERANCE_PX`) so that a
-point whose stored error is near zero does not warn on rounding. A target that
-lacks some of the file's images measures a subset, whose median the bound
-covers while at least half of the file's observations are loaded; the missing
-images are warned about in any case.
+source's. An error is at most `√N·ρ`, since its square is at most the sum
+of the `N` squares; the maximum's tolerance is twice that, `2√N·ρ`. For the
+median, at least half of the `K` errors loaded are at least their median `m`,
+so `(K/2)·m² ≤ N·ρ²` and `m ≤ √(2N/K)·ρ`: `√2·ρ` with every observation
+loaded, and at most `2ρ` while at least half of them are. The median's
+tolerance is that `2ρ`. Both have a floor of one pixel
+(`MIN_REPROJECTION_TOLERANCE_PX`) so that a point whose stored error is near
+zero does not warn on rounding. A target that lacks more than half of the
+file's images can pass the median's tolerance while agreeing with the source;
+the missing images are warned about in any case.
 
 ## Implementation notes
 

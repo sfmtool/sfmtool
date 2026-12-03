@@ -407,6 +407,7 @@ impl SfmrReconstruction {
             ],
             color_rgb: point3d.color,
             rms_reprojection_error_px: rms,
+            normal_confidence: set.normal_confidence.as_ref().map(|c| c[point]),
             patch_u_halfvec_xyz: frame.u,
             patch_v_halfvec_xyz: frame.v,
             resolution: r,
@@ -497,10 +498,11 @@ fn pose_of(image: &SfmrImage) -> RigidTransform {
 /// bitmaps at the file's resolution, and an empty row, which stores no
 /// patch, where it holds them at another or the file holds none. Its
 /// reference observation is the file's, renumbered to the observations kept,
-/// or none where the file names none or names one left off. Every column the
-/// file says nothing about gets its "nothing measured" value: a free
-/// constraint, a zero normal confidence and zero observation confidences,
-/// and no observation readings.
+/// or none where the file names none or names one left off. Its normal
+/// confidence, where `target` holds the column, is the file's, and `0` where
+/// the file states none or the point is at infinity. Every column the file
+/// says nothing about gets its "nothing measured" value: a free constraint,
+/// zero observation confidences, and no observation readings.
 ///
 /// The report measures, for each observation kept, how far `target`'s
 /// camera centre is from the file's and how far the file's patch centre
@@ -769,7 +771,11 @@ pub fn patch_point_record(
         }),
         patch_height_codes_y_x: surface.map(|s| s.height_codes_y_x.clone()),
         patch_surface_status: surface.map(|s| s.status),
-        normal_confidence: target.has_normal_confidence().then_some(0),
+        // The file's, where it states one; a point at infinity carries none, as
+        // its normal is zero.
+        normal_confidence: target
+            .has_normal_confidence()
+            .then(|| data.normal_confidence.filter(|_| !at_infinity).unwrap_or(0)),
         constraint: target.has_point_constraints().then_some((
             POINT_CONSTRAINT_FREE,
             f64::NAN,

@@ -313,6 +313,19 @@ def test_malformed_files_raise(measured, tmp_path):
             recon.load_patch(bad)
         ok, errors = verify_sfmr_patch(bad)
         assert not ok and message in errors[0]
+    # A few megabytes naming a grid of 10¹² texels is refused, not allocated.
+    huge = json.loads(json.dumps(good))
+    huge.update(
+        resolution=1_000_000, patch_surface=None, patch_bitmap_y_x_rgba=[""] * 1_000_000
+    )
+    for observation in huge["observations"]:
+        observation["patch_visibility_y_x"] = None
+    bad = tmp_path / "huge.sfmr-patch.json"
+    bad.write_text(json.dumps(huge))
+    for call in (read_sfmr_patch, recon.load_patch):
+        with pytest.raises(OSError, match="resolution is 1000000"):
+            call(bad)
+    assert not verify_sfmr_patch(bad)[0]
     bad = tmp_path / "text.sfmr-patch.json"
     bad.write_text("not json")
     with pytest.raises(OSError):
@@ -328,3 +341,25 @@ def test_malformed_files_raise(measured, tmp_path):
     no_patch = recon.clone_with_changes(patches=None)
     with pytest.raises(ValueError, match="has no patch"):
         no_patch.save_patch(p, tmp_path / "x.sfmr-patch.json")
+
+
+def test_the_normal_confidence_travels_with_the_patch(measured, tmp_path):
+    """A source with normal confidences writes the point's into the file, and
+    a target with the column takes it; a source without the column writes
+    ``None``, which a target with the column loads as 0."""
+    recon = measured
+    p = _long_measured_point(recon)
+    assert recon.normal_confidence is None
+    confident = recon.clone_with_changes(
+        normal_confidence=(np.arange(recon.point_count) % 200 + 7).astype(np.uint8)
+    )
+    path = tmp_path / "confident.sfmr-patch.json"
+    confident.save_patch(p, path)
+    assert read_sfmr_patch(path)["normal_confidence"] == confident.normal_confidence[p]
+    loaded, _, _ = _load(confident, path)
+    assert loaded.normal_confidence[recon.point_count] == confident.normal_confidence[p]
+    plain = tmp_path / "plain.sfmr-patch.json"
+    recon.save_patch(p, plain)
+    assert read_sfmr_patch(plain)["normal_confidence"] is None
+    loaded, _, _ = _load(confident, plain)
+    assert loaded.normal_confidence[recon.point_count] == 0

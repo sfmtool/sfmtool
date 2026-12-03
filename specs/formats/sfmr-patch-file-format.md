@@ -70,9 +70,14 @@ moved, keeping its `u`, `v` and size, so that its centre lies on the
 keypoint's ray. For a finite point the moved centre is where the keypoint's
 ray meets the plane through `C` perpendicular to the line from the camera
 centre `K` to `C`: with `d = (C − K)/|C − K|` and `r` the ray's direction,
-`C' = K + r·((C − K)·d)/(r·d)`. For a point at infinity the moved centre is
-the ray's direction. Where the ray is at or past a right angle to the line of
-sight (`r·d ≤ 0`), or the camera centre is `C`, the patch is not slid.
+`C' = K + r·((C − K)·d)/(r·d)`; where the ray is at or past a right angle to
+the line of sight (`r·d ≤ 0`), or the camera centre is `C`, the patch is not
+slid. For a point at infinity, with `d` its direction and `û`, `v̂` the unit
+directions of `u` and `v`, the ray's direction is written as
+`r = λ·(d + a·û + b·v̂)`, solving for `λ`, `a` and `b`, and the moved centre is
+`d + a·û + b·v̂` scaled to unit length, which is the ray's own direction; where
+`λ ≤ 0` (the ray points away from the direction) or `d`, `û` and `v̂` do not
+span space, the patch is not slid.
 
 ## The top-level object
 
@@ -88,7 +93,7 @@ and refuses a key the format does not define.
 | `source` | Where the patch came from ([below](#source)). |
 | `point` | The point ([below](#point)). |
 | `patch_frame` | The patch frame ([below](#patch_frame)). |
-| `resolution` | `R`, the edge of the texel grid, an integer of at least 1. |
+| `resolution` | `R`, the edge of the texel grid, an integer from 1 to 1024. A reader refuses a larger one before it reads any grid, so a small file cannot ask it for an enormous one. |
 | `patch_surface` | The patch surface, or `null` ([below](#patch_surface)). |
 | `patch_bitmap_y_x_rgba` | The stored bitmap, or `null` ([below](#patch_bitmap_y_x_rgba)). |
 | `reference_observation` | The index, into `observations`, of the observation the bitmap is the image of; or `null` where the file names none. |
@@ -109,6 +114,7 @@ and refuses a key the format does not define.
 | `position_xyzw` | `[x, y, z, w]`, finite, `w` either `1` or `0`; with `w = 0`, `[x, y, z]` is not zero. |
 | `color_rgb` | `[r, g, b]`, each an integer from 0 to 255. |
 | `rms_reprojection_error_px` | A finite number of at least 0: the root mean square, over the observations whose camera the point projects through (in front of it and inside its lens model's domain), of the distance in pixels between that projection and the observation's keypoint, in the source reconstruction when the file was written; `0` where it projects through none. |
+| `normal_confidence` | The confidence in the point's normal, an integer from 0 (the normal has no support from the data) to 255 (it is derived wholly from the data), the values between a graded scale; or `null` where the source holds no such confidence. A point at infinity, whose normal is zero, has `0` or `null`. |
 
 ### `patch_frame`
 
@@ -116,7 +122,7 @@ and refuses a key the format does not define.
 |-----|-------|
 | `u_halfvec_xyz` | `u`, three finite numbers, each the nearest 32-bit float to the value written. Not zero. |
 | `v_halfvec_xyz` | `v`, likewise. `u × v` is not zero. |
-| `normal_xyz` | `normalize(u × v)`, stated for a reader's convenience. A reader refuses a file where a component differs from the one `u` and `v` give by more than `10⁻⁵`. |
+| `normal_xyz` | `normalize(u × v)`, computed in 32-bit floating point, stated for a reader's convenience. A frame so small that `u × v` is zero in 32-bit arithmetic gives no normal, and the file is refused. A reader refuses a file where a component differs from the one `u` and `v` give by more than `10⁻⁵`. |
 | `half_extent` | `sqrt(|u × v|)`, stated for a reader's convenience. A reader refuses a file where it differs from the one `u` and `v` give by more than `10⁻⁵` of that value. |
 
 The patch's centre is the point's position.
@@ -138,9 +144,9 @@ A height code of `−128` marks an **excluded texel**, one that is not part of
 the patch and has no height. Every other code `c` is a height
 `h = c · (32 + |c|) / 20193`, so `h(±127) = ±1`, measured in half-extents `e`
 along the normal `n` from the flat square: texel `(y, x)`'s place on the
-surface is `C + s·u + t·v + h·e·n` at the texel centre's `(s, t)`. The curve
-spends its codes on small heights: a code steps by about `0.0016 e` near the
-square and `0.014 e` at its ends.
+surface is `C + s·u + t·v + h·e·n` at the texel centre's `(s, t)`. Small heights are
+stored more finely than large ones: one code apart is about `0.0016 e` near
+the square and `0.014 e` at the ends of the range.
 
 A conforming file keeps these rules:
 
@@ -159,10 +165,22 @@ The point's stored bitmap: the colour of the patch as its reference
 observation's photograph shows it, `R` strings, one a row, each of `8·R`
 hexadecimal digits, two for each of red, green, blue and alpha of each texel
 in turn (`"rrggbbaa"`, as in many colour pickers). A writer writes lowercase
-digits; a reader accepts either case. Alpha is a confidence: `0` at a texel
-that carries no colour (an excluded texel, one the reference photograph does
-not show, or one off it) and `255` at one that does. `null` where the source
-stored no bitmap for the point.
+digits; a reader accepts either case. `null` where the source stored no
+bitmap for the point.
+
+The bitmap is the source's stored bitmap as it was, byte for byte. Alpha is
+a confidence from 0 to 255 in the colour of the texel, and `0` marks a texel
+that carries no colour. Where `reference_observation` names an observation,
+the bitmap is that observation's photograph sampled at each texel, alpha
+`255` where the sample is on the photograph and `0` where it is not, and, for
+a measured patch rendered through its surface, `0` at excluded texels and at
+texels the reference observation does not see. A bitmap of a measured patch
+rendered through its flat square may carry colour at such texels: the height
+codes and the visibility bits, not the alpha, say which texels are part of
+the patch and which the reference observation sees. Where
+`reference_observation` is `null`, the bitmap is not the image of one of the
+observations: it may be a blend of several, its alpha their agreement and
+coverage, or the image of an observation the source no longer holds.
 
 ### `observations`
 
@@ -185,8 +203,11 @@ photograph's camera as the source reconstruction had it, its intrinsics and
 lens distortion included; for a point at infinity, the place is a direction
 and is projected from the camera centre without translation. An entry is
 `null` at an excluded texel, and where the place is behind the camera,
-outside its lens model's domain or off the photograph. A writer writes each
-coordinate to the nearest hundredth of a pixel. The texel pixels hold the
+outside its lens model's domain or off the photograph; a reader refuses a file
+with a pixel at an excluded texel. A writer writes each coordinate to the
+nearest hundredth of a pixel. For a fisheye or equirectangular camera, a
+writer may interpolate the projection of the flat square, within `0.02`
+pixels of the exact one, at a grid of 16 texels a side or more. The texel pixels hold the
 camera's projection near the patch without its parameters: someone with the
 photograph samples it at these pixels to draw the patch again from it.
 
@@ -222,7 +243,8 @@ entries, `8·R` digits, at least two observations, a `reference_observation`
 below their count), the finite numbers, the frame that gives a normal and
 whose stated normal and half-extent agree with it, the patch surface's
 rules, visibility bits exactly where there is a patch surface, a texel pixel
-that is two finite numbers or `null`, and the image names, unit and content
+that is two finite numbers or `null` and `null` at an excluded texel, a
+`resolution` from 1 to 1024, and the image names, unit and content
 hash in their forms. A reader refuses a file that breaks one; a writer
 refuses to write such a value.
 
@@ -250,7 +272,8 @@ hash:
   "point": {
     "position_xyzw": [-1.1125005628964304, 0.9431072336210544, 0.26366470887092985, 1.0],
     "color_rgb": [99, 99, 99],
-    "rms_reprojection_error_px": 0.1692580305759432
+    "rms_reprojection_error_px": 0.1692580305759432,
+    "normal_confidence": null
   },
   "patch_frame": {
     "u_halfvec_xyz": [0.043702584, -0.008993596, -0.00060813484],

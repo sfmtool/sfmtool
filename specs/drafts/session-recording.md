@@ -1405,13 +1405,15 @@ What follows from that layout:
   long line.
 - **What the format rules require of it.**
   [formats/format-versions.md](../formats/format-versions.md) opens by
-  naming what it covers: "Each of sfmtool's five on-disk formats (`.sfmr`,
-  `.matches`, `.sift`, `.camrig` and `.kdf`) records a format version in its
-  `metadata.json`", and "It holds for all five formats".
+  naming what it covers: "Each of sfmtool's six on-disk formats (`.sfmr`,
+  `.matches`, `.sift`, `.camrig`, `.kdf` and `.sfmr-patch.json`) records a
+  format version, the five archive formats in their `metadata.json` and the
+  patch file in its top-level `version` key", and "It holds for all six
+  formats".
   [STANDARDS.md](../STANDARDS.md#every-file-format-has-the-same-io-shape)
   sets its I/O shape for "Every sfmtool on-disk format, one per format
-  crate", and lists the same five. As written, neither rule covers a `.jsonl`
-  records file, and neither says what a sixth format without a format crate
+  crate", and lists the same six. As written, neither rule covers a `.jsonl`
+  records file, and neither says what a seventh format without a format crate
   would owe. Three other standards do apply whatever it is called. A file the
   viewer or a binding reads is caller input, so a malformed line is an error
   and never a panic
