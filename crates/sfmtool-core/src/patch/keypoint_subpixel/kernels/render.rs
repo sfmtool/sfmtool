@@ -738,11 +738,11 @@ fn slid_frame(patch: &OrientedPatch, au: f64, av: f64, wpp_u: f64, wpp_v: f64) -
 }
 
 /// The `R×R` map through `heights` of `patch` slid by `(au, av)`
-/// ([`WarpMap::from_patch_surface`]).
+/// ([`WarpMap::from_patch_surface`]); `None` is the flat square's map.
 #[allow(clippy::too_many_arguments)]
 fn surface_map(
     patch: &OrientedPatch,
-    heights: &PatchSurfaceHeights,
+    heights: Option<&PatchSurfaceHeights>,
     view: &ProjectedImage<'_>,
     au: f64,
     av: f64,
@@ -752,7 +752,7 @@ fn surface_map(
 ) -> WarpMap {
     WarpMap::from_patch_surface(
         &slid_frame(patch, au, av, wpp_u, wpp_v),
-        Some(heights),
+        heights,
         view.camera,
         view.cam_from_world,
         resolution,
@@ -763,7 +763,8 @@ fn surface_map(
 /// the photograph where its texel's place on the surface projects, with the
 /// surface carried by the frame slid by `(au, av)`. `false` (leaving `out`
 /// untouched) when a support pixel is off the photograph or off the surface;
-/// the caller's support holds only texels on it.
+/// the caller's support holds only texels on it. Timed as a value render of
+/// the refiner ([`render_core_on_surface`] is the untimed body).
 #[allow(clippy::too_many_arguments)]
 pub(in crate::patch::keypoint_subpixel) fn render_surface_core(
     patch: &OrientedPatch,
@@ -782,29 +783,67 @@ pub(in crate::patch::keypoint_subpixel) fn render_surface_core(
     progress: &Progress<'_>,
 ) -> Result<bool, PhotographReadError> {
     prof::RENDER_VALUE.time(|| {
-        let mut map = surface_map(patch, heights, view, au, av, wpp_u, wpp_v, resolution);
-        let n = support.pixels.len();
-        if support.pixels.iter().any(|&p| {
-            let (col, row) = (
-                (p % resolution as usize) as u32,
-                (p / resolution as usize) as u32,
-            );
-            !map.is_valid(col, row)
-        }) {
-            return Ok(false);
-        }
-        let img = render_source_tile(regions, &mut map, sampler, progress)?;
-        for (k, &p) in support.pixels.iter().enumerate() {
-            let (col, row) = (
-                (p % resolution as usize) as u32,
-                (p / resolution as usize) as u32,
-            );
-            for c in 0..channels {
-                out[c * n + k] = img.get_pixel(col, row, c as u32) as f32;
-            }
-        }
-        Ok(true)
+        render_core_on_surface(
+            patch,
+            Some(heights),
+            view,
+            regions,
+            au,
+            av,
+            wpp_u,
+            wpp_v,
+            resolution,
+            sampler,
+            support,
+            channels,
+            out,
+            progress,
+        )
     })
+}
+
+/// The raw core over `support` of `patch` slid by `(au, av)` grid px within
+/// its own plane, rendered directly from the photograph through `heights`
+/// carried by the slid frame, or through the flat square where `heights` is
+/// `None`: `out[c · n + k]` is channel `c` of support pixel `k`. `false`
+/// (leaving `out` untouched) when a support pixel is off the photograph or
+/// off the surface. The refiner's value renders through a surface and the
+/// localizer's sub-pixel step for a measured point both read it.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::patch) fn render_core_on_surface(
+    patch: &OrientedPatch,
+    heights: Option<&PatchSurfaceHeights>,
+    view: &ProjectedImage<'_>,
+    regions: &mut ViewRegions<'_>,
+    au: f64,
+    av: f64,
+    wpp_u: f64,
+    wpp_v: f64,
+    resolution: u32,
+    sampler: Sampler,
+    support: &Support,
+    channels: usize,
+    out: &mut [f32],
+    progress: &Progress<'_>,
+) -> Result<bool, PhotographReadError> {
+    let mut map = surface_map(patch, heights, view, au, av, wpp_u, wpp_v, resolution);
+    let n = support.pixels.len();
+    let r = resolution as usize;
+    if support
+        .pixels
+        .iter()
+        .any(|&p| !map.is_valid((p % r) as u32, (p / r) as u32))
+    {
+        return Ok(false);
+    }
+    let img = render_source_tile(regions, &mut map, sampler, progress)?;
+    for (k, &p) in support.pixels.iter().enumerate() {
+        let (col, row) = ((p % r) as u32, (p / r) as u32);
+        for c in 0..channels {
+            out[c * n + k] = img.get_pixel(col, row, c as u32) as f32;
+        }
+    }
+    Ok(true)
 }
 
 /// The slide Jacobian of a render through the patch's surface at offset
@@ -835,7 +874,7 @@ pub(in crate::patch::keypoint_subpixel) fn surface_slide_jacobian(
     let side = |du: f64, dv: f64| {
         surface_map(
             patch,
-            heights,
+            Some(heights),
             view,
             au + du,
             av + dv,
@@ -911,7 +950,7 @@ pub(in crate::patch::keypoint_subpixel) fn render_surface_core_with_jg(
     progress: &Progress<'_>,
 ) -> Result<bool, PhotographReadError> {
     prof::RENDER_GRAD.time(|| {
-        let mut map = surface_map(patch, heights, view, au, av, wpp_u, wpp_v, resolution);
+        let mut map = surface_map(patch, Some(heights), view, au, av, wpp_u, wpp_v, resolution);
         let r = resolution as usize;
         if support
             .pixels

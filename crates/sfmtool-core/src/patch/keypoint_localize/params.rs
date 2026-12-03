@@ -187,14 +187,17 @@ pub struct KeypointLocalization {
     /// Per kept view, its plain ZNCC against the template at the search's
     /// integer peak, parallel to [`views`](Self::views): `1.0` for the
     /// reference observation, whose render the template is, and `NaN` for a
-    /// view that was not searched because there was no template. No gate
+    /// view that was not searched because there was no template. For a view
+    /// whose sub-pixel step reads a measured surface, the score there through
+    /// the surface, over the texels both it and the reference show. No gate
     /// reads it; the agreement gates read [`Self::blur_matched_zncc`].
     pub zncc: Vec<f64>,
     /// Per kept view, its blur-matched score against the template at its
     /// final keypoint, parallel to [`views`](Self::views): the view's tile
-    /// rendered there as a stored bitmap's tiles are, read against the
-    /// template as a stored bitmap with the template blurred to the tile's
-    /// sharpness where blur matching selects it
+    /// rendered there as a stored bitmap's tiles are, through its measured
+    /// surface where it has one, read against the template as a stored
+    /// bitmap, through the reference's surface where it has one, with the
+    /// template blurred to the tile's sharpness where blur matching selects it
     /// ([`BitmapScorer`](crate::patch::stored_bitmap::BitmapScorer)). The
     /// reading [`KeypointLocalizeParams::min_absolute_zncc`] and
     /// [`KeypointLocalizeParams::min_relative_zncc`] judge. `1.0` for the

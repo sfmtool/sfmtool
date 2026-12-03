@@ -83,6 +83,10 @@ mod params;
 // Public API, re-exported at the historical `keypoint_subpixel::` paths.
 pub use params::{KeypointRefinement, KeypointSubpixelParams};
 
+// The direct render through a measured surface, which the localizer's
+// sub-pixel step reads too.
+pub(in crate::patch) use kernels::render_core_on_surface;
+
 // Rendering + scoring kernels consumed by the Gauss–Newton orchestration below.
 use crate::camera::sampler::render_phase;
 use crate::patch::normal_refine::Sampler;

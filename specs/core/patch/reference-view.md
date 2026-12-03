@@ -240,8 +240,9 @@ bitmap is its pick's tile as the rule read it. The bench's evaluation, a
 bench fit's bitmap, the writers' render of a point at `-1` and Track Table's
 picks all pass the surfaces, so they pick alike on a measured track. With
 `|_| None` the rule reads the flat tiles and pair
-ZNCCs exactly as without surfaces. The localizer's reference
-(`resolve_reference`) passes none, as the localizer renders flat
+ZNCCs exactly as without surfaces. The keypoint kernels' reference
+(`resolve_reference`, which the localizer and the sub-pixel refiner share)
+passes none, so there the rule ranks flat tiles
 ([../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)).
 
 `render_view_tile` returns the tile and its readings together because they

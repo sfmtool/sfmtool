@@ -450,8 +450,8 @@ sampler from the map through it (`SamplerChoice::for_observation_on_surface`),
 as every render through a surface does
 ([image-warping.md](../camera/image-warping.md#choosing-the-sampler-per-view)).
 With no reference given, the reference-view rule still picks among flat
-tiles (`resolve_reference`, shared with the localizer, which renders the flat
-square). With `render_bitmaps`, the stored bitmap is the reference's tile
+tiles (`resolve_reference`, shared with the localizer, which passes it no
+surface either). With `render_bitmaps`, the stored bitmap is the reference's tile
 through its surface (`render_observation_tile`).
 
 **Who passes surfaces.** `PatchCloud.refine_keypoints` (and so `sfm xform
@@ -487,16 +487,18 @@ Park) the flat refiner's; on the unconverted files it is unchanged.
 
 ### The split with the localizer
 
-The localizer's integer search runs on the flat square, and the sub-pixel
+The localizer's integer search runs on the flat square, and both sub-pixel
 steps run through the surface. The integer search only has to land each view
 within the refiner's reach, a grid px or so, and its widened context tile is
 read at every shift as a window of one render, which a render through a
 surface cannot be: its texels move at their own heights. The localizer's own
-sub-pixel step, the quadratic it fits through the 3×3 scores around its
-integer peak, reads those flat scores, so a keypoint that
-`--localize-keypoints` writes on its own is placed on the flat square
-([drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md),
-item 4); a bench fit runs this refiner after it.
+sub-pixel step renders the integer peak and its eight neighbours through the
+surface, by this refiner's slide model and over the same texels, and fits its
+quadratic to those scores
+([patch-keypoint-localization.md § Through a measured patch surface](patch-keypoint-localization.md#through-a-measured-patch-surface)),
+so a keypoint that `--localize-keypoints` writes on its own, and the bench
+evaluation's seed shift, are placed through the surface too; a bench fit runs
+this refiner after it.
 
 ## Outputs
 

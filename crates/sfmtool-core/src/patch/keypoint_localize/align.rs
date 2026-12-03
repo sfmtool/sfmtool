@@ -8,9 +8,13 @@
 //! Each other view is searched once against it. The reference observation's
 //! keypoint is not moved. Where the point has no reference observation and the
 //! reference-view rule finds no eligible view, there is nothing to align to.
-//! See `specs/core/patch/patch-keypoint-localization.md`.
+//! For a measured point the sub-pixel step reads the surface
+//! ([`super::surface`]). See `specs/core/patch/patch-keypoint-localization.md`.
 
-use super::search::{search_shift, search_shift_plus_descent, window_reading, SearchScratch};
+use super::search::{
+    search_shift, search_shift_plus_descent, window_reading, SearchScratch, ShiftResult,
+};
+use super::surface::{surface_subpixel, SurfaceTemplate, SurfaceView};
 use super::{
     below_absolute_floor, extract_core, member_self_similarity_radius, prof, project,
     render_context, seed_frame, shifted_center, ContextTile, KeypointLocalization,
@@ -22,12 +26,14 @@ use crate::camera::sampler::{RegionPool, Sampler, ViewRegions};
 use crate::camera::PhotographReadError;
 use crate::numeric::median_in_place;
 use crate::patch::cloud::OrientedPatch;
+use crate::patch::keypoint_subpixel::render_core_on_surface;
 use crate::patch::normal_refine::{
-    build_support, znormalize_into_kept, ProjectedImage, SamplerChoice, Support,
+    build_support, znormalize_into_kept, ProjectedImage, SamplerChoice, Support, MIN_MASK_PIXELS,
 };
-use crate::patch::reference_view::{render_view_tile, ReferenceViewOptions};
+use crate::patch::reference_view::ReferenceViewOptions;
 use crate::patch::stored_bitmap::{
-    bitmap_from_tile, bitmap_planes, render_reference, BitmapScorer,
+    bitmap_from_tile, bitmap_planes, render_observation_tile, render_reference, BitmapScorer,
+    BitmapSurface,
 };
 use crate::progress::Progress;
 
@@ -105,7 +111,7 @@ pub(crate) fn resolve_reference<'r>(
 }
 
 /// One view of the point that survived the pre-filter.
-struct AlignedView<'r> {
+struct AlignedView<'r, 's> {
     /// Image index into the caller's `views`.
     idx: u32,
     /// What every read of the view goes through.
@@ -121,11 +127,25 @@ struct AlignedView<'r> {
     start_is_seed: bool,
     /// The point's projection into the view, source px.
     proj: [f64; 2],
-    /// The sampler every render of the view uses.
+    /// The sampler every render of the view on the flat square uses.
     sampler: Sampler,
+    /// The patch's measured surface as this view sees it, or `None` for the
+    /// flat square. The integer search reads the flat square either way.
+    surface: Option<&'s BitmapSurface>,
+    /// The sampler every render of the view through `surface` uses, chosen
+    /// from the map through it; `sampler` where `surface` is `None`.
+    surface_sampler: Sampler,
+    /// The offset of `patch_frame`'s centre from the view's start, grid px:
+    /// zero until a search made again moves the frame onto the keypoint it
+    /// found.
+    frame_offset: [f64; 2],
+    /// The integer peak of the search that placed the view, `[col, row]` grid
+    /// px on `patch_frame`, and that search's `±margin`.
+    peak: Option<([i64; 2], i64)>,
     /// The final offset from `patch_frame`'s centre on its grid, `[u, v]` in grid px.
     off: [f64; 2],
-    /// The plain ZNCC against the template at the integer peak.
+    /// The plain ZNCC against the template at the integer peak, through the
+    /// surface where the sub-pixel step read it there.
     zncc: f64,
     /// Whether the view was placed: the anchor, a view the search scored, or
     /// every view where there was no template to search against.
@@ -195,13 +215,14 @@ impl Template {
 /// Each view kept past the pre-filter is read through one [`ViewRegions`]
 /// made from `pool`, which every read of it shares.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn align_to_reference<'r>(
+pub(super) fn align_to_reference<'r, 's>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'r>],
     pool: &'r RegionPool,
     patch_views: &[u32],
     patch_keypoints: Option<&[Option<[f64; 2]>]>,
     reference: Option<usize>,
+    surface: &dyn Fn(usize) -> Option<&'s BitmapSurface>,
     params: &KeypointLocalizeParams,
     progress: &Progress<'_>,
 ) -> Result<KeypointLocalization, LocalizeError> {
@@ -237,6 +258,18 @@ pub(super) fn align_to_reference<'r>(
             seed,
             resolution,
         );
+        let view_surface = surface(slot);
+        let surface_sampler = match view_surface {
+            Some(s) => params.sampler.for_observation_on_surface(
+                patch,
+                Some(&s.heights),
+                view.camera,
+                view.cam_from_world,
+                seed,
+                resolution,
+            ),
+            None => sampler,
+        };
         states.push(AlignedView {
             idx: i,
             regions: ViewRegions::new(view.source, pool),
@@ -245,6 +278,10 @@ pub(super) fn align_to_reference<'r>(
             start_is_seed,
             proj: [proj.0, proj.1],
             sampler,
+            surface: view_surface,
+            surface_sampler,
+            frame_offset: [0.0; 2],
+            peak: None,
             off: [0.0; 2],
             zncc: f64::NAN,
             placed: false,
@@ -281,7 +318,8 @@ pub(super) fn align_to_reference<'r>(
 
     // The template, never blurred. The reference's tile is rendered at its
     // keypoint; one whose keypoint the slide refuses has no
-    // tile there, and so no template.
+    // tile there, and so no template. Its raw core is kept for the sub-pixel
+    // step through a measured surface.
     let template = match anchor {
         Some(a) if !states[a].start_is_seed => None,
         Some(a) => {
@@ -305,11 +343,39 @@ pub(super) fn align_to_reference<'r>(
             let mut raw = vec![0f32; tile.channels * n];
             if extract_core(&tile, &support, r, 0, 0, &mut raw) {
                 Template::from_raw(&raw, tile.channels, &support)
+                    .map(|template| (template, raw, tile.channels))
             } else {
                 None
             }
         }
         None => None,
+    };
+    // For a measured point, the reference's core over the texels its render
+    // through its surface shows: the template the sub-pixel step reads each
+    // view against. A reference whose surface shows too few texels, or whose
+    // render through it leaves the photograph or the surface, has nothing to
+    // align to there, as a reference with no tile has nothing on the flat
+    // square.
+    let surface_step = states.iter().any(|st| st.surface.is_some());
+    let reference_on_surface = anchor.is_some_and(|a| states[a].surface.is_some());
+    let (template, surface_template) = match (template, anchor) {
+        (Some((template, raw, channels)), Some(a)) if surface_step => {
+            match surface_template(
+                &mut states[a],
+                views,
+                &support,
+                raw,
+                channels,
+                wpp_u,
+                wpp_v,
+                resolution,
+                progress,
+            )? {
+                Some(surface_template) => (Some(template), Some(surface_template)),
+                None => (None, None),
+            }
+        }
+        (template, _) => (template.map(|(template, _, _)| template), None),
     };
 
     let Some(template) = template else {
@@ -382,7 +448,7 @@ pub(super) fn align_to_reference<'r>(
                 continue;
             }
         }
-        if let Some((d, peak)) = search_tile(
+        if let Some(sh) = search_tile(
             &tile,
             &mut scratch,
             &support,
@@ -392,10 +458,11 @@ pub(super) fn align_to_reference<'r>(
             c0,
             params.search_strategy,
         ) {
-            st.off = d;
-            st.zncc = peak;
+            st.off = [sh.dx, sh.dy];
+            st.zncc = sh.peak;
+            st.peak = Some(([sh.ix, sh.iy], margin));
             st.placed = true;
-            if d[0].hypot(d[1]) > REANCHOR_MIN_SHIFT {
+            if sh.dx.hypot(sh.dy) > REANCHOR_MIN_SHIFT {
                 reanchor(
                     patch,
                     view,
@@ -412,6 +479,51 @@ pub(super) fn align_to_reference<'r>(
                     progress,
                 )?;
             }
+            // Through a measured surface, the sub-pixel step is fitted to
+            // scores read through the surface about the integer peak. A view
+            // with no surface of a point whose reference has none keeps the
+            // flat step.
+            let on_surface = st.surface.is_some() || reference_on_surface;
+            if let (Some(surface_template), Some((peak, search_margin)), true) =
+                (&surface_template, st.peak, on_surface)
+            {
+                let frame_offset = st.frame_offset;
+                let allowed = |col: i64, row: i64| {
+                    col.abs() <= search_margin
+                        && row.abs() <= search_margin
+                        && window_reading(
+                            [frame_offset[0] + col as f64, frame_offset[1] + row as f64],
+                            margin,
+                        )
+                        .is_some()
+                };
+                let target = SurfaceView {
+                    view,
+                    regions: &mut st.regions,
+                    patch_frame: &st.patch_frame,
+                    surface: st.surface,
+                    sampler: st.surface_sampler,
+                };
+                match surface_subpixel(
+                    surface_template,
+                    target,
+                    peak,
+                    allowed,
+                    wpp_u,
+                    wpp_v,
+                    resolution,
+                    progress,
+                )? {
+                    Some((off, score)) => {
+                        st.off = off;
+                        st.zncc = score;
+                    }
+                    // Its score cannot be read through the surface: the view
+                    // is not placed, as a view no shift could be scored for
+                    // is not on the flat square.
+                    None => st.placed = false,
+                }
+            }
         }
     }
 
@@ -420,12 +532,16 @@ pub(super) fn align_to_reference<'r>(
     // placed view against blur-matched: the reference's render at its
     // keypoint, as a stored bitmap renders it. Only built where a gate is on.
     let gates_on = gate_is_on(params.min_absolute_zncc) || gate_is_on(params.min_relative_zncc);
+    // A measured reference's bitmap is its tile through its surface, and each
+    // view is read through its own, as the bench reads a measured track's
+    // rows. With no surface both are the flat tiles.
     let bitmap = match anchor.filter(|_| gates_on) {
         Some(a) => {
             let st = &mut states[a];
             let keypoint = st.seed.unwrap_or(st.proj);
-            Some(bitmap_from_tile(&render_view_tile(
+            Some(bitmap_from_tile(&render_observation_tile(
                 patch,
+                st.surface,
                 &views[st.idx as usize],
                 &mut st.regions,
                 Some(keypoint),
@@ -479,7 +595,7 @@ pub(super) const REANCHOR_MARGIN: i64 = 2;
 fn reanchor(
     patch: &OrientedPatch,
     view: &ProjectedImage<'_>,
-    st: &mut AlignedView<'_>,
+    st: &mut AlignedView<'_, '_>,
     wpp_u: f64,
     wpp_v: f64,
     resolution: u32,
@@ -516,7 +632,7 @@ fn reanchor(
         )
     })?;
     let c0 = REANCHOR_MARGIN as usize;
-    if let Some((d, peak)) = search_tile(
+    if let Some(sh) = search_tile(
         &tile,
         scratch,
         support,
@@ -526,23 +642,86 @@ fn reanchor(
         c0,
         params.search_strategy,
     ) {
-        if window_reading([st.off[0] + d[0], st.off[1] + d[1]], margin).is_none() {
+        if window_reading([st.off[0] + sh.dx, st.off[1] + sh.dy], margin).is_none() {
             return Ok(());
         }
         // The frame is now the one slid onto this keypoint, which stands as
         // the view's start: a zero shift from it is that keypoint.
         st.patch_frame = frame;
         st.seed = Some([x, y]);
-        st.off = d;
-        st.zncc = peak;
+        st.frame_offset = [
+            st.frame_offset[0] + st.off[0],
+            st.frame_offset[1] + st.off[1],
+        ];
+        st.off = [sh.dx, sh.dy];
+        st.zncc = sh.peak;
+        st.peak = Some(([sh.ix, sh.iy], REANCHOR_MARGIN));
     }
     Ok(())
 }
 
+/// The template the sub-pixel step through a measured surface reads, from the
+/// reference `st` and its flat template's raw core `raw` (`channels` planar
+/// over `support`): where the reference has a surface, its core rendered
+/// through it at its keypoint over the texels it shows; otherwise `raw` over
+/// the whole window. `None` where its surface shows fewer than
+/// [`MIN_MASK_PIXELS`] texels or the render leaves the photograph or the
+/// surface.
+#[allow(clippy::too_many_arguments)]
+fn surface_template(
+    st: &mut AlignedView<'_, '_>,
+    views: &[ProjectedImage<'_>],
+    support: &Support,
+    raw: Vec<f32>,
+    channels: usize,
+    wpp_u: f64,
+    wpp_v: f64,
+    resolution: u32,
+    progress: &Progress<'_>,
+) -> Result<Option<SurfaceTemplate>, LocalizeError> {
+    let Some(surface) = st.surface else {
+        return Ok(Some(SurfaceTemplate {
+            support: support.subset(|_| true).0,
+            raw,
+            channels,
+        }));
+    };
+    let r = resolution as usize;
+    let shown = support.subset(|p| surface.shows_sample(p, r)).0;
+    if shown.pixels.len() < MIN_MASK_PIXELS {
+        return Ok(None);
+    }
+    let mut values = vec![0f32; channels * shown.pixels.len()];
+    prof::count(&prof::N_RENDER, 1);
+    let rendered = prof::RENDER.time(|| {
+        render_core_on_surface(
+            &st.patch_frame,
+            Some(&surface.heights),
+            &views[st.idx as usize],
+            &mut st.regions,
+            0.0,
+            0.0,
+            wpp_u,
+            wpp_v,
+            resolution,
+            st.surface_sampler,
+            &shown,
+            channels,
+            &mut values,
+            progress,
+        )
+    })?;
+    Ok(rendered.then_some(SurfaceTemplate {
+        support: shown,
+        raw: values,
+        channels,
+    }))
+}
+
 /// Search one context tile against the template over `±margin` around the
-/// core at `(c0, c0)`: the sub-pixel shift `[dx, dy]` in grid px and the ZNCC
-/// at the integer peak, or `None` when no shift could be scored in frame or no
-/// channel the template scores on is in the tile.
+/// core at `(c0, c0)`: the integer peak, its sub-pixel shift in grid px and
+/// the ZNCC at the integer peak, or `None` when no shift could be scored in
+/// frame or no channel the template scores on is in the tile.
 ///
 /// **Mixed channel counts.** A view can be narrower than the template (a
 /// grayscale frame beside a colour reference). The mask is truncated to the
@@ -558,7 +737,7 @@ fn search_tile(
     margin: i64,
     c0: usize,
     strategy: SearchStrategy,
-) -> Option<([f64; 2], f64)> {
+) -> Option<ShiftResult> {
     let n = support.pixels.len();
     let mask = &template.mask[..template.mask.len().min(tile.channels)];
     let kept = mask.iter().filter(|&&k| k).count();
@@ -568,15 +747,14 @@ fn search_tile(
     scratch.tmpl.clear();
     scratch.tmpl.extend_from_slice(&template.values[..kept * n]);
     prof::count(&prof::N_SEARCH, 1);
-    let sh = prof::SEARCH.time(|| match strategy {
+    prof::SEARCH.time(|| match strategy {
         SearchStrategy::Exhaustive => {
             search_shift(tile, scratch, support, mask, kept, r, margin, c0, c0)
         }
         SearchStrategy::PlusDescent => {
             search_shift_plus_descent(tile, scratch, support, mask, kept, r, margin, c0, c0)
         }
-    })?;
-    Some(([sh.dx, sh.dy], sh.peak))
+    })
 }
 
 /// Whether an agreement gate's bar turns it on: finite and above `0`.
@@ -592,7 +770,8 @@ fn gate_is_on(bar: f64) -> bool {
 ///
 /// The two agreement gates read each placed view's **blur-matched score**
 /// against `bitmap`, the template as a stored bitmap: the view's tile rendered
-/// at its final keypoint ([`render_view_tile`]) and read by [`BitmapScorer`],
+/// at its final keypoint, through its surface where it has one
+/// ([`render_observation_tile`]), and read by [`BitmapScorer`],
 /// the bitmap blurred to the tile's sharpness where blur matching selects it,
 /// as the bench reads a row against the stored bitmap. The alignment itself
 /// read the unblurred template. `bitmap` is `None` where neither gate is on,
@@ -602,7 +781,7 @@ fn gate_is_on(bar: f64) -> bool {
 fn finish(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
-    states: Vec<AlignedView<'_>>,
+    states: Vec<AlignedView<'_, '_>>,
     anchor: Option<u32>,
     bitmap: Option<&[u8]>,
     wpp_u: f64,
@@ -611,7 +790,7 @@ fn finish(
     progress: &Progress<'_>,
 ) -> Result<KeypointLocalization, PhotographReadError> {
     // Each view's keypoint, before any gate.
-    let mut placed: Vec<(AlignedView<'_>, Option<[f64; 2]>)> = states
+    let mut placed: Vec<(AlignedView<'_, '_>, Option<[f64; 2]>)> = states
         .into_iter()
         .map(|st| {
             let view = &views[st.idx as usize];
@@ -648,8 +827,9 @@ fn finish(
             (Some(scorer), Some(kp)) if st.zncc.is_finite() => {
                 prof::count(&prof::N_RENDER, 1);
                 let tile = prof::RENDER.time(|| {
-                    render_view_tile(
+                    render_observation_tile(
                         patch,
+                        st.surface,
                         &views[st.idx as usize],
                         &mut st.regions,
                         Some(*kp),

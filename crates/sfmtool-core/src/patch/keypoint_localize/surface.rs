@@ -1,0 +1,152 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The localizer's sub-pixel step through a measured patch surface.
+//!
+//! The integer search reads the flat square's context tile. For a view of a
+//! measured point, the quadratic that places the keypoint between grid px is
+//! fitted to scores read through the surface instead: the integer peak and
+//! its eight neighbours are each rendered directly from the photograph
+//! through the surface carried by the view's frame slid to that cell, over the
+//! texels both the view and the reference show, and scored against the
+//! reference's render through its own surface, z-normalized again over those
+//! texels. See `specs/core/patch/patch-keypoint-localization.md` § "Through a
+//! measured patch surface".
+
+use super::align::Template;
+use super::{prof, subpixel_peak, template_zncc, znorm_core, LocalizeError};
+use crate::camera::sampler::ViewRegions;
+use crate::patch::cloud::OrientedPatch;
+use crate::patch::keypoint_subpixel::render_core_on_surface;
+use crate::patch::normal_refine::{ProjectedImage, Sampler, Support, MIN_MASK_PIXELS};
+use crate::patch::stored_bitmap::BitmapSurface;
+use crate::progress::Progress;
+
+/// The reference's raw core at its own keypoint, over the window's texels its
+/// render shows: every texel where the reference has no surface, the texels
+/// its surface shows (included and seen) where it has one.
+pub(super) struct SurfaceTemplate {
+    /// The texels the reference's render shows, with their window weights.
+    pub(super) support: Support,
+    /// The raw core over [`Self::support`], `channels` planar `[c · n + k]`.
+    pub(super) raw: Vec<f32>,
+    /// The reference photograph's channel count.
+    pub(super) channels: usize,
+}
+
+/// Where one view's sub-pixel step may read a cell, and what it reads.
+pub(super) struct SurfaceView<'a, 'r> {
+    /// The photograph the view is read from.
+    pub(super) view: &'a ProjectedImage<'r>,
+    /// What every read of the view goes through.
+    pub(super) regions: &'a mut ViewRegions<'r>,
+    /// The view's frame, the patch slid onto its start (or onto the keypoint
+    /// a search made again found).
+    pub(super) patch_frame: &'a OrientedPatch,
+    /// The view's own surface, or `None` for the flat square.
+    pub(super) surface: Option<&'a BitmapSurface>,
+    /// The sampler the view's renders through `surface` use.
+    pub(super) sampler: Sampler,
+}
+
+/// The sub-pixel offset of `view`'s peak through the surface: `[u, v]` in grid
+/// px on the view's frame, and the score at the integer peak `peak`
+/// (`[col, row]` grid px on that frame), or `None` where that score cannot be
+/// read: fewer than [`MIN_MASK_PIXELS`] texels are shown by both the view and
+/// the reference, no channel carries texture over them, or the render at the
+/// peak leaves the photograph or the surface.
+///
+/// The peak and each neighbour `allowed` accepts are rendered through the
+/// view's surface carried by its frame slid to that cell
+/// ([`render_core_on_surface`]) and scored, by the per-channel windowed ZNCC
+/// the search reads, against the template over the texels both show. The
+/// offset is the vertex of the quadratic through those scores
+/// ([`subpixel_peak`]): a neighbour not accepted, or whose render leaves the
+/// photograph or the surface, is missing, as a cell outside the search window
+/// or out of frame is to the flat search.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn surface_subpixel(
+    template: &SurfaceTemplate,
+    target: SurfaceView<'_, '_>,
+    peak: [i64; 2],
+    allowed: impl Fn(i64, i64) -> bool,
+    wpp_u: f64,
+    wpp_v: f64,
+    resolution: u32,
+    progress: &Progress<'_>,
+) -> Result<Option<([f64; 2], f64)>, LocalizeError> {
+    let r = resolution as usize;
+    let (support, positions) = template
+        .support
+        .subset(|p| target.surface.is_none_or(|s| s.shows_sample(p, r)));
+    let m = support.pixels.len();
+    if m < MIN_MASK_PIXELS {
+        return Ok(None);
+    }
+    // The template over the texels both show, z-normalized again over them.
+    let tc = template.channels;
+    let nr = template.support.pixels.len();
+    let mut sub = vec![0f32; tc * m];
+    for c in 0..tc {
+        for (k, &q) in positions.iter().enumerate() {
+            sub[c * m + k] = template.raw[c * nr + q];
+        }
+    }
+    let Some(tmpl) = Template::from_raw(&sub, tc, &support) else {
+        return Ok(None);
+    };
+    // A view narrower than the reference keeps the template's leading
+    // channels, as the search does.
+    let channels = target.view.source.channels() as usize;
+    let mask = &tmpl.mask[..tmpl.mask.len().min(channels)];
+    let kept = mask.iter().filter(|&&k| k).count();
+    if kept == 0 {
+        return Ok(None);
+    }
+    let values = &tmpl.values[..kept * m];
+    let heights = target.surface.map(|s| &s.heights);
+    let mut raw = vec![0f32; channels * m];
+    let mut core = vec![0f32; kept * m];
+    let mut scores = [[None::<f64>; 3]; 3];
+    for dy in -1i64..=1 {
+        for dx in -1i64..=1 {
+            let (col, row) = (peak[0] + dx, peak[1] + dy);
+            if (dx, dy) != (0, 0) && !allowed(col, row) {
+                continue;
+            }
+            prof::count(&prof::N_RENDER, 1);
+            let rendered = prof::RENDER.time(|| {
+                render_core_on_surface(
+                    target.patch_frame,
+                    heights,
+                    target.view,
+                    target.regions,
+                    col as f64,
+                    row as f64,
+                    wpp_u,
+                    wpp_v,
+                    resolution,
+                    target.sampler,
+                    &support,
+                    channels,
+                    &mut raw,
+                    progress,
+                )
+            })?;
+            if rendered {
+                znorm_core(&raw, &support, mask, &mut core);
+                scores[(dy + 1) as usize][(dx + 1) as usize] =
+                    Some(template_zncc(&core, values, kept, m));
+            }
+        }
+    }
+    let Some(at_peak) = scores[1][1] else {
+        return Ok(None);
+    };
+    let (sy, sx) = subpixel_peak(at_peak, 0, 0, |dy, dx| {
+        (dy.abs() <= 1 && dx.abs() <= 1)
+            .then(|| scores[(dy + 1) as usize][(dx + 1) as usize])
+            .flatten()
+    });
+    Ok(Some(([peak[0] as f64 + sx, peak[1] as f64 + sy], at_peak)))
+}
