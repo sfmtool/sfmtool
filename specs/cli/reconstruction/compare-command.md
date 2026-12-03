@@ -215,8 +215,8 @@ the axis's natural end):
 | `world-size` | feature size projected to a metric surface footprint (size·depth/focal) | high (large patch) |
 
 `ncc` and `ncc-gap` render every candidate to score it, so they are slower than the
-geometry-only axes. A candidate whose strip has no NCC in either solve, no pair of its views
-sharing a sample both carry image data at, is left out of these two rankings and of the
+geometry-only axes. A candidate whose strip has no NCC in one solve or both, no pair of its
+views sharing a sample both carry image data at, is left out of these two rankings and of the
 overview's NCC categories.
 
 The two columns are named `reference`/`target` by default (the per-row `R`/`T` and the

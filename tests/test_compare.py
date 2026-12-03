@@ -636,6 +636,49 @@ class TestCompareCoordinateAndStrips:
         for p in (3, 4, 5):
             np.testing.assert_array_equal(engine._frame(p).normal, before[p])
 
+    def test_strips_ncc_rank_leaves_out_a_strip_with_no_ncc(
+        self, seoul_bull_workspace, tmp_path, monkeypatch
+    ):
+        # A strip whose views share no sample with image data has no NCC: the
+        # ncc ranking leaves it out and orders the rest by their scores.
+        from sfmtool.strips import _compare
+        from sfmtool.strips._solve import _SolveStrips
+
+        recon = SfmrReconstruction.load(seoul_bull_workspace)
+        render = _SolveStrips.strip
+        # Each ranked point's stand-in score, in the order the ranking asks:
+        # the first point asked has none, the others 1, 2, 3, ...
+        scores = {}
+        rendered = []
+
+        def scored(self, pid, *, tile, **kwargs):
+            if tile != _compare._PATCH:
+                rendered.append(int(pid))
+                return render(self, pid, tile=tile, **kwargs)
+            if int(pid) not in scores:
+                scores[int(pid)] = float("nan") if not scores else float(len(scores))
+            return np.zeros((tile, tile, 3), np.uint8), scores[int(pid)], 3
+
+        monkeypatch.setattr(_SolveStrips, "strip", scored)
+        n = len(recon.image_names)
+        _compare.render_comparison_strips(
+            recon,
+            recon,
+            [(i, i) for i in range(n)],
+            Se3Transform(),
+            tmp_path / "ncc.png",
+            num=3,
+            refine=False,
+            rank="ncc",
+            end="low",
+        )
+        assert len(scores) > 4
+        nan_point = next(p for p, s in scores.items() if np.isnan(s))
+        lowest = sorted((p for p in scores if p != nan_point), key=scores.get)[:3]
+        # Each row renders the reference's strip, then the target's.
+        assert rendered[::2] == lowest
+        assert nan_point not in rendered
+
     def test_cli_strips_refused_run_keeps_stored_normals(
         self, seoul_bull_workspace, tmp_path, monkeypatch
     ):
