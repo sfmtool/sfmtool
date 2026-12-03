@@ -167,6 +167,30 @@ class TestRenderPatches:
         )
         assert results and results[0][1] > 0
 
+    def test_texture_ignores_colour_bytes_at_alpha_0(self, demo, tmp_path):
+        """A texel whose alpha is 0 carries no colour: with a block of such
+        texels in every bitmap, the texture render is the same whether their
+        colour bytes are 0 or not, and differs from the render with the
+        block's alpha left as it was."""
+        bitmaps = np.asarray(demo.patch_bitmaps).copy()
+        r = bitmaps.shape[1]
+        block = (slice(None), slice(r // 4, r // 2), slice(r // 4, r // 2))
+        zeroed = bitmaps.copy()
+        zeroed[block] = 0
+        painted = zeroed.copy()
+        painted[block + (slice(0, 3),)] = 255
+
+        def render(bmp, name):
+            recon = demo.clone_with_changes(patch_bitmaps=bmp)
+            out = render_patches(
+                recon, tmp_path / name, mode="texture", image_filter=[_IMAGE]
+            )
+            return read_image_rgb(out[0][2])
+
+        with_zeros = render(zeroed, "zeroed")
+        assert np.array_equal(with_zeros, render(painted, "painted"))
+        assert not np.array_equal(with_zeros, render(bitmaps, "whole"))
+
     def test_opaque_threshold_drops_low_confidence(self, demo, tmp_path):
         # Bitmaps with alpha=20 (~0.078). A threshold above that paints nothing;
         # a threshold below it paints. (n_drawn counts patches, not texels, so

@@ -340,3 +340,49 @@ class TestStripsConversionSize:
         np.testing.assert_array_equal(self._half_extents(seen["recon"]), expected)
         default = self._half_extents(recon.to_embedded_patches())
         assert not np.allclose(default, expected)
+
+
+def test_reference_patch_ignores_colour_bytes_at_alpha_0(demo_workspace_once, tmp_path):
+    """A stored bitmap's texel whose alpha is 0 carries no colour: with a block
+    of such texels in one drawn point's bitmap, and every texel of the other's
+    at alpha 0, so that it has no stored bitmap and shows the cross-view
+    consensus, the montage is the same whether their colour bytes are 0 or
+    not, and differs from the montage with the alpha left as it was. Each
+    point's label names the
+    reconstruction's content hash, which every change of a bitmap changes, so
+    the rows compared leave out the band of text a change of the hash alone
+    moves: found from the montage of the zeroed bitmaps against one whose only
+    change is to a point not drawn."""
+    import numpy as np
+
+    from sfmtool.fileio import read_image_rgb
+    from sfmtool.strips import render_inspect_strips
+
+    recon = SfmrReconstruction.load(str(demo_workspace_once))
+    bitmaps = np.asarray(recon.patch_bitmaps).copy()
+    r = bitmaps.shape[1]
+    drawn = [0, 1]
+    zeroed = bitmaps.copy()
+    zeroed[0, r // 4 : r // 2, r // 4 : r // 2] = 0
+    zeroed[1] = 0
+    painted = zeroed.copy()
+    painted[0, r // 4 : r // 2, r // 4 : r // 2, :3] = 255
+    painted[1, ..., :3] = 255
+    rehashed = zeroed.copy()
+    rehashed[5, 0, 0, :3] ^= 1
+
+    def montage(bmp, name):
+        changed = recon.clone_with_changes(patch_bitmaps=bmp)
+        out = render_inspect_strips(changed, drawn, tmp_path / f"{name}.png")
+        assert out is not None
+        return read_image_rgb(out)
+
+    with_zeros = montage(zeroed, "zeroed")
+    label = np.nonzero(
+        np.any(with_zeros != montage(rehashed, "rehashed"), axis=(1, 2))
+    )[0]
+    assert 0 < label.max() - label.min() < 40
+    keep = np.ones(with_zeros.shape[0], bool)
+    keep[max(label.min() - 4, 0) : label.max() + 5] = False
+    assert np.array_equal(with_zeros[keep], montage(painted, "painted")[keep])
+    assert not np.array_equal(with_zeros[keep], montage(bitmaps, "whole")[keep])

@@ -1620,13 +1620,13 @@ fn an_unmeasured_point_is_measured_as_without_patch_surfaces() {
     }
 }
 
-/// A measured point's stored bitmap carries no colour at its texels with
-/// alpha `0`, excluded or included: whatever their colour bytes hold, its new view is searched,
-/// refined, scored and read the same. An unmeasured point's bitmap is read
-/// on the flat square, where its alpha is not read, so the same bytes move
-/// its view.
+/// A stored bitmap carries no colour at its texels with alpha `0`: whatever
+/// their colour bytes hold, a point's new view is searched, refined, scored
+/// and read the same as with those bytes `0`, for a measured point, whose
+/// texels are excluded or included, for an unmeasured one, and in a
+/// reconstruction with no patch surface.
 #[test]
-fn a_measured_points_bitmap_texels_with_alpha_0_take_no_part() {
+fn a_points_bitmap_texels_with_alpha_0_take_no_part() {
     let points: Vec<(Point3<f64>, &[u32])> = grid_points().into_iter().map(|p| (p, FOUR)).collect();
     let mut cap = capture(&points);
     let mut column = stored_bitmaps(&cap, &points, Vector3::zeros());
@@ -1639,7 +1639,9 @@ fn a_measured_points_bitmap_texels_with_alpha_0_take_no_part() {
     for p in [0, 1] {
         for y in 0..r {
             for x in (0..r).filter(|&x| colourless(y, x)) {
-                column[[p, y, x, 3]] = 0;
+                for c in 0..4 {
+                    column[[p, y, x, c]] = 0;
+                }
             }
         }
     }
@@ -1657,20 +1659,28 @@ fn a_measured_points_bitmap_texels_with_alpha_0_take_no_part() {
             }
         }
     }
-    with_point_0_measured(&mut cap.recon.point_set, r);
     let options = AddImageToTracksOptions {
         template: TemplateSource::StoredBitmap,
         position_gate: PositionGate::Off,
         ..fixed()
     };
-    cap.recon.point_set.patch_bitmaps_y_x_rgba = Some(std::sync::Arc::new(column));
-    let (_, plain) = run(&cap, &options);
-    cap.recon.point_set.patch_bitmaps_y_x_rgba = Some(std::sync::Arc::new(painted));
-    let (_, repainted) = run(&cap, &options);
-    assert!(plain.candidates[0].refusal.is_none());
-    assert_eq!(plain.candidates[0], repainted.candidates[0]);
-    assert_ne!(
-        plain.candidates[1].keypoint,
-        repainted.candidates[1].keypoint
-    );
+    let compare = |cap: &mut Capture, label: &str| {
+        cap.recon.point_set.patch_bitmaps_y_x_rgba = Some(std::sync::Arc::new(column.clone()));
+        let (_, zeroed) = run(cap, &options);
+        cap.recon.point_set.patch_bitmaps_y_x_rgba = Some(std::sync::Arc::new(painted.clone()));
+        let (_, repainted) = run(cap, &options);
+        for p in [0, 1] {
+            let (a, b) = (&zeroed.candidates[p], &repainted.candidates[p]);
+            assert!(a.refusal.is_none(), "{label} point {p}");
+            assert_eq!(
+                a.template,
+                Some(TemplateKind::StoredBitmap),
+                "{label} point {p}"
+            );
+            assert_eq!(a, b, "{label} point {p}");
+        }
+    };
+    compare(&mut cap, "no patch surface");
+    with_point_0_measured(&mut cap.recon.point_set, r);
+    compare(&mut cap, "point 0 measured");
 }

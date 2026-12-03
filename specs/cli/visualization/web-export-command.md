@@ -80,7 +80,8 @@ physical memory clamped to between 1 and 16 GiB unless
 that, and by much less in a workspace with `mipmap_options`, where an
 in-core photograph's sides are at most its `out_of_core_long_side`.
 A point with no
-frame (an all-zero `u` row) or an all-zero bitmap row is drawn as a splat
+frame (an all-zero `u` row) or a bitmap row with no texel whose alpha is
+above `0`, such as an all-zero row, is drawn as a splat
 either way, by the rule SfM Explorer's surfels follow
 ([patch-rendering.md](../../gui/patch-rendering.md#data-source-already-present), the
 `sfmtool_core::reconstruction` functions `patch_frame_is_stored` and

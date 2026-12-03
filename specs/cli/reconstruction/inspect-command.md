@@ -96,8 +96,10 @@ the left:
    `infinity` (`w=0`), the mean pairwise NCC (`NCC`) of its observation patches,
    the triangulation angle (`a`, finite points only), and `shown/total` views;
 2. the **reference patch** — the stored per-point patch bitmap when the recon
-   carries one (the un-blended RGB patch, with the bitmap's alpha channel shown
-   as a grayscale tile beside it), otherwise the cross-view consensus (the mean
+   carries one with a texel whose alpha is above `0` (the un-blended RGB
+   patch, a texel whose alpha is `0` drawn black whatever its colour bytes
+   hold, since it carries no colour, with the bitmap's alpha channel shown as
+   a grayscale tile beside it), otherwise the cross-view consensus (the mean
    of the point's per-view core patches at the surfel orientation);
 3. the **observation strip** — one tile per observing view, the point's oriented
    surfel projected into that view, padded with surrounding context and a border

@@ -319,8 +319,8 @@ The column, the *Size* dropdown and the texture cache are in
   a crop's texels off the photograph (§ "The Crop column"). It is not Track
   View's per-row *Patch* tile, which is rendered again from each
   observation's own photograph. A point whose bitmap
-  is all zero, which is how a point with no stored patch is written, shows
-  *no patch*.
+  has no texel with colour (none with alpha above `0`), such as the all-zero
+  bitmap a point with no stored patch is written with, shows *no patch*.
 - **It is offered only when the reconstruction's points carry a patch
   bitmap** (`EditedReconstruction::has_patch_bitmaps`), stored or rendered by
   the open for display. A reconstruction with neither, the usual case for a

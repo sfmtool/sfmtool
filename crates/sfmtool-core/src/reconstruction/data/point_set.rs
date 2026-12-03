@@ -52,15 +52,26 @@ impl ObservationSource {
 }
 
 /// Whether one point's row of `patch_bitmaps_y_x_rgba`, `(R, R, channels)`,
-/// stores a patch. A point with no stored patch is written as an all-zero row,
-/// so any nonzero byte means a patch is there.
+/// stores a patch: some texel of it carries colour. A point with no stored
+/// patch is written as an all-zero row. With two or four channels the last is
+/// the alpha, and a texel whose alpha is `0` carries no colour whatever its
+/// colour bytes hold, so a row is a patch where some alpha is above `0`; with
+/// one or three, where some byte is nonzero.
 ///
 /// The one definition of that rule: what the viewer draws as a surfel, what a
 /// Track Table *Patch* cell and Track View's header show, and which points a
 /// web export draws as patches all read it. The frame half of the rule is
 /// [`patch_frame_is_stored`](super::patch_frame_is_stored).
 pub fn patch_bitmap_is_stored(bitmap: ndarray::ArrayView3<'_, u8>) -> bool {
-    bitmap.iter().any(|&b| b != 0)
+    let channels = bitmap.shape()[2];
+    if channels == 2 || channels == 4 {
+        bitmap
+            .index_axis(ndarray::Axis(2), channels - 1)
+            .iter()
+            .any(|&a| a > 0)
+    } else {
+        bitmap.iter().any(|&b| b != 0)
+    }
 }
 
 /// The 3D points, the tracks that observe them, and every column measured per

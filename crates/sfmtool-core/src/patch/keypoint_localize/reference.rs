@@ -33,6 +33,13 @@
 //! peak and every score are read through the surface, over the texels both
 //! renders show. See `specs/core/reconstruction/add-image-to-tracks.md` §
 //! "Through a measured patch surface".
+//!
+//! A stored bitmap's texels whose alpha is `0` carry no colour and take no
+//! part for any point: on the flat square, a stored bitmap with such a texel
+//! in the window is searched over its texels with colour, and the new view's
+//! and each reference's ZNCC against it are read over those texels. See
+//! `specs/core/reconstruction/add-image-to-tracks.md` § "What happens to one
+//! point".
 
 use std::borrow::BorrowMut;
 
@@ -53,7 +60,7 @@ use crate::patch::normal_refine::{
     build_support, znormalize_into_kept, ProjectedImage, Sampler, Support, MIN_MASK_PIXELS,
 };
 use crate::patch::reference_view::ReferenceViewOptions;
-use crate::patch::stored_bitmap::BitmapSurface;
+use crate::patch::stored_bitmap::{colours_whole_support, texel_has_colour, BitmapSurface};
 use crate::progress::Progress;
 
 /// Below this windowed norm² a channel of one core is flat and contributes `0`
@@ -110,8 +117,10 @@ pub struct TrackReferences {
     /// as the search reads it, parallel to [`Self::references`]. The reference
     /// observation reads exactly `1.0` where the template is its render. No
     /// bar of Add Image to Tracks reads it; it reads its own blur-matched
-    /// scores. Where the references were read through their surfaces, it is
-    /// read over the texels both the reference and the template show.
+    /// scores. Where the references were read through their surfaces, or the
+    /// template is a stored bitmap with a texel of the window that carries no
+    /// colour, it is read over the texels both the reference and the template
+    /// show.
     pub zncc: Vec<f64>,
     /// The pairwise ZNCC between references, row-major `n × n` with `1.0` on the
     /// diagonal; where the references were read through their surfaces, each
@@ -128,8 +137,9 @@ pub struct TrackReferences {
     /// The template, never blurred, over [`Self::template_support`].
     template: Template,
     /// The texels of the window the template shows, which the search reads
-    /// it over: the whole window, or, through a measured surface, the texels
-    /// with colour.
+    /// it over: the whole window, or, through a measured surface or for a
+    /// stored bitmap with a texel of the window that carries no colour, the
+    /// texels with colour.
     template_support: Support,
     /// The `R×R` RGBA bitmap the template was read from, where it is a stored
     /// bitmap.
@@ -141,6 +151,11 @@ pub struct TrackReferences {
     /// then read through their surfaces and the template over the texels it
     /// shows.
     on_surface: bool,
+    /// Whether the template is read over the texels it shows rather than the
+    /// whole window: the references were read through their surfaces, or the
+    /// template is a stored bitmap with a texel of the window that carries no
+    /// colour.
+    template_masked: bool,
     /// The reference observation's surface, where the template is its render
     /// through it.
     anchor_surface: Option<BitmapSurface>,
@@ -252,8 +267,10 @@ impl TrackReferences {
     /// observation's render through its surface shows. The pairwise ZNCCs and
     /// each reference's ZNCC against the template are read over the texels
     /// both renders show. Where it gives none, everything is read on the flat
-    /// square over the whole window. The reference-view rule's pick ranks the
-    /// flat tiles either way.
+    /// square over the whole window, but for a stored bitmap template with a
+    /// texel of the window whose alpha is `0`: it is read over its texels with
+    /// colour, and each reference's ZNCC against it over those texels. The
+    /// reference-view rule's pick ranks the flat tiles either way.
     ///
     /// # Errors
     ///
@@ -401,23 +418,38 @@ impl TrackReferences {
         let cn = kept * n;
         let cores: Vec<Vec<f32>> = (0..views_n).map(|v| xs[v * cn..][..cn].to_vec()).collect();
 
+        // Whether a stored bitmap template is read over the texels it shows
+        // rather than the whole window: where the references are read through
+        // their surfaces, or a texel of the window carries no colour.
+        let reads_bitmap_shown = |b: &[u8]| on_surface || !colours_whole_support(b, &support);
         // The template: the stored bitmap, else the bitmap the point would
         // store, rendered from the references at their keypoints. Through a
-        // measured surface, over the texels it shows.
+        // measured surface, over the texels it shows. A stored bitmap shows
+        // its texels with colour, and is read over them alone wherever a
+        // texel of the window carries none.
         let stored = bitmap.and_then(|b| {
             if b.len() != r * r * 4 {
                 return None;
             }
+            let shown: Vec<bool> = (0..r * r).map(|p| texel_has_colour(b, p)).collect();
+            let raw = (0..3)
+                .flat_map(|c| {
+                    let shown = &shown;
+                    support.pixels.iter().map(move |&p| {
+                        if shown[p] {
+                            f32::from(b[p * 4 + c])
+                        } else {
+                            0.0
+                        }
+                    })
+                })
+                .collect();
             let core = ShownCore {
                 channels: 3,
-                raw: (0..3)
-                    .flat_map(|c| support.pixels.iter().map(move |&p| f32::from(b[p * 4 + c])))
-                    .collect(),
-                shown: (0..r * r)
-                    .map(|p| !on_surface || b[p * 4 + 3] > 0)
-                    .collect(),
+                raw,
+                shown,
             };
-            let (template, template_support) = if on_surface {
+            let (template, template_support) = if reads_bitmap_shown(b) {
                 let (part, raw) = core.over_shown(&support);
                 if part.pixels.len() < MIN_MASK_PIXELS {
                     return None;
@@ -496,12 +528,13 @@ impl TrackReferences {
             };
         let rendered_from =
             |v: usize| template_kind == TemplateKind::ReferenceObservation && reference == Some(v);
+        let template_masked = on_surface || bitmap.as_deref().is_some_and(reads_bitmap_shown);
 
         let zncc = (0..views_n)
             .map(|v| {
                 if rendered_from(v) {
                     1.0
-                } else if on_surface {
+                } else if template_masked {
                     shared_zncc(&template_core, &shown_cores[v], &template.mask, &support)
                 } else {
                     let (ch, raw) = &raws[v];
@@ -544,6 +577,7 @@ impl TrackReferences {
             bitmap,
             anchor,
             on_surface,
+            template_masked,
             anchor_surface,
             shown_cores,
             template_core,
@@ -841,6 +875,9 @@ impl TrackReferences {
     /// has one, or the references were read through theirs, the core is
     /// rendered through it over the texels it shows, and each ZNCC is read
     /// over the texels both renders show (`NaN` where fewer than eight are).
+    /// On the flat square, the ZNCC against a stored bitmap template with a
+    /// texel of the window that carries no colour is read over its texels
+    /// with colour.
     /// `Ok(None)` when the slide refuses the keypoint (`seed_frame`), the core
     /// leaves the frame (or the surface) or its tile is too large to allocate.
     ///
@@ -930,15 +967,25 @@ impl TrackReferences {
         if !extract_core(&tile, &self.support, r, 0, 0, &mut raw) {
             return Ok(None);
         }
-        let against_template =
-            znorm_masked(&raw, tile.channels, &self.template.mask, &self.support);
-        let zncc = masked_zncc(&against_template, &self.template.values, n);
         let against_cores = znorm_masked(&raw, tile.channels, &self.core_mask, &self.support);
         let pair_zncc = self
             .cores
             .iter()
             .map(|core| masked_zncc(&against_cores, core, n))
             .collect();
+        let zncc = if self.template_masked {
+            let core = ShownCore::whole(tile.channels, raw, r);
+            shared_zncc(
+                &self.template_core,
+                &core,
+                &self.template.mask,
+                &self.support,
+            )
+        } else {
+            let against_template =
+                znorm_masked(&raw, tile.channels, &self.template.mask, &self.support);
+            masked_zncc(&against_template, &self.template.values, n)
+        };
         Ok(Some(ViewScore { zncc, pair_zncc }))
     }
 }

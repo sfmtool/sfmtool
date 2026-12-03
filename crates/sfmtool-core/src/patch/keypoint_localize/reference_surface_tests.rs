@@ -7,8 +7,9 @@
 //! the references, views 0 to 2, with view 0 the reference observation.
 //! Through the true surface the new view lands on its true keypoint where the
 //! flat square misses it, and a template texel with no colour (alpha `0` in a
-//! stored bitmap, or excluded or unseen by the reference observation) takes
-//! no part in the search, the step or the scores.
+//! stored bitmap, through the surface or on the flat square, or excluded or
+//! unseen by the reference observation) takes no part in the search, the
+//! step or the scores.
 
 use super::*;
 use crate::camera::image::ImageU8Pyramid;
@@ -245,11 +246,10 @@ fn a_new_view_lands_on_its_true_keypoint_through_the_surface() {
     assert!(through.zncc > flat.zncc, "{} {}", through.zncc, flat.zncc);
 }
 
-/// Through the surface, a stored bitmap's texels with alpha `0` carry no
-/// colour, whether the reference observation does not see them or they are
-/// excluded: whatever their colour bytes hold, the search, the step and the
-/// scores are the same. On the flat square the bitmap's alpha is not read,
-/// so the same bytes move the view.
+/// A stored bitmap's texels with alpha `0` carry no colour, through the
+/// surface, whether the reference observation does not see them or they are
+/// excluded, and on the flat square: whatever their colour bytes hold, the
+/// search, the step and the scores are the same as with those bytes `0`.
 #[test]
 fn a_stored_bitmaps_texels_with_alpha_0_take_no_part() {
     let scene = Scene::new();
@@ -288,7 +288,7 @@ fn a_stored_bitmaps_texels_with_alpha_0_take_no_part() {
     let through = |b: &[u8]| place(&scene, Some(b), |_| Some(&excluded), Some(&excluded));
     assert_eq!(through(&bitmap), through(&paint(&bitmap)));
     let flat = |b: &[u8]| place(&scene, Some(b), |_| None, None);
-    assert_ne!(flat(&bitmap).refined, flat(&paint(&bitmap)).refined);
+    assert_eq!(flat(&bitmap), flat(&paint(&bitmap)));
 }
 
 /// Through the surface, the texels the reference observation's render does
@@ -316,4 +316,60 @@ fn texels_the_reference_does_not_show_take_no_part() {
         place(&scene, None, |_| Some(&whole), Some(&whole)).refined,
         place(&painted, None, |_| Some(&whole), Some(&whole)).refined,
     );
+}
+
+/// On the flat square, a stored bitmap with texels at alpha `0` is read over
+/// its texels with colour, and a reference scored at its own keypoint
+/// ([`TrackReferences::score`]) reads the ZNCC against it that the build read
+/// ([`TrackReferences::zncc`]), bit for bit, over those same texels.
+#[test]
+fn a_reference_scores_against_a_bitmap_with_colourless_texels_as_it_was_read() {
+    let scene = Scene::new();
+    let bitmap = stored_bitmap(&scene, &with_left_excluded());
+    assert!((0..(RES * RES) as usize).any(|k| bitmap[k * 4 + 3] == 0));
+    let views = scene.views();
+    let truth = truth(&views);
+    let p = params();
+    let patch = patch();
+    let progress = Progress::none();
+    let built = TrackReferences::build(
+        &patch,
+        &views,
+        &mut [0u32, 1, 2]
+            .iter()
+            .map(|&v| {
+                (
+                    v,
+                    crate::camera::sampler::test_regions(views[v as usize].source),
+                )
+            })
+            .collect::<Vec<_>>(),
+        &truth[..3],
+        Some(0),
+        Some(&bitmap),
+        |_| None,
+        &p,
+        &progress,
+    )
+    .unwrap()
+    .expect("three textured references");
+    assert_eq!(built.template_kind, TemplateKind::StoredBitmap);
+    for (k, &v) in built.references.iter().enumerate() {
+        let view = &views[v as usize];
+        let mut regions = crate::camera::sampler::test_regions(view.source);
+        let score = built
+            .score(
+                &patch,
+                view,
+                &mut regions,
+                None,
+                truth[v as usize],
+                &p,
+                &progress,
+            )
+            .unwrap()
+            .expect("the reference scores");
+        assert!(built.zncc[k].is_finite(), "reference {k}");
+        assert_eq!(score.zncc, built.zncc[k], "reference {k}");
+    }
 }
