@@ -1055,7 +1055,7 @@ pub struct PatchSurfaceRenderOptions {
     pub height: usize,
     pub pixel_scale: f64,   // canvas pixels per photograph pixel
     pub patch_scale: f64,   // factor on each patch's half-extent vectors
-    pub colour: bool,       // read the stored bitmap at each hit
+    pub color: bool,        // read the stored bitmap at each hit
     pub both_sides: bool,   // also count hits from below
 }
 pub struct PatchSurfaceRender {
@@ -1064,7 +1064,7 @@ pub struct PatchSurfaceRender {
     pub distances: Vec<f32>,
     pub points: Vec<usize>,
     pub normals: Vec<[f32; 3]>,
-    pub colours: Vec<[f32; 3]>, // RGB 0..255; empty without colour
+    pub colors: Vec<[f32; 3]>,  // RGB 0..255; empty without color
     pub alphas: Vec<f32>,       // 0..1; empty without colour
 }
 pub fn render_patch_surfaces(
@@ -1100,13 +1100,16 @@ pixel shows them.
   own intrinsics (`pixel_to_ray`), so a distorted or fisheye camera is
   followed pixel by pixel. Each patch's box, its square extruded over its
   padded height range, is projected at nine points along each edge to find the
-  pixels it may cover, and a patch with a point of its box that does not
-  project is not drawn.
+  pixels it may cover. A patch none of whose box projects is not drawn. One
+  whose box projects only in part (part of it behind a perspective camera, or
+  outside a lens model's range), or whose box reaches over the whole canvas,
+  may be seen at any pixel, so every such patch is marched in one pass over
+  the canvas that unprojects each pixel's ray once for all of them.
 - **The march.** Each ray is taken into the patch's coordinates by the inverse
   of the frame `[u, v, e·n]`, scaled by `patch_scale`, clipped to the box in
   `f64`, and marched from where it enters with
   [`march_patch_surface`](../reconstruction/patch-surface.md#marching-a-ray-through-the-surface).
-  With `colour`, a texel whose bitmap alpha is `0` is a hole the ray passes
+  With `color`, a texel whose bitmap alpha is `0` is a hole the ray passes
   through, as it is in the viewer; without it only the excluded texels are.
   With `both_sides`, the surface mirrored through `h = 0` is marched too, and
   the nearer of the two hits kept, so the surface is seen from behind as a
@@ -1114,7 +1117,7 @@ pixel shows them.
 - **What a hit carries.** The distance from the camera centre, which orders
   hits along one ray in any camera model; the surface's unit normal from
   `PatchSurfaceHeights::slope_at`, on the side the frame's normal points to;
-  and with `colour` the bitmap at the hit, read as the viewer's `patch_texel`
+  and with `color` the bitmap at the hit, read as the viewer's `patch_texel`
   reads it: the bilinear blend of the four texels around the hit that carry
   colour, divided by their weight, alpha blended the same way. That blend is
   `f32`: four 8-bit samples need under three significant digits.
@@ -1125,13 +1128,12 @@ pixel shows them.
 An image whose pose is not finite shows nothing. The render reports the count
 of patches marched to `progress` and stops with `Cancelled` when cancelled;
 on the four ground truths with their points measured by the masked-plane
-normal, on 32 threads, the median photograph at its own size takes 0.02 s on
-kerry_park (480 × 480), 0.04 s on seattle_backyard, 0.08 s on seoul_bull and
-3.2 s on dino_dog_toy (2040 × 1536), and at a `pixel_scale` of 3 from 0.15 s
-to 26 s; a patch whose box reaches behind the camera has every pixel of the
-canvas marched. `PatchSurfaceRenderError` refuses an image past the images, an
-empty canvas or one with more pixels than an index holds, a scale that is not
-finite and above `0`, `colour` with no stored bitmaps, and inconsistent patch
+normal, on 32 threads, the median of the first eight photographs at their own
+size takes 0.02 s on kerry_park (480 × 480) and seoul_bull, 0.05 s on
+seattle_backyard and 0.4 s on dino_dog_toy (2040 × 1536), and at a
+`pixel_scale` of 3 from 0.17 s to 3.5 s. `PatchSurfaceRenderError` refuses an
+image past the images, an empty canvas or one with more pixels than an index holds, a scale that is not
+finite and above `0`, `color` with no stored bitmaps, and inconsistent patch
 frame columns. Python calls it as `SfmrReconstruction.render_patch_surfaces`,
 which returns a dict of read-only arrays, and
 [`sfm render-patches`](../../cli/visualization/render-patches-command.md#measured-patch-surfaces)

@@ -1653,3 +1653,25 @@ fn slope_at_is_the_derivative_of_height_at() {
     // Off the surface there is no slope.
     assert_eq!(heights.slope_at(1.2, 0.0), None);
 }
+
+/// On the outermost texel centres, where the clamped reading meets the
+/// interpolated one, `slope_at` takes the side of the higher `s` and of the
+/// lower `t`: inside the centres on the left and top edges, outside them
+/// (flat) on the right and bottom edges.
+#[test]
+fn slope_at_takes_the_higher_s_and_lower_t_side_on_the_outermost_centres() {
+    const R: usize = 4;
+    // h = 0.1 x + 0.2 y at texel (y, x): rising along s and falling along t.
+    let codes: Vec<i8> = (0..R * R)
+        .map(|i| encode_patch_height(0.1 * (i % R) as f64 + 0.2 * (i / R) as f64).unwrap())
+        .collect();
+    let heights = PatchSurfaceHeights::from_codes(&codes, R).unwrap();
+    let edge = 1.0 - 1.0 / R as f64;
+    let [ds, dt] = heights.slope_at(-edge, edge).unwrap();
+    assert!(
+        ds > 0.1 && dt < -0.2,
+        "{ds}, {dt} on the left and top centres"
+    );
+    let [ds, dt] = heights.slope_at(edge, -edge).unwrap();
+    assert_eq!([ds, dt], [0.0, 0.0], "on the right and bottom centres");
+}

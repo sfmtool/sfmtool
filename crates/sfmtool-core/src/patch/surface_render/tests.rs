@@ -128,11 +128,11 @@ fn scene(patches: &[Patch]) -> SfmrReconstruction {
     recon
 }
 
-fn options(colour: bool) -> PatchSurfaceRenderOptions {
+fn options(color: bool) -> PatchSurfaceRenderOptions {
     PatchSurfaceRenderOptions {
         width: SIDE,
         height: SIDE,
-        colour,
+        color,
         ..PatchSurfaceRenderOptions::default()
     }
 }
@@ -199,19 +199,19 @@ fn the_render_hits_where_height_at_puts_the_surface_with_holes() {
     // columns 4 and 5, has no colour.
     patch.codes[9] = PATCH_HEIGHT_EXCLUDED;
     patch.codes[30] = PATCH_HEIGHT_EXCLUDED;
-    let no_colour = [36, 37, 44, 45];
-    for &i in &no_colour {
+    let no_color = [36, 37, 44, 45];
+    for &i in &no_color {
         patch.alphas[i] = 0;
     }
     let codes = patch.codes.clone();
     let recon = scene(&[patch]);
 
-    for colour in [true, false] {
-        let out = render(&recon, &options(colour));
+    for color in [true, false] {
+        let out = render(&recon, &options(color));
         assert_eq!(out.surface_points, [0]);
         let mut read = codes.clone();
-        if colour {
-            for &i in &no_colour {
+        if color {
+            for &i in &no_color {
                 read[i] = PATCH_HEIGHT_EXCLUDED;
             }
         }
@@ -250,15 +250,15 @@ fn the_render_hits_where_height_at_puts_the_surface_with_holes() {
         };
         let texels: Vec<usize> = (0..out.pixels.len()).map(ray_texel).collect();
         assert!(!texels.contains(&9) && !texels.contains(&30));
-        let in_block = texels.iter().filter(|t| no_colour.contains(t)).count();
-        if colour {
+        let in_block = texels.iter().filter(|t| no_color.contains(t)).count();
+        if color {
             assert_eq!(in_block, 0, "a colour render hits a texel with no colour");
-            assert_eq!(out.colours.len(), out.pixels.len());
+            assert_eq!(out.colors.len(), out.pixels.len());
             // Each hit's colour blends only coloured texels, so its alpha is 1.
             assert!(out.alphas.iter().all(|&a| (a - 1.0).abs() < 1e-6));
         } else {
             assert!(in_block > 4, "the render without colour misses the block");
-            assert!(out.colours.is_empty() && out.alphas.is_empty());
+            assert!(out.colors.is_empty() && out.alphas.is_empty());
         }
     }
 }

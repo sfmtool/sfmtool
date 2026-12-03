@@ -114,17 +114,25 @@ same march.
   with the point's colour.
 - **Occlusion.** Each pixel keeps the nearest surface its ray meets, so
   measured surfaces occlude one another correctly. Against the flat squares
-  the surfaces are ordered by distance from the camera centre at each pixel:
-  as the painter's order reaches a square, a surface hit farther than the
-  square at a pixel is composited first and the square painted over it, and a
-  square farther than a hit already composited is not painted there. A
-  square's distance at a pixel is that of the place on the square the pixel
-  shows, through the homography the square is drawn by.
+  the surfaces are ordered by distance from the camera centre at each pixel a
+  square paints: as the painter's order reaches a square, a surface hit
+  farther than the square there is composited first and the square painted
+  over it, and a square farther than a hit already composited is not painted
+  there, since it can no longer be put under the hit. A square's distance at a
+  pixel is that of the place on the square the pixel shows, through the
+  homography the square is drawn by. Where the painter's order of two squares
+  is wrong at a pixel and a hit lies between them, a farther square behind a
+  hit that is not opaque is therefore left out there rather than shown
+  through it.
 - **Pixels.** A surface's pixels follow the camera model ray by ray, so on a
   distorted or fisheye camera it follows the lens within the patch, where a
   square is a straight-edged quad. Canvas pixel `(x, y)` is the ray through
   the photograph's point `((x + ½) / upscale, (y + ½) / upscale)`, with pixel
-  centres at `½`.
+  centres at `½` as everywhere else in sfmtool. A square is drawn by OpenCV,
+  whose pixel `(x, y)` is at `(x, y)` in the projected coordinates, half a
+  canvas pixel up and left of where the surfaces put it; the squares keep that
+  so that a file with no measured surface renders as it always has, and an
+  image that holds both can show seams of half a canvas pixel between them.
 - **Back faces.** With `--backface-cull`, a ray that meets a surface from
   below, the side its normal points away from, passes through it, as in the
   viewer, so a measured patch is culled part by part rather than by its

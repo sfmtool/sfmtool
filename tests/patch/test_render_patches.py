@@ -472,20 +472,20 @@ class TestMeasuredSurfaces:
 
     def test_the_binding_refuses_bad_input(self, demo):
         recon = _surfaced(demo, measured=[0], height=lambda s, t: 0.3 * s)
-        hits = recon.render_patch_surfaces(0, width=64, height=48, colour=True)
+        hits = recon.render_patch_surfaces(0, width=64, height=48, color=True)
         assert set(hits) == {
             "surface_points",
             "pixels",
             "distances",
             "points",
             "normals",
-            "colours",
+            "colors",
             "alphas",
         }
         assert hits["pixels"].dtype == np.int64 and hits["normals"].dtype == np.float32
         assert not hits["pixels"].flags.writeable
         plain = recon.render_patch_surfaces(0, width=64, height=48)
-        assert plain["colours"] is None and plain["alphas"] is None
+        assert plain["colors"] is None and plain["alphas"] is None
         with pytest.raises(IndexError):
             recon.render_patch_surfaces(recon.image_count, width=64, height=48)
         with pytest.raises(ValueError, match="at least 1 x 1"):
@@ -494,7 +494,118 @@ class TestMeasuredSurfaces:
             recon.render_patch_surfaces(0, width=64, height=48, pixel_scale=-1.0)
         no_bitmaps = recon.clone_with_changes(patch_bitmaps=None)
         with pytest.raises(ValueError, match="bitmaps"):
-            no_bitmaps.render_patch_surfaces(0, width=64, height=48, colour=True)
+            no_bitmaps.render_patch_surfaces(0, width=64, height=48, color=True)
+
+
+class TestSquaresAgainstASurfaceHit:
+    """``_render_image``'s ordering of flat squares against a measured
+    surface's hits, on a 64 x 64 pinhole camera at the origin looking down
+    ``-z``, with one hit given in place of ``render_patch_surfaces``.
+
+    Square B is tilted, from 2 m away on the right to 10 m on the left, so the
+    painter's order, by mean depth, paints it before square C, flat at 4 m,
+    though at the right of the canvas B is the nearer of the two."""
+
+    _BG, _B, _C, _HIT = (100, 100, 100), (0, 0, 200), (0, 200, 0), (200, 0, 0)
+
+    def _render(self, tmp_path, pixel, distance, alpha):
+        from sfmtool.fileio import write_image_rgb
+        from sfmtool.geometry import CameraIntrinsics
+        from sfmtool.visualization._patch_renderer import (
+            _normal_to_rgb,
+            _quad_corners,
+            _render_image,
+        )
+
+        image = tmp_path / "bg.png"
+        write_image_rgb(image, np.full((64, 64, 3), self._BG, np.uint8))
+        cam = CameraIntrinsics(
+            "PINHOLE",
+            64,
+            64,
+            {
+                "focal_length_x": 100.0,
+                "focal_length_y": 100.0,
+                "principal_point_x": 32.0,
+                "principal_point_y": 32.0,
+            },
+        )
+        centers = np.array([[0.0, 0.0, -6.0], [1.0, -0.5, -4.0]])
+        u_vec = np.array([[0.6, 0.0, 4.0], [0.6, 0.0, 0.0]])
+        v_vec = np.array([[0.0, 0.5, 0.0], [0.0, 0.6, 0.0]])
+        normals = np.cross(u_vec, v_vec)
+        normals /= np.linalg.norm(normals, axis=1)[:, None]
+        x, y = pixel
+        hit = {
+            "surface_points": np.array([2]),
+            "pixels": np.array([y * 64 + x]),
+            "distances": np.array([distance], np.float32),
+            "points": np.array([2]),
+            "normals": np.array([[0.0, 0.0, 1.0]], np.float32),
+            "colors": None,
+            "alphas": None,
+        }
+        canvas, _ = _render_image(
+            cam,
+            np.array([1.0, 0.0, 0.0, 0.0]),
+            np.zeros(3),
+            image,
+            _quad_corners(centers, u_vec, v_vec),
+            centers,
+            normals,
+            _normal_to_rgb(normals),
+            np.array([0, 1]),
+            np.array([self._B, self._C], np.uint8),
+            None,
+            np.ones(2),
+            mode="flat",
+            border=False,
+            border_color=(0, 255, 0),
+            border_thickness=1,
+            alpha=alpha,
+            opaque_threshold=None,
+            upscale=1.0,
+            backface_cull=False,
+            surfaces=lambda w, h: hit,
+            point_colors=np.array([self._B, self._C, self._HIT], np.uint8),
+            u_vec=u_vec,
+            v_vec=v_vec,
+        )
+        return canvas[y, x]
+
+    @staticmethod
+    def _distance(pixel, center, u, v):
+        """The distance from the camera to the plane of a square along the
+        ray of ``pixel``, whose centre is at integer coordinates."""
+        d = np.array([(pixel[0] - 32) / 100, -(pixel[1] - 32) / 100, -1.0])
+        n = np.cross(u, v)
+        return float(n @ np.asarray(center) / (n @ d) * np.linalg.norm(d))
+
+    def test_a_square_behind_a_hit_a_nearer_square_brought_forward_stays_hidden(
+        self, tmp_path
+    ):
+        """At a pixel where B is nearer than the hit and C farther, B brings
+        the hit forward before C is painted; C must then stay hidden, so B
+        shows."""
+        pixel = (55, 32)
+        near = self._distance(pixel, [0, 0, -6], [0.6, 0, 4], [0, 0.5, 0])
+        far = self._distance(pixel, [1, -0.5, -4], [0.6, 0, 0], [0, 0.6, 0])
+        assert near < 3.0 < far
+        assert tuple(self._render(tmp_path, pixel, 3.0, 1.0)) == self._B
+
+    def test_a_square_brings_a_hit_forward_only_where_it_paints(self, tmp_path):
+        """At a pixel inside B's bounding box but off B, where B's plane is
+        nearer than a half-transparent hit and C farther, the hit is not
+        brought forward: C is painted and the hit over it, so C shows
+        through the hit."""
+        pixel = (58, 56)
+        near = self._distance(pixel, [0, 0, -6], [0.6, 0, 4], [0, 0.5, 0])
+        far = self._distance(pixel, [1, -0.5, -4], [0.6, 0, 0], [0, 0.6, 0])
+        assert near < 3.0 < far
+        got = self._render(tmp_path, pixel, 3.0, 0.5).astype(int)
+        # C at half over the grey, then the hit at half over that.
+        want = np.array([125, 75, 25])
+        assert np.abs(got - want).max() <= 1, got
 
 
 # =============================================================================

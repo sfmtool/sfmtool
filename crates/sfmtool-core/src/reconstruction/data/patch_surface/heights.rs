@@ -175,9 +175,11 @@ impl PatchSurfaceHeights {
         let gx = (s + 1.0) * half - 0.5;
         let gy = (1.0 - t) * half - 0.5;
         let (fx, fy) = (gx.clamp(0.0, top), gy.clamp(0.0, top));
-        // ∂fx/∂s and ∂fy/∂t, zero where the reading is clamped.
-        let dfx_ds = if gx > 0.0 && gx < top { half } else { 0.0 };
-        let dfy_dt = if gy > 0.0 && gy < top { -half } else { 0.0 };
+        // ∂fx/∂s and ∂fy/∂t, zero where the reading is clamped. On the
+        // outermost centres the side of higher s (higher gx) and of lower t
+        // (higher gy) is taken, as on every other line between cells.
+        let dfx_ds = if (0.0..top).contains(&gx) { half } else { 0.0 };
+        let dfy_dt = if (0.0..top).contains(&gy) { -half } else { 0.0 };
         let (x0, y0) = (
             (fx.floor() as usize).min(r - 2),
             (fy.floor() as usize).min(r - 2),

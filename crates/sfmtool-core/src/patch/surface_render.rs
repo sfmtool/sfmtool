@@ -61,7 +61,7 @@ pub struct PatchSurfaceRenderOptions {
     /// Whether to read each hit's colour from the point's stored bitmap. A
     /// texel whose alpha is `0` carries no colour, so the ray then passes
     /// through it as through an excluded texel. Needs stored bitmaps.
-    pub colour: bool,
+    pub color: bool,
     /// Whether a ray also meets a surface from below, the side its normal
     /// points away from. With `false` only a hit from above counts, as in the
     /// viewer, and a ray passes through the surface's underside.
@@ -77,7 +77,7 @@ impl Default for PatchSurfaceRenderOptions {
             height: 480,
             pixel_scale: 1.0,
             patch_scale: 1.0,
-            colour: true,
+            color: true,
             both_sides: false,
         }
     }
@@ -106,10 +106,10 @@ pub struct PatchSurfaceRender {
     pub normals: Vec<[f32; 3]>,
     /// The bitmap's colour at the hit, RGB in `0` to `255`: the bilinear
     /// blend of the texels around it that carry colour, divided by their
-    /// weight. Empty unless [`PatchSurfaceRenderOptions::colour`].
-    pub colours: Vec<[f32; 3]>,
+    /// weight. Empty unless [`PatchSurfaceRenderOptions::color`].
+    pub colors: Vec<[f32; 3]>,
     /// The bitmap's alpha at the hit, `0` to `1`, blended as
-    /// [`Self::colours`] is. Empty unless [`PatchSurfaceRenderOptions::colour`].
+    /// [`Self::colors`] is. Empty unless [`PatchSurfaceRenderOptions::color`].
     pub alphas: Vec<f32>,
 }
 
@@ -177,7 +177,7 @@ struct Hit {
     distance: f32,
     point: usize,
     normal: [f32; 3],
-    colour: [f32; 3],
+    color: [f32; 3],
     alpha: f32,
 }
 
@@ -222,7 +222,7 @@ pub fn render_patch_surfaces(
                 images,
             })?;
     let bitmaps = recon.point_set.patch_bitmaps_y_x_rgba.as_deref();
-    if options.colour && bitmaps.is_none() {
+    if options.color && bitmaps.is_none() {
         return Err(PatchSurfaceRenderError::NoBitmaps);
     }
     let patches = marched_patches(recon, options)?;
@@ -246,21 +246,58 @@ pub fn render_patch_surfaces(
         bitmaps,
     };
 
+    // A patch whose box reaches over the whole canvas is marched in one pass
+    // over the canvas with the others like it, so each pixel's ray is
+    // unprojected once rather than once per such patch.
+    let boxes: Vec<Option<[usize; 4]>> = patches.iter().map(|p| view.pixel_box(p)).collect();
+    let canvas = [0, 0, options.width, options.height];
+    let (whole, boxed): (Vec<usize>, Vec<usize>) = (0..patches.len())
+        .filter(|&i| boxes[i].is_some())
+        .partition(|&i| boxes[i] == Some(canvas));
     let counter = PatchCounter::new(patches.len(), None::<&AtomicUsize>, progress);
-    let per_patch: Vec<Option<Vec<Hit>>> = patches
+    // A patch whose box is off the canvas or does not project is done.
+    for _ in boxes.iter().filter(|b| b.is_none()) {
+        counter.finished();
+    }
+    let per_patch: Vec<Option<Vec<Hit>>> = boxed
         .par_iter()
-        .map(|patch| {
+        .map(|&i| {
             if progress.is_cancelled() {
                 return None;
             }
-            let hits = view.march(patch);
+            let hits = boxes[i].map_or_else(Vec::new, |b| view.march(&patches[i], b));
             counter.finished();
             Some(hits)
         })
         .collect();
+    let per_row: Vec<Option<Vec<Hit>>> = if whole.is_empty() {
+        Vec::new()
+    } else {
+        (0..options.height)
+            .into_par_iter()
+            .map(|y| {
+                if progress.is_cancelled() {
+                    return None;
+                }
+                let mut hits = Vec::new();
+                for x in 0..options.width {
+                    let ray = view.ray(x, y);
+                    hits.extend(
+                        whole
+                            .iter()
+                            .filter_map(|&i| view.hit(&patches[i], x, y, &ray)),
+                    );
+                }
+                Some(hits)
+            })
+            .collect()
+    };
+    for _ in &whole {
+        counter.finished();
+    }
     let mut hits: Vec<Hit> = Vec::new();
-    for patch_hits in per_patch {
-        hits.extend(patch_hits.ok_or(PatchSurfaceRenderError::Cancelled)?);
+    for part in per_patch.into_iter().chain(per_row) {
+        hits.extend(part.ok_or(PatchSurfaceRenderError::Cancelled)?);
     }
     // Nearest first within each pixel, ties to the lower point, so the
     // result does not depend on how the patches were split among threads.
@@ -276,8 +313,8 @@ pub fn render_patch_surfaces(
         render.distances.push(hit.distance);
         render.points.push(hit.point);
         render.normals.push(hit.normal);
-        if options.colour {
-            render.colours.push(hit.colour);
+        if options.color {
+            render.colors.push(hit.color);
             render.alphas.push(hit.alpha);
         }
     }
@@ -347,7 +384,7 @@ fn marched_patches(
         if stored_heights.is_flat() {
             continue;
         }
-        let codes: Vec<i8> = match (options.colour, bitmaps) {
+        let codes: Vec<i8> = match (options.color, bitmaps) {
             (true, Some(bitmaps)) => stored
                 .iter()
                 .zip(bitmaps.slice(ndarray::s![p, .., .., 3]).iter())
@@ -417,49 +454,52 @@ struct View<'a> {
 }
 
 impl View<'_> {
-    /// The hits of the pixels whose rays meet `patch`'s surface.
-    fn march(&self, patch: &MarchedPatch) -> Vec<Hit> {
-        let Some([x0, y0, x1, y1]) = self.pixel_box(patch) else {
-            return Vec::new();
-        };
+    /// The hits of the pixels in `[x0, y0, x1, y1)` whose rays meet
+    /// `patch`'s surface.
+    fn march(&self, patch: &MarchedPatch, [x0, y0, x1, y1]: [usize; 4]) -> Vec<Hit> {
         let mut hits = Vec::new();
-        let ps = self.options.pixel_scale;
-        let to_patch = |x: Vector3<f64>| patch.inverse * x;
-        let origin = to_patch(self.centre - patch.center.coords);
-        let r = patch.heights.resolution();
         for y in y0..y1 {
             for x in x0..x1 {
-                let ray_cam = self
-                    .camera
-                    .pixel_to_ray((x as f64 + 0.5) / ps, (y as f64 + 0.5) / ps);
-                let ray = self.rotation.transpose() * Vector3::from(ray_cam);
-                let d = to_patch(ray);
-                let Some(st) = march_both(patch, r, origin, d, self.options) else {
-                    continue;
-                };
-                let Some(slope) = patch.heights.slope_at(st.x, st.y) else {
-                    continue;
-                };
-                let world = patch.center.coords + patch.frame * st;
-                let distance = (world - self.centre).norm();
-                let u = patch.frame.column(0) + slope[0] * patch.frame.column(2);
-                let v = patch.frame.column(1) + slope[1] * patch.frame.column(2);
-                let n = u.cross(&v).normalize();
-                let (colour, alpha) = match (self.options.colour, self.bitmaps) {
-                    (true, Some(bitmaps)) => bitmap_colour(bitmaps, patch.point, r, st.x, st.y),
-                    _ => ([0.0; 3], 0.0),
-                };
-                hits.push(Hit {
-                    pixel: y * self.options.width + x,
-                    distance: distance as f32,
-                    point: patch.point,
-                    normal: [n.x as f32, n.y as f32, n.z as f32],
-                    colour,
-                    alpha,
-                });
+                hits.extend(self.hit(patch, x, y, &self.ray(x, y)));
             }
         }
         hits
+    }
+
+    /// The world direction of canvas pixel `(x, y)`'s ray.
+    fn ray(&self, x: usize, y: usize) -> Vector3<f64> {
+        let ps = self.options.pixel_scale;
+        let ray_cam = self
+            .camera
+            .pixel_to_ray((x as f64 + 0.5) / ps, (y as f64 + 0.5) / ps);
+        self.rotation.transpose() * Vector3::from(ray_cam)
+    }
+
+    /// The hit of canvas pixel `(x, y)`, whose ray has the world direction
+    /// `ray`, on `patch`'s surface, or `None` where it misses.
+    fn hit(&self, patch: &MarchedPatch, x: usize, y: usize, ray: &Vector3<f64>) -> Option<Hit> {
+        let r = patch.heights.resolution();
+        let origin = patch.inverse * (self.centre - patch.center.coords);
+        let d = patch.inverse * ray;
+        let st = march_both(patch, r, origin, d, self.options)?;
+        let slope = patch.heights.slope_at(st.x, st.y)?;
+        let world = patch.center.coords + patch.frame * st;
+        let distance = (world - self.centre).norm();
+        let u = patch.frame.column(0) + slope[0] * patch.frame.column(2);
+        let v = patch.frame.column(1) + slope[1] * patch.frame.column(2);
+        let n = u.cross(&v).normalize();
+        let (color, alpha) = match (self.options.color, self.bitmaps) {
+            (true, Some(bitmaps)) => bitmap_color(bitmaps, patch.point, r, st.x, st.y),
+            _ => ([0.0; 3], 0.0),
+        };
+        Some(Hit {
+            pixel: y * self.options.width + x,
+            distance: distance as f32,
+            point: patch.point,
+            normal: [n.x as f32, n.y as f32, n.z as f32],
+            color,
+            alpha,
+        })
     }
 
     /// The canvas pixels `[x0, y0, x1, y1)` whose rays may cross `patch`'s
@@ -587,7 +627,7 @@ fn march_both(
 /// of the four texels around it that carry colour (alpha above `0`), divided
 /// by their weight, as the viewer's `patch_texel` reads it. RGB in `0` to
 /// `255`, alpha in `0` to `1`; zero where no texel around it carries colour.
-fn bitmap_colour(
+fn bitmap_color(
     bitmaps: &ndarray::Array4<u8>,
     p: usize,
     r: usize,
