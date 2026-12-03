@@ -178,8 +178,20 @@ fn a_point_at_infinity_round_trips_and_holds_no_height() {
     assert!(data.validate().unwrap_err().contains("at infinity"));
     let heights = &mut data.patch_surface.as_mut().unwrap().height_codes_y_x;
     heights.mapv_inplace(|c| if c == PATCH_HEIGHT_EXCLUDED { c } else { 0 });
-    let back = parse_sfmr_patch(&sfmr_patch_to_string(&data).unwrap()).unwrap();
+    // A direction's normal is zero, so its confidence is 0 or null.
+    assert!(data
+        .validate()
+        .unwrap_err()
+        .contains("normal_confidence is 200 for a point at infinity"));
+    data.normal_confidence = Some(0);
+    let text = sfmr_patch_to_string(&data).unwrap();
+    let back = parse_sfmr_patch(&text).unwrap();
     assert_eq!(back.position_xyzw, [0.0, 0.6, 0.8, 0.0]);
+    assert_eq!(back.normal_confidence, Some(0));
+    let confident = edited_text(&data, |v| v["point"]["normal_confidence"] = 200.into());
+    assert!(invalid(&confident).contains("for a point at infinity"));
+    data.normal_confidence = None;
+    assert!(data.validate().is_ok());
     data.position_xyzw = [0.0; 4];
     assert!(data.validate().unwrap_err().contains("zero direction"));
 }

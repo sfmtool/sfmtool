@@ -221,6 +221,12 @@ impl SfmrPatchData {
                 "point.rms_reprojection_error_px is {rms}, not a finite value of at least 0"
             ));
         }
+        if let Some(c) = self.normal_confidence.filter(|&c| w == 0.0 && c != 0) {
+            return Err(format!(
+                "point.normal_confidence is {c} for a point at infinity, whose normal is zero; \
+                 it is 0 or null"
+            ));
+        }
         let (u, v) = (self.patch_u_halfvec_xyz, self.patch_v_halfvec_xyz);
         if !u.iter().chain(&v).all(|c| c.is_finite()) {
             return Err("patch_frame holds a NaN or infinite half-extent vector".to_string());
@@ -309,7 +315,9 @@ impl SfmrPatchData {
                 }
                 if excluded(y, x) && !px.is_nan() {
                     return Err(format!(
-                        "observation {k}'s texel_pixels_y_x_xy at texel ({y}, {x}) is \n                         [{px}, {py}], and the texel is excluded; an excluded texel lands on no \n                         pixel"
+                        "observation {k}'s texel_pixels_y_x_xy at texel ({y}, {x}) is \
+                         [{px}, {py}], and the texel is excluded; an excluded texel lands on no \
+                         pixel"
                     ));
                 }
             }
