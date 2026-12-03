@@ -1445,41 +1445,15 @@ fn a_measured_points_added_row_is_read_through_its_surface() {
     use crate::patch::stored_bitmap::{
         render_observation_tile, stored_bitmap_planes, BitmapScorer, BitmapSurface,
     };
-    use sfmtool_sfmr_format::{
-        encode_patch_height, PatchSurfaceColumns, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED,
-    };
 
     let points: Vec<(Point3<f64>, &[u32])> = grid_points().into_iter().map(|p| (p, FOUR)).collect();
     let mut cap = capture(&points);
     let column = stored_bitmaps(&cap, &points, Vector3::zeros());
     let r = column.shape()[1];
     cap.recon.point_set.patch_bitmaps_y_x_rgba = Some(std::sync::Arc::new(column.clone()));
-    // Every point with a patch surface; point 0 measured on the plane
-    // `h = 0.1·s` with a block of texels left out.
     let measured = 0;
-    let in_hole = |y: usize, x: usize| (9..13).contains(&y) && (4..8).contains(&x);
-    let set = &mut cap.recon.point_set;
-    let has = vec![true; set.points.len()];
-    let owners: Vec<u32> = set.tracks.iter().map(|t| t.point_index).collect();
-    let mut columns = PatchSurfaceColumns::default_rows(r, &has, &owners).unwrap();
-    columns.status[measured] = PatchSurfaceStatus::Measured.code();
-    for y in 0..r {
-        for x in 0..r {
-            let s = (2 * x + 1) as f64 / r as f64 - 1.0;
-            columns.height_codes_y_x[[measured, y, x]] = if in_hole(y, x) {
-                PATCH_HEIGHT_EXCLUDED
-            } else {
-                encode_patch_height(0.1 * s).unwrap()
-            };
-        }
-    }
-    for j in set.observation_offsets[measured]..set.observation_offsets[measured + 1] {
-        for i in (0..r * r).filter(|&i| in_hole(i / r, i % r)) {
-            columns.visibility_y_x_bits[[j, i / 8]] &= !(1 << (i % 8));
-        }
-    }
-    set.patch_surface = Some(std::sync::Arc::new(columns));
-    set.validate_patch_surface().unwrap();
+    with_point_0_measured(&mut cap.recon.point_set, r);
+    let set = &cap.recon.point_set;
     let surface = BitmapSurface::of_new_observation(set, measured).unwrap();
     assert_eq!(
         surface.visible.iter().filter(|&&v| !v).count(),
@@ -1566,4 +1540,137 @@ fn a_measured_points_added_row_is_read_through_its_surface() {
             }
         }
     }
+}
+
+/// The texels of the block [`with_point_0_measured`] leaves out of point 0's
+/// patch, at row `y` and column `x` of a 24-texel grid.
+fn in_hole(y: usize, x: usize) -> bool {
+    (9..13).contains(&y) && (4..8).contains(&x)
+}
+
+/// Give every point of `set` a patch surface at resolution `r`, every one
+/// unmeasured but point 0, measured on the plane `h = 0.1·s` with the block
+/// [`in_hole`] left out.
+fn with_point_0_measured(set: &mut crate::reconstruction::PointSet, r: usize) {
+    use sfmtool_sfmr_format::{
+        encode_patch_height, PatchSurfaceColumns, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED,
+    };
+    let measured = 0;
+    let has = vec![true; set.points.len()];
+    let owners: Vec<u32> = set.tracks.iter().map(|t| t.point_index).collect();
+    let mut columns = PatchSurfaceColumns::default_rows(r, &has, &owners).unwrap();
+    columns.status[measured] = PatchSurfaceStatus::Measured.code();
+    for y in 0..r {
+        for x in 0..r {
+            let s = (2 * x + 1) as f64 / r as f64 - 1.0;
+            columns.height_codes_y_x[[measured, y, x]] = if in_hole(y, x) {
+                PATCH_HEIGHT_EXCLUDED
+            } else {
+                encode_patch_height(0.1 * s).unwrap()
+            };
+        }
+    }
+    for j in set.observation_offsets[measured]..set.observation_offsets[measured + 1] {
+        for i in (0..r * r).filter(|&i| in_hole(i / r, i % r)) {
+            columns.visibility_y_x_bits[[j, i / 8]] &= !(1 << (i % 8));
+        }
+    }
+    set.patch_surface = Some(std::sync::Arc::new(columns));
+    set.validate_patch_surface().unwrap();
+}
+
+/// A copy of `cap`.
+fn capture_clone(cap: &Capture) -> Capture {
+    Capture {
+        recon: cap.recon.clone(),
+        photographs: cap.photographs.clone(),
+    }
+}
+
+/// A measured point's new view is searched, refined and scored through its
+/// surface, so its candidate is not what it is without the surface, while
+/// every unmeasured point's candidate is, number for number, its reading
+/// included, under either template.
+#[test]
+fn an_unmeasured_point_is_measured_as_without_patch_surfaces() {
+    let points: Vec<(Point3<f64>, &[u32])> = grid_points().into_iter().map(|p| (p, FOUR)).collect();
+    let mut cap = capture(&points);
+    let column = stored_bitmaps(&cap, &points, Vector3::zeros());
+    cap.recon.point_set.patch_bitmaps_y_x_rgba = Some(std::sync::Arc::new(column.clone()));
+    let flat = capture_clone(&cap);
+    with_point_0_measured(&mut cap.recon.point_set, column.shape()[1]);
+    for template in [TemplateSource::Rendered, TemplateSource::StoredBitmap] {
+        let options = AddImageToTracksOptions {
+            template,
+            position_gate: PositionGate::Off,
+            ..fixed()
+        };
+        let (_, through) = run(&cap, &options);
+        let (_, plain) = run(&flat, &options);
+        let (a, b) = (&through.candidates[0], &plain.candidates[0]);
+        assert!(a.refusal.is_none() && b.refusal.is_none(), "{template:?}");
+        assert_ne!(a.keypoint, b.keypoint, "{template:?}");
+        assert_ne!(a.zncc, b.zncc, "{template:?}");
+        for p in 1..points.len() {
+            assert_eq!(
+                through.candidates[p], plain.candidates[p],
+                "{template:?} point {p}"
+            );
+        }
+    }
+}
+
+/// A measured point's stored bitmap carries no colour at its texels with
+/// alpha `0`, excluded or included: whatever their colour bytes hold, its new view is searched,
+/// refined, scored and read the same. An unmeasured point's bitmap is read
+/// on the flat square, where its alpha is not read, so the same bytes move
+/// its view.
+#[test]
+fn a_measured_points_bitmap_texels_with_alpha_0_take_no_part() {
+    let points: Vec<(Point3<f64>, &[u32])> = grid_points().into_iter().map(|p| (p, FOUR)).collect();
+    let mut cap = capture(&points);
+    let mut column = stored_bitmaps(&cap, &points, Vector3::zeros());
+    let r = column.shape()[1];
+    // The colourless texels: the hole, which point 0's surface leaves out,
+    // and a block of included texels, as its reference would leave without
+    // colour where it does not see them.
+    let colourless =
+        |y: usize, x: usize| in_hole(y, x) || ((14..18).contains(&y) && (14..18).contains(&x));
+    for p in [0, 1] {
+        for y in 0..r {
+            for x in (0..r).filter(|&x| colourless(y, x)) {
+                column[[p, y, x, 3]] = 0;
+            }
+        }
+    }
+    let mut painted = column.clone();
+    for p in [0, 1] {
+        for y in 0..r {
+            for x in (0..r).filter(|&x| colourless(y, x)) {
+                for c in 0..3 {
+                    painted[[p, y, x, c]] = if (x + y + c).is_multiple_of(2) {
+                        250
+                    } else {
+                        5
+                    };
+                }
+            }
+        }
+    }
+    with_point_0_measured(&mut cap.recon.point_set, r);
+    let options = AddImageToTracksOptions {
+        template: TemplateSource::StoredBitmap,
+        position_gate: PositionGate::Off,
+        ..fixed()
+    };
+    cap.recon.point_set.patch_bitmaps_y_x_rgba = Some(std::sync::Arc::new(column));
+    let (_, plain) = run(&cap, &options);
+    cap.recon.point_set.patch_bitmaps_y_x_rgba = Some(std::sync::Arc::new(painted));
+    let (_, repainted) = run(&cap, &options);
+    assert!(plain.candidates[0].refusal.is_none());
+    assert_eq!(plain.candidates[0], repainted.candidates[0]);
+    assert_ne!(
+        plain.candidates[1].keypoint,
+        repainted.candidates[1].keypoint
+    );
 }

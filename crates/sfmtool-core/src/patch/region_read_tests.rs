@@ -880,6 +880,7 @@ fn a_search_or_score_of_a_view_that_cannot_be_read_fails() {
         &reference_keypoints,
         None,
         None,
+        |_| None,
         &params,
         &Progress::none(),
     )
@@ -895,6 +896,7 @@ fn a_search_or_score_of_a_view_that_cannot_be_read_fails() {
             cloud.patch(0),
             &target,
             &mut target_regions,
+            None,
             None,
             false,
             &params,
@@ -914,6 +916,7 @@ fn a_search_or_score_of_a_view_that_cannot_be_read_fails() {
             cloud.patch(0),
             &target,
             &mut target_regions,
+            None,
             keypoint,
             &params,
             &Progress::none(),

@@ -46,7 +46,6 @@ use crate::patch::keypoint_subpixel::{
 };
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::observation_reading::{observation_reading, view_tile_ellipse, zoom_of_jacobian};
-use crate::patch::reference_view::render_view_tile;
 use crate::patch::self_similarity::SelfSimilarityEllipse;
 use crate::patch::stored_bitmap::{
     bitmap_from_tile, bitmap_planes, render_observation_tile, stored_bitmap_planes, BitmapScorer,
@@ -934,9 +933,14 @@ impl Context<'_, '_> {
             .reference_observations
             .as_ref()
             .and_then(|r| usize::try_from(r[pi]).ok());
+        // A measured point's surface, where the reconstruction holds it at the
+        // kernels' grid: each reference's as its observation sees it, and the
+        // new view's with the default visibility row a new observation gets.
+        let r = self.localize.resolution as usize;
         let mut local: Vec<ProjectedImage<'_>> = vec![target];
         let mut local_images: Vec<u32> = Vec::new();
         let mut ref_keypoints: Vec<[f64; 2]> = Vec::new();
+        let mut ref_surfaces: Vec<Option<BitmapSurface>> = Vec::new();
         let mut reference = None;
         for (k, o) in observations.iter().enumerate() {
             if let Some(view) = self.views[o.image_index as usize] {
@@ -950,8 +954,13 @@ impl Context<'_, '_> {
                     f64::from(self.keypoints[[row, 0]]),
                     f64::from(self.keypoints[[row, 1]]),
                 ]);
+                ref_surfaces.push(BitmapSurface::of_point(set, pi, row, r));
             }
         }
+        let target_surface = set
+            .patch_surface()
+            .filter(|s| s.resolution == r)
+            .and_then(|_| BitmapSurface::of_new_observation(set, pi));
         let local_refs: Vec<u32> = (1..local.len() as u32).collect();
         // One view's regions per local view, the target first.
         let mut regions: Vec<ViewRegions<'_>> = local
@@ -974,6 +983,7 @@ impl Context<'_, '_> {
             &ref_keypoints,
             reference,
             bitmap_row.as_ref().and_then(|r| r.as_slice()),
+            |k| ref_surfaces[k].as_ref(),
             self.localize,
             progress,
         )? {
@@ -1001,6 +1011,7 @@ impl Context<'_, '_> {
             &patch,
             &target,
             &mut regions[0],
+            target_surface.as_ref(),
             None,
             self.options.ascend_on_edge,
             self.localize,
@@ -1039,6 +1050,7 @@ impl Context<'_, '_> {
                 references.refine_template(),
                 0,
                 keypoint,
+                target_surface.as_ref(),
                 self.refine,
                 progress,
             )? {
@@ -1051,6 +1063,7 @@ impl Context<'_, '_> {
             &patch,
             &target,
             &mut regions[0],
+            target_surface.as_ref(),
             keypoint,
             self.localize,
             progress,
@@ -1067,6 +1080,8 @@ impl Context<'_, '_> {
             &mut regions,
             &references,
             &ref_keypoints,
+            &ref_surfaces,
+            target_surface.as_ref(),
             keypoint,
             progress,
         )?;
@@ -1078,24 +1093,25 @@ impl Context<'_, '_> {
 
     /// The references' and the new view's blur-matched scores against the
     /// template, read as the bench reads a row against the stored bitmap: each
-    /// view's tile rendered at its keypoint ([`render_view_tile`]) and scored
-    /// by [`BitmapScorer`] against the template as an RGBA bitmap, blurred to
-    /// the tile's sharpness where blur matching selects it. The template is
-    /// the point's stored bitmap under [`TemplateSource::StoredBitmap`], and
-    /// otherwise the bitmap the point would store, its reference observation's
-    /// render, so a point with no stored bitmap is scored
-    /// against the render it would store. The reference observation reads `1`
-    /// where the template is its render. `local` is the measured point's
-    /// views, the target first; `ref_keypoints` is parallel to `local[1..]`.
+    /// view's tile rendered at its keypoint, through its surface where it has
+    /// one ([`render_observation_tile`]), and scored by [`BitmapScorer`]
+    /// against the template as an RGBA bitmap, blurred to the tile's
+    /// sharpness where blur matching selects it. The template is the point's
+    /// stored bitmap under [`TemplateSource::StoredBitmap`], and otherwise the
+    /// bitmap the point would store, its reference observation's render
+    /// through its surface where it has one, so a point with no stored bitmap
+    /// is scored against the render it would store. The reference observation
+    /// reads `1` where the template is its render. `local` is the measured
+    /// point's views, the target first; `ref_keypoints` and `ref_surfaces` are
+    /// parallel to `local[1..]`, and `target_surface` is the new view's.
     ///
     /// Also returns the new view's row of observation readings and the options
     /// it was read under. Its scores are against `point`'s stored bitmap,
     /// whichever template the search read, and `NaN` where the point has
     /// none. Where the point's patch is measured the row is read on the new
     /// view's tile through its surface, over its included texels (the default
-    /// visibility row the new observation gets), while the search and its
-    /// scores stay on the flat tile. `regions` is parallel to `local`; a read
-    /// that fails is returned as its error.
+    /// visibility row the new observation gets). `regions` is parallel to
+    /// `local`; a read that fails is returned as its error.
     #[allow(clippy::too_many_arguments)]
     fn bitmap_scores(
         &self,
@@ -1105,13 +1121,16 @@ impl Context<'_, '_> {
         regions: &mut [ViewRegions<'_>],
         references: &TrackReferences,
         ref_keypoints: &[[f64; 2]],
+        ref_surfaces: &[Option<BitmapSurface>],
+        target_surface: Option<&BitmapSurface>,
         keypoint: [f64; 2],
         progress: &Progress<'_>,
     ) -> Result<(Vec<f64>, f64, ObservationReading, ObservationReadingOptions), PhotographReadError>
     {
-        let mut render = |l: usize, kp: [f64; 2], r: usize| {
-            render_view_tile(
+        let mut render = |l: usize, kp: [f64; 2], r: usize, surface: Option<&BitmapSurface>| {
+            render_observation_tile(
                 patch,
+                surface,
                 &local[l],
                 &mut regions[l],
                 Some(kp),
@@ -1121,13 +1140,17 @@ impl Context<'_, '_> {
             )
         };
         let (bitmap, r, stored) = match references.refine_template() {
-            ReferenceTemplate::Bitmap(b) => {
+            ReferenceTemplate::Bitmap { bitmap: b, .. } => {
                 (b.to_vec(), ((b.len() / 4) as f64).sqrt() as usize, true)
             }
-            ReferenceTemplate::Observation { image, keypoint } => {
+            ReferenceTemplate::Observation {
+                image,
+                keypoint,
+                surface,
+            } => {
                 let r = self.localize.resolution as usize;
                 (
-                    bitmap_from_tile(&render(image as usize, keypoint, r)?),
+                    bitmap_from_tile(&render(image as usize, keypoint, r, surface)?),
                     r,
                     false,
                 )
@@ -1144,12 +1167,13 @@ impl Context<'_, '_> {
             references_z.push(if rendered_from(k) {
                 1.0
             } else {
-                let tile = render(l as usize, ref_keypoints[l as usize - 1], r)?;
+                let l = l as usize;
+                let tile = render(l, ref_keypoints[l - 1], r, ref_surfaces[l - 1].as_ref())?;
                 scorer.score(&tile.planes(), None).blur_matched_zncc
             });
         }
         // The new view's tile at the template's grid, read for its score.
-        let tile = render(0, keypoint, r)?;
+        let tile = render(0, keypoint, r, target_surface)?;
         let ellipse = view_tile_ellipse(&tile);
         let score = scorer.score(&tile.planes(), finite_matrix(&ellipse));
         // Its stored row, read as a writer of the column reads one
@@ -1164,8 +1188,11 @@ impl Context<'_, '_> {
         let column = self.recon.point_set.patch_bitmaps_y_x_rgba.as_deref();
         let reading_r = column.map_or(self.localize.resolution as usize, |b| b.shape()[1]);
         let surface = BitmapSurface::of_new_observation(&self.recon.point_set, point);
+        // The tile scored above is the row's tile where it is on the row's
+        // grid and through the same surface.
+        let same_tile = reading_r == r && surface.is_some() == target_surface.is_some();
         let reread;
-        let (reading_tile, reading_ellipse) = if reading_r == r && surface.is_none() {
+        let (reading_tile, reading_ellipse) = if same_tile {
             (&tile, ellipse)
         } else {
             reread = render_observation_tile(
@@ -1181,7 +1208,7 @@ impl Context<'_, '_> {
             let ellipse = view_tile_ellipse(&reread);
             (&reread, ellipse)
         };
-        let scores = if stored && surface.is_none() {
+        let scores = if stored && same_tile {
             Some((score.plain_zncc, score.blur_matched_zncc))
         } else {
             column

@@ -61,6 +61,14 @@ sub-pixel refiner (`--refine-keypoints`, a fit's refine pass, Refit All
 Points)
 ([core/patch/patch-keypoint-localization.md § Through a measured patch surface](../core/patch/patch-keypoint-localization.md#through-a-measured-patch-surface),
 [core/patch/keypoint-subpixel-refinement.md § Through a measured patch surface](../core/patch/keypoint-subpixel-refinement.md#through-a-measured-patch-surface)).
+Add Image to Tracks (SfM Explorer's *Add Image to Tracks*, the wire's
+`add_camera_image_to_tracks`, `EditedReconstruction.add_image_to_tracks`)
+searches a measured point's new view on its flat context tile and fits both
+sub-pixel steps and every score through the surface, the new view with the
+default visibility row it is written with, and under either template the
+texels with no colour (alpha `0` in a stored bitmap, or excluded or unseen
+by the reference observation) take no part
+([core/reconstruction/add-image-to-tracks.md § Through a measured patch surface](../core/reconstruction/add-image-to-tracks.md#through-a-measured-patch-surface)).
 The masked-plane normal, run over a reconstruction that holds patch surfaces
 (`bench::refine_normals` with it as the step, and so the viewer's *Refine All
 Normals ▸ Masked Plane* and `sfm xform --refine-normals method=masked_plane`),
@@ -101,17 +109,20 @@ What remains:
    through the surface of a patch that is now unmeasured. Keeping to the
    definition needs those rows read again, or cleared where the edit has no
    photographs.
-3. **Add Image to Tracks with the stored-bitmap template**
-   (`TemplateSource::StoredBitmap`, `template="stored_bitmap"` in Python; the
-   default is the rendered template) searches and refines the new view's flat
-   render against the stored bitmap, which for a measured point follows its
-   surface, and reads its alpha-0 texels as black ([Alpha 0 texels in the
-   consumers](#alpha-0-texels-in-the-consumers)). The new view's stored row is
-   read through the surface; the search is not.
+3. **Add Image to Tracks reads an unmeasured point's stored bitmap whole.**
+   With the stored-bitmap template (`TemplateSource::StoredBitmap`,
+   `template="stored_bitmap"` in Python), a point that is not measured is
+   searched and refined on the flat square against its bitmap's colour
+   bytes, its alpha unread, so a texel off the reference observation's
+   photograph, whose alpha is `0`, enters the template as black. Leaving
+   those texels out as well changes the result for such points: in the four
+   checked-in ground truths given bitmaps by `--add-patch-bitmaps`, 2 points
+   of dino_dog_toy and 5 of seattle_backyard have one.
 4. **The keypoint kernels' reference-view rule ranks flat tiles.** Where
-   the localizer or the sub-pixel refiner is given no reference, the
-   reference-view rule it runs (`resolve_reference`) ranks the views' flat
-   tiles, not their renders through the surface.
+   the localizer or the sub-pixel refiner is given no reference, or Add Image
+   to Tracks has no stored reference observation to render its template
+   from, the reference-view rule it runs (`resolve_reference`) ranks the
+   views' flat tiles, not their renders through the surface.
 5. **View selection against flat renders.** The bench's geometry search
    (`select_patch_views`) builds its reference from the track's views and
    scores each candidate on the flat square, for a measured track too. Its
@@ -140,41 +151,6 @@ What remains:
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is
    published.
-
-## Alpha 0 texels in the consumers
-
-A texel of a stored bitmap whose alpha is `0` carries no colour
-([formats/sfmr-file-format.md § `points3d/patch_bitmaps_y_x_rgba`](../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)),
-and the writers store `0` in its colour bytes. Off the photograph that was
-always so; a measured patch adds its excluded texels and the texels its
-reference observation does not see, which can be a large share of a patch.
-One consumer reads such a texel's colour bytes, so for a measured patch with
-excluded or unseen texels it sees black there: **Add Image to Tracks with the
-stored-bitmap template**
-([core/reconstruction/add-image-to-tracks.md](../core/reconstruction/add-image-to-tracks.md)),
-in its search. The localizer's `Template::from_bitmap` and the sub-pixel
-refiner's `bitmap_core`, which `refine_view_against_reference` reads a
-`ReferenceTemplate::Bitmap` through
-([core/patch/keypoint-subpixel-refinement.md](../core/patch/keypoint-subpixel-refinement.md)),
-read the colour bytes and not the alpha, so the black texels enter the
-template the new view is searched and refined against. No other caller
-passes a stored bitmap as the template; `--refine-keypoints` aligns to the
-reference observation's render.
-
-The scores against the stored bitmap (`BitmapScorer`, through
-`bitmap_planes` and `stored_bitmap_planes`), and so every stored reading, the
-Python patch renderer, SfM Explorer's patch draw and pictures of a stored
-bitmap ([gui/patch-rendering.md](../gui/patch-rendering.md),
-[gui/track-view.md § The header](../gui/track-view.md#the-header)) and `sfm
-web-export`'s patch atlas
-([cli/visualization/web-export-command.md § Atlases](../cli/visualization/web-export-command.md#atlases))
-leave alpha-0 texels out. Leaving them out of the
-localizer's and the refiner's template is not the same masking applied to the
-same code: both z-normalise the template and every candidate's core over one
-support, the window's pixels, fixed for a call and shared by the template and
-every view, with its middle and grid parts, so it needs a support per
-template, built from the bitmap's alpha and passed through
-`ReferenceTemplate::Bitmap` into both kernels.
 
 ## Measured size
 

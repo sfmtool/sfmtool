@@ -225,3 +225,139 @@ def test_bad_arguments_raise(without_image, pyramids):
         edited.add_image_to_tracks(IMAGE, pyramids, basis="mean")
     with pytest.raises(ValueError, match="not one of"):
         edited.add_image_to_tracks(99, pyramids)
+
+
+# --- Through a measured patch surface ---------------------------------------
+
+# The columns of a candidate that measure the new view, rather than judge it:
+# the pooled bar and the position bound are read over every candidate, so a
+# verdict can move with another point's numbers.
+MEASURED_COLUMNS = [
+    "search_keypoint",
+    "keypoint",
+    "peak_zncc",
+    "zncc",
+    "reference_zncc",
+    "reference_pair_zncc",
+    "pair_zncc",
+]
+
+
+@pytest.fixture(scope="module")
+def surfaced():
+    """The seoul_bull v02 ground truth with stored bitmaps, in patch surfaces,
+    with the surfaces of most of six points IMAGE observes measured by the
+    masked-plane normal, and with IMAGE's observations removed from every
+    point that keeps two others and whose reference observation it is not;
+    the measured points and the photographs."""
+    from sfmtool.bench import refine_normals
+
+    path = GROUND_TRUTH.parent / "seoul_bull_sculpture_ground_truth_v02.sfmr"
+    recon = SfmrReconstruction.load(path)
+    images = [read_image_rgb(path.parent / name) for name in recon.image_names]
+    bitmaps, references = recon.patches.render_bitmaps(recon, images)
+    recon = recon.clone_with_changes(
+        patch_bitmaps=bitmaps, reference_observations=references
+    ).to_patch_surfaces()
+
+    pts = np.asarray(recon.track_point_indexes)
+    imgs = np.asarray(recon.track_image_indexes)
+    refs = np.asarray(recon.reference_observations).astype(np.int64)
+    offsets = np.concatenate([[0], np.cumsum(recon.observation_counts)])
+    remaining = np.bincount(pts[imgs != IMAGE], minlength=recon.point_count)
+    row_in_track = np.arange(len(pts)) - offsets[pts]
+    removable = (imgs == IMAGE) & (remaining[pts] >= 2) & (refs[pts] != row_in_track)
+    tried = sorted({int(p) for p in pts[removable]})[:6]
+    recon, report = refine_normals(
+        recon, images, method="masked_plane", point_indexes=tried
+    )
+    status = np.asarray(recon.patch_surface_status)
+    measured = [p for p in tried if status[p]]
+    assert len(measured) == report["measured_surfaces"] == status.sum() >= 4
+
+    keep = ~removable
+    new_refs = refs.copy()
+    for row in np.nonzero(removable)[0]:
+        p = pts[row]
+        if row - offsets[p] < refs[p]:
+            new_refs[p] -= 1
+    readings = recon.observation_readings
+    held = recon.clone_with_changes(
+        track_image_indexes=np.ascontiguousarray(imgs[keep], dtype=np.uint32),
+        track_feature_indexes=np.zeros(int(keep.sum()), np.uint32),
+        track_point_indexes=np.ascontiguousarray(pts[keep], dtype=np.uint32),
+        keypoints_xy=np.ascontiguousarray(
+            np.asarray(recon.keypoints_xy)[keep], dtype=np.float32
+        ),
+        reference_observations=new_refs.astype(np.int32),
+        observation_readings={
+            k: (v[keep] if isinstance(v, np.ndarray) and len(v) == len(pts) else v)
+            for k, v in readings.items()
+        },
+        patch_height_codes_y_x=recon.patch_height_codes_y_x,
+        patch_surface_status=recon.patch_surface_status,
+        patch_visibility_y_x_bits=np.ascontiguousarray(
+            np.asarray(recon.patch_visibility_y_x_bits)[keep]
+        ),
+    )
+    return held, measured, ImagePyramidSet(held, images)
+
+
+def _candidates(recon, pyramids, template):
+    _, report = EditedReconstruction(recon).add_image_to_tracks(
+        IMAGE, pyramids, template=template
+    )
+    cands = report["candidates"]
+    return {
+        int(p): {c: cands[c][k] for c in MEASURED_COLUMNS}
+        for k, p in enumerate(cands["point"])
+    }
+
+
+def _same(a, b):
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    return bool(np.all((np.asarray(a) == np.asarray(b)) | (np.isnan(a) & np.isnan(b))))
+
+
+@pytest.mark.parametrize("template", ["rendered", "stored_bitmap"])
+def test_a_measured_point_is_added_through_its_surface(surfaced, template):
+    """Under either template, a measured point's new view is placed and scored
+    through its surface, so some of its candidates' numbers differ from those
+    with the surfaces dropped (each measured point's bitmap rendered again on
+    its flat square), while every unmeasured point's are the same,
+    number for number."""
+    recon, measured, pyramids = surfaced
+    flat, _ = recon.drop_patch_surfaces(pyramids)
+    through = _candidates(recon, pyramids, template)
+    plain = _candidates(flat, pyramids, template)
+    assert through.keys() == plain.keys()
+    assert all(p in through for p in measured)
+    assert any(
+        not _same(through[p]["keypoint"], plain[p]["keypoint"]) for p in measured
+    )
+    unmeasured = [p for p in through if p not in measured]
+    assert unmeasured
+    for p in unmeasured:
+        for c in MEASURED_COLUMNS:
+            assert _same(through[p][c], plain[p][c]), (p, c)
+
+
+def test_a_measured_point_s_colourless_bitmap_texels_take_no_part(surfaced):
+    """Under the stored-bitmap template, a measured point's bitmap texels with
+    alpha 0 (excluded, or unseen by its reference) carry no colour: whatever
+    their colour bytes hold, its candidate's numbers are the same."""
+    recon, measured, pyramids = surfaced
+    bitmaps = np.asarray(recon.patch_bitmaps).copy()
+    colourless = bitmaps[measured, :, :, 3] == 0
+    assert colourless.any()
+    painted = bitmaps.copy()
+    block = painted[measured]
+    block[..., :3][colourless] = 255
+    painted[measured] = block
+    repainted = recon.clone_with_changes(patch_bitmaps=painted)
+    before = _candidates(recon, pyramids, "stored_bitmap")
+    after = _candidates(repainted, pyramids, "stored_bitmap")
+    for p in measured:
+        for c in MEASURED_COLUMNS:
+            assert _same(before[p][c], after[p][c]), (p, c)
