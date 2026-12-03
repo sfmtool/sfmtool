@@ -625,15 +625,16 @@ class TestCompareCoordinateAndStrips:
 
         recon = SfmrReconstruction.load(seoul_bull_workspace)
         engine = _SolveStrips(recon, recon.workspace_dir, patch=32, extent_factor=2.5)
-        before = {p: engine._normal(p) for p in range(6)}
+        before = {p: np.asarray(engine._frame(p).normal) for p in range(6)}
         agreement = engine.refine([0, 1, 2])
         assert 0.0 < agreement <= 1.0
-        assert sorted(engine._refined_normals) == [0, 1, 2]
+        assert sorted(engine._refined_frames) == [0, 1, 2]
         for p in (0, 1, 2):
-            assert not np.allclose(engine._normal(p), before[p])
-            assert np.isclose(np.linalg.norm(engine._normal(p)), 1.0)
+            normal = np.asarray(engine._frame(p).normal)
+            assert not np.allclose(normal, before[p])
+            assert np.isclose(np.linalg.norm(normal), 1.0)
         for p in (3, 4, 5):
-            np.testing.assert_array_equal(engine._normal(p), before[p])
+            np.testing.assert_array_equal(engine._frame(p).normal, before[p])
 
     def test_cli_strips_refused_run_keeps_stored_normals(
         self, seoul_bull_workspace, tmp_path, monkeypatch

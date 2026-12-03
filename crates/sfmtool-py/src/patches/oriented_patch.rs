@@ -168,6 +168,35 @@ impl PyOrientedPatch {
         self.inner.half_extent
     }
 
+    /// The same patch with another half-extent: its centre, axes and ``w``
+    /// kept, so a render of the copy at ``k`` times the resolution of a render
+    /// of this patch, with the half-extent ``k`` times this patch's, puts this
+    /// patch's samples in its middle, sample for sample, with the plane
+    /// continued around them.
+    ///
+    /// Args:
+    ///     half_extent: The new world-space half-size along ``(u, v)``, each
+    ///         positive and finite (for a patch at infinity, on the unit
+    ///         sphere's tangent plane).
+    ///
+    /// Raises:
+    ///     ValueError: a half-extent is not positive and finite.
+    #[pyo3(signature = (half_extent))]
+    fn with_half_extent(&self, half_extent: [f64; 2]) -> PyResult<Self> {
+        if !half_extent.iter().all(|h| h.is_finite() && *h > 0.0) {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "half_extent must be positive and finite, got ({}, {})",
+                half_extent[0], half_extent[1]
+            )));
+        }
+        Ok(Self {
+            inner: OrientedPatch {
+                half_extent,
+                ..self.inner.clone()
+            },
+        })
+    }
+
     /// Homogeneous weight of the anchor: ``1.0`` for a finite patch (``center``
     /// is a position), ``0.0`` for a point at infinity (``center`` is a direction
     /// and the patch is tangent to the unit sphere).

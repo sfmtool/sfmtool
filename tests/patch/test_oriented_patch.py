@@ -152,3 +152,34 @@ def test_from_affine_shape_at_depth_refuses_a_bad_depth():
         )
         is None
     )
+
+
+def test_with_half_extent_keeps_the_frame_and_widens_the_render():
+    """The copy keeps the centre, axes and w; rendered at twice the
+    resolution with twice the half-extent, its middle is the original's
+    render, sample for sample."""
+    import pytest
+
+    patch = OrientedPatch.from_center_normal(
+        [0.1, -0.2, -5.0], [0.2, 0.1, 1.0], [0.0, 1.0, 0.0], [0.4, 0.4]
+    )
+    wide = patch.with_half_extent([0.8, 0.8])
+    assert wide.half_extent == [0.8, 0.8]
+    assert wide.center == patch.center
+    assert wide.u_axis == patch.u_axis and wide.v_axis == patch.v_axis
+    assert wide.w == patch.w == 1.0
+
+    cam = _pinhole(100.0, 64.0, 64.0, 128, 128)
+    small_x, small_y = WarpMap.from_patch(patch, cam, _identity(), 8).to_numpy()
+    wide_x, wide_y = WarpMap.from_patch(wide, cam, _identity(), 16).to_numpy()
+    np.testing.assert_allclose(wide_x[4:12, 4:12], small_x, atol=1e-9)
+    np.testing.assert_allclose(wide_y[4:12, 4:12], small_y, atol=1e-9)
+
+    bearing = OrientedPatch.from_infinity_direction(
+        [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [0.01, 0.01]
+    )
+    assert bearing.with_half_extent([0.02, 0.02]).w == 0.0
+
+    for bad in ([0.0, 1.0], [1.0, -1.0], [float("nan"), 1.0], [1.0, float("inf")]):
+        with pytest.raises(ValueError, match="half_extent"):
+            patch.with_half_extent(bad)

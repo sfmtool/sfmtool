@@ -127,8 +127,11 @@ otherwise feature-index matching.
 
 `--strips OUT.png` renders points where the two solves differ as a side-by-side patch-strip
 montage — one point per row, the reference solve's views on the left and the target solve's on
-the right. Each tile is the point's oriented surfel projected into one observing view, so a
-clean column means the solve placed a real, photoconsistent surface point there.
+the right. Each tile is the point's patch frame, or its measured patch surface, as one
+observing view shows it, so a clean column means the solve placed a real, photoconsistent
+surface point there. Each reconstruction's tiles are rendered in its own patch frames, and
+the NCC is scored only where both tiles carry image data, as
+[inspect-command.md § Tiles](inspect-command.md#tiles) says.
 
 Before rendering, each reconstruction's listed points are turned to their grown-plane normals
 (`--strips-no-refine` to skip) by `sfmtool.bench.refine_normals` with `point_indexes` set to
@@ -137,8 +140,11 @@ the points in that reconstruction's column
 run reads each point's patch frame and keypoints, so a `sift_files` reconstruction is converted
 to `embedded_patches` for it first (`SfmrReconstruction.to_embedded_patches` with
 `extent_value` set to the strips' half-extent of 2.5 feature sizes, the size their tiles are
-cut at, rather than the embedded-patch default of 7.5). The strips render each turned point
-at its new normal; a point the run left unchanged or refused keeps its stored normal, and so does every point of a reconstruction the
+cut at, rather than the embedded-patch default of 7.5). The strips render each point the run
+changed, one it turned or one whose measured patch surface it discarded, in the patch frame and
+surface the run left it with: the grown-plane normal measures no surface, so such a point
+renders flat. A point the run did not change keeps its stored frame and surface, and so does
+every point of a reconstruction the
 run refuses as a whole, with a line naming the column and the refusal (`--strips: kept the
 reference normals as stored (…)`). The command then prints the run's mean agreement for each
 reconstruction, the mean robust grid ZNCC of the turned points at their new planes, `n/a` when
@@ -176,8 +182,8 @@ photometric `xform` filters), so the workspaces must still hold them. Points at 
 Both reconstructions read their photographs through one `PhotographCache` the run makes with
 the default budgets, as the viewer reads them, so a photograph both read is decoded, or has its
 mipmap made, once. A strip reads a photograph when it first renders a view of it, with
-`ImagePyramidSet.read([path], cache=…)`, and samples it with `WarpMap.remap_bilinear(set,
-image_index=…)`; the normal refinement reads every photograph of its reconstruction with
+`ImagePyramidSet.read([path], cache=…)`, and samples it with
+`OrientedPatch.render_view_tile(…, set, image_index=…)`; the normal refinement reads every photograph of its reconstruction with
 `ImagePyramidSet.read(recon, cache=…)` and hands the set to `refine_normals`, and the strips
 then read that set. A photograph out of core, in a workspace whose `.sfm-workspace.json` has
 `mipmap_options`, is read from its mipmap, made first when it is missing or stale
@@ -209,7 +215,9 @@ the axis's natural end):
 | `world-size` | feature size projected to a metric surface footprint (size·depth/focal) | high (large patch) |
 
 `ncc` and `ncc-gap` render every candidate to score it, so they are slower than the
-geometry-only axes.
+geometry-only axes. A candidate whose strip has no NCC in either solve, no pair of its views
+sharing a sample both carry image data at, is left out of these two rankings and of the
+overview's NCC categories.
 
 The two columns are named `reference`/`target` by default (the per-row `R`/`T` and the
 `reference-only`/`target-only` labels follow); `--strips-labels LEFT,RIGHT` renames them (e.g.
@@ -217,7 +225,8 @@ The two columns are named `reference`/`target` by default (the per-row `R`/`T` a
 
 Other options: `--strips-num` (rows, default 16), `--strips-views` (cap tiles per strip,
 default 8), `--strips-context N` (render wider NxN-pixel context tiles with a green box on the
-validated extent; default 96, must exceed the 32px patch, 0 = off),
+validated extent, `N` rounded down to an even number so the patch's square lines up with the
+tile's samples; default 96, must exceed the 32px patch, 0 = off),
 `--strips-refine/--strips-no-refine`.
 
 ## Usage Examples

@@ -36,15 +36,34 @@ def _wncc(a: np.ndarray, b: np.ndarray, w: np.ndarray) -> float:
     return float((w * da * db).sum() / den) if den > 1e-9 else 0.0
 
 
-def _wncc_color(a: np.ndarray, b: np.ndarray, w: np.ndarray) -> float:
+def masked_wncc(
+    a: np.ndarray,
+    b: np.ndarray,
+    valid_a: np.ndarray,
+    valid_b: np.ndarray,
+    w: np.ndarray,
+) -> float:
+    """Weighted NCC of two tiles over the samples both carry image data at,
+    each weighted by ``w``, the mean over the colour channels of a colour tile.
+
+    A sample either tile has no image data at (``valid_a`` / ``valid_b``
+    ``False``: an excluded texel, one the view does not see, or one off the
+    photograph) takes no part, so its black colour never enters the score.
+    ``nan`` when the tiles share no such sample; ``0.0`` when either has no
+    contrast over them."""
+    weight = w * (valid_a.ravel() & valid_b.ravel())
+    if not weight.sum() > 0.0:
+        return float("nan")
     if a.ndim == 2:
-        return _wncc(a, b, w)
-    return float(np.mean([_wncc(a[..., c], b[..., c], w) for c in range(a.shape[-1])]))
+        return _wncc(a, b, weight)
+    return float(
+        np.mean([_wncc(a[..., c], b[..., c], weight) for c in range(a.shape[-1])])
+    )
 
 
 def render_track_strip(
     obs_imgs: list[int],
-    patch_of: Callable[[int], np.ndarray],
+    patch_of: Callable[[int], tuple[np.ndarray, np.ndarray]],
     w: np.ndarray,
     *,
     tile: int,
@@ -56,7 +75,11 @@ def render_track_strip(
 ) -> tuple[np.ndarray, float, int]:
     """Render a point's observations as a horizontal RGB patch strip, returning
     ``(strip, mean_pairwise_ncc, n_views)``. Tiles are labeled by image index;
-    ``obs_imgs`` is expected pre-sorted by the caller.
+    ``obs_imgs`` is expected pre-sorted by the caller. ``patch_of`` returns a
+    view's tile and the mask of its samples that carry image data; each pair of
+    views is scored over the samples both carry data at (``masked_wncc``), and
+    the strip's score is the mean over the pairs that share one, ``nan`` when
+    none does.
 
     With ``inner = (offset, size)`` (context mode) each patch is rendered larger
     than the validated extent; NCC is scored on the central ``size`` sub-patch
@@ -77,26 +100,31 @@ def render_track_strip(
     — that view of the surfel is, and in which in-plane direction the camera lies.
     """
     obs = obs_imgs
-    patches = [patch_of(i) for i in obs]
+    rendered = [patch_of(i) for i in obs]
+    patches = [p for p, _ in rendered]
+    masks = [m for _, m in rendered]
     if inner is not None:
         off, sz = inner
         cores = [p[off : off + sz, off : off + sz] for p in patches]
+        core_masks = [m[off : off + sz, off : off + sz] for m in masks]
     else:
-        cores = patches
+        cores, core_masks = patches, masks
     n = len(cores)
     # Symmetric pairwise NCC matrix; the mean of all pairs is the strip score, and
     # each view's mean over the others is its per-view (leave-one-out) score.
     pair = np.full((n, n), np.nan)
     for a in range(n):
         for b in range(a + 1, n):
-            pair[a, b] = pair[b, a] = _wncc_color(cores[a], cores[b], w)
-    sims = pair[np.triu_indices(n, k=1)]
-    mean_ncc = float(np.nanmean(sims)) if sims.size else float("nan")
-    per_view = (
-        [float(np.nanmean(pair[k])) if n > 1 else float("nan") for k in range(n)]
-        if per_view_scores
-        else None
-    )
+            pair[a, b] = pair[b, a] = masked_wncc(
+                cores[a], cores[b], core_masks[a], core_masks[b], w
+            )
+
+    def _mean(values: np.ndarray) -> float:
+        defined = values[~np.isnan(values)]
+        return float(defined.mean()) if defined.size else float("nan")
+
+    mean_ncc = _mean(pair[np.triu_indices(n, k=1)])
+    per_view = [_mean(pair[k]) for k in range(n)] if per_view_scores else None
 
     tiles = []
     for k, (img_idx, pf) in enumerate(zip(obs, patches)):
