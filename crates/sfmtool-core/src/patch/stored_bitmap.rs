@@ -50,7 +50,7 @@ use crate::patch::blur_matched::{
 use crate::patch::cloud::{OrientedPatch, PatchCloud};
 use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
 use crate::patch::normal_refine::{
-    grid_bounds, middle_span, window_weights, PatchWindow, ProjectedImage,
+    grid_bounds, middle_span, window_weights, PatchWindow, ProjectedImage, Support,
 };
 use crate::patch::pair_sharpness::{bitmap_blur, DEFAULT_MIN_ELLIPSE_RATIO};
 use crate::patch::reference_view::{
@@ -939,8 +939,30 @@ pub fn bitmap_planes(rgba: &[u8], resolution: usize) -> TilePlanes {
         resolution * resolution * 4,
         "an R×R RGBA bitmap has R·R·4 values"
     );
-    let data: Vec<bool> = rgba.as_chunks::<4>().0.iter().map(|p| p[3] > 0).collect();
+    let data: Vec<bool> = (0..resolution * resolution)
+        .map(|p| texel_has_colour(rgba, p))
+        .collect();
     TilePlanes::from_interleaved(rgba, resolution, 4, &data)
+}
+
+/// Whether texel `p` (row-major) of an `R×R` RGBA bitmap carries colour: its
+/// alpha is above `0`. A texel whose alpha is `0` carries no colour, whatever
+/// its colour bytes hold (`specs/formats/sfmr-file-format.md`, the bitmaps'
+/// entry), so no reader of a stored bitmap reads them.
+///
+/// # Panics
+///
+/// Panics if texel `p` is past the end of `rgba`.
+pub fn texel_has_colour(rgba: &[u8], p: usize) -> bool {
+    rgba[p * 4 + 3] > 0
+}
+
+/// Whether every texel of `support` carries colour in the `R×R` RGBA bitmap
+/// `rgba` ([`texel_has_colour`]). A kernel that reads a bitmap over the
+/// whole window where this holds, and over its texels with colour where it
+/// does not, reads the same samples either way.
+pub(in crate::patch) fn colours_whole_support(rgba: &[u8], support: &Support) -> bool {
+    support.pixels.iter().all(|&p| texel_has_colour(rgba, p))
 }
 
 /// The colour planes of a stored bitmap as a track holds it, `(R, R,

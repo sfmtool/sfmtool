@@ -48,8 +48,9 @@ Key facts that shape the design:
   is no separate patch struct at rest — the frame is the two half-vectors.
 - **A point with no patch is an all-zero row**, of the frame or of the
   bitmaps. A point has a patch to draw when its `u` row is nonzero
-  (`patch_frame_is_stored`, the format's own test for a present row) and its
-  bitmap row is not all zero (`patch_bitmap_is_stored`), both in
+  (`patch_frame_is_stored`, the format's own test for a present row) and some
+  texel of its bitmap row carries colour, its alpha above `0`
+  (`patch_bitmap_is_stored`), both in
   `sfmtool_core::reconstruction` and the rule the web export reads too; the
   Track Table's *Patch* cell reads the bitmap half. A zero `v` beside a nonzero
   `u` is a degenerate frame, not a missing one, as the format's derived

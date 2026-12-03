@@ -71,7 +71,9 @@ use crate::camera::PhotographReadError;
 use crate::patch::cloud::{OrientedPatch, PatchCloud};
 use crate::patch::keypoint_localize::{project, resolve_reference, seed_frame, shifted_center};
 use crate::patch::normal_refine::{build_support, ProjectedImage, Support, MIN_MASK_PIXELS};
-use crate::patch::stored_bitmap::{render_observation_tile, BitmapSurface};
+use crate::patch::stored_bitmap::{
+    colours_whole_support, render_observation_tile, texel_has_colour, BitmapSurface,
+};
 use crate::progress::Progress;
 use rayon::prelude::*;
 
@@ -901,10 +903,12 @@ pub enum ReferenceTemplate<'a> {
         /// The bitmap.
         bitmap: &'a [u8],
         /// Whether the bitmap is a measured point's, its reference
-        /// observation's render through the point's surface: then only its
-        /// texels whose alpha is above `0` take part, since a texel with
-        /// alpha `0` (excluded, unseen by the reference, or off its
-        /// photograph) carries no colour. Otherwise its alpha is not read.
+        /// observation's render through the point's surface: then the solve
+        /// reads the window's texels that both the bitmap and the target
+        /// show, as through a surface, even where every texel of the
+        /// window carries colour. A bitmap's texels whose alpha is `0`
+        /// (excluded, unseen by the reference, or off its photograph) carry
+        /// no colour and never take part, whatever this says.
         through_surface: bool,
     },
     /// The reference observation: its image index and keypoint, source px.
@@ -935,12 +939,14 @@ pub enum ReferenceTemplate<'a> {
 /// ([`BitmapSurface::of_new_observation`] for an observation an edit adds), or
 /// `None` for the flat square. Where the target or the template has a surface
 /// (a [`ReferenceTemplate::Bitmap`] whose `through_surface` is set, or a
-/// [`ReferenceTemplate::Observation`] with one), the solve reads only the
+/// [`ReferenceTemplate::Observation`] with one), or the template is a bitmap
+/// with a texel of the window whose alpha is `0`, the solve reads only the
 /// window's texels that both show, with the template z-normalized again over
-/// them, and renders the target at every offset through its surface carried
-/// by its frame as it slides, as [`refine_patch_keypoints_reporting`] does, so
-/// a texel of the template with no colour takes no part. Otherwise the target
-/// is refined on the flat square against the template over the whole window.
+/// them, so a texel of the template with no colour takes no part, whatever
+/// its colour bytes hold. A target with a surface is rendered at every
+/// offset through its surface carried by its frame as it slides, as
+/// [`refine_patch_keypoints_reporting`] does. Otherwise the target is refined
+/// on the flat square against the template over the whole window.
 ///
 /// `Ok(None)` when the template is not on the refinement's grid or its
 /// reference does not render in frame (or through its surface), the
@@ -981,25 +987,31 @@ pub fn refine_view_against_reference(
     let n = support.pixels.len();
     let target_view = &views[target as usize];
     let channels = target_view.source.channels() as usize;
-    let through_surface = target_surface.is_some()
-        || match template {
-            ReferenceTemplate::Bitmap {
-                through_surface, ..
-            } => through_surface,
-            ReferenceTemplate::Observation { surface, .. } => surface.is_some(),
-        };
-
-    // The texels the template shows: the whole window on the flat square;
-    // through a surface, a bitmap's texels with colour, or the texels the
-    // reference observation's surface shows.
     if let ReferenceTemplate::Bitmap { bitmap, .. } = template {
         if bitmap.len() != r * r * 4 {
             return Ok(None);
         }
     }
+    // Whether the template is read over the texels it shows rather than the
+    // whole window: through a surface, or where a bitmap has a texel of the
+    // window with no colour.
+    let masked = target_surface.is_some()
+        || match template {
+            ReferenceTemplate::Bitmap {
+                bitmap,
+                through_surface,
+            } => through_surface || !colours_whole_support(bitmap, &support),
+            ReferenceTemplate::Observation { surface, .. } => surface.is_some(),
+        };
+
+    // The texels the template shows: the whole window where it is not
+    // masked; otherwise a bitmap's texels with colour, or the texels the
+    // reference observation's surface shows.
     let shown = match template {
-        _ if !through_surface => support.subset(|_| true).0,
-        ReferenceTemplate::Bitmap { bitmap, .. } => support.subset(|p| bitmap[p * 4 + 3] > 0).0,
+        _ if !masked => support.subset(|_| true).0,
+        ReferenceTemplate::Bitmap { bitmap, .. } => {
+            support.subset(|p| texel_has_colour(bitmap, p)).0
+        }
         ReferenceTemplate::Observation { surface, .. } => {
             support
                 .subset(|p| surface.is_none_or(|s| s.shows_sample(p, r)))
@@ -1056,8 +1068,8 @@ pub fn refine_view_against_reference(
         }
     }
     // The support the target is scored over and its template: the whole
-    // window on the flat square, the texels both show through a surface.
-    let (view_support, tmpl) = if through_surface {
+    // window where the template is not masked, else the texels both show.
+    let (view_support, tmpl) = if masked {
         let Some(masked) = template_for_view(&shown, &raw, channels, target_surface, r) else {
             return Ok(None);
         };

@@ -256,11 +256,18 @@ class _SolveStrips:
         return np.asarray(wm.remap_bilinear(images, image_index=index), np.float32)
 
     def _stored_bitmap(self, pid: int) -> np.ndarray | None:
-        """The raw stored patch bitmap for ``pid`` (RGBA, colour channels RGB),
-        or ``None`` if the recon carries no (non-empty) bitmap for it."""
+        """The stored patch bitmap for ``pid`` (RGBA, colour channels RGB), the
+        colour of each texel whose alpha is 0 set to 0, since such a texel
+        carries no colour whatever its colour bytes hold; ``None`` if the recon
+        carries no bitmap for it, or none of its texels carries colour."""
         if self._bitmaps is None or not (0 <= int(pid) < len(self._bitmaps)):
             return None
         bmp = self._bitmaps[int(pid)]
+        if bmp.ndim == 3 and bmp.shape[-1] == 4:
+            coloured = bmp[..., 3] > 0
+            if not coloured.any():
+                return None
+            return np.where(coloured[..., None], bmp, 0).astype(np.uint8)
         return bmp if bmp.any() else None
 
     def _bitmap_ref_tile(self, bmp: np.ndarray, tile: int) -> np.ndarray:

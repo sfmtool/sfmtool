@@ -213,9 +213,10 @@ the style decides how. There is no style that draws a point twice.
 - **Squares** draws each point that has a patch as its flat, textured square,
   its surfel ([patch-rendering.md](patch-rendering.md)), and every point
   without one as a dot. A point has a patch when the node's patch atlas packed
-  a surfel for it: a nonzero row of `patch_u_halfvec_xyz` and a bitmap row that
-  is not all zero (an all-zero bitmap row is how a point with no stored patch
-  is written; see [patch-rendering.md](patch-rendering.md)).
+  a surfel for it: a nonzero row of `patch_u_halfvec_xyz` and a bitmap row
+  with a texel that carries colour, its alpha above `0` (an all-zero bitmap
+  row is how a point with no stored patch is written; see
+  [patch-rendering.md](patch-rendering.md)).
 - **Patches** draws each point that has a patch as its patch: a finite point
   whose [patch surface](../formats/sfmr-file-format.md#patch-surface-optional-version-18)
   is measured as that surface, ray-marched

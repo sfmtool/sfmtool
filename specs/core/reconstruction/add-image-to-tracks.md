@@ -183,10 +183,18 @@ For a point `p` with existing observations in images `J`, and the target image
    `too_few_references`. The template (`TemplateKind`) is the first of these
    that applies:
    - with `TemplateSource::StoredBitmap`, the point's stored bitmap where it has
-     a textured one, on the bitmap's own grid (`StoredBitmap`). For a measured
-     point only its texels whose alpha is above `0` are read
-     ([Through a measured patch surface](#through-a-measured-patch-surface));
-     for any other point its colour bytes are read and its alpha is not;
+     a textured one, on the bitmap's own grid (`StoredBitmap`). Only its
+     texels whose alpha is above `0` are read, for every point: a texel whose
+     alpha is `0` carries no colour, whatever its colour bytes hold
+     ([../../formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)).
+     On the flat square, a bitmap with such a texel in the window is searched
+     over its texels with colour, the sub-pixel step is the search's own
+     quadratic through those scores, the refinement reads those texels
+     (`refine_view_against_reference`), and the new view's and each
+     reference's plain ZNCC against it are read over them; a bitmap with
+     none is read over the whole window, which is the same samples. For a
+     measured point, see
+     [Through a measured patch surface](#through-a-measured-patch-surface);
    - the render of the point's reference observation at its own keypoint, which
      is the bitmap the point would store: its `reference_observations` entry
      where that observation rendered, else the [reference-view
@@ -333,8 +341,8 @@ is written with. Every step above is the same step through the surface:
 
 A point the reconstruction holds unmeasured, every point of a reconstruction
 that holds no patch surface or holds it at another resolution than the
-kernels' grid, is measured exactly as without a surface, its stored bitmap's
-alpha unread.
+kernels' grid, is measured exactly as without a surface, its stored bitmap
+read over its texels with colour as § "What happens to one point" says.
 
 **Measured.** On copies of the Seoul bull (v02), Kerry Park (v02), dino and
 Seattle backyard ground truths converted with `--add-patch-bitmaps
@@ -345,21 +353,29 @@ the default rule. Through the surface the two templates give the same
 result, since a measured point's stored bitmap is its reference observation's
 render through its surface. Of the held-out observations of measured points,
 93.2%, 81.6%, 95.4% and 94.5% are found again, against 93.2%, 81.8%, 94.5%
-and 95.2% on the flat square with the rendered template and 74.8%, 71.5%,
-92.7% and 88.2% with the stored-bitmap template, whose alpha-0 texels the
-flat square read as black. The found keypoints lie a median of 0.090, 0.075,
-0.042 and 0.052 px from the removed ones (90th percentile 0.15 to 0.31 px),
-against 0.045, 0.058, 0.027 and 0.023 px on the flat square with the
-rendered template and 0.171, 0.135, 0.038 and 0.132 px with the stored
-bitmap; the removed keypoints were themselves placed against flat renders,
-so the distance from them is not a distance from the truth. The image joins
+and 95.2% on the flat square with the rendered template, and 92.4%, 82.4%,
+94.9% and 95.1% on the flat square with the stored-bitmap template (the same
+files with the surface columns removed and the bitmaps kept, so each
+measured point's bitmap is read flat over its texels with colour; read with
+its alpha-0 texels as black, it found 74.8%, 71.5%, 92.7% and 88.2%). The
+found keypoints lie a median of 0.090, 0.075, 0.042 and 0.052 px from the
+removed ones (90th percentile 0.15 to 0.31 px), against 0.045, 0.058, 0.027
+and 0.023 px on the flat square with the rendered template and 0.116,
+0.098, 0.037 and 0.116 px with the stored bitmap (0.171, 0.135, 0.038 and
+0.132 px with its alpha-0 texels read as black); the removed keypoints were
+themselves placed against flat renders, so the distance from them is not a
+distance from the truth. The image joins
 139, 568, 7652 and 199 tracks it was not in, against 131, 593, 7452 and 183.
 Points left unmeasured are measured exactly as on the flat square, and the
 unconverted files, and the files with bitmaps and no surface, give the same
 reconstruction and report, byte for byte, under either template. Adding every
 image back costs 1.5 (Seoul bull) to 1.8 (Kerry Park) times what it costs on
 the flat square (fastest of three runs: 0.39 against 0.26 s, 2.40 against
-1.31 s, 37.6 against 20.8 s and 1.34 against 0.77 s).
+1.31 s, 37.6 against 20.8 s and 1.34 against 0.77 s). In the files with
+bitmaps and no surface, the texels with alpha `0` (2 points of dino and 5 of
+Seattle backyard, 1 to 10 texels each, off the reference observation's
+photograph) all lie near the bitmaps' corners, outside the score window's
+disk, so leaving them out changes nothing there.
 
 ## The judging rules
 
@@ -554,15 +570,18 @@ score against the template, as `BitmapScorer` reads it directly; a missing
 reference image leaves that reference out; the preconditions refuse by name;
 a measured point's candidate is not what it is without its surface while
 every unmeasured point's is, number for number, under either template; and
-a measured point's stored-bitmap texels with alpha `0` take no part, whatever
-their colour bytes hold, where an unmeasured point's move its view.
+a stored bitmap's texels with alpha `0` take no part, whatever their colour
+bytes hold, for a measured point, an unmeasured one and a point of a
+reconstruction with no patch surface.
 [keypoint_localize/reference_surface_tests.rs](../../../crates/sfmtool-core/src/patch/keypoint_localize/reference_surface_tests.rs)
 runs `TrackReferences` and `refine_view_against_reference` on the synthetic
 relief of the keypoint kernels' surface tests: through the true surface a
 new view lands on its true keypoint under either template where the flat
-square misses it, a stored bitmap's alpha-0 texels take no part, and the
-texels the reference observation does not show, excluded or unseen, take no
-part when the template is its render.
+square misses it, a stored bitmap's alpha-0 texels take no part, through
+the surface and on the flat square, the texels the reference observation
+does not show, excluded or unseen, take no part when the template is its
+render, and on the flat square a reference scored at its own keypoint reads
+the ZNCC against a bitmap with alpha-0 texels that the build read.
 Binding tests in
 [test_add_image_to_tracks_rust_bindings.py](../../../tests/rust_bindings/reconstruction/test_add_image_to_tracks_rust_bindings.py)
 remove one image's observations from the seoul_bull ground truth and find them
@@ -571,8 +590,8 @@ again at its ground-truth pose, and check that a self-similarity bar refuses as
 seoul_bull v02 ground truth in patch surfaces with six points measured by the
 masked-plane normal, they check that the measured points are added through
 their surfaces and the unmeasured ones exactly as with the surfaces dropped,
-under either template, and that a measured point's stored-bitmap texels with
-alpha `0` take no part. The leave-one-image-out harness in
+under either template, and that a stored bitmap's texels with alpha `0` take
+no part, for a measured point and for an unmeasured one. The leave-one-image-out harness in
 [`scripts/add_image_to_tracks/`](../../../scripts/add_image_to_tracks/README.md)
 measures recall, keypoint error and the retriangulation residuals of the tracks
 an image joins on ground-truth captures.

@@ -2099,3 +2099,24 @@ fn an_image_is_posed_only_when_its_whole_pose_is_finite() {
 }
 
 mod measurements;
+
+/// A bitmap row stores a patch where some texel carries colour: with an alpha
+/// channel, where some alpha is above `0`, whatever the colour bytes of the
+/// texels at alpha `0` hold, so a row whose every alpha is `0` is no patch,
+/// as the all-zero row is; without one, where some byte is nonzero.
+#[test]
+fn a_bitmap_row_stores_a_patch_where_a_texel_carries_colour() {
+    let mut rgba = ndarray::Array3::<u8>::zeros((4, 4, 4));
+    assert!(!patch_bitmap_is_stored(rgba.view()));
+    rgba.slice_mut(ndarray::s![.., .., 0..3]).fill(200);
+    assert!(!patch_bitmap_is_stored(rgba.view()));
+    rgba[[2, 1, 3]] = 1;
+    assert!(patch_bitmap_is_stored(rgba.view()));
+    let mut grey_alpha = ndarray::Array3::<u8>::zeros((4, 4, 2));
+    grey_alpha.slice_mut(ndarray::s![.., .., 0]).fill(200);
+    assert!(!patch_bitmap_is_stored(grey_alpha.view()));
+    let mut rgb = ndarray::Array3::<u8>::zeros((4, 4, 3));
+    assert!(!patch_bitmap_is_stored(rgb.view()));
+    rgb[[3, 3, 2]] = 1;
+    assert!(patch_bitmap_is_stored(rgb.view()));
+}

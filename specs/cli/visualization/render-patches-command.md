@@ -68,6 +68,12 @@ sfm xform in.sfmr out.sfmr --to-embedded-patches --add-patch-bitmaps
   confidence exceeds `V` at full opacity and drops the rest, so any texture/image
   mismatch is real rather than masked by bleed-through. Bare `--opaque` uses
   `V=0.1`; `--opaque 0` keeps every texel with any confidence at all.
+- **Texels with no colour.** A texel whose alpha is `0` carries no colour,
+  whatever its colour bytes hold. In a bitmap with such a texel, the colour
+  warped onto the image is interpolated over the texels whose alpha is above
+  `0` only, so a hole neither darkens nor tints the texels around it; its
+  alpha is warped as it is, so the hole itself is not painted. A bitmap whose
+  every texel carries colour is warped as it is.
 - **Projection** goes through the camera model's `ray_to_pixel`, so distorted
   and fisheye cameras (e.g. `OPENCV_FISHEYE` rigs) are handled. Each patch is
   drawn as a straight-edged quad, so a large patch on a fisheye does not follow

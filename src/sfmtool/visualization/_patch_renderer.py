@@ -204,8 +204,22 @@ def _render_image(
             dst = (quad - [cx0, cy0]).astype(np.float32)
             m = cv2.getPerspectiveTransform(src, dst)
             tw, th = cx1 - cx0, cy1 - cy0
-            bmp_rgb = np.ascontiguousarray(bmp[:, :, :3])
-            warped = cv2.warpPerspective(bmp_rgb, m, (tw, th))
+            coloured = bmp[:, :, 3] > 0
+            if coloured.all():
+                bmp_rgb = np.ascontiguousarray(bmp[:, :, :3])
+                warped = cv2.warpPerspective(bmp_rgb, m, (tw, th))
+            else:
+                # A texel whose alpha is 0 carries no colour, whatever its
+                # colour bytes hold: the colour is interpolated over the
+                # texels that carry it, so a hole neither darkens nor tints
+                # the texels around it.
+                weight = coloured.astype(np.float32)
+                weighted = np.ascontiguousarray(bmp[:, :, :3] * weight[:, :, None])
+                sums = cv2.warpPerspective(weighted, m, (tw, th))
+                total = cv2.warpPerspective(weight, m, (tw, th))[:, :, None]
+                warped = np.where(
+                    total > 0, sums / np.maximum(total, np.float32(1e-6)), 0
+                ).astype(np.float32)
             warped_a = cv2.warpPerspective(bmp[:, :, 3], m, (tw, th))
             norm_a = warped_a.astype(np.float32) / 255.0
             if opaque_threshold is not None:

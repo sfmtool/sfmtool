@@ -118,17 +118,22 @@ pub fn refine_view_against_reference(
   `ReferenceTemplate` names those two cases, so the caller does not render the
   reference itself, and each carries what the template shows through a
   measured surface: a `Bitmap`'s `through_surface` says the bitmap is a
-  measured point's, rendered through its surface, so only its texels whose
-  alpha is above `0` take part (an excluded texel, one the reference does not
-  see, and one off its photograph carry no colour); an `Observation`'s
-  `surface` is the reference observation's, which its render follows. The
-  target's surface (`target_surface`, `BitmapSurface::of_new_observation` for
-  an observation an edit adds) is a separate argument. Where the target or
-  the template has a surface, the target is solved through its surface over
-  the texels both show, as a view of a measured point is in
+  measured point's, rendered through its surface; an `Observation`'s
+  `surface` is the reference observation's, which its render follows. A
+  bitmap's texels whose alpha is `0` carry no colour (an excluded texel, one
+  the reference does not see, and one off its photograph) and never take
+  part, whatever their colour bytes hold. The target's surface
+  (`target_surface`, `BitmapSurface::of_new_observation` for an observation
+  an edit adds) is a separate argument. Where the target or the template has
+  a surface, the target is solved through its surface over the texels both
+  show, as a view of a measured point is in
   `refine_patch_keypoints_reporting`
-  ([Through a measured patch surface](#through-a-measured-patch-surface));
-  otherwise on the flat square over the whole window, a bitmap's alpha unread.
+  ([Through a measured patch surface](#through-a-measured-patch-surface)).
+  Otherwise it is solved on the flat square: over the whole window, or,
+  where the template is a bitmap with a texel of the window whose alpha is
+  `0`, over the bitmap's texels with colour, the template z-normalized over
+  them. A bitmap with no such texel is read over the whole window, which is
+  the same samples.
   It returns `None` when the bitmap is not on the refinement's grid, the
   reference does not render in frame (or through its surface) or has a
   different channel count from the target, the template and the target share

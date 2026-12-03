@@ -361,3 +361,37 @@ def test_a_measured_point_s_colourless_bitmap_texels_take_no_part(surfaced):
     for p in measured:
         for c in MEASURED_COLUMNS:
             assert _same(before[p][c], after[p][c]), (p, c)
+
+
+def test_an_unmeasured_point_s_colourless_bitmap_texels_take_no_part(surfaced):
+    """Under the stored-bitmap template, an unmeasured point's bitmap texels
+    with alpha 0 carry no colour either: with a block of texels at alpha 0,
+    its candidate's numbers are the same whether their colour bytes are 0 or
+    not, and differ from those with the block's alpha left as it was."""
+    recon, measured, pyramids = surfaced
+    base = _candidates(recon, pyramids, "stored_bitmap")
+    chosen = [p for p in base if p not in measured][:4]
+    assert len(chosen) == 4
+    bitmaps = np.asarray(recon.patch_bitmaps).copy()
+    r = bitmaps.shape[1]
+    block = (slice(None), slice(r // 2 - 3, r // 2 + 3), slice(1, 7))
+    zeroed = bitmaps.copy()
+    hole = zeroed[chosen]
+    hole[block] = 0
+    zeroed[chosen] = hole
+    painted = zeroed.copy()
+    hole = painted[chosen]
+    hole[block + (slice(0, 3),)] = 255
+    painted[chosen] = hole
+    with_zeros = _candidates(
+        recon.clone_with_changes(patch_bitmaps=zeroed), pyramids, "stored_bitmap"
+    )
+    with_paint = _candidates(
+        recon.clone_with_changes(patch_bitmaps=painted), pyramids, "stored_bitmap"
+    )
+    for p in chosen:
+        for c in MEASURED_COLUMNS:
+            assert _same(with_zeros[p][c], with_paint[p][c]), (p, c)
+    assert any(
+        not _same(with_zeros[p]["keypoint"], base[p]["keypoint"]) for p in chosen
+    )

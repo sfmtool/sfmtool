@@ -116,26 +116,17 @@ What remains:
    through the surface of a patch that is now unmeasured. Keeping to the
    definition needs those rows read again, or cleared where the edit has no
    photographs.
-3. **Add Image to Tracks reads an unmeasured point's stored bitmap whole.**
-   With the stored-bitmap template (`TemplateSource::StoredBitmap`,
-   `template="stored_bitmap"` in Python), a point that is not measured is
-   searched and refined on the flat square against its bitmap's colour
-   bytes, its alpha unread, so a texel off the reference observation's
-   photograph, whose alpha is `0`, enters the template as black. Leaving
-   those texels out as well changes the result for such points: in the four
-   checked-in ground truths given bitmaps by `--add-patch-bitmaps`, 2 points
-   of dino_dog_toy and 5 of seattle_backyard have one.
-4. **The keypoint kernels' reference-view rule ranks flat tiles.** Where
+3. **The keypoint kernels' reference-view rule ranks flat tiles.** Where
    the localizer or the sub-pixel refiner is given no reference, or Add Image
    to Tracks has no stored reference observation to render its template
    from, the reference-view rule it runs (`resolve_reference`) ranks the
    views' flat tiles, not their renders through the surface.
-5. **Member coherence over a whole cloud.**
+4. **Member coherence over a whole cloud.**
    `validate_patch_cloud_member_coherence`
    (`PatchCloud.validate_member_coherence` in Python) takes no
    reconstruction, so it has no surface to pass and renders every member
    flat.
-6. **Strips and `sfm render-patches` draw the flat square.** The patch-strip
+5. **Strips and `sfm render-patches` draw the flat square.** The patch-strip
    montages behind `compare --strips` and `inspect --strips` warp each view
    of a measured point with the flat square's `WarpMap.from_patch`, and `sfm
    render-patches` draws each stored bitmap on the patch's flat quad. Python
@@ -144,7 +135,7 @@ What remains:
    `WarpMap.from_patch`
    ([core/patch/patch-cloud.md § Through a patch surface](../core/patch/patch-cloud.md#through-a-patch-surface)),
    and neither uses it.
-7. **The release notes line**, in the release that ships version 18: the
+6. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is
