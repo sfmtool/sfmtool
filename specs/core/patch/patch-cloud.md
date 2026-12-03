@@ -1040,6 +1040,103 @@ height `0`, the centre's.
 - A surface whose heights carry a texel behind the camera leaves that texel
   without data; nothing extrapolates.
 
+### Rendering measured surfaces into a photograph
+
+The renders above go from a patch to a photograph: each texel's place is
+projected and the photograph sampled there. Drawing patches *onto* a
+photograph goes the other way, from each pixel to the surface its ray meets,
+which is what
+[`render_patch_surfaces`](../../../crates/sfmtool-core/src/patch/surface_render.rs)
+does for a reconstruction's measured patch surfaces:
+
+```rust
+pub struct PatchSurfaceRenderOptions {
+    pub width: usize,       // the canvas, in pixels
+    pub height: usize,
+    pub pixel_scale: f64,   // canvas pixels per photograph pixel
+    pub patch_scale: f64,   // factor on each patch's half-extent vectors
+    pub colour: bool,       // read the stored bitmap at each hit
+    pub both_sides: bool,   // also count hits from below
+}
+pub struct PatchSurfaceRender {
+    pub surface_points: Vec<usize>,
+    pub pixels: Vec<usize>,     // y · width + x, ascending
+    pub distances: Vec<f32>,
+    pub points: Vec<usize>,
+    pub normals: Vec<[f32; 3]>,
+    pub colours: Vec<[f32; 3]>, // RGB 0..255; empty without colour
+    pub alphas: Vec<f32>,       // 0..1; empty without colour
+}
+pub fn render_patch_surfaces(
+    recon: &SfmrReconstruction,
+    image_index: usize,
+    options: &PatchSurfaceRenderOptions,
+    progress: &Progress<'_>,
+) -> Result<PatchSurfaceRender, PatchSurfaceRenderError>;
+
+// recon: a reconstruction with measured patch surfaces; a 2× canvas over image 3.
+let render = render_patch_surfaces(&recon, 3, &PatchSurfaceRenderOptions {
+    width: 2 * 640, height: 2 * 480, pixel_scale: 2.0, ..Default::default()
+}, &Progress::none())?;
+```
+
+It returns, for each canvas pixel whose ray meets a surface, the nearest hit
+only, in parallel columns rather than full canvases, since most pixels of a
+photograph show no patch. `surface_points` names the patches it draws, so a
+caller drawing the rest as flat squares leaves these out, whether or not any
+pixel shows them.
+
+- **Which patches.** A finite point whose patch surface is measured and whose
+  height field is not flat, every texel included at height `0`. A flat field
+  is the flat square, an unmeasured patch is the flat square by definition,
+  and a patch at infinity, whose heights mean nothing, is drawn flat. Where
+  the reconstruction stores bitmaps at another resolution than its surface,
+  every patch is flat. These are the rules of SfM Explorer's Patches point
+  style
+  ([gui/patch-rendering.md § Measured patch surfaces](../../gui/patch-rendering.md#measured-patch-surfaces)).
+- **The rays.** Canvas pixel `(x, y)` is the ray through the photograph's
+  point `((x + ½) / pixel_scale, (y + ½) / pixel_scale)` in its pixel
+  coordinates, whose pixel centres are at `½`, unprojected through the image's
+  own intrinsics (`pixel_to_ray`), so a distorted or fisheye camera is
+  followed pixel by pixel. Each patch's box, its square extruded over its
+  padded height range, is projected at nine points along each edge to find the
+  pixels it may cover, and a patch with a point of its box that does not
+  project is not drawn.
+- **The march.** Each ray is taken into the patch's coordinates by the inverse
+  of the frame `[u, v, e·n]`, scaled by `patch_scale`, clipped to the box in
+  `f64`, and marched from where it enters with
+  [`march_patch_surface`](../reconstruction/patch-surface.md#marching-a-ray-through-the-surface).
+  With `colour`, a texel whose bitmap alpha is `0` is a hole the ray passes
+  through, as it is in the viewer; without it only the excluded texels are.
+  With `both_sides`, the surface mirrored through `h = 0` is marched too, and
+  the nearer of the two hits kept, so the surface is seen from behind as a
+  flat square is.
+- **What a hit carries.** The distance from the camera centre, which orders
+  hits along one ray in any camera model; the surface's unit normal from
+  `PatchSurfaceHeights::slope_at`, on the side the frame's normal points to;
+  and with `colour` the bitmap at the hit, read as the viewer's `patch_texel`
+  reads it: the bilinear blend of the four texels around the hit that carry
+  colour, divided by their weight, alpha blended the same way. That blend is
+  `f32`: four 8-bit samples need under three significant digits.
+- **Ties and threads.** The patches are marched in parallel and the hits of
+  each pixel sorted by distance, then point, so the result does not depend on
+  the thread count.
+
+An image whose pose is not finite shows nothing. The render reports the count
+of patches marched to `progress` and stops with `Cancelled` when cancelled;
+on the four ground truths with their points measured by the masked-plane
+normal, on 32 threads, the median photograph at its own size takes 0.02 s on
+kerry_park (480 × 480), 0.04 s on seattle_backyard, 0.08 s on seoul_bull and
+3.2 s on dino_dog_toy (2040 × 1536), and at a `pixel_scale` of 3 from 0.15 s
+to 26 s; a patch whose box reaches behind the camera has every pixel of the
+canvas marched. `PatchSurfaceRenderError` refuses an image past the images, an
+empty canvas or one with more pixels than an index holds, a scale that is not
+finite and above `0`, `colour` with no stored bitmaps, and inconsistent patch
+frame columns. Python calls it as `SfmrReconstruction.render_patch_surfaces`,
+which returns a dict of read-only arrays, and
+[`sfm render-patches`](../../cli/visualization/render-patches-command.md#measured-patch-surfaces)
+composites it.
+
 ### One patch across many views
 
 Rendering a patch across the cameras that observe it is the common case, and it

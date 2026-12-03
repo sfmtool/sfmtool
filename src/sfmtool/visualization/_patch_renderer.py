@@ -19,6 +19,15 @@ Fill modes:
 
 Patches are painted back-to-front (painter's algorithm); there is no true
 occlusion buffer, so a distant patch can still show through a nearer one.
+
+In a reconstruction that holds measured patch surfaces, the texture, normal
+and flat modes draw each finite measured patch whose field is not flat as its
+surface: ``SfmrReconstruction.render_patch_surfaces`` marches each pixel's ray
+through the surfaces and gives the nearest hit per pixel, its distance, normal
+and bitmap colour. That layer is composited at each pixel when the painter's
+order reaches its distance: a flat square nearer than the hit is painted over
+it, and a flat square behind the hit is hidden where the hit is. A
+reconstruction with no such patch is drawn exactly as before.
 """
 
 from __future__ import annotations
@@ -107,6 +116,77 @@ def _normal_to_rgb(normals: np.ndarray) -> np.ndarray:
     return (np.clip((normals + 1.0) * 0.5, 0.0, 1.0) * 255.0).astype(np.uint8)
 
 
+def _flat_distances(
+    quad_px: np.ndarray,
+    region: tuple[int, int, int, int],
+    centre_cam: np.ndarray,
+    u_cam: np.ndarray,
+    v_cam: np.ndarray,
+    w: float,
+) -> np.ndarray:
+    """Each pixel's distance from the camera centre to a flat square, ``(h, w)``.
+
+    ``quad_px`` are the square's projected corners in the order of
+    :func:`_quad_corners`, and ``region`` the canvas box ``(x0, y0, x1, y1)``.
+    A pixel's place on the square is the inverse of the homography the square
+    is drawn through, so the distance belongs to the place the pixel shows.
+    The camera-frame centre and half-extent vectors give the 3D point. A
+    square at infinity is infinitely far everywhere.
+    """
+    x0, y0, x1, y1 = region
+    if w == 0.0:
+        return np.full((y1 - y0, x1 - x0), np.inf, np.float64)
+    st = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]], np.float32)
+    m = cv2.getPerspectiveTransform(quad_px.astype(np.float32), st)
+    ys, xs = np.mgrid[y0:y1, x0:x1]
+    pts = np.stack([xs.ravel(), ys.ravel(), np.ones(xs.size)], axis=0).astype(
+        np.float64
+    )
+    q = m.astype(np.float64) @ pts
+    s, t = q[0] / q[2], q[1] / q[2]
+    cam = (
+        centre_cam[None, :] + s[:, None] * u_cam[None, :] + t[:, None] * v_cam[None, :]
+    )
+    return np.linalg.norm(cam, axis=1).reshape(y1 - y0, x1 - x0)
+
+
+class _SurfaceLayer:
+    """The measured surfaces' nearest hits on one canvas, composited onto it
+    pixel by pixel when the painter's order reaches each hit's distance."""
+
+    def __init__(self, render: dict, shape: tuple[int, int], colour, alpha):
+        h, w = shape
+        self.has = np.zeros(h * w, bool)
+        self.has[render["pixels"]] = True
+        self.has = self.has.reshape(h, w)
+        self.pending = self.has.copy()
+        self.distance = np.full(h * w, np.inf, np.float64)
+        self.distance[render["pixels"]] = render["distances"]
+        self.distance = self.distance.reshape(h, w)
+        self.colour = np.zeros((h * w, 3), np.float32)
+        self.colour[render["pixels"]] = colour
+        self.colour = self.colour.reshape(h, w, 3)
+        self.alpha = np.zeros(h * w, np.float32)
+        self.alpha[render["pixels"]] = alpha
+        self.alpha = self.alpha.reshape(h, w)
+
+    def composite(self, canvas: np.ndarray, where: np.ndarray, region=None) -> None:
+        """Composite the pending hits at ``where`` (a mask over ``region``, a
+        canvas box ``(x0, y0, x1, y1)``, or the whole canvas) and mark them
+        done."""
+        x0, y0, x1, y1 = region or (0, 0, canvas.shape[1], canvas.shape[0])
+        sl = (slice(y0, y1), slice(x0, x1))
+        mask = where & self.pending[sl]
+        if not mask.any():
+            return
+        a = self.alpha[sl][mask][:, None]
+        view = canvas[sl]
+        view[mask] = (
+            view[mask].astype(np.float32) * (1 - a) + self.colour[sl][mask] * a
+        ).astype(np.uint8)
+        self.pending[sl] &= ~mask
+
+
 def _render_image(
     cam: CameraIntrinsics,
     quaternion_wxyz: np.ndarray,
@@ -129,6 +209,11 @@ def _render_image(
     opaque_threshold: float | None,
     upscale: float,
     backface_cull: bool,
+    surfaces: Callable[[int, int], dict] | None = None,
+    point_colors: np.ndarray | None = None,
+    scale: float = 1.0,
+    u_vec: np.ndarray | None = None,
+    v_vec: np.ndarray | None = None,
 ) -> tuple[np.ndarray, int]:
     """Composite all visible patches onto one source image; return (canvas, n).
 
@@ -136,6 +221,14 @@ def _render_image(
     do not depend on the image), so this only does the per-image projection.
     ``cam`` is the image's intrinsics, and ``quaternion_wxyz`` and
     ``translation`` its world-to-camera pose.
+
+    ``surfaces``, given the canvas's width and height, renders the measured
+    patch surfaces onto it (``SfmrReconstruction.render_patch_surfaces``).
+    Where it draws no point as its surface the image is drawn exactly as with
+    no ``surfaces``; otherwise the points it draws are left out of the flat
+    squares and composited from its layer instead, coloured in ``flat`` mode
+    by ``point_colors`` (every point's colour), with ``scale``, ``u_vec`` and
+    ``v_vec`` giving each flat square's per-pixel distance.
     """
     rot = np.asarray(
         RotQuaternion.from_wxyz_array(quaternion_wxyz).to_rotation_matrix()
@@ -149,6 +242,27 @@ def _render_image(
             canvas, None, fx=upscale, fy=upscale, interpolation=cv2.INTER_CUBIC
         )
     h, w = canvas.shape[:2]
+
+    layer = None
+    is_surface = None
+    if surfaces is not None and mode != "wire":
+        render = surfaces(w, h)
+        if len(render["surface_points"]):
+            is_surface = np.isin(point_ids, render["surface_points"])
+            if mode == "texture":
+                colour = render["colours"]
+                if opaque_threshold is not None:
+                    hit_alpha = (render["alphas"] > opaque_threshold) * alpha
+                else:
+                    hit_alpha = render["alphas"] * alpha
+            else:
+                if mode == "normal":
+                    colour = _normal_to_rgb(render["normals"].astype(np.float64))
+                else:
+                    colour = point_colors[render["points"]]
+                hit_alpha = np.full(len(render["pixels"]), alpha, np.float32)
+            layer = _SurfaceLayer(render, (h, w), colour.astype(np.float32), hit_alpha)
+            n_surfaces = len(np.unique(render["points"]))
 
     p = quads_world.shape[0]
     # Homogeneous projection: a finite corner (w == 1) translates and projects as
@@ -181,6 +295,9 @@ def _render_image(
         # Drop patches whose projected bbox lies entirely off-frame.
         visible &= (xmax >= 0) & (xmin < w) & (ymax >= 0) & (ymin < h)
 
+    if is_surface is not None:
+        surface_quads = np.nonzero(visible & is_surface)[0]
+        visible &= ~is_surface
     idxs = np.nonzero(visible)[0]
     idxs = idxs[np.argsort(-depth[idxs])]  # painter's: far first
 
@@ -192,6 +309,26 @@ def _render_image(
         cx0, cy0, cx1, cy1 = max(x0, 0), max(y0, 0), min(x1, w), min(y1, h)
         if cx1 <= cx0 or cy1 <= cy0:
             continue
+
+        # Where a measured surface's hit is on this square's pixels: the hit
+        # is composited first where it is farther than the square, and the
+        # square is hidden where it is farther than a hit already composited.
+        shown = None
+        if layer is not None and layer.has[cy0:cy1, cx0:cx1].any():
+            region = (cx0, cy0, cx1, cy1)
+            centre_cam = rot @ centers[i] + trans * patch_w[i]
+            dist = _flat_distances(
+                quad - [cx0, cy0],
+                (0, 0, cx1 - cx0, cy1 - cy0),
+                centre_cam,
+                rot @ (u_vec[i] * scale),
+                rot @ (v_vec[i] * scale),
+                patch_w[i],
+            )
+            hit = layer.distance[cy0:cy1, cx0:cx1]
+            layer.composite(canvas, hit >= dist, region)
+            hidden = layer.has[cy0:cy1, cx0:cx1] & ~layer.pending[cy0:cy1, cx0:cx1]
+            shown = ~(hidden & (dist > hit))
 
         if mode == "texture":
             # (R, R, 4); colour channels are RGB (the stored patch bitmap
@@ -228,6 +365,8 @@ def _render_image(
                 a = (norm_a > opaque_threshold).astype(np.float32) * alpha
             else:
                 a = norm_a * alpha
+            if shown is not None:
+                a = a * shown
             a = a[:, :, None]
             region = canvas[cy0:cy1, cx0:cx1].astype(np.float32)
             canvas[cy0:cy1, cx0:cx1] = (
@@ -244,7 +383,10 @@ def _render_image(
             region = canvas[cy0:cy1, cx0:cx1].astype(np.float32)
             fill = np.empty_like(region)
             fill[:] = color
-            a = (mask.astype(np.float32) / 255.0 * alpha)[:, :, None]
+            a = mask.astype(np.float32) / 255.0 * alpha
+            if shown is not None:
+                a = a * shown
+            a = a[:, :, None]
             canvas[cy0:cy1, cx0:cx1] = (region * (1 - a) + fill * a).astype(np.uint8)
 
         if border or mode == "wire":
@@ -257,6 +399,20 @@ def _render_image(
                 lineType=cv2.LINE_AA,
             )
         n_drawn += 1
+
+    if layer is not None:
+        layer.composite(canvas, np.ones((h, w), bool))
+        n_drawn += n_surfaces
+        if border:
+            for i in surface_quads:
+                cv2.polylines(
+                    canvas,
+                    [np.round(px[i]).astype(np.int32)],
+                    isClosed=True,
+                    color=border_color,
+                    thickness=border_thickness,
+                    lineType=cv2.LINE_AA,
+                )
 
     return canvas, n_drawn
 
@@ -328,11 +484,24 @@ def render_patches(
     workspace_dir = Path(recon.workspace_dir)
     quaternions = recon.quaternions_wxyz
     translations = recon.translations
+    point_colors = np.asarray(recon.colors)
 
     results: list[tuple[str, int, Path]] = []
     for idx, name in enumerate(recon.image_names):
         if image_filter and not any(s in name for s in image_filter):
             continue
+
+        def surfaces(width: int, height: int, idx: int = idx) -> dict:
+            return recon.render_patch_surfaces(
+                idx,
+                width=width,
+                height=height,
+                pixel_scale=upscale,
+                patch_scale=scale,
+                colour=mode == "texture",
+                both_sides=not backface_cull,
+            )
+
         canvas, n_drawn = _render_image(
             recon.image_intrinsics(idx),
             quaternions[idx],
@@ -354,6 +523,11 @@ def render_patches(
             opaque_threshold=opaque_threshold,
             upscale=upscale,
             backface_cull=backface_cull,
+            surfaces=surfaces,
+            point_colors=point_colors,
+            scale=scale,
+            u_vec=u_vec,
+            v_vec=v_vec,
         )
         # Preserve the full relative path (sensor subdirs collide on stem alone,
         # e.g. fisheye_left/frame_05 vs fisheye_right/frame_05).

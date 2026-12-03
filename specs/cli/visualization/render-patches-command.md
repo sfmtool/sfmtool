@@ -6,7 +6,10 @@ Renders a reconstruction's per-point oriented patches on top of its source
 images. Each finite 3D point can carry an oriented planar patch — the quad
 spanned by its in-plane half-extent vectors `u`, `v`, centred on the point, with
 the point's surface normal. The command projects those quads into every
-registered image and composites them onto the source frame.
+registered image and composites them onto the source frame. Where the
+reconstruction holds measured patch surfaces, the texture, normal and flat
+modes draw each measured patch as its surface, as SfM Explorer's Patches
+point style does ([Measured patch surfaces](#measured-patch-surfaces)).
 
 This is a qualitative aid for visually inspecting a reconstruction's geometry
 and patches.
@@ -49,16 +52,18 @@ sfm xform in.sfmr out.sfmr --to-embedded-patches --add-patch-bitmaps
 
 | Mode | What it draws | Best for evaluating |
 |------|---------------|---------------------|
-| `texture` | Warps the per-point RGBA patch bitmap onto the projected quad | Photometric/patch quality — texture should continue the image. **Requires patch bitmaps** (`sfm xform --add-patch-bitmaps`). |
-| `normal` | Flat-shades each quad by its world normal, `(n + 1) / 2` | The normal field's smoothness/sanity |
-| `flat` | Flat-shades each quad by the point's reconstruction colour | Coverage / point colours |
+| `texture` | Warps the per-point RGBA patch bitmap onto the projected quad; a measured patch shows its bitmap on its surface | Photometric/patch quality — texture should continue the image. **Requires patch bitmaps** (`sfm xform --add-patch-bitmaps`). |
+| `normal` | Flat-shades each quad by its world normal, `(n + 1) / 2`; a measured patch is shaded per pixel by its surface's normal | The normal field's smoothness/sanity |
+| `flat` | Flat-shades each quad by the point's reconstruction colour; a measured patch fills its surface's outline | Coverage / point colours |
 | `wire` | Outline only, no fill | Geometry and coverage without occluding the image |
 
 ## Behaviour Notes
 
-- **Painter's algorithm only.** Patches are sorted back-to-front by depth and
-  composited in that order; there is *no* depth buffer, so a distant patch can
-  show through a nearer one.
+- **Painter's algorithm for the flat squares.** Flat squares are sorted
+  back-to-front by depth and composited in that order; there is *no* depth
+  buffer among them, so a distant square can show through a nearer one. A
+  measured surface is ordered against them pixel by pixel, as
+  [Measured patch surfaces](#measured-patch-surfaces) says.
 - **`--scale` breaks texture alignment.** Scaling a quad away from `1.0` moves
   its texture off the image content it came from, so use `1.0` for alignment
   checks; `--scale` is only for de-cluttering geometry/normal views.
@@ -78,6 +83,56 @@ sfm xform in.sfmr out.sfmr --to-embedded-patches --add-patch-bitmaps
   and fisheye cameras (e.g. `OPENCV_FISHEYE` rigs) are handled. Each patch is
   drawn as a straight-edged quad, so a large patch on a fisheye does not follow
   the lens curvature within the quad.
+
+## Measured patch surfaces
+
+In a reconstruction that holds a patch surface
+([core/reconstruction/patch-surface.md](../../core/reconstruction/patch-surface.md)),
+the texture, normal and flat modes draw each finite point whose patch surface
+is measured and whose height field is not flat as that surface: for every
+pixel of the canvas, the ray through it is marched through the surfaces, and
+the nearest hit is drawn
+([core/patch/patch-cloud.md § Rendering measured surfaces into a photograph](../../core/patch/patch-cloud.md#rendering-measured-surfaces-into-a-photograph)).
+The surface is the one SfM Explorer's Patches point style draws, found by the
+same march.
+
+- **Which patches.** An unmeasured patch, a measured one whose field is flat
+  (every texel included at height `0`), a point at infinity, and every patch
+  of a file whose bitmaps are at another resolution than its surface are
+  drawn as flat squares, exactly as in a file with no patch surface. A file
+  with no measured patch that is not flat renders byte for byte as it would
+  with no patch surface.
+- **Holes.** An excluded texel is a hole the ray passes through, to whatever is
+  behind it. In texture mode so is a texel whose bitmap alpha is `0`, since it
+  carries no colour; the normal and flat modes draw it, as it is on the
+  surface.
+- **Fill.** Texture mode draws the bitmap at the hit, the blend of the texels
+  around it that carry colour, with the blend's alpha taking the place of the
+  warped alpha in `--alpha` and `--opaque`. Normal mode colours each pixel by
+  the surface's world normal at the hit, `(n + 1) / 2` as for a square, so a
+  curved surface shades across itself. Flat mode fills the surface's outline
+  with the point's colour.
+- **Occlusion.** Each pixel keeps the nearest surface its ray meets, so
+  measured surfaces occlude one another correctly. Against the flat squares
+  the surfaces are ordered by distance from the camera centre at each pixel:
+  as the painter's order reaches a square, a surface hit farther than the
+  square at a pixel is composited first and the square painted over it, and a
+  square farther than a hit already composited is not painted there. A
+  square's distance at a pixel is that of the place on the square the pixel
+  shows, through the homography the square is drawn by.
+- **Pixels.** A surface's pixels follow the camera model ray by ray, so on a
+  distorted or fisheye camera it follows the lens within the patch, where a
+  square is a straight-edged quad. Canvas pixel `(x, y)` is the ray through
+  the photograph's point `((x + ½) / upscale, (y + ½) / upscale)`, with pixel
+  centres at `½`.
+- **Back faces.** With `--backface-cull`, a ray that meets a surface from
+  below, the side its normal points away from, passes through it, as in the
+  viewer, so a measured patch is culled part by part rather than by its
+  frame's normal. `--no-backface-cull` draws it from below too.
+- **`--scale`** scales the surface with its square, heights included.
+- **`--border` and `wire`.** A measured patch's outline is its flat square's
+  quad, drawn after every fill so it is not hidden by the surface it outlines.
+  Wire mode draws every patch as that outline.
 
 ## Output
 

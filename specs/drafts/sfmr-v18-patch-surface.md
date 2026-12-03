@@ -103,6 +103,16 @@ SfM Explorer's Patches point style draws each measured patch surface as that
 surface, ray-marched, and its Squares style draws every patch as its flat
 square
 ([gui/patch-rendering.md § Measured patch surfaces](../gui/patch-rendering.md#measured-patch-surfaces)).
+`sfm render-patches` draws each such surface, in its texture, normal and
+flat modes, by the same march on the CPU
+([cli/visualization/render-patches-command.md § Measured patch surfaces](../cli/visualization/render-patches-command.md#measured-patch-surfaces)).
+Python renders through the surface with `sfmtool.patches.BitmapSurface`,
+passed as `surface=` to `OrientedPatch.render_view_tile` and
+`WarpMap.from_patch`
+([core/patch/patch-cloud.md § Through a patch surface](../core/patch/patch-cloud.md#through-a-patch-surface)),
+which the strip montages behind `compare --strips` and `inspect --strips`
+render each view of a measured point with
+([cli/reconstruction/inspect-command.md § Tiles](../cli/reconstruction/inspect-command.md#tiles)).
 What remains:
 
 1. **Heights texel by texel.** The masked-plane normal's heights are its
@@ -126,16 +136,7 @@ What remains:
    (`PatchCloud.validate_member_coherence` in Python) takes no
    reconstruction, so it has no surface to pass and renders every member
    flat.
-5. **`sfm render-patches` draws the flat square.** It draws each stored
-   bitmap on the patch's flat quad, and a measured point's surface nowhere.
-   Python renders through the surface with `sfmtool.patches.BitmapSurface`,
-   passed as `surface=` to `OrientedPatch.render_view_tile` and
-   `WarpMap.from_patch`
-   ([core/patch/patch-cloud.md § Through a patch surface](../core/patch/patch-cloud.md#through-a-patch-surface)),
-   which the strip montages behind `compare --strips` and `inspect --strips`
-   render each view of a measured point with
-   ([cli/reconstruction/inspect-command.md § Tiles](../cli/reconstruction/inspect-command.md#tiles)).
-6. **The release notes line**, in the release that ships version 18: the
+5. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is
