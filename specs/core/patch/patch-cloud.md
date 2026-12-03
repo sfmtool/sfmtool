@@ -1098,7 +1098,10 @@ pixel shows them.
   point `((x + ½) / pixel_scale, (y + ½) / pixel_scale)` in its pixel
   coordinates, whose pixel centres are at `½`, unprojected through the image's
   own intrinsics (`pixel_to_ray`), so a distorted or fisheye camera is
-  followed pixel by pixel. Each patch's box, its square extruded over its
+  followed pixel by pixel. A pixel whose ray does not project back to it
+  within a hundredth of a pixel is outside the lens model's domain, as past
+  the edge of a fisheye's image where the model folds back, and draws
+  nothing. Each patch's box, its square extruded over its
   padded height range, is projected at nine points along each edge to find the
   pixels it may cover. A patch none of whose box projects is not drawn. One
   whose box projects only in part (part of it behind a perspective camera, or

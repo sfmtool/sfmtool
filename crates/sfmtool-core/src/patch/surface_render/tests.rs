@@ -508,3 +508,45 @@ fn a_patch_reaching_behind_the_camera_is_drawn_in_front_of_it() {
         assert!(p.z < 0.0, "a hit behind the camera at {p:?}");
     }
 }
+
+/// A pixel past the edge of a fisheye's domain, where the unprojection has
+/// no inverse, draws nothing, though the ray it returns meets the surface.
+/// The lens is `θ_d = θ (1 − 0.1 θ²)`, at 20 px per unit, whose image ends
+/// at 24.3 px from the centre; a pixel 25 px out unprojects to a ray 72°
+/// off the axis, well inside a square 5 m across at 1 m.
+#[test]
+fn a_pixel_outside_the_lens_domain_draws_nothing() {
+    let mut recon = scene(&[Patch::measured([0.0, 0.0, -1.0], |s, t| 0.01 * s * t)]);
+    recon.image_set.cameras[0] = CameraIntrinsics {
+        model: CameraModel::SimpleRadialFisheye {
+            focal_length: 20.0,
+            principal_point_x: SIDE as f64 / 2.0,
+            principal_point_y: SIDE as f64 / 2.0,
+            radial_distortion_k1: -0.1,
+        },
+        width: SIDE as u32,
+        height: SIDE as u32,
+        rolling_shutter: None,
+    };
+    let big =
+        |c: usize| Array2::from_shape_fn((1, 3), move |(_, k)| if k == c { 5.0 } else { 0.0 });
+    recon.point_set.patch_u_halfvec_xyz = Some(big(0));
+    recon.point_set.patch_v_halfvec_xyz = Some(big(1));
+    let out = render(&recon, &options(false));
+    let radius = |k: usize| {
+        let (x, y) = ((k % SIDE) as f64 + 0.5, (k / SIDE) as f64 + 0.5);
+        (x - 32.0).hypot(y - 32.0)
+    };
+    let inside = out.pixels.iter().filter(|&&k| radius(k) < 22.0).count();
+    let outside: Vec<usize> = out
+        .pixels
+        .iter()
+        .copied()
+        .filter(|&k| radius(k) > 24.5)
+        .collect();
+    assert!(inside > 1000, "{inside} pixels inside the image circle hit");
+    assert!(
+        outside.is_empty(),
+        "pixels past the lens's domain hit: {outside:?}"
+    );
+}

@@ -42,6 +42,12 @@ const BOX_PADDING: f64 = 1e-3;
 /// that a lens's curvature along a patch-sized edge stays under a pixel.
 const BOX_EDGE_SAMPLES: usize = 9;
 
+/// How far, in photograph pixels, a pixel's ray may project back from the
+/// pixel and still be the pixel's ray. The unprojections solve to far below a
+/// hundredth of a pixel inside a lens model's domain; a pixel past its edge
+/// projects back to another place altogether.
+const RAY_ROUND_TRIP_PX: f64 = 0.01;
+
 /// How [`render_patch_surfaces`] renders.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PatchSurfaceRenderOptions {
@@ -281,7 +287,9 @@ pub fn render_patch_surfaces(
                 }
                 let mut hits = Vec::new();
                 for x in 0..options.width {
-                    let ray = view.ray(x, y);
+                    let Some(ray) = view.ray(x, y) else {
+                        continue;
+                    };
                     hits.extend(
                         whole
                             .iter()
@@ -460,19 +468,30 @@ impl View<'_> {
         let mut hits = Vec::new();
         for y in y0..y1 {
             for x in x0..x1 {
-                hits.extend(self.hit(patch, x, y, &self.ray(x, y)));
+                if let Some(ray) = self.ray(x, y) {
+                    hits.extend(self.hit(patch, x, y, &ray));
+                }
             }
         }
         hits
     }
 
-    /// The world direction of canvas pixel `(x, y)`'s ray.
-    fn ray(&self, x: usize, y: usize) -> Vector3<f64> {
+    /// The world direction of canvas pixel `(x, y)`'s ray, or `None` where
+    /// the pixel is outside the lens model's domain: its ray does not project
+    /// back to it within [`RAY_ROUND_TRIP_PX`], as past the edge of a
+    /// fisheye's image circle, where the unprojection has no true inverse
+    /// and returns a ray the photograph does not see.
+    fn ray(&self, x: usize, y: usize) -> Option<Vector3<f64>> {
         let ps = self.options.pixel_scale;
-        let ray_cam = self
-            .camera
-            .pixel_to_ray((x as f64 + 0.5) / ps, (y as f64 + 0.5) / ps);
-        self.rotation.transpose() * Vector3::from(ray_cam)
+        let (u, v) = ((x as f64 + 0.5) / ps, (y as f64 + 0.5) / ps);
+        let ray_cam = self.camera.pixel_to_ray(u, v);
+        let (pu, pv) = self.camera.ray_to_pixel(ray_cam)?;
+        // Written so that a NaN fails it.
+        let back = (pu - u).abs() <= RAY_ROUND_TRIP_PX && (pv - v).abs() <= RAY_ROUND_TRIP_PX;
+        if !back {
+            return None;
+        }
+        Some(self.rotation.transpose() * Vector3::from(ray_cam))
     }
 
     /// The hit of canvas pixel `(x, y)`, whose ray has the world direction
