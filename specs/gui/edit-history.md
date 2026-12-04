@@ -148,7 +148,12 @@ save of it writes, and a point edit that creates points is hashed over the base'
 hash plus the records it adds
 ([`../core/reconstruction/edited-reconstruction.md`](../core/reconstruction/edited-reconstruction.md)
 § "Hashes"). A value built in memory, with no file behind it, therefore
-hashes exactly like a loaded file.
+hashes exactly like a loaded file. A base that a whole-value edit builds, such
+as Delete Image, Bake Transform or a materialisation, carries no stored hash,
+because what it holds is not the file the node was read from; its hash is
+computed from its own content. So an id minted against it names that base and
+no other, while an id taken from the file still names the file's content, and
+both resolve through this graph.
 Those hashes plus this graph are what a point id is minted against and resolved
 through ([goto-point.md](goto-point.md) § "The ID forms and the version graph").
 

@@ -34,6 +34,7 @@ use crate::bench::geometry::{self, PatchEdit};
 use crate::bench::measurement::NEW_MEASUREMENT_HERE_LABEL;
 use crate::measurements::PointSpot;
 use crate::platform::ScrollInput;
+use crate::save_patch::SAVE_PATCH_LABEL;
 use crate::scene::{PointRef, ReconId, SceneNode};
 use crate::scene_renderer::PickTarget;
 use crate::state::edits::PointGesture;
@@ -309,7 +310,8 @@ fn a_right_click_on_a_point_opens_its_menu_and_names_the_point() {
         [
             EDIT_ON_BENCH_LABEL,
             RETRIANGULATE_POINT_LABEL,
-            NEW_MEASUREMENT_HERE_LABEL
+            NEW_MEASUREMENT_HERE_LABEL,
+            SAVE_PATCH_LABEL,
         ]
     );
 }
@@ -507,7 +509,8 @@ fn a_right_click_straight_after_a_move_opens_the_menu_on_the_point_under_the_cli
         [
             EDIT_ON_BENCH_LABEL,
             RETRIANGULATE_POINT_LABEL,
-            NEW_MEASUREMENT_HERE_LABEL
+            NEW_MEASUREMENT_HERE_LABEL,
+            SAVE_PATCH_LABEL,
         ]
     );
 }
@@ -1069,7 +1072,8 @@ fn a_busy_node_greys_both_entries() {
         [
             EDIT_ON_BENCH_LABEL,
             RETRIANGULATE_POINT_LABEL,
-            NEW_MEASUREMENT_HERE_LABEL
+            NEW_MEASUREMENT_HERE_LABEL,
+            SAVE_PATCH_LABEL,
         ]
     );
     viewer.point_menu = None;
@@ -2696,7 +2700,8 @@ fn a_right_click_on_a_point_away_from_the_square_opens_the_point_menu() {
         [
             EDIT_ON_BENCH_LABEL,
             RETRIANGULATE_POINT_LABEL,
-            NEW_MEASUREMENT_HERE_LABEL
+            NEW_MEASUREMENT_HERE_LABEL,
+            SAVE_PATCH_LABEL,
         ]
     );
 }
@@ -2887,6 +2892,7 @@ fn a_focused_measurement_adds_the_set_endpoint_entries_to_the_point_menu() {
             NEW_MEASUREMENT_HERE_LABEL,
             set_endpoint_here_label(EndpointSide::A),
             set_endpoint_here_label(EndpointSide::B),
+            SAVE_PATCH_LABEL,
         ]
     );
     viewer.point_menu = None;
@@ -2919,7 +2925,8 @@ fn a_focused_measurement_adds_the_set_endpoint_entries_to_the_point_menu() {
         [
             EDIT_ON_BENCH_LABEL,
             RETRIANGULATE_POINT_LABEL,
-            NEW_MEASUREMENT_HERE_LABEL
+            NEW_MEASUREMENT_HERE_LABEL,
+            SAVE_PATCH_LABEL,
         ]
     );
 }
@@ -2940,7 +2947,7 @@ fn the_set_endpoint_entries_are_greyed_on_a_point_with_no_reference_pixel() {
     let point = PointRef::new(id, 1);
     let pick = Some(PickTarget::Point(point));
     right_click(&mut viewer, &ctx, &mut state, pick, None);
-    assert_eq!(viewer.menu_entry_rects.len(), 5);
+    assert_eq!(viewer.menu_entry_rects.len(), 6);
     viewer.point_menu = None;
     click_entry(
         &mut viewer,
@@ -2986,6 +2993,7 @@ fn the_point_menu_offers_new_measurement_from_here() {
             EDIT_ON_BENCH_LABEL,
             RETRIANGULATE_POINT_LABEL,
             NEW_MEASUREMENT_HERE_LABEL,
+            SAVE_PATCH_LABEL,
         ]
     );
     viewer.point_menu = None;
@@ -3436,4 +3444,36 @@ fn a_point_with_an_empty_bitmap_row_takes_its_centre() {
     let inside = on_screen(&viewer, &state, id, rect, [0.5, 0.5], 1.0);
     right_click_at(&mut viewer, &ctx, &mut state, inside, pick);
     assert_eq!(menu_texel(&viewer), None);
+}
+
+// ── Save Patch ──────────────────────────────────────────────────────────
+
+/// *Save Patch...* is the point menu's last entry. On a point with a patch
+/// frame it is live, even while a task holds the node, since saving changes
+/// nothing, and choosing it asks for the save on that point; on the point
+/// with no patch frame it is drawn greyed and a click on it asks for
+/// nothing.
+#[test]
+fn save_patch_is_live_on_a_point_with_a_patch_frame_and_greyed_without_one() {
+    let mut state = AppState::new();
+    let id = state.append_node(SceneNode::demo(crate::test_support::framed(16)));
+    let (mut viewer, ctx, mut state) = settled_over(state);
+    let busy = Some("A task is running on this reconstruction.");
+
+    let point = PointRef::new(id, 7);
+    let pick = Some(PickTarget::Point(point));
+    right_click(&mut viewer, &ctx, &mut state, pick, busy);
+    assert_eq!(offered(&viewer).last(), Some(&SAVE_PATCH_LABEL));
+    viewer.point_menu = None;
+    click_entry(&mut viewer, &ctx, &mut state, pick, busy, SAVE_PATCH_LABEL);
+    assert_eq!(viewer.point_menu, Some(PointGesture::SavePatch(point)));
+
+    let frameless = PointRef::new(id, crate::test_support::FRAMELESS_POINT);
+    let pick = Some(PickTarget::Point(frameless));
+    viewer.point_menu = None;
+    right_click(&mut viewer, &ctx, &mut state, pick, None);
+    assert_eq!(offered(&viewer).last(), Some(&SAVE_PATCH_LABEL));
+    viewer.point_menu = None;
+    click_entry(&mut viewer, &ctx, &mut state, pick, None, SAVE_PATCH_LABEL);
+    assert_eq!(viewer.point_menu, None, "a greyed entry asked for the save");
 }

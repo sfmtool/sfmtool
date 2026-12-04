@@ -1420,12 +1420,24 @@ and the pixel in its response (`set_endpoint_here`), and the dock makes the
 step through `AppState::set_endpoint`, a refusal being one failed row
 ([measurement-view.md](measurement-view.md) § "Setting an endpoint by hand").
 
+After another separator comes `Save Patch...`, the 3D viewport's point menu's
+last entry too: it writes the point `Edit on Bench` would stage, the one the
+feature under the place the menu was opened at observes, as a patch file,
+through the save dialog ([saving.md](saving.md) § "Save Patch"). It is greyed
+with the reason as hover text where there is no feature, where the feature
+belongs to no 3D point, and where the point has no patch to save
+(`overlay::save_patch_entry`); a background task holding the node does not
+grey it, since saving changes nothing. The panel reports
+`PointGesture::SavePatch`, the request the viewport's entry reports, which
+selects the point and leaves the dialog to `app.rs`.
+
 What `Edit on Bench` and the two bench entries put on the bench is edited
 afterwards in Track View ([`track-view.md`](track-view.md)), and the commit
 there is what reaches the reconstruction. `Create Track Here` and `Find Nearby
 Tracks` are the two that commit by themselves, and what they commit stays on
 the bench afterwards, seated on the points it wrote, for Track View to work on
-if it needs it. Every entry but `Edit on Bench` names a pixel, and this menu
+if it needs it. Every entry but `Edit on Bench` and `Save Patch...`, which name a point,
+names a pixel, and this menu
 is the viewer's way to name one by pointing at it (Measurement View's endpoint
 fields take one typed), so this is where every gesture that needs one pointed
 at lives.

@@ -284,3 +284,33 @@ fn a_point_created_since_the_last_save_is_named_by_the_edit_that_made_it() {
         Ok(added)
     );
 }
+
+/// A node read from a file carries that file's hash. Delete Image builds a new
+/// base whose content is not that file's, and an id minted against the new
+/// base must say so: its hash is the new base's own, not the file's, so the id
+/// names one point only. Each of the two hashes resolves to its own content:
+/// the file's to the point as the file numbered it, the new base's to the row
+/// it names there.
+#[test]
+fn a_base_delete_image_builds_has_its_own_hash_not_the_files() {
+    let mut recon = SfmrReconstruction::demo(64);
+    recon.content_hash = recon.content_xxh128().expect("a hashable demo");
+    let file_hash = recon.content_hash.content_xxh128[..HASH_PREFIX_LEN].to_string();
+    let mut state = AppState::new();
+    state.append_node(SceneNode::demo(recon));
+    let node_id = id(&state);
+    assert_eq!(current_hash(&state), file_hash);
+
+    state
+        .delete_image(ImageRef::new(node_id, 0))
+        .expect("a deletable image");
+
+    let new_hash = current_hash(&state);
+    assert_ne!(new_hash, file_hash, "the new base claims the file's hash");
+    let row = resolve(&state.scene[0], &new_hash, 5).expect("a row of the new base");
+    assert_eq!(row, 5);
+    // The file's hash still names the file's content, through the version
+    // graph: its point 40 is still in the value at the cursor.
+    let from_file = resolve(&state.scene[0], &file_hash, 40).expect("the point survived");
+    assert!(state.scene[0].edited().point(from_file).is_some());
+}

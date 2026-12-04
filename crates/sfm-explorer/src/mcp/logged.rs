@@ -78,6 +78,7 @@ impl Command {
             Command::Redo { .. } => "redo",
             Command::JumpToVersion { .. } => "jump_to_version",
             Command::SaveReconstruction { .. } => "save_reconstruction",
+            Command::SavePointPatch { .. } => "save_point_patch",
             Command::DeletePoint { .. } => "delete_point",
             Command::DeletePoints { .. } => "delete_points",
             Command::RetriangulatePoint { .. } => "retriangulate_point",
@@ -431,7 +432,8 @@ impl Command {
             | Command::Screenshot { .. } => Kind::Query(self.tool_name()),
             Command::OpenReconstruction { .. }
             | Command::CloseReconstruction { .. }
-            | Command::SaveReconstruction { .. } => Kind::File,
+            | Command::SaveReconstruction { .. }
+            | Command::SavePointPatch { .. } => Kind::File,
             // The kind every edit, cursor move and refusal of one is filed
             // under, whoever asked for it.
             Command::Undo { .. }

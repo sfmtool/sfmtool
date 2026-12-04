@@ -39,9 +39,10 @@ pub(crate) enum ToolKind {
     /// reconstruction holds. Never a file on disk: an edit makes a new version
     /// in memory, and undo puts it back.
     Write,
-    /// Writes a file. One tool, `save_reconstruction`, and the reason the kind
-    /// exists at all: it is the only call on this surface that can overwrite
-    /// something the human cannot undo by name.
+    /// Writes a file the call names. Two tools, `save_reconstruction` and
+    /// `save_point_patch`, and the reason the kind exists at all: they are the
+    /// calls on this surface that can overwrite, by name, something the human
+    /// cannot undo.
     Save,
     /// Presses what a person could press: `click`, `hover`, `drag`, `scroll`,
     /// `press_key` and `type_text`. What the input then does is decided by the
@@ -415,6 +416,11 @@ pub(crate) fn parse(
             path: args.optional_string("path")?.map(std::path::PathBuf::from),
             minimal: args.optional_bool("minimal")?.unwrap_or(false),
             workspace_path: args.optional_string("workspace_path")?,
+        },
+        "save_point_patch" => Command::SavePointPatch {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            point: args.point("point")?,
+            path: std::path::PathBuf::from(args.required_string("path")?),
         },
         "delete_point" => Command::DeletePoint {
             reconstruction_label: args.required_string("reconstruction_label")?,

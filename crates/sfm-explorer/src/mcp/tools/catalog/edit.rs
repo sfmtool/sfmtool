@@ -101,6 +101,37 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ),
         },
         ToolSpec {
+            name: "save_point_patch",
+            description: "Write one point as a patch file (.sfmr-patch.json) at a path, as the \
+                          3D view's and Image Detail's Save Patch... entry does once its dialog \
+                          names one: the point, its patch frame, patch surface and stored \
+                          bitmap, and for each photograph that sees it the keypoint, camera \
+                          centre, visibility bits and the pixel each texel lands on. It is \
+                          written from the version at the cursor, the committed reconstruction, \
+                          never from a track on the bench, and the node is left as it was. An \
+                          existing file at the path is replaced. Refused, in the menu entry's \
+                          words, for a point with no patch frame, a reconstruction with no \
+                          patch frames or no keypoints, and a point observed in an image with \
+                          no pose.",
+            kind: Save,
+            schema: object(
+                &[],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    ("point", point_schema()),
+                    (
+                        "path",
+                        json!({
+                            "type": "string",
+                            "description":
+                                "Where to write the patch file, as the viewer's process can \
+                                 see it, conventionally ending in .sfmr-patch.json.",
+                        }),
+                    ),
+                ],
+            ),
+        },
+        ToolSpec {
             name: "delete_point",
             description: "Delete one 3D point and its whole track. A point edit: every other \
                           point keeps the index it had, so indexes an agent is holding stay \

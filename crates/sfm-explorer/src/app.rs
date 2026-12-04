@@ -1196,6 +1196,12 @@ impl App {
                 if let Some(request) = image_detail.take_point_gesture() {
                     app_state.apply_point_gesture(request, dock::Tab::ImageDetail);
                 }
+                // Either panel's Save Patch..., once the gesture has selected
+                // the point: the native dialog is modal, so it is put up here,
+                // outside every tab body.
+                if let Some(point) = app_state.take_save_patch_request() {
+                    save::save_patch_with_dialog(app_state, point);
+                }
                 // A double-click on a tracked feature also moves the 3D
                 // viewport's target onto the point, turning to it first when
                 // it is far from the middle of the viewport; a point at

@@ -182,6 +182,14 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             json!({ "reconstruction_label": "alpha" }),
         ),
         (
+            "save_point_patch",
+            json!({
+                "reconstruction_label": "alpha",
+                "point": 0,
+                "path": "alpha-point0.sfmr-patch.json",
+            }),
+        ),
+        (
             "delete_point",
             json!({ "reconstruction_label": "alpha", "point": 0 }),
         ),
@@ -1361,9 +1369,9 @@ fn only_the_reads_are_annotated_read_only() {
         ]
     );
     // Twenty-five JSON reads, the one read that hands back a picture,
-    // eighty-nine writes, six input tools, the one that writes a file, and
+    // eighty-nine writes, six input tools, the two that write a file, and
     // the one that quits.
-    assert_eq!(catalog.len(), 123, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 124, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
@@ -1371,15 +1379,15 @@ fn only_the_reads_are_annotated_read_only() {
             .count(),
         89
     );
-    // One tool can overwrite a file by name, six can press what a person can
+    // Two tools can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, and one ends the viewer, losing what is not
-    // on disk when forced; those eight are the ones annotated destructive.
+    // on disk when forced; those nine are the ones annotated destructive.
     let saves: Vec<&str> = catalog
         .iter()
         .filter(|spec| spec.kind == ToolKind::Save)
         .map(|spec| spec.name)
         .collect();
-    assert_eq!(saves, ["save_reconstruction"]);
+    assert_eq!(saves, ["save_reconstruction", "save_point_patch"]);
     let inputs: Vec<&str> = catalog
         .iter()
         .filter(|spec| spec.kind == ToolKind::Input)
@@ -1410,6 +1418,7 @@ fn only_the_reads_are_annotated_read_only() {
         [
             "quit",
             "save_reconstruction",
+            "save_point_patch",
             "click",
             "hover",
             "drag",
@@ -1462,11 +1471,16 @@ fn the_spec_s_counts_are_the_catalog_s_and_the_panels() {
         .iter()
         .filter(|spec| spec.kind == ToolKind::Input)
         .count();
+    let saves = catalog
+        .iter()
+        .filter(|spec| spec.kind == ToolKind::Save)
+        .count();
     for sentence in [
         format!(
-            "{} write, {} send input, one writes a file, and one quits the viewer",
+            "{} write, {} send input, {} write a file each, and one quits the viewer",
             spelled(writes),
-            spelled(inputs)
+            spelled(inputs),
+            spelled(saves)
         ),
         format!("the {} writes `destructivehint: false`", spelled(writes)),
     ] {

@@ -441,7 +441,10 @@ impl PySfmrReconstruction {
         self.inner.workspace_dir.to_string_lossy().to_string()
     }
 
-    /// The content_xxh128 hash string (32 lowercase hex chars).
+    /// The `content_xxh128` hash of the file this value was read from, 32
+    /// lowercase hex characters; the empty string for a value read from no
+    /// file, or changed since, such as one `clone_with_changes` changed or an
+    /// edit built.
     #[getter]
     fn content_xxh128(&self) -> &str {
         &self.inner.content_hash.content_xxh128

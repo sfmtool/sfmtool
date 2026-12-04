@@ -101,6 +101,25 @@ pub(super) fn show(
                     save::save_outcome(app_state, outcome);
                     ui.close();
                 }
+                // The selected point, as Edit ▸ Delete Point acts on it. It
+                // leaves the request the point menus' entry leaves, so the
+                // dialog and the save are one path (G8), put up after the dock.
+                let patch_point = app_state.selected_point_to_save();
+                let save_patch = ui
+                    .add_enabled(
+                        patch_point.is_ok(),
+                        egui::Button::new(crate::save_patch::SAVE_PATCH_LABEL),
+                    )
+                    .on_hover_text(crate::save_patch::SAVE_SELECTED_PATCH_HINT)
+                    .on_disabled_hover_text(
+                        patch_point.as_ref().err().cloned().unwrap_or_default(),
+                    );
+                if save_patch.clicked() {
+                    if let Ok(point) = patch_point {
+                        app_state.request_save_patch(point);
+                    }
+                    ui.close();
+                }
                 ui.separator();
                 if ui
                     .add_enabled(!app_state.scene.is_empty(), egui::Button::new("Close All"))

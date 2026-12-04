@@ -795,15 +795,17 @@ fn context_menu_texts(bench: BenchMenu<'_>) -> Vec<String> {
 // ── Edit on Bench, and what a double-click means ────────────────────────
 
 use super::overlay::{
-    create_track_here_entry, edit_on_bench_entry, feature_at, find_nearby_tracks_entry, FeatureHit,
+    create_track_here_entry, edit_on_bench_entry, feature_at, find_nearby_tracks_entry,
+    save_patch_entry, FeatureHit,
 };
 use crate::bench::nearby_tracks::FIND_NEARBY_TRACKS_LABEL;
 use crate::bench::track_at_pixel::{CREATE_TRACK_HERE_LABEL, CREATE_TRACK_HERE_SHORTCUT};
 use crate::click::Click;
+use crate::save_patch::SAVE_PATCH_LABEL;
 use crate::state::edits::PointGesture;
 use crate::viewer_3d::EDIT_ON_BENCH_LABEL;
 
-/// The menu's entries in the order they are drawn, of the five this panel
+/// The menu's entries in the order they are drawn, of the six this panel
 /// adds.
 fn menu_entries(texts: &[String]) -> Vec<&str> {
     texts
@@ -816,6 +818,7 @@ fn menu_entries(texts: &[String]) -> Vec<&str> {
                 FIND_NEARBY_TRACKS_LABEL,
                 START_CLUSTER_LABEL,
                 ADD_BENCH_OBSERVATION_LABEL,
+                SAVE_PATCH_LABEL,
             ]
             .contains(text)
         })
@@ -838,7 +841,8 @@ fn the_feature_menu_puts_create_track_here_directly_above_edit_on_bench() {
             EDIT_ON_BENCH_LABEL,
             FIND_NEARBY_TRACKS_LABEL,
             START_CLUSTER_LABEL,
-            ADD_BENCH_OBSERVATION_LABEL
+            ADD_BENCH_OBSERVATION_LABEL,
+            SAVE_PATCH_LABEL,
         ],
     );
     // Its shortcut is painted beside it, as the menu bar paints a key's.
@@ -1091,6 +1095,29 @@ fn a_ctrl_click_on_a_feature_is_g1_s_ctrl_click() {
         assert_eq!(detail.take_target_point(), None, "the 3D view was moved");
         assert_eq!(detail.zoom, 1.0, "a Ctrl double-click zoomed");
     }
+}
+
+/// *Save Patch...* saves the point Edit on Bench would stage, and is greyed
+/// with a sentence where there is no feature, where the feature observes no
+/// point, and where the point has no patch frame; a busy node does not grey
+/// it, since saving changes nothing.
+#[test]
+fn save_patch_needs_a_feature_whose_point_has_a_patch() {
+    let node = SceneNode::demo(crate::test_support::framed(16));
+    let edited = node.edited();
+    assert_eq!(save_patch_entry(edited, Some(FeatureHit::Point(7))), Ok(7));
+
+    let frameless = crate::test_support::FRAMELESS_POINT;
+    let why = save_patch_entry(edited, Some(FeatureHit::Point(frameless)))
+        .expect_err("a point with no patch frame");
+    assert!(why.contains("has no patch"), "{why}");
+
+    let why = save_patch_entry(edited, Some(FeatureHit::Unmatched))
+        .expect_err("an unmatched keypoint names no point");
+    assert_eq!(why, crate::save_patch::UNMATCHED_FEATURE);
+
+    let why = save_patch_entry(edited, None).expect_err("empty image names no point");
+    assert_eq!(why, crate::save_patch::NO_FEATURE);
 }
 
 /// What the entry needs, and the two ways of having nothing to stage told

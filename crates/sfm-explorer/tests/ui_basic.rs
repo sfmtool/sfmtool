@@ -1414,6 +1414,7 @@ fn file_menu_items() {
             ("Save", false),
             ("Save As...", false),
             ("Save As Minimal...", false),
+            ("Save Patch...", false),
             ("Close All", false),
             ("Load Demo Data...", true),
             ("Quit", true),
@@ -2404,6 +2405,25 @@ fn a_right_click_opens_the_point_menu_on_the_point_under_the_click() {
             ("Edit on Bench", true),
             ("Retriangulate Point", true),
             ("New Measurement from Here", true),
+            ("Save Patch...", true),
+        ],
+    );
+
+    // File ▸ Save Patch... acts on the selected point, which the right-click
+    // selected, so with the menu closed it is enabled there too.
+    viewer.ok("press_key", json!({ "key": "Escape" }));
+    let file = viewer.open_menu("File");
+    assert_menu(
+        &file,
+        &[
+            ("Open...", true),
+            ("Save", true),
+            ("Save As...", true),
+            ("Save As Minimal...", true),
+            ("Save Patch...", true),
+            ("Close All", true),
+            ("Load Demo Data...", true),
+            ("Quit", true),
         ],
     );
 }

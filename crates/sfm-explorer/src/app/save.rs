@@ -136,3 +136,38 @@ pub(super) fn save_minimal_with_dialog(
         .ask(id, label, path, workspace_path);
     Ok(())
 }
+
+/// *Save Patch...*: ask for a path through the same native dialog Save As
+/// uses, then write `point` there as a patch file
+/// ([`crate::state::AppState::save_point_patch`]).
+///
+/// The dialog opens in the directory a patch file was last saved into this
+/// session, else beside the node's own file, on the name
+/// `<stem>-point<index>.sfmr-patch.json`. Dismissing it writes nothing and
+/// records nothing. A refusal or a failed write is recorded as a failure, so
+/// the status line shows it.
+pub(super) fn save_patch_with_dialog(
+    state: &mut crate::state::AppState,
+    point: crate::scene::PointRef,
+) {
+    let Some((directory, name)) = state.patch_file_suggestion(point) else {
+        return;
+    };
+    let mut dialog = rfd::FileDialog::new()
+        .add_filter("SfM Patch", &["json"])
+        .set_file_name(name);
+    if let Some(directory) = directory {
+        dialog = dialog.set_directory(directory);
+    }
+    let Some(path) = dialog.save_file() else {
+        return;
+    };
+    match state.save_point_patch(point, &path) {
+        Ok(()) => {
+            state.save_patch.directory = path.parent().map(std::path::Path::to_path_buf);
+        }
+        Err(message) => state
+            .action_log
+            .fail(crate::action_log::Kind::File, message),
+    }
+}

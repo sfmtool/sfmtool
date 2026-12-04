@@ -744,3 +744,27 @@ pub(crate) fn demo_scene_point(normal: [f32; 3], views: usize) -> usize {
         })
         .unwrap_or_else(|| panic!("the scene has a point facing {normal:?} seen {views} times"))
 }
+
+/// The point [`framed`] leaves without a patch frame.
+pub(crate) const FRAMELESS_POINT: usize = 2;
+
+/// The demo reconstruction of `points` points with a patch frame on every
+/// point but [`FRAMELESS_POINT`], whose half-vectors are zero: what
+/// *Save Patch...* and `save_point_patch` need, and one point they refuse.
+pub(crate) fn framed(points: usize) -> sfmtool_core::SfmrReconstruction {
+    let mut recon = sfmtool_core::SfmrReconstruction::demo(points);
+    let n = recon.point_count();
+    let frame = |axis: usize| {
+        ndarray::Array2::<f32>::from_shape_fn((n, 3), |(p, c)| {
+            if p == FRAMELESS_POINT || c != axis {
+                0.0
+            } else {
+                0.05
+            }
+        })
+    };
+    recon.point_set.patch_u_halfvec_xyz = Some(frame(0));
+    recon.point_set.patch_v_halfvec_xyz = Some(frame(1));
+    recon.rebuild_derived_fields();
+    recon
+}

@@ -200,7 +200,9 @@ impl SfmrReconstruction {
             // All other fields are unchanged
             workspace_dir: self.workspace_dir.clone(),
             metadata: self.metadata.clone(),
-            content_hash: self.content_hash.clone(),
+            // Changed content is no longer the file the source was read
+            // from, so it carries no file's hashes (`content_hash`'s rule).
+            content_hash: Default::default(),
             image_set: ImageSet {
                 images: new_images,
                 rig_frame_data: new_rig_frame_data,
@@ -627,7 +629,9 @@ impl SfmrReconstruction {
         let mut subset = SfmrReconstruction {
             workspace_dir: self.workspace_dir.clone(),
             metadata,
-            content_hash: self.content_hash.clone(),
+            // Changed content is no longer the file the source was read
+            // from, so it carries no file's hashes (`content_hash`'s rule).
+            content_hash: Default::default(),
             image_set: ImageSet {
                 cameras: self.image_set.cameras.clone(),
                 per_image_adjustments: self.image_set.per_image_adjustments.clone(),
@@ -812,7 +816,9 @@ impl SfmrReconstruction {
         let mut out = SfmrReconstruction {
             workspace_dir: self.workspace_dir.clone(),
             metadata: self.metadata.clone(),
-            content_hash: self.content_hash.clone(),
+            // Changed content is no longer the file the source was read
+            // from, so it carries no file's hashes (`content_hash`'s rule).
+            content_hash: Default::default(),
             // A point mask touches no image, so the whole image set is the input's,
             // thumbnails shared rather than copied.
             image_set: self.image_set.clone(),

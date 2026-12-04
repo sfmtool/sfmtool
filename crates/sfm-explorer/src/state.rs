@@ -793,6 +793,10 @@ pub(crate) struct AppState {
     /// it is showing. See [`crate::goto_point`].
     pub(crate) goto_point: GotoPointDialog,
 
+    /// *Save Patch...*: the point a menu entry asked to save, and the
+    /// directory the last patch file went into. See [`crate::save_patch`].
+    pub(crate) save_patch: crate::save_patch::SavePatchState,
+
     /// The prompt that stands between an unsaved edit and losing it, and what
     /// is waiting on it. See [`crate::close_prompt`].
     pub(crate) close_prompt: crate::close_prompt::ClosePrompt,
@@ -1154,6 +1158,7 @@ impl AppState {
             show_demo_dialog: false,
             demo_num_points: crate::demo_data::DEFAULT_POINT_COUNT,
             goto_point: GotoPointDialog::default(),
+            save_patch: crate::save_patch::SavePatchState::default(),
             close_prompt: crate::close_prompt::ClosePrompt::default(),
             bundle_adjust_prompt: crate::bundle_adjust_prompt::BundleAdjustPrompt::default(),
             measurement_scale_prompt:
