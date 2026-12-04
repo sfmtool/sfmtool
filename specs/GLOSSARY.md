@@ -205,6 +205,16 @@ The two stored halves of an `SfmrReconstruction`'s data, in Rust and in prose
 |------|-------|-----|-----|
 | **image set** / **point set** | the two stored halves of a reconstruction's data. The **image set** holds the cameras, the posed images, the rig frames and the per-image columns, all addressed by image index: `ImageSet`, the field `SfmrReconstruction::image_set`. The **point set** holds the points, their tracks and the per-point and per-observation columns: `PointSet`, the field `SfmrReconstruction::point_set` | `ImageTable`, `image_table`, "the image table" for the reconstruction's half | *table* is kept for a derived view a person sorts and filters, such as the track table, and a stored half named like one reads as derived. *Set* pairs the image half with the point half under one word. The image table of a `.kdf` or `.matches` file (`KdfImageTable`, the `image_table()` accessor of a `.kdf` reader) is a part of that file's format and keeps its name |
 
+## Patch files
+
+The file that holds one point's patch on its own
+([formats/sfmr-patch-file-format.md](formats/sfmr-patch-file-format.md),
+[core/reconstruction/patch-file.md](core/reconstruction/patch-file.md)).
+
+| Word | Means | Not | Why |
+|------|-------|-----|-----|
+| **patch file** / **save a patch** / **load a patch** | a `.sfmr-patch.json` file: one point of a reconstruction with its patch frame, patch surface and bitmap, and per photograph the keypoint, the camera centre, the visibility bits and the **texel pixels**, the photograph pixel each texel centre lands on (`texel_pixels_y_x_xy`). To **save** a patch is to write point `p`'s to a file (`SfmrReconstruction::save_patch`, `patch_file_data`, the binding `SfmrReconstruction.save_patch`); to **load** one is to add the file's patch to a reconstruction as a new point, matched by image name (`load_patch`, `with_patch`, `patch_point_record`, its `LoadPatchReport`). The format crate is `sfmtool-sfmr-patch-format`, its I/O `read_sfmr_patch`, `read_sfmr_patch_metadata`, `write_sfmr_patch` and `verify_sfmr_patch` | `patch export`, `export_patch` / `import_patch`, `add_patch`, `patch fixture`, `.patch.json` | *save* and *load* are the words `SfmrReconstruction.save` and `load` use for a reconstruction's own file, so the pair reads as the same act on one point. *Export* suggests a conversion for another tool, and *add* is this glossary's word for filling an absent optional column. *Fixture* names one use of the file, not what it is. The extension keeps `sfmr` so the file says what it came from, and ends in `.json` so an editor opens it as text |
+
 ## Measurements
 
 The words for a reconstruction's stored measurements, their kinds, a

@@ -3,9 +3,9 @@
 
 //! The one mapping from the file-format crates' errors to Python exceptions.
 //!
-//! The `.sfmr`, `.sift`, `.matches`, `.camrig` and `.kdf` error enums share
-//! their variants, and every binding that calls a reader, writer or verifier of
-//! one of those formats raises through [`read_err`] or [`write_err`] (or, for
+//! The `.sfmr`, `.sfmr-patch.json`, `.sift`, `.matches`, `.camrig` and `.kdf`
+//! error enums share their variants, and every binding that calls a reader,
+//! writer or verifier of one of those formats raises through [`read_err`] or [`write_err`] (or, for
 //! `.kdf`, [`crate::spatial::kdf::to_py_err`], which maps the variants only
 //! `.kdf` has and hands the rest to [`fault_to_py`]). A variant therefore
 //! raises the same exception class whichever format it came from: an I/O
@@ -109,3 +109,17 @@ impl_format_error!(
     sfmtool_camrig_format::CamRigError,
     content: VersionNoLongerRead
 );
+
+/// `.sfmr-patch.json` is one JSON text, not a ZIP archive, so its error has
+/// no `Zip` variant and no `ShapeMismatch`; its variants classify as the
+/// shared ones do.
+impl FormatError for sfmtool_sfmr_patch_format::SfmrPatchError {
+    fn fault(&self) -> FormatFault {
+        match self {
+            Self::Io(e) => FormatFault::Io(e.kind()),
+            Self::IoPath { source, .. } => FormatFault::Io(source.kind()),
+            Self::Json(_) => FormatFault::Container,
+            Self::InvalidFormat(_) => FormatFault::Content,
+        }
+    }
+}

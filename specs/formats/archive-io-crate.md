@@ -19,13 +19,16 @@ the workspace lookup in
 [sfmtool-archive-io/src/workspace.rs](../../crates/sfmtool-archive-io/src/workspace.rs),
 and the image-name rule in
 [sfmtool-archive-io/src/image_name.rs](../../crates/sfmtool-archive-io/src/image_name.rs). The
-five format crates
+five archive format crates
 ([sfmtool-sift-format](../../crates/sfmtool-sift-format/),
 [sfmtool-matches-format](../../crates/sfmtool-matches-format/),
 [sfmtool-sfmr-format](../../crates/sfmtool-sfmr-format/),
 [sfmtool-camrig-format](../../crates/sfmtool-camrig-format/),
 [sfmtool-kdf-format](../../crates/sfmtool-kdf-format/)) build their readers,
-writers and verifiers on them. Two other crates use only the hashing functions.
+writers and verifiers on them. The sixth,
+[sfmtool-sfmr-patch-format](../../crates/sfmtool-sfmr-patch-format/), writes
+one JSON text rather than an archive and uses `validate_image_name`,
+`write_atomically` and `parse_hash`. Two other crates use only the hashing functions.
 `sfmtool-core`'s in-memory reconstruction hash in
 [reconstruction/edited.rs](../../crates/sfmtool-core/src/reconstruction/edited.rs)
 calls `format_hash` so it spells a digest the way the files do, and both

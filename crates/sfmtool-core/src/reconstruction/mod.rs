@@ -20,6 +20,7 @@ pub mod measurement_scale;
 pub mod minimal;
 pub mod move_camera;
 pub mod outermost_keypoint;
+pub mod patch_file;
 mod patch_surfaces;
 pub mod point_correspondence;
 pub mod prune_covered;

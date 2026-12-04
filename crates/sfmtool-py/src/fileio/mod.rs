@@ -1,9 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! File-format I/O bindings: `.sfmr`, `.sift`, `.matches`, `.camrig`, the
-//! COLMAP binary + SQLite database formats, header-only image inspection, and
-//! the data files of a web export.
+//! File-format I/O bindings: `.sfmr`, `.sfmr-patch.json`, `.sift`, `.matches`,
+//! `.camrig`, the COLMAP binary + SQLite database formats, header-only image
+//! inspection, and the data files of a web export.
 //!
 //! Each child file owns its own `pub fn register`; this module just chains them
 //! into the `_sfmtool.fileio` Python submodule wired up by `lib.rs`.
@@ -17,11 +17,13 @@ pub mod image;
 pub mod matches;
 pub mod matches_file;
 pub mod sfmr;
+pub mod sfmr_patch;
 pub mod sift;
 pub mod web_export;
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     sfmr::register(m)?;
+    sfmr_patch::register(m)?;
     image::register(m)?;
     sift::register(m)?;
     matches::register(m)?;

@@ -75,16 +75,18 @@ pixi run test
 
 ```
 crates/
-  sfmtool-archive-io/       Shared ZIP + zstd container primitives
-  sfmtool-sfmr-format/      .sfmr reconstruction file I/O
-  sfmtool-sift-format/      SIFT feature file I/O
-  sfmtool-matches-format/   Feature matches file I/O
-  sfmtool-camrig-format/    .camrig camera-rig file I/O
-  sfmtool-kdf-format/       .kdf kd-forest file I/O
-  sfmtool-colmap/           COLMAP integration
-  sfmtool-core/             Core project functionality
-  sfm-explorer/             SfM Explorer GUI
-  sfmtool-py/               Python bindings
+  sfmtool-progress/           Progress reporting and cancellation for long calls
+  sfmtool-archive-io/         Shared ZIP + zstd container primitives
+  sfmtool-sfmr-format/        .sfmr reconstruction file I/O
+  sfmtool-sift-format/        SIFT feature file I/O
+  sfmtool-matches-format/     Feature matches file I/O
+  sfmtool-camrig-format/      .camrig camera-rig file I/O
+  sfmtool-kdf-format/         .kdf kd-forest file I/O
+  sfmtool-sfmr-patch-format/  .sfmr-patch.json one-point patch file I/O
+  sfmtool-colmap/             COLMAP integration
+  sfmtool-core/               Core project functionality
+  sfm-explorer/               SfM Explorer GUI
+  sfmtool-py/                 Python bindings
 ```
 
 ## License

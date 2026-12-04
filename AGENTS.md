@@ -172,7 +172,7 @@ empty-handed". Name the thing and say what it does.
     `inspect --strips` (surfel strip rendering, NCC scoring, montage layout)
   - `xform/` — reconstruction transforms (align, filter, rotate, scale, translate, bundle-adjust, …)
   - `visualization/` — colormap, heatmap, discontinuity display
-- `crates/` — Cargo workspace, 11 crates:
+- `crates/` — Cargo workspace, 12 crates:
   - `sfmtool-progress` — the `Progress` parameter a long call reports its
     phases, messages, counts and fraction through and is cancelled by. Its own
     crate, std-only, so the format crates report through the same type
@@ -183,6 +183,9 @@ empty-handed". Name the thing and say what it does.
     (entry read/write, XXH128 section hashing), and the `workspace` metadata
     object with the rule a reader finds that workspace by; each format crate
     keeps its own schema, validation and error type
+  - `sfmtool-sfmr-patch-format` — the `.sfmr-patch.json` patch file: one
+    point's patch from a reconstruction, as readable JSON rather than an
+    archive
   - `sfmtool-colmap` — COLMAP binary + SQLite interop
   - `sfmtool-core` — algorithms: camera, alignment, distortion, epipolar, matching, frustum, optical flow, transforms, spatial indexing
   - `sfm-explorer` — native GUI viewer (winit + wgpu + egui); window title

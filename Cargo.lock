@@ -5016,6 +5016,7 @@ dependencies = [
  "sfmtool-matches-format",
  "sfmtool-progress",
  "sfmtool-sfmr-format",
+ "sfmtool-sfmr-patch-format",
  "sfmtool-sift-format",
  "tempfile",
  "wgpu",
@@ -5088,6 +5089,7 @@ dependencies = [
  "sfmtool-core",
  "sfmtool-matches-format",
  "sfmtool-sfmr-format",
+ "sfmtool-sfmr-patch-format",
  "sfmtool-sift-format",
 ]
 
@@ -5110,6 +5112,19 @@ dependencies = [
  "xxhash-rust",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "sfmtool-sfmr-patch-format"
+version = "0.4.1"
+dependencies = [
+ "ndarray",
+ "serde",
+ "serde_json",
+ "sfmtool-archive-io",
+ "sfmtool-sfmr-format",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

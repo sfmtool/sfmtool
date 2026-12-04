@@ -1,14 +1,16 @@
 # File format versions
 
-Each of sfmtool's five on-disk formats (`.sfmr`, `.matches`, `.sift`,
-`.camrig` and `.kdf`) records a format version in its `metadata.json`, and
-this spec says how that version changes. It says when a change to a format
-needs a new version and when it does not, what a version change consists of
-(the constant, the writer, the reader, `sfm ws upgrade`, the tests, the
-format spec and the release notes), which older versions a reader accepts,
-how a version stops being read, when the checked-in test data is rewritten
-at the current version, and how a format spec presents its versions. It holds
-for all five formats; each format spec says what its own versions are.
+Each of sfmtool's six on-disk formats (`.sfmr`, `.matches`, `.sift`,
+`.camrig`, `.kdf` and `.sfmr-patch.json`) records a format version, the five
+archive formats in their `metadata.json` and the patch file in its top-level
+`version` key, and this spec says how that version changes. It says when a
+change to a format needs a new version and when it does not, what a version
+change consists of (the constant, the writer, the reader, `sfm ws upgrade`,
+the tests, the format spec and the release notes), which older versions a
+reader accepts, how a version stops being read, when the checked-in test data
+is rewritten at the current version, and how a format spec presents its
+versions. It holds for all six formats; each format spec says what its own
+versions are.
 
 ## Where the versions are
 
@@ -21,6 +23,7 @@ Each format crate has one constant for the version its writer writes:
 | `.sift` | [`SIFT_FORMAT_VERSION`](../../crates/sfmtool-sift-format/src/types.rs) | 2 | 2 |
 | `.camrig` | [`CAMRIG_FORMAT_VERSION`](../../crates/sfmtool-camrig-format/src/types.rs) | 2 | 2 |
 | `.kdf` | [`KDF_FORMAT_VERSION`](../../crates/sfmtool-kdf-format/src/types.rs) | 4 | 3 |
+| `.sfmr-patch.json` | [`SFMR_PATCH_FORMAT_VERSION`](../../crates/sfmtool-sfmr-patch-format/src/types.rs) | 1 | 1 |
 
 A version at which something changed that a reader gates on is a constant of
 its own in the format crate, so a later version change does not move the gate,
@@ -36,7 +39,7 @@ ones, which its refusal names ([Dropping a version](#dropping-a-version)):
 `.sift`, and `CAMRIG_OLDEST_READ_VERSION` and
 `CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS` for `.camrig`. `.kdf` holds
 `KDF_OLDEST_READ_VERSION` alone, since no release has read a `.kdf` version
-below it.
+below it. `.sfmr-patch.json` has had one version, so it holds neither.
 
 The `.sfmr` readers stop at version 16, the `.matches` readers at version 10
 and the `.sift` and `.camrig` readers at version 2, the versions sfmtool 0.4

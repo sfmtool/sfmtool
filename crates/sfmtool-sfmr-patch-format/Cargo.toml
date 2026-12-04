@@ -1,0 +1,30 @@
+# Copyright The SfM Tool Authors
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "sfmtool-sfmr-patch-format"
+version = "0.4.1"
+edition = "2021"
+rust-version.workspace = true
+license = "Apache-2.0"
+description = "Read/write the .sfmr-patch.json file format: one point's patch from a reconstruction"
+
+[dependencies]
+# The image-name rule and the atomic write every format writer shares.
+sfmtool-archive-io = { path = "../sfmtool-archive-io" }
+# The patch surface's height coding, visibility bits, status legend and rules,
+# and the world-space units, which this format states as `.sfmr` does.
+sfmtool-sfmr-format = { path = "../sfmtool-sfmr-format" }
+ndarray = "0.17"
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: positions and camera centres are written as the shortest
+# decimal that reads back to the same f64, so a reader must parse them exactly.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+# Rustdoc lints are denied workspace-wide (see the root Cargo.toml).
+[lints]
+workspace = true

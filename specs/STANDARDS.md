@@ -119,10 +119,11 @@ The standard covers three kinds of code:
 - **Code Python can reach.** No input that reaches a function through a
   binding in `sfmtool-py` may panic, whichever crate the function is in.
 - **The public Rust API of the library crates**: `sfmtool-core`,
-  `sfmtool-progress`, `sfmtool-archive-io`, `sfmtool-colmap` and the five
+  `sfmtool-progress`, `sfmtool-archive-io`, `sfmtool-colmap` and the six
   format crates (`sfmtool-sift-format`, `sfmtool-matches-format`,
-  `sfmtool-sfmr-format`, `sfmtool-camrig-format`, `sfmtool-kdf-format`). A
-  public function returns an error for bad caller input.
+  `sfmtool-sfmr-format`, `sfmtool-camrig-format`, `sfmtool-kdf-format`,
+  `sfmtool-sfmr-patch-format`). A public function returns an error for bad
+  caller input.
 - **The parts of `sfm-explorer` that handle data from outside the process**:
   its command-line arguments (which `sfm explorer` passes in through a
   binding), the files it reads and the MCP requests it serves. The rest of the
@@ -341,8 +342,8 @@ the code that fills it.
 ## Every file format has the same I/O shape
 
 Every sfmtool on-disk format, one per format crate (`.sfmr`, `.sift`,
-`.matches`, `.camrig`, `.kdf`), has its I/O in `sfmtool.fileio` in the same
-shape:
+`.matches`, `.camrig`, `.kdf`, and `.sfmr-patch.json`, whose `<fmt>` is
+`sfmr_patch`), has its I/O in `sfmtool.fileio` in the same shape:
 `read_<fmt>`, `read_<fmt>_metadata`, `write_<fmt>` and `verify_<fmt>`, plus a
 Rust file class where a reader needs one (`MatchesFile`, `SiftFile`). The
 format crate validates what is read and written; the binding converts types
@@ -359,7 +360,7 @@ database, image files).
 
 ## A file format changes version only as format-versions.md says
 
-A change to one of the five formats changes its version whenever a reader of
+A change to one of the six formats changes its version whenever a reader of
 the previous version would refuse, misread, or silently drop or misinterpret a
 file written under it, and the change follows
 [formats/format-versions.md](formats/format-versions.md): the format crate's
