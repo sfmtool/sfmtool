@@ -139,9 +139,9 @@ fn raise_warnings(py: Python<'_>, warnings: Vec<String>) -> PyResult<()> {
 /// Returns a report with ``point_index`` and ``content_xxh128``, the source
 /// the file names.
 ///
-/// Raises ``IndexError`` for a track that names an image the reconstruction
-/// does not hold, ``ValueError`` for a track that cannot be saved, and
-/// ``OSError`` where the file cannot be written.
+/// Raises ``ValueError`` for a track that cannot be saved, including one
+/// that names an image the reconstruction does not hold, and ``OSError``
+/// where the file cannot be written.
 #[pyfunction]
 fn save_patch(
     py: Python<'_>,
