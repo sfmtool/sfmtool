@@ -97,8 +97,8 @@ point the version has not edited is read from the version's base and the file
 names the base's content hash and the point's index in it; a point an edit
 added or rewrote is read from the version materialised, the file's index is
 the one a save of the version gives it, and the file names no content hash.
-The reference observation is the one a save of that value writes, a
-display-only pick included as `-1`.
+The reference observation is the one a save of that value writes, with a
+display-only pick written as no reference (the reconstruction's `-1`).
 
 Loading returns an `EditableTrack` and the `LoadPatchReport` and adds nothing
 to the version. Because a patch file stores visibility per observation while
@@ -157,8 +157,8 @@ reference mapped into the `in` observations, or none where the track has no
 reference, its reference is `out`, or the context holds no reference column.
 A reference only the display render picked is written as none until the
 track's reference moves to another row, as a save of the reconstruction
-writes a display-only pick as `-1`. Saving writes `normal_confidence` where
-the context holds the column, and `null` otherwise.
+writes a display-only pick as `-1`. Saving writes the track's
+`normal_confidence` where the context holds the column, and `null` otherwise.
 
 The observations are the track's `in` observations in track order, so saving
 a bench track writes the track a commit would write, without committing it.

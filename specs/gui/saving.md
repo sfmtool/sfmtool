@@ -377,8 +377,9 @@ the point with `track_of_point` and writes that track through the same
 `bench::save_patch` a bench track is saved with; there is no second
 reconstruction-level writer. A point the version has not edited is written
 from the version's base, so the file's `source` names the base's content
-hash and the point's index in it. A point an edit added or rewrote is in the version's
-overlay only, so it is written from the version materialised, which is what a
+hash and the point's index in it. A point an edit added or rewrote is in the
+version's overlay only, so it is written from the version materialised, which
+is what a
 save of the node would write: the file's `point_index` is the index that save
 would give the point, and its `content_xxh128` is `null`, since that value was
 read from no file. A base itself carries the hash of the file the node was read

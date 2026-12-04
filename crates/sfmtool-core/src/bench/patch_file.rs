@@ -597,8 +597,9 @@ pub fn save_patch(
 /// edit added or rewrote is saved from the version materialised, so the file's
 /// index is the one a save of the version gives it and the file names no
 /// content hash. The reference observation is the one a save of that value
-/// writes, a display-only pick included as `-1`. The returned report carries
-/// the source point index and content hash written, for the caller's log.
+/// writes, with a display-only pick written as no reference (the
+/// reconstruction's `-1`). The returned report carries the source point index
+/// and content hash written, for the caller's log.
 ///
 /// # Errors
 ///

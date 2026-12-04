@@ -3560,14 +3560,14 @@ every included texel, as an observation an edit adds to a reconstruction's
 point does. Deleting an image drops its bits and renumbers the later images'
 (§ "When an image is deleted").
 
-A patch file is the exception to the per-image rule, because the format stores
-visibility per observation. A track read from a patch file carries those rows
-as `PatchFileRows` with `apply_on_commit` set, so its save and its commit
-write each observation's own row, and a point that observes one image twice
-keeps both rows. A track read from a point carries the rows for a save only,
-with `apply_on_commit` clear, so an ordinary bench commit keeps the per-image
-rule above. The rows are stated against the frame they were read in, and are
-used only while the track still stands in that frame.
+A patch file stores visibility per observation rather than per image. A track
+read from a patch file carries those rows as `PatchFileRows` with
+`apply_on_commit` set, so its save and its commit write each observation's own
+row, and a point that observes one image twice keeps both rows. A track read
+from a point carries the rows for a save only, with `apply_on_commit` clear,
+so an ordinary bench commit keeps the per-image rule above. The rows are
+stated against the frame they were read in, and are used only while the track
+still stands in that frame.
 
 **The evaluation renders and reads through a measured surface.** Where the
 track's surface, read in the frame its tiles are rendered in, is measured,
