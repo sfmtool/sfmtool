@@ -1195,6 +1195,7 @@ pub(super) fn fit_track(
         // The rows stay stated against their own frame, and are carried
         // into the placed patch when they are read.
         patch_surface: previous.and_then(|p| p.patch_surface.clone()),
+        patch_file_rows: previous.and_then(|p| p.patch_file_rows.clone()),
     });
 
     // ── What the fitted track says about itself ──

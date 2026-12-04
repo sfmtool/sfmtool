@@ -884,6 +884,7 @@ fn flatten_patch_surface(track: &mut EditableTrack) -> bool {
     };
     let before = payload.patch_surface_in_frame();
     payload.patch_surface = Some(Box::new(TrackPatchSurface::unmeasured(frame, resolution)));
+    payload.patch_file_rows = None;
     if payload.patch_surface_in_frame() != before {
         payload.drop_stale_bitmap();
     }

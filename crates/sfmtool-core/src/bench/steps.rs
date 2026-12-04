@@ -29,9 +29,9 @@ use super::evaluate::{bitmap_target, clear_bitmap_scores, restate_reference_view
 use super::fit::FitOptions;
 use super::stage::{set_stage, StageError};
 use super::track::{
-    ClusterMeasurement, ClusterPayload, EditableTrack, Observation, Origin, Provenance,
-    RepaintMark, Stage, StageKind, Thresholds, TrackMeasurement, TrackPayload, TrackSource,
-    Unmeasured, Verdict,
+    ClusterMeasurement, ClusterPayload, EditableTrack, Observation, Origin, PatchFileRows,
+    Provenance, RepaintMark, Stage, StageKind, Thresholds, TrackMeasurement, TrackPayload,
+    TrackSource, Unmeasured, Verdict,
 };
 use super::{check_label, Bench, BenchError, BenchItem, ItemKind};
 
@@ -276,7 +276,10 @@ pub fn track_of_point(
     let reference = view
         .reference_observation()
         .and_then(|r| usize::try_from(r).ok());
-    let payload = TrackPayload {
+    let observation_rows: Vec<Option<Vec<u8>>> = (0..view.observations().len())
+        .map(|k| view.patch_visibility_y_x_bits(k).map(|bits| bits.to_vec()))
+        .collect();
+    let mut payload = TrackPayload {
         position: Some(stored.position),
         // The **point's** own `w`, read off the row rather than off the patch frame: a
         // node with no patch frames has no patch frame to read one from, and its
@@ -301,7 +304,20 @@ pub fn track_of_point(
         // stated against its stored frame.
         patch_surface: crate::bench::patch_surface::TrackPatchSurface::of_point(&view)
             .map(Box::new),
+        patch_file_rows: None,
     };
+    // A patch file stores visibility per observation, while the bench's
+    // surface stores it per image. Keep the point's rows for a save, but not
+    // for a commit: the bench's ordinary per-image commit is unchanged.
+    if observation_rows.iter().any(Option::is_some) {
+        if let Some(frame) = crate::bench::patch_surface::stored_frame(&payload) {
+            payload.patch_file_rows = Some(Box::new(PatchFileRows {
+                frame,
+                rows: observation_rows,
+                apply_on_commit: false,
+            }));
+        }
+    }
 
     let base_count = edited.base_point_count();
     let source = Some(TrackSource {
@@ -3515,12 +3531,16 @@ pub fn split(
     }
 
     let mut moved = Vec::with_capacity(taken.len());
+    let mut moved_indices = Vec::with_capacity(taken.len());
     let mut kept = Vec::with_capacity(count - taken.len());
+    let mut kept_indices = Vec::with_capacity(count - taken.len());
     for (i, observation) in track.observations.iter().enumerate() {
         if taken.binary_search(&i).is_ok() {
             moved.push(observation.clone());
+            moved_indices.push(i);
         } else {
             kept.push(observation.clone());
+            kept_indices.push(i);
         }
     }
 
@@ -3534,6 +3554,9 @@ pub fn split(
     // goes as well.
     let mut dropped = false;
     if let Stage::Track(payload) = &mut first.stage {
+        if let Some(rows) = &payload.patch_file_rows {
+            payload.patch_file_rows = Some(Box::new(rows.select(&kept_indices)));
+        }
         if payload.bitmap_for_judging {
             payload.drop_bitmap();
             dropped = true;
@@ -3553,6 +3576,11 @@ pub fn split(
     reseat_reference(&mut first);
     let mut second = (**track).clone();
     second.observations = moved;
+    if let Stage::Track(payload) = &mut second.stage {
+        if let Some(rows) = &payload.patch_file_rows {
+            payload.patch_file_rows = Some(Box::new(rows.select(&moved_indices)));
+        }
+    }
     second.origin = None;
     reseat_reference(&mut second);
     if second.stage_kind() == StageKind::Track {

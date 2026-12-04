@@ -30,7 +30,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ndarray::{Array2, Array3};
-use sfmtool_sfmr_format::{pack_visibility_bits, PatchSurfaceStatus};
+use sfmtool_sfmr_format::{pack_visibility_bits, unpack_visibility_bits, PatchSurfaceStatus};
 use sfmtool_sfmr_patch_format::{
     read_sfmr_patch, write_sfmr_patch, SfmrPatchData, SfmrPatchError, SfmrPatchObservation,
     SfmrPatchSource, SfmrPatchSurface, SFMR_PATCH_MIN_OBSERVATIONS,
@@ -43,11 +43,11 @@ use crate::progress::{progress_warn, Progress};
 use crate::reconstruction::data::observation_reprojection_error;
 use crate::reconstruction::{PatchSurfaceHeights, SfmrImage, StoredPatchFrame};
 
-use super::patch_surface::TrackPatchSurface;
+use super::patch_surface::{stored_frame, TrackPatchSurface};
 use super::steps::{track_of_point, CreateTrackError};
 use super::track::{
-    EditableTrack, Observation, Origin, Provenance, Stage, TrackMeasurement, TrackPayload,
-    TrackSource, Verdict,
+    EditableTrack, Observation, Origin, PatchFileRows, Provenance, Stage, TrackMeasurement,
+    TrackPayload, TrackSource, Verdict,
 };
 use super::{Bench, BenchItem};
 use crate::reconstruction::EditedReconstruction;
@@ -489,8 +489,18 @@ pub fn patch_file_data(
             }
         });
         let visibility = track_surface.as_ref().map(|surface| {
-            Array2::from_shape_vec((r, r), surface.visible_texels(observation.image))
-                .expect("R² bits")
+            // A patch file stores visibility per observation, and a track
+            // read from a point or a patch file carries those rows. The
+            // bench's own surface is per image, so the rows are used only
+            // while they are stated against the frame the track now stands
+            // in; otherwise the carried per-image row is the current one.
+            let bits = payload
+                .patch_file_rows
+                .as_ref()
+                .filter(|rows| Some(rows.frame) == track_surface.as_ref().map(|s| s.frame))
+                .and_then(|rows| rows.rows.get(i).cloned().flatten())
+                .unwrap_or_else(|| surface.visibility_row(observation.image));
+            Array2::from_shape_vec((r, r), unpack_visibility_bits(&bits, r * r)).expect("R² bits")
         });
         let center = image.camera_center();
         observations.push(SfmrPatchObservation {
@@ -955,6 +965,20 @@ pub fn track_from_patch(
         }
         Some(tr) => Some(TrackPatchSurface::unmeasured(frame, tr)),
     };
+    // A patch file's visibility is per observation, which the bench's
+    // per-image surface cannot hold. Keep those rows for a save and for the
+    // commit of this loaded track, where the format's rows are what the
+    // point must get back.
+    let patch_file_rows = (surface_outcome == LoadedSurface::Kept).then(|| {
+        kept.iter()
+            .map(|&(k, _)| {
+                data.observations[k]
+                    .patch_visibility_y_x
+                    .as_ref()
+                    .map(|bits| pack_visibility_bits(&bits.iter().copied().collect::<Vec<_>>()))
+            })
+            .collect::<Vec<_>>()
+    });
     let bitmap = target_bitmap_r.map(|tr| match bitmap_outcome {
         LoadedBitmap::Kept => data
             .patch_bitmap_y_x_rgba
@@ -993,25 +1017,36 @@ pub fn track_from_patch(
             Some(Origin { version, point })
         }
     };
+    let mut payload = TrackPayload {
+        position: Some(position),
+        at_infinity,
+        patch_frame,
+        bitmap,
+        bitmap_for_judging: false,
+        bitmap_pending: false,
+        reference,
+        display_only_reference: None,
+        color: data.color_rgb,
+        color_is_explicit: true,
+        normal_confidence: edited
+            .has_normal_confidence()
+            .then(|| data.normal_confidence.filter(|_| !at_infinity).unwrap_or(0)),
+        condition_number: None,
+        patch_surface: track_surface.map(Box::new),
+        patch_file_rows: None,
+    };
+    if let Some(rows) = patch_file_rows {
+        if let Some(frame) = stored_frame(&payload) {
+            payload.patch_file_rows = Some(Box::new(PatchFileRows {
+                frame,
+                rows,
+                apply_on_commit: true,
+            }));
+        }
+    }
     let track = EditableTrack {
         observations,
-        stage: Stage::Track(TrackPayload {
-            position: Some(position),
-            at_infinity,
-            patch_frame,
-            bitmap,
-            bitmap_for_judging: false,
-            bitmap_pending: false,
-            reference,
-            display_only_reference: None,
-            color: data.color_rgb,
-            color_is_explicit: true,
-            normal_confidence: edited
-                .has_normal_confidence()
-                .then(|| data.normal_confidence.filter(|_| !at_infinity).unwrap_or(0)),
-            condition_number: None,
-            patch_surface: track_surface.map(Box::new),
-        }),
+        stage: Stage::Track(payload),
         origin,
         thresholds: Default::default(),
         repaint: Default::default(),

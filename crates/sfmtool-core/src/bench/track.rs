@@ -18,6 +18,7 @@ use crate::patch::cluster_refine::{ClusterRefineParams, MemberStatus};
 use crate::patch::reference_view::ReferenceStanding;
 use crate::patch::self_similarity::{SelfSimilarityEllipse, SelfSimilarityEllipseUnits};
 use crate::patch::view_selection::ViewSelectParams;
+use crate::reconstruction::StoredPatchFrame;
 
 use super::patch_surface::TrackPatchSurface;
 
@@ -753,6 +754,43 @@ pub struct TrackSource {
     pub world_space_unit: Option<String>,
 }
 
+/// The per-observation patch-visibility rows a patch file carries through a
+/// track.
+///
+/// A patch file stores visibility per observation, while the bench's
+/// [`TrackPatchSurface`] stores it per image. This is the patch-file-specific
+/// row set: it is read when a patch is saved, and, where `apply_on_commit` is
+/// set, when the track is committed. It is not used by the bench's renderers,
+/// which read the per-image rows, and it changes no ordinary bench commit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatchFileRows {
+    /// The patch frame the rows are stated against, in the form
+    /// `stored_frame` reads it.
+    pub frame: StoredPatchFrame,
+    /// Per observation of the track, in observation order, the packed
+    /// visibility row, or `None` where the file holds none for it.
+    pub rows: Vec<Option<Vec<u8>>>,
+    /// Whether a commit writes these per-observation rows instead of the
+    /// track's per-image rows. Set for a track read from a patch file, so a
+    /// load and commit keeps them; clear for a track read from a point, so
+    /// the bench's ordinary per-image commit is unchanged.
+    pub apply_on_commit: bool,
+}
+
+impl PatchFileRows {
+    /// The rows for `indices` of the track's observations, in that order.
+    pub(crate) fn select(&self, indices: &[usize]) -> Self {
+        Self {
+            frame: self.frame,
+            rows: indices
+                .iter()
+                .map(|&i| self.rows.get(i).cloned().flatten())
+                .collect(),
+            apply_on_commit: self.apply_on_commit,
+        }
+    }
+}
+
 /// The track stage's own data: an `embedded_patches` point that is not in the
 /// reconstruction yet.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -894,6 +932,14 @@ pub struct TrackPayload {
     /// Boxed, so that a track carrying none holds one pointer rather than
     /// the surface's frame and rows.
     pub patch_surface: Option<Box<TrackPatchSurface>>,
+    /// Per-observation visibility rows for a patch-file round trip, or
+    /// `None` where the track carries none.
+    ///
+    /// The bench's surface is per image, and the patch file's is per
+    /// observation, so a track that came from a point or a patch file carries
+    /// the file's rows here for a save to write again. See [`PatchFileRows`]
+    /// for when a commit uses them.
+    pub patch_file_rows: Option<Box<PatchFileRows>>,
 }
 
 impl TrackPayload {
@@ -1518,6 +1564,16 @@ impl EditableTrack {
             // score read against it, and the live evaluation renders one from
             // the rows that remain.
             Stage::Track(payload) => {
+                // The patch file's per-observation rows follow their
+                // observations, as the per-image surface follows its images.
+                if let Some(rows) = &payload.patch_file_rows {
+                    let kept: Vec<usize> = map
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(old, new)| new.is_some().then_some(old))
+                        .collect();
+                    payload.patch_file_rows = Some(Box::new(rows.select(&kept)));
+                }
                 // A bitmap for judging names no row and can be the tile of a
                 // dropped observation, so it goes where any row went.
                 if payload.bitmap_for_judging && map.iter().any(Option::is_none) {

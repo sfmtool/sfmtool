@@ -462,13 +462,19 @@ pub(crate) fn point_record(
     // conversions across the boundary hold to it -- a bearing's patch frame is tangent
     // to the direction sphere and its cross product is the bearing itself, which
     // says nothing about a surface. The confidence goes to zero with it, because
-    // the format keeps the two coherent.
-    let normal = patch_frame
-        .filter(|_| !at_infinity)
-        .map_or_else(Vector3::zeros, |patch| {
-            let n = patch.normal();
-            Vector3::new(n.x as f32, n.y as f32, n.z as f32)
-        });
+    // the format keeps the two coherent. A target that holds no normals gets
+    // zero too: its points have no normal column, and a frame normal would be
+    // a value the target does not carry.
+    let normal = if edited.base.point_set.has_normals {
+        patch_frame
+            .filter(|_| !at_infinity)
+            .map_or_else(Vector3::zeros, |patch| {
+                let n = patch.normal();
+                Vector3::new(n.x as f32, n.y as f32, n.z as f32)
+            })
+    } else {
+        Vector3::zeros()
+    };
     let mut record = PointRecord {
         point: Point3D {
             position,
@@ -543,6 +549,28 @@ pub(crate) fn point_record(
         .filter(|surface| Some(surface.resolution) == resolution)
     {
         surface.state_in(&mut record);
+    }
+    // A patch file's visibility rows are per observation, while the bench's
+    // surface is per image. A track read from a patch file carries those
+    // rows, and its commit writes them back per observation; an ordinary
+    // track has none, so its commit keeps the per-image rows above.
+    if record.patch_surface_status.is_some() {
+        if let Some(file_rows) = payload
+            .patch_file_rows
+            .as_ref()
+            .filter(|rows| rows.apply_on_commit)
+        {
+            if super::patch_surface::stored_frame(payload) == Some(file_rows.frame) {
+                for (k, observation) in record.observations.iter_mut().enumerate() {
+                    let Some(&(_, track_index)) = rows.get(k) else {
+                        continue;
+                    };
+                    if let Some(Some(bits)) = file_rows.rows.get(track_index) {
+                        observation.patch_visibility_y_x_bits = Some(bits.clone());
+                    }
+                }
+            }
+        }
     }
     Ok(record)
 }

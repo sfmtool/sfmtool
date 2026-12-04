@@ -187,6 +187,13 @@ pub struct TrackSource {
     pub world_space_unit: Option<String>,
 }
 
+// A patch file's per-observation visibility rows, for its round trip.
+pub struct PatchFileRows {
+    pub frame: StoredPatchFrame,
+    pub rows: Vec<Option<Vec<u8>>>,  // per track observation, packed
+    pub apply_on_commit: bool,       // set for a track read from a patch file
+}
+
 pub struct Thresholds {
     pub min_zncc: f64,                       // track stage: the blur-matched score against the stored bitmap
     pub min_zncc_middle: f64,                // track stage, its middle; 0 turns it off
@@ -3552,6 +3559,15 @@ one a step added after the surface was measured, takes the default row, `1` at
 every included texel, as an observation an edit adds to a reconstruction's
 point does. Deleting an image drops its bits and renumbers the later images'
 (§ "When an image is deleted").
+
+A patch file is the exception to the per-image rule, because the format stores
+visibility per observation. A track read from a patch file carries those rows
+as `PatchFileRows` with `apply_on_commit` set, so its save and its commit
+write each observation's own row, and a point that observes one image twice
+keeps both rows. A track read from a point carries the rows for a save only,
+with `apply_on_commit` clear, so an ordinary bench commit keeps the per-image
+rule above. The rows are stated against the frame they were read in, and are
+used only while the track still stands in that frame.
 
 **The evaluation renders and reads through a measured surface.** Where the
 track's surface, read in the frame its tiles are rendered in, is measured,

@@ -585,3 +585,163 @@ fn a_display_only_reference_is_saved_as_none_by_both_paths() {
     save_point_patch(&edited, p, &path).unwrap();
     assert_eq!(read_sfmr_patch(&path).unwrap().reference_observation, None);
 }
+
+/// A point with two observations of one image can carry a different
+/// visibility row per observation, and a patch file keeps both. The bench's
+/// surface is per image, so this is the patch-file rows'
+/// round trip, not the bench's ordinary first-row-per-image behavior.
+#[test]
+fn repeat_image_observations_keep_their_own_visibility_rows_on_save() {
+    let mut recon = fixture();
+    let p = 3u32;
+    assert_eq!(recon.point_set.observation_counts[p as usize], 2);
+    let start = recon.point_set.observation_offsets[p as usize];
+    let image = recon.point_set.tracks[start].image_index;
+    recon.point_set.tracks[start + 1].image_index = image;
+
+    let surface = recon.point_set.patch_surface.as_ref().unwrap();
+    assert_eq!(
+        surface.status_of(p as usize),
+        Some(PatchSurfaceStatus::Measured)
+    );
+    let included: Vec<usize> = surface
+        .height_codes_y_x
+        .index_axis(ndarray::Axis(0), p as usize)
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, &code)| code != sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED)
+        .map(|(i, _)| i)
+        .collect();
+    assert!(included.len() >= 2);
+    let mut first = vec![false; R * R];
+    first[included[0]] = true;
+    let mut second = vec![false; R * R];
+    second[included[1]] = true;
+    assert_ne!(first, second);
+    {
+        let surface = Arc::make_mut(recon.point_set.patch_surface.as_mut().unwrap());
+        for (k, bits) in [&first, &second].into_iter().enumerate() {
+            let packed = sfmtool_sfmr_format::pack_visibility_bits(bits);
+            let mut row = surface.visibility_y_x_bits.row_mut(start + k);
+            for (dst, src) in row.iter_mut().zip(packed) {
+                *dst = src;
+            }
+        }
+    }
+
+    let edited = edited(&recon);
+    let dir = tempfile::tempdir().unwrap();
+    let point_path = dir.path().join("point.sfmr-patch.json");
+    save_point_patch(&edited, p, &point_path).unwrap();
+    let data = read_sfmr_patch(&point_path).unwrap();
+    let rows: Vec<Vec<bool>> = data
+        .observations
+        .iter()
+        .map(|observation| {
+            observation
+                .patch_visibility_y_x
+                .as_ref()
+                .expect("a surface carries visibility")
+                .iter()
+                .copied()
+                .collect()
+        })
+        .collect();
+    assert_eq!(rows[0], first);
+    assert_eq!(rows[1], second);
+
+    // The same point saved as a bench track, without committing it, keeps
+    // the same rows.
+    let track = track_of_point(&edited, p, None).unwrap();
+    let track_path = dir.path().join("track.sfmr-patch.json");
+    save_patch(&edited, &track, &track_path).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&track_path).unwrap(),
+        std::fs::read_to_string(&point_path).unwrap()
+    );
+}
+
+/// Loading that file and committing it writes both rows back, rather than
+/// the first observation's row for both, which is the bench's per-image
+/// behavior for a track of its own.
+#[test]
+fn repeat_image_observations_keep_their_own_visibility_rows_on_load_and_commit() {
+    let mut recon = fixture();
+    let p = 3u32;
+    let start = recon.point_set.observation_offsets[p as usize];
+    let image = recon.point_set.tracks[start].image_index;
+    recon.point_set.tracks[start + 1].image_index = image;
+    let surface = recon.point_set.patch_surface.as_ref().unwrap();
+    let included: Vec<usize> = surface
+        .height_codes_y_x
+        .index_axis(ndarray::Axis(0), p as usize)
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, &code)| code != sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED)
+        .map(|(i, _)| i)
+        .collect();
+    let mut first = vec![false; R * R];
+    first[included[0]] = true;
+    let mut second = vec![false; R * R];
+    second[included[1]] = true;
+    {
+        let surface = Arc::make_mut(recon.point_set.patch_surface.as_mut().unwrap());
+        for (k, bits) in [&first, &second].into_iter().enumerate() {
+            let packed = sfmtool_sfmr_format::pack_visibility_bits(bits);
+            let mut row = surface.visibility_y_x_bits.row_mut(start + k);
+            for (dst, src) in row.iter_mut().zip(packed) {
+                *dst = src;
+            }
+        }
+    }
+    let edited = edited(&recon);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("repeat.sfmr-patch.json");
+    save_point_patch(&edited, p, &path).unwrap();
+    let data = read_sfmr_patch(&path).unwrap();
+
+    let (track, _) = track_from_patch(
+        &edited,
+        &data,
+        &LoadPatchOptions::default(),
+        &Progress::none(),
+    )
+    .unwrap();
+    let (next, committed) = commit(&edited, &track).unwrap();
+    let view = next.point(committed.point).unwrap();
+    let rows: Vec<Vec<bool>> = (0..2)
+        .map(|k| {
+            sfmtool_sfmr_format::unpack_visibility_bits(
+                view.patch_visibility_y_x_bits(k)
+                    .unwrap()
+                    .as_slice()
+                    .unwrap(),
+                R * R,
+            )
+        })
+        .collect();
+    assert_eq!(rows[0], first);
+    assert_eq!(rows[1], second);
+}
+
+/// A target with patch frames but no normals column gets zero normals from a
+/// load and commit, as the old load-to-point path wrote.
+#[test]
+fn a_load_into_a_target_without_normals_commits_zero_normals() {
+    let mut recon = fixture();
+    recon.point_set.has_normals = false;
+    let edited = edited(&recon);
+    let data = data_of(&recon, 3);
+    let (track, _) = track_from_patch(
+        &edited,
+        &data,
+        &LoadPatchOptions::default(),
+        &Progress::none(),
+    )
+    .unwrap();
+    let (next, committed) = commit(&edited, &track).unwrap();
+    assert_eq!(
+        next.point(committed.point).unwrap().point().normal,
+        nalgebra::Vector3::zeros()
+    );
+}

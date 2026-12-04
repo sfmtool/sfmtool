@@ -225,6 +225,23 @@ def test_loading_returns_a_track_with_source_and_no_origin(measured, tmp_path):
     assert versioned.origin == {"version": 7, "point": p}
 
 
+def test_a_load_into_a_target_without_normals_commits_zero_normals(measured, tmp_path):
+    """A target with patch frames but no normals column gets zero normals
+    from the load and commit, not the frame's normal."""
+    recon = measured
+    p = _long_measured_point(recon)
+    path = tmp_path / "point.sfmr-patch.json"
+    _save(recon, p, path)
+    no_normals = recon.clone_with_changes(normals=None)
+    assert no_normals.has_normals is False
+
+    edited = _edited(no_normals)
+    track, _ = load_patch(edited, str(path))
+    edited, committed = commit(edited, track)
+    record = edited.point(committed["point"])
+    np.testing.assert_array_equal(record["normal"], np.zeros(3))
+
+
 def test_the_file_reads_back_through_fileio(measured, tmp_path):
     """The reader, the metadata reader and the verifier agree on a saved
     file; the writer writes the reader's dict back to the same text; the
