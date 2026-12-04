@@ -375,9 +375,9 @@ version is what another reconstruction of the same photographs can be
 compared with. The viewer calls core's `bench::save_point_patch`, which reads
 the point with `track_of_point` and writes that track through the same
 `bench::save_patch` a bench track is saved with; there is no second
-reconstruction-level writer. A point the version has not edited is written from the
-version's base, so the file's `source` names the base's content hash and the
-point's index in it. A point an edit added or rewrote is in the version's
+reconstruction-level writer. A point the version has not edited is written
+from the version's base, so the file's `source` names the base's content
+hash and the point's index in it. A point an edit added or rewrote is in the version's
 overlay only, so it is written from the version materialised, which is what a
 save of the node would write: the file's `point_index` is the index that save
 would give the point, and its `content_xxh128` is `null`, since that value was
@@ -465,8 +465,7 @@ the File menu is the windowed `ui_basic` suite's.
 [save_patch/tests.rs](../../crates/sfm-explorer/src/save_patch/tests.rs), over
 core's [bench/patch_file/tests.rs](../../crates/sfmtool-core/src/bench/patch_file/tests.rs)
 and the bindings' [test_patch_file_rust_bindings.py](../../tests/rust_bindings/bench/test_patch_file_rust_bindings.py):
-the
-refusals and their sentences; that an unedited point is written from the base,
+the refusals and their sentences; that an unedited point is written from the base,
 with the file's content hash, its index, its position and its track's images,
 one `File` row the status line shows and the node untouched; that a point an
 edit rewrote is written from the version materialised, at the index a save

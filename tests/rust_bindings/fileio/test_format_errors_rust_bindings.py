@@ -389,9 +389,9 @@ def test_a_missing_sift_for_the_nearby_sources_is_a_file_not_found_error(tmp_pat
 
 def test_a_patch_file_error_goes_through_the_table(tmp_path):
     """A `.sfmr-patch.json` file is one JSON text, not a ZIP archive, so it
-        has no ZIP error; its other variants raise as the archive formats' do,
+    has no ZIP error; its other variants raise as the archive formats' do,
     through its readers, its verifier, its writer and `bench.save_point_patch`
-        and `bench.load_patch`.
+    and `bench.load_patch`.
     """
     recon = SfmrReconstruction.load(str(_SFMR))
     edited = EditedReconstruction(recon)

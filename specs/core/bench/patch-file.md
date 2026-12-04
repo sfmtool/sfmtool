@@ -150,7 +150,8 @@ reference mapped into the `in` observations, or none where the track has no
 reference, its reference is `out`, or the context holds no reference column.
 A reference only the display render picked is written as none until the
 track's reference moves to another row, as a save of the reconstruction
-writes a display-only pick as `-1`.
+writes a display-only pick as `-1`. Saving writes `normal_confidence` where
+the context holds the column, and `null` otherwise.
 
 The observations are the track's `in` observations in track order, so saving
 a bench track writes the track a commit would write, without committing it.
@@ -214,7 +215,8 @@ does; there is no separate load-to-point implementation.
 Loading never refuses because the file's world coordinates are not the
 target's, which is what happens whenever the target is a later solve of the
 same photographs, a transformed copy, or a scaled one. It measures and
-reports instead:
+reports instead. Each warning is told to `progress` and listed in the report's
+`warnings`; the Python binding raises each as a `UserWarning`:
 
 - per loaded observation, the distance between the file's camera centre and
   the target's (`None` where the target's image has no pose), and the largest
