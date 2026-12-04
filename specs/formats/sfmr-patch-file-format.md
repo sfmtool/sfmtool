@@ -334,9 +334,10 @@ patch surface's coding and rules from `sfmtool-sfmr-format`. It is bound for
 Python as `read_sfmr_patch`, `read_sfmr_patch_metadata`, `write_sfmr_patch`
 and `verify_sfmr_patch` in `sfmtool.fileio`
 ([fileio/sfmr_patch.rs](../../crates/sfmtool-py/src/fileio/sfmr_patch.rs)).
-Saving a point of a reconstruction to a file and loading one into a
-reconstruction are in
-[core/reconstruction/patch-file.md](../core/reconstruction/patch-file.md).
+Saving a point or a bench track to a file and loading one as an editable
+track are in [core/bench/patch-file.md](../core/bench/patch-file.md). The
+format's version does not change with that ownership: the file is the same
+serialized patch.
 
 ## Version History
 

@@ -358,6 +358,8 @@ on unchanged.
 - **A bench across reconstructions.** A bench belongs to one reconstruction, and
   an item names that reconstruction's images.
 - **Persisting the bench.** A save writes the reconstruction; a commit is how
-  bench work reaches a file.
+  bench work reaches a file. A patch file exports one track, or one point, at a
+  time ([patch-file.md](patch-file.md)); it does not persist the bench's items,
+  their labels or order, or which item is focused.
 - **A history.** The bench is a value; the version list that walks a run of them
   is the viewer's, in [`../../gui/bench.md`](../../gui/bench.md).

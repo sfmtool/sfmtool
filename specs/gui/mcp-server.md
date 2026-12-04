@@ -4479,6 +4479,8 @@ is inside the content hash ([saving.md](saving.md) § "Materialise on save").
 *Save Patch...* entry calls once its dialog has named a path
 ([saving.md](saving.md) § "Save Patch"): the point, by index or by
 `pt3d_` id as every point argument takes it, written as a patch file
+through `sfmtool_core::bench::save_point_patch`, which reads the version's
+point with `track_of_point` and writes it with the bench's `save_patch`,
 ([formats/sfmr-patch-file-format.md](../formats/sfmr-patch-file-format.md))
 from the version at the cursor, the committed reconstruction the 3D view
 draws, never from a track on the bench. The node is left as it was: no

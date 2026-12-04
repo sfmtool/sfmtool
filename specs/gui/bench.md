@@ -2382,7 +2382,9 @@ refusing one.
 
 - **A third kind of item.** The bench holds tracks and measurements.
 - **Persisting the bench.** A save writes the document half; a commit is how
-  bench work reaches the file.
+  bench work reaches the file. A patch file saves or loads one track at a
+  time ([../core/bench/patch-file.md](../core/bench/patch-file.md)); it does
+  not save the bench's items, labels, order or focused item.
 - **A bench across nodes.** An item names one node's images.
 - **The remaining searches that propose observations.** The view
   sweep and the pull-in are proposed in

@@ -30,7 +30,8 @@ use super::fit::FitOptions;
 use super::stage::{set_stage, StageError};
 use super::track::{
     ClusterMeasurement, ClusterPayload, EditableTrack, Observation, Origin, Provenance,
-    RepaintMark, Stage, StageKind, Thresholds, TrackMeasurement, TrackPayload, Unmeasured, Verdict,
+    RepaintMark, Stage, StageKind, Thresholds, TrackMeasurement, TrackPayload, TrackSource,
+    Unmeasured, Verdict,
 };
 use super::{check_label, Bench, BenchError, BenchItem, ItemKind};
 
@@ -226,7 +227,10 @@ pub fn create_track(
 /// [`create_track`] passes the point at the caller's version, so that a commit
 /// replaces that point. A caller that builds the track's record itself, as
 /// [`refit_points`](super::refit_points::refit_points) does, passes `None`,
-/// since nothing it calls reads the origin.
+/// since nothing it calls reads the origin. The track's `source` is separate:
+/// it records the point's index, the base's content hash for a live base row
+/// and the world unit, whether or not an origin was given, so a save of the
+/// track names where it came from.
 ///
 /// # Example
 ///
@@ -269,6 +273,9 @@ pub fn track_of_point(
         })
         .collect::<Vec<_>>();
 
+    let reference = view
+        .reference_observation()
+        .and_then(|r| usize::try_from(r).ok());
     let payload = TrackPayload {
         position: Some(stored.position),
         // The **point's** own `w`, read off the row rather than off the patch frame: a
@@ -284,10 +291,10 @@ pub fn track_of_point(
         // render rendered it from.
         bitmap_for_judging: false,
         bitmap_pending: false,
-        reference: view
-            .reference_observation()
-            .and_then(|r| usize::try_from(r).ok()),
+        reference,
+        display_only_reference: view.display_only_reference().then_some(reference).flatten(),
         color: stored.color,
+        color_is_explicit: false,
         normal_confidence: view.normal_confidence(),
         condition_number: None,
         // The point's patch surface, in a value that holds patch surfaces,
@@ -296,10 +303,21 @@ pub fn track_of_point(
             .map(Box::new),
     };
 
+    let base_count = edited.base_point_count();
+    let source = Some(TrackSource {
+        // An overlay point is a row of no file: only a live base row names
+        // the base's content.
+        content_xxh128: ((point as usize) < base_count)
+            .then(|| edited.base.content_hash.content_xxh128.clone())
+            .filter(|hash| !hash.is_empty()),
+        point_index: Some(u64::from(point)),
+        world_space_unit: edited.base.metadata.world_space_unit.clone(),
+    });
     Ok(EditableTrack {
         observations,
         stage: Stage::Track(payload),
         origin,
+        source,
         thresholds: Thresholds::default(),
         repaint: RepaintMark::default(),
     })
@@ -559,6 +577,7 @@ pub fn create_cluster(
         observations: vec![observation],
         stage: Stage::Cluster(ClusterPayload::default()),
         origin: None,
+        source: None,
         thresholds: Thresholds::default(),
         repaint: RepaintMark::default(),
     };

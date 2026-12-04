@@ -3,7 +3,7 @@
 
 //! *Save Patch...*: write one point of a reconstruction as a patch file, a
 //! `.sfmr-patch.json` file
-//! ([`SfmrReconstruction::save_patch`](sfmtool_core::SfmrReconstruction::save_patch)).
+//! ([`save_point_patch`](sfmtool_core::bench::save_point_patch)).
 //!
 //! The entry is in the 3D view's point menu and in Image Detail's menu, where
 //! it reports `PointGesture::SavePatch`; `AppState::apply_point_gesture`
@@ -16,6 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use sfmtool_core::bench::save_point_patch as save_patch_file;
 use sfmtool_core::EditedReconstruction;
 
 use crate::action_log::Kind;
@@ -184,22 +185,13 @@ impl AppState {
         }
         // The index the file records, which is the overlay's own for a base
         // row and the materialised value's for a point an edit made.
-        let (written, in_file) = if (index as usize) < edited.base_point_count() {
-            // Live and below the base's count, so the base's own row.
-            (edited.base.save_patch(index as usize, path), index)
-        } else {
-            let (value, map) = edited.materialize();
-            let materialised = map
-                .forward(index)
-                .expect("a live point is in the materialised value");
-            (value.save_patch(materialised as usize, path), materialised)
-        };
-        written.map_err(|e| {
+        let report = save_patch_file(edited, index, path).map_err(|e| {
             format!(
                 "Cannot save point {index} of {label} to {}: {e}",
                 path.display()
             )
         })?;
+        let in_file = u32::try_from(report.point_index).unwrap_or(index);
         self.action_log.record_done(
             Kind::File,
             started,

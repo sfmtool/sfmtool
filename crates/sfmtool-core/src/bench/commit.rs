@@ -547,17 +547,23 @@ pub(crate) fn point_record(
     Ok(record)
 }
 
-/// The colour the committed point carries: the centre of the patch bitmap
-/// when there is one and its centre carries colour, and the colour the
-/// payload carries otherwise.
+/// The colour the committed point carries: the colour the payload states when
+/// it is explicit, else the centre of the patch bitmap when there is one and
+/// its centre carries colour, and the colour the payload carries otherwise.
 ///
-/// The bitmap is the reference view's render, or a fused mean an older file
-/// stores, so its centre is the colour one photograph (or that mean) shows at
-/// the point, and the point's colour agrees with its own bitmap. A centre
-/// whose alpha is `0` carries no colour: through a measured patch surface it
-/// can be a texel the reference does not see, and the point then keeps the
-/// colour it had, as a writer that renders it again keeps it.
+/// A track read from a patch file carries its colour explicitly
+/// ([`TrackPayload::color_is_explicit`]), because the file states it and its
+/// bitmap's centre need not equal it. Every other track reads the colour from
+/// its bitmap: the bitmap is the reference view's render, or a fused mean an
+/// older file stores, so its centre is the colour one photograph (or that
+/// mean) shows at the point, and the point's colour agrees with its own
+/// bitmap. A centre whose alpha is `0` carries no colour: through a measured
+/// patch surface it can be a texel the reference does not see, and the point
+/// then keeps the colour it had, as a writer that renders it again keeps it.
 fn bitmap_color(payload: &TrackPayload) -> [u8; 3] {
+    if payload.color_is_explicit {
+        return payload.color;
+    }
     let Some(bitmap) = payload.committable_bitmap() else {
         return payload.color;
     };

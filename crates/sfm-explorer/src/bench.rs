@@ -3517,6 +3517,7 @@ fn with_patch_frame_of(old: &EditableTrack, fresh: &EditableTrack) -> EditableTr
         observations,
         stage,
         origin: fresh.origin,
+        source: old.source.clone(),
         thresholds: old.thresholds.clone(),
         repaint: old.repaint.clone(),
     }

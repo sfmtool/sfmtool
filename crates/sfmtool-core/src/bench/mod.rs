@@ -5,8 +5,9 @@
 //! on, and the two kinds of thing put there, the [`EditableTrack`] and the
 //! [`EditableMeasurement`].
 //!
-//! `specs/core/bench/bench.md`, `specs/core/bench/editable-track.md` and
-//! `specs/core/bench/editable-measurement.md` are the design. A [`Bench`] is an
+//! `specs/core/bench/bench.md`, `specs/core/bench/editable-track.md`,
+//! `specs/core/bench/editable-measurement.md` and
+//! `specs/core/bench/patch-file.md` are the design. A [`Bench`] is an
 //! ordered list of labelled items and nothing else; which item a caller works
 //! on is the caller's to hold. An item is not part of the reconstruction, so
 //! nothing here writes one except [`commit`](commit::commit) for a track and
@@ -17,10 +18,11 @@
 //! that keeps both can undo by pointing at the one it had, and a refusal leaves
 //! nothing half-applied.
 //!
-//! One step reads neither the reconstruction nor a photograph but a file of its
-//! own: [`search_descriptors`], which asks a
-//! descriptor index which other photographs hold the patch around one
-//! observation and adds each as a candidate.
+//! Two modules read and write files of their own rather than the
+//! reconstruction or a photograph: [`search_descriptors`] asks a descriptor
+//! index which other photographs hold the patch around one observation and
+//! adds each as a candidate, and [`patch_file`] saves one track or point as a
+//! `.sfmr-patch.json` file and reads one back as an editable track.
 //!
 //! [`search_geometry`] asks the same question of the reconstruction instead:
 //! it projects a track-stage patch into every supplied view and adds each
@@ -57,6 +59,7 @@ pub mod geometry_search;
 pub mod measurement;
 pub mod nearby;
 pub mod normal;
+pub mod patch_file;
 pub mod patch_surface;
 mod read_failure;
 pub mod refine_normals;
@@ -124,6 +127,12 @@ pub use normal::{
     PairwiseFlowOutcome, PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound,
     PairwiseFlowRounds, PieceLayout, BENCH_MIN_CELL_ZNCC, MASKED_PLANE_NORMAL,
 };
+pub use patch_file::{
+    load_patch, load_patch_on_bench, patch_file_data, save_patch, save_point_patch,
+    track_from_patch, LoadPatchOptions, LoadPatchReport, LoadedBitmap, LoadedObservation,
+    LoadedSurface, PatchFileError, SavePatchReport, CAMERA_CENTER_TOLERANCE_SHARE,
+    MIN_REPROJECTION_TOLERANCE_PX,
+};
 pub use patch_surface::{RenderSurface, TrackPatchSurface};
 pub use refine_normals::{
     refine_normals, NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOptions,
@@ -153,7 +162,7 @@ pub use steps::{
 pub use track::{
     ClusterMeasurement, ClusterPayload, ClusterTemplate, EditableTrack, Observation, Origin,
     Provenance, RepaintMark, Stage, StageKind, Thresholds, TrackMeasurement, TrackPayload,
-    Unmeasured, Verdict, BENCH_CLUSTER_MIN_ZNCC, BENCH_CLUSTER_MIN_ZNCC_MIDDLE,
+    TrackSource, Unmeasured, Verdict, BENCH_CLUSTER_MIN_ZNCC, BENCH_CLUSTER_MIN_ZNCC_MIDDLE,
     BENCH_MAX_PROJECTION_ERROR_PX, BENCH_MAX_SHIFT_PX, BENCH_MAX_ZNCC_SELF_SIMILARITY_RADIUS,
     BENCH_MIN_ZNCC, BENCH_MIN_ZNCC_MIDDLE,
 };

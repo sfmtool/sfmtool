@@ -1184,8 +1184,10 @@ pub(super) fn fit_track(
         color: color
             .or_else(|| previous.map(|p| p.color))
             .unwrap_or([0; 3]),
+        color_is_explicit: false,
         bitmap,
         reference,
+        display_only_reference: None,
         bitmap_for_judging: false,
         bitmap_pending: false,
         normal_confidence: previous.and_then(|p| p.normal_confidence),

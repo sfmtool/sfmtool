@@ -735,6 +735,24 @@ pub struct ClusterTemplate {
     pub samples: Array3<f32>,
 }
 
+/// Where a track came from when it was read from a point or a patch file:
+/// the provenance a save writes into the file's `source`.
+///
+/// This is not the bench [`Origin`]. An origin says whether a commit replaces
+/// a point and needs the caller's version numbering; a source only names the
+/// file and point a track was read from, and a loaded track has one while its
+/// origin is `None`, so committing it appends a point.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackSource {
+    /// The source reconstruction file's `content_xxh128`, or `None` for a
+    /// value that was not read from a file.
+    pub content_xxh128: Option<String>,
+    /// The point's index in the source reconstruction, where it has one.
+    pub point_index: Option<u64>,
+    /// The source's world unit, or `None` where it declares none.
+    pub world_space_unit: Option<String>,
+}
+
 /// The track stage's own data: an `embedded_patches` point that is not in the
 /// reconstruction yet.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -811,6 +829,15 @@ pub struct TrackPayload {
     /// writes this reference as the point's reference observation, beside the
     /// bitmap it is the render of where the reconstruction stores bitmaps.
     pub reference: Option<usize>,
+    /// The reference observation that was a pick only the display render
+    /// made, as an index into the track's observations, where
+    /// [`Self::reference`] is still that pick.
+    ///
+    /// A save of a reconstruction writes such a pick as no reference (`-1`),
+    /// because it is not the reconstruction's own. A commit writes the
+    /// reference the bench holds, so this changes nothing there. Where the
+    /// track's reference moves to another row, a save writes that row.
+    pub display_only_reference: Option<usize>,
     /// Whether [`Self::bitmap`] is a **bitmap for judging**: a render made
     /// only so that the bars have something to score the rows against,
     /// because no `in` row could hold the reference. The live evaluation
@@ -842,8 +869,17 @@ pub struct TrackPayload {
     /// writes this bitmap with the reference it is the render of.
     pub bitmap_pending: bool,
     /// The colour the point carries, used when there is no bitmap to read one
-    /// from.
+    /// from, or when [`Self::color_is_explicit`] is set.
     pub color: [u8; 3],
+    /// Whether [`Self::color`] is data a patch file stated, which a commit
+    /// writes as it is, rather than a value the bitmap's centre may replace.
+    ///
+    /// A track read from a patch file sets this: the file's colour is part of
+    /// what was saved, and its bitmap's centre need not equal it (a bitmap can
+    /// be a fused mean, or carry alpha `0` at the centre). Every other track
+    /// leaves it clear, so a commit reads the colour from its bitmap as it
+    /// always has.
+    pub color_is_explicit: bool,
     /// Confidence in the patch frame's normal, in the stored column's byte scale.
     pub normal_confidence: Option<u8>,
     /// The last triangulation's condition number.
@@ -1197,6 +1233,10 @@ pub struct EditableTrack {
     pub stage: Stage,
     /// The point this track was put on the bench from, when there was one.
     pub origin: Option<Origin>,
+    /// Where this track was read from, when it was read from a point or a
+    /// patch file: the provenance a save writes into the file's `source`.
+    /// Not the [`Origin`]; see [`TrackSource`].
+    pub source: Option<TrackSource>,
     /// The bars the painting judges against.
     pub thresholds: Thresholds,
     /// Whether the verdicts were set by the repaint of the evaluation that
@@ -1316,6 +1356,7 @@ impl EditableTrack {
             observations: Vec::new(),
             stage: Stage::Cluster(ClusterPayload::default()),
             origin: None,
+            source: None,
             thresholds: Thresholds::default(),
             repaint: RepaintMark::default(),
         }

@@ -14,8 +14,8 @@ an `OSError` of the subclass for its kind, a file that cannot be parsed is an
 `write_camrig`), through `SfmrReconstruction`'s `load`, `from_data` and
 `save`, through `SphericalTileRig`'s `.camrig` reader and writer, through
 the `.sift` reads of `bench.NearbyTrackSources`, and through the patch file's
-readers, verifier and writer and `SfmrReconstruction.save_patch` and
-`load_patch`. The `.kdf` cases are in
+readers, verifier and writer and `bench.save_point_patch` and
+`bench.load_patch`. The `.kdf` cases are in
 `spatial/test_kdf_rust_bindings.py`.
 """
 
@@ -389,13 +389,19 @@ def test_a_missing_sift_for_the_nearby_sources_is_a_file_not_found_error(tmp_pat
 
 def test_a_patch_file_error_goes_through_the_table(tmp_path):
     """A `.sfmr-patch.json` file is one JSON text, not a ZIP archive, so it
-    has no ZIP error; its other variants raise as the archive formats' do,
-    through its readers, its verifier, its writer and
-    `SfmrReconstruction.save_patch` and `load_patch`."""
+        has no ZIP error; its other variants raise as the archive formats' do,
+    through its readers, its verifier, its writer and `bench.save_point_patch`
+        and `bench.load_patch`.
+    """
     recon = SfmrReconstruction.load(str(_SFMR))
+    edited = EditedReconstruction(recon)
     good = tmp_path / "good.sfmr-patch.json"
-    recon.save_patch(0, str(good))
-    readers = [read_sfmr_patch, read_sfmr_patch_metadata, recon.load_patch]
+    bench.save_point_patch(edited, 0, str(good))
+    readers = [
+        read_sfmr_patch,
+        read_sfmr_patch_metadata,
+        lambda path: bench.load_patch(edited, path),
+    ]
 
     missing = str(tmp_path / "missing.sfmr-patch.json")
     for call in [*readers, verify_sfmr_patch]:
@@ -430,4 +436,4 @@ def test_a_patch_file_error_goes_through_the_table(tmp_path):
             str(parent / "out.sfmr-patch.json"), read_sfmr_patch(str(good))
         )
     with pytest.raises(_NO_DIRECTORY):
-        recon.save_patch(0, str(parent / "out.sfmr-patch.json"))
+        bench.save_point_patch(edited, 0, str(parent / "out.sfmr-patch.json"))

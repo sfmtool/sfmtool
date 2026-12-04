@@ -11,10 +11,11 @@ use ndarray::Array4;
 use sfmtool_sfmr_format::PatchSurfaceStatus;
 
 use super::*;
+use crate::bench::{commit, track_of_point};
 use crate::progress::{Event, Level};
 use crate::reconstruction::data::test_support::with_test_patch_surface;
 use crate::reconstruction::ObservationSource;
-use crate::Se3Transform;
+use crate::{Se3Transform, SfmrReconstruction};
 
 const R: usize = 4;
 
@@ -92,14 +93,62 @@ fn warnings_to(store: &Mutex<Vec<String>>) -> impl Fn(Event<'_>) + Sync + '_ {
     }
 }
 
-/// Load `data` into `target`, with the warnings `progress` was told.
+/// A version over `recon`.
+fn edited(recon: &SfmrReconstruction) -> EditedReconstruction {
+    EditedReconstruction::new(Arc::new(recon.clone()))
+}
+
+/// The patch data `patch_file_data` builds for point `p` of `recon`.
+fn data_of(recon: &SfmrReconstruction, p: u32) -> SfmrPatchData {
+    let edited = edited(recon);
+    let track = track_of_point(&edited, p, None).unwrap();
+    patch_file_data(&edited, &track).unwrap()
+}
+
+/// Save point `p` of `recon` through the bench path.
+fn save_point(recon: &SfmrReconstruction, p: u32, path: &std::path::Path) {
+    save_point_patch(&edited(recon), p, path).unwrap();
+}
+
+/// Load `data` into `target` by composing the bench load with the existing
+/// commit, with the warnings `progress` was told.
 fn load(
     target: &SfmrReconstruction,
     data: &SfmrPatchData,
 ) -> (SfmrReconstruction, LoadPatchReport, Vec<String>) {
     let store = Mutex::new(Vec::new());
     let sink = warnings_to(&store);
-    let (value, report) = target.with_patch(data, &Progress::to(&sink)).unwrap();
+    let edited = edited(target);
+    let (track, report) = track_from_patch(
+        &edited,
+        data,
+        &LoadPatchOptions::default(),
+        &Progress::to(&sink),
+    )
+    .unwrap();
+    let (edited, _) = commit(&edited, &track).unwrap();
+    let (value, _) = edited.materialize();
+    drop(sink);
+    (value, report, store.into_inner().unwrap())
+}
+
+/// Load the file at `path` into `target`, as [`load`] does.
+fn load_file(
+    target: &SfmrReconstruction,
+    path: &std::path::Path,
+) -> (SfmrReconstruction, LoadPatchReport, Vec<String>) {
+    let store = Mutex::new(Vec::new());
+    let sink = warnings_to(&store);
+    let edited = edited(target);
+    let (track, report) = load_patch(
+        &edited,
+        path,
+        &LoadPatchOptions::default(),
+        &Progress::to(&sink),
+    )
+    .unwrap();
+    let (edited, _) = commit(&edited, &track).unwrap();
+    let (value, _) = edited.materialize();
     drop(sink);
     (value, report, store.into_inner().unwrap())
 }
@@ -125,24 +174,18 @@ fn a_saved_patch_loads_back_as_the_point_it_was() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("p3.sfmr-patch.json");
     let p = 3;
-    recon.save_patch(p, &path).unwrap();
-    let store = Mutex::new(Vec::new());
-    let sink = warnings_to(&store);
-    let (loaded, report) = recon.load_patch(&path, &Progress::to(&sink)).unwrap();
-    assert!(
-        store.lock().unwrap().is_empty(),
-        "{:?}",
-        store.lock().unwrap()
-    );
+    save_point(&recon, p, &path);
+    let (loaded, report, warnings) = load_file(&recon, &path);
+    assert!(warnings.is_empty(), "{warnings:?}");
     assert!(report.warnings.is_empty());
 
     let n = recon.point_count();
     assert_eq!(loaded.point_count(), n + 1);
-    assert_eq!(report.point_index, Some(n as u32));
+    assert_eq!(report.point_index, None);
     assert!(first_points_agree(&recon, &loaded, n));
     let before = EditedReconstruction::new(Arc::new(recon.clone()));
     let after = EditedReconstruction::new(Arc::new(loaded));
-    let old = before.point(p as u32).unwrap().to_record();
+    let old = before.point(p).unwrap().to_record();
     let new = after.point(n as u32).unwrap().to_record();
     assert_eq!(new.point.position, old.point.position);
     assert_eq!(new.point.color, old.point.color);
@@ -194,11 +237,11 @@ fn texel_pixels_follow_the_surface_and_land_on_the_keypoint() {
         keypoints[[j, 0]] += 4.0;
         keypoints[[j, 1]] -= 3.0;
     }
-    let data = recon.patch_file_data(3).unwrap();
+    let data = data_of(&recon, 3);
     let flat = {
         let mut r = recon.clone();
         r.point_set.patch_surface = None;
-        r.patch_file_data(3).unwrap()
+        data_of(&r, 3)
     };
     for (obs, flat_obs) in data.observations.iter().zip(&flat.observations) {
         let heights = &data.patch_surface.as_ref().unwrap().height_codes_y_x;
@@ -236,7 +279,7 @@ fn texel_pixels_follow_the_surface_and_land_on_the_keypoint() {
 #[test]
 fn a_transformed_target_warns_and_loads() {
     let recon = fixture();
-    let data = recon.patch_file_data(3).unwrap();
+    let data = data_of(&recon, 3);
     let moved = recon.apply_se3_transform(&Se3Transform::new(
         crate::RotQuaternion::from_axis_angle(nalgebra::Vector3::z(), 0.3).unwrap(),
         nalgebra::Vector3::new(1.0, -2.0, 0.5),
@@ -266,7 +309,7 @@ fn a_transformed_target_warns_and_loads() {
 #[test]
 fn a_target_with_a_camera_moved_a_little_stays_within_tolerance() {
     let recon = fixture();
-    let data = recon.patch_file_data(3).unwrap();
+    let data = data_of(&recon, 3);
     let mut nudged = recon.clone();
     for image in &mut nudged.image_set.images {
         image.translation_xyz.x += 1e-6;
@@ -279,7 +322,7 @@ fn a_target_with_a_camera_moved_a_little_stays_within_tolerance() {
 #[test]
 fn images_the_target_lacks_are_left_off_and_reported() {
     let recon = fixture();
-    let mut data = recon.patch_file_data(3).unwrap();
+    let mut data = data_of(&recon, 3);
     let mut extra = data.observations[0].clone();
     extra.image_name = "elsewhere/missing.jpg".to_string();
     data.observations.insert(0, extra);
@@ -298,7 +341,12 @@ fn images_the_target_lacks_are_left_off_and_reported() {
 
     // Left with fewer than a point needs, the load is refused.
     data.observations[1].image_name = "elsewhere/also_missing.jpg".to_string();
-    match recon.with_patch(&data, &Progress::none()) {
+    match track_from_patch(
+        &edited(&recon),
+        &data,
+        &LoadPatchOptions::default(),
+        &Progress::none(),
+    ) {
         Err(PatchFileError::TooFewObservations { matched, missing }) => {
             assert_eq!(matched, 1);
             assert_eq!(missing.len(), 2);
@@ -311,7 +359,7 @@ fn images_the_target_lacks_are_left_off_and_reported() {
 #[test]
 fn a_target_without_patch_surfaces_loads_the_flat_square() {
     let recon = fixture();
-    let data = recon.patch_file_data(3).unwrap();
+    let data = data_of(&recon, 3);
     let mut flat = recon.clone();
     flat.point_set.patch_surface = None;
     let (loaded, report, warnings) = load(&flat, &data);
@@ -363,7 +411,7 @@ fn a_target_without_patch_surfaces_loads_the_flat_square() {
 #[test]
 fn a_point_at_infinity_saves_and_loads() {
     let recon = fixture();
-    let data = recon.patch_file_data(5).unwrap();
+    let data = data_of(&recon, 5);
     assert_eq!(data.position_xyzw[3], 0.0);
     let (loaded, report, warnings) = load(&recon, &data);
     assert!(warnings.is_empty(), "{warnings:?}");
@@ -379,39 +427,53 @@ fn a_point_at_infinity_saves_and_loads() {
 #[test]
 fn what_cannot_be_saved_or_loaded_is_refused() {
     let recon = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("x.sfmr-patch.json");
     assert!(matches!(
-        recon.patch_file_data(99),
+        save_point_patch(&edited(&recon), 99, &out),
         Err(PatchFileError::NoSuchPoint { point: 99, .. })
     ));
     // Point 2 has a zero u.
     assert!(matches!(
-        recon.patch_file_data(2),
+        save_point_patch(&edited(&recon), 2, &out),
         Err(PatchFileError::NoPatch(2))
     ));
     let mut unposed = recon.clone();
     let image = unposed.point_set.tracks[unposed.point_set.observation_offsets[3]].image_index;
     unposed.image_set.images[image as usize].translation_xyz.x = f64::NAN;
     assert!(matches!(
-        unposed.patch_file_data(3),
+        save_point_patch(&edited(&unposed), 3, &out),
         Err(PatchFileError::UnposedImage { .. })
     ));
 
-    let data = recon.patch_file_data(3).unwrap();
+    let data = data_of(&recon, 3);
     let sift = SfmrReconstruction::demo(12);
     assert!(matches!(
-        sift.with_patch(&data, &Progress::none()),
+        track_from_patch(
+            &edited(&sift),
+            &data,
+            &LoadPatchOptions::default(),
+            &Progress::none()
+        ),
         Err(PatchFileError::SiftFilesTarget)
     ));
     let mut broken = data.clone();
     broken.reference_observation = Some(9);
     assert!(matches!(
-        recon.with_patch(&broken, &Progress::none()),
+        track_from_patch(
+            &edited(&recon),
+            &broken,
+            &LoadPatchOptions::default(),
+            &Progress::none()
+        ),
         Err(PatchFileError::Format(SfmrPatchError::InvalidFormat(_)))
     ));
     let dir = tempfile::tempdir().unwrap();
     assert!(matches!(
-        recon.load_patch(
+        load_patch(
+            &edited(&recon),
             &dir.path().join("missing.sfmr-patch.json"),
+            &LoadPatchOptions::default(),
             &Progress::none()
         ),
         Err(PatchFileError::Format(SfmrPatchError::IoPath { .. }))
@@ -421,7 +483,7 @@ fn what_cannot_be_saved_or_loaded_is_refused() {
 #[test]
 fn the_normal_confidence_is_the_file_s_or_zero() {
     let recon = fixture();
-    let mut data = recon.patch_file_data(4).unwrap();
+    let mut data = data_of(&recon, 4);
     assert_eq!(data.normal_confidence, Some(104));
     let n = recon.point_count();
     let (loaded, _, _) = load(&recon, &data);
@@ -433,7 +495,93 @@ fn the_normal_confidence_is_the_file_s_or_zero() {
     // A target without the column gives none, whatever the file says.
     let mut bare = recon.clone();
     bare.point_set.normal_confidence = None;
-    assert_eq!(bare.patch_file_data(4).unwrap().normal_confidence, None);
-    let (loaded, _, _) = load(&bare, &recon.patch_file_data(4).unwrap());
+    assert_eq!(data_of(&bare, 4).normal_confidence, None);
+    let (loaded, _, _) = load(&bare, &data_of(&recon, 4));
     assert!(loaded.point_set.normal_confidence.is_none());
+}
+
+/// A load returns the track, and the file's source is provenance rather than
+/// an origin: the track carries no origin, so a commit appends, and saving
+/// the track before any commit writes the same source. The bench-level load
+/// puts that track on the bench under a label.
+#[test]
+fn a_loaded_track_keeps_the_file_source_and_no_origin() {
+    let recon = fixture();
+    let mut data = data_of(&recon, 3);
+    data.source.content_xxh128 = Some("0123456789abcdef0123456789abcdef".to_string());
+    let edited = edited(&recon);
+    let (track, report) = track_from_patch(
+        &edited,
+        &data,
+        &LoadPatchOptions::default(),
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(report.point_index, None);
+    assert_eq!(track.origin, None);
+    let source = track.source.clone().expect("a loaded track has a source");
+    assert_eq!(source.point_index, Some(3));
+    assert_eq!(source.content_xxh128, data.source.content_xxh128);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("uncommitted.sfmr-patch.json");
+    save_patch(&edited, &track, &path).unwrap();
+    let saved = read_sfmr_patch(&path).unwrap();
+    assert_eq!(saved.source, data.source);
+
+    let (bench, benched, _) = load_patch_on_bench(
+        &Bench::new(),
+        &edited,
+        &path,
+        &LoadPatchOptions {
+            label: Some("loaded".to_string()),
+            origin_version: None,
+        },
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(bench.labels().collect::<Vec<_>>(), ["loaded"]);
+    assert_eq!(benched.origin, None);
+
+    // Committing the default load appends rather than replacing point 3.
+    let (next, committed) = commit(&edited, &track).unwrap();
+    assert_eq!(committed.point, recon.point_count() as u32);
+    assert_eq!(next.point_count(), recon.point_count() + 1);
+
+    // A caller that knows the version can opt into an origin.
+    let options = LoadPatchOptions {
+        label: None,
+        origin_version: Some(7),
+    };
+    let (versioned, _) = track_from_patch(&edited, &data, &options, &Progress::none()).unwrap();
+    assert_eq!(
+        versioned.origin,
+        Some(Origin {
+            version: 7,
+            point: 3
+        })
+    );
+}
+
+/// A reference only the display render picked is not the reconstruction's
+/// own: both the bench-track save and the point save write it as no
+/// reference, as a save of the reconstruction does.
+#[test]
+fn a_display_only_reference_is_saved_as_none_by_both_paths() {
+    let mut recon = fixture();
+    let p = 3u32;
+    recon.point_set.display_only_references = Some(vec![true; recon.point_count()]);
+    let edited = edited(&recon);
+    let track = track_of_point(&edited, p, None).unwrap();
+    assert_eq!(
+        track.track().unwrap().display_only_reference,
+        track.track().unwrap().reference
+    );
+    let data = patch_file_data(&edited, &track).unwrap();
+    assert_eq!(data.reference_observation, None);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("display-only.sfmr-patch.json");
+    save_point_patch(&edited, p, &path).unwrap();
+    assert_eq!(read_sfmr_patch(&path).unwrap().reference_observation, None);
 }

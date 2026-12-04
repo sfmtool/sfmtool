@@ -64,6 +64,7 @@ mod nearby;
 mod nearby_tracks;
 mod normal;
 mod pairwise_flow_normal;
+mod patch_file;
 mod patch_read;
 mod range;
 mod refine_normals;
@@ -556,6 +557,25 @@ impl PyEditableTrack {
                 let d = PyDict::new(py);
                 d.set_item("version", origin.version)?;
                 d.set_item("point", origin.point)?;
+                Ok(Some(d))
+            }
+        }
+    }
+
+    /// Where this track was read from, as
+    /// ``{"content_xxh128": ..., "point_index": ..., "world_space_unit":
+    /// ...}``, or ``None`` for a track with no source. This is provenance for
+    /// a save, not the :attr:`origin`: a loaded track carries its file's
+    /// source and no origin.
+    #[getter]
+    fn source<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        match &self.inner.source {
+            None => Ok(None),
+            Some(source) => {
+                let d = PyDict::new(py);
+                d.set_item("content_xxh128", source.content_xxh128.clone())?;
+                d.set_item("point_index", source.point_index)?;
+                d.set_item("world_space_unit", source.world_space_unit.clone())?;
                 Ok(Some(d))
             }
         }
@@ -2572,6 +2592,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     nearby_tracks::register(m)?;
     normal::register(m)?;
     pairwise_flow_normal::register(m)?;
+    patch_file::register(m)?;
     patch_read::register(m)?;
     range::register(m)?;
     refine_normals::register(m)?;

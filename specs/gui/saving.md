@@ -335,7 +335,7 @@ small `.sfmr-patch.json` file holding the point, its patch frame, patch
 surface and stored bitmap, and for each photograph that sees it the keypoint,
 the camera centre, the visibility bits and the pixel each texel lands on
 ([formats/sfmr-patch-file-format.md](../formats/sfmr-patch-file-format.md),
-[core/reconstruction/patch-file.md](../core/reconstruction/patch-file.md)).
+[core/bench/patch-file.md](../core/bench/patch-file.md)).
 It is the last entry of the 3D view's point menu
 ([viewport-navigation.md](viewport-navigation.md) § "The point context menu")
 and of Image Detail's menu, where it names the point the feature under the
@@ -372,7 +372,10 @@ and logs nothing, as Save As's does.
 reconstruction the 3D view draws, never a track on the bench: the bench holds
 proposals that are not yet the reconstruction, and the point's committed
 version is what another reconstruction of the same photographs can be
-compared with. A point the version has not edited is written from the
+compared with. The viewer calls core's `bench::save_point_patch`, which reads
+the point with `track_of_point` and writes that track through the same
+`bench::save_patch` a bench track is saved with; there is no second
+reconstruction-level writer. A point the version has not edited is written from the
 version's base, so the file's `source` names the base's content hash and the
 point's index in it. A point an edit added or rewrote is in the version's
 overlay only, so it is written from the version materialised, which is what a
@@ -459,7 +462,10 @@ dialog that names the file cannot be driven from a test, so the item's presence 
 the File menu is the windowed `ui_basic` suite's.
 
 *Save Patch...* is tested in
-[save_patch/tests.rs](../../crates/sfm-explorer/src/save_patch/tests.rs): the
+[save_patch/tests.rs](../../crates/sfm-explorer/src/save_patch/tests.rs), over
+core's [bench/patch_file/tests.rs](../../crates/sfmtool-core/src/bench/patch_file/tests.rs)
+and the bindings' [test_patch_file_rust_bindings.py](../../tests/rust_bindings/bench/test_patch_file_rust_bindings.py):
+the
 refusals and their sentences; that an unedited point is written from the base,
 with the file's content hash, its index, its position and its track's images,
 one `File` row the status line shows and the node untouched; that a point an
