@@ -880,19 +880,9 @@ impl AppState {
                 .expect("load_patch_on_bench puts the track it returns")
                 .label
                 .clone();
-            let mut detail = collector.take();
-            for warning in &report.warnings {
-                let present = detail
-                    .iter()
-                    .any(|row| matches!(row, Detail::Message { text, .. } if text == warning));
-                if !present {
-                    detail.push(Detail::Message {
-                        level: sfmtool_core::progress::Level::Warn,
-                        depth: 0,
-                        text: warning.clone(),
-                    });
-                }
-            }
+            // The core load tells every warning to `progress`, so the
+            // collector's rows hold them all.
+            let detail = collector.take();
             let count = report.warnings.len();
             let text = match count {
                 0 => format!("Loaded patch {label} from {}", path.display()),

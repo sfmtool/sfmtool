@@ -1,9 +1,10 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! *Save Patch...* end to end below the dialog: which points it refuses and
-//! why, what it writes for a point the version has not edited and for one an
-//! edit rewrote, what the dialog is offered, and what the Action Log says.
+//! *Save Patch...* and *Load Patch...* end to end below the dialogs: which
+//! points a save refuses and why, what it writes for a point the version has not
+//! edited, for one an edit rewrote and for a bench track, what the dialogs are
+//! offered, what a load puts on the bench, and what the Action Log says.
 
 use std::path::Path;
 
@@ -483,4 +484,61 @@ fn load_refuses_a_missing_or_view_only_target_with_a_reason() {
     let why = state.load_patch_refusal(id).expect("a sift_files target");
     assert!(why.contains("identifies them by .sift features"), "{why}");
     assert!(why.contains("Convert to Embedded Patches"), "{why}");
+}
+
+/// A bench track's save dialog is offered the point name of the track's
+/// source, and `<stem>-patch.sfmr-patch.json` for a cluster that has neither a
+/// source nor an origin; the save and load dialogs open in the directory a
+/// patch file last went into or came from.
+#[test]
+fn a_bench_track_is_offered_its_source_points_name() {
+    use super::SavePatchRequest;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = crate::bench::tests::state();
+    let stem = state.node(id).unwrap().label.clone();
+    let track = |label: &str| SavePatchRequest::Track {
+        recon: id,
+        label: label.to_string(),
+    };
+
+    let put = state
+        .put_point_on_bench(PointRef::new(id, 2), None)
+        .unwrap();
+    assert_eq!(
+        state.patch_suggestion_for(&track(&put)),
+        Some((None, format!("{stem}-point2{PATCH_FILE_SUFFIX}")))
+    );
+    assert_eq!(state.patch_load_directory(id), None);
+
+    let path = dir.path().join("source.sfmr-patch.json");
+    state.save_point_patch(PointRef::new(id, 7), &path).unwrap();
+    state.load_patch_on_bench(id, &path).unwrap();
+    let loaded = state.focused_item_label(id).unwrap().to_string();
+    assert_eq!(
+        state.patch_suggestion_for(&track(&loaded)),
+        Some((None, format!("{stem}-point7{PATCH_FILE_SUFFIX}")))
+    );
+
+    let cluster = state
+        .start_bench_cluster(
+            crate::scene::ImageRef::new(id, 0),
+            &crate::bench::Seed::Pixel {
+                pixel: [120.0, 90.0],
+                radius_px: Some(6.0),
+            },
+            None,
+        )
+        .expect("a pixel on the sensor")
+        .label;
+    let elsewhere = dir.path().join("patches");
+    state.save_patch.directory = Some(elsewhere.clone());
+    assert_eq!(
+        state.patch_suggestion_for(&track(&cluster)),
+        Some((
+            Some(elsewhere.clone()),
+            format!("{stem}-patch{PATCH_FILE_SUFFIX}")
+        ))
+    );
+    assert_eq!(state.patch_load_directory(id), Some(elsewhere));
 }

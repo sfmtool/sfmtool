@@ -141,10 +141,11 @@ pub(super) fn save_minimal_with_dialog(
 /// uses, then write the point or bench track there as a patch file
 /// ([`crate::save_patch::SavePatchRequest`]).
 ///
-/// The dialog opens in the directory a patch file was last saved into this
-/// session, else beside the node's own file, on the point's or track's
-/// suggested name. Dismissing it writes nothing and records nothing. A refusal
-/// or a failed write is recorded as a failure, so the status line shows it.
+/// The dialog opens in the directory a patch file was last saved into or
+/// loaded from this session, else beside the node's own file, on the point's
+/// or track's suggested name. Dismissing it writes nothing and records
+/// nothing. A refusal or a failed write is recorded as a failure, so the
+/// status line shows it.
 pub(super) fn save_patch_with_dialog(
     state: &mut crate::state::AppState,
     request: crate::save_patch::SavePatchRequest,
@@ -180,16 +181,16 @@ pub(super) fn save_patch_with_dialog(
 /// *Load Patch...*: ask for a patch file through the native open dialog and
 /// read it onto `recon`'s bench, where Track View focuses it.
 ///
-/// The dialog opens in the directory the last patch file went into this
-/// session, else beside the node's own file. Dismissing it reads nothing and
-/// records nothing. The load records its own Action Log row, warnings
-/// included; a refusal is a failed row.
+/// The dialog opens in the directory a patch file was last saved into or
+/// loaded from this session, else beside the node's own file. Dismissing it
+/// reads nothing and records nothing. The load records its own Action Log
+/// row, warnings included; a refusal is a failed row.
 pub(super) fn load_patch_with_dialog(
     state: &mut crate::state::AppState,
     recon: crate::scene::ReconId,
 ) {
     let mut dialog = rfd::FileDialog::new().add_filter("SfM Patch", &["json"]);
-    if let Some(Some(directory)) = state.patch_load_directory(recon) {
+    if let Some(directory) = state.patch_load_directory(recon) {
         dialog = dialog.set_directory(directory);
     }
     let Some(path) = dialog.pick_file() else {

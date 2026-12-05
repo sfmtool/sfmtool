@@ -40,8 +40,8 @@ pub(crate) const SAVE_SELECTED_PATCH_HINT: &str =
     "Write the selected point, its patch and the photographs that see it to a patch file \
      (.sfmr-patch.json).";
 
-/// The Track View entry that writes the track the panel shows, in either
-/// mode, without committing it.
+/// The hover text of Track View's *Save Patch...* in Edited mode, which writes
+/// the focused bench track without committing it.
 pub(crate) const SAVE_TRACK_PATCH_HINT: &str =
     "Write the track shown here, with its current edits, to a patch file \
      (.sfmr-patch.json), without committing it.";
@@ -99,8 +99,8 @@ pub(crate) struct SavePatchState {
     /// The reconstruction Track View asked to load a patch into, waiting for
     /// the app's open dialog.
     pub(crate) load_request: Option<ReconId>,
-    /// The directory the dialog last saved a patch file into, this session,
-    /// where the next save dialog opens and the load dialog starts.
+    /// The directory a patch file was last saved into or loaded from through
+    /// the dialogs this session, where the next save or load dialog opens.
     pub(crate) directory: Option<PathBuf>,
 }
 
@@ -251,7 +251,8 @@ impl AppState {
             .then(|| load_patch_view_only_reason(&node.label))
     }
 
-    /// The directory a patch dialog opens in and the name it offers.
+    /// The directory a patch dialog for `node` opens in: the one
+    /// [`SavePatchState::directory`] holds, else the node's file's.
     fn patch_dialog_directory(&self, node: &SceneNode) -> Option<PathBuf> {
         self.save_patch.directory.clone().or_else(|| {
             node.path
@@ -262,17 +263,17 @@ impl AppState {
         })
     }
 
-    /// Where a patch dialog for `recon` opens: the directory the last patch
-    /// file went into this session, else the node's file's directory. `None`
-    /// when the node is not loaded.
-    pub(crate) fn patch_load_directory(&self, recon: ReconId) -> Option<Option<PathBuf>> {
-        let node = self.node(recon)?;
-        Some(self.patch_dialog_directory(node))
+    /// Where the load dialog for `recon` opens: the directory a patch file was
+    /// last saved into or loaded from this session, else the node's file's
+    /// directory. `None` when neither is known or the node is not loaded.
+    pub(crate) fn patch_load_directory(&self, recon: ReconId) -> Option<PathBuf> {
+        self.node(recon)
+            .and_then(|node| self.patch_dialog_directory(node))
     }
 
     /// Where the save dialog for `point` opens and the name it offers: the
-    /// directory a patch file was last saved into this session, else the
-    /// node's file's directory; and [`patch_file_name`]. `None` when the node
+    /// directory a patch file was last saved into or loaded from this session,
+    /// else the node's file's directory; and [`patch_file_name`]. `None` when the node
     /// is not loaded.
     pub(crate) fn patch_file_suggestion(
         &self,
@@ -391,37 +392,35 @@ impl AppState {
         path: &Path,
     ) -> Result<(), String> {
         let started = Instant::now();
-        let node = self
-            .node(recon)
-            .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
-        let node_label = node.label.clone();
-        let serial = node.history.current_version().serial;
-        let edited = node.edited().clone();
-        let track = node
-            .history
-            .current_bench()
-            .track(label)
-            .ok_or_else(|| format!("Nothing on the bench is called {label}."))?
-            .as_ref()
-            .clone();
-        if let Some(why) = track_patch_refusal(&edited, &track) {
-            return Err(format!("Cannot save {label} of {node_label}: {why}"));
-        }
-        save_track_patch_file(&edited, &track, path).map_err(|e| {
+        // The save borrows the node, and the row is recorded once it is done.
+        let text = {
+            let node = self
+                .node(recon)
+                .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
+            let node_label = &node.label;
+            let edited = node.edited();
+            let track = node
+                .history
+                .current_bench()
+                .track(label)
+                .ok_or_else(|| format!("Nothing on the bench is called {label}."))?;
+            if let Some(why) = track_patch_refusal(edited, track) {
+                return Err(format!("Cannot save {label} of {node_label}: {why}"));
+            }
+            save_track_patch_file(edited, track, path).map_err(|e| {
+                format!(
+                    "Cannot save {label} of {node_label} to {}: {e}",
+                    path.display()
+                )
+            })?;
             format!(
-                "Cannot save {label} of {node_label} to {}: {e}",
+                "Saved {label} of {node_label} at {} as a patch file to {}",
+                node.history.current_version().serial,
                 path.display()
             )
-        })?;
-        self.action_log.record_done(
-            Kind::File,
-            started,
-            format!(
-                "Saved {label} of {node_label} at {serial} as a patch file to {}",
-                path.display()
-            ),
-            Vec::new(),
-        );
+        };
+        self.action_log
+            .record_done(Kind::File, started, text, Vec::new());
         Ok(())
     }
 }

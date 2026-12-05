@@ -134,7 +134,7 @@ impl AppState {
 
     /// `label` names the item, before the collision suffix; `None` mints one.
     /// The gestures pass `None`, and the wire passes the call's `label`.
-pub(crate) fn put_point_on_bench(&mut self, point: PointRef, label: Option<&str>)
+    pub(crate) fn put_point_on_bench(&mut self, point: PointRef, label: Option<&str>)
         -> Result<String, String>;
     /// Track View's *Load Patch...*: read a patch file onto this bench with
     /// no origin, push one bench version, and focus the new track. The
@@ -584,7 +584,7 @@ exception in one respect only: its row is of kind `Edit`, because it is one
 | Put a point on the bench | `Put point 1207 on the bench as pt3d_a1b2c3d4_1207`; a put of the viewed point that carries Track View's read-only bars names the bars that differ from the defaults: `Put point 1207 on the bench as pt3d_a1b2c3d4_1207, with min ZNCC 80%` (§ "Live evaluation") |
 | Put a point on the bench again, once it has a patch frame its item lacks (§ "A view-only bench") | `Rebuilt pt3d_a1b2c3d4_1207 from point 1207, which now carries a patch frame` |
 | Put many points on the bench (`create_bench_tracks`) | each kind of change, the puts and the rebuilds, is its sentence above when the call made one of that kind, and is counted when it made more: `Put 78 points on the bench`, with `, point 1207 with min ZNCC 80%` when the viewed point's track took the bars, and `Rebuilt 3 items from their points, which now carry a patch frame`; a call that did both joins its two phrases with `, and `, the second starting in lower case |
-| Load a patch (Track View's *Load Patch...*) | `Loaded patch patch_275 from C:\work\seoul_bull-point275.sfmr-patch.json`, with ` (2 warnings)` when the report holds two; the warnings are the row's detail |
+| Load a patch (Track View's *Load Patch...*) | `Loaded patch patch_275 from C:\work\seoul_bull-point275.sfmr-patch.json`, with ` (1 warning)` or ` (2 warnings)` counting the report's warnings, when it holds any; the warnings are the row's detail |
 | Start a cluster from a pixel | `Started IMG_0042@142,198 on the bench` |
 | Create a track at a pixel (the put; its commit is the commit's row) | `Created IMG_0042@142,198 at (142.0, 198.0) in IMG_0042.jpg with the clusters member: 9 observations in, median ZNCC 91% / 88%` (the version's own label stops before the colon; `, after constellation refused` follows where earlier members were refused) |
 | Add an observation | `Added image_012.jpg to pt3d_a1b2c3d4_1207` |

@@ -125,7 +125,7 @@ pub struct TrackBodyResponse {
     pub set_verdict: Option<(usize, Verdict)>, // a row's Keep switch, or its pin pinning
     pub unpin_verdicts: Option<Vec<usize>>,    // a pin, Unpin in a menu, or the Keep heading's pin
     pub pin_verdicts: Option<Vec<usize>>,      // the Keep heading's pin when no row is pinned
-pub request_goto_point: bool,              // the header's go-to button, or the empty state's
+    pub request_goto_point: bool,              // the header's go-to button, or the empty state's
     pub save_patch: Option<SavePatchRequest>,  // Save Patch...: the shown point or bench track
     pub load_patch: Option<ReconId>,           // Load Patch... into this node's bench
     pub select_image: Option<usize>,
@@ -890,8 +890,9 @@ menus and File menu; in Edited mode the focused track with its current edits,
 through the bench's `save_patch`, without committing it. Both use the one
 native save dialog, suggested name, remembered directory, overwrite handling
 and Action Log reporting described in
-[`saving.md`](saving.md#save-patch). The Edited entry is greyed where the
-shown item has no patch to save: a cluster, a track with no position or patch
+[`saving.md`](saving.md#save-patch). The Viewed entry is greyed where the point
+menus' entry is (`save_patch_refusal`), and the Edited entry where the shown
+item has no patch to save: a cluster, a track with no position or patch
 frame, or a reconstruction with no keypoints (`track_patch_refusal`).
 
 *Load Patch...* reads a `.sfmr-patch.json` through the native open dialog
@@ -2657,7 +2658,7 @@ texels, so their geometry is checked without reading pixels off the screen.
   selected, as the box does, so that a tick goes back to the most recent item
   with no version rather than putting the missing point on the bench, is
   tested in [bench/tests.rs](../../crates/sfm-explorer/src/bench/tests.rs)
-§ "The focused item".
+  § "The focused item".
 - **The patch-file actions** (§ "The toolbar"): the Edited toolbar offers
   *Save Patch...* for the focused track and *Load Patch...* for the node, and
   the Viewed toolbar offers the same two for the shown point, in
