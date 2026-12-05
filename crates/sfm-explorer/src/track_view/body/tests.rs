@@ -1411,7 +1411,13 @@ fn the_toolbar_offers_the_fit_and_says_where_the_evaluation_stands() {
         !texts.iter().any(|t| t == "search px"),
         "the search px box is still drawn: {texts:?}"
     );
-    for label in ["Fit", super::MAX_SHIFT_LABEL, super::EVALUATING_LABEL] {
+    for label in [
+        "Fit",
+        super::SAVE_PATCH_LABEL,
+        super::LOAD_PATCH_LABEL,
+        super::MAX_SHIFT_LABEL,
+        super::EVALUATING_LABEL,
+    ] {
         assert!(
             texts.iter().any(|t| t == label),
             "{label} is not drawn: {texts:?}"
@@ -1429,6 +1435,27 @@ fn the_toolbar_offers_the_fit_and_says_where_the_evaluation_stands() {
         "an evaluated track does not say so: {texts:?}"
     );
     assert!(!texts.iter().any(|t| t == super::EVALUATING_LABEL));
+}
+
+/// Track View's own *Save Patch...* names the focused track with its current
+/// edits, and *Load Patch...* names this reconstruction. Both are panel
+/// actions: nothing here is a new global shortcut or a point menu entry.
+#[test]
+fn the_toolbar_saves_the_focused_track_and_loads_into_this_bench() {
+    let (state, id, label, mut panel, ctx) = on_the_bench();
+    let at = menu_entry_pos(&mut panel, &ctx, &state, super::SAVE_PATCH_LABEL);
+    let response = at_pointer(&mut panel, &ctx, &state, at, true);
+    assert_eq!(
+        response.save_patch,
+        Some(crate::save_patch::SavePatchRequest::Track {
+            recon: id,
+            label: label.clone(),
+        })
+    );
+
+    let at = menu_entry_pos(&mut panel, &ctx, &state, super::LOAD_PATCH_LABEL);
+    let response = at_pointer(&mut panel, &ctx, &state, at, true);
+    assert_eq!(response.load_patch, Some(id));
 }
 
 /// The toolbar's normal entries are *Finite Diff Normal*, *Grid Plane Normal*,

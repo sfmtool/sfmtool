@@ -1422,6 +1422,45 @@ fn file_menu_items() {
     );
 }
 
+/// Track View's own toolbar lists *Load Patch...* and *Save Patch...* in both
+/// modes: on the viewed point, and on the track after it is put on the bench.
+#[test]
+fn track_view_lists_the_patch_file_actions_in_both_modes() {
+    let viewer = seoul_bull_in_the_3d_viewer();
+    let scene = viewer.ok("get_scene", json!({}));
+    let label = scene["scene"][0]["label"]
+        .as_str()
+        .expect("a reconstruction label")
+        .to_string();
+    viewer.ok("select_point", json!({ "point": 275 }));
+    viewer.ok("show_panel", json!({ "panel_name": "track_view" }));
+    let panel = json!({ "panel_name": "track_view" });
+    let actions = |listing: &Value| {
+        let save = find_widget(listing, "button", "Save Patch...")?;
+        let load = find_widget(listing, "button", "Load Patch...")?;
+        (save["enabled"] == true && load["enabled"] == true).then_some(())
+    };
+    viewer.wait_for(
+        panel.clone(),
+        "Track View never listed its patch file actions on the viewed point",
+        actions,
+    );
+
+    viewer.ok(
+        "create_bench_track",
+        json!({ "reconstruction_label": label, "point": 275 }),
+    );
+    viewer.wait_for(
+        panel,
+        "Track View never listed its patch file actions on the bench track",
+        |listing| {
+            let edit = find_widget(listing, "check_box", "Edit")?;
+            (edit["toggled"] == true).then_some(())?;
+            actions(listing)
+        },
+    );
+}
+
 /// The Edit menu opens, and its items are listed even when every one of them
 /// is greyed.
 ///

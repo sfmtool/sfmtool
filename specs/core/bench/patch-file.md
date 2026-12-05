@@ -265,6 +265,20 @@ zero does not warn on rounding. A target that lacks more than half of the
 file's images can pass the median's tolerance while agreeing with the source;
 the missing images are warned about in any case.
 
+## In SfM Explorer
+
+Track View's *Save Patch...* writes the object it shows through these
+functions: the viewed point through `save_point_patch` in Viewed mode, and the
+focused bench track through `save_patch` in Edited mode, without committing it
+([`../../gui/track-view.md`](../../gui/track-view.md) § "The toolbar"). The
+two point menu entries and the File menu keep the point path. Track View's
+*Load Patch...* calls `load_patch_on_bench` against the selected
+reconstruction's current version with default options, pushes the returned
+bench as one bench version and focuses the new track; the document half is
+untouched, and a later *Commit* appends a point. The load's warnings are kept
+in the Action Log row's detail. The viewer side is
+[`../../gui/saving.md`](../../gui/saving.md) § "Save Patch" and § "Load Patch".
+
 ## Implementation notes
 
 The track is built against an `EditedReconstruction`'s base. A commit

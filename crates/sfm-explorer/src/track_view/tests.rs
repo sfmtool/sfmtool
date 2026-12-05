@@ -169,6 +169,30 @@ fn the_box_reads_the_focused_item() {
     assert_eq!(mode(&response), Some(BodyMode::Edited));
 }
 
+/// A patch loaded through Track View's *Load Patch...* is focused on the
+/// bench and is what the panel draws in Edited mode, with no point selected.
+#[test]
+fn a_loaded_patch_is_the_edited_track_shown() {
+    let (mut state, id) = state();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("patch.sfmr-patch.json");
+    state
+        .save_point_patch(PointRef::new(id, POINT), &path)
+        .unwrap();
+    state.load_patch_on_bench(id, &path).unwrap();
+    let label = state
+        .focused_item_label(id)
+        .expect("the loaded track is focused")
+        .to_string();
+    assert_eq!(state.selected_point, None);
+
+    let (mut panel, ctx) = settled(&mut state);
+    let response = run_frame(&mut panel, &ctx, &mut state, Vec::new());
+    assert_eq!(mode(&response), Some(BodyMode::Edited));
+    let texts = painted(&mut panel, &ctx, &mut state);
+    assert!(texts.iter().any(|text| text == &label), "{texts:?}");
+}
+
 /// Ticking the box over a selected point reports it, and applied it is one
 /// version putting the point on the bench. A second tick over the same point
 /// after a clear focuses the item already there rather than putting a second

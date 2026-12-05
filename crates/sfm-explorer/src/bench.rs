@@ -35,6 +35,7 @@
 //! not return bit for bit.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use sfmtool_core::bench::{
     self, Bench, BenchItem, ClusterSeed, CreateTrackOptions, EditableTrack, EvaluateOptions,
@@ -51,6 +52,7 @@ use sfmtool_core::EditedReconstruction;
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation};
 use crate::click::Click;
+use crate::progress::Detail;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::edits::{note_region_reads, version_before, DECODE_AND_STEP};
 use crate::state::AppState;
@@ -828,6 +830,86 @@ impl AppState {
             self.focus_bench_item(point.recon, &put.label)?;
         }
         Ok(put.label)
+    }
+
+    /// Read the patch file at `path` onto `id`'s bench as a new editable
+    /// track, and focus it: what Track View's *Load Patch...* does.
+    ///
+    /// The track comes from
+    /// [`sfmtool_core::bench::load_patch_on_bench`], with no origin, so a
+    /// later commit appends a point rather than replacing the source's index.
+    /// The reconstruction is untouched: this pushes one bench version, whose
+    /// document half is shared with its parent, and the node's point count
+    /// and dirty mark do not move. Focusing the new track leaves Edited mode
+    /// showing it, with no point selected.
+    ///
+    /// The load's warnings are the core report's, which are also written to
+    /// `progress`: they are kept in the Action Log row's detail, and the row's
+    /// text counts them. A refusal or a failed read is one failed `Bench` row
+    /// and no version, as any other bench step's is.
+    pub(crate) fn load_patch_on_bench(
+        &mut self,
+        id: ReconId,
+        path: &std::path::Path,
+    ) -> Result<bench::LoadPatchReport, String> {
+        let started = Instant::now();
+        let outcome = (|| {
+            let index = self.node_index(id)?;
+            let node = &self.scene[index];
+            if let Some(why) = self.load_patch_refusal(id) {
+                return Err(format!("Cannot load a patch into {}: {why}", node.label));
+            }
+            let collector = crate::progress::Collector::new(true);
+            let (next, _track, report) = bench::load_patch_on_bench(
+                node.history.current_bench(),
+                node.edited(),
+                path,
+                &bench::LoadPatchOptions::default(),
+                &collector.progress(),
+            )
+            .map_err(|e| {
+                format!(
+                    "Cannot load patch from {} into {}: {e}",
+                    path.display(),
+                    node.label
+                )
+            })?;
+            let label = next
+                .entries()
+                .last()
+                .expect("load_patch_on_bench puts the track it returns")
+                .label
+                .clone();
+            let mut detail = collector.take();
+            for warning in &report.warnings {
+                let present = detail
+                    .iter()
+                    .any(|row| matches!(row, Detail::Message { text, .. } if text == warning));
+                if !present {
+                    detail.push(Detail::Message {
+                        level: sfmtool_core::progress::Level::Warn,
+                        depth: 0,
+                        text: warning.clone(),
+                    });
+                }
+            }
+            let count = report.warnings.len();
+            let text = match count {
+                0 => format!("Loaded patch {label} from {}", path.display()),
+                1 => format!("Loaded patch {label} from {} (1 warning)", path.display()),
+                n => format!(
+                    "Loaded patch {label} from {} ({n} warnings)",
+                    path.display()
+                ),
+            };
+            self.push_bench_step_reported(index, next, text, Some((started, detail)));
+            self.focus_put_item(id, &label);
+            Ok(report)
+        })();
+        if let Err(why) = &outcome {
+            self.action_log.fail(Kind::Bench, why.clone());
+        }
+        outcome
     }
 
     /// Put the points `points` of `recon` on its bench as track-stage
@@ -3309,12 +3391,30 @@ impl AppState {
     /// The focused item is unfocused when the step took it off the bench
     /// ([`Self::settle_focused_item`]).
     fn push_bench_step(&mut self, index: usize, bench: Bench, text: String) {
+        self.push_bench_step_reported(index, bench, text, None);
+    }
+
+    /// [`Self::push_bench_step`], with the operation's own progress detail
+    /// and start time for the row, as a file load reports its warnings.
+    fn push_bench_step_reported(
+        &mut self,
+        index: usize,
+        bench: Bench,
+        text: String,
+        report: Option<(Instant, Vec<Detail>)>,
+    ) {
         let node = &mut self.scene[index];
         let id = node.id;
         let serial = node.history.push_bench(Arc::new(bench), text.clone());
         let parent = version_before(node, serial);
-        self.action_log
-            .record(Kind::Bench, version_step_text(&text, parent, serial));
+        let text = version_step_text(&text, parent, serial);
+        match report {
+            Some((started, detail)) => {
+                self.action_log
+                    .record_done(Kind::Bench, started, text, detail);
+            }
+            None => self.action_log.record(Kind::Bench, text),
+        }
         self.settle_focused_item(id);
     }
 

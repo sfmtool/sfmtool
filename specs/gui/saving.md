@@ -13,8 +13,10 @@ This spec describes the three save commands (Save, Save As and the minimal
 copy Save As Minimal writes), what a save does to the node's
 history, the marks that say a node has changes the disk does not, the prompt
 that stands between unsaved changes and a close, and what the Action Log
-records; and *Save Patch...*, which writes one point of the node as a patch
-file rather than the whole reconstruction. What a version is, and how the cursor walks, are
+records; *Save Patch...*, which writes one point of the node, or a bench
+track from Track View, as a patch file rather than the whole reconstruction;
+and *Load Patch...*, which reads a patch file onto the node's bench. What a
+version is, and how the cursor walks, are
 [document-model.md](document-model.md) and
 [edit-history.md](edit-history.md).
 
@@ -330,10 +332,11 @@ the node inside the history budget, or the write itself failed.
 
 ## Save Patch
 
-*Save Patch...* writes one point of a reconstruction as a **patch file**, a
-small `.sfmr-patch.json` file holding the point, its patch frame, patch
-surface and stored bitmap, and for each photograph that sees it the keypoint,
-the camera centre, the visibility bits and the pixel each texel lands on
+*Save Patch...* writes one point of a reconstruction, or one bench track, as
+a **patch file**, a small `.sfmr-patch.json` file holding the point, its
+patch frame, patch surface and stored bitmap, and for each photograph that
+sees it the keypoint, the camera centre, the visibility bits and the pixel
+each texel lands on
 ([formats/sfmr-patch-file-format.md](../formats/sfmr-patch-file-format.md),
 [core/bench/patch-file.md](../core/bench/patch-file.md)).
 It is the last entry of the 3D view's point menu
@@ -343,56 +346,77 @@ pointer observes ([multi-panel-image-browser.md](multi-panel-image-browser.md)
 § "Image Detail: the context menu"). `File > Save Patch...` saves the selected
 point, as `Edit > Delete Point` deletes it, greyed with *"Select a point to save
 its patch."* when none is selected (`AppState::selected_point_to_save`). The
-Track Table's rows have no menu to carry it. The
-code is [save_patch.rs](../../crates/sfm-explorer/src/save_patch.rs), and the
-dialog is `save_patch_with_dialog` in
+Track Table's rows have no menu to carry it. Track View's toolbar carries it
+in both modes, for the object it is showing: the viewed point in Viewed mode,
+and the focused bench track with its current edits in Edited mode
+([`track-view.md`](track-view.md) § "The toolbar"). The code is
+[save_patch.rs](../../crates/sfm-explorer/src/save_patch.rs), and the dialog is
+`save_patch_with_dialog` in
 [app/save.rs](../../crates/sfm-explorer/src/app/save.rs).
 
-**The entry is drawn greyed, with the reason as hover text, where the point
-has no patch to save** (G3): the reconstruction holds no patch frames, the
-point's patch frame is zero, or the reconstruction holds no inline keypoints to
-take the observations from (`save_patch_refusal`). A task running on the node
-does not grey it, since saving reads the version shown and changes nothing.
-What only the save finds out, such as an observation in an image with no pose,
-is reported when the save is made.
+**A point entry is drawn greyed, with the reason as hover text, where the
+point has no patch to save** (G3): the reconstruction holds no patch frames,
+the point's patch frame is zero, or the reconstruction holds no inline
+keypoints to take the observations from (`save_patch_refusal`). Track View's
+Edited entry is greyed for the same kind of reason on the track shown: it is
+at the cluster stage, has no position or patch frame, or the reconstruction
+holds no keypoints (`track_patch_refusal`). A task running on the node does
+not grey either entry, since saving reads the version shown and changes
+nothing. What only the save finds out, such as an observation in an image
+with no pose, is reported when the save is made.
 
-Choosing it leaves a request to save the point
-(`AppState::request_save_patch`), which the app takes and answers with the
-platform's native save dialog once the dock has laid out its panels, outside
-every panel. The two point menus leave it through `PointGesture::SavePatch`,
-which first selects the point, as every point gesture does; the File menu
-entry leaves it directly, since its point is the selection already. The dialog is filtered to `.json` and offers the name
-`<stem>-point<index>.sfmr-patch.json`, the stem the node's file's (its label
-for a node from no file) and the index the point's in the version shown. It
-opens in the directory a patch file was last saved into through it this
+Choosing it leaves a request to save the point or the track
+(`SavePatchRequest::Point` or `SavePatchRequest::Track`), which the app takes
+and answers with the platform's native save dialog once the dock has laid out
+its panels, outside every panel. The two point menus leave a point request
+through `PointGesture::SavePatch`, which first selects the point, as every
+point gesture does; the File menu entry leaves it directly, since its point is
+the selection already; and Track View leaves the request for the point or
+track it showed. The dialog is filtered to `.json` and offers
+`<stem>-point<index>.sfmr-patch.json` for a point, the stem the node's file's
+(its label for a node from no file) and the index the point's in the version
+shown. A bench track is offered the same name from its source's point index,
+or its origin's, and `<stem>-patch.sfmr-patch.json` where it has neither. The
+dialog opens in the directory a patch file was last saved into through it this
 session, else in the node's file's directory. A dismissed dialog writes nothing
 and logs nothing, as Save As's does.
 
-**What is written is the version at the cursor**, the committed
-reconstruction the 3D view draws, never a track on the bench: the bench holds
-proposals that are not yet the reconstruction, and the point's committed
-version is what another reconstruction of the same photographs can be
-compared with. The viewer calls core's `bench::save_point_patch`, which reads
-the point with `track_of_point` and writes that track through the same
-`bench::save_patch` a bench track is saved with; there is no second
-reconstruction-level writer. A point the version has not edited is written
-from the version's base, so the file's `source` names the base's content
-hash and the point's index in it. A point an edit added or rewrote is in the
-version's overlay only, so it is written from the version materialised, which
-is what a
-save of the node would write: the file's `point_index` is the index that save
-would give the point, and its `content_xxh128` is `null`, since that value was
-read from no file. A base itself carries the hash of the file the node was read
-from only while it is that file's content: a base that Delete Image, Bake
-Transform or Scale to Median Measurement builds carries none, so a point saved
-from it names no hash either, rather than a file that does not hold it. The node is left as it was: no version, no dirty mark, no
-re-pointing.
+**What a point save writes is the version at the cursor**, the committed
+reconstruction the 3D view draws: the bench holds proposals that are not yet
+the reconstruction, and the point's committed version is what another
+reconstruction of the same photographs can be compared with. The viewer calls
+core's `bench::save_point_patch`, which reads the point with `track_of_point`
+and writes that track through the same `bench::save_patch` a bench track is
+saved with; there is no second reconstruction-level writer. A point the
+version has not edited is written from the version's base, so the file's
+`source` names the base's content hash and the point's index in it. A point an
+edit added or rewrote is in the version's overlay only, so it is written from
+the version materialised, which is what a save of the node would write: the
+file's `point_index` is the index that save would give the point, and its
+`content_xxh128` is `null`, since that value was read from no file. A base
+itself carries the hash of the file the node was read from only while it is
+that file's content: a base that Delete Image, Bake Transform or Scale to
+Median Measurement builds carries none, so a point saved from it names no hash
+either, rather than a file that does not hold it.
+
+**What Track View's Edited save writes is the bench track as it stands**,
+through core's `bench::save_patch` directly, without committing it. The
+track's `in` observations are what a commit would write, so a verdict, a
+moved keypoint or a fit that has not been committed reaches the file while
+the reconstruction does not. The source is the track's `TrackSource`, or its
+origin's index and the context's world unit where it has none, so a track put
+on from a point writes the same `source` as that point's save. That is the
+semantic guarantee: saving a viewed point and saving the same point after
+putting it on the bench produce the same file. A track read from a patch file
+keeps that file's source and writes it again. A bench save leaves the node as
+it was: no version, no dirty mark, no commit and no re-pointing.
 
 **The outcome is an Action Log row of kind `File`**, which the status line
 shows:
 
 ```
 Saved point 275 of seoul_bull at v7 as a patch file to C:\work\seoul_bull-point275.sfmr-patch.json
+Saved patch_275 of seoul_bull at v7 as a patch file to C:\work\seoul_bull-point275.sfmr-patch.json
 ```
 
 For a point saved from the version materialised whose index there differs, the
@@ -400,12 +424,49 @@ row names both: *"Saved point 312 of seoul_bull at v9 as a patch file, as point
 274 of the version materialised, to …"*.
 
 A refusal or a failed write is a failed row carrying the reason, *"Cannot
-save point 2 of seoul_bull: Point 2 has no patch: its patch frame is zero."*
-or *"Cannot save point 5 of seoul_bull to <path>: …"* with the format's own
-error. Nothing in the save panics on what the file system or the
-reconstruction gives it. The `save_point_patch` MCP tool makes the same save
-with a path of its own ([mcp-server.md](mcp-server.md) §
-"`save_point_patch`").
+save point 2 of seoul_bull: Point 2 has no patch: its patch frame is zero."*,
+*"Cannot save patch_2 of seoul_bull: the track has no patch: …"*, or the
+format's own error for a write to a path. Nothing in the save panics on what
+the file system or the reconstruction gives it. The `save_point_patch` MCP
+tool makes the point save with a path of its own
+([mcp-server.md](mcp-server.md) § "`save_point_patch`").
+
+## Load Patch
+
+*Load Patch...* is a Track View toolbar action in both modes
+([`track-view.md`](track-view.md) § "The toolbar"). It reads one
+`.sfmr-patch.json` file onto the selected reconstruction's bench and focuses
+the track, which puts Track View in Edited mode on it. The native open dialog
+is filtered to `.json` and opens in the directory the last patch file went
+into this session, else in the node's file's directory. A dismissed dialog
+reads nothing and logs nothing.
+
+The load is `sfmtool_core::bench::load_patch_on_bench` over the bench and the
+`EditedReconstruction` at the node's cursor, with default
+`LoadPatchOptions`: the track has a `source` and no `origin`, so a later
+*Commit* appends a point rather than replacing the target's point at the
+source's index. It pushes one bench version and leaves the document half
+shared with its parent: no point is added or changed, the point count is
+unchanged, and the node's dirty mark does not move. Focusing the track
+selects its node and clears the point selection, since it has no origin.
+
+**The load's report is not dropped.** The core `LoadPatchReport` lists the
+file's images the target lacks, how far the camera centres and projections
+disagree, and what became of the patch surface, bitmap and frame. Each
+warning is told to `progress`; the viewer keeps them as detail on the Action
+Log row and counts them in its text, which the status line shows:
+
+```
+Loaded patch patch_275 from C:\work\seoul_bull-point275.sfmr-patch.json (2 warnings) (v7 → v8)
+```
+
+A load that cannot begin is one failed row of kind `Bench` and no version:
+the file cannot be read, fewer than two of its images are in the target, it
+is not a patch file, or it has another format error. The entry is greyed,
+with the reason as hover text, where there is no reconstruction, a task holds
+the node, or the target identifies observations by `.sift` features
+(`load_patch_refusal`), since a patch file names pixels and such a target
+would need features. The remedy named is *Convert to Embedded Patches*.
 
 ## Testing
 
@@ -480,6 +541,21 @@ point menu (`viewer_3d/tests.rs`), and Image Detail's rule
 (`image_detail/tests.rs`); the windowed `ui_basic` suite lists the entry,
 enabled, on a point of the seoul bull ground truth, in the point menu and then
 in the File menu, and greyed in the File menu with nothing loaded.
+
+Track View's own actions are tested in
+[track_view/body/tests.rs](../../crates/sfm-explorer/src/track_view/body/tests.rs)
+and
+[track_view/body/tests/viewed.rs](../../crates/sfm-explorer/src/track_view/body/tests/viewed.rs),
+which assert which object each mode's button names, and
+[track_view/tests.rs](../../crates/sfm-explorer/src/track_view/tests.rs), which
+checks that a loaded track is the one drawn in Edited mode. The same
+`save_patch/tests.rs` covers the two save modes writing the same file for a
+point, an edited bench track writing its current verdicts without a commit,
+the load's warnings and refusals reaching the Action Log, a failed load
+changing nothing, the load leaving the reconstruction and its point count
+untouched, and the no-target and view-only refusals. The windowed `ui_basic`
+suite lists *Save Patch...* and *Load Patch...*, enabled, in Track View in
+Viewed mode and again after *Edit* is ticked.
 
 ## Non-goals
 

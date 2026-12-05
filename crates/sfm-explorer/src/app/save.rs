@@ -138,19 +138,18 @@ pub(super) fn save_minimal_with_dialog(
 }
 
 /// *Save Patch...*: ask for a path through the same native dialog Save As
-/// uses, then write `point` there as a patch file
-/// ([`crate::state::AppState::save_point_patch`]).
+/// uses, then write the point or bench track there as a patch file
+/// ([`crate::save_patch::SavePatchRequest`]).
 ///
 /// The dialog opens in the directory a patch file was last saved into this
-/// session, else beside the node's own file, on the name
-/// `<stem>-point<index>.sfmr-patch.json`. Dismissing it writes nothing and
-/// records nothing. A refusal or a failed write is recorded as a failure, so
-/// the status line shows it.
+/// session, else beside the node's own file, on the point's or track's
+/// suggested name. Dismissing it writes nothing and records nothing. A refusal
+/// or a failed write is recorded as a failure, so the status line shows it.
 pub(super) fn save_patch_with_dialog(
     state: &mut crate::state::AppState,
-    point: crate::scene::PointRef,
+    request: crate::save_patch::SavePatchRequest,
 ) {
-    let Some((directory, name)) = state.patch_file_suggestion(point) else {
+    let Some((directory, name)) = state.patch_suggestion_for(&request) else {
         return;
     };
     let mut dialog = rfd::FileDialog::new()
@@ -162,12 +161,41 @@ pub(super) fn save_patch_with_dialog(
     let Some(path) = dialog.save_file() else {
         return;
     };
-    match state.save_point_patch(point, &path) {
+    let outcome = match &request {
+        crate::save_patch::SavePatchRequest::Point(point) => state.save_point_patch(*point, &path),
+        crate::save_patch::SavePatchRequest::Track { recon, label } => {
+            state.save_bench_track_patch(*recon, label, &path)
+        }
+    };
+    match outcome {
         Ok(()) => {
             state.save_patch.directory = path.parent().map(std::path::Path::to_path_buf);
         }
         Err(message) => state
             .action_log
             .fail(crate::action_log::Kind::File, message),
+    }
+}
+
+/// *Load Patch...*: ask for a patch file through the native open dialog and
+/// read it onto `recon`'s bench, where Track View focuses it.
+///
+/// The dialog opens in the directory the last patch file went into this
+/// session, else beside the node's own file. Dismissing it reads nothing and
+/// records nothing. The load records its own Action Log row, warnings
+/// included; a refusal is a failed row.
+pub(super) fn load_patch_with_dialog(
+    state: &mut crate::state::AppState,
+    recon: crate::scene::ReconId,
+) {
+    let mut dialog = rfd::FileDialog::new().add_filter("SfM Patch", &["json"]);
+    if let Some(Some(directory)) = state.patch_load_directory(recon) {
+        dialog = dialog.set_directory(directory);
+    }
+    let Some(path) = dialog.pick_file() else {
+        return;
+    };
+    if state.load_patch_on_bench(recon, &path).is_ok() {
+        state.save_patch.directory = path.parent().map(std::path::Path::to_path_buf);
     }
 }

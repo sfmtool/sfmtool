@@ -223,7 +223,10 @@ fn the_gesture_selects_the_point_and_asks_for_the_dialog_once() {
     let point = PointRef::new(id, 4);
     state.apply_point_gesture(PointGesture::SavePatch(point), crate::dock::Tab::Viewer3D);
     assert_eq!(state.selected_point, Some(point));
-    assert_eq!(state.take_save_patch_request(), Some(point));
+    assert_eq!(
+        state.take_save_patch_request(),
+        Some(super::SavePatchRequest::Point(point))
+    );
     assert_eq!(state.take_save_patch_request(), None);
 }
 
@@ -281,4 +284,203 @@ fn the_file_menu_entry_saves_the_selected_point() {
     let point = PointRef::new(id, 6);
     state.select_point(point);
     assert_eq!(state.selected_point_to_save(), Ok(point));
+}
+
+/// Track View's two save modes write the same file for the same point: the
+/// viewed point goes through `save_point_patch`, and the track it becomes on
+/// the bench goes through the bench `save_patch` without being committed.
+#[test]
+fn a_viewed_point_and_its_bench_track_write_the_same_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = state_in(dir.path());
+    let point = PointRef::new(id, 5);
+    let viewed = dir.path().join("viewed.sfmr-patch.json");
+    let benched = dir.path().join("benched.sfmr-patch.json");
+
+    state.save_point_patch(point, &viewed).unwrap();
+    let label = state.put_point_on_bench(point, None).unwrap();
+    let versions = state.node(id).unwrap().history.versions().len();
+    state
+        .save_bench_track_patch(id, &label, &benched)
+        .expect("the benched track saves");
+
+    assert_eq!(
+        std::fs::read(&benched).unwrap(),
+        std::fs::read(&viewed).unwrap(),
+        "the bench save differs from the point save"
+    );
+    assert_eq!(state.node(id).unwrap().history.versions().len(), versions);
+    assert!(state.bench_track(id, &label).is_some(), "it was committed");
+}
+
+/// Saving an edited bench track writes the edits it holds now, not the
+/// committed point it came from, and leaves it on the bench.
+#[test]
+fn saving_a_bench_track_writes_its_current_edits_without_committing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = crate::bench::tests::state();
+    let point = PointRef::new(id, 2);
+    let label = state.put_point_on_bench(point, None).unwrap();
+    let before_points = state.node(id).unwrap().edited().point_count();
+    let before_versions = state.node(id).unwrap().history.versions().len();
+    let committed = std::fs::read({
+        let path = dir.path().join("committed.sfmr-patch.json");
+        state.save_point_patch(point, &path).unwrap();
+        path
+    })
+    .unwrap();
+
+    state
+        .set_bench_verdict(id, &label, 0, sfmtool_core::bench::Verdict::Out)
+        .unwrap();
+    let expected = state
+        .bench_track(id, &label)
+        .unwrap()
+        .in_observations()
+        .len();
+    let path = dir.path().join("edited.sfmr-patch.json");
+    state.save_bench_track_patch(id, &label, &path).unwrap();
+
+    let data = read_sfmr_patch(&path).unwrap();
+    assert_eq!(data.observations.len(), expected);
+    assert_ne!(std::fs::read(&path).unwrap(), committed);
+    assert_eq!(
+        state.node(id).unwrap().edited().point_count(),
+        before_points
+    );
+    assert_eq!(
+        state.node(id).unwrap().history.versions().len(),
+        before_versions + 1,
+        "the verdict is one version, the save none"
+    );
+    assert!(state.bench_track(id, &label).is_some());
+    assert!(state
+        .node(id)
+        .unwrap()
+        .edited()
+        .point(point.point)
+        .is_some());
+}
+
+/// Loading a patch puts one track on the bench and changes no reconstruction
+/// point: one bench version over the same document half, the loaded track
+/// focused, no origin, and no point selected.
+#[test]
+fn loading_puts_a_track_on_the_bench_and_changes_no_point() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = crate::bench::tests::state();
+    let path = dir.path().join("source.sfmr-patch.json");
+    state.save_point_patch(PointRef::new(id, 2), &path).unwrap();
+    let node = state.node(id).unwrap();
+    let points = node.edited().point_count();
+    let document = node.history.current_version().document_serial;
+    let bench_len = node.history.current_bench().len();
+    let versions = node.history.versions().len();
+
+    let report = state.load_patch_on_bench(id, &path).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let node = state.node(id).unwrap();
+    assert_eq!(node.edited().point_count(), points);
+    assert_eq!(node.history.current_version().document_serial, document);
+    assert_eq!(node.history.versions().len(), versions + 1);
+    assert_eq!(node.history.current_bench().len(), bench_len + 1);
+    assert!(!state.is_dirty(id));
+    let label = state
+        .focused_item_label(id)
+        .expect("the loaded track is focused")
+        .to_string();
+    assert!(label.starts_with("patch_2"), "{label}");
+    let track = state.bench_track(id, &label).unwrap();
+    assert_eq!(track.origin, None);
+    assert_eq!(
+        track.source.as_ref().and_then(|source| source.point_index),
+        Some(2)
+    );
+    assert_eq!(
+        state.selected_point, None,
+        "focusing a track with no origin"
+    );
+}
+
+/// A load's warnings reach the Action Log, and a load with too few matching
+/// images is a failed row that changes nothing.
+#[test]
+fn load_warnings_and_refusals_are_surfaced_and_change_nothing_on_failure() {
+    use sfmtool_core::bench::LoadPatchReport;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut source, source_id) = crate::bench::tests::state();
+    let path = dir.path().join("source.sfmr-patch.json");
+    source
+        .save_point_patch(PointRef::new(source_id, 2), &path)
+        .unwrap();
+
+    // The same reconstruction with its cameras moved: the file's camera
+    // centres and the target's disagree, and the load warns rather than
+    // refuses.
+    let mut moved = crate::state::edits::tests::projected_embedded_demo(12);
+    for image in &mut moved.image_set.images {
+        image.translation_xyz.x += 0.5;
+    }
+    let (mut target, target_id) = crate::bench::tests::state_of(moved);
+    let report: LoadPatchReport = target.load_patch_on_bench(target_id, &path).unwrap();
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("camera centres")),
+        "{:?}",
+        report.warnings
+    );
+    let entry = target.action_log.entries().next_back().unwrap();
+    assert!(!entry.failed);
+    assert!(entry.text.contains("warning"), "{}", entry.text);
+    for warning in &report.warnings {
+        assert!(
+            entry.detail.iter().any(|detail| matches!(
+                detail,
+                crate::progress::Detail::Message { text, .. } if text == warning
+            )),
+            "the log dropped {warning:?}: {:?}",
+            entry.detail
+        );
+    }
+
+    // Only one of the point's three images keeps its name, so the load is
+    // refused, logged, and leaves the bench and history alone.
+    let mut renamed = crate::state::edits::tests::projected_embedded_demo(12);
+    renamed.image_set.images[0].name = "another_000.jpg".to_string();
+    renamed.image_set.images[1].name = "another_001.jpg".to_string();
+    let (mut refused, refused_id) = crate::bench::tests::state_of(renamed);
+    let node = refused.node(refused_id).unwrap();
+    let versions = node.history.versions().len();
+    let bench_len = node.history.current_bench().len();
+    let error = refused
+        .load_patch_on_bench(refused_id, &path)
+        .expect_err("one matching image is too few");
+    assert!(error.contains("image"), "{error}");
+    let node = refused.node(refused_id).unwrap();
+    assert_eq!(node.history.versions().len(), versions);
+    assert_eq!(node.history.current_bench().len(), bench_len);
+    let entry = refused.action_log.entries().next_back().unwrap();
+    assert_eq!((entry.kind, entry.failed), (Kind::Bench, true));
+    assert!(entry.text.contains("Cannot load patch"), "{}", entry.text);
+}
+
+/// *Load Patch...* is greyed, with a reason, when there is no target
+/// reconstruction or the target's observations are `.sift` features, which a
+/// patch file's pixel observations cannot be read into.
+#[test]
+fn load_refuses_a_missing_or_view_only_target_with_a_reason() {
+    let mut state = AppState::new();
+    assert_eq!(
+        state.load_patch_refusal(ReconId::from_raw(999)),
+        Some(crate::state::NOT_LOADED.to_string())
+    );
+
+    let id = state.append_node(SceneNode::demo(SfmrReconstruction::demo(8)));
+    let why = state.load_patch_refusal(id).expect("a sift_files target");
+    assert!(why.contains("identifies them by .sift features"), "{why}");
+    assert!(why.contains("Convert to Embedded Patches"), "{why}");
 }

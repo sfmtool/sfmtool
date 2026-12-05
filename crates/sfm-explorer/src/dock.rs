@@ -1026,6 +1026,23 @@ impl TabContext<'_> {
         let Some(body) = response.body else {
             return;
         };
+        // The patch-file actions name what the panel drew: a point in Viewed
+        // mode, the focused track in Edited mode, and either way the selected
+        // reconstruction for a load. The app puts up the native dialog after
+        // the dock has finished.
+        if let Some(request) = body.save_patch.clone() {
+            match request {
+                crate::save_patch::SavePatchRequest::Point(point) => {
+                    self.state.request_save_patch(point);
+                }
+                crate::save_patch::SavePatchRequest::Track { recon, label } => {
+                    self.state.request_save_track_patch(recon, &label);
+                }
+            }
+        }
+        if let Some(recon) = body.load_patch {
+            self.state.request_load_patch(recon);
+        }
         match body.mode {
             Some(crate::track_view::BodyMode::Edited) => {
                 self.apply_track_edit_response(ui, id, body)
