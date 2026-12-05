@@ -88,13 +88,26 @@ fn surface_place(recon: &SfmrReconstruction, p: u32, s: f64, t: f64, h: f64) -> 
 }
 
 /// The pixel of image `i` that shows texel `(s, t)` of point `p`'s measured
-/// surface, on the square slid onto the observation's keypoint.
+/// surface, the field [`ramp`], on the square slid onto the observation's
+/// keypoint.
 fn pixel_of_surface_texel(
     recon: &SfmrReconstruction,
     p: u32,
     i: usize,
     s: f64,
     t: f64,
+) -> [f64; 2] {
+    pixel_on_field(recon, p, i, s, t, &ramp())
+}
+
+/// [`pixel_of_surface_texel`] for the field of `codes`.
+fn pixel_on_field(
+    recon: &SfmrReconstruction,
+    p: u32,
+    i: usize,
+    s: f64,
+    t: f64,
+    codes: &[i8],
 ) -> [f64; 2] {
     let value = edited(recon.clone());
     let view = value.point(p).unwrap();
@@ -115,7 +128,7 @@ fn pixel_of_surface_texel(
         &pose,
         Some([f64::from(xy[0]), f64::from(xy[1])]),
     );
-    let heights = crate::reconstruction::PatchSurfaceHeights::from_codes(&ramp(), SR).unwrap();
+    let heights = crate::reconstruction::PatchSurfaceHeights::from_codes(codes, SR).unwrap();
     let (h, _) = heights.height_at(s, t).unwrap();
     project(recon, i, square.surface_point(s, t, h).unwrap().coords, 1.0)
 }
@@ -254,4 +267,92 @@ fn unmeasured_points_resolve_as_without_a_surface() {
         }
     }
     assert!(resolved > 100, "{resolved}");
+}
+
+/// A view whose sight line to the texel crosses a ridge of the surface is not
+/// offered, though its visibility bits say it sees the texel; a view from
+/// the side that sees over the ridge is.
+#[test]
+fn a_view_the_surface_hides_the_texel_from_is_dropped() {
+    // The patch turned about y so far toward -x that image 1, on the +x side
+    // of the arc, sees it at about 84 degrees and images 0 and 2 at about 73.
+    let (phi, h) = (-1.37f64, 0.5);
+    let mut p = pt(0.0, 0.0, 0.0, h);
+    p.u = [h * phi.cos(), 0.0, -h * phi.sin()];
+    p.images = vec![0, 1, 2];
+    let recon = scene(&[p]);
+    // A ridge 0.15 half-extents high along column 3 (s = 1/6), the rest flat:
+    // between both cameras and texel column 1 (s = -1/2).
+    let ridge: Vec<i8> = (0..SR * SR)
+        .map(|i| encode_patch_height(if i % SR == 3 { 0.15 } else { 0.0 }).unwrap())
+        .collect();
+    let measured = with_surface(recon, &[Some(ridge.clone())], &[]);
+    let value = edited(measured.clone());
+    let (s, t) = (-0.5, 0.1);
+    let pixel = pixel_on_field(&measured, 0, 0, s, t, &ridge);
+    let [ms, mt] = resolve(&value, 0, pixel).unwrap().chosen().patch_coords;
+    assert_close(ms, s, 1e-4, "s");
+    assert_close(mt, t, 1e-4, "t");
+    let offered = views(&value, 0, pixel).unwrap();
+    // Image 1 sees the texel's place behind the ridge; image 2, at image 0's
+    // pose, sees over it.
+    assert_eq!(offered.iter().map(|v| v.image).collect::<Vec<_>>(), [2]);
+    assert_eq!(texel_pixel(&value, 0, 1, [s, t]), None);
+    assert!(texel_pixel(&value, 0, 2, [s, t]).is_some());
+}
+
+/// A measured square seen from behind is met on the surface's underside: it
+/// is still a candidate, excluded as back-facing, and the endpoint is refused
+/// as one every square of which is seen from behind.
+#[test]
+fn a_measured_square_seen_from_behind_is_excluded_not_missed() {
+    // u along x and v along -y: the normal points away from the cameras.
+    let mut p = pt(0.1, -0.2, 0.0, 0.5);
+    p.v = [0.0, -0.5, 0.0];
+    let recon = scene(&[p]);
+    let measured = with_surface(recon, &[Some(ramp())], &[]);
+    let (s, t) = (0.4, -0.3);
+    let pixel = pixel_of_surface_texel(&measured, 0, 0, s, t);
+    let Err(EndpointRefusal::AllExcluded { candidates }) = resolve(&edited(measured), 0, pixel)
+    else {
+        panic!("not refused as seen from behind");
+    };
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(
+        candidates[0].standing,
+        CandidateStanding::Excluded(EndpointExclusion::BackFacing)
+    );
+    let [cs, ct] = candidates[0].patch_coords;
+    assert_close(cs, s, 1e-4, "s");
+    assert_close(ct, t, 1e-4, "t");
+}
+
+/// A measured point at infinity has no surface: an excluded texel and an
+/// unseen one in its row leave its endpoint where its flat square puts it.
+#[test]
+fn a_measured_point_at_infinity_resolves_on_its_flat_square() {
+    let sky = Pt {
+        pos: [0.0, 0.0, -1.0],
+        w: 0.0,
+        u: [0.02, 0.0, 0.0],
+        v: [0.0, -0.02, 0.0],
+        images: vec![0, 1],
+    };
+    let recon = scene(&[sky]);
+    // (s, t) = (0.7, -0.7) lies in texel (row 5, column 5) of v pointing down
+    // the image; exclude the texel at (0.7, 0.7) and hide (0.7, -0.7) from
+    // observation 0, whichever way the rows run.
+    let mut row = vec![0i8; SR * SR];
+    row[5] = PATCH_HEIGHT_EXCLUDED;
+    let unseen = 5 * SR + 5;
+    let measured = with_surface(recon.clone(), &[Some(row)], &[(0, unseen)]);
+    for (s, t) in [(0.7, 0.7), (0.7, -0.7), (0.0, 0.0)] {
+        let pixel = pixel_of_texel(&recon, 0, 0, s, t);
+        let flat = resolve(&edited(recon.clone()), 0, pixel).unwrap();
+        assert_eq!(
+            resolve(&edited(measured.clone()), 0, pixel),
+            Ok(flat),
+            "{s},{t}"
+        );
+    }
 }

@@ -27,7 +27,8 @@ use crate::camera::CameraIntrinsics;
 use crate::geometry::{RigidTransform, RotQuaternion};
 use crate::progress::Progress;
 use crate::reconstruction::{
-    march_patch_surface_f64, PatchSurfaceHeights, SfmrReconstruction, MARCH_BOX_PADDING,
+    march_patch_surface_f64, mirrored_patch_codes, PatchSurfaceHeights, SfmrReconstruction,
+    MARCH_BOX_PADDING,
 };
 
 #[cfg(test)]
@@ -163,11 +164,11 @@ struct MarchedPatch {
     frame: Matrix3<f64>,
     /// `frame`'s inverse.
     inverse: Matrix3<f64>,
-    /// The codes the march reads, row-major: the stored codes, with a texel
-    /// whose bitmap alpha is `0` stored as excluded in a colour render.
-    codes: Vec<i8>,
-    /// The same codes with every height negated, for a march from below.
+    /// The same codes as [`Self::heights`] with every height negated, for a
+    /// march from below.
     mirrored: Vec<i8>,
+    /// The field the march reads: the stored codes, with a texel whose
+    /// bitmap alpha is `0` stored as excluded in a colour render.
     heights: PatchSurfaceHeights,
     /// The box's heights, padded by [`MARCH_BOX_PADDING`].
     range: (f64, f64),
@@ -430,16 +431,12 @@ fn marched_patch(
     let inverse = frame.try_inverse()?;
     let heights = PatchSurfaceHeights::from_codes(&codes, r)?;
     let (low, high) = heights.height_range()?;
-    let mirrored = codes
-        .iter()
-        .map(|&c| if c == PATCH_HEIGHT_EXCLUDED { c } else { -c })
-        .collect();
+    let mirrored = mirrored_patch_codes(&codes);
     Some(MarchedPatch {
         point,
         center: patch.center,
         frame,
         inverse,
-        codes,
         mirrored,
         heights,
         range: (low - MARCH_BOX_PADDING, high + MARCH_BOX_PADDING),
@@ -590,7 +587,7 @@ fn march_both(
     d: Vector3<f64>,
     options: &PatchSurfaceRenderOptions,
 ) -> Option<Vector3<f64>> {
-    let above = march_patch_surface_f64(&patch.codes, r, origin, d, patch.range);
+    let above = march_patch_surface_f64(patch.heights.codes(), r, origin, d, patch.range);
     let below = if options.both_sides {
         let (lo, hi) = patch.range;
         let flip = Vector3::new(1.0, 1.0, -1.0);

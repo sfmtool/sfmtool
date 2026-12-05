@@ -9,11 +9,12 @@
 //! pixel under the pointer in a tile's hover view the same way.
 
 use nalgebra::{Matrix3, Point3, Vector3};
-use sfmtool_sfmr_format::PATCH_HEIGHT_EXCLUDED;
 
 use super::OrientedPatch;
 use crate::camera::warp_map::surface_displacement;
-use crate::reconstruction::{march_patch_surface_f64, PatchSurfaceHeights, MARCH_BOX_PADDING};
+use crate::reconstruction::{
+    march_patch_surface_f64, mirrored_patch_codes, PatchSurfaceHeights, MARCH_BOX_PADDING,
+};
 
 #[cfg(test)]
 mod tests;
@@ -136,17 +137,7 @@ impl OrientedPatch {
             SurfaceSide::Below => {
                 // The surface mirrored through h = 0, whose hits from above
                 // are the surface's from below.
-                let mirrored: Vec<i8> = heights
-                    .codes()
-                    .iter()
-                    .map(|&c| {
-                        if c == PATCH_HEIGHT_EXCLUDED {
-                            c
-                        } else {
-                            c.saturating_neg()
-                        }
-                    })
-                    .collect();
+                let mirrored = mirrored_patch_codes(heights.codes());
                 let flip = Vector3::new(1.0, 1.0, -1.0);
                 march_patch_surface_f64(
                     &mirrored,

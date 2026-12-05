@@ -463,8 +463,10 @@ surface meets the ray from `k`'s camera before the texel's place (by more
 than `10⁻³` half-extents in `s`, `t` or `h`): `k`'s photograph does not show
 the texel, and the resolver at the pixel would not find it. Only views that
 show the texel are offered, as only they let the endpoint move without moving
-on the surface, which is the rule `BitmapSurface::shows_sample` reads for the
-observation's tile.
+on the surface. The first two tests are the rule `BitmapSurface::shows_sample`
+reads for the observation's tile; the third, that no other part of the
+surface hides the texel from `k`'s camera, is the view's own, since the
+visibility bits are stored data that need not record every such hiding.
 
 **What each view carries.** The observation's own stored `ℓ`, read as the
 cost reads it (§ "The cost"), or `None` where it has no reading; the viewing

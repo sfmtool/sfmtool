@@ -34,6 +34,22 @@ const ROOT_BISECTIONS: i32 = 20;
 /// cross it in.
 pub(crate) const MARCH_BOX_PADDING: f64 = 1e-3;
 
+/// `codes` with every included height negated, `PATCH_HEIGHT_EXCLUDED` kept:
+/// the surface mirrored through `h = 0`, whose hits from above are the
+/// surface's hits from below. Every march from below reads it.
+pub(crate) fn mirrored_patch_codes(codes: &[i8]) -> Vec<i8> {
+    codes
+        .iter()
+        .map(|&c| {
+            if c == PATCH_HEIGHT_EXCLUDED {
+                c
+            } else {
+                c.saturating_neg()
+            }
+        })
+        .collect()
+}
+
 /// [`march_patch_surface`] for a ray in `f64` patch coordinates from any
 /// distance: the `σ` of the hit along `origin + σ · direction`, or `None`
 /// where the ray misses.

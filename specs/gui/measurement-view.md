@@ -765,7 +765,8 @@ endpoint best. Core's `endpoint_views` finds them
 endpoint's image and pixel, chosen or not, every other observation of its
 point, at the pixel where that observation's square holds the candidate's
 texel, dropped where that pixel is outside its image or the square faces away
-from that camera.
+from that camera, and, on a measured surface, where the observation does not
+show the texel, or another part of the surface hides it.
 
 **The button and the menu.** Each endpoint block of the edited mode has
 *Switch image…*, and a right-click on the block (G3: it selects nothing)
@@ -953,12 +954,14 @@ where:
   reference rule picks no observation), or the click landed on the point's dot
   outside the square;
 - in the Patches style, the ray meets the point's drawn surface nowhere from
-  above;
-- the ray sees the square's back, which the viewport culls, or meets its plane
-  at under 5° (the bench's `MIN_PLANE_ANGLE_DEG`): a pixel of pointer travel
-  then crosses more than eleven pixels' worth of the square, so the texel under
-  the pointer is not the one aimed at, the reason the bench's plane handles
-  refuse a press under the same angle;
+  above, as the shader draws it; the two bars below are not applied there,
+  since the shader also draws a steep rise seen from below the patch's plane
+  or at a grazing angle to it;
+- on a flat square, the ray sees the square's back, which the viewport
+  culls, or meets its plane at under 5° (the bench's `MIN_PLANE_ANGLE_DEG`):
+  a pixel of pointer travel then crosses more than eleven pixels' worth of
+  the square, so the texel under the pointer is not the one aimed at, the
+  reason the bench's plane handles refuse a press under the same angle;
 - the texel's place falls outside the reference image, or the square faces
   away from that image's camera, or, on a measured point, the reference
   observation does not show the texel

@@ -1051,3 +1051,36 @@ fn texel_under_ray_reads_the_drawn_surface() {
         None
     );
 }
+
+/// From a camera below the patch's plane the shader still draws a steep rise
+/// of the surface that faces it, so the pick reads the texel there; the flat
+/// square seen from that camera reads none.
+#[test]
+fn texel_under_ray_reads_a_steep_rise_seen_from_below_the_plane() {
+    use sfmtool_core::reconstruction::PatchSurfaceHeights;
+    use sfmtool_sfmr_format::encode_patch_height;
+    let square = tilted_square();
+    let r = 6;
+    // Low everywhere but the last column, which rises to 0.9 half-extents.
+    let codes: Vec<i8> = (0..r * r)
+        .map(|i| encode_patch_height(if i % r == r - 1 { 0.9 } else { -0.9 }).unwrap())
+        .collect();
+    let heights = PatchSurfaceHeights::from_codes(&codes, r).unwrap();
+    // An eye on the -u side, 5 degrees below the patch's plane.
+    let a = 5f64.to_radians();
+    let eye = square.center - (square.u_axis * a.cos() + square.normal() * a.sin()) * 3.0;
+    let (s, t) = (0.75, 0.1);
+    let (h, _) = heights.height_at(s, t).unwrap();
+    let aim = square.surface_point(s, t, h).unwrap();
+    assert!(
+        (aim - eye).dot(&square.normal()) > 0.0,
+        "the eye is below the plane"
+    );
+    let [hs, ht] = texel_under_ray(&square, Some(&heights), eye, aim - eye, 1.0)
+        .expect("the rise faces the eye");
+    assert!(
+        (hs - s).abs() < 1e-4 && (ht - t).abs() < 1e-4,
+        "({hs}, {ht}) against ({s}, {t})"
+    );
+    assert_eq!(texel_under_ray(&square, None, eye, aim - eye, 1.0), None);
+}
