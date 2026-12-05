@@ -438,8 +438,9 @@ The readers, writers and verifiers of the `.sfmr`, `.sfmr-patch.json`,
 for each error variant, whichever format it came from. That covers the
 `fileio` functions, the `SiftFile` and `MatchesFile` handles,
 `SiftWriteQueue`, `SfmrReconstruction.load`, `from_data`, `save`,
-`save_patch` and `load_patch`,
-`SphericalTileRig.read_camrig` and `write_camrig`, and the `.sift` reads of
+`bench.save_patch`, `bench.save_point_patch`, `bench.load_patch`,
+`bench.load_patch_on_bench`, `SphericalTileRig.read_camrig` and
+`write_camrig`, and the `.sift` reads of
 `bench.NearbyTrackSources`. Each format crate's error enum has the same
 shared variants, and
 [`format_errors.rs`](../crates/sfmtool-py/src/format_errors.rs) maps them, with
@@ -543,7 +544,6 @@ Paths in the *Source* column are relative to
 | [reconstruction/switch_camera_model.rs](../crates/sfmtool-py/src/reconstruction/switch_camera_model.rs) | the `switch_camera_model` method of both reconstruction classes, `SfmrReconstruction.outermost_keypoints` | [switch-camera-model.md](core/reconstruction/switch-camera-model.md), [outermost-keypoint.md](core/reconstruction/outermost-keypoint.md) |
 | [reconstruction/measurement_endpoint.rs](../crates/sfmtool-py/src/reconstruction/measurement_endpoint.rs) | `SfmrReconstruction.resolve_measurement_endpoint`, `SfmrReconstruction.resolve_distance_measurements` | [measurement-endpoint.md](core/reconstruction/measurement-endpoint.md) |
 | [reconstruction/measurement_scale.rs](../crates/sfmtool-py/src/reconstruction/measurement_scale.rs) | `SfmrReconstruction.distance_measurement_scale` | [measurement-scale.md](core/reconstruction/measurement-scale.md) |
-| [reconstruction/patch_file.rs](../crates/sfmtool-py/src/reconstruction/patch_file.rs) | `SfmrReconstruction.save_patch`, `SfmrReconstruction.load_patch` | [patch-file.md](core/reconstruction/patch-file.md) |
 | [reconstruction/drop_image_adjustments.rs](../crates/sfmtool-py/src/reconstruction/drop_image_adjustments.rs) | `SfmrReconstruction.drop_image_adjustments`, `SfmrReconstruction.varied_image_adjustments` | [drop-image-adjustments.md](core/reconstruction/drop-image-adjustments.md); `varied_image_adjustments` in [switch-camera-model.md](core/reconstruction/switch-camera-model.md) |
 | [reconstruction/triangulate_points.rs](../crates/sfmtool-py/src/reconstruction/triangulate_points.rs) | `triangulate_points`, `VERDICT_CODES` | [triangulation-rules.md](core/reconstruction/triangulation-rules.md) |
 | [reconstruction/demo_scene.rs](../crates/sfmtool-py/src/reconstruction/demo_scene.rs) | `DemoScene` | [demo-scene.md](drafts/demo-scene.md) § "Python binding" |
@@ -573,6 +573,7 @@ Paths in the *Source* column are relative to
 | Source | Exposes | Spec |
 |--------|---------|------|
 | [bench.rs](../crates/sfmtool-py/src/bench.rs) | `Bench`, `EditableTrack`, and the track steps `create_track`, `create_cluster`, `add_observation`, `sight_observation`, `shape_observation`, the verdict steps (`set_verdict`, `pin_verdict`, `unpin_verdict`, `apply_thresholds`), `set_reference`, the patch steps (`translate_patch`, `translate_patch_to_pixel`, `tilt_patch`, `spin_patch`, `resize_patch`, `resize_patch_to_pixel`), `search_descriptors`, `search_geometry`, `evaluate`, `fit`, `set_stage`, `split`, `duplicate`, `commit` | [bench.md](core/bench/bench.md), [editable-track.md](core/bench/editable-track.md) |
+| [bench/patch_file.rs](../crates/sfmtool-py/src/bench/patch_file.rs) | `save_patch`, `save_point_patch`, `load_patch`, `load_patch_on_bench` | [patch-file.md](core/bench/patch-file.md) |
 | [bench/measurement.rs](../crates/sfmtool-py/src/bench/measurement.rs) | `EditableMeasurement`, `put_measurement`, `commit_measurement` | [editable-measurement.md](core/bench/editable-measurement.md) |
 | [bench/normal.rs](../crates/sfmtool-py/src/bench/normal.rs) | the normal steps `finite_difference_normal`, `grid_plane_normal`, `grown_plane_normal` | [editable-track.md](core/bench/editable-track.md) § "Estimating the normal" |
 | [bench/pairwise_flow_normal.rs](../crates/sfmtool-py/src/bench/pairwise_flow_normal.rs) | the normal step `pairwise_flow_normal` | [pairwise-flow-normal.md](core/bench/pairwise-flow-normal.md) § "Python binding" |

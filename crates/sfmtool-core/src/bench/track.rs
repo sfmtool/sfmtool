@@ -18,6 +18,7 @@ use crate::patch::cluster_refine::{ClusterRefineParams, MemberStatus};
 use crate::patch::reference_view::ReferenceStanding;
 use crate::patch::self_similarity::{SelfSimilarityEllipse, SelfSimilarityEllipseUnits};
 use crate::patch::view_selection::ViewSelectParams;
+use crate::reconstruction::StoredPatchFrame;
 
 use super::patch_surface::TrackPatchSurface;
 
@@ -735,6 +736,61 @@ pub struct ClusterTemplate {
     pub samples: Array3<f32>,
 }
 
+/// Where a track came from when it was read from a point or a patch file:
+/// the provenance a save writes into the file's `source`.
+///
+/// This is not the bench [`Origin`]. An origin says whether a commit replaces
+/// a point and needs the caller's version numbering; a source only names the
+/// file and point a track was read from, and a loaded track has one while its
+/// origin is `None`, so committing it appends a point.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackSource {
+    /// The source reconstruction file's `content_xxh128`, or `None` for a
+    /// value that was not read from a file.
+    pub content_xxh128: Option<String>,
+    /// The point's index in the source reconstruction, where it has one.
+    pub point_index: Option<u64>,
+    /// The source's world unit, or `None` where it declares none.
+    pub world_space_unit: Option<String>,
+}
+
+/// The per-observation patch-visibility rows a patch file carries through a
+/// track.
+///
+/// A patch file stores visibility per observation, while the bench's
+/// [`TrackPatchSurface`] stores it per image. This is the patch-file-specific
+/// row set: it is read when a patch is saved, and, where `apply_on_commit` is
+/// set, when the track is committed. It is not used by the bench's renderers,
+/// which read the per-image rows, and it changes no ordinary bench commit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatchFileRows {
+    /// The patch frame the rows are stated against, in the form
+    /// `stored_frame` reads it.
+    pub frame: StoredPatchFrame,
+    /// Per observation of the track, in observation order, the packed
+    /// visibility row, or `None` where the file holds none for it.
+    pub rows: Vec<Option<Vec<u8>>>,
+    /// Whether a commit writes these per-observation rows instead of the
+    /// track's per-image rows. Set for a track read from a patch file, so a
+    /// load and commit keeps them; clear for a track read from a point, so
+    /// the bench's ordinary per-image commit is unchanged.
+    pub apply_on_commit: bool,
+}
+
+impl PatchFileRows {
+    /// The rows for `indices` of the track's observations, in that order.
+    pub(crate) fn select(&self, indices: &[usize]) -> Self {
+        Self {
+            frame: self.frame,
+            rows: indices
+                .iter()
+                .map(|&i| self.rows.get(i).cloned().flatten())
+                .collect(),
+            apply_on_commit: self.apply_on_commit,
+        }
+    }
+}
+
 /// The track stage's own data: an `embedded_patches` point that is not in the
 /// reconstruction yet.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -811,6 +867,15 @@ pub struct TrackPayload {
     /// writes this reference as the point's reference observation, beside the
     /// bitmap it is the render of where the reconstruction stores bitmaps.
     pub reference: Option<usize>,
+    /// The reference observation that was a pick only the display render
+    /// made, as an index into the track's observations, where
+    /// [`Self::reference`] is still that pick.
+    ///
+    /// A save of a reconstruction writes such a pick as no reference (`-1`),
+    /// because it is not the reconstruction's own. A commit writes the
+    /// reference the bench holds, so this changes nothing there. Where the
+    /// track's reference moves to another row, a save writes that row.
+    pub display_only_reference: Option<usize>,
     /// Whether [`Self::bitmap`] is a **bitmap for judging**: a render made
     /// only so that the bars have something to score the rows against,
     /// because no `in` row could hold the reference. The live evaluation
@@ -842,8 +907,17 @@ pub struct TrackPayload {
     /// writes this bitmap with the reference it is the render of.
     pub bitmap_pending: bool,
     /// The colour the point carries, used when there is no bitmap to read one
-    /// from.
+    /// from, or when [`Self::color_is_explicit`] is set.
     pub color: [u8; 3],
+    /// Whether [`Self::color`] is data a patch file stated, which a commit
+    /// writes as it is, rather than a value the bitmap's centre may replace.
+    ///
+    /// A track read from a patch file sets this: the file's colour is part of
+    /// what was saved, and its bitmap's centre need not equal it (a bitmap can
+    /// be a fused mean, or carry alpha `0` at the centre). Every other track
+    /// leaves it clear, so a commit reads the colour from its bitmap as it
+    /// always has.
+    pub color_is_explicit: bool,
     /// Confidence in the patch frame's normal, in the stored column's byte scale.
     pub normal_confidence: Option<u8>,
     /// The last triangulation's condition number.
@@ -858,6 +932,14 @@ pub struct TrackPayload {
     /// Boxed, so that a track carrying none holds one pointer rather than
     /// the surface's frame and rows.
     pub patch_surface: Option<Box<TrackPatchSurface>>,
+    /// Per-observation visibility rows for a patch-file round trip, or
+    /// `None` where the track carries none.
+    ///
+    /// The bench's surface is per image, and the patch file's is per
+    /// observation, so a track that came from a point or a patch file carries
+    /// the file's rows here for a save to write again. See [`PatchFileRows`]
+    /// for when a commit uses them.
+    pub patch_file_rows: Option<Box<PatchFileRows>>,
 }
 
 impl TrackPayload {
@@ -1197,6 +1279,10 @@ pub struct EditableTrack {
     pub stage: Stage,
     /// The point this track was put on the bench from, when there was one.
     pub origin: Option<Origin>,
+    /// Where this track was read from, when it was read from a point or a
+    /// patch file: the provenance a save writes into the file's `source`.
+    /// Not the [`Origin`]; see [`TrackSource`].
+    pub source: Option<TrackSource>,
     /// The bars the painting judges against.
     pub thresholds: Thresholds,
     /// Whether the verdicts were set by the repaint of the evaluation that
@@ -1316,6 +1402,7 @@ impl EditableTrack {
             observations: Vec::new(),
             stage: Stage::Cluster(ClusterPayload::default()),
             origin: None,
+            source: None,
             thresholds: Thresholds::default(),
             repaint: RepaintMark::default(),
         }
@@ -1477,6 +1564,16 @@ impl EditableTrack {
             // score read against it, and the live evaluation renders one from
             // the rows that remain.
             Stage::Track(payload) => {
+                // The patch file's per-observation rows follow their
+                // observations, as the per-image surface follows its images.
+                if let Some(rows) = &payload.patch_file_rows {
+                    let kept: Vec<usize> = map
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(old, new)| new.is_some().then_some(old))
+                        .collect();
+                    payload.patch_file_rows = Some(Box::new(rows.select(&kept)));
+                }
                 // A bitmap for judging names no row and can be the tile of a
                 // dropped observation, so it goes where any row went.
                 if payload.bitmap_for_judging && map.iter().any(Option::is_none) {

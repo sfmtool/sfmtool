@@ -56,6 +56,10 @@ use sfmtool_core::{EditedReconstruction, Point3D, SfmrReconstruction};
 use crate::bench::live::Evaluation;
 use crate::bench::viewed::ViewedTrack;
 use crate::bench::{NormalStep, SplitSettings};
+use crate::save_patch::{
+    SavePatchRequest, LOAD_PATCH_HINT, LOAD_PATCH_LABEL, SAVE_PATCH_HINT, SAVE_PATCH_LABEL,
+    SAVE_TRACK_PATCH_HINT,
+};
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::{AppState, PeekedRead, PhotographSource, UNREADABLE_PHOTOGRAPH};
 use crate::track_view::EDIT_LABEL;
@@ -144,7 +148,8 @@ type SummaryKey = (BodyMode, ReconId, String, usize, u64);
 /// Every field is one gesture, and at most one of them is set on a frame: the
 /// entries that push a version are buttons and box releases, and each is
 /// made once. In Viewed mode only the selection and hover fields,
-/// `request_goto_point` and `viewed_thresholds` are ever set.
+/// `request_goto_point`, `viewed_thresholds` and the two patch-file actions
+/// are ever set.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct TrackBodyResponse {
     /// The mode the body drew in, or `None` when it drew no track.
@@ -215,6 +220,12 @@ pub(crate) struct TrackBodyResponse {
     /// The header's go-to button, or the empty state's *Go to Point...*: open
     /// the *Go to Point* dialog.
     pub(crate) request_goto_point: bool,
+    /// *Save Patch...*: the point in Viewed mode, or the bench track with its
+    /// current edits in Edited mode. The app asks for the path.
+    pub(crate) save_patch: Option<SavePatchRequest>,
+    /// *Load Patch...*: load a patch file into this reconstruction's bench.
+    /// The app asks for the path.
+    pub(crate) load_patch: Option<ReconId>,
     /// A row was clicked -- select this image.
     pub(crate) select_image: Option<usize>,
     /// Which of G1's clicks a Viewed-mode row's click was. An Edited-mode row
@@ -827,7 +838,25 @@ impl TrackBody {
             self.show_surface_slot(ui, node.recon(), track);
             ui.vertical(|ui| {
                 ui.weak(bench_line(on_bench.as_deref()));
-                ui.horizontal_wrapped(|ui| show_evaluation(ui, &self.evaluation));
+                ui.horizontal_wrapped(|ui| {
+                    show_evaluation(ui, &self.evaluation);
+                    let save_refusal =
+                        crate::save_patch::save_patch_refusal(node.edited(), viewed.point);
+                    if entry(ui, SAVE_PATCH_LABEL, save_refusal, SAVE_PATCH_HINT) {
+                        response.save_patch = Some(SavePatchRequest::Point(PointRef::new(
+                            id,
+                            viewed.point as usize,
+                        )));
+                    }
+                    if entry(
+                        ui,
+                        LOAD_PATCH_LABEL,
+                        state.load_patch_refusal(id),
+                        LOAD_PATCH_HINT,
+                    ) {
+                        response.load_patch = Some(id);
+                    }
+                });
                 geometry_search_box(ui, &mut self.thresholds, BoxHover::Tip(VIEWED_BARS_TIP));
             });
         });
@@ -987,6 +1016,21 @@ impl TrackBody {
                 "Take this track off the bench",
             ) {
                 response.discard = Some(label.to_string());
+            }
+            let save_refusal = crate::save_patch::track_patch_refusal(node.edited(), track);
+            if entry(ui, SAVE_PATCH_LABEL, save_refusal, SAVE_TRACK_PATCH_HINT) {
+                response.save_patch = Some(SavePatchRequest::Track {
+                    recon: id,
+                    label: label.to_string(),
+                });
+            }
+            if entry(
+                ui,
+                LOAD_PATCH_LABEL,
+                state.load_patch_refusal(id),
+                LOAD_PATCH_HINT,
+            ) {
+                response.load_patch = Some(id);
             }
         });
         ui.horizontal_wrapped(|ui| {

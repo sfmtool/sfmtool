@@ -29,8 +29,9 @@ use super::evaluate::{bitmap_target, clear_bitmap_scores, restate_reference_view
 use super::fit::FitOptions;
 use super::stage::{set_stage, StageError};
 use super::track::{
-    ClusterMeasurement, ClusterPayload, EditableTrack, Observation, Origin, Provenance,
-    RepaintMark, Stage, StageKind, Thresholds, TrackMeasurement, TrackPayload, Unmeasured, Verdict,
+    ClusterMeasurement, ClusterPayload, EditableTrack, Observation, Origin, PatchFileRows,
+    Provenance, RepaintMark, Stage, StageKind, Thresholds, TrackMeasurement, TrackPayload,
+    TrackSource, Unmeasured, Verdict,
 };
 use super::{check_label, Bench, BenchError, BenchItem, ItemKind};
 
@@ -226,7 +227,10 @@ pub fn create_track(
 /// [`create_track`] passes the point at the caller's version, so that a commit
 /// replaces that point. A caller that builds the track's record itself, as
 /// [`refit_points`](super::refit_points::refit_points) does, passes `None`,
-/// since nothing it calls reads the origin.
+/// since nothing it calls reads the origin. The track's `source` is separate:
+/// it records the point's index, the base's content hash for a live base row
+/// and the world unit, whether or not an origin was given, so a save of the
+/// track names where it came from.
 ///
 /// # Example
 ///
@@ -269,7 +273,13 @@ pub fn track_of_point(
         })
         .collect::<Vec<_>>();
 
-    let payload = TrackPayload {
+    let reference = view
+        .reference_observation()
+        .and_then(|r| usize::try_from(r).ok());
+    let observation_rows: Vec<Option<Vec<u8>>> = (0..view.observations().len())
+        .map(|k| view.patch_visibility_y_x_bits(k).map(|bits| bits.to_vec()))
+        .collect();
+    let mut payload = TrackPayload {
         position: Some(stored.position),
         // The **point's** own `w`, read off the row rather than off the patch frame: a
         // node with no patch frames has no patch frame to read one from, and its
@@ -284,22 +294,46 @@ pub fn track_of_point(
         // render rendered it from.
         bitmap_for_judging: false,
         bitmap_pending: false,
-        reference: view
-            .reference_observation()
-            .and_then(|r| usize::try_from(r).ok()),
+        reference,
+        display_only_reference: view.display_only_reference().then_some(reference).flatten(),
         color: stored.color,
+        color_is_explicit: false,
         normal_confidence: view.normal_confidence(),
         condition_number: None,
         // The point's patch surface, in a value that holds patch surfaces,
         // stated against its stored frame.
         patch_surface: crate::bench::patch_surface::TrackPatchSurface::of_point(&view)
             .map(Box::new),
+        patch_file_rows: None,
     };
+    // A patch file stores visibility per observation, while the bench's
+    // surface stores it per image. Keep the point's rows for a save, but not
+    // for a commit: the bench's ordinary per-image commit is unchanged.
+    if observation_rows.iter().any(Option::is_some) {
+        if let Some(frame) = crate::bench::patch_surface::stored_frame(&payload) {
+            payload.patch_file_rows = Some(Box::new(PatchFileRows {
+                frame,
+                rows: observation_rows,
+                apply_on_commit: false,
+            }));
+        }
+    }
 
+    let base_count = edited.base_point_count();
+    let source = Some(TrackSource {
+        // An overlay point is a row of no file: only a live base row names
+        // the base's content.
+        content_xxh128: ((point as usize) < base_count)
+            .then(|| edited.base.content_hash.content_xxh128.clone())
+            .filter(|hash| !hash.is_empty()),
+        point_index: Some(u64::from(point)),
+        world_space_unit: edited.base.metadata.world_space_unit.clone(),
+    });
     Ok(EditableTrack {
         observations,
         stage: Stage::Track(payload),
         origin,
+        source,
         thresholds: Thresholds::default(),
         repaint: RepaintMark::default(),
     })
@@ -559,6 +593,7 @@ pub fn create_cluster(
         observations: vec![observation],
         stage: Stage::Cluster(ClusterPayload::default()),
         origin: None,
+        source: None,
         thresholds: Thresholds::default(),
         repaint: RepaintMark::default(),
     };
@@ -3496,12 +3531,16 @@ pub fn split(
     }
 
     let mut moved = Vec::with_capacity(taken.len());
+    let mut moved_indices = Vec::with_capacity(taken.len());
     let mut kept = Vec::with_capacity(count - taken.len());
+    let mut kept_indices = Vec::with_capacity(count - taken.len());
     for (i, observation) in track.observations.iter().enumerate() {
         if taken.binary_search(&i).is_ok() {
             moved.push(observation.clone());
+            moved_indices.push(i);
         } else {
             kept.push(observation.clone());
+            kept_indices.push(i);
         }
     }
 
@@ -3515,6 +3554,9 @@ pub fn split(
     // goes as well.
     let mut dropped = false;
     if let Stage::Track(payload) = &mut first.stage {
+        if let Some(rows) = &payload.patch_file_rows {
+            payload.patch_file_rows = Some(Box::new(rows.select(&kept_indices)));
+        }
         if payload.bitmap_for_judging {
             payload.drop_bitmap();
             dropped = true;
@@ -3534,6 +3576,11 @@ pub fn split(
     reseat_reference(&mut first);
     let mut second = (**track).clone();
     second.observations = moved;
+    if let Stage::Track(payload) = &mut second.stage {
+        if let Some(rows) = &payload.patch_file_rows {
+            payload.patch_file_rows = Some(Box::new(rows.select(&moved_indices)));
+        }
+    }
     second.origin = None;
     reseat_reference(&mut second);
     if second.stage_kind() == StageKind::Track {

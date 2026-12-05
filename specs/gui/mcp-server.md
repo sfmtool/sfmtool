@@ -4480,8 +4480,10 @@ is inside the content hash ([saving.md](saving.md) § "Materialise on save").
 ([saving.md](saving.md) § "Save Patch"): the point, by index or by
 `pt3d_` id as every point argument takes it, written as a patch file
 ([formats/sfmr-patch-file-format.md](../formats/sfmr-patch-file-format.md))
-from the version at the cursor, the committed reconstruction the 3D view
-draws, never from a track on the bench. The node is left as it was: no
+through `sfmtool_core::bench::save_point_patch`, which reads the version's
+point with `track_of_point` and writes it with the bench's `save_patch`, from
+the version at the cursor, the committed reconstruction the 3D view draws,
+never from a track on the bench. The node is left as it was: no
 version, no dirty mark, no re-pointing. A file already at the path is
 replaced, which is why the tool is of the `Save` kind. The success row is
 the menu's own, *"Saved point 275 of seoul_bull at v7 as a patch file to

@@ -460,6 +460,7 @@ pub fn masked_plane_normal(
             // track carried before; a new one makes the bitmap stale.
             let before = payload.patch_surface_in_frame();
             payload.patch_surface = surface;
+            payload.patch_file_rows = None;
             surface_moved = payload.patch_surface_in_frame() != before;
             if surface_moved {
                 payload.drop_stale_bitmap();

@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for one point's patch saved to a ``.sfmr-patch.json`` file and
-loaded back: ``SfmrReconstruction.save_patch`` and ``load_patch``, and the
+loaded back as an editable track: ``sfmtool.bench``'s ``save_patch``,
+``save_point_patch``, ``load_patch`` and ``load_patch_on_bench``, and the
 ``sfmtool.fileio`` readers, writer and verifier of the format. See
 ``specs/formats/sfmr-patch-file-format.md`` and
-``specs/core/reconstruction/patch-file.md``.
+``specs/core/bench/patch-file.md``.
 
 The patches are measured by ``refine_normals(method="masked_plane")`` on a
 few points of the seoul_bull v02 ground truth, read in place and never
@@ -17,7 +18,16 @@ import warnings
 import numpy as np
 import pytest
 
-from sfmtool.bench import refine_normals
+from sfmtool.bench import (
+    Bench,
+    commit,
+    create_track,
+    load_patch,
+    load_patch_on_bench,
+    refine_normals,
+    save_patch,
+    save_point_patch,
+)
 from sfmtool.fileio import (
     read_image_rgb,
     read_sfmr_patch,
@@ -26,7 +36,7 @@ from sfmtool.fileio import (
     write_sfmr_patch,
 )
 from sfmtool.geometry import RotQuaternion, Se3Transform
-from sfmtool.reconstruction import SfmrReconstruction
+from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from tests.conftest import SEOUL_BULL_DIR
 
 # Points whose surfaces the masked-plane normal measures.
@@ -62,11 +72,29 @@ def _long_measured_point(recon):
     raise AssertionError("no measured point has three observations")
 
 
+def _edited(recon):
+    return EditedReconstruction(recon)
+
+
+def _save(recon, point, path):
+    """``save_point_patch`` of ``point`` of ``recon``."""
+    return save_point_patch(_edited(recon), point, str(path))
+
+
 def _load(target, path):
-    """``target.load_patch(path)`` with the warnings it raised."""
+    """The bench load of ``path`` into ``target``, then the existing commit.
+
+    The loaded track carries no origin, so the commit appends the point.
+    Returns the materialised reconstruction, the load report with the
+    committed point's index filled in, and the warnings the load raised."""
+    edited = _edited(target)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        loaded, report = target.load_patch(path)
+        track, report = load_patch(edited, str(path))
+        assert track.origin is None
+        edited, committed = commit(edited, track)
+    loaded, forward, _ = edited.materialize()
+    report["point_index"] = int(forward[committed["point"]])
     return loaded, report, [str(w.message) for w in caught]
 
 
@@ -84,7 +112,7 @@ def test_a_saved_patch_loads_back_as_the_point_it_was(measured, tmp_path):
     recon = measured
     p = _long_measured_point(recon)
     path = tmp_path / "point.sfmr-patch.json"
-    recon.save_patch(p, path)
+    _save(recon, p, path)
     loaded, report, warned = _load(recon, path)
     assert warned == [] and report["warnings"] == []
     n = recon.point_count
@@ -125,7 +153,7 @@ def test_a_saved_patch_loads_back_as_the_point_it_was(measured, tmp_path):
     )
 
     again = tmp_path / "again.sfmr-patch.json"
-    loaded.save_patch(n, again)
+    _save(loaded, n, again)
     first, second = read_sfmr_patch(path), read_sfmr_patch(again)
     assert first["source"]["point_index"] == p and second["source"]["point_index"] == n
     # An edited value was read from no file, so its patch names no source hash.
@@ -146,6 +174,74 @@ def test_a_saved_patch_loads_back_as_the_point_it_was(measured, tmp_path):
     assert second["image_names"] == first["image_names"]
 
 
+def test_saving_a_benched_track_matches_saving_the_point(measured, tmp_path):
+    """An existing point saved through the bench representation is the same
+    file as the point saved directly: the point is read with `track_of_point`
+    and written with `save_patch`, with no commit in between."""
+    recon = measured
+    p = _long_measured_point(recon)
+    edited = _edited(recon)
+    _, track = create_track(Bench(), edited, p)
+    from_track = tmp_path / "from-track.sfmr-patch.json"
+    from_point = tmp_path / "from-point.sfmr-patch.json"
+    save_patch(edited, track, str(from_track))
+    save_point_patch(edited, p, str(from_point))
+    assert from_track.read_text() == from_point.read_text()
+
+
+def test_loading_returns_a_track_with_source_and_no_origin(measured, tmp_path):
+    """A load returns an editable track and the match report, not a new
+    point: the file's source point index and content hash are provenance on
+    the track, its origin is ``None`` so a commit appends a point, and saving
+    the uncommitted track writes that source again. The bench operation puts
+    it on a bench."""
+    recon = measured
+    p = _long_measured_point(recon)
+    path = tmp_path / "point.sfmr-patch.json"
+    _save(recon, p, path)
+    edited = _edited(recon)
+
+    track, report = load_patch(edited, str(path))
+    assert report["point_index"] is None
+    assert track.origin is None
+    source = read_sfmr_patch(path)["source"]
+    assert track.source == source
+    assert source["point_index"] == p
+
+    again = tmp_path / "again.sfmr-patch.json"
+    save_patch(edited, track, str(again))
+    assert read_sfmr_patch(again)["source"] == source
+
+    loaded_bench, on_bench, on_bench_report = load_patch_on_bench(
+        Bench(), edited, str(path), label="loaded"
+    )
+    assert loaded_bench.labels == ["loaded"]
+    assert loaded_bench.track("loaded").origin is None
+    assert on_bench_report["point_index"] is None
+    _, committed = commit(edited, on_bench)
+    assert committed["point"] == recon.point_count
+
+    versioned, _ = load_patch(edited, str(path), origin_version=7)
+    assert versioned.origin == {"version": 7, "point": p}
+
+
+def test_a_load_into_a_target_without_normals_commits_zero_normals(measured, tmp_path):
+    """A target with patch frames but no normals column gets zero normals
+    from the load and commit, not the frame's normal."""
+    recon = measured
+    p = _long_measured_point(recon)
+    path = tmp_path / "point.sfmr-patch.json"
+    _save(recon, p, path)
+    no_normals = recon.clone_with_changes(normals=None)
+    assert no_normals.has_normals is False
+
+    edited = _edited(no_normals)
+    track, _ = load_patch(edited, str(path))
+    edited, committed = commit(edited, track)
+    record = edited.point(committed["point"])
+    np.testing.assert_array_equal(record["normal"], np.zeros(3))
+
+
 def test_the_file_reads_back_through_fileio(measured, tmp_path):
     """The reader, the metadata reader and the verifier agree on a saved
     file; the writer writes the reader's dict back to the same text; the
@@ -153,7 +249,7 @@ def test_the_file_reads_back_through_fileio(measured, tmp_path):
     recon = measured
     p = _long_measured_point(recon)
     path = tmp_path / "point.sfmr-patch.json"
-    recon.save_patch(p, path)
+    _save(recon, p, path)
     data = read_sfmr_patch(path)
     r = recon.patch_surface_resolution
     m = int(recon.observation_counts[p])
@@ -182,7 +278,7 @@ def test_the_file_reads_back_through_fileio(measured, tmp_path):
         str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")
     )
     from_file = tmp_path / "from_file.sfmr-patch.json"
-    original.save_patch(p, from_file)
+    _save(original, p, from_file)
     source = read_sfmr_patch(from_file)["source"]
     assert source["content_xxh128"] == original.content_xxh128 != ""
     assert source["world_space_unit"] == original.world_space_unit == "m"
@@ -196,7 +292,7 @@ def test_a_transformed_target_warns_and_loads(measured, tmp_path):
     recon = measured
     p = _long_measured_point(recon)
     path = tmp_path / "point.sfmr-patch.json"
-    recon.save_patch(p, path)
+    _save(recon, p, path)
     moved = recon.apply_transform(
         Se3Transform(RotQuaternion(0.9, 0.1, 0.3, 0.3), [1.0, -2.0, 0.5], 1.7)
     )
@@ -220,7 +316,7 @@ def test_images_the_target_lacks_are_reported(measured, tmp_path):
     recon = measured
     p = _long_measured_point(recon)
     path = tmp_path / "point.sfmr-patch.json"
-    recon.save_patch(p, path)
+    _save(recon, p, path)
     rows = _observation_rows(recon, p)
     dropped = int(recon.track_image_indexes[rows][0])
     keep = [i for i in range(recon.image_count) if i != dropped]
@@ -239,7 +335,7 @@ def test_a_target_without_patch_surfaces_loads_the_flat_square(measured, tmp_pat
     recon = measured
     p = _long_measured_point(recon)
     path = tmp_path / "point.sfmr-patch.json"
-    recon.save_patch(p, path)
+    _save(recon, p, path)
     flat = recon.clone_with_changes(
         patch_height_codes_y_x=None,
         patch_visibility_y_x_bits=None,
@@ -265,7 +361,7 @@ def test_a_point_at_infinity_saves_and_loads(measured, tmp_path):
     xyzw[p, 3] = 0.0
     bearing = recon.clone_with_changes(positions=xyzw)
     path = tmp_path / "bearing.sfmr-patch.json"
-    bearing.save_patch(p, path)
+    _save(bearing, p, path)
     assert read_sfmr_patch(path)["position_xyzw"][3] == 0.0
     loaded, report, _ = _load(bearing, path)
     n = bearing.point_count
@@ -283,7 +379,7 @@ def test_malformed_files_raise(measured, tmp_path):
     recon = measured
     p = _long_measured_point(recon)
     path = tmp_path / "point.sfmr-patch.json"
-    recon.save_patch(p, path)
+    _save(recon, p, path)
     good = json.loads(path.read_text())
 
     def broken(edit):
@@ -310,7 +406,7 @@ def test_malformed_files_raise(measured, tmp_path):
         with pytest.raises(OSError, match=message):
             read_sfmr_patch(bad)
         with pytest.raises(OSError, match=message):
-            recon.load_patch(bad)
+            load_patch(_edited(recon), str(bad))
         ok, errors = verify_sfmr_patch(bad)
         assert not ok and message in errors[0]
     # A few megabytes naming a grid of 10¹² texels is refused, not allocated.
@@ -322,7 +418,7 @@ def test_malformed_files_raise(measured, tmp_path):
         observation["patch_visibility_y_x"] = None
     bad = tmp_path / "huge.sfmr-patch.json"
     bad.write_text(json.dumps(huge))
-    for call in (read_sfmr_patch, recon.load_patch):
+    for call in (read_sfmr_patch, lambda path: load_patch(_edited(recon), str(path))):
         with pytest.raises(OSError, match="resolution is 1000000"):
             call(bad)
     assert not verify_sfmr_patch(bad)[0]
@@ -337,10 +433,10 @@ def test_malformed_files_raise(measured, tmp_path):
         write_sfmr_patch(tmp_path / "never.sfmr-patch.json", data)
     assert not (tmp_path / "never.sfmr-patch.json").exists()
     with pytest.raises(IndexError):
-        recon.save_patch(recon.point_count, tmp_path / "x.sfmr-patch.json")
+        _save(recon, recon.point_count, tmp_path / "x.sfmr-patch.json")
     no_patch = recon.clone_with_changes(patches=None)
     with pytest.raises(ValueError, match="has no patch"):
-        no_patch.save_patch(p, tmp_path / "x.sfmr-patch.json")
+        save_point_patch(_edited(no_patch), p, str(tmp_path / "x.sfmr-patch.json"))
 
 
 def test_the_normal_confidence_travels_with_the_patch(measured, tmp_path):
@@ -354,12 +450,12 @@ def test_the_normal_confidence_travels_with_the_patch(measured, tmp_path):
         normal_confidence=(np.arange(recon.point_count) % 200 + 7).astype(np.uint8)
     )
     path = tmp_path / "confident.sfmr-patch.json"
-    confident.save_patch(p, path)
+    _save(confident, p, path)
     assert read_sfmr_patch(path)["normal_confidence"] == confident.normal_confidence[p]
     loaded, _, _ = _load(confident, path)
     assert loaded.normal_confidence[recon.point_count] == confident.normal_confidence[p]
     plain = tmp_path / "plain.sfmr-patch.json"
-    recon.save_patch(p, plain)
+    _save(recon, p, plain)
     assert read_sfmr_patch(plain)["normal_confidence"] is None
     loaded, _, _ = _load(confident, plain)
     assert loaded.normal_confidence[recon.point_count] == 0
@@ -383,8 +479,8 @@ def test_a_changed_copy_names_no_source_file(tmp_path):
     assert changed.content_xxh128 == ""
 
     from_file = tmp_path / "from-file.sfmr-patch.json"
-    recon.save_patch(1, from_file)
+    _save(recon, 1, from_file)
     assert read_sfmr_patch(from_file)["source"]["content_xxh128"] == file_hash
     from_copy = tmp_path / "from-copy.sfmr-patch.json"
-    changed.save_patch(1, from_copy)
+    _save(changed, 1, from_copy)
     assert read_sfmr_patch(from_copy)["source"]["content_xxh128"] is None

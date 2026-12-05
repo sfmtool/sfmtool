@@ -69,6 +69,7 @@ pub struct EditableTrack {
     pub observations: Vec<Observation>,
     pub stage: Stage,
     pub origin: Option<Origin>,
+    pub source: Option<TrackSource>, // provenance for a save, not an origin
     pub thresholds: Thresholds,
     pub repaint: RepaintMark,     // set by an evaluation whose repaint moved a verdict
 }
@@ -179,6 +180,19 @@ pub enum Stage {
 }
 
 pub struct Origin { pub version: u64, pub point: u32 }
+
+pub struct TrackSource {
+    pub content_xxh128: Option<String>,
+    pub point_index: Option<u64>,
+    pub world_space_unit: Option<String>,
+}
+
+// A patch file's per-observation visibility rows, for its round trip.
+pub struct PatchFileRows {
+    pub frame: StoredPatchFrame,
+    pub rows: Vec<Option<Vec<u8>>>,  // per track observation, packed
+    pub apply_on_commit: bool,       // set for a track read from a patch file
+}
 
 pub struct Thresholds {
     pub min_zncc: f64,                       // track stage: the blur-matched score against the stored bitmap
@@ -1131,6 +1145,17 @@ what the label's sentence counts.
 **The origin's version serial is opaque.** It is a `u64` the caller numbers its
 own versions with. Core neither mints nor interprets it; what core does with the
 origin is decide whether a commit replaces a point or creates one.
+
+**The track source is provenance, not an origin.** `source` is where a track
+was read from when it was read from a point or a patch file: the source
+reconstruction's content hash, the point's index and the world unit, which a
+save writes into the file's `source` ([patch-file.md](patch-file.md)). It does
+not say whether a commit replaces or creates, and it needs no caller version.
+A track put on the bench from a point carries that point's source; a track
+loaded from a patch file carries the file's source and no origin, so its
+commit appends. A caller that can identify the version a patch file came from
+may set an origin with `with_origin`, or load with `origin_version`; the
+source stays what the file said.
 
 **The decoded views are a named input.** `evaluate`, `fit` and `set_stage` take one
 [`ProjectedImage`](../../../crates/sfmtool-core/src/patch/normal_refine/params.rs)
@@ -2086,7 +2111,11 @@ a minted label. `track_of_point` is the track alone, with no bench and no label,
 which [`refit_points`](refit-points.md) builds for every point. The track is
 the point's own patch frame, bitmap with its reference
 observation (read with or without a bitmap), colour and keypoints, its
-origin set to that point, and every observation `in` and **pinned**. The
+origin set to that point, and every observation `in` and **pinned**. A
+reference the display render alone picked is marked
+(`TrackPayload::display_only_reference`): a commit writes it like any
+reference, and a save writes it as no reference (`-1`), as a save of the
+reconstruction does, until the track's reference moves to another row. The
 point's observations are ones a reconstruction already decided on, so they stand
 as that decision until a person hands them to the bars with `unpin_verdicts`;
 an evaluation's repaint does not move them. **Nothing is recomputed**
@@ -3531,6 +3560,15 @@ every included texel, as an observation an edit adds to a reconstruction's
 point does. Deleting an image drops its bits and renumbers the later images'
 (§ "When an image is deleted").
 
+A patch file stores visibility per observation rather than per image. A track
+read from a patch file carries those rows as `PatchFileRows` with
+`apply_on_commit` set, so its save and its commit write each observation's own
+row, and a point that observes one image twice keeps both rows. A track read
+from a point carries the rows for a save only, with `apply_on_commit` clear,
+so an ordinary bench commit keeps the per-image rule above. The rows are
+stated against the frame they were read in, and are used only while the track
+still stands in that frame.
+
 **The evaluation renders and reads through a measured surface.** Where the
 track's surface, read in the frame its tiles are rendered in, is measured,
 and the reconstruction holds patch surfaces at the resolution the tiles are
@@ -4055,6 +4093,17 @@ the read's message.
 arguments, `version` and `label`, the two fields of `CreateTrackOptions`:
 `version` defaults to `0` and `label` to `None`, which mints the label as the
 Rust step does.
+
+`EditableTrack.origin` is the origin dict or `None`, and
+`EditableTrack.source` is the provenance dict (`content_xxh128`,
+`point_index`, `world_space_unit`) or `None`; a loaded track has the file's
+source and no origin.
+
+The patch-file operations are `save_patch` (an editable track, written without
+committing it), `save_point_patch` (a point of an `EditedReconstruction`),
+`load_patch` (a file read as an editable track and the match report) and
+`load_patch_on_bench` (the same, put on a bench). They are specified in
+[patch-file.md](patch-file.md).
 
 `create_cluster` takes either `radius_px`, a half-width in that image's pixels,
 or `shape`, a 2x2 in keypoint-frame units; `EditableTrack.radius` is the

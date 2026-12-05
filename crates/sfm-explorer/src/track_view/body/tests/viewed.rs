@@ -150,6 +150,45 @@ fn viewed_mode_draws_the_point_id_and_no_steps() {
     assert_eq!(clicked.select_image, Some(0), "the click was not the row's");
 }
 
+/// Viewed mode's toolbar offers the two patch-file actions beside the
+/// evaluation state: *Save Patch...* names the point shown, and *Load
+/// Patch...* the reconstruction it belongs to.
+#[test]
+fn viewed_mode_offers_the_two_patch_file_actions() {
+    let (state, id, mut panel, ctx) = viewing();
+    let texts = painted(&mut panel, &ctx, &state);
+    for label in [
+        crate::save_patch::SAVE_PATCH_LABEL,
+        crate::save_patch::LOAD_PATCH_LABEL,
+    ] {
+        assert!(texts.iter().any(|text| text == label), "{texts:?}");
+    }
+
+    let at = super::menu_entry_pos(
+        &mut panel,
+        &ctx,
+        &state,
+        crate::save_patch::SAVE_PATCH_LABEL,
+    );
+    let response = super::at_pointer(&mut panel, &ctx, &state, at, true);
+    assert_eq!(
+        response.save_patch,
+        Some(crate::save_patch::SavePatchRequest::Point(PointRef::new(
+            id,
+            POINT as usize
+        )))
+    );
+
+    let at = super::menu_entry_pos(
+        &mut panel,
+        &ctx,
+        &state,
+        crate::save_patch::LOAD_PATCH_LABEL,
+    );
+    let response = super::at_pointer(&mut panel, &ctx, &state, at, true);
+    assert_eq!(response.load_patch, Some(id));
+}
+
 /// Viewed mode's headings are Edited mode's at the same offsets, with
 /// *Verdict* for *Keep* and no *From*; *Name*, the last column, moves left
 /// into the room *From* leaves.

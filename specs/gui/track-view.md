@@ -126,6 +126,8 @@ pub struct TrackBodyResponse {
     pub unpin_verdicts: Option<Vec<usize>>,    // a pin, Unpin in a menu, or the Keep heading's pin
     pub pin_verdicts: Option<Vec<usize>>,      // the Keep heading's pin when no row is pinned
     pub request_goto_point: bool,              // the header's go-to button, or the empty state's
+    pub save_patch: Option<SavePatchRequest>,  // Save Patch...: the shown point or bench track
+    pub load_patch: Option<ReconId>,           // Load Patch... into this node's bench
     pub select_image: Option<usize>,
     pub request_camera_view: Option<usize>,
     pub reveal_feature: Option<[f32; 2]>,
@@ -307,6 +309,7 @@ split, a track whose origin was deleted) is focused with no point selected.
 | Editing | Select an image or a camera of the focused item's node (a row click, a thumbnail, a frustum) | The item stays focused | Edited mode, same item |
 | Editing | Select another node, or an image, camera or point of another node (a Scene tree click, the Image Browser, the 3D viewer, `[` and `]`, opening a file, the wire) | The item is unfocused, and the selection is what the gesture made it | Viewed mode, on the new selection |
 | Either | Click a chip in the recent items strip | That item is focused, with no version, and its node and its origin are selected (or the point selection cleared) | Edited mode, on that item |
+| Either | *Load Patch...* | The file's track is put on the selected node's bench in one bench version, with no origin and no change to the reconstruction, and focused; the point selection is cleared | Edited mode, on the loaded track |
 | Either | Double-click a Bench row in the Scene tree | The same as a chip, and the panel is raised; the 3D viewport moves onto a track's point | Edited mode, on that item |
 | Either | *Edit on Bench* in the 3D viewport or Image Detail, or a double-click on a point or a feature | The point is selected (which unfocuses any other item), then as the ticked box from that point, and the panel is raised, unless it shares a node with the panel the gesture was made in ([panel-layout.md](panel-layout.md) § "A raise from a gesture") | Edited mode |
 | Either | *Start cluster on the bench here* in Image Detail | A cluster is put on the bench and focused, the point selection is cleared, and the panel is raised, unless it shares a node with Image Detail | Edited mode, on the cluster |
@@ -564,7 +567,7 @@ set of numbers. The differences are these:
 | Header label | the item's label, then the point ID when it differs | the point's portable ID, with copy and *Go to Point* |
 | Header summary | stage, `N kept · K out · P pinned`; at the track stage error, track length, max pair angle, depth z and cond from the track's own position | the point's colour swatch, `xyzw` with *Copy coordinates*, error, track length, max pair angle, depth z, cond |
 | Under the header | the stage's headline | how to change the track, or the item on the bench from this point |
-| Toolbar | evaluation state; *Fit*, *Stage*, *Split*, *Duplicate*, *Commit*, *Discard*; *Lock*, *Rename* | evaluation state only |
+| Toolbar | evaluation state; *Fit*, *Stage*, *Split*, *Duplicate*, *Commit*, *Discard*, *Save Patch...*, *Load Patch...*; *Lock*, *Rename* | evaluation state; *Save Patch...*, *Load Patch...* |
 | Threshold boxes | the item's bars; a release applies them as one version | the session's read-only bars; they judge the readings and the *Verdict* column and change nothing |
 | Verdict column | *Keep*: switch and pin, tinted by what the bars propose | *Verdict*: `in` or `out`, with how many bars an `out` row fails, in a cell tinted green or red, the verdict the bars give the row |
 | Heading pin | on the *Keep* heading | absent |
@@ -852,11 +855,14 @@ In Edited mode, two rows. The first opens with where the focused item's evaluati
 then acts on the track: *Fit*, *Finite Diff Normal*, *Grid Plane Normal* with
 their *per axis* and *overlap* boxes, *Grown Plane Normal*, *Pairwise Flow
 Normal*, the *Stage* toggle (which
-names the stage it would move to), *Split off N rows*, *Duplicate*, *Commit* and *Discard*. The
+names the stage it would move to), *Split off N rows*, *Duplicate*, *Commit*,
+*Discard*, *Save Patch...* and *Load Patch...*. The
 second is the *Lock* box, the *Surface Tiling Mode* box (§ "Surface Tiling
-Mode") and *Rename*, which opens a field in place and commits on Enter. Each entry is enabled, or greyed with a hover text naming what is
-missing, and the refusal is the core step's own sentence asked of the very
-track the button would act on, so the button and the step cannot disagree.
+Mode") and *Rename*, which opens a field in place and commits on Enter. Each
+track step is enabled, or greyed with a hover text naming what is missing, and
+the refusal is the core step's own sentence asked of the very track the button
+would act on, so the button and the step cannot disagree. The patch-file
+entries are greyed by their own checks, described below.
 *Commit* asks the core commit; *Fit*, the five normal entries and the *Stage*
 toggle ask `fit_preconditions`, `normal_preconditions` and
 `set_stage_preconditions`, the halves of those steps' validation that read no
@@ -872,10 +878,37 @@ followed by *Commit*:
 `Refine All Normals ▸`, on the same menu
 ([edits/refine-all-normals.md](edits/refine-all-normals.md)).
 
-In **Viewed mode** the toolbar is the evaluation state alone. The viewed track
-is on no bench, so there is nothing for *Fit*, *Stage*, *Split*, *Duplicate*,
-*Commit*, *Discard*, *Lock*, *Surface Tiling Mode* or *Rename* to act on, and
-ticking *Edit* is the way to them.
+In **Viewed mode** the toolbar is the evaluation state and the two
+patch-file actions. The viewed track is on no bench, so there is nothing for
+*Fit*, *Stage*, *Split*, *Duplicate*, *Commit*, *Discard*, *Lock*, *Surface
+Tiling Mode* or *Rename* to act on, and ticking *Edit* is the way to them.
+
+**The patch-file actions are panel actions, with no global shortcut.**
+*Save Patch...* writes what the toolbar is on: in Viewed mode the point shown,
+through the same `save_point_patch` path and source semantics as the point
+menus and File menu; in Edited mode the focused track with its current edits,
+through the bench's `save_patch`, without committing it. Both use the one
+native save dialog, suggested name, remembered directory
+and Action Log reporting described in
+[`saving.md`](saving.md#save-patch). The Viewed entry is greyed where the point
+menus' entry is (`save_patch_refusal`), and the Edited entry where the shown
+item has no patch to save: a cluster, a track with no position or patch
+frame, or a reconstruction with no keypoints (`track_patch_refusal`).
+
+*Load Patch...* reads a `.sfmr-patch.json` through the native open dialog
+onto the selected reconstruction's bench with
+`sfmtool_core::bench::load_patch_on_bench`, then focuses the loaded track.
+It is greyed with a reason when there is no reconstruction, a task holds it,
+or it identifies observations by `.sift` features (`load_patch_refusal`).
+The load adds no point and changes no reconstruction column: the new track
+has a source and no origin, so the later *Commit* appends a point rather than
+replacing whatever the target holds at the source's index. The load's
+warnings -- missing images, moved camera centres, projection disagreement,
+a surface or bitmap the target cannot hold -- are kept in the Action Log
+row's detail and counted in its text, and the report is the core's
+`LoadPatchReport`; a refused or unreadable file is one failed row and no
+version. See [`saving.md`](saving.md#load-patch) and
+[`bench.md`](bench.md#what-a-step-writes).
 
 **There is no *Evaluate* button, because evaluation is live.** Every change to
 an input of the evaluation evaluates the track again on a worker; the viewed
@@ -2626,6 +2659,18 @@ texels, so their geometry is checked without reading pixels off the screen.
   with no version rather than putting the missing point on the bench, is
   tested in [bench/tests.rs](../../crates/sfm-explorer/src/bench/tests.rs)
   § "The focused item".
+- **The patch-file actions** (§ "The toolbar"): the Edited toolbar offers
+  *Save Patch...* for the focused track and *Load Patch...* for the node, and
+  the Viewed toolbar offers the same two for the shown point, in
+  [track_view/body/tests.rs](../../crates/sfm-explorer/src/track_view/body/tests.rs)
+  and
+  [track_view/body/tests/viewed.rs](../../crates/sfm-explorer/src/track_view/body/tests/viewed.rs);
+  a load into a bench is focused and is what the panel draws in Edited mode,
+  in [track_view/tests.rs](../../crates/sfm-explorer/src/track_view/tests.rs).
+  The files the two save modes write, the absence of a commit, the load's
+  warnings and refusals, and the no-target, busy-node and view-only refusals are in
+  [save_patch/tests.rs](../../crates/sfm-explorer/src/save_patch/tests.rs).
+  The windowed `ui_basic` suite lists both buttons, enabled, in each mode.
 - **The selection rules**:
   [bench/tests.rs](../../crates/sfm-explorer/src/bench/tests.rs) § "The
   selection rules". These tests establish the invariant of § "Transitions" for

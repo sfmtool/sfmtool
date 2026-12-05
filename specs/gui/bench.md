@@ -136,6 +136,13 @@ impl AppState {
     /// The gestures pass `None`, and the wire passes the call's `label`.
     pub(crate) fn put_point_on_bench(&mut self, point: PointRef, label: Option<&str>)
         -> Result<String, String>;
+    /// Track View's *Load Patch...*: read a patch file onto this bench with
+    /// no origin, push one bench version, and focus the new track. The
+    /// document half is untouched. The report's warnings go to the Action
+    /// Log row's detail.
+    pub(crate) fn load_patch_on_bench(&mut self, id: ReconId,
+                                      path: &std::path::Path)
+        -> Result<LoadPatchReport, String>;
     /// Many points, each with its label, as one version, focusing none: the
     /// call `put_point_on_bench` makes with one entry before it focuses the
     /// item. Every entry is checked before the bench is touched.
@@ -577,6 +584,7 @@ exception in one respect only: its row is of kind `Edit`, because it is one
 | Put a point on the bench | `Put point 1207 on the bench as pt3d_a1b2c3d4_1207`; a put of the viewed point that carries Track View's read-only bars names the bars that differ from the defaults: `Put point 1207 on the bench as pt3d_a1b2c3d4_1207, with min ZNCC 80%` (§ "Live evaluation") |
 | Put a point on the bench again, once it has a patch frame its item lacks (§ "A view-only bench") | `Rebuilt pt3d_a1b2c3d4_1207 from point 1207, which now carries a patch frame` |
 | Put many points on the bench (`create_bench_tracks`) | each kind of change, the puts and the rebuilds, is its sentence above when the call made one of that kind, and is counted when it made more: `Put 78 points on the bench`, with `, point 1207 with min ZNCC 80%` when the viewed point's track took the bars, and `Rebuilt 3 items from their points, which now carry a patch frame`; a call that did both joins its two phrases with `, and `, the second starting in lower case |
+| Load a patch (Track View's *Load Patch...*) | `Loaded patch patch_275 from C:\work\seoul_bull-point275.sfmr-patch.json`, with ` (1 warning)` or ` (2 warnings)` counting the report's warnings, when it holds any; the warnings are the row's detail |
 | Start a cluster from a pixel | `Started IMG_0042@142,198 on the bench` |
 | Create a track at a pixel (the put; its commit is the commit's row) | `Created IMG_0042@142,198 at (142.0, 198.0) in IMG_0042.jpg with the clusters member: 9 observations in, median ZNCC 91% / 88%` (the version's own label stops before the colon; `, after constellation refused` follows where earlier members were refused) |
 | Add an observation | `Added image_012.jpg to pt3d_a1b2c3d4_1207` |
@@ -651,6 +659,28 @@ no way to give one: an agent passes `sigma_px` to `fit_bench_track` or
 `set_bench_track_stage` ([mcp-server.md](mcp-server.md)), and a person adds or
 keeps a finite point in the reconstruction first.
 
+### Loading a patch
+
+Track View's *Load Patch...* is a bench step of one item: it reads a
+`.sfmr-patch.json` through
+[`sfmtool_core::bench::load_patch_on_bench`](../core/bench/patch-file.md)
+against the version at the cursor and puts the resulting track on the bench.
+The track has a `source` and no `origin`, so a later commit appends a point
+rather than replacing the target's point at the source's index. The version
+carries the same document half as its parent, so the point count and the
+node's dirty mark do not move. The new item is focused, which clears the
+point selection and puts Track View in Edited mode on it.
+
+The load's `LoadPatchReport` is kept: its warnings are the Action Log row's
+detail and are counted in the row's text, so missing images, moved camera
+centres, projection disagreement and a surface, bitmap or frame the target
+cannot hold are not lost. A load that cannot begin is one failed `Bench` row
+and no version. The entry is greyed with a reason when there is no
+reconstruction, a task holds the node, or the target identifies observations
+by `.sift` features, in which case *Convert to Embedded Patches* is the
+remedy. See [`saving.md`](saving.md#load-patch) and
+[`track-view.md`](track-view.md) § "The toolbar".
+
 ### Labels
 
 A label is minted from what the item was made from and is how the item is named
@@ -723,6 +753,12 @@ could not see in the photograph, and could take no step after its first.
 `get_measurement_endpoint_views` and `get_point_reference_pixel` read, and are
 not refused. Deleting a stored measurement is not a bench step and is not
 refused.
+
+*Load Patch...* is refused on a `sift_files` target too, with its own
+sentence rather than the editing one: a patch file names pixels and the
+target names `.sift` features. The sentence names the same remedy, *Convert
+to Embedded Patches*, and says to load the patch again afterwards
+([`saving.md`](saving.md#load-patch)).
 
 **Not refused**: putting a point on the bench (`create_bench_track`,
 `create_bench_tracks`, *Edit on Bench*, a double-click), focusing and
@@ -2382,7 +2418,9 @@ refusing one.
 
 - **A third kind of item.** The bench holds tracks and measurements.
 - **Persisting the bench.** A save writes the document half; a commit is how
-  bench work reaches the file.
+  bench work reaches the file. A patch file saves or loads one track at a
+  time ([../core/bench/patch-file.md](../core/bench/patch-file.md)); it does
+  not save the bench's items, labels, order or focused item.
 - **A bench across nodes.** An item names one node's images.
 - **The remaining searches that propose observations.** The view
   sweep and the pull-in are proposed in

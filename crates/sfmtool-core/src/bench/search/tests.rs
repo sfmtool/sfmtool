@@ -263,6 +263,7 @@ fn track(also_in: &[u32]) -> EditableTrack {
         observations,
         stage: Stage::Cluster(ClusterPayload::default()),
         origin: None,
+        source: None,
         thresholds: Thresholds::default(),
         repaint: RepaintMark::default(),
     }
