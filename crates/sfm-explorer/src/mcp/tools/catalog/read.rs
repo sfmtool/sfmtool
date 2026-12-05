@@ -397,8 +397,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the view's own point, because another square holds the pixel there). \
                           The chosen point's views come first. A view is left out where its \
                           texel lands outside its image or its square faces away from its \
-                          camera. Refused, in the button's words, where the endpoint is not \
-                          placed or has no position. Naming no item reads the focused one. \
+                          camera, and, on a measured surface, where the observation does not \
+                          show the texel, or another part of the surface hides it. Refused, in the \
+                          button's words, where the endpoint is not placed or has no position. \
+                          Naming no item reads the focused one. \
                           Pass a view's camera_image and pixel to \
                           set_bench_measurement_endpoint to make the switch.",
             kind: Read,

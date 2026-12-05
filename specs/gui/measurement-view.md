@@ -765,7 +765,8 @@ endpoint best. Core's `endpoint_views` finds them
 endpoint's image and pixel, chosen or not, every other observation of its
 point, at the pixel where that observation's square holds the candidate's
 texel, dropped where that pixel is outside its image or the square faces away
-from that camera.
+from that camera, and, on a measured surface, where the observation does not
+show the texel, or another part of the surface hides it.
 
 **The button and the menu.** Each endpoint block of the edited mode has
 *Switch image…*, and a right-click on the block (G3: it selects nothing)
@@ -922,13 +923,19 @@ menu"). The surfel is drawn at the HUD's patch size,
 `2^patch_size_log2` times the stored patch, with its bitmap stretched over it,
 so the hit is divided by that scale: the texel `(s, t)` is the one the bitmap
 shows under the pointer, in the units the resolver and `OrientedPatch` use,
-each in `[-1, 1]`. The menu records the texel with the point
+each in `[-1, 1]`. Where the node's style is Patches and the point is drawn
+as its measured surface (the upload's `marched_codes`: a finite point whose
+surface is measured, with every texel whose bitmap alpha is `0` left out),
+the ray is met with that surface drawn at the same scale instead, from above
+only, by core's `OrientedPatch::meet_surface`, the march the shader draws it
+with; a ray through a hole in it meets no texel. The menu records the texel with the point
 (`measurements::PointSpot`) on the frame it opens, as Image Detail records its
 `context_menu_pixel`, because the entries are chosen on later frames, after
 the pointer has moved. An entry then maps the texel into the reference
 image (`measurements::spot_pixel`): the pixel where the reference
 observation's square, the patch slid onto its keypoint and seen through that
-image's own intrinsics, holds the texel, core's `texel_pixel`, the mapping
+image's own intrinsics, holds the texel, on a measured point at its height
+on the surface, core's `texel_pixel`, the mapping
 `endpoint_views` offers its views through. The endpoint resolves back to the
 same point at that texel, unless another square in that image holds the pixel
 and wins the ranking.
@@ -946,13 +953,19 @@ where:
   a dot because its own patch frame or bitmap row is empty (written where the
   reference rule picks no observation), or the click landed on the point's dot
   outside the square;
-- the ray sees the square's back, which the viewport culls, or meets its plane
-  at under 5° (the bench's `MIN_PLANE_ANGLE_DEG`): a pixel of pointer travel
-  then crosses more than eleven pixels' worth of the square, so the texel under
-  the pointer is not the one aimed at, the reason the bench's plane handles
-  refuse a press under the same angle;
+- in the Patches style, the ray meets the point's drawn surface nowhere from
+  above, as the shader draws it; the two bars below are not applied there,
+  since the shader also draws a steep rise seen from below the patch's plane
+  or at a grazing angle to it;
+- on a flat square, the ray sees the square's back, which the viewport
+  culls, or meets its plane at under 5° (the bench's `MIN_PLANE_ANGLE_DEG`):
+  a pixel of pointer travel then crosses more than eleven pixels' worth of
+  the square, so the texel under the pointer is not the one aimed at, the
+  reason the bench's plane handles refuse a press under the same angle;
 - the texel's place falls outside the reference image, or the square faces
-  away from that image's camera.
+  away from that image's camera, or, on a measured point, the reference
+  observation does not show the texel
+  ([../core/reconstruction/measurement-endpoint.md § The views of an endpoint](../core/reconstruction/measurement-endpoint.md#the-views-of-an-endpoint)).
 
 The 3D view's entries are greyed, with hover text saying why, where the point
 has no reference pixel, asked in this order:
@@ -1620,6 +1633,9 @@ at-infinity case is covered by the Rust tests.
   column at all counted as no reference observation. The texel a ray meets on
   a tilted square at any drawn size; none off the square, from behind, away
   from it, at infinity, under the grazing bar and on degenerate input; the
+  texel a ray meets on a drawn measured surface at either drawn size, away from
+  the flat square's, and none through a hole in it; the texel on a steep rise
+  of a drawn surface seen from below the patch's plane; the
   spot's pixel resolving to its point at its texel, and the reference pixel
   where the texel's place is off the reference image, on a square facing away
   from its camera, and outside the square, with the three refusals kept.

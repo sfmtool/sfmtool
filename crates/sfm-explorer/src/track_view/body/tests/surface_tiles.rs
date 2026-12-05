@@ -471,7 +471,7 @@ fn a_pixel_is_read_onto_the_surface_where_the_surface_shows_it() {
             "the plane already finds ({s}, {t}): {start:?}"
         );
         let (found_s, found_t) =
-            surface_place(&patch, &heights, &camera, &pose, pixel, start).expect("on the surface");
+            surface_place(&patch, &heights, &camera, &pose, pixel).expect("on the surface");
         assert!(
             (found_s - s).abs() < 1e-6 && (found_t - t).abs() < 1e-6,
             "({s}, {t}) read as ({found_s}, {found_t})"
@@ -485,16 +485,10 @@ fn a_pixel_is_read_onto_the_surface_where_the_surface_shows_it() {
     let pixel = camera
         .project_homogeneous(&pose, world.coords, 1.0)
         .unwrap();
-    assert_eq!(
-        surface_place(&patch, &heights, &camera, &pose, pixel, excluded),
-        None
-    );
+    assert_eq!(surface_place(&patch, &heights, &camera, &pose, pixel), None);
     let mut far = patch.clone();
     far.w = 0.0;
-    assert_eq!(
-        surface_place(&far, &heights, &camera, &pose, pixel, [0.0, 0.0]),
-        None
-    );
+    assert_eq!(surface_place(&far, &heights, &camera, &pose, pixel), None);
 }
 
 /// In whole frames, the texture the panel uploads for each row of a measured

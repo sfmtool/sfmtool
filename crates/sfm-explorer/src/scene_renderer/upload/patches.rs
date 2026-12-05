@@ -584,26 +584,15 @@ pub(super) fn marched_surface(
 ) -> Option<MarchedSurface> {
     let surface = point_set.patch_surface.as_ref()?;
     let r = bitmaps.shape()[1];
-    if surface.resolution != r
-        || point >= surface.height_codes_y_x.shape()[0]
-        || point_set.points.get(point)?.w == 0.0
-        || surface.status_of(point) != Some(sfmtool_core::PatchSurfaceStatus::Measured)
-    {
+    if point >= surface.height_codes_y_x.shape()[0] || point >= bitmaps.shape()[0] {
         return None;
     }
-    let row = surface.height_codes_y_x.index_axis(ndarray::Axis(0), point);
-    let alphas = bitmaps.slice(ndarray::s![point, .., .., 3]);
-    let codes: Vec<i8> = row
-        .iter()
-        .zip(alphas.iter().copied())
-        .map(|(&code, alpha)| {
-            if alpha == 0 {
-                PATCH_HEIGHT_EXCLUDED
-            } else {
-                code
-            }
-        })
-        .collect();
+    let codes = marched_codes(
+        surface.height_codes_y_x.index_axis(ndarray::Axis(0), point),
+        surface.status_of(point),
+        point_set.points.get(point)?.w,
+        bitmaps.index_axis(ndarray::Axis(0), point),
+    )?;
     let heights = sfmtool_core::reconstruction::PatchSurfaceHeights::from_codes(&codes, r)?;
     let (low, high) = (0..r * r)
         .filter_map(|i| heights.texel_height(i))
@@ -619,6 +608,42 @@ pub(super) fn marched_surface(
         codes,
         height_range,
     })
+}
+
+/// The height codes the march reads for one point, from its stored height
+/// row, its status, its `w` and its `(R, R, 4)` bitmap, or `None` for a patch
+/// drawn as its flat square under every style ([`marched_surface`]'s rule):
+/// the stored codes with every texel whose alpha is `0` excluded. What the 3D
+/// view reads a pointer onto a drawn surface with
+/// (`crate::measurements::texel_under_ray`), so it meets the surface the
+/// Patches style draws.
+pub(crate) fn marched_codes(
+    heights: ndarray::ArrayView2<'_, i8>,
+    status: Option<sfmtool_core::PatchSurfaceStatus>,
+    w: f64,
+    bitmap: ndarray::ArrayView3<'_, u8>,
+) -> Option<Vec<i8>> {
+    if heights.dim() != (bitmap.shape()[0], bitmap.shape()[1])
+        || bitmap.shape()[2] < 4
+        || w == 0.0
+        || status != Some(sfmtool_core::PatchSurfaceStatus::Measured)
+    {
+        return None;
+    }
+    let alphas = bitmap.slice(ndarray::s![.., .., 3]);
+    Some(
+        heights
+            .iter()
+            .zip(alphas.iter().copied())
+            .map(|(&code, alpha)| {
+                if alpha == 0 {
+                    PATCH_HEIGHT_EXCLUDED
+                } else {
+                    code
+                }
+            })
+            .collect(),
+    )
 }
 
 /// The code of an excluded texel (`PATCH_HEIGHT_EXCLUDED` in the format

@@ -23,6 +23,7 @@ pub(super) use overlay::{
     MASK_UNDER_BRUSH,
 };
 mod patches;
+pub(crate) use patches::marched_codes;
 mod points;
 mod preview;
 mod thumbnails;

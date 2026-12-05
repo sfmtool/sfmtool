@@ -67,12 +67,13 @@
 
 use std::borrow::Cow;
 
+use nalgebra::Vector3;
 use sfmtool_core::bench::{EditableTrack, RenderSurface, Stage};
 use sfmtool_core::camera::sampler::{RegionPool, Sampler, ViewRegions};
 use sfmtool_core::camera::warp_map::patch_surface_grid_jacobian;
 use sfmtool_core::camera::{CameraIntrinsics, PhotographReadError, TiledPhotograph};
 use sfmtool_core::geometry::RigidTransform;
-use sfmtool_core::patch::cloud::OrientedPatch;
+use sfmtool_core::patch::cloud::{OrientedPatch, SurfaceSide};
 use sfmtool_core::patch::cluster_refine::{sample_source_member_grid, ClusterRefineParams};
 use sfmtool_core::patch::stored_bitmap::BitmapSurface;
 use sfmtool_core::progress::Progress;
@@ -424,14 +425,7 @@ pub(super) fn context(
                 let mut t = offset.dot(&wide.v_axis) / wide.half_extent[1];
                 let k = f64::from(k);
                 if let Some((on_s, on_t)) = heights.and_then(|heights| {
-                    surface_place(
-                        &tile_patch_frame,
-                        heights,
-                        camera,
-                        &pose,
-                        pixel,
-                        [s * k, t * k],
-                    )
+                    surface_place(&tile_patch_frame, heights, camera, &pose, pixel)
                 }) {
                     s = on_s / k;
                     t = on_t / k;
@@ -506,49 +500,29 @@ pub(super) fn context(
 }
 
 /// Where photograph pixel `pixel` shows on `heights` laid on `patch_frame`,
-/// in `patch_frame`'s patch coordinates `(s, t)` (`s` along `u`, `t` along `v`, each
-/// `-1 ..= 1` across the square), starting from `start`, where the pixel
-/// meets the patch frame's plane, moved into the square where it lies outside.
-///
-/// The surface's point at `(s, t)` is the plane's point moved along the
-/// normal by its height `h(s, t)` in half-extents, as
-/// `WarpMap::from_patch_surface` places it, so the pixel shows at the
-/// `(s, t)` where its ray meets the plane lifted by `h(s, t)`. That is found
-/// by meeting the ray with the plane lifted by the height at the last answer
-/// until the answer stops moving, which it does as long as the surface's
-/// slope, as the view sees it, is less steep than the view's line of sight
-/// (each step shrinks the error by about their ratio). `None` where it does
-/// not settle within 64 steps or reaches a place off the surface (an excluded
-/// texel or outside the square), and for a point at infinity, whose surface
-/// has no height; the caller then keeps the place on the plane.
+/// in `patch_frame`'s patch coordinates `(s, t)` (`s` along `u`, `t` along
+/// `v`, each `-1 ..= 1` across the square): where the pixel's ray first meets
+/// the surface from above, by core's `OrientedPatch::meet_surface`, the march
+/// the Patches point style draws the surface with and a measurement endpoint
+/// reads a pixel onto it with. `None` where the ray meets no included part of
+/// the surface from above, and for a point at infinity, whose surface has no
+/// height; the caller then keeps the place on the plane.
 pub(super) fn surface_place(
     patch_frame: &OrientedPatch,
     heights: &PatchSurfaceHeights,
     camera: &CameraIntrinsics,
     pose: &RigidTransform,
     pixel: [f64; 2],
-    start: [f64; 2],
 ) -> Option<(f64, f64)> {
-    if patch_frame.w == 0.0 {
-        return None;
-    }
-    let lift =
-        patch_frame.normal() * (patch_frame.half_extent[0] * patch_frame.half_extent[1]).sqrt();
-    let [mut s, mut t] = start.map(|v| v.clamp(-1.0, 1.0));
-    for _ in 0..64 {
-        let (height, _) = heights.height_at(s, t)?;
-        let mut lifted = patch_frame.clone();
-        lifted.center += lift * height;
-        let offset = lifted.keypoint_plane_offset(camera, pose, pixel)?;
-        let next_s = offset.dot(&patch_frame.u_axis) / patch_frame.half_extent[0];
-        let next_t = offset.dot(&patch_frame.v_axis) / patch_frame.half_extent[1];
-        let moved = (next_s - s).abs().max((next_t - t).abs());
-        (s, t) = (next_s, next_t);
-        if moved < 1e-9 {
-            return Some((s, t));
-        }
-    }
-    None
+    let ray = camera.pixel_to_ray(pixel[0], pixel[1]);
+    let direction = pose.to_rotation_matrix().transpose() * Vector3::from(ray);
+    let met = patch_frame.meet_surface(
+        heights,
+        &pose.inverse_translation_origin(),
+        &direction,
+        SurfaceSide::Above,
+    )?;
+    Some((met.patch_coords[0], met.patch_coords[1]))
 }
 
 /// Write `tile` over the middle of `picture`, whose side is

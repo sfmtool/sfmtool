@@ -15,6 +15,14 @@
 //! candidate's own stored readings, in the manner of the reference-view rule
 //! ([`crate::patch::reference_view`]).
 //!
+//! Where the reconstruction holds a measured patch surface for a finite
+//! point, the observation's square carries that surface, the square displaced
+//! along its normal by the point's heights, and the pixel's ray is met with
+//! the surface by the march every render of it uses
+//! ([`OrientedPatch::meet_surface`]): the texel is where the ray meets it, at
+//! its height there, and an excluded texel, or one the observation does not
+//! see, is a hole. Every other point resolves on its flat square.
+//!
 //! [`endpoint_views`] runs the mapping backwards: for each candidate, the
 //! pixels in the point's other observations that hold the same texel, where
 //! the endpoint can move to without moving on the surface. [`texel_pixel`]
@@ -25,11 +33,12 @@
 use nalgebra::{Matrix3, Point3, Vector3};
 
 use crate::geometry::RigidTransform;
-use crate::patch::cloud::OrientedPatch;
+use crate::patch::cloud::{OrientedPatch, SurfaceMeeting, SurfaceSide};
 use crate::patch::normal_refine::viewing_angle;
 use crate::patch::observation_reading::stored_ellipse;
 use crate::patch::reference_view::ReferenceViewOptions;
 use crate::patch::self_similarity::SelfSimilarityEllipse;
+use crate::patch::stored_bitmap::BitmapSurface;
 use crate::reconstruction::{EditedReconstruction, PointView};
 use crate::RotQuaternion;
 
@@ -41,7 +50,8 @@ pub(crate) mod tests;
 pub enum EndpointPosition {
     /// A point in scene units.
     Finite {
-        /// `X_p + s·u + t·v` on the point's own patch.
+        /// `X_p + s·u + t·v` on the point's own patch, or `X_p + s·u + t·v +
+        /// h·e·n` on its measured surface.
         position: [f64; 3],
     },
     /// The texel lies on the patch of a point at infinity: a unit direction.
@@ -75,7 +85,8 @@ pub struct EndpointCandidate {
     /// The 3D point that texel stands for.
     pub position: EndpointPosition,
     /// The distance along the pixel's unit ray from the camera centre to the
-    /// square; `∞` for the square of a point at infinity.
+    /// square, or to its measured surface where it carries one; `∞` for the
+    /// square of a point at infinity.
     pub depth: f64,
     /// Whether it was ranked, and how.
     pub standing: CandidateStanding,
@@ -258,7 +269,9 @@ pub enum EndpointRefusal {
         /// The image.
         image: u32,
     },
-    /// No observation's square in the image holds the pixel.
+    /// No observation's square in the image holds the pixel. A square that
+    /// carries a measured surface holds it only where the pixel's ray meets
+    /// that surface at a texel the observation sees.
     NoCoveringSquare {
         /// The image.
         image: u32,
@@ -400,6 +413,75 @@ fn meet_square(
     (lambda > 0.0 && s.abs() <= 1.0 && t.abs() <= 1.0).then_some((lambda, [s, t]))
 }
 
+/// How far, in half-extents, a texel's place may lie from where the surface
+/// first meets the ray from a camera to it and still be what that camera
+/// sees: far above the march's `f32` rounding, and a small part of a texel
+/// at any stored resolution.
+const SIGHTING_TOLERANCE: f64 = 1e-3;
+
+/// The measured surface observation `k` of `view`'s finite point sees, its
+/// point's heights and the observation's visibility bits, or `None` where the
+/// observation's render is the flat square: a point at infinity, a
+/// reconstruction without a patch surface, an unmeasured point, and a flat
+/// measured field every bit of which is `1`
+/// ([`BitmapSurface::of_point_view`]).
+fn observation_surface(
+    view: &PointView<'_>,
+    patch: &OrientedPatch,
+    k: usize,
+) -> Option<BitmapSurface> {
+    if patch.w == 0.0 {
+        return None;
+    }
+    let resolution = view.point_set_row().0.patch_surface()?.resolution;
+    BitmapSurface::of_point_view(view, k, resolution)
+}
+
+/// Whether the ray `origin + λ·dir`, `dir` a unit vector, comes within reach
+/// of `square`'s surface box, `[-1, 1]²` by heights up to one half-extent
+/// either side: a cheap test that saves decoding a surface the ray cannot
+/// meet. A ray that fails it also misses the flat square.
+fn ray_reaches_box(square: &OrientedPatch, origin: &Point3<f64>, dir: &Vector3<f64>) -> bool {
+    let [a, b] = square.half_extent;
+    let reach = a + b + (a * b).sqrt();
+    let to_centre = square.center - origin;
+    let along = to_centre.dot(dir);
+    along > -reach && (to_centre - dir * along).norm() <= reach
+}
+
+/// Where the pixel's ray `origin + λ·dir` meets the observation's square
+/// laid with its measured surface, as [`meet_square`] meets the flat square:
+/// from above where the square faces the camera, and from below where it is
+/// seen from behind (`back_facing`), so that a surface seen from behind is
+/// still a candidate the resolver excludes. A meeting from above counts only
+/// where the observation sees that texel (its visibility bit is `1`), since
+/// the photograph shows something else there.
+fn meet_observed_surface(
+    square: &OrientedPatch,
+    surface: &BitmapSurface,
+    origin: &Point3<f64>,
+    dir: &Vector3<f64>,
+    back_facing: bool,
+) -> Option<SurfaceMeeting> {
+    let side = if back_facing {
+        SurfaceSide::Below
+    } else {
+        SurfaceSide::Above
+    };
+    let met = square.meet_surface(&surface.heights, origin, dir, side)?;
+    if back_facing {
+        return Some(met);
+    }
+    let [s, t] = met.patch_coords;
+    let texel = surface.heights.nearest(s, t)?;
+    surface
+        .visible
+        .get(texel)
+        .copied()
+        .unwrap_or(false)
+        .then_some(met)
+}
+
 /// Resolve one endpoint: the pixel `pixel` of image `image` to a texel of a
 /// patch and the 3D position that texel stands for.
 ///
@@ -410,6 +492,21 @@ fn meet_square(
 /// it with the lowest cost is picked, a tie going to the nearer depth and then
 /// to the lower point index. The position is the texel's place on the point's
 /// own patch, `X_p + s·u + t·v`.
+///
+/// Where the reconstruction holds a measured patch surface for a finite point,
+/// an observation's square carries it, and the pixel's ray is met with that
+/// surface instead of the flat square ([`OrientedPatch::meet_surface`]): from
+/// above where the square faces the camera, from below where it is seen from
+/// behind. The texel is where the ray meets it, the depth is the distance to
+/// that place, and the position is the texel at that height on the point's own
+/// surface, `X_p + s·u + t·v + h·e·n`. A ray that meets the surface nowhere,
+/// passing through excluded texels or only under the surface, or that meets
+/// it from above at a texel whose visibility bit the observation has at `0`,
+/// does not make the observation a candidate, as a pixel outside a flat
+/// square does not. An unmeasured point, a point at infinity, whose surface
+/// has no height, a measured point whose field is flat and whose observation
+/// sees every texel, and every point of a reconstruction without a patch
+/// surface resolve on the flat square.
 ///
 /// One call visits every observation of the image once, and reads stored
 /// readings only where two or more squares hold the pixel.
@@ -539,7 +636,20 @@ fn resolve_among(
                 .keypoint_xy(k)
                 .map(|xy| [f64::from(xy[0]), f64::from(xy[1])]);
             let square = patch.seen_at_keypoint(&intrinsics, &cam_from_world, keypoint);
-            let Some((lambda, [s, t])) = meet_square(&square, &origin, &dir) else {
+            let surface = if ray_reaches_box(&square, &origin, &dir) {
+                observation_surface(view, patch, k)
+            } else {
+                None
+            };
+            let met = match &surface {
+                None => meet_square(&square, &origin, &dir).map(|(lambda, st)| (lambda, st, None)),
+                Some(surface) => {
+                    let back_facing = square.normal().dot(&dir) >= 0.0;
+                    meet_observed_surface(&square, surface, &origin, &dir, back_facing)
+                        .map(|m| (m.distance, m.patch_coords, Some(m.height)))
+                }
+            };
+            let Some((lambda, [s, t], height)) = met else {
                 continue;
             };
             let (position, depth, back_facing) = if patch.w == 0.0 {
@@ -553,7 +663,13 @@ fn resolve_among(
                     false,
                 )
             } else {
-                let x = patch.to_world(s, t);
+                // On the point's own patch: its flat square, or its surface
+                // at the height the ray met it.
+                let Some(x) =
+                    height.map_or(Some(patch.to_world(s, t)), |h| patch.surface_point(s, t, h))
+                else {
+                    continue;
+                };
                 (
                     EndpointPosition::Finite {
                         position: [x.x, x.y, x.z],
@@ -806,13 +922,16 @@ impl EndpointView {
 /// ([`resolve_measurement_endpoint`]), chosen or not, excluded or not. For
 /// each, every other observation of its point gives one view: the pixel where
 /// that observation's square, the patch slid onto its keypoint and seen
-/// through its image's own intrinsics, holds the candidate's texel `(s, t)`.
+/// through its image's own intrinsics, holds the candidate's texel `(s, t)`,
+/// at its height `h(s, t)` where the square carries a measured surface.
 /// This is the resolver's mapping from a pixel to a texel run backwards, so
 /// the resolver at a view's pixel finds that observation's square holding the
 /// same texel. A view is dropped where its image has no pose, where the
 /// texel's place projects outside `[0, width) × [0, height)` of the image or
 /// behind its camera, or where the square faces away from that camera, the
-/// resolver's back-facing test.
+/// resolver's back-facing test; and on a measured surface where the texel is
+/// excluded, where the observation's visibility bit for it is `0`, or where
+/// the surface meets the ray from that camera before the texel's place.
 ///
 /// The views of the chosen candidate's point come first, then the others'
 /// in the resolver's order of candidates, each in the order of the point's
@@ -901,12 +1020,14 @@ pub fn endpoint_views(
 /// This is the mapping [`endpoint_views`] offers its views through, for one
 /// observation, so the resolver at the pixel finds that observation's square
 /// holding the same texel, unless another square in the image holds the pixel
-/// and wins the ranking there. `None` where the point, its patch frame or the
+/// and wins the ranking there. On a measured surface the texel's place is at
+/// its height `h(s, t)`. `None` where the point, its patch frame or the
 /// observation is missing, where the texel is not a number or lies outside
 /// `[-1, 1]²`, where the image has no pose, where the texel's place projects
 /// outside `[0, width) × [0, height)` of the image or behind its camera, or
 /// where the square faces away from that camera, the resolver's back-facing
-/// test.
+/// test; and on a measured surface where the observation does not show the
+/// texel ([`endpoint_views`]).
 ///
 /// ```
 /// use std::sync::Arc;
@@ -970,13 +1091,44 @@ fn texel_sighting(
         .map(|xy| [f64::from(xy[0]), f64::from(xy[1])]);
     let square = patch.seen_at_keypoint(&intrinsics, &cam_from_world, keypoint);
     let [s, t] = patch_coords;
-    let (xyz, w) = square.corner_homogeneous(s, t);
+    let surface = observation_surface(view, patch, k);
+    let (xyz, w) = match &surface {
+        None => square.corner_homogeneous(s, t),
+        Some(surface) => {
+            // The texel's place on the surface, where the observation sees
+            // it: an excluded texel is not on the surface, and one whose
+            // visibility bit is 0 is not in its photograph.
+            let (h, texel) = surface.heights.height_at(s, t)?;
+            if !surface.visible.get(texel).copied().unwrap_or(false) {
+                return None;
+            }
+            (square.surface_point(s, t, h)?.coords, 1.0)
+        }
+    };
     if w != 0.0 {
         // The resolver's back-facing test, along this camera's ray to the
         // texel's place.
         let sight = (Point3::from(xyz) - posed.camera_center()).try_normalize(0.0)?;
         if square.normal().dot(&sight) >= 0.0 {
             return None;
+        }
+        // Another part of the surface in front of the place hides it: the
+        // resolver at the pixel would meet the surface there first.
+        if let Some(surface) = &surface {
+            let met = square.meet_surface(
+                &surface.heights,
+                &posed.camera_center(),
+                &sight,
+                SurfaceSide::Above,
+            )?;
+            let h = surface.heights.height_at(s, t)?.0;
+            let off = (met.patch_coords[0] - s)
+                .abs()
+                .max((met.patch_coords[1] - t).abs())
+                .max((met.height - h).abs());
+            if off > SIGHTING_TOLERANCE {
+                return None;
+            }
         }
     }
     let local = cam_from_world.transform_point_homogeneous(xyz, w);

@@ -764,8 +764,20 @@ pub(crate) fn spot_pixel(
 /// the bar the bench's handles refuse a press under. `None` too for a point at
 /// infinity, which has no place to measure to, and for a scale that is not a
 /// positive number.
+///
+/// Where the point is drawn as its measured surface (`surface`, the heights
+/// the Patches style marches), the texel is where the ray first meets that
+/// surface from above, by core's `OrientedPatch::meet_surface` on the frame
+/// drawn at `surfel_scale`, whose heights scale with it: the march the shader
+/// draws the surface with. A ray through a hole in the surface, or one that
+/// meets only its underside, meets no texel. The plane-angle bar and the test
+/// for the square's back apply to the flat square only: the shader draws a
+/// surface wherever the march meets it from above, also a steep rise seen
+/// from a camera below the patch's plane or at a grazing angle to it, so the
+/// pick takes the texel drawn there.
 pub(crate) fn texel_under_ray(
     patch_frame: &sfmtool_core::patch::cloud::OrientedPatch,
+    surface: Option<&sfmtool_core::reconstruction::PatchSurfaceHeights>,
     origin: nalgebra::Point3<f64>,
     direction: nalgebra::Vector3<f64>,
     surfel_scale: f64,
@@ -774,6 +786,21 @@ pub(crate) fn texel_under_ray(
         return None;
     }
     let ray = direction.try_normalize(1e-12)?;
+    if let Some(surface) = surface {
+        // The surface is drawn wherever the march meets it from above, also
+        // where the ray grazes the patch's plane or comes from below it and
+        // meets a steep rise, so the pick takes no plane-angle test.
+        let mut drawn = patch_frame.clone();
+        drawn.half_extent = drawn.half_extent.map(|h| h * surfel_scale);
+        return drawn
+            .meet_surface(
+                surface,
+                &origin,
+                &ray,
+                sfmtool_core::patch::cloud::SurfaceSide::Above,
+            )
+            .map(|met| met.patch_coords);
+    }
     let normal = patch_frame.normal();
     // The ray runs against the outward normal on the side the surfel is drawn
     // on; `sin` of the angle between the ray and the plane is `-ray · n`.

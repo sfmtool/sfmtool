@@ -47,6 +47,7 @@ use crate::scene::{ImageRef, PointRef, ReconId};
 use gpu_types::*;
 use picking::PickTables;
 use recon::ReconResources;
+pub(crate) use upload::marched_codes;
 use upload::{BgMeshKey, LoadedBgLevel};
 
 // Re-export public constants so external modules can use `crate::scene_renderer::*`.

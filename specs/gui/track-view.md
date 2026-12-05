@@ -2205,11 +2205,12 @@ the plane around it. Over the picture are drawn:
   so the ring sits on the part of the photograph the picture shows at that
   pixel. Inside the box of a tile that follows a surface, the dot's and the
   ring's pixels are read onto the surface instead (`tile::surface_place`):
-  the place whose point on the surface projects to the pixel, found by
-  meeting the pixel's ray with the plane lifted by the surface's height at
-  the last place until the place stops moving. Where that does not settle,
-  or reaches an excluded texel or the square's edge, the mark keeps its
-  place on the plane;
+  the place where the pixel's ray first meets the surface from above, by
+  core's `OrientedPatch::meet_surface`, the march the Patches point style
+  draws the surface with and a measurement endpoint reads a pixel onto it
+  with ([../core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)).
+  Where the ray meets no included part of the surface from above, the mark
+  keeps its place on the plane;
 - a dashed line from the dot to the ring.
 
 The marks are egui shapes over the picture rather than pixels written into it,

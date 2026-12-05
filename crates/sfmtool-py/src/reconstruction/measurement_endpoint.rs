@@ -134,6 +134,10 @@ impl PySfmrReconstruction {
     /// those seen from behind and those behind the front layer are excluded
     /// and the rest ranked by a cost read from each observation's own stored
     /// readings. The position is the texel's place on the point's own patch.
+    /// Where the reconstruction holds a measured patch surface for a finite
+    /// point, its square carries the surface: the pixel is the place where
+    /// its ray meets the surface, at a texel the observation sees, and the
+    /// position is that texel at that height on the point's own surface.
     /// See ``specs/core/reconstruction/measurement-endpoint.md``.
     ///
     /// Args:
@@ -198,8 +202,10 @@ impl PySfmrReconstruction {
     /// xy)``, chosen or not, every other observation of its point, at the
     /// pixel where that observation's square holds the candidate's texel.
     ///
+    /// On a measured patch surface the texel's place is at its height there.
     /// A view is left out where its texel lands outside its image or its
-    /// square faces away from its camera. The chosen candidate's point comes
+    /// square faces away from its camera, and on a measured surface where the
+    /// observation does not show the texel. The chosen candidate's point comes
     /// first. See ``specs/core/reconstruction/measurement-endpoint.md``.
     ///
     /// Args:
