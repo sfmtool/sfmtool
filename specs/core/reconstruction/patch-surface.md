@@ -465,14 +465,14 @@ It is the CPU copy of SfM Explorer's `fs_surface`, in that shader's `f32`
 arithmetic step for step
 ([gui/patch-rendering.md § Measured patch surfaces](../../gui/patch-rendering.md#measured-patch-surfaces)),
 so a render on the CPU and the viewer draw the same surface; the viewer's
-`march_tests.rs` pins the shader's lines it follows. A caller on the CPU
-takes the ray into patch coordinates in `f64` and passes the camera itself as
-the origin, with a unit direction so that `σ` is a distance in half-extents.
-In patch coordinates a camera is about 10 to 1000 half-extents from its
-patch, where `f32` rounds a coordinate by at most about `6·10⁻⁵`
-half-extents, far below a texel's `2 / R`; the march clips the ray to the box
-itself. The rounding grows with the distance: from about `10⁴` half-extents
-it can move a hit by more than a texel, or turn a ray between hit and miss.
+`march_tests.rs` pins the shader's lines it follows. The march runs in `f32`
+from the box: a caller on the CPU takes the ray into patch coordinates in
+`f64` and moves its origin to where it enters the box
+`[−1, 1]² × height_range`, padded, in `f64` (the crate-private
+`ray_box_entry`), as the shader starts the ray on the box's face, so a hit's
+precision does not depend on how far the camera is. With a unit direction,
+`σ` is a distance in half-extents from that entry. This split may be
+revisited when tuning performance.
 Core's tests check it against `height_at` walked in steps of `10⁻⁴` along
 hundreds of rays over random fields, with and without excluded texels.
 
@@ -505,8 +505,8 @@ impl OrientedPatch {
 ```
 
 `surface_point` is `C + s·u + t·v + h·e·n`. `meet_surface` takes the ray into
-the patch's coordinates in `f64` and marches it from the origin with
-`march_patch_surface`, as `sfm render-patches` does; `Below` marches the
+the patch's coordinates in `f64`, moves it to the box entry and marches it
+from there with `march_patch_surface`, as `sfm render-patches` does; `Below` marches the
 surface mirrored through `h = 0`. Both answer `None` for a point at infinity, whose surface has no
 height. A measurement endpoint reads a pixel onto a measured surface with it
 ([measurement-endpoint.md § On a measured patch surface](measurement-endpoint.md#on-a-measured-patch-surface)),

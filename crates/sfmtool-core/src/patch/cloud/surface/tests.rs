@@ -101,3 +101,47 @@ fn holes_undersides_and_infinity_are_not_met() {
         None
     );
 }
+
+/// The same ray met from 10 and from 10⁵ half-extents away meets the surface
+/// at the same place, well within a texel: the march starts at the box, so
+/// its precision does not depend on how far the camera is.
+#[test]
+fn a_ray_meets_the_surface_at_the_same_place_from_near_and_far() {
+    let patch = patch();
+    let heights = heights();
+    let e = (patch.half_extent[0] * patch.half_extent[1]).sqrt();
+    let mut compared = 0;
+    for (i, elevation) in [80.0f64, 30.0, 10.0, 3.0].into_iter().enumerate() {
+        for k in 0..12 {
+            let azimuth = (k as f64 * 0.53 + i as f64).sin() * 3.1;
+            let (s, t) = (0.8 * (k as f64 * 1.3).sin(), 0.8 * (k as f64 * 0.7).cos());
+            let Some((h, _)) = heights.height_at(s, t) else {
+                continue;
+            };
+            let target = patch.surface_point(s, t, h).unwrap();
+            let a = elevation.to_radians();
+            let back = (patch.u_axis * (a.cos() * azimuth.cos())
+                + patch.v_axis * (a.cos() * azimuth.sin())
+                + patch.normal() * a.sin())
+            .normalize();
+            let met = |distance: f64| {
+                let eye = target + back * (distance * e);
+                patch
+                    .meet_surface(&heights, &eye, &-back, SurfaceSide::Above)
+                    .map(|m| [m.patch_coords[0], m.patch_coords[1], m.height])
+            };
+            let (near, far) = (met(10.0), met(1e5));
+            assert_eq!(near.is_some(), far.is_some(), "{elevation} {k}");
+            if let (Some(near), Some(far)) = (near, far) {
+                for c in 0..3 {
+                    assert!(
+                        (near[c] - far[c]).abs() < 1e-4,
+                        "{elevation}° ray {k}: {near:?} from near, {far:?} from far"
+                    );
+                }
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared >= 30, "{compared}");
+}

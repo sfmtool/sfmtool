@@ -71,7 +71,7 @@ pub use patch_surface::{
     PatchFrameEdit, PatchSurfaceCarry, PatchSurfaceHeights, StoredPatchFrame,
     PATCH_SURFACE_KEEP_TEXELS, PATCH_SURFACE_MIN_RESAMPLED_SHARE,
 };
-pub(crate) use patch_surface::{mirrored_patch_codes, MARCH_BOX_PADDING};
+pub(crate) use patch_surface::{mirrored_patch_codes, ray_box_entry, MARCH_BOX_PADDING};
 pub(crate) use point_set::observation_confidence_byte;
 pub use point_set::{patch_bitmap_is_stored, ObservationSource, PointSet};
 pub use readings::{

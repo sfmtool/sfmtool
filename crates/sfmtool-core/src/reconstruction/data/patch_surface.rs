@@ -39,7 +39,7 @@ mod resample;
 
 pub use heights::PatchSurfaceHeights;
 pub use march::march_patch_surface;
-pub(crate) use march::{mirrored_patch_codes, MARCH_BOX_PADDING};
+pub(crate) use march::{mirrored_patch_codes, ray_box_entry, MARCH_BOX_PADDING};
 
 /// The largest displacement, in texel widths of the new frame, at which a
 /// patch whose frame changed keeps its rows unchanged rather than being

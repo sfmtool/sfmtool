@@ -27,8 +27,8 @@ use crate::camera::CameraIntrinsics;
 use crate::geometry::{RigidTransform, RotQuaternion};
 use crate::progress::Progress;
 use crate::reconstruction::{
-    march_patch_surface, mirrored_patch_codes, PatchSurfaceHeights, SfmrReconstruction,
-    MARCH_BOX_PADDING,
+    march_patch_surface, mirrored_patch_codes, ray_box_entry, PatchSurfaceHeights,
+    SfmrReconstruction, MARCH_BOX_PADDING,
 };
 
 #[cfg(test)]
@@ -587,16 +587,17 @@ fn march_both(
     d: Vector3<f64>,
     options: &PatchSurfaceRenderOptions,
 ) -> Option<Vector3<f64>> {
-    // A unit direction keeps the march's f32 `σ` a distance in half-extents,
-    // of the size of the camera's coordinates.
+    // The march runs in f32 from the box entry, found in f64; with a unit
+    // direction its `σ` is a distance in half-extents from the entry.
     let length = d.norm();
     let unit = d / length;
+    let (entry, before) = ray_box_entry(origin, unit, patch.range)?;
     let f32s = |v: Vector3<f64>| [v.x as f32, v.y as f32, v.z as f32];
     let (lo, hi) = patch.range;
     let above = march_patch_surface(
         patch.heights.codes(),
         r,
-        f32s(origin),
+        f32s(entry),
         f32s(unit),
         (lo as f32, hi as f32),
     );
@@ -605,7 +606,7 @@ fn march_both(
         march_patch_surface(
             &patch.mirrored,
             r,
-            f32s(origin.component_mul(&flip)),
+            f32s(entry.component_mul(&flip)),
             f32s(unit.component_mul(&flip)),
             (-hi as f32, -lo as f32),
         )
@@ -616,7 +617,7 @@ fn march_both(
         (Some(a), Some(b)) => a.min(b),
         (a, b) => a.or(b)?,
     };
-    let sigma = f64::from(sigma) / length;
+    let sigma = (before + f64::from(sigma)) / length;
     Some(origin + sigma * d)
 }
 
