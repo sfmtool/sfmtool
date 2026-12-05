@@ -1010,3 +1010,5 @@ fn the_gathered_observations_resolve_as_the_resolver_does() {
         assert_eq!(view.resolves_to, pick);
     }
 }
+
+mod surface;

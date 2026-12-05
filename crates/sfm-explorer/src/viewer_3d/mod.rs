@@ -804,7 +804,8 @@ impl Viewer3D {
     /// The texel of `point`'s patch the pointer was over, where the point is
     /// drawn as its surfel: the viewport's `ray` through the pointer, taken
     /// back through the node's display transform, met with the surfel's square
-    /// at [`Self::surfel_scale`] ([`crate::measurements::texel_under_ray`]).
+    /// at [`Self::surfel_scale`], or in the Patches style with the measured
+    /// surface drawn there ([`crate::measurements::texel_under_ray`]).
     ///
     /// `None` where the point is drawn as a dot (the node's style is Dots, it
     /// has no patch bitmaps to draw surfels with, its points are hidden, the
@@ -835,9 +836,26 @@ impl Viewer3D {
             return None;
         }
         let patch_frame = view.patch_frame()?;
+        // In the Patches style a measured patch is drawn as its surface,
+        // marched over the codes the upload stores for it.
+        let surface = (node.point_style == crate::scene::PointStyle::Patches)
+            .then(|| {
+                crate::scene_renderer::marched_codes(
+                    view.patch_height_codes_y_x()?,
+                    view.patch_surface_status(),
+                    patch_frame.w,
+                    view.patch_bitmap()?,
+                )
+            })
+            .flatten()
+            .and_then(|codes| {
+                let r = view.patch_bitmap()?.shape()[0];
+                sfmtool_core::reconstruction::PatchSurfaceHeights::from_codes(&codes, r)
+            });
         let into_recon = node.transform().inverse().ok()?;
         crate::measurements::texel_under_ray(
             &patch_frame,
+            surface.as_ref(),
             into_recon.apply_to_point(&origin),
             into_recon.rotation.to_rotation_matrix() * direction,
             scale,

@@ -37,6 +37,8 @@ use sfmtool_sfmr_format::decode_patch_height;
 pub struct PatchSurfaceHeights {
     /// Per texel, row-major, its height; `NaN` at an excluded texel.
     heights: Vec<f64>,
+    /// The codes the heights were decoded from, which a march reads.
+    codes: Vec<i8>,
     resolution: usize,
 }
 
@@ -52,6 +54,7 @@ impl PatchSurfaceHeights {
                 .iter()
                 .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
                 .collect(),
+            codes: codes.to_vec(),
             resolution,
         })
     }
@@ -59,6 +62,12 @@ impl PatchSurfaceHeights {
     /// `R`, the grid's edge in texels.
     pub fn resolution(&self) -> usize {
         self.resolution
+    }
+
+    /// The height codes the field was built from, row-major, as
+    /// [`march_patch_surface`](super::march_patch_surface) reads them.
+    pub fn codes(&self) -> &[i8] {
+        &self.codes
     }
 
     /// Texel `i`'s height (`i = y · R + x`), or `None` where it is excluded

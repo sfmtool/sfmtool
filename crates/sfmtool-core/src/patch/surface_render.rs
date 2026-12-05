@@ -10,7 +10,7 @@
 //! and flat modes' measured patches from it.
 //!
 //! Each ray is marched through each measured patch it may meet with
-//! [`march_patch_surface`], the CPU copy of the march SfM Explorer's Patches
+//! [`march_patch_surface`](crate::reconstruction::march_patch_surface), the CPU copy of the march SfM Explorer's Patches
 //! point style draws with, so a render here and the viewer draw the same
 //! surface.
 
@@ -26,16 +26,12 @@ use super::PatchCounter;
 use crate::camera::CameraIntrinsics;
 use crate::geometry::{RigidTransform, RotQuaternion};
 use crate::progress::Progress;
-use crate::reconstruction::{march_patch_surface, PatchSurfaceHeights, SfmrReconstruction};
+use crate::reconstruction::{
+    march_patch_surface_f64, PatchSurfaceHeights, SfmrReconstruction, MARCH_BOX_PADDING,
+};
 
 #[cfg(test)]
 mod tests;
-
-/// The padding of a patch's box along its normal, in half-extents, beyond
-/// its lowest and highest included heights: `BOX_PADDING` in SfM Explorer's
-/// `patch.wgsl`, so that a field of one height still gives a ray a segment to
-/// cross it in.
-const BOX_PADDING: f64 = 1e-3;
 
 /// The points per edge of a patch's box that [`render_patch_surfaces`]
 /// projects to find the pixels a patch may cover, its ends included: enough
@@ -173,7 +169,7 @@ struct MarchedPatch {
     /// The same codes with every height negated, for a march from below.
     mirrored: Vec<i8>,
     heights: PatchSurfaceHeights,
-    /// The box's heights, padded by [`BOX_PADDING`].
+    /// The box's heights, padded by [`MARCH_BOX_PADDING`].
     range: (f64, f64),
 }
 
@@ -198,7 +194,7 @@ struct Hit {
 /// unmeasured patch or one whose bitmap is at another resolution is drawn as
 /// its flat square, as in SfM Explorer's Patches point style. Each pixel's ray
 /// is marched through each such patch whose box it may cross
-/// ([`march_patch_surface`]), and the hit nearest the camera centre is kept.
+/// ([`march_patch_surface`](crate::reconstruction::march_patch_surface)), and the hit nearest the camera centre is kept.
 /// A pixel whose ray meets no surface is not listed.
 ///
 /// An unposed image (a non-finite rotation or translation) shows nothing.
@@ -446,7 +442,7 @@ fn marched_patch(
         codes,
         mirrored,
         heights,
-        range: (low - BOX_PADDING, high + BOX_PADDING),
+        range: (low - MARCH_BOX_PADDING, high + MARCH_BOX_PADDING),
     })
 }
 
@@ -594,43 +590,16 @@ fn march_both(
     d: Vector3<f64>,
     options: &PatchSurfaceRenderOptions,
 ) -> Option<Vector3<f64>> {
-    let (lo, hi) = patch.range;
-    // Where the ray enters the box, in f64, so that the f32 march starts near
-    // the surface rather than at a far camera.
-    let mut s_in = 0.0f64;
-    let mut s_out = f64::INFINITY;
-    for (k, (a, b)) in [(-1.0, 1.0), (-1.0, 1.0), (lo, hi)].into_iter().enumerate() {
-        if d[k] == 0.0 {
-            if origin[k] < a || origin[k] > b {
-                return None;
-            }
-            continue;
-        }
-        let (t1, t2) = ((a - origin[k]) / d[k], (b - origin[k]) / d[k]);
-        s_in = s_in.max(t1.min(t2));
-        s_out = s_out.min(t1.max(t2));
-    }
-    if s_out.partial_cmp(&s_in) != Some(std::cmp::Ordering::Greater) {
-        return None;
-    }
-    let entry = origin + s_in * d;
-    // The direction scaled to cross the box in about one unit of σ.
-    let scale = (s_out - s_in).min(4.0 / d.norm());
-    if !(scale.is_finite() && scale > 0.0) {
-        return None;
-    }
-    let step = d * scale;
-    let o = [entry.x as f32, entry.y as f32, entry.z as f32];
-    let dir = [step.x as f32, step.y as f32, step.z as f32];
-    let range = (lo as f32, hi as f32);
-    let above = march_patch_surface(&patch.codes, r, o, dir, range);
+    let above = march_patch_surface_f64(&patch.codes, r, origin, d, patch.range);
     let below = if options.both_sides {
-        march_patch_surface(
+        let (lo, hi) = patch.range;
+        let flip = Vector3::new(1.0, 1.0, -1.0);
+        march_patch_surface_f64(
             &patch.mirrored,
             r,
-            [o[0], o[1], -o[2]],
-            [dir[0], dir[1], -dir[2]],
-            (-range.1, -range.0),
+            origin.component_mul(&flip),
+            d.component_mul(&flip),
+            (-hi, -lo),
         )
     } else {
         None
@@ -639,7 +608,7 @@ fn march_both(
         (Some(a), Some(b)) => a.min(b),
         (a, b) => a.or(b)?,
     };
-    Some(entry + f64::from(sigma) * step)
+    Some(origin + sigma * d)
 }
 
 /// The bitmap of point `p` at patch coordinates `(s, t)`: the bilinear blend

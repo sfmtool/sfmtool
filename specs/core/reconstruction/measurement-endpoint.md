@@ -13,7 +13,10 @@ lies inside the square of an observation in its image, the pixel is a known
 position `(s, t)` on that point's patch, a texel of every render of the patch,
 and the patch says where it is in 3D. The operation finds the observations
 whose squares hold the pixel, picks one, and returns the texel and the 3D point
-it stands for. When no observation's square holds the pixel, it refuses and
+it stands for. Where the reconstruction holds a measured patch surface for
+the point, the square carries that surface, and the pixel is the place where
+its ray meets the surface (§ "On a measured patch surface"). When no
+observation's square holds the pixel, it refuses and
 gives the reason in a sentence a person can act on; in SfM Explorer the usual
 remedy is **Create Track Here** at the endpoint's pixel, which builds a track
 with an observation centred on it. The same mapping run backwards gives, for
@@ -276,6 +279,51 @@ in different images would otherwise each carry their own view's residual into
 the distance between them. For a point at infinity the position is the unit
 direction of `p + s·u + t·v` on the point's own patch.
 
+### On a measured patch surface
+
+A reconstruction that holds patch surfaces
+([patch-surface.md](patch-surface.md)) gives a measured point a surface: its
+square displaced along the normal by the point's heights, texel `(s, t)` at
+height `h` lying at `C + s·u + t·v + h·e·n`, with `e = sqrt(|u × v|)` the
+half-extent the heights are measured in. Every render of the observation is
+drawn through that surface, so the pixel stands for the place where its ray
+meets it, not where it meets the flat square. The observation's square
+`A_j + s·u + t·v` carries the surface at its own keypoint, as the renders
+draw it, and the ray is met with it by `OrientedPatch::meet_surface`, the
+march of [patch-surface.md § Marching a ray through the surface](patch-surface.md#marching-a-ray-through-the-surface)
+that SfM Explorer's Patches point style and `sfm render-patches` draw the
+surface with, so the resolver puts a pixel on the place a person sees there.
+
+- **The texel and the position.** `(s, t)` are the texel coordinates of the
+  meeting and `h` its height; the depth is the distance along the ray to it.
+  The position is the same texel at the same height on the point's own
+  surface, `X_p + s·u + t·v + h·e·n`, for the reason the flat case uses
+  `X_p` rather than `A_j`.
+- **A miss is not a candidate.** An excluded texel is not part of the
+  surface, so a ray that passes through excluded texels, or passes only
+  under the surface, does not make the observation a candidate, as a pixel
+  outside a flat square does not; the resolver goes on with the other
+  squares, and refuses with `NoCoveringSquare` where none holds the pixel.
+  It does not fall back to the flat square, whose texel there would name a
+  place that is not on the surface.
+- **A texel the observation does not see is a miss.** Where the ray meets
+  the surface from above at a texel whose visibility bit the observation has
+  at `0`, the photograph shows something else at the pixel, which is what the
+  bit records, and the observation is not a candidate. The ray does not pass
+  on to a farther part of the same surface: whatever hides the texel hides
+  what lies behind it along the same ray.
+- **Seen from behind.** The back-facing test reads the square's normal, as
+  for a flat square. For a square seen from behind the ray is met with the
+  surface's underside, so the candidate still appears, excluded with
+  `BackFacing`, and the refusal `AllExcluded` names the remedy as before.
+- **What stays flat.** An unmeasured point is its flat square by definition,
+  and resolves exactly as in a reconstruction without patch surfaces, byte for
+  byte. So does a measured point whose field is flat (every texel included at
+  height `0`) and whose observation sees every texel, whose render is the flat
+  render (`BitmapSurface::of_point_view`). A point at infinity has no surface,
+  since a height along its normal has no meaning, and resolves on its flat
+  square of directions as before.
+
 A point with no patch frame has no square and is not a candidate. A
 reconstruction with no patch frames at all is refused with `NoPatchFrames`,
 and an image no live point is observed in with `NoObservations`, rather than
@@ -398,7 +446,8 @@ pixel)`, chosen or not, excluded or not, each a texel `(s, t)` of its point's
 patch. For each, every other observation `k` of the point gives one view: its
 square, the patch slid onto `k`'s keypoint and seen through `k`'s image's own
 intrinsics (`seen_at_keypoint`, as § "From the pixel to a texel" builds it),
-holds the texel at `A_k + s·u + t·v`, and the view's pixel is where that place
+holds the texel at `A_k + s·u + t·v`, or on a measured surface at
+`A_k + s·u + t·v + h(s, t)·e·n`, and the view's pixel is where that place
 projects in `k`'s image. The resolver at that pixel solves the same system for
 the same square and finds the same `(s, t)`, so a switch keeps the point and
 the texel unless another square holds the pixel there and wins. For a point
@@ -408,7 +457,14 @@ at infinity the place is the direction `p_k + s·u + t·v`, projected as a ray.
 outside `[0, width) × [0, height)` of the image or behind the camera, and
 where the square faces away from that camera along the ray to the place
 (`n · d ≥ 0`, the resolver's back-facing test), since the resolver would not
-use that square there.
+use that square there. On a measured surface a view is also dropped where
+the texel is excluded, where `k`'s visibility bit for it is `0`, and where the
+surface meets the ray from `k`'s camera before the texel's place (by more
+than `10⁻³` half-extents in `s`, `t` or `h`): `k`'s photograph does not show
+the texel, and the resolver at the pixel would not find it. Only views that
+show the texel are offered, as only they let the endpoint move without moving
+on the surface, which is the rule `BitmapSurface::shows_sample` reads for the
+observation's tile.
 
 **What each view carries.** The observation's own stored `ℓ`, read as the
 cost reads it (§ "The cost"), or `None` where it has no reading; the viewing
@@ -429,7 +485,8 @@ texel that did not come from a pixel: the pixel of observation `k`'s image
 that shows texel `(s, t)` of the point's patch, `None` where a view of it would
 be dropped, and also for a texel outside `[-1, 1]²` or not a number, which no
 square holds. SfM Explorer's 3D view maps the texel under the pointer on a
-point's drawn patch into its reference image with it, so an endpoint taken
+point's drawn patch, or its drawn measured surface, into its reference image
+with it, so an endpoint taken
 there resolves to the spot clicked
 ([../../gui/measurement-view.md](../../gui/measurement-view.md) § "The spot
 under the pointer"). `endpoint_views` builds each view through the same
@@ -507,6 +564,18 @@ on synthetic reconstructions of two posed cameras and a few patches:
 - The views of a point at infinity seen in three images land where each
   square holds the texel's direction, resolve back to the same point and
   texel at infinity, and read `ℓ` in degrees.
+- On a measured surface with known heights, a pixel resolves to the texel and
+  height where its ray meets the surface, at `X_p + s·u + t·v + h·e·n`, away
+  from the flat square's answer
+  ([`measurement_endpoint/tests/surface.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/surface.rs)).
+- A pixel whose ray passes through an excluded texel, or meets a texel the
+  observation does not see, is refused where the flat square holds it.
+- The views of an endpoint on a measured surface land where the other
+  observations show its place on the surface, and resolve back to the same
+  texel; a view that does not see the texel is not offered, and `texel_pixel`
+  answers `None` for it and for an excluded texel.
+- A reconstruction whose points are all unmeasured resolves every pixel of a
+  grid, and offers every view, exactly as without a surface.
 - Over a grid of pixels of every image, a resolution against an image's entry
   of the observations gathered for all images at once is the resolver's own
   answer exactly, and each view's `resolves_to` is the resolver's pick at its

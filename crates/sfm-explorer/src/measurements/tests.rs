@@ -819,7 +819,7 @@ fn texel_under_ray_reads_the_texel_the_ray_meets() {
             let aim = square.center
                 + square.u_axis * (s * square.half_extent[0] * scale)
                 + square.v_axis * (t * square.half_extent[1] * scale);
-            let [hs, ht] = texel_under_ray(&square, eye, (aim - eye) * 7.0, scale)
+            let [hs, ht] = texel_under_ray(&square, None, eye, (aim - eye) * 7.0, scale)
                 .unwrap_or_else(|| panic!("({s}, {t}) at scale {scale} is on the square"));
             assert!(
                 (hs - s).abs() < 1e-9 && (ht - t).abs() < 1e-9,
@@ -836,23 +836,38 @@ fn texel_under_ray_answers_none_off_the_drawn_square() {
     let square = tilted_square();
     let eye = eye_before(&square, 3.0, 25.0);
     let through = |s: f64, t: f64| square.to_world(s, t) - eye;
-    assert!(texel_under_ray(&square, eye, through(0.95, -0.95), 1.0).is_some());
+    assert!(texel_under_ray(&square, None, eye, through(0.95, -0.95), 1.0).is_some());
     // Outside the square: the dot of a point may stick out past a small one.
-    assert_eq!(texel_under_ray(&square, eye, through(1.05, 0.0), 1.0), None);
-    assert_eq!(texel_under_ray(&square, eye, through(0.0, -1.2), 1.0), None);
+    assert_eq!(
+        texel_under_ray(&square, None, eye, through(1.05, 0.0), 1.0),
+        None
+    );
+    assert_eq!(
+        texel_under_ray(&square, None, eye, through(0.0, -1.2), 1.0),
+        None
+    );
     // The same texel is inside the square drawn twice as large.
-    assert!(texel_under_ray(&square, eye, through(1.05, 0.0), 2.0).is_some());
+    assert!(texel_under_ray(&square, None, eye, through(1.05, 0.0), 2.0).is_some());
     // Pointing away from the square.
-    assert_eq!(texel_under_ray(&square, eye, -through(0.1, 0.1), 1.0), None);
+    assert_eq!(
+        texel_under_ray(&square, None, eye, -through(0.1, 0.1), 1.0),
+        None
+    );
     // From behind: the viewport culls the surfel's back.
     let behind = square.center - (eye - square.center);
     assert!((behind - square.center).dot(&square.normal()) < 0.0);
     let from_behind = square.to_world(0.2, 0.1) - behind;
-    assert_eq!(texel_under_ray(&square, behind, from_behind, 1.0), None);
+    assert_eq!(
+        texel_under_ray(&square, None, behind, from_behind, 1.0),
+        None
+    );
     // A point at infinity has no place to measure to.
     let mut sky = square.clone();
     sky.w = 0.0;
-    assert_eq!(texel_under_ray(&sky, eye, through(0.2, 0.1), 1.0), None);
+    assert_eq!(
+        texel_under_ray(&sky, None, eye, through(0.2, 0.1), 1.0),
+        None
+    );
 }
 
 /// The grazing bar is the bench's [`MIN_PLANE_ANGLE_DEG`]: a ray at a degree
@@ -868,7 +883,7 @@ fn texel_under_ray_refuses_a_ray_grazing_the_square() {
         (MIN_PLANE_ANGLE_DEG - 1.0, false),
     ] {
         let eye = eye_before(&square, 3.0, 90.0 - to_plane);
-        let hit = texel_under_ray(&square, eye, square.center - eye, 1.0);
+        let hit = texel_under_ray(&square, None, eye, square.center - eye, 1.0);
         assert_eq!(hit.is_some(), reads, "{to_plane}° to the plane: {hit:?}");
     }
 }
@@ -882,25 +897,29 @@ fn texel_under_ray_answers_none_on_degenerate_input() {
     let eye = eye_before(&square, 3.0, 25.0);
     let ray = square.center - eye;
     let nan = nalgebra::Vector3::new(f64::NAN, 0.0, 0.0);
-    assert!(texel_under_ray(&square, eye, ray, 1.0).is_some());
-    assert_eq!(texel_under_ray(&square, eye, nan, 1.0), None);
+    assert!(texel_under_ray(&square, None, eye, ray, 1.0).is_some());
+    assert_eq!(texel_under_ray(&square, None, eye, nan, 1.0), None);
     assert_eq!(
-        texel_under_ray(&square, eye, nalgebra::Vector3::zeros(), 1.0),
+        texel_under_ray(&square, None, eye, nalgebra::Vector3::zeros(), 1.0),
         None
     );
     assert_eq!(
-        texel_under_ray(&square, nalgebra::Point3::from(nan), ray, 1.0),
+        texel_under_ray(&square, None, nalgebra::Point3::from(nan), ray, 1.0),
         None
     );
     for scale in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        assert_eq!(texel_under_ray(&square, eye, ray, scale), None, "{scale}");
+        assert_eq!(
+            texel_under_ray(&square, None, eye, ray, scale),
+            None,
+            "{scale}"
+        );
     }
     let mut flat = square.clone();
     flat.half_extent = [0.0, 0.0];
-    assert_eq!(texel_under_ray(&flat, eye, ray, 1.0), None);
+    assert_eq!(texel_under_ray(&flat, None, eye, ray, 1.0), None);
     let mut no_axes = square.clone();
     no_axes.u_axis = nalgebra::Vector3::zeros();
-    assert_eq!(texel_under_ray(&no_axes, eye, ray, 1.0), None);
+    assert_eq!(texel_under_ray(&no_axes, None, eye, ray, 1.0), None);
 }
 
 /// The pixel for a spot on point 0 is in its reference image, image 1, away
@@ -987,5 +1006,48 @@ fn a_spot_pixel_falls_back_to_the_reference_pixel() {
     assert_eq!(
         spot_pixel(&demo, 0, spot),
         Err(NO_PATCH_FOR_PIXEL.to_string())
+    );
+}
+
+/// On a point the Patches style draws as its measured surface, the texel
+/// under the ray is where the ray meets that surface, drawn at any scale,
+/// not where it meets the flat square; a ray through an excluded texel reads
+/// none.
+#[test]
+fn texel_under_ray_reads_the_drawn_surface() {
+    use sfmtool_core::reconstruction::PatchSurfaceHeights;
+    use sfmtool_sfmr_format::encode_patch_height;
+    let square = tilted_square();
+    let eye = eye_before(&square, 3.0, 25.0);
+    let r = 6;
+    let mut codes: Vec<i8> = (0..r * r)
+        .map(|i| encode_patch_height(0.1 * (i % r) as f64 - 0.25).unwrap())
+        .collect();
+    codes[0] = -128;
+    let heights = PatchSurfaceHeights::from_codes(&codes, r).unwrap();
+    for scale in [1.0, 2.0] {
+        let mut drawn = square.clone();
+        drawn.half_extent = drawn.half_extent.map(|h| h * scale);
+        for [s, t] in [[0.6, -0.35], [-0.4, 0.2]] {
+            let (h, _) = heights.height_at(s, t).unwrap();
+            let aim = drawn.surface_point(s, t, h).unwrap();
+            let [hs, ht] = texel_under_ray(&square, Some(&heights), eye, aim - eye, scale)
+                .expect("the ray meets the surface");
+            assert!(
+                (hs - s).abs() < 1e-5 && (ht - t).abs() < 1e-5,
+                "({hs}, {ht}) against ({s}, {t}) at scale {scale}"
+            );
+            let [fs, _] = texel_under_ray(&square, None, eye, aim - eye, scale).unwrap();
+            assert!(
+                (fs - s).abs() > 1e-3,
+                "the flat square reads ({s}, {t}) too"
+            );
+        }
+    }
+    let hole = square.to_world(-0.93, 0.93) - eye;
+    assert!(texel_under_ray(&square, None, eye, hole, 1.0).is_some());
+    assert_eq!(
+        texel_under_ray(&square, Some(&heights), eye, hole, 1.0),
+        None
     );
 }

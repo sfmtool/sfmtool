@@ -1009,7 +1009,7 @@ pub fn patch_surface_grid_jacobian(
 /// normal, `e·n` with `e = sqrt(|u × v|)` and `n = normalize(u × v)`, for a
 /// finite patch whose frame gives a normal; `None` for a point at infinity,
 /// whose heights have no meaning, and for a degenerate frame.
-fn surface_displacement(patch: &OrientedPatch) -> Option<Vector3<f64>> {
+pub(crate) fn surface_displacement(patch: &OrientedPatch) -> Option<Vector3<f64>> {
     if patch.w == 0.0 {
         return None;
     }

@@ -13,6 +13,7 @@
 //! shader's lines that this function follows; a change to one is a change to
 //! the other.
 
+use nalgebra::Vector3;
 use sfmtool_sfmr_format::{decode_patch_height, PATCH_HEIGHT_EXCLUDED};
 
 #[cfg(doc)]
@@ -26,6 +27,64 @@ mod tests;
 /// bracket to about a millionth of the cell's span, below `f32`'s resolution
 /// of the ray parameter at the box.
 const ROOT_BISECTIONS: i32 = 20;
+
+/// The padding of a patch's box along its normal, in half-extents, beyond
+/// its lowest and highest included heights: `BOX_PADDING` in SfM Explorer's
+/// `patch.wgsl`, so that a field of one height still gives a ray a segment to
+/// cross it in.
+pub(crate) const MARCH_BOX_PADDING: f64 = 1e-3;
+
+/// [`march_patch_surface`] for a ray in `f64` patch coordinates from any
+/// distance: the `σ` of the hit along `origin + σ · direction`, or `None`
+/// where the ray misses.
+///
+/// The `f32` march rounds a far origin, so the ray is first met with the box
+/// `[-1, 1]² × height_range` in `f64`, and the march starts where it enters
+/// the box, with the direction scaled to cross the box in about one unit of
+/// its parameter. Every caller that marches from a camera goes through this:
+/// `sfm render-patches`, a measurement endpoint and Track View's hover view.
+pub(crate) fn march_patch_surface_f64(
+    codes: &[i8],
+    resolution: usize,
+    origin: Vector3<f64>,
+    direction: Vector3<f64>,
+    height_range: (f64, f64),
+) -> Option<f64> {
+    let (lo, hi) = height_range;
+    let mut s_in = 0.0f64;
+    let mut s_out = f64::INFINITY;
+    for (k, (a, b)) in [(-1.0, 1.0), (-1.0, 1.0), (lo, hi)].into_iter().enumerate() {
+        if direction[k] == 0.0 {
+            if origin[k] < a || origin[k] > b {
+                return None;
+            }
+            continue;
+        }
+        let (t1, t2) = (
+            (a - origin[k]) / direction[k],
+            (b - origin[k]) / direction[k],
+        );
+        s_in = s_in.max(t1.min(t2));
+        s_out = s_out.min(t1.max(t2));
+    }
+    if s_out.partial_cmp(&s_in) != Some(std::cmp::Ordering::Greater) {
+        return None;
+    }
+    let entry = origin + s_in * direction;
+    let scale = (s_out - s_in).min(4.0 / direction.norm());
+    if !(scale.is_finite() && scale > 0.0) {
+        return None;
+    }
+    let step = direction * scale;
+    let sigma = march_patch_surface(
+        codes,
+        resolution,
+        [entry.x as f32, entry.y as f32, entry.z as f32],
+        [step.x as f32, step.y as f32, step.z as f32],
+        (lo as f32, hi as f32),
+    )?;
+    Some(s_in + f64::from(sigma) * scale)
+}
 
 /// Where the ray `origin + σ · direction` first passes from above a patch's
 /// surface to on or below it, as `σ`, or `None` where it does not within the

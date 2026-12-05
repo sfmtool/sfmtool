@@ -20,6 +20,9 @@ use crate::progress_note;
 use crate::reconstruction::SfmrReconstruction;
 use crate::spatial::PointCloud;
 
+mod surface;
+pub use surface::{SurfaceMeeting, SurfaceSide};
+
 /// Errors from [`PatchCloud::from_reconstruction`] and
 /// [`PatchCloud::from_tracks`].
 #[derive(Debug)]

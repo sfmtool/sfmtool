@@ -481,6 +481,35 @@ surface's normal on the side `n` points to.
 `sfm render-patches` draws measured surfaces with both
 ([../patch/patch-cloud.md § Rendering measured surfaces into a photograph](../patch/patch-cloud.md#rendering-measured-surfaces-into-a-photograph)).
 
+A caller with a ray in world coordinates meets a patch's surface through
+`OrientedPatch` ([`cloud/surface.rs`](../../../crates/sfmtool-core/src/patch/cloud/surface.rs)):
+
+```rust
+pub enum SurfaceSide { Above, Below }
+pub struct SurfaceMeeting { pub distance: f64, pub patch_coords: [f64; 2], pub height: f64 }
+impl OrientedPatch {
+    pub fn surface_point(&self, s: f64, t: f64, h: f64) -> Option<Point3<f64>>;
+    pub fn meet_surface(
+        &self,
+        heights: &PatchSurfaceHeights,
+        origin: &Point3<f64>,
+        direction: &Vector3<f64>,
+        side: SurfaceSide,
+    ) -> Option<SurfaceMeeting>;
+}
+```
+
+`surface_point` is `C + s·u + t·v + h·e·n`. `meet_surface` takes the ray into
+the patch's coordinates, meets it with the box in `f64` and marches from
+where it enters, as `sfm render-patches` does, through the one crate-private
+`march_patch_surface_f64`; `Below` marches the surface mirrored through
+`h = 0`. Both answer `None` for a point at infinity, whose surface has no
+height. A measurement endpoint reads a pixel onto a measured surface with it
+([measurement-endpoint.md § On a measured patch surface](measurement-endpoint.md#on-a-measured-patch-surface)),
+and so do SfM Explorer's 3D view, for the spot under the pointer on a drawn
+surface, and Track View's hover view, for the marks inside a tile that
+follows a surface ([../../gui/track-view.md](../../gui/track-view.md)).
+
 ## The edits
 
 Every edit that produces a reconstruction from another follows the rule. In

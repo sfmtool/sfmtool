@@ -764,8 +764,16 @@ pub(crate) fn spot_pixel(
 /// the bar the bench's handles refuse a press under. `None` too for a point at
 /// infinity, which has no place to measure to, and for a scale that is not a
 /// positive number.
+///
+/// Where the point is drawn as its measured surface (`surface`, the heights
+/// the Patches style marches), the texel is where the ray first meets that
+/// surface from above, by core's `OrientedPatch::meet_surface` on the frame
+/// drawn at `surfel_scale`, whose heights scale with it: the march the shader
+/// draws the surface with. A ray through a hole in the surface, or one that
+/// meets only its underside, meets no texel.
 pub(crate) fn texel_under_ray(
     patch_frame: &sfmtool_core::patch::cloud::OrientedPatch,
+    surface: Option<&sfmtool_core::reconstruction::PatchSurfaceHeights>,
     origin: nalgebra::Point3<f64>,
     direction: nalgebra::Vector3<f64>,
     surfel_scale: f64,
@@ -784,6 +792,18 @@ pub(crate) fn texel_under_ray(
         .sin();
     if facing.is_nan() || facing < bar {
         return None;
+    }
+    if let Some(surface) = surface {
+        let mut drawn = patch_frame.clone();
+        drawn.half_extent = drawn.half_extent.map(|h| h * surfel_scale);
+        return drawn
+            .meet_surface(
+                surface,
+                &origin,
+                &ray,
+                sfmtool_core::patch::cloud::SurfaceSide::Above,
+            )
+            .map(|met| met.patch_coords);
     }
     let u = patch_frame.u_axis * (patch_frame.half_extent[0] * surfel_scale);
     let v = patch_frame.v_axis * (patch_frame.half_extent[1] * surfel_scale);
