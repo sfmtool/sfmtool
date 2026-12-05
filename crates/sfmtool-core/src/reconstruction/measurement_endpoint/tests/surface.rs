@@ -328,7 +328,8 @@ fn a_measured_square_seen_from_behind_is_excluded_not_missed() {
 }
 
 /// A measured point at infinity has no surface: an excluded texel and an
-/// unseen one in its row leave its endpoint where its flat square puts it.
+/// unseen one in its row leave its endpoint, its views and the pixels of its
+/// texels where its flat square puts them.
 #[test]
 fn a_measured_point_at_infinity_resolves_on_its_flat_square() {
     let sky = Pt {
@@ -354,5 +355,14 @@ fn a_measured_point_at_infinity_resolves_on_its_flat_square() {
             Ok(flat),
             "{s},{t}"
         );
+        // Its views and the pixels of its texels are the flat square's too.
+        let offered = views(&edited(measured.clone()), 0, pixel);
+        assert_eq!(offered, views(&edited(recon.clone()), 0, pixel), "{s},{t}");
+        assert_eq!(offered.unwrap().len(), 1);
+        for k in 0..2 {
+            let flat = texel_pixel(&edited(recon.clone()), 0, k, [s, t]);
+            assert!(flat.is_some());
+            assert_eq!(texel_pixel(&edited(measured.clone()), 0, k, [s, t]), flat);
+        }
     }
 }

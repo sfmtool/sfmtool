@@ -576,6 +576,13 @@ on synthetic reconstructions of two posed cameras and a few patches:
   observations show its place on the surface, and resolve back to the same
   texel; a view that does not see the texel is not offered, and `texel_pixel`
   answers `None` for it and for an excluded texel.
+- A view whose sight line to the texel crosses a ridge of the surface is not
+  offered, though its visibility bits say it sees the texel, and a view that
+  sees over the ridge is.
+- A measured square seen from behind is a `BackFacing` candidate, refused as
+  `AllExcluded`.
+- A measured point at infinity with an excluded and an unseen texel resolves,
+  offers its views and maps its texels as its flat square does.
 - A reconstruction whose points are all unmeasured resolves every pixel of a
   grid, and offers every view, exactly as without a surface.
 - Over a grid of pixels of every image, a resolution against an image's entry

@@ -1634,7 +1634,8 @@ at-infinity case is covered by the Rust tests.
   a tilted square at any drawn size; none off the square, from behind, away
   from it, at infinity, under the grazing bar and on degenerate input; the
   texel a ray meets on a drawn measured surface at either drawn size, away from
-  the flat square's, and none through a hole in it; the
+  the flat square's, and none through a hole in it; the texel on a steep rise
+  of a drawn surface seen from below the patch's plane; the
   spot's pixel resolving to its point at its texel, and the reference pixel
   where the texel's place is off the reference image, on a square facing away
   from its camera, and outside the square, with the three refusals kept.
