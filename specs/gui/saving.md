@@ -409,7 +409,7 @@ origin's index and the context's world unit where it has none. A track put on
 from a point the version has not edited names the base's content hash and the
 point's index in it, as that point's save does, so for such a point, put on
 with the default bars and not changed since, the two saves write the same
-file. A track put on from a point an edit added names the point's index in the
+file. A track put on from a point an edit added or rewrote names the point's index in the
 version shown and no hash, where the point's own save names its index in the
 version materialised. A track read from a patch file keeps that file's source
 and writes it again. A bench save leaves the node as it was: no version, no
@@ -559,7 +559,7 @@ save is offered and the directory the load dialog opens in, an edited
 bench track writing its current verdicts without a commit, the load's
 warnings and refusals reaching the Action Log, a failed load changing
 nothing, the load leaving the reconstruction and its point count untouched,
-and the no-target and view-only refusals. The windowed `ui_basic` suite lists
+and the no-target, busy-node and view-only refusals. The windowed `ui_basic` suite lists
 *Save Patch...* and *Load Patch...*, enabled, in Track View in Viewed mode
 and again once the point is put on the bench and *Edit* is ticked.
 

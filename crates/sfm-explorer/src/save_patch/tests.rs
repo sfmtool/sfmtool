@@ -542,3 +542,43 @@ fn a_bench_track_is_offered_its_source_points_name() {
     );
     assert_eq!(state.patch_load_directory(id), Some(elsewhere));
 }
+
+/// *Load Patch...* is greyed, and a load refused, while a task holds the
+/// node, since a load pushes a bench version; the refusal is a failed row and
+/// leaves the history alone.
+#[test]
+fn load_refuses_a_node_a_task_holds() {
+    use crate::background::{Finished, Operation};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = crate::bench::tests::state();
+    let path = dir.path().join("source.sfmr-patch.json");
+    state.save_point_patch(PointRef::new(id, 2), &path).unwrap();
+    assert_eq!(state.load_patch_refusal(id), None);
+
+    let (open, gate) = std::sync::mpsc::channel::<()>();
+    let task = state
+        .start_background_task(
+            Operation::RETRIANGULATE_ALL_POINTS,
+            id,
+            Box::new(move |_| {
+                let _ = gate.recv();
+                Finished::NoChange("Nothing to do".to_string())
+            }),
+        )
+        .expect("nothing else is running");
+    let why = state.load_patch_refusal(id).expect("the node is busy");
+    assert!(why.contains("is busy"), "{why}");
+    let versions = state.node(id).unwrap().history.versions().len();
+    let error = state
+        .load_patch_on_bench(id, &path)
+        .expect_err("a busy node is refused");
+    assert!(error.contains("is busy"), "{error}");
+    assert_eq!(state.node(id).unwrap().history.versions().len(), versions);
+    let entry = state.action_log.entries().next_back().unwrap();
+    assert_eq!((entry.kind, entry.failed), (Kind::Bench, true));
+
+    open.send(()).expect("the task is waiting");
+    state.finish_background_task(task);
+    assert_eq!(state.load_patch_refusal(id), None);
+}

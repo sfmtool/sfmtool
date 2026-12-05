@@ -888,7 +888,7 @@ Tiling Mode* or *Rename* to act on, and ticking *Edit* is the way to them.
 through the same `save_point_patch` path and source semantics as the point
 menus and File menu; in Edited mode the focused track with its current edits,
 through the bench's `save_patch`, without committing it. Both use the one
-native save dialog, suggested name, remembered directory, overwrite handling
+native save dialog, suggested name, remembered directory
 and Action Log reporting described in
 [`saving.md`](saving.md#save-patch). The Viewed entry is greyed where the point
 menus' entry is (`save_patch_refusal`), and the Edited entry where the shown
@@ -2668,7 +2668,7 @@ texels, so their geometry is checked without reading pixels off the screen.
   a load into a bench is focused and is what the panel draws in Edited mode,
   in [track_view/tests.rs](../../crates/sfm-explorer/src/track_view/tests.rs).
   The files the two save modes write, the absence of a commit, the load's
-  warnings and refusals, and the no-target and view-only refusals are in
+  warnings and refusals, and the no-target, busy-node and view-only refusals are in
   [save_patch/tests.rs](../../crates/sfm-explorer/src/save_patch/tests.rs).
   The windowed `ui_basic` suite lists both buttons, enabled, in each mode.
 - **The selection rules**:
