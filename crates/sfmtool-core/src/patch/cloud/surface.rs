@@ -13,7 +13,7 @@ use nalgebra::{Matrix3, Point3, Vector3};
 use super::OrientedPatch;
 use crate::camera::warp_map::surface_displacement;
 use crate::reconstruction::{
-    march_patch_surface_f64, mirrored_patch_codes, PatchSurfaceHeights, MARCH_BOX_PADDING,
+    march_patch_surface, mirrored_patch_codes, PatchSurfaceHeights, MARCH_BOX_PADDING,
 };
 
 #[cfg(test)]
@@ -77,11 +77,11 @@ impl OrientedPatch {
     /// around it that its nearest texel is. From [`SurfaceSide::Above`] the
     /// ray passes through the surface's underside and meets only the side
     /// the normal points to; from [`SurfaceSide::Below`] the other way round.
-    /// The meeting is found by
-    /// [`march_patch_surface`](crate::reconstruction::march_patch_surface),
-    /// the march SfM Explorer's Patches point style draws the surface with
-    /// and `sfm render-patches` renders it with, so all three put a pixel on
-    /// the same place of the surface.
+    /// The meeting is found by [`march_patch_surface`], the march SfM
+    /// Explorer's Patches point style draws the surface with and `sfm
+    /// render-patches` renders it with, so all three put a pixel on the same
+    /// place of the surface. The ray is taken into patch coordinates in
+    /// `f64` and marched from `origin` itself.
     ///
     /// `None` also for a point at infinity, whose surface has no height, a
     /// frame that gives no normal, a field with no included texel, and an
@@ -132,22 +132,34 @@ impl OrientedPatch {
         let (low, high) = heights.height_range()?;
         let range = (low - MARCH_BOX_PADDING, high + MARCH_BOX_PADDING);
         let r = heights.resolution();
+        // A unit direction in patch coordinates keeps the march's f32 `σ` a
+        // distance in half-extents, of the size of the origin's coordinates.
+        let length = d.norm();
+        let unit = d / length;
+        let f32s = |v: Vector3<f64>| [v.x as f32, v.y as f32, v.z as f32];
         let sigma = match side {
-            SurfaceSide::Above => march_patch_surface_f64(heights.codes(), r, o, d, range)?,
+            SurfaceSide::Above => march_patch_surface(
+                heights.codes(),
+                r,
+                f32s(o),
+                f32s(unit),
+                (range.0 as f32, range.1 as f32),
+            )?,
             SurfaceSide::Below => {
                 // The surface mirrored through h = 0, whose hits from above
                 // are the surface's from below.
                 let mirrored = mirrored_patch_codes(heights.codes());
                 let flip = Vector3::new(1.0, 1.0, -1.0);
-                march_patch_surface_f64(
+                march_patch_surface(
                     &mirrored,
                     r,
-                    o.component_mul(&flip),
-                    d.component_mul(&flip),
-                    (-range.1, -range.0),
+                    f32s(o.component_mul(&flip)),
+                    f32s(unit.component_mul(&flip)),
+                    (-range.1 as f32, -range.0 as f32),
                 )?
             }
         };
+        let sigma = f64::from(sigma) / length;
         let at = o + d * sigma;
         (sigma > 0.0 && at.iter().all(|x| x.is_finite())).then_some(SurfaceMeeting {
             distance: sigma,

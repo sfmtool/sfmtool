@@ -10,7 +10,7 @@
 //! and flat modes' measured patches from it.
 //!
 //! Each ray is marched through each measured patch it may meet with
-//! [`march_patch_surface`](crate::reconstruction::march_patch_surface), the CPU copy of the march SfM Explorer's Patches
+//! [`march_patch_surface`], the CPU copy of the march SfM Explorer's Patches
 //! point style draws with, so a render here and the viewer draw the same
 //! surface.
 
@@ -27,7 +27,7 @@ use crate::camera::CameraIntrinsics;
 use crate::geometry::{RigidTransform, RotQuaternion};
 use crate::progress::Progress;
 use crate::reconstruction::{
-    march_patch_surface_f64, mirrored_patch_codes, PatchSurfaceHeights, SfmrReconstruction,
+    march_patch_surface, mirrored_patch_codes, PatchSurfaceHeights, SfmrReconstruction,
     MARCH_BOX_PADDING,
 };
 
@@ -195,7 +195,7 @@ struct Hit {
 /// unmeasured patch or one whose bitmap is at another resolution is drawn as
 /// its flat square, as in SfM Explorer's Patches point style. Each pixel's ray
 /// is marched through each such patch whose box it may cross
-/// ([`march_patch_surface`](crate::reconstruction::march_patch_surface)), and the hit nearest the camera centre is kept.
+/// ([`march_patch_surface`]), and the hit nearest the camera centre is kept.
 /// A pixel whose ray meets no surface is not listed.
 ///
 /// An unposed image (a non-finite rotation or translation) shows nothing.
@@ -587,16 +587,27 @@ fn march_both(
     d: Vector3<f64>,
     options: &PatchSurfaceRenderOptions,
 ) -> Option<Vector3<f64>> {
-    let above = march_patch_surface_f64(patch.heights.codes(), r, origin, d, patch.range);
+    // A unit direction keeps the march's f32 `σ` a distance in half-extents,
+    // of the size of the camera's coordinates.
+    let length = d.norm();
+    let unit = d / length;
+    let f32s = |v: Vector3<f64>| [v.x as f32, v.y as f32, v.z as f32];
+    let (lo, hi) = patch.range;
+    let above = march_patch_surface(
+        patch.heights.codes(),
+        r,
+        f32s(origin),
+        f32s(unit),
+        (lo as f32, hi as f32),
+    );
     let below = if options.both_sides {
-        let (lo, hi) = patch.range;
         let flip = Vector3::new(1.0, 1.0, -1.0);
-        march_patch_surface_f64(
+        march_patch_surface(
             &patch.mirrored,
             r,
-            origin.component_mul(&flip),
-            d.component_mul(&flip),
-            (-hi, -lo),
+            f32s(origin.component_mul(&flip)),
+            f32s(unit.component_mul(&flip)),
+            (-hi as f32, -lo as f32),
         )
     } else {
         None
@@ -605,6 +616,7 @@ fn march_both(
         (Some(a), Some(b)) => a.min(b),
         (a, b) => a.or(b)?,
     };
+    let sigma = f64::from(sigma) / length;
     Some(origin + sigma * d)
 }
 

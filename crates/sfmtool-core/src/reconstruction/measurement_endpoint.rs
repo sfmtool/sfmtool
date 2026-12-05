@@ -440,7 +440,8 @@ fn observation_surface(
 /// Whether the ray `origin + λ·dir`, `dir` a unit vector, comes within reach
 /// of `square`'s surface box, `[-1, 1]²` by heights up to one half-extent
 /// either side: a cheap test that saves decoding a surface the ray cannot
-/// meet. A ray that fails it also misses the flat square.
+/// meet. A ray that fails it also misses the flat square. For a finite square
+/// only: it reads the centre as a position.
 fn ray_reaches_box(square: &OrientedPatch, origin: &Point3<f64>, dir: &Vector3<f64>) -> bool {
     let [a, b] = square.half_extent;
     let reach = a + b + (a * b).sqrt();
@@ -636,7 +637,9 @@ fn resolve_among(
                 .keypoint_xy(k)
                 .map(|xy| [f64::from(xy[0]), f64::from(xy[1])]);
             let square = patch.seen_at_keypoint(&intrinsics, &cam_from_world, keypoint);
-            let surface = if ray_reaches_box(&square, &origin, &dir) {
+            // A point at infinity has no surface, and its centre is a
+            // direction, which the reach test would read as a position.
+            let surface = if patch.w != 0.0 && ray_reaches_box(&square, &origin, &dir) {
                 observation_surface(view, patch, k)
             } else {
                 None

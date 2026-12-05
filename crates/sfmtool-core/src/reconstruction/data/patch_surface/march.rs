@@ -13,7 +13,6 @@
 //! shader's lines that this function follows; a change to one is a change to
 //! the other.
 
-use nalgebra::Vector3;
 use sfmtool_sfmr_format::{decode_patch_height, PATCH_HEIGHT_EXCLUDED};
 
 #[cfg(doc)]
@@ -50,58 +49,6 @@ pub(crate) fn mirrored_patch_codes(codes: &[i8]) -> Vec<i8> {
         .collect()
 }
 
-/// [`march_patch_surface`] for a ray in `f64` patch coordinates from any
-/// distance: the `σ` of the hit along `origin + σ · direction`, or `None`
-/// where the ray misses.
-///
-/// The `f32` march rounds a far origin, so the ray is first met with the box
-/// `[-1, 1]² × height_range` in `f64`, and the march starts where it enters
-/// the box, with the direction scaled to cross the box in about one unit of
-/// its parameter. Every caller that marches from a camera goes through this:
-/// `sfm render-patches`, a measurement endpoint and Track View's hover view.
-pub(crate) fn march_patch_surface_f64(
-    codes: &[i8],
-    resolution: usize,
-    origin: Vector3<f64>,
-    direction: Vector3<f64>,
-    height_range: (f64, f64),
-) -> Option<f64> {
-    let (lo, hi) = height_range;
-    let mut s_in = 0.0f64;
-    let mut s_out = f64::INFINITY;
-    for (k, (a, b)) in [(-1.0, 1.0), (-1.0, 1.0), (lo, hi)].into_iter().enumerate() {
-        if direction[k] == 0.0 {
-            if origin[k] < a || origin[k] > b {
-                return None;
-            }
-            continue;
-        }
-        let (t1, t2) = (
-            (a - origin[k]) / direction[k],
-            (b - origin[k]) / direction[k],
-        );
-        s_in = s_in.max(t1.min(t2));
-        s_out = s_out.min(t1.max(t2));
-    }
-    if s_out.partial_cmp(&s_in) != Some(std::cmp::Ordering::Greater) {
-        return None;
-    }
-    let entry = origin + s_in * direction;
-    let scale = (s_out - s_in).min(4.0 / direction.norm());
-    if !(scale.is_finite() && scale > 0.0) {
-        return None;
-    }
-    let step = direction * scale;
-    let sigma = march_patch_surface(
-        codes,
-        resolution,
-        [entry.x as f32, entry.y as f32, entry.z as f32],
-        [step.x as f32, step.y as f32, step.z as f32],
-        (lo as f32, hi as f32),
-    )?;
-    Some(s_in + f64::from(sigma) * scale)
-}
-
 /// Where the ray `origin + σ · direction` first passes from above a patch's
 /// surface to on or below it, as `σ`, or `None` where it does not within the
 /// box `[-1, 1]² × [height_range.0, height_range.1]`.
@@ -128,9 +75,16 @@ pub(crate) fn march_patch_surface_f64(
 /// one is excluded.
 ///
 /// `None` also where `codes` is not `resolution²` long, `resolution` is `0`,
-/// a coordinate is not finite or the range is empty or `NaN`. The arithmetic is `f32`, the shader's, so a caller passes an origin
-/// near the box (on its face, as the shader does) rather than a far camera,
-/// whose coordinates `f32` would round.
+/// a coordinate is not finite or the range is empty or `NaN`.
+///
+/// The arithmetic is `f32`, the shader's. A caller transforms the ray into
+/// patch coordinates in `f64` and passes the camera itself as the origin: a
+/// camera 10 to 1000 half-extents from the patch has coordinates `f32` rounds
+/// by at most about `6·10⁻⁵` half-extents, far below a texel's `2 / R`, and the
+/// march clips the ray to the box itself. A unit direction keeps `σ` a
+/// distance in half-extents, about as large as the origin's coordinates.
+/// The rounding grows with the distance: from about `10⁴` half-extents it can
+/// move a hit by more than a texel, or turn a ray between hit and miss.
 ///
 /// ```
 /// use sfmtool_core::reconstruction::march_patch_surface;

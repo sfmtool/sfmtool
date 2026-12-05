@@ -48,7 +48,7 @@ pub use triangulation::retriangulate::{
     RetriangulateOutcome, RetriangulateReport, RetriangulateWhich, RetriangulatedPoint,
 };
 
-pub(crate) use data::{march_patch_surface_f64, mirrored_patch_codes, MARCH_BOX_PADDING};
+pub(crate) use data::{mirrored_patch_codes, MARCH_BOX_PADDING};
 
 pub use edited::{
     EditError, EditedReconstruction, PointMap, PointRecord, PointView, RecordObservation, RowMap,
