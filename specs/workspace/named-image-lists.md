@@ -402,8 +402,8 @@ way, and votes only on the cluster members on them
 ([estimate-intrinsics-command.md](../cli/reconstruction/estimate-intrinsics-command.md#selecting-images)).
 The rules for telling a name from a range and the errors are in
 [`../cli/README.md`](../cli/README.md#the-shared--r--range-option). `sfm
-pick-images --write-list NAME` writes the frames it chooses as a list with
-`write_lists`, one entry per sequence and sensor
+pick-images` writes the frames it chooses as a list with `write_lists`, named
+`picked` or by `--write-list NAME`, one entry per sequence and sensor
 ([pick-images-command.md](../cli/image-feature/pick-images-command.md#writing-the-list)).
 
 ## Rust API
