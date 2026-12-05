@@ -96,12 +96,15 @@ impl OrientedPatch {
     /// // A 2 × 2 field lifted by half a half-extent everywhere.
     /// let h = encode_patch_height(0.5).unwrap();
     /// let heights = PatchSurfaceHeights::from_codes(&[h; 4], 2).unwrap();
-    /// // Straight down from z = 3 at x = 0.1: the surface is at z = 0.25.
+    /// // Straight down from z = 3 at x = 0.1: the surface is at z = 0.5 h,
+    /// // the half-extent 0.5 times the height h the code decodes to.
+    /// let h = heights.texel_height(0).unwrap();
     /// let down = Vector3::new(0.0, 0.0, -1.0);
     /// let met = patch
     ///     .meet_surface(&heights, &Point3::new(0.1, 0.0, 3.0), &down, SurfaceSide::Above)
     ///     .unwrap();
-    /// assert!((met.distance - 2.75).abs() < 1e-3);
+    /// assert!((met.distance - (3.0 - 0.5 * h)).abs() < 1e-5);
+    /// assert!((met.height - h).abs() < 1e-5);
     /// assert!((met.patch_coords[0] - 0.2).abs() < 1e-6);
     /// // From the front, the underside is not met.
     /// let up = -down;
