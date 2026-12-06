@@ -49,7 +49,7 @@ pub(crate) fn parse_patch_window(window: &str, sigma: f64) -> PyResult<PatchWind
 /// and the three sampler names render every view with that sampler. The
 /// companion to [`parse_patch_window`]: every binding that takes a `window`
 /// takes a `sampler` beside it.
-pub(super) fn parse_sampler(sampler: &str) -> PyResult<SamplerChoice> {
+pub(crate) fn parse_sampler(sampler: &str) -> PyResult<SamplerChoice> {
     match sampler {
         "per_view" => Ok(SamplerChoice::per_view()),
         "bilinear" => Ok(Sampler::Bilinear.into()),

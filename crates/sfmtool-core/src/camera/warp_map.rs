@@ -522,9 +522,67 @@ impl WarpMap {
             return Self::from_patch(patch, camera, cam_from_world, resolution);
         };
         let r = resolution.max(1);
-        let [origin, col_step, row_step] = patch_grid_rays(patch, cam_from_world, r);
         let same_grid = surface.resolution() == r as usize;
         let step = 2.0 / r as f64;
+        Self::displaced(patch, normal_step, camera, cam_from_world, r, |row, col| {
+            if same_grid {
+                surface.texel_height(row * r as usize + col)
+            } else {
+                let s = (col as f64 + 0.5) * step - 1.0;
+                let t = 1.0 - (row as f64 + 0.5) * step;
+                surface.height_at(s, t).map(|(h, _)| h)
+            }
+        })
+    }
+
+    /// [`Self::from_patch_surface`] at given heights: an `r × r` map whose
+    /// pixel `(col, row)` samples `C + s·u + t·v + h·e·n` with `h` the height
+    /// `heights[row · r + col]` holds, in half-extents along the normal, and
+    /// is off the surface where that height is `NaN`. `r` is the square root
+    /// of `heights.len()`; heights need not lie in the `.sfmr` codes' range,
+    /// so a reading can render a texel at its stored height plus any offset.
+    /// A point at infinity has no height along its normal, so its map
+    /// differs from [`Self::from_patch`]'s only off the surface; a patch whose
+    /// frame gives no normal, or `heights` whose length is not a square,
+    /// returns `None`.
+    pub(crate) fn from_patch_texel_heights(
+        patch: &OrientedPatch,
+        heights: &[f64],
+        camera: &CameraIntrinsics,
+        cam_from_world: &RigidTransform,
+    ) -> Option<Self> {
+        let r = heights.len().isqrt();
+        if r == 0 || r * r != heights.len() {
+            return None;
+        }
+        let normal_step = if patch.w == 0.0 {
+            Vector3::zeros()
+        } else {
+            surface_normal_step(patch, cam_from_world)?
+        };
+        Some(Self::displaced(
+            patch,
+            normal_step,
+            camera,
+            cam_from_world,
+            r as u32,
+            |row, col| Some(heights[row * r + col]).filter(|h| !h.is_nan()),
+        ))
+    }
+
+    /// The `r × r` map whose pixel `(row, col)` samples the patch's point at
+    /// its `(s, t)` moved by `height(row, col)` steps of `normal_step`, the
+    /// camera-frame displacement of one half-extent along the normal; off the
+    /// surface where `height` is `None`.
+    fn displaced(
+        patch: &OrientedPatch,
+        normal_step: Vector3<f64>,
+        camera: &CameraIntrinsics,
+        cam_from_world: &RigidTransform,
+        r: u32,
+        height: impl Fn(usize, usize) -> Option<f64>,
+    ) -> Self {
+        let [origin, col_step, row_step] = patch_grid_rays(patch, cam_from_world, r);
         let n = r as usize * r as usize;
         let mut data = vec![f32::NAN; 2 * n];
         let mut off_surface = vec![false; n];
@@ -533,14 +591,7 @@ impl WarpMap {
             let row_origin = origin + row_step * row as f64;
             for col in 0..r as usize {
                 let k = row * r as usize + col;
-                let height = if same_grid {
-                    surface.texel_height(k)
-                } else {
-                    let s = (col as f64 + 0.5) * step - 1.0;
-                    let t = 1.0 - (row as f64 + 0.5) * step;
-                    surface.height_at(s, t).map(|(h, _)| h)
-                };
-                let Some(height) = height else {
+                let Some(height) = height(row, col) else {
                     off_surface[k] = true;
                     continue;
                 };
