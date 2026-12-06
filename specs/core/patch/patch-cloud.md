@@ -1109,9 +1109,10 @@ pixel shows them.
   may be seen at any pixel, so every such patch is marched in one pass over
   the canvas that unprojects each pixel's ray once for all of them.
 - **The march.** Each ray is taken into the patch's coordinates by the inverse
-  of the frame `[u, v, e·n]`, scaled by `patch_scale`, clipped to the box in
-  `f64`, and marched from where it enters with
-  [`march_patch_surface`](../reconstruction/patch-surface.md#marching-a-ray-through-the-surface).
+  of the frame `[u, v, e·n]`, scaled by `patch_scale`, and moved to where it
+  enters the box, both in `f64`, and marched from there with
+  [`march_patch_surface`](../reconstruction/patch-surface.md#marching-a-ray-through-the-surface)
+  in `f32`, its direction a unit vector.
   With `color`, a texel whose bitmap alpha is `0` is a hole the ray passes
   through, as it is in the viewer; without it only the excluded texels are.
   With `both_sides`, the surface mirrored through `h = 0` is marched too, and

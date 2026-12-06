@@ -465,9 +465,14 @@ It is the CPU copy of SfM Explorer's `fs_surface`, in that shader's `f32`
 arithmetic step for step
 ([gui/patch-rendering.md § Measured patch surfaces](../../gui/patch-rendering.md#measured-patch-surfaces)),
 so a render on the CPU and the viewer draw the same surface; the viewer's
-`march_tests.rs` pins the shader's lines it follows. Since its arithmetic is
-`f32`, a caller starts the ray near the box, as the shader starts it on the
-box's face, rather than at a far camera whose coordinates `f32` would round.
+`march_tests.rs` pins the shader's lines it follows. The march runs in `f32`
+from the box: a caller on the CPU takes the ray into patch coordinates in
+`f64` and moves its origin to where it enters the box
+`[−1, 1]² × height_range`, padded, in `f64` (the crate-private
+`ray_box_entry`), as the shader starts the ray on the box's face, so a hit's
+precision does not depend on how far the camera is. With a unit direction,
+`σ` is a distance in half-extents from that entry. This split may be
+revisited when tuning performance.
 Core's tests check it against `height_at` walked in steps of `10⁻⁴` along
 hundreds of rays over random fields, with and without excluded texels.
 
@@ -500,10 +505,9 @@ impl OrientedPatch {
 ```
 
 `surface_point` is `C + s·u + t·v + h·e·n`. `meet_surface` takes the ray into
-the patch's coordinates, meets it with the box in `f64` and marches from
-where it enters, as `sfm render-patches` does, through the one crate-private
-`march_patch_surface_f64`; `Below` marches the surface mirrored through
-`h = 0`. Both answer `None` for a point at infinity, whose surface has no
+the patch's coordinates in `f64`, moves it to the box entry and marches it
+from there with `march_patch_surface`, as `sfm render-patches` does; `Below` marches the
+surface mirrored through `h = 0`. Both answer `None` for a point at infinity, whose surface has no
 height. A measurement endpoint reads a pixel onto a measured surface with it
 ([measurement-endpoint.md § On a measured patch surface](measurement-endpoint.md#on-a-measured-patch-surface)),
 and so do SfM Explorer's 3D view, for the spot under the pointer on a drawn
