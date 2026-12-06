@@ -24,6 +24,9 @@ use crate::patches::args::parse_sampler;
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::ProgressCounter;
 
+/// One `f32` column of a reading.
+type FloatColumn = fn(&TexelHeightReading) -> &[f32];
+
 /// The Python exception for `e`.
 fn to_py_err(e: TexelHeightError) -> PyErr {
     let message = e.to_string();
@@ -165,7 +168,7 @@ impl PySfmrReconstruction {
         let point_ids: Vec<usize> = readings.iter().map(|(p, _)| *p).collect();
         let out = PyDict::new(py);
         out.set_item("points", read_only(ints(&point_ids).into_pyarray(py)))?;
-        let floats: [(&str, fn(&TexelHeightReading) -> &[f32]); 5] = [
+        let floats: [(&str, FloatColumn); 5] = [
             ("offsets", |x| &x.offsets),
             ("residuals", |x| &x.residuals),
             ("base_residuals", |x| &x.base_residuals),
