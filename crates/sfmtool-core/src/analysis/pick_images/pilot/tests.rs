@@ -63,3 +63,78 @@ fn the_outcome_serializes_with_its_bound() {
         serde_json::json!({"status": "wide_spread", "max_pool_spread": 0.35})
     );
 }
+
+/// A vote on `frames` frames with outcome `outcome`, a pinhole verdict at
+/// focal 1222.34 px and pool spread 0.1237 where the outcome has a
+/// consensus, and `n_pool` pooled votes.
+fn vote(frames: usize, outcome: PilotOutcome, n_pool: usize) -> PilotVote {
+    let consensus = matches!(
+        outcome,
+        PilotOutcome::Used | PilotOutcome::WideSpread { .. }
+    );
+    PilotVote {
+        frames: (0..frames).collect(),
+        frames_read: frames,
+        features: 0,
+        clusters: 0,
+        camera_model: consensus.then_some("Pinhole"),
+        confirmed: None,
+        focal_px: consensus.then_some(1222.34),
+        pool_spread: consensus.then_some(0.1237),
+        n_pool,
+        n_epipolar: n_pool,
+        n_rotation: 0,
+        outcome,
+        seconds: 0.5,
+    }
+}
+
+#[test]
+fn the_vote_message_names_the_sequence_and_says_what_the_vote_found() {
+    let used = vote(30, PilotOutcome::Used, 40);
+    assert_eq!(
+        vote_message(&used, "frames/walk1_%04d.jpg"),
+        "pilot vote on frames/walk1_%04d.jpg: pinhole camera, focal 1222.3 px, pool spread \
+         0.124, from 30 frames; the local density term measures with it"
+    );
+    let wide = vote(
+        30,
+        PilotOutcome::WideSpread {
+            max_pool_spread: MAX_POOL_SPREAD,
+        },
+        40,
+    );
+    assert_eq!(
+        vote_message(&wide, "a_%03d.png"),
+        "pilot vote on a_%03d.png: pinhole camera, focal 1222.3 px, pool spread 0.124, from \
+         30 frames; the pool spread is above 0.35, so the local density term is off"
+    );
+    for (n_pool, votes) in [(1, "1 pooled vote"), (0, "0 pooled votes")] {
+        assert_eq!(
+            vote_message(&vote(8, PilotOutcome::NoConsensus, n_pool), "a_%03d.png"),
+            format!(
+                "pilot vote on a_%03d.png: no consensus from 8 frames ({votes}), so the local \
+                 density term is off"
+            )
+        );
+    }
+    let few = vote(2, PilotOutcome::TooFewFrames { min_frames: 3 }, 0);
+    assert_eq!(
+        vote_message(&few, "a_%03d.png"),
+        "pilot vote on a_%03d.png: the pilot walk chose 2 frames, and a vote needs at least \
+         3, so the local density term is off"
+    );
+}
+
+#[test]
+fn the_vote_message_names_a_fisheye_verdict_and_whether_it_is_confirmed() {
+    let fisheye = |confirmed| PilotVote {
+        camera_model: Some("EquidistantFisheye"),
+        confirmed: Some(confirmed),
+        ..vote(30, PilotOutcome::Used, 40)
+    };
+    assert!(vote_message(&fisheye(true), "a")
+        .starts_with("pilot vote on a: equidistant fisheye camera, focal 1222.3 px"));
+    assert!(vote_message(&fisheye(false), "a")
+        .starts_with("pilot vote on a: unconfirmed equidistant fisheye camera, focal 1222.3 px"));
+}

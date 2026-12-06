@@ -21,6 +21,7 @@ use crate::geometry::estimate_intrinsics::{
 };
 use crate::geometry::focal_vote::{CameraModel, FocalVoteOptions};
 use crate::progress::Progress;
+use crate::progress_info;
 
 /// How many frames the pilot walk chooses before the vote.
 pub(super) const PILOT_FRAMES: usize = 30;
@@ -137,19 +138,75 @@ pub(super) fn verdict_camera(
     }
 }
 
-/// Run the pilot vote of sequence `sequence`, of `len` frames: walk it
-/// without the local density term until it has chosen [`PILOT_FRAMES`]
-/// frames, cluster the first [`PILOT_MAX_FEATURES`] features of each, and
-/// vote with the camera-model columns chosen by the evidence. Returns the
-/// pilot's report and the camera the walk measures with, `None` when the
-/// outcome is not [`PilotOutcome::Used`].
+/// The camera model of a vote's verdict, in words: `pinhole` for a pinhole
+/// verdict or none, and `equidistant fisheye` or `unconfirmed equidistant
+/// fisheye` for a fisheye verdict.
+fn model_words(vote: &PilotVote) -> &'static str {
+    match (vote.camera_model, vote.confirmed) {
+        (Some("EquidistantFisheye"), Some(false)) => "unconfirmed equidistant fisheye",
+        (Some("EquidistantFisheye"), _) => "equidistant fisheye",
+        _ => "pinhole",
+    }
+}
+
+/// What the pilot vote of the sequence whose first pattern is `pattern`
+/// found, in one line: the message [`pilot_vote`] emits when the vote
+/// finishes. It names the sequence, the vote's camera and how many frames
+/// were voted on, and says whether the local density term measures with the
+/// camera.
+pub(super) fn vote_message(vote: &PilotVote, pattern: &str) -> String {
+    let frames = vote.frames.len();
+    let camera = |focal_px: f64, pool_spread: f64| {
+        format!(
+            "{} camera, focal {focal_px:.1} px, pool spread {pool_spread:.3}, from {frames} frames",
+            model_words(vote)
+        )
+    };
+    let found = match (vote.outcome, vote.focal_px, vote.pool_spread) {
+        (PilotOutcome::Used, Some(focal_px), Some(pool_spread)) => format!(
+            "{}; the local density term measures with it",
+            camera(focal_px, pool_spread)
+        ),
+        (PilotOutcome::WideSpread { max_pool_spread }, Some(focal_px), Some(pool_spread)) => {
+            format!(
+                "{}; the pool spread is above {max_pool_spread}, so the local density term is off",
+                camera(focal_px, pool_spread)
+            )
+        }
+        (PilotOutcome::TooFewFrames { min_frames }, _, _) => format!(
+            "the pilot walk chose {frames} frames, and a vote needs at least {min_frames}, so \
+             the local density term is off"
+        ),
+        // No consensus. `Used` and `WideSpread` are judged only where the
+        // vote has a consensus focal, and so a pool spread.
+        _ => format!(
+            "no consensus from {frames} frames ({} pooled vote{}), so the local density term \
+             is off",
+            vote.n_pool,
+            if vote.n_pool == 1 { "" } else { "s" }
+        ),
+    };
+    format!("pilot vote on {pattern}: {found}")
+}
+
+/// Run the pilot vote of sequence `sequence`, of `len` frames, whose first
+/// pattern is `pattern`: walk it without the local density term until it has
+/// chosen [`PILOT_FRAMES`] frames, cluster the first [`PILOT_MAX_FEATURES`]
+/// features of each, and vote with the camera-model columns chosen by the
+/// evidence. All of it runs in the phase `pilot vote`, which ends with an info
+/// message saying what the vote found ([`vote_message`]). Returns the pilot's
+/// report and the camera the walk measures with, `None` when the outcome is
+/// not [`PilotOutcome::Used`].
 pub(super) fn pilot_vote(
     frames: &mut Frames,
     sequence: usize,
+    pattern: &str,
     len: usize,
     options: &PickImagesOptions,
     progress: &Progress,
 ) -> Result<(PilotVote, Option<CameraIntrinsics>), PickImagesError> {
+    let phase = progress.phase("pilot vote");
+    let progress: &Progress = &phase;
     let read_before = frames.read_count(sequence);
     let walked = walk_sequence(
         frames,
@@ -208,6 +265,7 @@ pub(super) fn pilot_vote(
             ));
         }
     }
+    progress_info!(progress, "{}", vote_message(&vote, pattern));
     Ok((vote, camera))
 }
 

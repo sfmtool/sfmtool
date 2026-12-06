@@ -372,10 +372,10 @@ def _run(
         PickImagesInputError,
         capture_sequences,
         collect_sequences,
-        echo_frames_read,
         extract_every_frame,
         find_rigs,
         list_entries,
+        walk_event_echo,
     )
     from .._pick_images_report import (
         density_term_plan_line,
@@ -384,10 +384,10 @@ def _run(
         slice_suggestion,
         time_lines,
     )
-    from .._sfmtool import ProgressCounter
     from .._sfmtool.analysis import pick_images as walk
     from .._sfmtool.workspace import NamedImageLists
     from .._workspace import load_workspace_config
+    from ..progress import Progress
     from ..sift.extract import SiftExtractionError
 
     try:
@@ -460,11 +460,12 @@ def _run(
         command_times["extracting_first_seconds"] = time.monotonic() - extracting
         click.echo("")
         source = {}
-    counter = ProgressCounter()
     picking = time.monotonic()
+    # Each message the walk reports, the pilot vote's among them, is printed
+    # as it arrives, and how many frames it has read every 10 seconds.
+    progress = Progress(on_event=walk_event_echo(click.echo))
     try:
-        with echo_frames_read(counter, click.echo):
-            report = walk(capture, progress=counter, **source, **options)
+        report = walk(capture, progress=progress, **source, **options)
     except (ValueError, OverflowError, OSError) as e:
         # An option too large for the binding is an OverflowError whose note
         # names the option.

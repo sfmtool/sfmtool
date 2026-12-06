@@ -22,9 +22,8 @@ specs/cli/image-feature/pick-images-command.md.
 """
 
 import os
-import threading
+import time
 from collections.abc import Callable, Iterable
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -493,24 +492,39 @@ def extract_every_frame(capture, config: dict) -> list[set[int]]:
     return written
 
 
-@contextmanager
-def echo_frames_read(progress, echo: Callable[[str], None], interval: float = 10.0):
-    """While the body runs, echo every `interval` seconds how many frames the
-    walk has read so far, from the `ProgressCounter` it sets, from a thread of
-    its own: the walk runs with the GIL released."""
-    stop = threading.Event()
+def walk_event_echo(
+    echo: Callable[[str], None],
+    interval: float = 10.0,
+    clock: Callable[[], float] = time.monotonic,
+) -> Callable:
+    """The `on_event` handler of the walk's `sfmtool.progress.Progress`: it
+    echoes each message as it arrives, the pilot vote's among them, a warning
+    marked as one, and, at the first event after each `interval` seconds from
+    when it is made, how many frames the walk has read so far, as the walk's
+    `frames` counts give it. The walk reports an event at least every 50 ms
+    while it waits on the extraction, and after each wait and each pair it
+    matches, so the frames line comes about every `interval` seconds."""
+    from .progress import Event
 
-    def loop():
-        while not stop.wait(interval):
-            echo(f"  ... {progress.value} frames read so far")
+    read = 0
+    next_line = clock() + interval
 
-    thread = threading.Thread(target=loop, daemon=True)
-    thread.start()
-    try:
-        yield
-    finally:
-        stop.set()
-        thread.join()
+    def on_event(event) -> None:
+        nonlocal read, next_line
+        match event:
+            case Event.Message(level="warn", text=text):
+                echo(f"  warning: {text}")
+            case Event.Message(text=text):
+                echo(f"  {text}")
+            case Event.Count(done=done, unit="frames"):
+                read = done
+        now = clock()
+        if now >= next_line:
+            echo(f"  ... {read} frames read so far")
+            while next_line <= now:
+                next_line += interval
+
+    return on_event
 
 
 def _range_pieces(numbers: list[int]) -> list:

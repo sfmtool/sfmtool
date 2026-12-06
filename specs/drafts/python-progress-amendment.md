@@ -11,13 +11,15 @@ enum; the pilot vote's live message and the end report's pilot line both
 stay; detail is set by whoever builds the `Progress`; a cancelled `Progress`
 is not reused; a short call runs on the calling thread; and event names take
 the event's lifetime rather than living for the process. The design is
-otherwise not decided, and one question is open at the end. Steps 1 and 2 of
+otherwise not decided, and one question is open at the end. Steps 1 to 3 of
 the [steps](#steps) are built: event names take the event's lifetime
 ([§ "Names that live as long as the event"](#names-that-live-as-long-as-the-event)),
 and the type itself, `sfmtool.progress`, is described in the standing spec
 [python-progress.md](../python-progress.md), with the choices made while
-building it in [§ "Decided while building the type"](#decided-while-building-the-type).
-No binding takes it yet; steps 3 to 6 move them onto it.
+building it in [§ "Decided while building the type"](#decided-while-building-the-type);
+and `pick_images` takes it, with the choices made while building that in
+[§ "Decided while building `pick_images`"](#decided-while-building-pick_images).
+Steps 4 to 6 move the other bindings onto it.
 Amends
 [python-progress.md](../python-progress.md),
 [gui/operation-progress.md § "Through the Python bindings"](../gui/operation-progress.md#through-the-python-bindings),
@@ -254,6 +256,13 @@ is closest to "Python does what Rust does":
 
 ### Example: `sfm pick-images`
 
+*Built* (step 3), as below but where
+[§ "Decided while building `pick_images`"](#decided-while-building-pick_images)
+says otherwise; the command's behaviour is described in
+[cli/image-feature/pick-images-command.md § Extraction](../cli/image-feature/pick-images-command.md#extraction)
+and the walk's in
+[core/analysis/pick-images.md § The pilot vote](../core/analysis/pick-images.md#the-pilot-vote).
+
 The walk opens a phase `pilot vote` for each sequence it votes on and, when
 the vote finishes, emits an info message saying what it found (§ "Steps",
 step 3, adds both to core). The message is worded in Rust and printed while
@@ -299,6 +308,49 @@ flag, in
 [`source.rs`](../../crates/sfmtool-core/src/analysis/pick_images/source.rs)),
 so a background thread reading `progress.collected().count()` would see
 the same number.
+
+### Decided while building `pick_images`
+
+Step 3 chose, where the example above was silent or did not fit, what is
+closest to "Python does what Rust does":
+
+1. **The message names its sequence.** With several sequences the example's
+   `pilot vote: ...` would not say which sequence voted. Rust names a
+   sequence in its errors by its first pattern, which is also the name the
+   command prints for a sequence of single images, so the message reads
+   `pilot vote on frames/walk1_%04d.jpg: ...`. It is worded for each outcome
+   and ends with whether the local density term measures with the camera, or
+   why not, as the report's outcome does: `...; the local density term
+   measures with it`, `...; the pool spread is above 0.35, so the local
+   density term is off`, `no consensus from 8 frames (1 pooled vote), so
+   ...`, `the pilot walk chose 2 frames, and a vote needs at least 3, so ...`.
+   The words are made by `vote_message` in `pilot.rs`, which the core tests
+   check for each outcome.
+2. **The phase holds the whole pilot**, its walk and its vote, and the
+   message is emitted inside it, as it closes, so the phase log keeps the
+   message under the phase and the frames the pilot walk reads are counted
+   inside it.
+3. **`Watch::AtEvents`**, as the example's binding code has it. The walk
+   reports from the thread it runs on, after each wait and each pair and every
+   50 ms of a wait on the extraction workers, which report nothing to it, so
+   its events can run the signal handlers as `SignalWatch` did from the sink.
+   With an `on_event` handler, as the command passes, the walk runs on a
+   thread of its own and the calling thread runs the handlers every 50 ms.
+4. **The frames line keeps today's rate.** The example prints at a `frames`
+   count more than 10 seconds after the last line, starting from 0, so it
+   would print at the first count. The command printed its first line 10
+   seconds into the walk and one every 10 seconds after, from a thread of its
+   own. The handler, `walk_event_echo` in `_pick_images.py`, prints at the
+   first event of any kind after each 10 seconds from when the walk starts,
+   with the latest `frames` count: counts come only after a wait, while the
+   walk reports the value `source_frames_ended` every 50 ms during one, so
+   the line still comes about every 10 seconds while the workers extract. The
+   handler is a function of its own, given the clock, so its rate is tested
+   without waiting.
+5. **No `detailed` and no phase timings in the command.** The example passes
+   `detailed=timings`; the command has no option asking for them, and
+   § "The Python interface" leaves how a user asks for detail to the first
+   command that wants it. The handler ignores the phases.
 
 ## The Rust side
 
@@ -497,7 +549,7 @@ Python-visible sink* went with step 2, which built one.)
 
 **cli/image-feature/pick-images-command.md** and
 **core/analysis/pick-images.md** describe the `pilot vote` phase, its
-message, and the binding's `progress`.
+message, and the binding's `progress` (done in step 3).
 
 ## Steps
 
@@ -529,7 +581,9 @@ Each step is one pull request, and each leaves the tree consistent.
 3. **`pick_images`, the first user.** The core walk opens `pilot vote` and
    emits the vote's message; the binding takes a `Progress`; `sfm
    pick-images` prints events as they arrive. `ProgressCounter` leaves
-   `pick_images` only.
+   `pick_images` only. *Built*, as
+   [§ "Decided while building `pick_images`"](#decided-while-building-pick_images)
+   says.
 4. **The bindings that already run Ctrl+C**, one PR: `refine_normals`, whose
    core loop orders its counts as `PatchCounter` does, the photograph cache,
    `upgrade_workspace` and the `run_with_progress` users. `SignalWatch`,

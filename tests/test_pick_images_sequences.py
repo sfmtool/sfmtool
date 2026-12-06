@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """How `sfm pick-images` groups files into sequences, turns chosen frames
-into list entries and words the walk's swaps (`sfmtool._pick_images`,
-`sfmtool._pick_images_report`).
+into list entries, words the walk's swaps and prints the walk's events
+(`sfmtool._pick_images`, `sfmtool._pick_images_report`).
 
 The paths here need not exist: grouping reads names only.
 """
@@ -18,6 +18,7 @@ from sfmtool._pick_images import (
     collect_sequences,
     frame_field,
     list_entries,
+    walk_event_echo,
 )
 from sfmtool._pick_images_report import (
     density_term_plan_line,
@@ -27,6 +28,7 @@ from sfmtool._pick_images_report import (
     walk_lines,
 )
 from sfmtool.camrig.resolver import CamrigCamera, CamrigRig
+from sfmtool.progress import Event
 from sfmtool.reconstruction import RangeExpr
 
 ROOT = Path("/ws").absolute()
@@ -620,3 +622,40 @@ def test_the_time_breakdown_divides_the_command_s_thread():
         and line.endswith("3.50 s")
         for line in lines
     )
+
+
+def test_the_walk_s_messages_are_echoed_at_once_and_its_frames_read_every_interval():
+    lines = []
+    now = 100.0
+    on_event = walk_event_echo(lines.append, interval=10.0, clock=lambda: now)
+
+    def at(t: float, event) -> None:
+        nonlocal now
+        now = 100.0 + t
+        on_event(event)
+
+    frames = lambda done: Event.Count(done, None, "frames")  # noqa: E731
+    at(0.5, Event.Enter("walk", 0))
+    at(1.0, frames(3))
+    # A message is echoed as it arrives, a warning marked as one.
+    at(2.0, Event.Message("info", 2, "pilot vote on a_%03d.png: found"))
+    at(3.0, Event.Message("warn", 1, "something is off"))
+    assert lines == ["  pilot vote on a_%03d.png: found", "  warning: something is off"]
+    # The frames read at the first event 10 s after the start, of whatever
+    # kind, and not again until 20 s.
+    at(9.9, frames(7))
+    at(10.0, Event.Value("pairs_matched", 4.0))
+    at(12.0, frames(9))
+    at(19.0, Event.Value("source_frames_ended", 12.0))
+    assert lines[2:] == ["  ... 7 frames read so far"]
+    # A count of another unit is not the frames read; after a quiet stretch
+    # past several intervals one line comes, and the next at the next 10 s.
+    at(21.0, Event.Count(5, 8, "images"))
+    at(45.0, frames(30))
+    at(49.0, frames(31))
+    at(50.0, frames(32))
+    assert lines[3:] == [
+        "  ... 9 frames read so far",
+        "  ... 30 frames read so far",
+        "  ... 32 frames read so far",
+    ]

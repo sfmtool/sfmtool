@@ -34,6 +34,8 @@ use crate::progress::Progress;
 /// runs the pilot vote ([`super::PilotVote`]): the walk without the term until
 /// it has chosen 30 frames, a cluster match and focal vote on them, and the walk
 /// again from the first frame with the vote's camera when the vote is used.
+/// Each pilot runs in the phase `pilot vote` of `progress`, which ends with
+/// an info message naming the sequence and saying what the vote found.
 ///
 /// Every frame is read through `source`: [`pick_images`] waits on it for each
 /// frame just before reading the frame and, unless `options.prefetch` is
@@ -139,7 +141,9 @@ fn walk_all(
                 && options.pilot_vote
                 && options.max_density_gain > 1.0
             {
-                let (vote, camera) = pilot_vote(frames, s, len, options, &phase)?;
+                // A validated sequence has one pattern per sensor.
+                let pattern = sequence.patterns.first().map_or("", String::as_str);
+                let (vote, camera) = pilot_vote(frames, s, pattern, len, options, &phase)?;
                 (Some(vote), camera)
             } else {
                 (None, None)

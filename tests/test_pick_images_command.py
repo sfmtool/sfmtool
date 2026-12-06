@@ -187,6 +187,14 @@ def _assert_times(data: dict, output: str) -> None:
     )
 
 
+def _assert_pilot_message(output: str, message: str) -> None:
+    """The pilot vote's message `message` is printed once, as the vote
+    finishes: after the starting status, before the report of the walk."""
+    line = f"  {message}\n"
+    assert output.count(line) == 1, output
+    assert output.index("Result will ") < output.index(line) < output.index("\nWalk")
+
+
 def test_without_write_list_the_list_is_picked(pan_workspace: Path):
     before = _files(pan_workspace)
     result = _invoke(["pick-images", "frames", *FAST])
@@ -263,6 +271,12 @@ def test_json_report_and_reuse_of_sift_files(pan_workspace: Path):
         f"vote{'' if vote['n_pool'] == 1 else 's'})"
     )
     assert a["sequences"][0]["density_term"] == {"status": "off", "reason": "no_camera"}
+    pooled = f"{vote['n_pool']} pooled vote{'' if vote['n_pool'] == 1 else 's'}"
+    _assert_pilot_message(
+        first.output,
+        f"pilot vote on frames/pan_%03d.jpg: no consensus from {len(vote['frames'])} "
+        f"frames ({pooled}), so the local density term is off",
+    )
     assert a["named_image_list"]["name"] == "picked"
     assert len(a["frames_extracted"]) == len(a["frames"])
     assert all(a["frames_extracted"])
@@ -502,6 +516,12 @@ def test_photographs_below_the_match_floor_keep_every_frame(
         f"{vote['pool_spread']:.3f} is above 0.35 (pinhole, focal "
         f"{vote['focal_px']:.1f} px)" in result.output
     )
+    _assert_pilot_message(
+        result.output,
+        f"pilot vote on photos/seoul_bull_sculpture_%02d.jpg: pinhole camera, focal "
+        f"{vote['focal_px']:.1f} px, pool spread {vote['pool_spread']:.3f}, from 17 "
+        "frames; the pool spread is above 0.35, so the local density term is off",
+    )
     assert _resolve(workspace, "bull") == [
         f"photos/seoul_bull_sculpture_{n:02d}.jpg" for n in range(1, 18)
     ]
@@ -554,6 +574,12 @@ def test_a_sequence_with_no_camrig_takes_the_pilot_vote_s_camera(
         f"{vote['seconds']:.1f} s" in result.output
     )
     assert data["times"]["pilot_vote_seconds"] == vote["seconds"] > 0
+    _assert_pilot_message(
+        result.output,
+        f"pilot vote on {data['capture'][0]['patterns'][0]}: pinhole camera, focal "
+        f"{vote['focal_px']:.1f} px, pool spread {vote['pool_spread']:.3f}, from 26 "
+        "frames; the local density term measures with it",
+    )
     # The vote wrote nothing into the workspace: only .sift files, the list
     # and the report are new.
     added = _files(workspace) - before
@@ -569,7 +595,7 @@ def test_a_sequence_with_no_camrig_takes_the_pilot_vote_s_camera(
     )
     assert off.exit_code == 0, off.output
     assert "Local density term: off, --max-density-gain is 1" in off.output
-    assert "Pilot vote" not in off.output
+    assert "pilot vote" not in off.output.lower()
 
 
 def test_a_pilot_of_two_frames_runs_no_vote(tmp_path: Path, monkeypatch):
@@ -595,6 +621,11 @@ def test_a_pilot_of_two_frames_runs_no_vote(tmp_path: Path, monkeypatch):
     assert (
         "Local density term: off, the pilot walk chose 2 frames, and a vote "
         "needs at least 3" in result.output
+    )
+    _assert_pilot_message(
+        result.output,
+        "pilot vote on photos/seoul_bull_sculpture_%02d.jpg: the pilot walk chose 2 "
+        "frames, and a vote needs at least 3, so the local density term is off",
     )
 
 
@@ -880,7 +911,7 @@ def test_the_local_density_term_takes_a_camrig_camera_scaled_or_is_turned_off(
     )
     # The .camrig's camera is used, and no pilot vote runs.
     assert walk["pilot_vote"] is None
-    assert "Pilot vote" not in on.output
+    assert "pilot vote" not in on.output.lower()
 
     off = _invoke(
         ["pick-images", "frames", *FAST, "--max-density-gain", "1", "--force"]
@@ -933,6 +964,10 @@ def test_a_camrig_rig_covering_some_images_walks_them_beside_the_others(
         "cam_b/pan_%03d.jpg\n"
         "Result will be saved to named image list 'mixed'\n\n" in result.output
     )
+    # The ordinary sequence runs a pilot vote, and its message names it; the
+    # rig, with its .camrig's camera, runs none.
+    assert result.output.count("pilot vote on ") == 1
+    assert "  pilot vote on frames/pan_%03d.jpg: " in result.output
     data = json.loads((workspace / "r.json").read_text())
     assert [c["sensors"] for c in data["capture"]] == [None, CAMRIG_PATTERNS]
     assert [c["images"][0] for c in data["capture"]] == [

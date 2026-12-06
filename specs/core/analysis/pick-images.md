@@ -200,10 +200,14 @@ possible. `Cancelled` is a set cancel flag. No caller input panics
 
 **A `Progress`.** A walk over a long video runs for minutes, mostly in
 extraction. `pick_images` opens the phase `walk`, reports
-the count of frames read after each wait on the source,
+the count of frames read after each wait on the source, the one count it
+reports, in the unit `frames`,
 reports the count of pairs matched as the value `pairs_matched` after each
 pair, and checks for cancellation before every wait and every pair it
-matches. A wait that blocks reads the cancel flag and reports the value
+matches. Inside `walk`, each pilot vote runs in a phase `pilot vote`, which
+ends with an info message saying what the vote found
+([The pilot vote](#the-pilot-vote)), so a caller that prints messages as
+they arrive shows the vote's result while the walk goes on. A wait that blocks reads the cancel flag and reports the value
 `source_frames_ended` every 50 ms, so a cancellation stops it within that
 time and a caller whose sink checks for a signal, as the binding's does, sees
 one while the workers extract
@@ -788,6 +792,26 @@ A wrong focal changes how many frames the term adds, not whether the frames
 it keeps follow the capture: the walk still holds every step to the band and
 the match floor.
 
+**What the walk says of it.** The pilot, its walk and its vote, runs in the
+phase `pilot vote` of the walk's `Progress`, inside the phase `walk`. When
+the vote is judged, the phase ends with an info message
+(`vote_message` in [pilot.rs](../../../crates/sfmtool-core/src/analysis/pick_images/pilot.rs))
+that names the sequence by its first pattern, gives the verdict's camera
+model in words, its focal, its pool spread and the number of frames voted on,
+and says whether the local density term measures with the camera:
+
+```text
+pilot vote on frames/walk1_%04d.jpg: pinhole camera, focal 1222.3 px, pool spread 0.124, from 30 frames; the local density term measures with it
+pilot vote on a_%04d.jpg: pinhole camera, focal 1100.0 px, pool spread 0.512, from 30 frames; the pool spread is above 0.35, so the local density term is off
+pilot vote on a_%04d.jpg: no consensus from 8 frames (1 pooled vote), so the local density term is off
+pilot vote on a_%04d.jpg: the pilot walk chose 2 frames, and a vote needs at least 3, so the local density term is off
+```
+
+The model is `pinhole`, `equidistant fisheye` or `unconfirmed equidistant
+fisheye`. The message is the vote's result when it happens; the report's
+`PilotVote` is the record of it, which a caller reads at the end. A sequence
+that runs no pilot opens no such phase and says nothing of one.
+
 The pilot costs the extraction and matching of its walk, which the walk
 after it reuses where it takes the same steps, one cluster match of at most
 30 × 1,500 features and one focal vote. `PilotVote::seconds` is the wall
@@ -1078,19 +1102,44 @@ under the names `match_frame_pair` uses and the forest under the names
 one left out takes the Rust default; `max_density_gain` and `pilot_vote`
 are among them. It
 gives the pair options no camera, so its report's `essential_split` is `None`
-in every pair; a step's split is in its `density`. `progress`, a `ProgressCounter`, holds
-the count of frames read. The report is returned as a dict of plain values,
-the report's serde form, with `None` for a number that is not finite.
+in every pair; a step's split is in its `density`. `progress`, a
+`sfmtool.progress.Progress` ([python-progress.md](../../python-progress.md)),
+receives everything the walk reports through its `Progress`: the phases
+`walk` and `pilot vote`, the pilot's message, the count of frames read and the
+values `pairs_matched` and `source_frames_ended`. The report is returned as a
+dict of plain values, the report's serde form, with `None` for a number that
+is not finite.
 
-The GIL is released while the walk runs. Each progress event, so each pair
-matched, each wait and every 50 ms of a wait on the workers, takes it to run
-Python's signal handlers; a handler that raises, such as the
-`KeyboardInterrupt` of Ctrl+C, cancels the walk and stops its workers, and its
-exception is raised, whatever the walk returned: a handler can raise at an
-event after the walk's last check for cancellation, such as the end of the
-`walk` phase, and the walk then returns a report
+```python
+from sfmtool.progress import Event, Progress
+
+def show(event):
+    match event:
+        case Event.Message(text=text):
+            print(text)  # the pilot vote's message, as the vote finishes
+
+progress = Progress(on_event=show)
+report = pick_images([sequence], progress=progress)
+progress.collected().count()  # Count(done=<frames read>, unit="frames")
+```
+
+The binding runs the walk through `progress::run` with `Watch::AtEvents`
+([python-progress.md § How a binding takes it](../../python-progress.md#how-a-binding-takes-it)):
+the walk reports from the thread it runs on, each pair matched, each wait and
+every 50 ms of a wait on the workers, while the workers report nothing to it.
+The GIL is released while the walk runs. With no `Progress`, or one with no
+`on_event`, the walk runs on the calling thread and each event takes the GIL
+to run Python's signal handlers; with an `on_event`, the walk runs on a thread
+of its own, and the calling thread runs the signal handlers and delivers the
+events as they arrive, at least every 50 ms. A handler that raises, such as the
+`KeyboardInterrupt` of Ctrl+C, or an `on_event` that raises, cancels the walk
+and stops its workers, and its exception is raised, whatever the walk
+returned: a handler can raise at an event after the walk's last check for
+cancellation, such as the end of the `walk` phase, and the walk then returns
+a report
 ([python-bindings.md § Signal handlers during a run](../../python-bindings.md#signal-handlers-during-a-run)).
-A cancellation from anywhere else is `InterruptedError`.
+A cancellation from anywhere else, `progress.cancel()` among them, is
+`InterruptedError`.
 A `.sift` file that cannot be read is the `OSError` of
 [python-bindings.md § Format errors](../../python-bindings.md#format-errors),
 a folder that cannot be listed the `OSError` subclass for its kind, a missing
@@ -1210,10 +1259,15 @@ timers counted one moment, `pilot_vote_seconds` the vote's own, and the
 workers' figures; and a source that sleeps 25 ms before each frame, on one
 worker and with no prefetch, makes the walk's wait for frames at least the
 pilot's extraction and leaves the vote's time below that wait. A pilot of two frames, with no vote,
-reports 0 for its vote's time.
+reports 0 for its vote's time. A run of three sequences, one of eight frames
+that match nothing, whose vote reaches no consensus, one given a camera and
+one of two frames, opens a `pilot vote` phase inside `walk` for the first and
+the third, each ending with its vote's message naming its sequence, and says
+nothing of the second; at a maximum gain of 1 the run says nothing of a pilot.
 [pilot/tests.rs](../../../crates/sfmtool-core/src/analysis/pick_images/pilot/tests.rs)
 checks the outcome at the spread's bound and past it, the camera of each
-verdict, and the outcome's JSON form.
+verdict, the outcome's JSON form, and the vote's message for each outcome and
+for a fisheye verdict, confirmed and not.
 
 [source/tests.rs](../../../crates/sfmtool-core/src/analysis/pick_images/source/tests.rs)
 checks the extracting source on seoul_bull images, writing the files
@@ -1232,8 +1286,14 @@ every one of which stops.
 checks the bindings on a synthetic capture whose files are written first and
 read, a missing file, the options and the source options and their errors,
 a sequence's camera and the term's fields in the report,
-a `KeyboardInterrupt` delivered while the walk runs, a handler that raises
-after the walk's last check for cancellation, the exceptions of each
+the count of frames read and the phase `walk` in the `Progress`'s
+collector, a `KeyboardInterrupt` delivered while the walk runs under a
+`Progress` with no `on_event` and under one with one, a `Progress` cancelled
+from `on_event`, the events of a pilot reaching `on_event` on the calling
+thread (the phases `walk` and `pilot vote`, the message inside the second,
+naming the sequence, and the counts of frames read in order) and the phase
+log keeping the message, no pilot phase for a sequence given a camera, a
+handler that raises after the walk's last check for cancellation, the exceptions of each
 error, the capture classes, and the seoul_bull photographs extracted by the
 walk with the settings of a workspace that keeps 512 features an image, every
 one of which is kept, whose files

@@ -4,8 +4,9 @@
 //! The pilot vote: a sequence with no camera walked with the camera a focal
 //! vote on its first chosen frames finds, a camera given in its place, no
 //! pilot at a maximum gain of 1, and each reason the vote's camera is not
-//! used.
+//! used; and what the walk says of each pilot through its `Progress`.
 
+use std::sync::Mutex;
 use std::time::Duration;
 
 use super::capture::FOCAL;
@@ -13,8 +14,12 @@ use super::density::{
     assert_splits_are_those_of_a_second_match, camera, choices, panning, run_camera,
 };
 use super::*;
-use crate::analysis::pick_images::pilot::{verdict_camera, MAX_POOL_SPREAD, PILOT_FRAMES};
+use crate::analysis::pick_images::pilot::{
+    verdict_camera, vote_message, MAX_POOL_SPREAD, PILOT_FRAMES,
+};
+use crate::camera::CameraIntrinsics;
 use crate::geometry::focal_vote::CameraModel as VoteModel;
+use crate::progress::{Event, Level};
 
 /// The default options, whose pilot vote is on, with the match floor of
 /// [`options`].
@@ -203,4 +208,114 @@ fn a_pilot_of_too_few_frames_runs_no_vote() {
     assert_eq!(vote.frames, vec![0, 1]);
     assert_eq!((vote.features, vote.n_pool, vote.focal_px), (0, 0, None));
     assert_eq!(vote.seconds, 0.0);
+}
+
+/// What a run said through its `Progress` of its pilot votes: each
+/// `pilot vote` phase opened and closed, with its depth, and every message,
+/// with its level and depth.
+#[derive(Debug, PartialEq)]
+enum Said {
+    Enter(u8),
+    Leave(u8),
+    Message(Level, u8, String),
+}
+
+/// Walk `synths`, one sequence each with the first pattern and the camera of
+/// its entry of `named`, recording what the walk says of its pilot votes.
+fn said_of_pilots(
+    synths: &[&Synth],
+    named: &[(&str, Option<CameraIntrinsics>)],
+    options: &PickImagesOptions,
+) -> (PickImagesReport, Vec<Said>) {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let sequences: Vec<CaptureSequence> = synths
+        .iter()
+        .zip(named)
+        .enumerate()
+        .map(|(i, (synth, (pattern, camera)))| {
+            let mut sequence = synth.sequence(&dir.path().join(format!("seq{i}")));
+            sequence.patterns = vec![pattern.to_string()];
+            sequence.camera = camera.clone();
+            sequence
+        })
+        .collect();
+    let said = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        let said_now = match event {
+            Event::Enter {
+                phase: "pilot vote",
+                depth,
+            } => Said::Enter(depth),
+            Event::Leave {
+                phase: "pilot vote",
+                depth,
+                ..
+            } => Said::Leave(depth),
+            Event::Message { level, depth, text } => Said::Message(level, depth, text.to_string()),
+            _ => return,
+        };
+        said.lock().expect("not poisoned").push(said_now);
+    };
+    let mut source = SynthSource::new(synths, THREADS, Fault::None);
+    let report =
+        pick_images(&sequences, &mut source, options, &Progress::to(&sink)).expect("the walk runs");
+    (report, said.into_inner().expect("not poisoned"))
+}
+
+/// Each pilot vote runs in a `pilot vote` phase inside the walk's, and ends
+/// with a message naming its sequence and saying what it found; a sequence
+/// given a camera runs none and says nothing, and at a maximum gain of 1 no
+/// sequence does. The sequences are the cheapest that run a pilot: eight
+/// frames that match nothing, whose vote reaches no consensus, and two
+/// frames, too few for a vote.
+#[test]
+fn each_pilot_runs_in_its_phase_and_ends_with_a_message_naming_its_sequence() {
+    let mut junk = Synth::steady(43, 8, ONE_PERCENT);
+    for shot in &mut junk.shots {
+        shot.content = Content::Junk;
+    }
+    let two = Synth::steady(44, 2, ONE_PERCENT);
+    let given = Synth::steady(45, 3, ONE_PERCENT);
+    let synths = [&junk, &given, &two];
+    let named = [
+        ("junk_%04d.jpg", None),
+        ("given_%04d.jpg", Some(camera(1.0))),
+        ("two_%04d.jpg", None),
+    ];
+    let (report, said) = said_of_pilots(&synths, &named, &pilot_options());
+    let vote = |s: usize| {
+        report.sequences[s]
+            .pilot_vote
+            .as_ref()
+            .expect("a pilot ran")
+    };
+    assert_eq!(vote(0).outcome, PilotOutcome::NoConsensus);
+    assert!(report.sequences[1].pilot_vote.is_none());
+    assert_eq!(
+        vote(2).outcome,
+        PilotOutcome::TooFewFrames { min_frames: 3 }
+    );
+    // The walk's phase is at depth 0, each pilot's inside it at depth 1,
+    // and the message inside the pilot's at depth 2.
+    let info = |text: String| Said::Message(Level::Info, 2, text);
+    assert_eq!(
+        said,
+        vec![
+            Said::Enter(1),
+            info(vote_message(vote(0), "junk_%04d.jpg")),
+            Said::Leave(1),
+            Said::Enter(1),
+            info(vote_message(vote(2), "two_%04d.jpg")),
+            Said::Leave(1),
+        ]
+    );
+    assert!(vote_message(vote(0), "junk_%04d.jpg").contains("no consensus from 8 frames"));
+
+    let one = PickImagesOptions {
+        max_density_gain: 1.0,
+        ..pilot_options()
+    };
+    let (report, said) = said_of_pilots(&[&two], &named[2..], &one);
+    assert!(report.sequences[0].pilot_vote.is_none());
+    assert_eq!(said, vec![]);
 }
