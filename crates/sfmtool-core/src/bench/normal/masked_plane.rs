@@ -41,7 +41,9 @@ use crate::progress::Progress;
 use crate::reconstruction::edited::EditedReconstruction;
 use sfmtool_sfmr_format::pack_visibility_bits;
 
-use super::super::evaluate::{check_observation_views, check_views, evaluate_rendering_bitmap};
+use super::super::evaluate::{
+    check_observation_views, check_views, evaluate_rendering_bitmap, seed_of,
+};
 use super::super::fit::FitOptions;
 use super::super::patch_surface::{stored_frame, TrackPatchSurface};
 use super::super::steps::tilt_patch;
@@ -637,16 +639,20 @@ fn masked_plane(
     };
     let mut measuring = cells.map(|cells| {
         let surface = cells.cell_surface();
-        (cells, surface)
+        let extended = cells.extended(&surface);
+        (cells, surface, extended)
     });
     let centre = measuring
         .as_ref()
-        .and_then(|(cells, surface)| cells.centre_plane(surface));
+        .and_then(|(cells, surface, _)| cells.centre_plane(surface));
     // The surface's normal at the centre where its slope there is
     // significant; otherwise the answer, the slope taken out of the surface.
     let turn_to = measuring
         .as_mut()
-        .and_then(|(cells, surface)| cells.centre_normal(surface, centre))
+        .and_then(|(cells, surface, extended)| {
+            cells.centre_normal(extended, centre);
+            cells.centre_normal(surface, centre)
+        })
         .map_or(answer, |normal| {
             if normal.dot(&given) < 0.0 {
                 -normal
@@ -690,12 +696,16 @@ fn masked_plane(
         (None, _) => None,
         (Some(_), None) if too_few_cells => Some(Err(surface::NoSurface::TooFewCells)),
         (Some(_), None) => Some(Err(surface::NoSurface::CellsNotRead)),
-        (Some(resolution), Some((cells, cell_surface))) => {
+        (Some(resolution), Some((cells, cell_surface, extended))) => {
             let (tilted, _) = tilt_patch(track, edited, turn_to)?;
+            let frame = patch_frame_of(&tilted);
+            // The extended cells' texels give the heights the cells measured
+            // outside the included cells.
+            let reach = cells.heights(extended, centre, &frame, resolution).ok();
             Some(
                 cells
-                    .heights(cell_surface, centre, &patch_frame_of(&tilted), resolution)
-                    .map(|heights| (cells, cell_surface, heights)),
+                    .heights(cell_surface, centre, &frame, resolution)
+                    .map(|heights| (cells, cell_surface, heights, reach)),
             )
         }
     };
@@ -714,34 +724,48 @@ fn masked_plane(
         TurnSurface::Carried,
         progress,
     )?;
-    // The bits, in that frame, which the turned track holds, for the
-    // reference observation its render holds.
-    let rows = heights.map(|heights| {
-        let (cells, cell_surface, heights) = heights?;
-        Ok(cells.bits(cell_surface, heights, &observed_images(&turned), images))
-    });
+    // The texels decided by the views' agreement and the bits, in that frame,
+    // which the turned track holds, for the reference observation its render
+    // holds.
+    let rows = match heights {
+        None => None,
+        Some(Err(e)) => Some(Err(e)),
+        Some(Ok((cells, cell_surface, heights, reach))) => Some(Ok(cells.rows(
+            cell_surface,
+            heights,
+            reach,
+            &observed_images(&turned),
+            images,
+            pool,
+            progress,
+        )?)),
+    };
     Ok((turned, report, rows))
 }
 
 /// The images of `track`'s `in` observations, each once, with whether it is
-/// the image of the observation the track's bitmap is the render of.
-fn observed_images(track: &EditableTrack) -> Vec<(u32, bool)> {
+/// the image of the observation the track's bitmap is the render of and the
+/// keypoint of its first `in` observation.
+fn observed_images(track: &EditableTrack) -> Vec<surface::ObservedImage> {
     let reference = track
         .track()
         .and_then(|payload| payload.reference)
         .and_then(|k| track.observations.get(k))
         .map(|o| o.image);
-    let mut images: Vec<u32> = track
-        .in_observations()
-        .iter()
-        .map(|&k| track.observations[k].image)
-        .collect();
-    images.sort_unstable();
-    images.dedup();
+    let mut images: Vec<surface::ObservedImage> = Vec::new();
+    for &k in &track.in_observations() {
+        let o = &track.observations[k];
+        if images.iter().any(|seen| seen.image == o.image) {
+            continue;
+        }
+        images.push(surface::ObservedImage {
+            image: o.image,
+            reference: Some(o.image) == reference,
+            keypoint: seed_of(o),
+        });
+    }
+    images.sort_unstable_by_key(|seen| seen.image);
     images
-        .into_iter()
-        .map(|image| (image, Some(image) == reference))
-        .collect()
 }
 
 /// Whether `state` is one this step can start from on a patch of
