@@ -626,10 +626,15 @@ there, in the frame the texels are read in:
    `g = ⌈√K⌉` for `K` views, each view to its own slot, by `round(i · R / g)`
    texels along each axis for slot `i`. Two views in different slots then
    show at every texel parts of their renders at least `⌊R / g⌋ − 1` texels
-   apart along one axis (`R / g` less the rounding to whole texels). At
-   `R = 24` they are 12 texels apart for two views, 6 for up to 16 and 3
-   from 37 views on, where the `3 × 3` windows of two views' sources only
-   just do not overlap. A shift
+   apart along one axis (`R / g` less the rounding to whole texels), and in
+   fact at least the least gap between two of the lattice's rounded shifts.
+   At `R = 24` that is 12 texels for two views, 6 for up to 16 and 3 from 37
+   views on, where the `3 × 3` windows of two views' sources only just do not
+   overlap. At a small `R` with many views the sources come closer than a
+   window: at `R = 12`, 2 texels apart from 17 views and 1 from 37, and at
+   `R = 8`, 2 from 5 views and 1 from 17 (such resolutions come from
+   `--add-patch-bitmaps resolution=<R>`), and the `3 × 3` windows of two
+   views' sources overlap. A shift
    keeps each view's texture and spatial correlation. One view, in the slot
    at the origin, is not shifted; what matters is that no two views are
    shifted alike, where a turn or flip of the square would leave its centre
@@ -936,10 +941,11 @@ from the centre stays out with the members nearer it, while members nearer
 the centre's component are kept; an enclosed hole of 4 texels is filled
 while one of 5, or one on the square's edge, is not; a measured centre
 texel that meets the rest only at a corner, or by a spur one texel wide, is
-kept through the neck cut; and for 2 to 64 views at `R` of 12 and 24, every
-scramble keeps any two views' sources at every texel at least `⌊R / g⌋ − 1`
-texels apart, two views get three scrambles and more get four, and no
-scramble is a translation of another. End to end, through
+kept through the neck cut; and for 2 to 64 views at `R` of 8, 12 and 24,
+every scramble keeps any two views' sources at every texel at least the least
+gap between two of the lattice's rounded shifts apart, a gap of at least
+`⌊R / g⌋ − 1` and at least 1, two views get three scrambles and more get
+four, and no scramble is a translation of another. End to end, through
 `refine_normals`, in
 [bench/tests/masked_plane_surface.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_surface.rs)
 on the four-view scenes: a textured plane from 5° off is measured flat within

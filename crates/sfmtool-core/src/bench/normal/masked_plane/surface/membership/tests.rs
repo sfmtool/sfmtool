@@ -147,10 +147,27 @@ fn a_measured_centre_texel_met_only_at_a_corner_is_kept_through_the_neck_cut() {
 
 #[test]
 fn the_scrambles_keep_the_views_apart_and_no_scramble_repeats_another() {
-    for r in [12usize, 24] {
-        for views in [2usize, 3, 5, 8, 13, 36, 37, 55, 64] {
+    for r in [8usize, 12, 24] {
+        for views in [2usize, 3, 5, 8, 13, 17, 36, 37, 55, 64] {
             let g = lattice_side(views);
-            let apart = (r / g).saturating_sub(1);
+            // The least gap, along one axis on the torus, between two of the
+            // lattice's rounded shifts: what two views in different slots
+            // are kept apart by.
+            let shifts: Vec<usize> = (0..g)
+                .map(|i| ((i as f64 * r as f64 / g as f64).round() as usize) % r)
+                .collect();
+            let apart = (0..g)
+                .flat_map(|i| (i + 1..g).map(move |j| (i, j)))
+                .map(|(i, j)| {
+                    let d = shifts[i].abs_diff(shifts[j]);
+                    d.min(r - d)
+                })
+                .min()
+                .expect("two or more slots a side");
+            assert!(
+                apart >= (r / g).saturating_sub(1) && apart >= 1,
+                "R {r}, {views} views"
+            );
             let draws = scramble_slots(views);
             let expected = if views == 2 { 3 } else { NULL_DRAWS };
             assert_eq!(draws.len(), expected, "{views} views");
