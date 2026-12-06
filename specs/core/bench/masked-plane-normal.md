@@ -59,11 +59,17 @@ of zero, or moves the widest view by less than a pixel.
 
 The masked fit refines; it does not search. It moves within about 10° of its
 start, so a far start needs the grown-plane stage to bring it within reach,
-which is why that stage runs first by default. A call handed the per-cell state
-an earlier call left at the same placement starts from a masked fit's answer
-already, and skips that stage: run from there, the grown-plane normal can turn
-the patch outside the masked fit's reach again, so that repeated calls do not
-return to one normal.
+which is why that stage runs first by default. A call on a patch already where
+a masked fit left it starts from a masked fit's answer, and skips that stage:
+run from there, the grown-plane normal can turn the patch outside the masked
+fit's reach again, so that repeated calls do not return to one normal. Two
+things say the patch is there: the per-cell state an earlier call left at the
+same placement, handed back, and a measured patch surface the patch carries,
+which only this step states, stated against a frame of the patch's own normal
+whose centre lies within the patch's own square. The second holds after a Fit,
+which moves the centre a little and does not turn the patch, and needs no
+state, so it holds also over a whole reconstruction, whose points keep no
+state (§ "Why it is shaped this way").
 
 ## Rust API
 
@@ -145,10 +151,14 @@ pub struct MaskedPlaneState {
 
 pub enum MaskedPlaneWarmStart { NotGiven, Used, Ignored(&'static str) }
 
+/// Why the Grown Plane stage was skipped under GrownPlaneFirst.
+pub enum MaskedPlaneSkipReason { PerCellState, MeasuredSurface }
+
 /// What the step did, carried by NormalEstimate::MaskedPlane(Box<_>).
 pub struct MaskedPlaneFit {
     pub start: MaskedPlaneStart,
     pub grown_plane: Option<Box<GrownPlaneSequence>>,  // the first stage's report
+    pub grown_plane_skipped: Option<MaskedPlaneSkipReason>,  // None: it ran, or Given
     pub start_normal: [f64; 3],      // where the masked fit started
     pub reference: Option<usize>,    // observation the cells are cut from
     pub views: Vec<usize>,           // the observations read against it
@@ -203,13 +213,36 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   classes continue the hysteresis in the first round, and its selected cells
   (less any the reference no longer sees) are the first round's fit; and under
   `GrownPlaneFirst` the Grown Plane stage is skipped, the masked fit starting
-  from the given normal (`MaskedPlaneFit::grown_plane_skipped`, and the report
-  sentence opens *Grown Plane skipped for the per-cell state given*). The step
+  from the given normal (`MaskedPlaneFit::grown_plane_skipped` is
+  `MaskedPlaneSkipReason::PerCellState`, and the report sentence opens *Grown
+  Plane skipped for the per-cell state given*). The step
   does not check that the state was read on this patch's placement; a caller
   that keeps states keeps that rule (the viewer hands a state out only while
   the track carries the patch frame the step left it at, § "The toolbar"
   of [../../gui/track-view.md](../../gui/track-view.md)). The state is held in
   memory only: no file format stores it.
+- **A measured patch surface marks a masked fit's placement.** Under
+  `GrownPlaneFirst`, with no state the step can use, the Grown Plane stage is
+  also skipped where the track carries a measured patch surface stated against
+  a frame whose normal is the patch's (within `SAME_NORMAL_RAD`, 10⁻⁵ radians:
+  the stored frame's half-vectors are `f32`, whose rounding turns its normal
+  by well under 10⁻⁶, and a step that turns the patch turns it by far more)
+  and whose centre lies within the patch's own square of the patch's centre,
+  along each of the patch's in-plane axes (`MaskedPlaneSkipReason::MeasuredSurface`;
+  the report sentence opens *Grown Plane skipped for the measured patch
+  surface*). Only this step states a measured surface, and every other normal
+  step leaves the flat square in its place, so such a patch is where a masked
+  fit left it, or the centre-plane normal it turned to (§ "The frame"), moved
+  since without being turned: a Fit moves the centre and keeps the axes. A
+  centre within the patch's own square keeps that square within the read
+  square the masked fit fitted its plane over, three half-extents to a
+  side-half. The masked fit then starts from the patch's frame with no state:
+  its first round reads the cells afresh, with no hysteresis, on a grid laid
+  for the patch as it now stands. A patch turned by hand, slid out of its own
+  square, or holding an unmeasured surface runs the Grown Plane stage first.
+  The rule is the step's own, so a viewer press, a Python call and
+  `refine_normals` over a reconstruction whose points hold measured surfaces
+  follow it alike.
 - **The report says what the mask found**, not only the normal: the class
   shares over the patch's own square and over the whole read square. A mask
   share of the patch well under one says the patch holds more than one plane;
@@ -246,7 +279,8 @@ are checked before the photographs are decoded. It returns `(EditableTrack,
 report)`, the report's `estimate` with `kind` `"masked_plane"` and every field
 of `MaskedPlaneFit`, the Grown Plane stage's estimate dict under `grown_plane`,
 the classes as words (`"member"`, `"off"`, `"no_height"`, `"unknown"`,
-`"unseen"`) and `state` as a dict that `warm_start` takes back. A refusal raises
+`"unseen"`), `grown_plane_skipped` as `"per_cell_state"`, `"measured_surface"`
+or `None`, and `state` as a dict that `warm_start` takes back. A refusal raises
 `ValueError`. The report's `surface` and `included_texels` say what the step
 measured of the patch surface (§ "The measured patch surface"), both `None`
 over a reconstruction that holds none, and the returned track's
@@ -961,7 +995,11 @@ alone leave out in part, and more than 95% of the rest included; and a roof of 1
 faces through the point, with each of its four observations as the stored
 bitmap's reference, is turned to within 7.5° of the ridge's bisector, its
 heights falling away from the ridge at 0.8 to 1.2 of the true slope, and its
-reference sees every included texel. Each run there is over a value given
+reference sees every included texel. On the bench, the roof's measured track,
+fitted or slid 0.9 half-extents, starts its next masked fit from its own
+frame with the Grown Plane stage skipped for the measured surface, while
+slid 1.1 half-extents, tilted 2° or put on the bench unmeasured it runs the
+stage. Each run there is over a value given
 patch surfaces, every point unmeasured. A masked fit made to end with too few
 member cells measures no surface and turns the patch to the masked fit's
 answer, both before its first step (a per-cell state that selects no cell)
@@ -992,7 +1030,8 @@ a cluster are refused. Over that ground truth the step measures no surface and
 the track carries none; converted to patch surfaces, the track carries the
 point's unmeasured surface, the step measures one, and its commit stores the
 status, height codes and visibility bits `refine_normals` stores for the
-point.
+point, and run again on the track it turned, the step skips its Grown Plane
+stage for the measured surface.
 
 ## Non-goals
 

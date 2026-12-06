@@ -18,7 +18,7 @@ use super::scene::{Scene, WORLD};
 use super::*;
 use crate::bench::{
     masked_plane_normal, MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome,
-    MaskedPlaneStart, MaskedPlaneState, MaskedPlaneWarmStart,
+    MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneWarmStart,
 };
 
 fn run(
@@ -359,7 +359,7 @@ fn a_state_the_step_can_use_skips_the_grown_plane_stage() {
     let defaults = MaskedPlaneNormalOptions::default();
     let (turned, report) = run(&scene, &edited, &track, &defaults);
     let first = fit_of(&report);
-    assert!(first.grown_plane.is_some() && !first.grown_plane_skipped);
+    assert!(first.grown_plane.is_some() && first.grown_plane_skipped.is_none());
     let state = first.state.clone().expect("a state");
     let warm = MaskedPlaneNormalOptions {
         warm_start: Some(state.clone()),
@@ -368,12 +368,15 @@ fn a_state_the_step_can_use_skips_the_grown_plane_stage() {
     let (again, report) = run(&scene, &edited, &turned, &warm);
     let second = fit_of(&report);
     assert!(
-        second.grown_plane_skipped && second.grown_plane.is_none(),
+        second.grown_plane_skipped == Some(MaskedPlaneSkipReason::PerCellState)
+            && second.grown_plane.is_none(),
         "{second}"
     );
     assert_eq!(second.warm_start, MaskedPlaneWarmStart::Used);
     assert!(
-        second.to_string().starts_with("Grown Plane skipped"),
+        second
+            .to_string()
+            .starts_with("Grown Plane skipped for the per-cell state given"),
         "{second}"
     );
     let moved = degrees(
@@ -390,5 +393,5 @@ fn a_state_the_step_can_use_skips_the_grown_plane_stage() {
     };
     let (_, report) = run(&scene, &edited, &turned, &other);
     let ignored = fit_of(&report);
-    assert!(ignored.grown_plane.is_some() && !ignored.grown_plane_skipped);
+    assert!(ignored.grown_plane.is_some() && ignored.grown_plane_skipped.is_none());
 }

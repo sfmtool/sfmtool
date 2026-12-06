@@ -870,6 +870,74 @@ fn a_moved_track_commits_its_surface_carried_by_the_reconstruction_rule() {
     }
 }
 
+/// A patch a masked fit measured, moved since only by a Fit or within its own
+/// square, starts its next masked fit from its own frame, the Grown Plane
+/// stage skipped; turned by hand, slid out of its own square, or carrying no
+/// measured surface, it runs the stage first.
+#[test]
+fn a_measured_patch_a_fit_moved_starts_the_masked_fit_from_its_own_frame() {
+    let scene = roof_scene();
+    let (edited, turned) = measured_track(&scene);
+    let (fitted, _) = crate::bench::fit(
+        &turned,
+        &edited,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &crate::bench::FitOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the track fits");
+    let start = |track: &EditableTrack| {
+        let (_, report) = masked(track, &edited, &scene);
+        let NormalEstimate::MaskedPlane(fit) = report.estimate else {
+            unreachable!("the masked-plane normal reports a masked-plane estimate")
+        };
+        fit
+    };
+    let frame = patch_frame_of(&turned);
+    let slid = |by: f64| {
+        crate::bench::translate_patch(&turned, &edited, frame.u_axis * (by * frame.half_extent[0]))
+            .expect("a slide")
+            .0
+    };
+    let (tilted, _) = crate::bench::tilt_patch(
+        &turned,
+        &edited,
+        super::pairwise_flow_normal::tilted(frame.normal(), 2.0, 40.0),
+    )
+    .expect("a tilt");
+    for (track, skipped, what) in [
+        (&fitted, true, "fitted"),
+        (&slid(0.9), true, "slid 0.9 half-extents"),
+        (&slid(1.1), false, "slid 1.1 half-extents"),
+        (&tilted, false, "tilted 2°"),
+        (&bench_track(&edited), false, "unmeasured"),
+    ] {
+        let fit = start(track);
+        if skipped {
+            assert_eq!(
+                fit.grown_plane_skipped,
+                Some(crate::bench::MaskedPlaneSkipReason::MeasuredSurface),
+                "{what}: {fit}"
+            );
+            assert!(fit.grown_plane.is_none(), "{what}");
+            assert!(
+                fit.to_string()
+                    .starts_with("Grown Plane skipped for the measured patch surface"),
+                "{what}: {fit}"
+            );
+            let from = degrees(
+                Vector3::from(fit.start_normal),
+                patch_frame_of(track).normal(),
+            );
+            assert!(from.min(180.0 - from) < 1e-6, "{what}: started {from}° off");
+        } else {
+            assert_eq!(fit.grown_plane_skipped, None, "{what}: {fit}");
+            assert!(fit.grown_plane.is_some(), "{what}");
+        }
+    }
+}
+
 /// The visibility bits follow the observations: an observation turned `out`
 /// is not written and takes its bits with it, the others keep theirs, and an
 /// observation the step did not measure, here one turned `in` after it,

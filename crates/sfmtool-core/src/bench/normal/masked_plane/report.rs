@@ -13,13 +13,30 @@ use super::super::grown_plane::GrownPlaneSequence;
 pub enum MaskedPlaneStart {
     /// Grown Plane Normal first, at its options, and the masked fit from the
     /// normal it leaves the patch at: the masked fit refines within about 10°
-    /// of its start, and Grown Plane brings a far start within that. With a
-    /// per-cell state the step can use, the Grown Plane stage is skipped
-    /// ([`MaskedPlaneFit::grown_plane_skipped`]).
+    /// of its start, and Grown Plane brings a far start within that. Where
+    /// the patch is already where a masked fit left it, the Grown Plane stage
+    /// is skipped ([`MaskedPlaneFit::grown_plane_skipped`],
+    /// [`MaskedPlaneSkipReason`]).
     #[default]
     GrownPlaneFirst,
     /// The masked fit alone, from the normal the patch is given.
     Given,
+}
+
+/// Why the Grown Plane stage was skipped under
+/// [`MaskedPlaneStart::GrownPlaneFirst`]: the patch is already where a masked
+/// fit left it, and the stage, which brings a far start within the masked
+/// fit's reach, would only move it away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskedPlaneSkipReason {
+    /// A per-cell state the step could use was given
+    /// ([`MaskedPlaneWarmStart::Used`]).
+    PerCellState,
+    /// The patch carries a measured patch surface, which only this step
+    /// states, stated against a frame of the patch's own normal whose centre
+    /// lies within the patch's own square: the patch has moved since only as
+    /// a Fit moves one, and has not been turned.
+    MeasuredSurface,
 }
 
 /// What one cell of the read square says about the patch's plane.
@@ -243,10 +260,11 @@ pub struct MaskedPlaneFit {
     /// [`MaskedPlaneStart::GrownPlaneFirst`]; `None` under
     /// [`MaskedPlaneStart::Given`] and where the stage was skipped.
     pub grown_plane: Option<Box<GrownPlaneSequence>>,
-    /// The Grown Plane stage was skipped under
-    /// [`MaskedPlaneStart::GrownPlaneFirst`] because a per-cell state the step
-    /// could use was given: the masked fit started from the given normal.
-    pub grown_plane_skipped: bool,
+    /// Why the Grown Plane stage was skipped under
+    /// [`MaskedPlaneStart::GrownPlaneFirst`], the masked fit then starting
+    /// from the given normal; `None` where it ran, and under
+    /// [`MaskedPlaneStart::Given`].
+    pub grown_plane_skipped: Option<MaskedPlaneSkipReason>,
     /// The normal the masked fit started from: the one Grown Plane left the
     /// patch at, or the given one.
     pub start_normal: [f64; 3],
@@ -307,8 +325,15 @@ pub struct MaskedPlaneFit {
 
 impl std::fmt::Display for MaskedPlaneFit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.grown_plane_skipped {
-            write!(f, "Grown Plane skipped for the per-cell state given, then ")?;
+        match self.grown_plane_skipped {
+            None => {}
+            Some(MaskedPlaneSkipReason::PerCellState) => {
+                write!(f, "Grown Plane skipped for the per-cell state given, then ")?
+            }
+            Some(MaskedPlaneSkipReason::MeasuredSurface) => write!(
+                f,
+                "Grown Plane skipped for the measured patch surface, then "
+            )?,
         }
         if let Some(grown) = &self.grown_plane {
             write!(

@@ -61,6 +61,26 @@ folded into the spec.
   settled (as the pairwise-flow normal says unstable), take the mean of the
   calls' answers, or stop turning once the step falls under the reported σ, is
   open.
+- **Two member counts for one point.** On relief, masked fits started a few
+  degrees apart on one patch can end on planes a degree or two apart whose
+  member cells differ by a factor of two or more. The mask grows only through
+  member cells 4-connected to the centre, and a plane fitted to a smaller
+  region classes the cells beyond it off or with no height, which keeps them
+  out: of the cells the larger count has and the smaller lacks, the smaller
+  count's plane classes about a quarter to a half off, a fifth to a third with
+  no height, a fifth to a third members cut off from the centre, and a tenth
+  to a fifth unknown. Neither answer is wrong by itself, since a
+  patch's frame is an average over a surface that is not one plane. On the
+  checked-in ground truths, with starts 2° off in four directions, about a
+  third of the points of the kerry_park capture end with member counts under
+  0.6 of each other. Letting a reversal end the fit only from the third
+  round, or reading the cells again after the fit ends and continuing while
+  the member set grows, changed that share by a few points at most. Joining
+  member regions across unknown and no-height cells roughly halved it, but
+  by joining more cells: the included texels then varied between the starts
+  more often, not less. Whether the mask should be grown another way, whether
+  the answers from several starts should be combined, and how much the stored
+  surface should depend on which region the plane was fitted to, are open.
 - **Storing the per-cell heights.** The per-cell state (the classes, the
   heights and the selected cells) is returned in the report and held in memory
   by a caller such as the viewer, and is not written to the `.sfmr` file. A

@@ -39,7 +39,7 @@ use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
 use crate::reconstruction::edited::EditedReconstruction;
-use sfmtool_sfmr_format::pack_visibility_bits;
+use sfmtool_sfmr_format::{pack_visibility_bits, PatchSurfaceStatus};
 
 use super::super::evaluate::{
     check_observation_views, check_views, evaluate_rendering_bitmap, seed_of,
@@ -66,8 +66,9 @@ pub(crate) mod surface;
 mod tests;
 
 pub use report::{
-    MaskedPlaneCellClass, MaskedPlaneFit, MaskedPlaneOutcome, MaskedPlaneShares, MaskedPlaneStart,
-    MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
+    MaskedPlaneCellClass, MaskedPlaneFit, MaskedPlaneOutcome, MaskedPlaneShares,
+    MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface,
+    MaskedPlaneWarmStart,
 };
 
 use cells::{read_views, summarise, Analysis, CellGrid, ReferenceCells};
@@ -515,16 +516,28 @@ fn masked_plane(
     let progress: &Progress<'_> = &step;
     let given = patch_frame_of(track).normal();
     // A per-cell state this step can use belongs to the placement it was
-    // left at, so the given normal already is a masked fit's answer: the
-    // Grown Plane stage, which is there to bring a far start within the
-    // masked fit's reach, would only move it away.
-    let grown_plane_skipped = options.start == MaskedPlaneStart::GrownPlaneFirst
-        && options.warm_start.as_ref().is_some_and(|state| {
-            warm_start_fits(state, patch_frame_of(track).half_extent[0], options)
-                == MaskedPlaneWarmStart::Used
-        });
+    // left at, and a measured patch surface stated against the patch's own
+    // normal near its centre was measured by a masked fit there, so the given
+    // normal already is a masked fit's answer: the Grown Plane stage, which is
+    // there to bring a far start within the masked fit's reach, would only
+    // move it away.
+    let grown_plane_skipped = match options.start {
+        MaskedPlaneStart::Given => None,
+        MaskedPlaneStart::GrownPlaneFirst
+            if options.warm_start.as_ref().is_some_and(|state| {
+                warm_start_fits(state, patch_frame_of(track).half_extent[0], options)
+                    == MaskedPlaneWarmStart::Used
+            }) =>
+        {
+            Some(MaskedPlaneSkipReason::PerCellState)
+        }
+        MaskedPlaneStart::GrownPlaneFirst if left_by_a_masked_fit(track) => {
+            Some(MaskedPlaneSkipReason::MeasuredSurface)
+        }
+        MaskedPlaneStart::GrownPlaneFirst => None,
+    };
     let (grown_plane, from) = match options.start {
-        MaskedPlaneStart::GrownPlaneFirst if grown_plane_skipped => (None, track.clone()),
+        MaskedPlaneStart::GrownPlaneFirst if grown_plane_skipped.is_some() => (None, track.clone()),
         MaskedPlaneStart::GrownPlaneFirst => {
             // The stage keeps the surface the track carries, as this step's
             // own turn does: the surface this step states replaces it.
@@ -741,6 +754,40 @@ fn masked_plane(
         )?)),
     };
     Ok((turned, report, rows))
+}
+
+/// The most a measured patch surface's frame and the patch may differ in
+/// their normals, radians, and still be one normal: the stored frame's
+/// half-vectors are `f32`, whose rounding turns the normal by well under
+/// `1e-6`, while a step that turns the patch turns it by far more.
+const SAME_NORMAL_RAD: f64 = 1e-5;
+
+/// Whether the patch of `track` is still where a masked fit left it, moved
+/// since only as a Fit moves a patch: it carries a measured patch surface,
+/// which only this step states and which every other normal step replaces
+/// with the flat square, stated against a frame of the patch's own normal
+/// (within [`SAME_NORMAL_RAD`]; a Fit does not turn the patch) whose centre
+/// lies within the patch's own square, along each of its in-plane axes, of
+/// the patch's centre. That keeps the patch's square within the read square
+/// the masked fit fitted its plane over, three half-extents to a side-half.
+fn left_by_a_masked_fit(track: &EditableTrack) -> bool {
+    let Some(surface) = track
+        .track()
+        .and_then(|payload| payload.patch_surface.as_deref())
+        .filter(|surface| surface.status == PatchSurfaceStatus::Measured && surface.frame.w != 0.0)
+    else {
+        return false;
+    };
+    let frame = &surface.frame;
+    let axis = |a: [f32; 3]| Vector3::new(f64::from(a[0]), f64::from(a[1]), f64::from(a[2]));
+    let Some(normal) = axis(frame.u).cross(&axis(frame.v)).try_normalize(0.0) else {
+        return false;
+    };
+    let patch = patch_frame_of(track);
+    let moved = patch.center - Point3::from(frame.position);
+    normal.cross(&patch.normal()).norm() <= SAME_NORMAL_RAD.sin()
+        && moved.dot(&patch.u_axis).abs() <= patch.half_extent[0]
+        && moved.dot(&patch.v_axis).abs() <= patch.half_extent[1]
 }
 
 /// The images of `track`'s `in` observations, each once, with whether it is

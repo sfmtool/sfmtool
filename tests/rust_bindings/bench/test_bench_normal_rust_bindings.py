@@ -1206,13 +1206,14 @@ class TestMaskedPlaneNormal:
         edited, images = ground_truth
         _, track = create_track(Bench(), edited, 37)
         track, report = masked_plane_normal(track, edited, images)
-        assert not report["estimate"]["grown_plane_skipped"]
+        assert report["estimate"]["grown_plane_skipped"] is None
         for press in range(2):
             state = report["estimate"]["state"]
             before = _normal(track)
             track, report = masked_plane_normal(track, edited, images, warm_start=state)
             e = report["estimate"]
-            assert e["grown_plane_skipped"] and e["grown_plane"] is None
+            assert e["grown_plane_skipped"] == "per_cell_state"
+            assert e["grown_plane"] is None
             assert e["warm_start"] == "used"
             turn = np.degrees(np.arccos(np.clip(before @ _normal(track), -1, 1)))
             assert turn < 0.5, f"press {press + 2} turned {turn:.2f} degrees"
@@ -1233,7 +1234,8 @@ class TestMaskedPlaneNormal:
         """Over the ground truth converted to patch surfaces, the track
         carries the point's unmeasured surface, the step measures one, and
         its commit stores exactly the rows ``refine_normals`` stores for the
-        same point."""
+        same point. Run again on the track it turned, which carries that
+        measured surface, the step skips its Grown Plane stage for it."""
         _, images = ground_truth
         path = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
         recon = SfmrReconstruction.load(str(path)).to_patch_surfaces()
@@ -1246,6 +1248,10 @@ class TestMaskedPlaneNormal:
         turned, report = masked_plane_normal(track, edited, images)
         e = report["estimate"]
         assert e["surface"] == "measured", e["surface"]
+        assert e["grown_plane_skipped"] is None and e["grown_plane"] is not None
+        _, again = masked_plane_normal(turned, edited, images)
+        assert again["estimate"]["grown_plane_skipped"] == "measured_surface"
+        assert again["estimate"]["grown_plane"] is None
         surface = turned.patch_surface
         assert surface["patch_surface_status"] == "measured"
         codes = surface["patch_height_codes_y_x"]
