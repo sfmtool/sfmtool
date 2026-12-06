@@ -115,6 +115,7 @@ class Options:
     coverage_scale: float = 0.03
     clipped_band: float = 0.05
     clipped_scale: float = 0.05
+    clipped_surface_share: float = 0.15
     min_coverage: float = 0.9
     unread_radius: float = 1.0
 
@@ -207,6 +208,7 @@ SWEEP = {
     ],
     "clipped_band": [0.0, 0.01, 0.02, 0.03, 0.05, 0.075, 0.1, 0.15],
     "clipped_scale": [0.005, 0.01, 0.02, 0.03, 0.05, 0.075, 0.1, 0.15, 0.25, 0.5],
+    "clipped_surface_share": [0.075, 0.1, 0.15, 0.2, 0.3, 0.5, 1.0],
     "unread_radius": [0.5, 0.75, 1.0, 1.25, 1.5, 2.0],
 }
 
@@ -339,6 +341,14 @@ def choose(rows, resolution, o: Options, pair_key="pair_zncc", form=None):
         return None if best_pair is None or p is None else best_pair - p
 
     unread_shortfall = largest(shortfall(rows[i]) for i in pick_from)
+    allowance = clipped_allowance(
+        [
+            rows[i]["clipped_share"]
+            for i in pick_from
+            if _finite(rows[i]["clipped_share"]) is not None
+        ],
+        o,
+    )
     quadrature = form is not None and form[0] == "Q"
     if quadrature:
         c = resolution / math.sqrt(12.0) * math.radians(form[1])
@@ -380,7 +390,9 @@ def choose(rows, resolution, o: Options, pair_key="pair_zncc", form=None):
             else _hinge(o.coverage_band - v["coverage"], 0.0, o.coverage_scale)
         )
         k = _finite(v["clipped_share"])
-        clipped = 1.0 if k is None else _hinge(k, o.clipped_band, o.clipped_scale)
+        clipped = (
+            1.0 if k is None else _hinge(k - allowance, o.clipped_band, o.clipped_scale)
+        )
         costs.append(
             dict(
                 radius=radius,
@@ -390,6 +402,7 @@ def choose(rows, resolution, o: Options, pair_key="pair_zncc", form=None):
                 cells=cells,
                 coverage=coverage,
                 clipped=clipped,
+                clipped_allowance=allowance,
                 cost=radius
                 * capped_radius
                 * angle
@@ -413,6 +426,18 @@ def choose(rows, resolution, o: Options, pair_key="pair_zncc", form=None):
         if cost < best or (cost == best and tie(i) < tie(pick)):
             pick = i
     return pick, costs
+
+
+def clipped_allowance(shares, o: Options):
+    """The track's clipping allowance: the excess e of the median clipped
+    share over the band, times min(1, e / (surface share - band)); the whole
+    excess where the surface share is at or under the band; 0 with no
+    share."""
+    if not shares:
+        return 0.0
+    excess = max(float(np.median(shares)) - o.clipped_band, 0.0)
+    span = o.clipped_surface_share - o.clipped_band
+    return excess * min(1.0, excess / span) if span > 0 else excess
 
 
 def ln_parts(cost):
@@ -506,6 +531,7 @@ def check_against_rust(tracks):
                 "cells",
                 "coverage",
                 "clipped",
+                "clipped_allowance",
                 "angle",
                 "radius",
                 "capped_radius",

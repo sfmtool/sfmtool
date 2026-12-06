@@ -91,6 +91,7 @@ pub struct ReferenceViewOptions {      // impl Default: the values below
     pub cell_deficit_band: f64, pub cell_deficit_scale: f64,
     pub coverage_band: f64, pub coverage_scale: f64,
     pub clipped_band: f64, pub clipped_scale: f64,
+    pub clipped_surface_share: f64,     // where a track's typical clipping is wholly its surface's
     pub min_coverage: f64,              // the hard limit
     pub unread_radius: f64,             // r where no view has a radius
 }
@@ -105,6 +106,7 @@ pub struct ReferenceCost {
     pub capped_radius: f64,                 // the step, capped_radius_factor or 1
     pub angle: f64,                         // the angle factor, 1 + k·tan θ
     pub agreement: f64, pub cells: f64, pub coverage: f64, pub clipped: f64,
+    pub clipped_allowance: f64,             // the track's, the same for every view
     pub cost: f64,
 }
 impl ReferenceCost { pub fn ln_parts(&self) -> [(ReferenceTerm, f64); 7]; } // ln cost, split by term
@@ -565,7 +567,7 @@ slightly past a band is slightly worse rather than out.
 | `A`, agreement | the shortfall of the view's pair ZNCC below the best pair ZNCC among the views the pick is made from |
 | `K`, the ninths | the cell deficit |
 | `C`, coverage | the shortfall of the coverage below `coverage_band`, with a band of `0` |
-| `P`, clipping | the clipped share |
+| `P`, clipping | the clipped share less the track's clipping allowance ([§ "The clipping allowance"](#the-clipping-allowance)) |
 
 **A sharp view is not penalised for detail the others lack.** A sharp view
 correlates worse with blurrier views, since its detail is missing from them.
@@ -573,6 +575,44 @@ The agreement penalty reads the shortfall below the best view's pair ZNCC
 rather than an absolute level, and its band keeps a view within `0.15` of the
 best unpenalised. The cell deficit measures a view's ninths against the
 track's typical agreement, so a sharp view is not penalised by it either.
+
+### The clipping allowance
+
+The clipping penalty reads a view's clipped share less the track's
+**clipping allowance**, which grows with how far the track's median view
+clips past the band. The allowance is read once per track
+from the clipped shares of the views the pick is made from: with `m` their
+median and `e = max(0, m − clipped_band)`,
+
+```
+allowance = e · min(1, e / (clipped_surface_share − clipped_band))
+```
+
+(`e` itself where `clipped_surface_share` is at or under the band), and the
+penalty reads each view's clipped share less it. `ReferenceCost` carries it
+as `clipped_allowance`.
+
+- **A track whose views typically clip no more than the band**, `0.05`,
+  gets no allowance, and each share is read as it is. A small share is
+  informative: of two views of the same surface, the one that clips more is
+  the darker or the brighter exposure, and the one whose tile agrees less
+  with the others ([§ "The clipping allowance measured"](#the-clipping-allowance-measured)).
+- **A track whose typical view clips past `clipped_surface_share`**, `0.15`,
+  gets the whole excess: a view is charged only for its share above the
+  median. Past that share, a clipped share stops telling one view from
+  another; it is a property of the surface under the light it was
+  photographed in. White paper under glare, or a sky, clips in most views of
+  the track, while the views still hold the texture between the clipped
+  regions. Without the allowance, a view facing such a label with 40% of its
+  pixels clipped counts 8 times as blurry, against an angle factor of `1.69`
+  for a view 70° off the label that the glare does not reach, which is then
+  picked even where its tile holds a third of the detail along its tilt.
+- **Between the two**, the allowance rises from `0` to the whole excess, so
+  a track's ranking does not change in a step as its median crosses either
+  share.
+
+Each view's share and the allowance are read from the views the pick is made
+from, so a view left out for its coverage or angle does not move the median.
 
 ### Hard limits
 
@@ -670,6 +710,7 @@ procedure run again against the second review proposes no change to any value
 | `coverage_scale` | `0.03` | A view covering `0.96` of its tile counts as twice as blurry, and one at the floor of `0.9` four times. Measured: no hand pick turns on it, from `0.003` to `0.3`. |
 | `clipped_band` | `0.05` | A clipped region holds neither texture nor its true colour. Measured: below `0.05` the hand picks lose (`0`: 25 exact and 66 lenient of 77, against 29 and 68); above it they hardly change. 95 of the 679 pool tracks have an eligible view clipped past `0.05`. |
 | `clipped_scale` | `0.05` | A view with a tenth of its pixels clipped counts as twice as blurry. Measured: below `0.03` one exact match is lost; from `0.03` to `0.5` the hand picks change by at most one. |
+| `clipped_surface_share` | `0.15` | The typical clipped share at and past which a track's clipping counts wholly as its surface's ([§ "The clipping allowance"](#the-clipping-allowance)). Set at the share past which turning a view down for its clipped share no longer picks a view that agrees better with the others. Measured after the other parameters: from `0.075` to `1` no hand pick changes, and at `0.15` the pool picks it changes agree a little better with the other views (pair ZNCC 0.927 → 0.935) and the dino_dog_toy ones better (0.865 → 0.902), while the four v01 ground-truth picks it changes agree and align slightly worse (0.960 → 0.957, 0.183 → 0.198 px) and the three kerry_park v02 ones align worse (0.18 → 0.25 px, worse on 2 of 3) ([§ "The clipping allowance measured"](#the-clipping-allowance-measured)). |
 | `min_coverage` | `0.9` | The hard limit ([§ "Hard limits"](#hard-limits)). Set by decision. |
 | `unread_radius` | `1` grid px | The radius every view takes where no view has one. The per-dataset medians of the stored bitmap's radius run from 0.40 to 1.06 grid px ([§ "Cost of the stored bitmap"](#cost-of-the-stored-bitmap)). Not measured: no eligible view of the 679 pool tracks lacks a radius, so no track reads it. |
 
@@ -1097,6 +1138,105 @@ cell's ellipse in the same call as the whole tile's
 (`zncc_self_similarity_parts`), so the check only reads the cells' minor
 axes and each tile's `R²` flags of samples on the photograph.
 
+#### The clipping allowance measured
+
+Measured on 2026-12-06 with the harness, on readings of the build of that
+day. The 30-frame Christmas-tree subset (`xmas`,
+[README](../../../scripts/reference_view/README.md)) was not to hand, so its
+seven review cases are not measured: 67 cases are scored against the second
+review and 70 against the first, and the pool holds 540 tracks. The same
+readings were taken, with `measure.py --all --blur-matched --localize`, of
+every point of three or more observations of copies of the four checked-in
+datasets (seoul_bull v02, 253 tracks; kerry_park v02, 376; dino_dog_toy v01,
+1,232; seattle_backyard v01, 275) and of a copy of seoul_bull v02 with its
+poses perturbed (253). Of their alignment errors only kerry_park's are read:
+`measure.py` projects the point through each image's shared camera, and the
+per-image camera adjustments of the other files move their projections.
+Agreement is the pick's pair ZNCC with the other views, blur-matched where
+read.
+
+**Where a clipped share stops telling views apart.** Over the tracks whose
+pick the clipping penalty with no allowance changes against no clipping
+penalty at all, binned by the clipped share of the view it turns down, the
+tracks where the penalty's pick agrees better / worse with the other views:
+
+| Share turned down | Pool and v01 ground truths | The four datasets |
+|---|---|---|
+| `0.05` to `0.10` | 26: 17 / 9 | 91: 70 / 19 |
+| `0.10` to `0.15` | 18: 8 / 8 | 40: 23 / 14 |
+| `0.15` to `0.20` | 10: 3 / 7 | 14: 7 / 7 |
+| `0.20` to `0.50` | 9: 5 / 4 | 4: 2 / 2 |
+
+Up to `0.15` the penalty's pick agrees better on 118 of 175 tracks, and past
+it on 17 of 37. On kerry_park point 192 and kerry480 point 129, the two hand
+picks the penalty decides, the view turned down is the brighter exposure
+with its sky's blue at 255; on seattle_backyard the views turned down are
+mostly the darker exposures of foliage whose blue is at 0. `clipped_surface_share`
+is placed at `0.15`.
+
+**The allowance against no allowance.** No hand pick changes for any
+`clipped_surface_share` from `0.075` to `1` (63 / 67 / 66 exact / lenient /
+lenient within 10° against the second review, 26 / 63 / 57 against the
+first). Picks changed, agreeing better / worse:
+
+| `clipped_surface_share` | Pool | v01 ground truths | dino_dog_toy | kerry_park, alignment | seattle_backyard | seoul_bull v02, and perturbed |
+|---|---|---|---|---|---|---|
+| `0.075` | 23: 13 / 10 | 6: 4 / 2 | 15: 11 / 4 | 5: 4 / 1, 0.17 → 0.21 px | 21: 8 / 13 | 0 |
+| `0.10` | 19: 11 / 8 | 6: 4 / 2 | 13: 11 / 2 | 4: 3 / 1, 0.18 → 0.23 px | 14: 8 / 6 | 0 |
+| **`0.15`** | **11: 6 / 5** | **4: 2 / 2** | **10: 10 / 0** | **3: 2 / 1, 0.18 → 0.25 px** | **10: 6 / 4** | **0** |
+| `0.20` | 14: 7 / 7 | 4: 3 / 1 | 4: 4 / 0 | 3: 2 / 1, 0.19 → 0.19 px | 5: 4 / 1 | 0 |
+| `0.30` | 11: 6 / 5 | 2: 1 / 1 | 3: 2 / 1 | 2: 1 / 1, 0.18 → 0.18 px | 3: 3 / 0 | 0 |
+
+At `0.15` the dino_dog_toy picks it changes agree better on all ten (pair
+ZNCC 0.865 → 0.902), and the seattle_backyard and pool picks a little better on average (0.918 →
+0.923 and 0.927 → 0.935). The three kerry_park picks it changes align the
+other views worse (0.18 px → 0.25 px, worse on 2 of 3, though their pair
+ZNCC is better on 2), and the four v01 ground-truth picks agree and align
+slightly worse (pair ZNCC 0.960 → 0.957, better on 2 and worse on 2;
+alignment 0.183 px → 0.198 px, better on 2 and worse on 2).
+The Grown Plane Normal of each of the 23 changed tracks of the three datasets,
+with the old pick and then the new one as the reference, each from every
+`in` view and leaving each other view out in turn, moves a median of 0° from
+the full normal under either reference; the new reference is steadier on 5
+tracks and less steady on 7 (a mean move of 1.31° against 1.72°, most of the
+difference on kerry_park point 6, 21.9° → 4.8°). Over
+whole reconstructions, with every stored reference cleared and every bitmap
+rendered again, 23 references change (dino_dog_toy 10 of 1,243 points,
+kerry_park 3 of 387, seattle_backyard 10 of 281, seoul_bull and its
+perturbed copy none), and every other point renders the same bitmap.
+
+**The changes measured and not taken.** Each on the same readings:
+
+- **A ceiling on the penalty**, the clipped share read no higher than `0.15`
+  (a penalty of at most `3`): no hand pick changes and few picks do, but a
+  view clipping as much as the track's typical view still counts three times
+  as blurry, so the facing view of the glared label is picked only where the
+  oblique view's radius is at least 1.85 times its own.
+- **The share of the track's texture that clipping removes**: the other
+  views' squared differences between neighbouring tile samples, channel by
+  channel, summed over the pairs both clipped in the view's tile, over their
+  sum. On this data clipping almost never falls on texture, so it reads as
+  no penalty at all: three hand picks are lost to views neither review saw
+  (60 / 67 / 65), and 76 of seattle_backyard's 275 picks change, agreeing
+  worse on 60.
+- **A photometric fit of each view from the others** (linear values,
+  per-channel gains and one shared offset, clipped samples left out), read
+  as its residual or as its offset, the veil, above the track's median: the
+  fit runs on the tiles as rendered, not blur-matched, so a sharp view fitted
+  from blurrier ones leaves a residual. The residual loses up to 41 exact
+  hand picks, the veil 3 to 11. The veil does separate the two hand picks
+  above: the view turned down carries a veil of 0.37 against 0.05, and 0.40
+  against 0.11.
+- **A resolution floor on the radius**, `max(r, ρ / σ_min)` with `σ_min` the
+  smaller singular value of the tile's Jacobian: at `ρ = 0.25` it loses two
+  hand picks and changes 252 dino_dog_toy picks, agreeing worse on 157, and
+  57 seattle_backyard picks, worse on 36; larger `ρ` loses more.
+- **The median's whole excess over the band, with no ramp**: the hand picks
+  are kept, but 30 seattle_backyard picks change, agreeing worse on 21.
+  Subtracting the whole median loses 3 to 7 hand picks. Read from the lower
+  quartile, the picks are kept, but a view at the typical share of a heavily
+  clipped track is still charged.
+
 ### Why the agreement is read plain
 
 The agreement penalty and the cell readings could read blur-matched
@@ -1513,9 +1653,11 @@ float64 array, and `reference_view` as a dict `{"is_reference", "cost",
 "cost_ratio", "terms", "costliest_term", "excluded_by"}`: `cost` the
 row's cost in grid px and `cost_ratio` its cost over the pick's, floats or
 `None` for a row left out; `terms` a dict `{"radius", "radius_read",
-"capped_radius", "angle", "agreement", "cells", "coverage", "clipped"}` of the
+"capped_radius", "angle", "agreement", "cells", "coverage", "clipped",
+"clipped_allowance"}` of the
 radius (`radius_read` whether it is the row's own), the step on a radius at
-the cap (`1.5` or `1`), the angle factor and the four penalties, or `None` for
+the cap (`1.5` or `1`), the angle factor, the four penalties and the track's
+clipping allowance ([§ "The clipping allowance"](#the-clipping-allowance)), or `None` for
 a row left out; `costliest_term` one of `"sharpness"`, `"capped_radius"`,
 `"angle"`, `"agreement"`, `"cells"`, `"coverage"`, `"clipped"`,
 or `None` for the pick and a row left out; `excluded_by` one of `"no_tile"`,
@@ -1583,13 +1725,21 @@ cap along one axis only, holds texture; and that a cell is on the photograph
 only with every sample on it; the clipped share of a tile rendered through a
 fisheye camera, against a count of every pixel centre inside the polygon of its
 border samples projected one at a time, and of a tile cut by the photograph's
-edge. On constructed readings it checks the rule: a view at 20° with a radius
+edge. On five synthetic photographs of a white label with thin black bars,
+three of them 9°, 20° and 30° off its normal under glare that clips the paper
+and two 62° and 70° off it without, it checks that each view's clipping
+penalty reads its share less the median share's excess over the band, that a
+glared view near the normal is picked, and that with no allowance an oblique
+view is picked. On constructed readings it checks the rule: a view at 20° with a radius
 of 0.62 grid px picked over one at 55° with 0.60, and the sharper one picked
 with an angle weight of `0`; the readings of seoul_bull point 10, the view at
 19° with a radius of 1.584 grid px picked over the one at 29° with 1.572; the
 angle factor `1` facing the patch and at a negative angle, growing with
 `tan θ`, and making the same trade-off on a sharp track as on a blurry one;
-each penalty `1` inside its band and growing at its scale past it; the step
+each penalty `1` inside its band and growing at its scale past it; the
+clipping allowance `0` for a typical share at the band, half the excess
+halved halfway to `clipped_surface_share`, the whole excess at and past it,
+and read only from the views the pick is made from; the step
 on a radius at the cap: a capped view losing to an uncapped one at 2.95 grid
 px with the other factors equal, and to one at 25° that it beats with no
 step, the step its costliest term; a capped view still picked over an

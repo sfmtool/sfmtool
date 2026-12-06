@@ -438,6 +438,7 @@ fn observation_to_dict<'py>(py: Python<'py>, o: &Observation) -> PyResult<Bound<
                     d.set_item("cells", c.cells)?;
                     d.set_item("coverage", c.coverage)?;
                     d.set_item("clipped", c.clipped)?;
+                    d.set_item("clipped_allowance", c.clipped_allowance)?;
                     Some(d)
                 }
                 None => None,

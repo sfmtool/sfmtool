@@ -315,6 +315,7 @@ fn picked_standing() -> sfmtool_core::patch::reference_view::ReferenceStanding {
             cells: 1.0,
             coverage: 1.0,
             clipped: 1.0,
+            clipped_allowance: 0.0,
             cost: 0.5,
         }),
         reference: true,
@@ -396,7 +397,23 @@ fn the_reference_cell_names_the_cost_and_the_term_that_adds_most_to_it() {
         "{hover}"
     );
     assert!(hover.contains("Clipped 0.4%"), "{hover}");
+    assert!(
+        hover.contains("1 up to 5% of the photograph, plus 1 for every 5% more."),
+        "{hover}"
+    );
     assert!(hover.contains("   90   80    -"), "{hover}");
+    // A track with a clipping allowance names it.
+    let mut allowed = picked_standing();
+    if let Ok(cost) = allowed.cost.as_mut() {
+        cost.clipped_allowance = 0.38;
+    }
+    let hover = cell(&row(allowed)).hover.expect("a hover");
+    assert!(
+        hover.contains(
+            "1 up to 5% of the photograph past the track's clipping allowance of 38.0%, plus 1"
+        ),
+        "{hover}"
+    );
 
     for (term, word, why) in [
         (

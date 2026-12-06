@@ -553,7 +553,9 @@ class TestEvaluating:
                 "cells",
                 "coverage",
                 "clipped",
+                "clipped_allowance",
             }
+            assert 0.0 <= standing["terms"]["clipped_allowance"] <= 1.0
             for factor in (
                 "capped_radius",
                 "angle",

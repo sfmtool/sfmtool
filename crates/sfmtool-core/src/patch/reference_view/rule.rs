@@ -38,11 +38,15 @@ pub struct ReferenceReadings {
 
 /// The rule's parameters: the weight of its angle factor, the step on a
 /// radius read at the cap, the band and scale of each soft penalty, the
-/// coverage floor and the radius it uses where no view has one.
+/// typical clipped share at which a track's clipping counts as its
+/// surface's, the coverage floor and the radius it uses where no view has
+/// one.
 ///
 /// Each soft penalty is a hinge `1 + max(0, x − band) / scale`, `1` inside
 /// its band and `2` at one scale past it, so a scale is the excess at which a
-/// view counts as twice as blurry. The defaults were measured against hand
+/// view counts as twice as blurry. The clipping penalty reads a view's
+/// clipped share less the track's clipping allowance
+/// ([`ReferenceCost::clipped_allowance`]). The defaults were measured against hand
 /// picks of the reference view and on two ground truths
 /// (`specs/core/patch/reference-view.md` § "How the values were measured"),
 /// except [`Self::min_coverage`], which is set by decision, and
@@ -77,6 +81,12 @@ pub struct ReferenceViewOptions {
     pub clipped_band: f64,
     /// The clipping penalty's scale. Default `0.05`.
     pub clipped_scale: f64,
+    /// The typical clipped share at and past which a track's clipping counts
+    /// wholly as its surface's: the clipping allowance is the excess of the
+    /// median clipped share over [`Self::clipped_band`], scaled by how far
+    /// that median has come from the band to this share, at most `1`. A
+    /// share at or under the band gives no allowance. Default `0.15`.
+    pub clipped_surface_share: f64,
     /// The hard limit on coverage: a view whose tile has less of its samples
     /// on the photograph is never the reference. Default `0.9`.
     pub min_coverage: f64,
@@ -98,6 +108,7 @@ impl Default for ReferenceViewOptions {
             coverage_scale: 0.03,
             clipped_band: 0.05,
             clipped_scale: 0.05,
+            clipped_surface_share: 0.15,
             min_coverage: 0.9,
             unread_radius: 1.0,
         }
@@ -212,8 +223,16 @@ pub struct ReferenceCost {
     pub cells: f64,
     /// The coverage penalty, `1` or more.
     pub coverage: f64,
-    /// The clipping penalty, `1` or more.
+    /// The clipping penalty, `1` or more: the hinge on the view's clipped
+    /// share less [`Self::clipped_allowance`].
     pub clipped: f64,
+    /// The track's clipping allowance, the same for every view the pick is
+    /// made from: the share of each view's clipped share the clipping
+    /// penalty does not charge, the excess of the track's median clipped
+    /// share over the band, in full once that median reaches
+    /// [`ReferenceViewOptions::clipped_surface_share`] and scaled down below
+    /// it.
+    pub clipped_allowance: f64,
     /// The cost, in grid px.
     pub cost: f64,
 }
@@ -316,6 +335,24 @@ fn hinge(x: f64, band: f64, scale: f64) -> f64 {
     1.0 + (x - band).max(0.0) / scale
 }
 
+/// The track's clipping allowance ([`ReferenceCost::clipped_allowance`])
+/// from the clipped shares of the views the pick is made from: `e · min(1,
+/// e / (s₁ − band))`, `e` the excess of their median over the band and `s₁`
+/// [`ReferenceViewOptions::clipped_surface_share`]; the whole excess where
+/// `s₁` is at or under the band; `0` with no share.
+fn clipped_allowance(shares: &[f64], options: &ReferenceViewOptions) -> f64 {
+    if shares.is_empty() {
+        return 0.0;
+    }
+    let excess = (crate::numeric::median(shares) - options.clipped_band).max(0.0);
+    let span = options.clipped_surface_share - options.clipped_band;
+    if span > 0.0 {
+        excess * (excess / span).min(1.0)
+    } else {
+        excess
+    }
+}
+
 /// The largest of `values`, `None` where it is empty.
 fn largest(values: impl Iterator<Item = f64>) -> Option<f64> {
     values.fold(None, |best: Option<f64>, v| {
@@ -334,7 +371,12 @@ fn largest(values: impl Iterator<Item = f64>) -> Option<f64> {
 /// otherwise; `T = 1 + k · tan θ` is the angle factor
 /// ([`ReferenceViewOptions::angle_factor`]); `A`, `K`, `C` and `P` are hinges on the shortfall of the pair ZNCC below the best
 /// one, the cell deficit, the shortfall of the coverage below its band, and
-/// the clipped share.
+/// the clipped share less the track's clipping allowance: the excess `e` of
+/// the median clipped share over the band times `min(1, e / (s₁ − band))`,
+/// `s₁` [`ReferenceViewOptions::clipped_surface_share`], so a track whose
+/// views typically clip no more than the band reads each share as it is,
+/// and one whose views typically clip past `s₁` charges a view only for its
+/// share above the typical view's.
 ///
 /// - **Hard limits.** A view with no coverage reading (no tile), a coverage
 ///   under [`ReferenceViewOptions::min_coverage`] or a viewing angle of `90°`
@@ -409,6 +451,13 @@ pub fn choose_reference_view(
     let best_pair = largest(from.iter().filter_map(|&i| finite(views[i].pair_zncc)));
     let shortfall = |v: &ReferenceReadings| Some(best_pair? - finite(v.pair_zncc)?);
     let unread_shortfall = largest(from.iter().filter_map(|&i| shortfall(&views[i])));
+    let clipped_allowance = clipped_allowance(
+        &from
+            .iter()
+            .filter_map(|&i| finite(views[i].clipped_share))
+            .collect::<Vec<_>>(),
+        options,
+    );
     let unread_angle = largest(
         from.iter()
             .filter_map(|&i| angle(&views[i]).map(|a| options.angle_factor(a))),
@@ -439,7 +488,11 @@ pub fn choose_reference_view(
             hinge(options.coverage_band - cov, 0.0, options.coverage_scale)
         });
         let clipped = finite(v.clipped_share).map_or(1.0, |s| {
-            hinge(s, options.clipped_band, options.clipped_scale)
+            hinge(
+                s - clipped_allowance,
+                options.clipped_band,
+                options.clipped_scale,
+            )
         });
         ReferenceCost {
             radius,
@@ -450,6 +503,7 @@ pub fn choose_reference_view(
             cells,
             coverage,
             clipped,
+            clipped_allowance,
             cost: radius * capped_radius * angle_factor * agreement * cells * coverage * clipped,
         }
     };
