@@ -23,10 +23,11 @@ pub(super) struct Kept {
     values: Vec<(String, f64)>,
     log: PhaseLog,
     /// The phases `log` had closed when a reading last asked, shared with
-    /// every reading taken since, or `None` once an event has changed the
-    /// log. A reading of an unchanged log then copies a pointer under the
-    /// lock rather than every phase; the copy is made once per change, by the
-    /// first reading after it.
+    /// every reading taken since, or `None` once another phase has closed.
+    /// Only a `Leave` changes them: an `Enter` opens a phase and a message
+    /// lands in an open one. A reading then copies a pointer under the lock
+    /// rather than every phase; the copy is made once per phase closed, by
+    /// the first reading after it.
     closed: Option<Arc<Vec<LoggedPhase>>>,
 }
 
@@ -52,10 +53,11 @@ impl Kept {
                     None => self.values.push((name.to_string(), value)),
                 }
             }
-            Event::Enter { .. } | Event::Leave { .. } | Event::Message { .. } => {
+            Event::Leave { .. } => {
                 self.log.record(event);
                 self.closed = None;
             }
+            Event::Enter { .. } | Event::Message { .. } => self.log.record(event),
             Event::Status { .. } | Event::Count { .. } | Event::Fraction { .. } => {}
         }
     }

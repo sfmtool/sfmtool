@@ -236,7 +236,7 @@ The collector records each event as it arrives, on whatever thread reports it,
 so `collected()` is current while a call runs: a thread that echoes progress
 every few seconds takes a new `Collected` each time. A reading copies the
 counts, the status and the values under the collector's lock and shares the
-phase log, which is copied once after each change to it rather than by every
+phase log, which is copied once after each phase closes rather than by every
 reading, so a reading takes under a microsecond however many phases have
 closed. Every event the call reports takes the same lock, so a poller that
 reads in a tight loop still costs a call that reports events rapidly: a call
@@ -255,10 +255,11 @@ again makes a new `Progress`.
 
 A binding call runs Python's signal handlers while it runs, with or without a
 `Progress`, a `silenced` one included, as § "How a binding takes it" says: the
-signal check is the binding's, not a report. A handler that raises, `KeyboardInterrupt` for Ctrl+C, sets the
-cancel flag, and its exception is raised from the binding once the call has
-returned, whatever the call returned; so is an exception `on_event` raises
-during the call, after which no more events are delivered.
+signal check is the binding's, not a report. A handler that raises,
+`KeyboardInterrupt` for Ctrl+C, sets the cancel flag, and its exception is
+raised from the binding once the call has returned, whatever the call
+returned; so is an exception `on_event` raises during the call, after which no
+more events are delivered.
 
 ## Rust side
 
@@ -332,7 +333,7 @@ position is the `OpenPhase`'s. Each reporting method and each `run` builds a
 a new Python object over the same `Arc` at another position, and
 `collected()` copies what the collector holds into a `Collected` that holds no
 reference to it, except the closed phases: the collector keeps them in an
-`Arc` that it replaces when the log changes, and a `Collected` shares it.
+`Arc` that it replaces after a phase closes, and a `Collected` shares it.
 
 ### Test support
 
@@ -379,7 +380,8 @@ reads, which they bear on
 - A split of a phase nests a call's events one depth deeper with fractions in
   the split's range; detail phases record only with detail on; the phase log
   keeps each closed phase with its note and messages and drops an abandoned
-  one; a tapped child reports to its function until it forwards; a silenced
+  one, and a reading has the phases closed by then and keeps them after
+  another closes; a tapped child reports to its function until it forwards; a silenced
   child reports nothing and is still cancelled.
 - `cancel()` from `on_event` or another thread stops a call, and a cancelled
   `Progress` does not run again; an exception from `on_event` stops the call

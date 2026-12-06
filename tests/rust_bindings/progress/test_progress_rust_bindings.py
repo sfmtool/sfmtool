@@ -361,6 +361,25 @@ def test_the_phase_log_keeps_each_closed_phase_with_its_note_and_messages():
     assert phases[0].start_s <= phases[1].start_s <= phases[2].start_s
 
 
+def test_each_reading_has_the_phases_closed_by_then():
+    """A reading taken after a phase closes has it, with the messages it
+    gathered while open, and a reading taken before keeps what it had."""
+    progress = Progress()
+    with progress.phase("first"):
+        pass
+    before = progress.collected()
+    with progress.phase("second") as second:
+        assert [p.name for p in progress.collected().phases()] == ["first"]
+        second.message("info", "inside")
+        assert [p.name for p in progress.collected().phases()] == ["first"]
+    after = progress.collected()
+    assert [p.name for p in before.phases()] == ["first"]
+    assert [(p.name, p.messages) for p in after.phases()] == [
+        ("first", []),
+        ("second", [("info", "inside")]),
+    ]
+
+
 def test_a_tapped_child_reports_to_its_tap_until_the_tap_forwards():
     """A tapped child's events go to its function in place of the
     operation's sink; what the function forwards reaches the operation."""
