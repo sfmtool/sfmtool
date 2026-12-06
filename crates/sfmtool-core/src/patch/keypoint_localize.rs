@@ -998,7 +998,8 @@ pub fn localize_patch_cloud_keypoints(
 /// A candidate partly out of frame is scored the same way over its in-frame
 /// support pixels alone: the core over them, and the template with `√w` taken
 /// out, each z-normalized again over them, then ranked by
-/// `tanh(atanh(z) · √ρ)` as the search ranks it; one under
+/// `tanh(atanh(z) · √ρ)` as the search ranks it, with the quadratic fitted to
+/// the plain scores; one under
 /// [`MIN_WINDOW_COVERAGE`] of the window's weight is not scored.
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
@@ -1083,10 +1084,12 @@ fn search_shift_ref(
     if !best.0.is_finite() {
         return None;
     }
-    let (peak, py, px) = best;
+    // Ranked to pick the peak, plain for the quadratic, as the search does.
+    let (_, py, px) = best;
+    let peak = plain[at(py, px)];
     let nb = |dy: i64, dx: i64| -> Option<f64> {
         if dy.abs() <= margin && dx.abs() <= margin {
-            let g = grid[at(dy, dx)];
+            let g = plain[at(dy, dx)];
             g.is_finite().then_some(g)
         } else {
             None
@@ -1098,7 +1101,7 @@ fn search_shift_ref(
         dy: py as f64 + sy,
         ix: px,
         iy: py,
-        peak: plain[at(py, px)],
+        peak,
     })
 }
 

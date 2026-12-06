@@ -393,14 +393,22 @@ for a view at the edge is a wrong one.
   independent samples. A shift wholly in frame has `ρ = 1` and is ranked by
   its ZNCC unchanged. At `ρ = 3/4` a ZNCC of `0.9` ranks as `0.86`; at
   `ρ = 1/2`, as `0.78`.
-- **What is reported.** The 3×3 quadratic is fitted to the ranked scores, which
-  are the plain ZNCC wherever the window is wholly in frame. A view's `zncc`
-  at a peak partly out of frame is the plain ZNCC over its in-frame pixels.
+- **The sub-pixel step.** The ranked scores pick the integer peak; the 3×3
+  quadratic is fitted to the plain ZNCCs. The ranking's penalty changes from
+  one cell to the next as the overlap does, so a quadratic through the ranked
+  scores would pull the step toward the cell with more of its window in
+  frame: on a synthetic view 14 px inside its photograph's edge, 0.09 px
+  inward. Through the plain ZNCCs the edge view lands within 0.04 px of the
+  truth there
+  (`a_view_partly_off_the_photograph_is_aligned_to_its_true_position`). A
+  view's `zncc` at a peak partly out of frame is the plain ZNCC over its
+  in-frame pixels.
 
-A tile with every pixel in frame has no such shift, and its search is the
-same as before, bit for bit; so are the shifts wholly in frame of a tile
-that has some pixels out of frame, which are scored from the correlation
-maps as before (`shifts_wholly_in_frame_score_the_same_whatever_else_is_out_of_frame`).
+A tile with every pixel in frame has no such shift: its search is the dense
+search over the correlation maps alone, bit for bit the search of any tile
+wholly in frame. The shifts wholly in frame of a tile that has some pixels
+out of frame are scored from those maps too, bit for bit
+(`shifts_wholly_in_frame_score_the_same_whatever_else_is_out_of_frame`).
 
 The rest of the localizer reads such a view consistently. The member gate
 reads its core over the samples in frame (§ "The member self-similarity

@@ -4119,35 +4119,45 @@ fn edge_scene() -> Scene {
 
 #[test]
 fn a_view_partly_off_the_photograph_is_aligned_to_its_true_position() {
-    // The edge view starts 2.5 grid px inward of the truth. Every shift from
-    // there toward the truth has part of its window off the photograph; scored
-    // over the pixels on it, the truth is found.
+    // The edge view starts 2.5 grid px inward of the truth, on it, or 2.5
+    // grid px outward. Every shift near the truth has part of its window off
+    // the photograph; scored over the pixels on it, the truth is found. The
+    // quadratic is fitted to the plain scores: fitted to the scores the
+    // shifts are ranked by, whose penalty grows from cell to cell toward the
+    // edge, the step is pulled inward, past the 0.05 px allowed here.
     let scene = edge_scene();
     let views = scene.views();
     let patch = plane_patch();
     let truth = projection(&views, 2);
     assert!((truth[0] - 306.0).abs() < 0.5, "{truth:?}");
-    let start = [truth[0] - 2.5 * src_per_grid(), truth[1]];
-    let seeds = [None, None, Some(start)];
     for strategy in STRATEGIES {
-        let res = localize_patch_keypoints(
-            &patch,
-            &views,
-            crate::camera::sampler::test_pool(),
-            &[0, 1, 2],
-            Some(&seeds),
-            Some(0),
-            &with_strategy(strategy),
-        )
-        .unwrap();
-        let k = pos(&res, 2).unwrap_or_else(|| panic!("{strategy:?}: the edge view is kept"));
-        let err = dist(res.keypoints[k], truth);
-        assert!(
-            err < 0.35,
-            "{strategy:?}: {:?} is {err:.3} px from the truth {truth:?}",
-            res.keypoints[k]
-        );
-        assert!(res.zncc[k] > 0.9, "{strategy:?}: {}", res.zncc[k]);
+        for d in [-2.5, 0.0, 2.5] {
+            let start = [truth[0] + d * src_per_grid(), truth[1]];
+            let seeds = [None, None, Some(start)];
+            let res = localize_patch_keypoints(
+                &patch,
+                &views,
+                crate::camera::sampler::test_pool(),
+                &[0, 1, 2],
+                Some(&seeds),
+                Some(0),
+                &with_strategy(strategy),
+            )
+            .unwrap();
+            let k = pos(&res, 2)
+                .unwrap_or_else(|| panic!("{strategy:?} from {d:+}: the edge view is kept"));
+            let err = dist(res.keypoints[k], truth);
+            assert!(
+                err < 0.05,
+                "{strategy:?} from {d:+}: {:?} is {err:.3} px from the truth {truth:?}",
+                res.keypoints[k]
+            );
+            assert!(
+                res.zncc[k] > 0.9,
+                "{strategy:?} from {d:+}: {}",
+                res.zncc[k]
+            );
+        }
     }
 }
 
@@ -4192,7 +4202,8 @@ fn a_view_partly_off_the_photograph_is_aligned_through_a_level_surface() {
     // Read through a surface whose every texel is included at height 0 and
     // seen, the edge view's sub-pixel step renders its peak and neighbours
     // through it; their renders leave the photograph, so the step scores
-    // them over the texels on it and lands where the flat step does.
+    // them over the texels at least a grid px inside it about the peak, and
+    // lands within a tenth of a px of the truth.
     let scene = edge_scene();
     let views = scene.views();
     let patch = plane_patch();
@@ -4219,19 +4230,12 @@ fn a_view_partly_off_the_photograph_is_aligned_through_a_level_surface() {
         )
         .unwrap()
     };
-    let (flat, through) = (run(None), run(Some(&level)));
+    let through = run(Some(&level));
     let k = pos(&through, 2).expect("the edge view is kept through the surface");
-    let kf = pos(&flat, 2).expect("the edge view is kept on the flat square");
     let err = dist(through.keypoints[k], truth);
     assert!(
-        err < 0.35,
+        err < 0.1,
         "{:?} is {err:.3} px from {truth:?}",
         through.keypoints[k]
-    );
-    assert!(
-        dist(through.keypoints[k], flat.keypoints[kf]) < 0.05,
-        "through {:?}, flat {:?}",
-        through.keypoints[k],
-        flat.keypoints[kf]
     );
 }

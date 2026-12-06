@@ -251,7 +251,10 @@ The search's sub-pixel step is the vertex `−H⁻¹g` of the quadratic through 
 central differences, including the cross term
 `H_xy = (f(1,1) − f(1,−1) − f(−1,1) + f(−1,−1)) / 4`. The view's final offset is
 its starting offset plus the integer peak plus that step. The tile is never read
-at a fractional position.
+at a fractional position. In a tile with pixels out of frame the cells' scores
+are their plain ZNCCs, each over its own in-frame pixels, not the scores the
+cells partly out of frame are ranked by
+([patch-keypoint-localization.md § Views partly off the photograph](patch-keypoint-localization.md#views-partly-off-the-photograph)).
 
 The cross term is why the fit is two-dimensional. On a texture with diagonal
 structure the correlation peak's axes are tilted, and a separate parabola per
