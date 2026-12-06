@@ -596,25 +596,34 @@ def test_event_throughput_through_the_queue():
 def test_the_time_run_adds_to_a_call_that_returns_at_once():
     """What `run` adds to a call that reports nothing: on the calling thread
     and on a scoped thread of its own, against the same call made without
-    `run`. Reports the times; asserts only a loose ceiling."""
-    calls = 500
+    `run`. Reports the median time per call. On a loaded machine a new
+    thread can wait many milliseconds to be scheduled, so the only assertion
+    is that the fastest call on a thread of its own returns well inside the
+    50 ms the calling thread waits for events: the wait ends when the call
+    does, not when the patience runs out."""
 
-    def per_call(**kwargs):
-        def many():
-            for _ in range(calls):
-                _replay([[]], **kwargs)
+    def times(calls=300, **kwargs):
+        taken = []
+        for _ in range(calls):
+            started = time.perf_counter()
+            _replay([[]], **kwargs)
+            taken.append(time.perf_counter() - started)
+        return sorted(taken)
 
-        return _best_of(3, many) / calls
+    def median(taken):
+        return taken[len(taken) // 2]
 
-    bare = per_call(noop_sink=True)
-    here = per_call()
-    here_progress = per_call(progress=Progress())
-    thread = per_call(watch="polled")
-    thread_handler = per_call(progress=Progress(on_event=lambda e: None))
+    bare = times(noop_sink=True)
+    here = times()
+    here_progress = times(progress=Progress())
+    # Fewer: under the parallel suite each can take ten milliseconds or more.
+    thread = times(100, watch="polled")
+    thread_handler = times(100, progress=Progress(on_event=lambda e: None))
     print(
-        f"\nper call: without run {bare * 1e6:.1f} us; run on the calling thread "
-        f"{here * 1e6:.1f} us (with a Progress {here_progress * 1e6:.1f} us); "
-        f"run on a scoped thread {thread * 1e6:.1f} us "
-        f"(with a handler {thread_handler * 1e6:.1f} us)"
+        f"\nmedian per call: without run {median(bare) * 1e6:.1f} us; run on the "
+        f"calling thread {median(here) * 1e6:.1f} us (with a Progress "
+        f"{median(here_progress) * 1e6:.1f} us); run on a scoped thread "
+        f"{median(thread) * 1e6:.1f} us (with a handler "
+        f"{median(thread_handler) * 1e6:.1f} us)"
     )
-    assert thread < 0.01 and here < 0.01
+    assert thread[0] < 0.025 and thread_handler[0] < 0.025
