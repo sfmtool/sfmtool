@@ -1933,7 +1933,8 @@ ZNCCs with the other `in` rows) more than 15 points below the best; the
 ninths, for a ninth where the row agrees with the other rows more than 0.3
 below the track's **typical agreement** there, the median over the `in` rows;
 coverage, for less than 99% of its tile on the photograph; and clipping, for
-more than 5% of the photograph under the tile clipped. It picks the lowest
+more than 5% of the photograph under the tile clipped beyond what the track's
+typical row clips (the **clipping allowance**). It picks the lowest
 cost. A row with no tile, less than 90% of it on the photograph, or a viewing
 angle of 90° or more (edge on or from behind, where no patch is drawn) is never
 picked. The agreements are read plain. Every other row's first line is its
@@ -1950,7 +1951,9 @@ change it, and then (`reference::reference_hover`) the decision in a sentence,
 naming the costliest term or why the row was left out; the cost, the radius
 (and, where it is not the row's own, that it is the largest any row has or the
 default), the step on a radius at the cap beside its factor and the cap, the
-angle factor beside its weight, and each penalty beside its band and scale;
+angle factor beside its weight, and each penalty beside its band and scale,
+the clipping penalty also beside the track's clipping allowance where it has
+one;
 for a
 back-facing row, its viewing angle and that no patch is drawn on it; and every
 reading: the viewing angle

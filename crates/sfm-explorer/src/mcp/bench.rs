@@ -2029,6 +2029,7 @@ fn reference_view_json(standing: ReferenceStanding) -> Value {
             "cells": finite(Some(c.cells)),
             "coverage": finite(Some(c.coverage)),
             "clipped": finite(Some(c.clipped)),
+            "clipped_allowance": finite(Some(c.clipped_allowance)),
         })
     });
     json!({

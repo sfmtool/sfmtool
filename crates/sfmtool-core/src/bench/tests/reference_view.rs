@@ -713,10 +713,16 @@ fn a_point_no_view_covers_whole_stores_the_rule_s_pick() {
     .unwrap();
     let choice = &render.reading.choice;
     let pick = choice.reference.expect("the rule picks");
-    // Every view that has a cost pays a coverage or clipping penalty.
-    for cost in choice.costs.iter().flatten() {
+    // Every view the pick is made from has less than the coverage band of
+    // its tile on the photograph or more than the clipping band clipped.
+    let options = &params.reference_view;
+    for (cost, reading) in choice.costs.iter().zip(&render.reading.readings) {
+        if cost.is_err() {
+            continue;
+        }
         assert!(
-            cost.coverage > 1.0 || cost.clipped > 1.0,
+            reading.coverage.unwrap() < options.coverage_band
+                || reading.clipped_share.unwrap() > options.clipped_band,
             "{:?}",
             render.reading.readings
         );

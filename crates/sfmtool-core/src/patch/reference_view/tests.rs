@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Matrix3, Point3, Vector3};
 use ndarray::Array3;
 
 use super::*;
@@ -13,7 +13,9 @@ use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::RigidTransform;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::{viewing_angle, ProjectedImage};
+use crate::patch::stored_bitmap::render_reference;
 use crate::progress::Progress;
+use crate::RotQuaternion;
 
 // ---- The viewing angle -----------------------------------------------------
 
@@ -540,6 +542,201 @@ fn the_clipped_share_of_a_tile_cut_by_the_photograph_s_edge_is_read_inside_the_p
     assert!(share > 0.1 && share < 0.9, "{share}");
 }
 
+/// A camera at `center` looking at `target`, with world `+y` up in its
+/// photograph.
+fn looking_at(center: Point3<f64>, target: Point3<f64>) -> RigidTransform {
+    // The camera looks down its own -z.
+    let z = (center - target).normalize();
+    let x = Vector3::y().cross(&z).normalize();
+    let y = z.cross(&x);
+    let r = Matrix3::from_rows(&[x.transpose(), y.transpose(), z.transpose()]);
+    RigidTransform::new(RotQuaternion::from_rotation_matrix(r), -(r * center.coords))
+}
+
+/// The RGB photograph `camera` at `pose` takes of the plane `z = 4` painted
+/// with `paint(X, Y)`, mid grey where a ray misses the plane. Each pixel
+/// averages a 4 × 4 grid of rays through it, and the image is then blurred by
+/// a 3 × 3 binomial kernel, about the blur of a lens, so a view sees detail
+/// on the plane only as finely as its pixels resolve it. `paint` gives
+/// values before clamping, so light past the top of the range clips.
+fn colour_photograph(
+    camera: &CameraIntrinsics,
+    pose: &RigidTransform,
+    paint: impl Fn(f64, f64) -> [f64; 3],
+) -> TiledPhotograph {
+    let world_from_cam = pose.rotation.to_rotation_matrix().transpose();
+    let c = pose.inverse_translation_origin();
+    let (w, h) = (camera.width as usize, camera.height as usize);
+    let mut sharp = vec![0.0f64; w * h * 3];
+    for v in 0..h {
+        for u in 0..w {
+            for k in 0..16 {
+                let x = u as f64 + (f64::from(k % 4) + 0.5) / 4.0;
+                let y = v as f64 + (f64::from(k / 4) + 0.5) / 4.0;
+                let d = world_from_cam * Vector3::from(camera.pixel_to_ray(x, y));
+                let rgb = if d.z > 1e-9 {
+                    let s = (4.0 - c.z) / d.z;
+                    paint(c.x + s * d.x, c.y + s * d.y)
+                } else {
+                    [128.0; 3]
+                };
+                for (ch, value) in rgb.iter().enumerate() {
+                    sharp[(v * w + u) * 3 + ch] += value.clamp(0.0, 255.0) / 16.0;
+                }
+            }
+        }
+    }
+    let weight = [1.0, 2.0, 1.0];
+    let mut data = vec![0u8; w * h * 3];
+    for v in 0..h {
+        for u in 0..w {
+            for ch in 0..3 {
+                let mut sum = 0.0;
+                for (dv, wv) in weight.iter().enumerate() {
+                    for (du, wu) in weight.iter().enumerate() {
+                        let y = (v + dv).saturating_sub(1).min(h - 1);
+                        let x = (u + du).saturating_sub(1).min(w - 1);
+                        sum += wv * wu * sharp[(y * w + x) * 3 + ch];
+                    }
+                }
+                data[(v * w + u) * 3 + ch] = (sum / 16.0).round() as u8;
+            }
+        }
+    }
+    let image = ImageU8::new(camera.width, camera.height, 3, data);
+    TiledPhotograph::cut(
+        &ImageU8Pyramid::build(&image, 4),
+        crate::camera::PHOTOGRAPH_TILE_SIZE,
+    )
+}
+
+/// The readings and the rule's choice for five views of a white label with
+/// black bars on the plane `z = 4`, as fine print. The three views nearest
+/// its normal (9°, −20° and 30° off it) see it under glare, which lifts every
+/// value by 120 grey levels, so the paper clips at 255 and the bars turn grey;
+/// the two most oblique (62° and 70°) see it without glare.
+fn glared_label(options: &ReferenceViewOptions) -> (Vec<f64>, TrackReading) {
+    // Thin bars on wide paper: a bar where the sum of two sines is near its
+    // peak.
+    let bar =
+        |x: f64, y: f64| (60.0 * x + 24.0 * y).sin() + (42.0 * x - 54.0 * y + 1.0).sin() > 1.2;
+    let paint =
+        move |glare: f64| move |x: f64, y: f64| [if bar(x, y) { 25.0 } else { 220.0 } + glare; 3];
+    let camera = CameraIntrinsics {
+        model: CameraModel::Pinhole {
+            focal_length_x: 200.0,
+            focal_length_y: 200.0,
+            principal_point_x: 64.0,
+            principal_point_y: 64.0,
+        },
+        width: 128,
+        height: 128,
+        rolling_shutter: None,
+    };
+    let centre = Point3::new(0.0, 0.0, 4.0);
+    let angles = [9.0, -20.0, 30.0, 62.0, 70.0];
+    let poses: Vec<RigidTransform> = angles
+        .iter()
+        .map(|deg: &f64| {
+            let a = deg.to_radians();
+            looking_at(centre + 3.0 * Vector3::new(a.sin(), 0.0, -a.cos()), centre)
+        })
+        .collect();
+    let sources: Vec<TiledPhotograph> = poses
+        .iter()
+        .zip(angles)
+        .map(|(pose, deg)| {
+            colour_photograph(&camera, pose, paint(if deg < 45.0 { 120.0 } else { 0.0 }))
+        })
+        .collect();
+    let views: Vec<ProjectedImage<'_>> = poses
+        .iter()
+        .zip(&sources)
+        .map(|(pose, source)| ProjectedImage {
+            camera: &camera,
+            cam_from_world: pose,
+            source,
+        })
+        .collect();
+    let patch =
+        OrientedPatch::from_center_normal(centre, -Vector3::z(), Vector3::y(), [0.25, 0.25]);
+    let render = render_reference(
+        &patch,
+        &views,
+        &mut (0..views.len() as u32)
+            .map(|v| {
+                (
+                    v,
+                    crate::camera::sampler::test_regions(views[v as usize].source),
+                )
+            })
+            .collect::<Vec<_>>(),
+        &vec![None; views.len()],
+        |_| None,
+        24,
+        SamplerChoice::per_view(),
+        options,
+        &Progress::none(),
+    )
+    .unwrap();
+    (angles.to_vec(), render.reading)
+}
+
+#[test]
+fn a_view_facing_a_label_whose_paper_clips_in_most_views_beats_an_oblique_one() {
+    let options = ReferenceViewOptions::default();
+    let (angles, reading) = glared_label(&options);
+    let r = &reading.readings;
+    for (i, deg) in angles.iter().enumerate() {
+        assert!(
+            (r[i].viewing_angle_deg.unwrap() - deg.abs()).abs() < 0.5,
+            "{r:?}"
+        );
+    }
+    // The paper clips under the glare and nowhere else.
+    let share = |i: usize| r[i].clipped_share.unwrap();
+    assert!((0..3).all(|i| share(i) > 0.25), "{r:?}");
+    assert!((3..5).all(|i| share(i) == 0.0), "{r:?}");
+    let costs = &reading.choice.costs;
+    let cost = |i: usize| costs[i].as_ref().unwrap();
+    // The typical view clips past the surface share, so the allowance is the
+    // median share less the band, and the glared views are charged only for
+    // what they clip beyond it.
+    let mut shares: Vec<f64> = (0..5).map(share).collect();
+    shares.sort_by(f64::total_cmp);
+    assert!(close(
+        cost(0).clipped_allowance,
+        shares[2] - options.clipped_band
+    ));
+    let allowance = cost(0).clipped_allowance;
+    assert!((0..5).all(|i| cost(i).clipped_allowance == allowance));
+    for i in 0..5 {
+        let charged = share(i) - allowance - options.clipped_band;
+        assert!(
+            close(
+                cost(i).clipped,
+                1.0 + charged.max(0.0) / options.clipped_scale
+            ),
+            "{costs:?}"
+        );
+    }
+    // A glared view near the normal is picked.
+    assert!(matches!(reading.choice.reference, Some(0..=2)), "{costs:?}");
+    // With no allowance, the share the glare clips costs each glared view
+    // more than the oblique views' angle factor, and an oblique view is
+    // picked.
+    let no_allowance = ReferenceViewOptions {
+        clipped_surface_share: f64::INFINITY,
+        ..options
+    };
+    let (_, old) = glared_label(&no_allowance);
+    assert!(
+        matches!(old.choice.reference, Some(3) | Some(4)),
+        "{:?}",
+        old.choice.costs
+    );
+}
+
 // ---- The cell check -----------------------------------------------------------
 
 /// A one-channel tile of side 24 whose sample at `(row, col)` is `value`,
@@ -949,6 +1146,72 @@ fn each_penalty_is_one_inside_its_band_and_grows_at_its_scale_past_it() {
         choice.standing(2).unwrap().cost_ratio().unwrap(),
         2.0
     ));
+}
+
+#[test]
+fn the_clipping_allowance_ramps_with_the_track_s_typical_clipped_share() {
+    let options = ReferenceViewOptions::default();
+    let (band, scale) = (options.clipped_band, options.clipped_scale);
+    let with_shares = |shares: &[f64]| {
+        let views: Vec<ReferenceReadings> = shares
+            .iter()
+            .map(|&s| ReferenceReadings {
+                clipped_share: Some(s),
+                ..good(0.9, 0.5)
+            })
+            .collect();
+        choose(&views)
+    };
+    // A typical share at or under the band: no allowance, each share read as
+    // it is.
+    let choice = with_shares(&[0.0, 0.0, band, 0.3, 0.6]);
+    assert_eq!(cost_of(&choice, 0).clipped_allowance, 0.0);
+    assert!(close(
+        cost_of(&choice, 4).clipped,
+        1.0 + (0.6 - band) / scale
+    ));
+    // Halfway from the band to the surface share: half the excess, halved.
+    let mid = 0.5 * (band + options.clipped_surface_share);
+    let choice = with_shares(&[0.0, 0.0, mid, 0.3, 0.6]);
+    let excess = mid - band;
+    let allowance = 0.5 * excess;
+    assert!(close(cost_of(&choice, 0).clipped_allowance, allowance));
+    assert!(close(
+        cost_of(&choice, 4).clipped,
+        1.0 + (0.6 - allowance - band) / scale
+    ));
+    // At and past the surface share: the whole excess, so a view clipping
+    // what the typical view clips is charged nothing, and views clipping
+    // less are charged nothing either.
+    let choice = with_shares(&[0.0, 0.0, 0.43, 0.45, 0.6, 0.5, 0.4]);
+    assert!(close(cost_of(&choice, 0).clipped_allowance, 0.43 - band));
+    for i in [0, 1, 2, 6] {
+        assert_eq!(cost_of(&choice, i).clipped, 1.0, "view {i}");
+    }
+    assert!(close(
+        cost_of(&choice, 4).clipped,
+        1.0 + (0.6 - 0.43) / scale
+    ));
+    // The median is over the views the pick is made from: a view left out
+    // for its coverage does not move it.
+    let mut views: Vec<ReferenceReadings> = [0.0, 0.0, 0.6]
+        .iter()
+        .map(|&s| ReferenceReadings {
+            clipped_share: Some(s),
+            ..good(0.9, 0.5)
+        })
+        .collect();
+    views.push(ReferenceReadings {
+        clipped_share: Some(0.9),
+        coverage: Some(0.5),
+        ..good(0.9, 0.5)
+    });
+    views.push(ReferenceReadings {
+        clipped_share: Some(0.9),
+        coverage: Some(0.5),
+        ..good(0.9, 0.5)
+    });
+    assert_eq!(cost_of(&choose(&views), 0).clipped_allowance, 0.0);
 }
 
 #[test]

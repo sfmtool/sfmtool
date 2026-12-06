@@ -780,7 +780,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           is_reference; cost, in grid px; cost_ratio, its cost over the \
                           pick's; terms, {radius, radius_read (whether r is the row's own \
                           radius), capped_radius (1.5 where r reads at the cap, else 1), \
-                          angle, agreement, cells, coverage, clipped}; \
+                          angle, agreement, cells, coverage, clipped, clipped_allowance (the                           share of each row's clipped share the clipping penalty does not                           charge, because the track's typical row clips it too)}; \
                           costliest_term, the term that adds most to its cost over the pick's \
                           (sharpness, capped_radius, angle, agreement, cells, coverage or \
                           clipped; null for the pick and a row left out); excluded_by, why the rule left the row \

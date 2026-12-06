@@ -2695,6 +2695,7 @@ fn fit_and_set_stage_run_as_background_tasks_and_the_evaluation_follows_them() {
             "cells",
             "coverage",
             "clipped",
+            "clipped_allowance",
         ] {
             assert!(standing["terms"][term].is_number(), "{term}: {track}");
         }
