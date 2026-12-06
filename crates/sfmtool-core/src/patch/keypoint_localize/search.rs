@@ -15,8 +15,8 @@
 use crate::patch::normal_refine::{Support, FLAT_NORM_SQ_EPS};
 
 use super::kernels::{
-    accumulate_count, compute_channel_grids, count_invalid_at_cell, score_cell_one_channel,
-    support_offsets,
+    accumulate_count, compute_channel_grids, count_invalid_at_cell, effective_sample_size,
+    score_cell_masked, score_cell_one_channel, support_offsets, MaskedScore,
 };
 use super::{prof, subpixel_peak, ContextTile, LocalizeError};
 
@@ -55,8 +55,10 @@ pub(super) struct SearchScratch {
     pub(super) g_n: Vec<f32>,
     pub(super) g_s1: Vec<f32>,
     pub(super) g_s2: Vec<f32>,
-    /// Per-shift count of out-of-frame support pixels (a shift is scorable iff 0).
-    /// `f32` — values are small integers (≤ `n`).
+    /// Per-shift count of out-of-frame support pixels. A shift with none is
+    /// scored from the correlation maps; one with some is scored over its
+    /// in-frame pixels ([`score_cell_masked`]). `f32` — values are small
+    /// integers (≤ `n`).
     pub(super) ginv: Vec<f32>,
     /// Combined ZNCC grid over the `±margin` window (`(2·margin+1)²`).
     pub(super) grid: Vec<f64>,
@@ -91,6 +93,69 @@ pub(super) struct SearchScratch {
     /// all-NaN at the start of every `search_shift_plus_descent` call. Replaces a
     /// per-call `HashMap<(i64,i64), Option<f64>>`.
     pub(super) pd_visited: Vec<f64>,
+    /// Kept-channel index → tile-channel index, for the shifts scored over
+    /// their in-frame pixels ([`score_cell_masked`]); filled only for a tile
+    /// with a pixel out of frame.
+    pub(super) masked_channels: Vec<usize>,
+    /// [`score_cell_masked`]'s scratch: the in-frame support pixels of the
+    /// shift being scored, with their plane offsets.
+    pub(super) in_frame: Vec<(usize, usize)>,
+    /// Per shift, the plain ZNCC the sub-pixel quadratic is fitted to: for a
+    /// shift partly out of frame its [`MaskedScore::plain`], where `grid` (or
+    /// `pd_visited`) holds the score it is ranked by. Read only for a tile with
+    /// a pixel out of frame; `(2·margin+1)²`, indexed as `grid`.
+    pub(super) plain: Vec<f64>,
+}
+
+/// What the search needs to score a shift over its in-frame pixels, set up
+/// once per search of a tile with a pixel out of frame.
+struct MaskedSetup {
+    /// [`effective_sample_size`] of the whole support's weights.
+    full_ess: f64,
+}
+
+impl MaskedSetup {
+    /// Fill `sc.masked_channels` from `keep_mask` and read the support's
+    /// effective sample size.
+    fn new(sc: &mut SearchScratch, support: &Support, keep_mask: &[bool]) -> Self {
+        sc.masked_channels.clear();
+        sc.masked_channels.extend(
+            keep_mask
+                .iter()
+                .enumerate()
+                .filter_map(|(c, &k)| k.then_some(c)),
+        );
+        Self {
+            full_ess: effective_sample_size(support.weights.iter().copied()),
+        }
+    }
+}
+
+/// [`score_cell_masked`] of the shift whose window's top-left support pixel
+/// sits at tile index `(win_y, win_x)`, against `sc.tmpl`.
+#[allow(clippy::too_many_arguments)]
+fn masked_score(
+    tile: &ContextTile,
+    sc: &mut SearchScratch,
+    setup: &MaskedSetup,
+    support: &Support,
+    resolution: usize,
+    win_y: usize,
+    win_x: usize,
+) -> Option<MaskedScore> {
+    score_cell_masked(
+        &tile.planes,
+        &tile.invalid_plane,
+        support,
+        &sc.tmpl,
+        &sc.masked_channels,
+        resolution,
+        tile.istride,
+        win_y,
+        win_x,
+        setup.full_ess,
+        &mut sc.in_frame,
+    )
 }
 
 impl SearchScratch {
@@ -124,6 +189,7 @@ impl SearchScratch {
         reserve_f32(&mut self.ginv)?;
         reserve_f64(&mut self.grid)?;
         reserve_f64(&mut self.pd_visited)?;
+        reserve_f64(&mut self.plain)?;
         Ok(())
     }
 }
@@ -180,11 +246,21 @@ pub(super) fn window_reading(total: [f64; 2], margin: i64) -> Option<bool> {
 /// of the integer peak (`subpixel_peak`). Returns a
 /// [`ShiftResult`] — the integer argmax shift `(ix, iy)`, its sub-pixel-refined
 /// counterpart `(dx, dy)`, and the ZNCC `peak` at the integer peak — or `None` if
-/// no in-frame window position could be scored. The `(dy, dx) = (0, 0)` shift
-/// scores the `R×R` core window whose top-left support pixel sits at tile index
+/// no window position could be scored. The `(dy, dx) = (0, 0)` shift scores
+/// the `R×R` core window whose top-left support pixel sits at tile index
 /// `(base_y, base_x)`, and the search slides the window over `±margin` around it.
 /// Both `base ± margin` must be in bounds: the localizer renders the tile
 /// `R + 2·margin` wide and passes `base = margin`.
+///
+/// A shift whose window is partly out of frame is scored over its in-frame
+/// support pixels alone ([`score_cell_masked`]), or not at all where they hold
+/// under [`MIN_WINDOW_COVERAGE`](super::MIN_WINDOW_COVERAGE) of the window's
+/// weight, and ranked by the full-window ZNCC that carries the same evidence
+/// ([`MaskedScore::ranked`]). The quadratic is fitted to the plain ZNCCs, so
+/// the ranking's penalty, which changes from one shift to the next as the
+/// overlap does, does not pull the sub-pixel step toward the shift with more
+/// of its window in frame; the `peak` is the plain ZNCC too. A tile wholly in
+/// frame has no such shift.
 ///
 /// Rather than re-extract + z-normalize + dot each of the `(2·margin+1)²`
 /// candidates (a strided gather and a horizontal reduction per candidate), the
@@ -224,10 +300,10 @@ pub(super) fn search_shift(
     support_offsets(support, resolution, istride, &mut sc.offsets);
 
     // Validity: count out-of-frame support pixels per shift (channel-independent);
-    // a shift with any is unscorable, matching `extract_core`'s all-valid gate.
-    // A tile with every pixel in frame has an all-zero invalidity plane (its
-    // pad columns are zero too), so the count would add only zeros to the
-    // zeroed grid and is skipped.
+    // a shift with any is scored over its in-frame pixels below, not from the
+    // correlation maps. A tile with every pixel in frame has an all-zero
+    // invalidity plane (its pad columns are zero too), so the count would add
+    // only zeros to the zeroed grid and is skipped.
     sc.ginv.clear();
     sc.ginv.resize(gsz, 0.0);
     if !tile.all_valid {
@@ -304,10 +380,43 @@ pub(super) fn search_shift(
         kc_out += 1;
     }
 
+    // A shift partly out of frame is scored over its in-frame pixels instead
+    // (its grid cell above read the out-of-frame pixels too), and ranked by
+    // the full-window ZNCC carrying the same evidence; one under the coverage
+    // floor, or wholly out of frame, scores −∞ (never chosen).
+    let masked = (!tile.all_valid).then(|| MaskedSetup::new(sc, support, keep_mask));
+    if let Some(setup) = &masked {
+        sc.plain.clear();
+        sc.plain.resize(gsz, f64::NEG_INFINITY);
+        prof::SEARCH_MASKED.time(|| {
+            for gy in 0..span {
+                for gx in 0..span {
+                    let s = gy * span + gx;
+                    if sc.ginv[s] > 0.5 {
+                        let scored = if sc.ginv[s] < n as f32 - 0.5 {
+                            masked_score(
+                                tile,
+                                sc,
+                                setup,
+                                support,
+                                resolution,
+                                win_oy + gy,
+                                win_ox + gx,
+                            )
+                        } else {
+                            None
+                        };
+                        sc.grid[s] = scored.map_or(f64::NEG_INFINITY, |m| m.ranked);
+                        sc.plain[s] = scored.map_or(f64::NEG_INFINITY, |m| m.plain);
+                    }
+                }
+            }
+        });
+    }
+
     // Average over channels, find the integer argmax, and refine sub-pixel by a
-    // quadratic fit over its 3×3 neighbourhood. Out-of-frame shifts score −∞
-    // (never chosen).
-    prof::SEARCH_ARGMAX.time(|| {
+    // quadratic fit over its 3×3 neighbourhood.
+    let found = prof::SEARCH_ARGMAX.time(|| {
         let chf = channels as f64;
         let at = |dy: i64, dx: i64| -> usize {
             ((dy + margin) as usize) * span + (dx + margin) as usize
@@ -317,11 +426,14 @@ pub(super) fn search_shift(
             for dx in -margin..=margin {
                 let s = at(dy, dx);
                 let z = if sc.ginv[s] > 0.5 {
-                    f64::NEG_INFINITY
+                    sc.grid[s]
                 } else {
                     sc.grid[s] / chf
                 };
                 sc.grid[s] = z;
+                if masked.is_some() && sc.ginv[s] <= 0.5 {
+                    sc.plain[s] = z;
+                }
                 // An exact tie goes to the cell nearer the start, so a window
                 // that scores the same everywhere (a flat view scores 0 at
                 // every shift) leaves the view where it started, as the
@@ -335,11 +447,18 @@ pub(super) fn search_shift(
         if !best.0.is_finite() {
             return None;
         }
-        let (peak, py, px) = best;
-        let grid = &sc.grid;
+        let (_, py, px) = best;
+        // The quadratic is fitted to the plain ZNCCs, which are the ranked
+        // scores wherever the tile is wholly in frame.
+        let fit = if masked.is_some() {
+            &sc.plain
+        } else {
+            &sc.grid
+        };
+        let peak = fit[at(py, px)];
         let nb = |dy: i64, dx: i64| -> Option<f64> {
             if dy.abs() <= margin && dx.abs() <= margin {
-                let g = grid[at(dy, dx)];
+                let g = fit[at(dy, dx)];
                 g.is_finite().then_some(g)
             } else {
                 None
@@ -353,7 +472,8 @@ pub(super) fn search_shift(
             iy: py,
             peak,
         })
-    })
+    })?;
+    Some(found)
 }
 
 /// [`SearchStrategy::PlusDescent`](super::SearchStrategy::PlusDescent)
@@ -371,8 +491,9 @@ pub(super) fn search_shift(
 /// Same `ShiftResult` contract as `search_shift` — the integer argmax `(ix, iy)`
 /// drives the read accumulator, `(dx, dy)` carry the sub-pixel residual, and
 /// `peak` is the combined ZNCC at the integer cell. Bounded to `|dy|, |dx| ≤
-/// margin`; neighbors past the bound or with any out-of-frame support pixel
-/// score `None` (skipped, never chosen).
+/// margin`; neighbors past the bound score `None` (skipped, never chosen). A
+/// cell partly out of frame is scored over its in-frame pixels and ranked as
+/// [`search_shift`] ranks it, or scores `None` under the coverage floor.
 ///
 /// Cells visited per call: about `9 + 3 · walk_steps` (1 seed + 4 neighbors per
 /// step, with 1 cache hit per move, + 4 diagonals for the fit, and a few more
@@ -479,11 +600,18 @@ pub(super) fn search_shift_plus_descent(
 
     let inv_total_weight = 1.0 / support.total_weight;
     let chf = channels as f64;
+    let masked = (!tile.all_valid).then(|| MaskedSetup::new(sc, support, keep_mask));
+    if masked.is_some() {
+        sc.plain.clear();
+        sc.plain.resize(gsz, f64::NEG_INFINITY);
+    }
 
     // Score one (dy, dx) cell across all kept channels and combine into the
-    // mean-over-channels ZNCC. Returns `None` for out-of-bounds, out-of-disk,
-    // or any-invalid-support-pixel cells; cached either way so neighbors
-    // revisited by the descent walk hit the slot. Profile attribution:
+    // mean-over-channels ZNCC. A cell partly out of frame is scored over its
+    // in-frame pixels (its ranked score, as `search_shift` ranks it). Returns
+    // `None` for out-of-bounds cells and cells under the coverage floor;
+    // cached either way so neighbors revisited by the descent walk hit the
+    // slot. Profile attribution:
     // `SEARCH_ACC` wraps the data-touching kernel (invalidity-count +
     // per-channel scoring), `SEARCH_COMBINE` wraps the per-channel ZNCC
     // algebra + cross-channel sum, and `N_CELLS` is bumped once per cell that
@@ -535,8 +663,21 @@ pub(super) fn search_shift_plus_descent(
                         ginv
                     });
                     let result = if ginv > 0.5 {
-                        sc.pd_visited[idx_of(dy_, dx_)] = f64::NEG_INFINITY;
-                        None
+                        let scored = match &masked {
+                            Some(setup) if ginv < n as f32 - 0.5 => {
+                                prof::SEARCH_MASKED.time(|| {
+                                    masked_score(tile, sc, setup, support, resolution, win_y, win_x)
+                                })
+                            }
+                            _ => None,
+                        };
+                        if let Some(m) = scored {
+                            prof::count(&prof::N_CELLS, 1);
+                            sc.plain[idx_of(dy_, dx_)] = m.plain;
+                        }
+                        let ranked = scored.map(|m| m.ranked);
+                        sc.pd_visited[idx_of(dy_, dx_)] = ranked.unwrap_or(f64::NEG_INFINITY);
+                        ranked
                     } else {
                         let zncc = prof::SEARCH_COMBINE.time(|| {
                             let mut combined = 0.0_f64;
@@ -556,6 +697,9 @@ pub(super) fn search_shift_plus_descent(
                         });
                         prof::count(&prof::N_CELLS, 1);
                         sc.pd_visited[idx_of(dy_, dx_)] = zncc;
+                        if masked.is_some() {
+                            sc.plain[idx_of(dy_, dx_)] = zncc;
+                        }
                         Some(zncc)
                     };
                     result
@@ -626,27 +770,36 @@ pub(super) fn search_shift_plus_descent(
     // (out-of-grid / out-of-disk / out-of-frame) drops to the separable fit,
     // or to the integer offset on its axis. Matches `search_shift`'s
     // SEARCH_ARGMAX wrap, which similarly times the argmax + sub-pixel fit.
-    prof::SEARCH_ARGMAX.time(|| {
+    // The quadratic is fitted to the plain ZNCCs, which are the ranked scores
+    // wherever the tile is wholly in frame, and the peak is reported as one.
+    let fit = if masked.is_some() {
+        &sc.plain
+    } else {
+        &sc.pd_visited
+    };
+    let found = prof::SEARCH_ARGMAX.time(|| {
         let py = current.0;
         let px = current.1;
         let nb = |dy: i64, dx: i64| -> Option<f64> {
             if dy.abs() > margin || dx.abs() > margin {
                 return None;
             }
-            let v = sc.pd_visited[idx_of(dy, dx)];
+            let v = fit[idx_of(dy, dx)];
             if v.is_finite() {
                 Some(v)
             } else {
                 None
             }
         };
-        let (sy, sx) = subpixel_peak(current_phi, py, px, nb);
-        Some(ShiftResult {
+        let peak = fit[idx_of(py, px)];
+        let (sy, sx) = subpixel_peak(peak, py, px, nb);
+        ShiftResult {
             dx: px as f64 + sx,
             dy: py as f64 + sy,
             ix: px,
             iy: py,
-            peak: current_phi,
-        })
-    })
+            peak,
+        }
+    });
+    Some(found)
 }

@@ -3797,3 +3797,445 @@ fn a_peak_one_cell_inside_is_not_on_the_edge_and_an_ascended_peak_stays_off_it()
     let far = at(0.9, 1);
     assert_eq!(second_search_reading(&inside, &far, 6, false), None);
 }
+
+// ── Shifts partly out of frame ───────────────────────────────────────────────
+
+/// The pattern a decoy and a true match both show, at window-local `(col, row)`.
+fn window_pattern(col: f64, row: f64) -> f64 {
+    127.5 + 55.0 * (col * 0.8).sin() + 45.0 * (row * 1.1).cos() + 25.0 * ((col + row) * 1.7).sin()
+}
+
+/// What a context tile shows away from the pattern.
+fn background_pattern(col: f64, row: f64) -> f64 {
+    127.5 + 50.0 * (0.9 * col + 0.3 * row).sin() + 40.0 * (1.3 * row - 0.4 * col).cos()
+}
+
+const CLIP_RES: usize = 12;
+const CLIP_MARGIN: i64 = 6;
+/// The shift the pattern is truly at, `(dy, dx)`.
+const CLIP_TRUE: (i64, i64) = (2, 5);
+/// The shift of the decoy, a perturbed copy of the pattern wholly in frame.
+const CLIP_DECOY: (i64, i64) = (-6, -6);
+
+/// A one-channel `24×24` context tile for a `12×12` core searched over `±6`:
+/// the pattern at [`CLIP_TRUE`], a perturbed copy of it at [`CLIP_DECOY`], the
+/// background elsewhere, and every column from `first_off` on out of frame
+/// (black, as a render leaves it). With the template the pattern, the shift
+/// at [`CLIP_TRUE`] is the true match.
+fn clipped_tile(first_off: usize) -> ContextTile {
+    let cr = CLIP_RES + 2 * CLIP_MARGIN as usize;
+    let mut raw = vec![0f32; cr * cr];
+    for row in 0..cr {
+        for col in 0..cr {
+            raw[row * cr + col] = background_pattern(col as f64, row as f64) as f32;
+        }
+    }
+    let paste = |raw: &mut Vec<f32>, (dy, dx): (i64, i64), perturb: f64| {
+        let (oy, ox) = ((CLIP_MARGIN + dy) as usize, (CLIP_MARGIN + dx) as usize);
+        for r in 0..CLIP_RES {
+            for c in 0..CLIP_RES {
+                let (x, y) = (c as f64, r as f64);
+                raw[(oy + r) * cr + ox + c] =
+                    (window_pattern(x, y) + perturb * (2.9 * x + 0.7 * y).sin()) as f32;
+            }
+        }
+    };
+    paste(&mut raw, CLIP_DECOY, 30.0);
+    paste(&mut raw, CLIP_TRUE, 0.0);
+    let valid: Vec<bool> = (0..cr * cr).map(|p| p % cr < first_off).collect();
+    for (v, &ok) in raw.iter_mut().zip(&valid) {
+        if !ok {
+            *v = 0.0;
+        }
+    }
+    build_tile_from_interleaved(&raw, cr, 1, &valid)
+}
+
+/// The template [`clipped_tile`]'s true match carries: the pattern over the
+/// support, z-normalized with `√w` folded in.
+fn clipped_template(support: &Support) -> Vec<f32> {
+    let raw: Vec<f32> = support
+        .pixels
+        .iter()
+        .map(|&p| window_pattern((p % CLIP_RES) as f64, (p / CLIP_RES) as f64) as f32)
+        .collect();
+    let mut tmpl = vec![0f32; support.pixels.len()];
+    znorm_core(&raw, support, &[true], &mut tmpl);
+    tmpl
+}
+
+/// The share of the window's weight in frame at shift `(dy, dx)` of `tile`.
+fn window_coverage(tile: &ContextTile, support: &Support, (dy, dx): (i64, i64)) -> f64 {
+    let (oy, ox) = ((CLIP_MARGIN + dy) as usize, (CLIP_MARGIN + dx) as usize);
+    let on: f64 = support
+        .pixels
+        .iter()
+        .zip(&support.weights)
+        .filter(|(&p, _)| tile.valid[(oy + p / CLIP_RES) * tile.res + ox + p % CLIP_RES])
+        .map(|(_, &w)| w)
+        .sum();
+    on / support.total_weight
+}
+
+fn search_clipped(
+    tile: &ContextTile,
+    support: &Support,
+    strategy: SearchStrategy,
+) -> (Option<ShiftResult>, SearchScratch) {
+    let mut sc = SearchScratch {
+        tmpl: clipped_template(support),
+        ..Default::default()
+    };
+    let base = CLIP_MARGIN as usize;
+    let found = match strategy {
+        SearchStrategy::Exhaustive => search_shift(
+            tile,
+            &mut sc,
+            support,
+            &[true],
+            1,
+            CLIP_RES,
+            CLIP_MARGIN,
+            base,
+            base,
+        ),
+        SearchStrategy::PlusDescent => search_shift_plus_descent(
+            tile,
+            &mut sc,
+            support,
+            &[true],
+            1,
+            CLIP_RES,
+            CLIP_MARGIN,
+            base,
+            base,
+        ),
+    };
+    (found, sc)
+}
+
+#[test]
+fn a_true_match_partly_out_of_frame_beats_a_decoy_wholly_in_frame() {
+    // The true match has its last columns out of frame; a perturbed copy of
+    // the pattern sits wholly in frame. Scored over its in-frame pixels, the
+    // true match is the pattern itself and wins; refused for its out-of-frame
+    // pixels, it would lose to the decoy, the best shift wholly in frame.
+    let support = disk_support(CLIP_RES);
+    let tile = clipped_tile(20);
+    let coverage = window_coverage(&tile, &support, CLIP_TRUE);
+    assert!(
+        (0.7..0.9).contains(&coverage),
+        "the true match keeps {coverage:.3} of the window in frame"
+    );
+    assert_eq!(window_coverage(&tile, &support, CLIP_DECOY), 1.0);
+
+    let (found, sc) = search_clipped(&tile, &support, SearchStrategy::Exhaustive);
+    let found = found.expect("a shift is scored");
+    assert_eq!((found.iy, found.ix), CLIP_TRUE, "{found:?}");
+    assert!(
+        found.peak > 0.99,
+        "the plain ZNCC over the in-frame pixels: {found:?}"
+    );
+
+    // The best shift wholly in frame is the decoy, at a clearly lower score:
+    // what a search refusing every shift with a pixel out of frame returns.
+    let span = (2 * CLIP_MARGIN + 1) as usize;
+    let at =
+        |(dy, dx): (i64, i64)| ((dy + CLIP_MARGIN) as usize) * span + (dx + CLIP_MARGIN) as usize;
+    let in_frame_best = (0..span * span)
+        .filter(|&s| sc.ginv[s] < 0.5)
+        .max_by(|&a, &b| sc.grid[a].total_cmp(&sc.grid[b]))
+        .unwrap();
+    assert_eq!(in_frame_best, at(CLIP_DECOY));
+    let decoy = sc.grid[in_frame_best];
+    assert!((0.6..0.95).contains(&decoy), "decoy scores {decoy}");
+    assert!(sc.grid[at(CLIP_TRUE)] > decoy + 0.03);
+
+    // The per-candidate oracle agrees.
+    let base = CLIP_MARGIN as usize;
+    let want = search_shift_ref(
+        &tile,
+        &clipped_template(&support),
+        &support,
+        &[true],
+        1,
+        CLIP_RES,
+        CLIP_MARGIN,
+        base,
+        base,
+    );
+    assert_search_eq(Some(found), want);
+}
+
+#[test]
+fn the_descent_scores_cells_partly_out_of_frame() {
+    // Started two cells from the true match with a window of ±3, the descent
+    // climbs through cells partly out of frame, its start among them, and
+    // stops at the true match; a descent refusing those cells has nowhere to
+    // start.
+    let support = disk_support(CLIP_RES);
+    let tile = clipped_tile(20);
+    let mut sc = SearchScratch {
+        tmpl: clipped_template(&support),
+        ..Default::default()
+    };
+    let (base_y, base_x) = (
+        (CLIP_MARGIN + CLIP_TRUE.0) as usize,
+        (CLIP_MARGIN + CLIP_TRUE.1 - 2) as usize,
+    );
+    let start_coverage = window_coverage(&tile, &support, (CLIP_TRUE.0, CLIP_TRUE.1 - 2));
+    assert!(start_coverage < 1.0, "{start_coverage}");
+    let found = search_shift_plus_descent(
+        &tile,
+        &mut sc,
+        &support,
+        &[true],
+        1,
+        CLIP_RES,
+        3,
+        base_y,
+        base_x,
+    )
+    .expect("a cell is scored");
+    assert_eq!((found.iy, found.ix), (0, 2), "{found:?}");
+    assert!(found.peak > 0.99, "{found:?}");
+}
+
+#[test]
+fn the_coverage_floor_refuses_a_small_overlap() {
+    let support = disk_support(CLIP_RES);
+    let full_ess = super::kernels::effective_sample_size(support.weights.iter().copied());
+    let tmpl = clipped_template(&support);
+    let score = |tile: &ContextTile| {
+        let (oy, ox) = (
+            (CLIP_MARGIN + CLIP_TRUE.0) as usize,
+            (CLIP_MARGIN + CLIP_TRUE.1) as usize,
+        );
+        super::kernels::score_cell_masked(
+            &tile.planes,
+            &tile.invalid_plane,
+            &support,
+            &tmpl,
+            &[0],
+            CLIP_RES,
+            tile.istride,
+            oy,
+            ox,
+            full_ess,
+            &mut Vec::new(),
+        )
+    };
+    // Columns 6 to 11 of the true match's window out of frame: under half its
+    // weight is in frame, so the shift is not scored at all, and the search
+    // takes another.
+    let small = clipped_tile(17);
+    let coverage = window_coverage(&small, &support, CLIP_TRUE);
+    assert!(coverage < MIN_WINDOW_COVERAGE, "{coverage:.3}");
+    assert!(coverage > 0.3, "{coverage:.3}");
+    assert_eq!(score(&small), None);
+    for strategy in STRATEGIES {
+        let (found, _) = search_clipped(&small, &support, strategy);
+        let found = found.expect("another shift is scored");
+        assert_ne!((found.iy, found.ix), CLIP_TRUE, "{strategy:?}");
+    }
+    // One column more in frame puts it over the floor: it is scored, and over
+    // its in-frame pixels it is the pattern itself.
+    let over = clipped_tile(18);
+    let coverage = window_coverage(&over, &support, CLIP_TRUE);
+    assert!(coverage >= MIN_WINDOW_COVERAGE, "{coverage:.3}");
+    let m = score(&over).expect("scored over the floor");
+    assert!(m.plain > 0.99, "{m:?}");
+    // The smaller the overlap, the less its plain ZNCC counts for.
+    assert!(m.ranked < m.plain, "{m:?}");
+    let wide = score(&clipped_tile(20)).expect("scored");
+    assert!(wide.ranked > m.ranked, "{wide:?} vs {m:?}");
+}
+
+#[test]
+fn shifts_wholly_in_frame_score_the_same_whatever_else_is_out_of_frame() {
+    // A tile's shifts whose window is wholly in frame are scored from the
+    // correlation maps, bit for bit as in a tile wholly in frame; only the
+    // shifts partly out of frame take the in-frame read.
+    let resolution = 20usize;
+    let margin = 4i64;
+    let cr = resolution + 2 * margin as usize;
+    let channels = 3usize;
+    let support = disk_support(resolution);
+    let keep_mask = vec![true; channels];
+    let whole = synthetic_tile(cr, channels, false);
+    let raw = unpack_tile_to_interleaved(&whole);
+    let valid: Vec<bool> = (0..cr * cr).map(|p| p / cr < cr - 2).collect();
+    let clipped = build_tile_from_interleaved(&raw, cr, channels, &valid);
+    let tmpl = template_at(
+        &whole, &support, &keep_mask, channels, resolution, margin, -1, 2,
+    );
+    let base = margin as usize;
+    let run = |tile: &ContextTile| {
+        let mut sc = SearchScratch {
+            tmpl: tmpl.clone(),
+            ..Default::default()
+        };
+        let found = search_shift(
+            tile, &mut sc, &support, &keep_mask, channels, resolution, margin, base, base,
+        );
+        (found.unwrap(), sc)
+    };
+    let (a, sa) = run(&whole);
+    let (b, sb) = run(&clipped);
+    let mut wholly = 0;
+    let mut partly = 0;
+    for s in 0..sa.grid.len() {
+        assert_eq!(sa.ginv[s], 0.0);
+        if sb.ginv[s] < 0.5 {
+            assert_eq!(sa.grid[s].to_bits(), sb.grid[s].to_bits(), "cell {s}");
+            wholly += 1;
+        } else {
+            assert!(sb.grid[s].is_finite(), "cell {s} is scored in frame");
+            partly += 1;
+        }
+    }
+    assert!(wholly > 0 && partly > 0, "{wholly} wholly, {partly} partly");
+    // The peak and its neighbours are wholly in frame: the same result.
+    assert_eq!((a.ix, a.iy), (b.ix, b.iy));
+    assert_eq!(a.dx.to_bits(), b.dx.to_bits());
+    assert_eq!(a.dy.to_bits(), b.dy.to_bits());
+    assert_eq!(a.peak.to_bits(), b.peak.to_bits());
+}
+
+/// Three fronto cameras over the textured plane, the last placed so the
+/// patch centre projects 14 px inside the photograph's right edge: its core
+/// at the truth (the projection) has about a fifth of its width off the
+/// photograph.
+fn edge_scene() -> Scene {
+    // The plane's origin lands at column `160 − 65 · x` for a camera at `x`.
+    let edge_x = -(306.0 - IMG_W as f64 / 2.0) / (FOCAL / PLANE_Z);
+    let centers = [[0.0, 0.0, 0.0], [0.4, 0.0, 0.0], [edge_x, 0.0, 0.0]];
+    Scene::new(
+        &centers,
+        &[[0.0; 2]; 3],
+        &[texture as fn(f64, f64) -> f64; 3],
+    )
+}
+
+#[test]
+fn a_view_partly_off_the_photograph_is_aligned_to_its_true_position() {
+    // The edge view starts 2.5 grid px inward of the truth, on it, or 2.5
+    // grid px outward. Every shift near the truth has part of its window off
+    // the photograph; scored over the pixels on it, the truth is found. The
+    // quadratic is fitted to the plain scores: fitted to the scores the
+    // shifts are ranked by, whose penalty grows from cell to cell toward the
+    // edge, the step is pulled inward, past the 0.05 px allowed here.
+    let scene = edge_scene();
+    let views = scene.views();
+    let patch = plane_patch();
+    let truth = projection(&views, 2);
+    assert!((truth[0] - 306.0).abs() < 0.5, "{truth:?}");
+    for strategy in STRATEGIES {
+        for d in [-2.5, 0.0, 2.5] {
+            let start = [truth[0] + d * src_per_grid(), truth[1]];
+            let seeds = [None, None, Some(start)];
+            let res = localize_patch_keypoints(
+                &patch,
+                &views,
+                crate::camera::sampler::test_pool(),
+                &[0, 1, 2],
+                Some(&seeds),
+                Some(0),
+                &with_strategy(strategy),
+            )
+            .unwrap();
+            let k = pos(&res, 2)
+                .unwrap_or_else(|| panic!("{strategy:?} from {d:+}: the edge view is kept"));
+            let err = dist(res.keypoints[k], truth);
+            assert!(
+                err < 0.05,
+                "{strategy:?} from {d:+}: {:?} is {err:.3} px from the truth {truth:?}",
+                res.keypoints[k]
+            );
+            assert!(
+                res.zncc[k] > 0.9,
+                "{strategy:?} from {d:+}: {}",
+                res.zncc[k]
+            );
+        }
+    }
+}
+
+#[test]
+fn the_member_gate_reads_a_core_partly_out_of_frame_over_its_samples_in_frame() {
+    // A flat view whose core has its top-left corner out of frame, rendered
+    // black. Read with the black corner as data, the frame's corner pins the
+    // core and it would pass the gate; read over its samples in frame it is
+    // flat, which fixes no position.
+    let (resolution, margin, channels) = (24usize, 6usize, 3usize);
+    let cr = resolution + 2 * margin;
+    let corner = |p: usize| p / cr < margin + 8 && p % cr < margin + 8;
+    let mut raw = vec![0f32; cr * cr * channels];
+    for p in 0..cr * cr {
+        for c in 0..channels {
+            raw[p * channels + c] = if corner(p) {
+                0.0
+            } else {
+                120.0 + 10.0 * c as f32
+            };
+        }
+    }
+    let read = |valid: &[bool]| {
+        let tile = build_tile_from_interleaved(&raw, cr, channels, valid);
+        member_self_similarity_radius(&tile, resolution, margin, margin, &mut Vec::new())
+    };
+    let as_data = read(&vec![true; cr * cr]);
+    assert!(
+        as_data < DEFAULT_MAX_MEMBER_ZNCC_SELF_SIMILARITY_RADIUS,
+        "{as_data}"
+    );
+    let valid: Vec<bool> = (0..cr * cr).map(|p| !corner(p)).collect();
+    let in_frame = read(&valid);
+    assert!(
+        !params().admits_member_zncc_self_similarity_radius(in_frame),
+        "{in_frame}"
+    );
+}
+
+#[test]
+fn a_view_partly_off_the_photograph_is_aligned_through_a_level_surface() {
+    // Read through a surface whose every texel is included at height 0 and
+    // seen, the edge view's sub-pixel step renders its peak and neighbours
+    // through it; their renders leave the photograph, so the step scores
+    // them over the texels at least a grid px inside it about the peak, and
+    // lands within a tenth of a px of the truth.
+    let scene = edge_scene();
+    let views = scene.views();
+    let patch = plane_patch();
+    let truth = projection(&views, 2);
+    let start = [truth[0] - 2.5 * src_per_grid(), truth[1]];
+    let seeds = [None, None, Some(start)];
+    let r = RES as usize;
+    let level = BitmapSurface {
+        heights: crate::reconstruction::PatchSurfaceHeights::from_codes(&vec![0i8; r * r], r)
+            .expect("a field"),
+        visible: vec![true; r * r],
+    };
+    let run = |surface: Option<&BitmapSurface>| {
+        try_localize_patch_keypoints(
+            &patch,
+            &views,
+            crate::camera::sampler::test_pool(),
+            &[0, 1, 2],
+            Some(&seeds),
+            Some(0),
+            |_| surface,
+            &params(),
+            &Progress::none(),
+        )
+        .unwrap()
+    };
+    let through = run(Some(&level));
+    let k = pos(&through, 2).expect("the edge view is kept through the surface");
+    let err = dist(through.keypoints[k], truth);
+    assert!(
+        err < 0.1,
+        "{:?} is {err:.3} px from {truth:?}",
+        through.keypoints[k]
+    );
+}

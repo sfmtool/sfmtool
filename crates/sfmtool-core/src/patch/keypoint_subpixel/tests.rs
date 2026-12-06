@@ -2226,3 +2226,98 @@ fn a_reference_given_at_a_repeated_image_is_kept() {
     assert_eq!(res.reference.map(|r| res.views[r]), Some(1));
     assert_eq!(res.scores[1], 1.0);
 }
+
+// ── A core partly off the photograph ─────────────────────────────────────────
+
+/// Two fronto cameras over the textured plane, the second placed so the patch
+/// centre projects 14 px inside the photograph's right edge: its core at the
+/// truth (the projection) has about a fifth of its width off the photograph.
+fn edge_scene() -> Scene {
+    // The plane's origin lands at column `160 − 65 · x` for a camera at `x`.
+    let edge_x = -(306.0 - IMG_W as f64 / 2.0) / (FOCAL / PLANE_Z);
+    Scene::new(
+        &[[0.0, 0.0, 0.0], [edge_x, 0.0, 0.0]],
+        &[[0.0; 2]; 2],
+        &[texture as fn(f64, f64) -> f64; 2],
+    )
+}
+
+#[test]
+fn a_view_partly_off_the_photograph_is_refined_over_its_pixels_on_it() {
+    // The edge view starts 0.6 grid px inward of the truth, its core partly
+    // off the photograph there. It is solved over its support pixels on the
+    // photograph and moves onto the truth, by the batch solve and alone.
+    let scene = edge_scene();
+    let views = scene.views();
+    let patch = plane_patch();
+    let p0 = project(&views[0], &patch.center, patch.w).unwrap();
+    let truth = project(&views[1], &patch.center, patch.w).unwrap();
+    let truth = [truth.0, truth.1];
+    assert!((truth[0] - 306.0).abs() < 0.5, "{truth:?}");
+    let start = [truth[0] - 0.6 * src_per_grid(), truth[1]];
+    let res = refine_patch_keypoints(
+        &patch,
+        &views,
+        crate::camera::sampler::test_pool(),
+        &[0, 1],
+        Some(&[Some([p0.0, p0.1]), Some(start)]),
+        Some(0),
+        &params(),
+    )
+    .unwrap();
+    let k = pos(&res, 1);
+    assert!(res.scores[k] > 0.95, "score {}", res.scores[k]);
+    let err = dist(res.keypoints[k], truth);
+    assert!(
+        err < 0.1,
+        "{:?} is {err:.3} px from {truth:?}",
+        res.keypoints[k]
+    );
+
+    let (kp, score) = refine_view_against_reference(
+        &patch,
+        &views,
+        &mut crate::camera::sampler::test_regions(views[1].source),
+        ReferenceTemplate::Observation {
+            image: 0,
+            keypoint: [p0.0, p0.1],
+            surface: None,
+        },
+        1,
+        start,
+        None,
+        &params(),
+        &Progress::none(),
+    )
+    .unwrap()
+    .expect("the edge view refines alone");
+    assert!(score > 0.95, "score {score}");
+    let err = dist(kp, truth);
+    assert!(err < 0.1, "{kp:?} is {err:.3} px from {truth:?}");
+}
+
+#[test]
+fn a_view_mostly_off_the_photograph_keeps_its_start_unscored() {
+    // Started well past the edge, under half the window's weight lies on the
+    // photograph: the view is not solved and keeps its start, unscored.
+    let scene = edge_scene();
+    let views = scene.views();
+    let patch = plane_patch();
+    let p0 = project(&views[0], &patch.center, patch.w).unwrap();
+    let truth = project(&views[1], &patch.center, patch.w).unwrap();
+    let start = [truth.0 + 11.0, truth.1];
+    assert!(start[0] < IMG_W as f64);
+    let res = refine_patch_keypoints(
+        &patch,
+        &views,
+        crate::camera::sampler::test_pool(),
+        &[0, 1],
+        Some(&[Some([p0.0, p0.1]), Some(start)]),
+        Some(0),
+        &params(),
+    )
+    .unwrap();
+    let k = pos(&res, 1);
+    assert!(res.scores[k].is_nan(), "score {}", res.scores[k]);
+    assert_eq!(res.keypoints[k].map(f64::to_bits), start.map(f64::to_bits));
+}
