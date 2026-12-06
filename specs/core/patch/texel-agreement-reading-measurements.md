@@ -32,7 +32,7 @@ surface, and the point re-triangulated) and
 
 ## Cost
 
-Measured at commit 287b46d7, wall time of one
+Measured at commit 287b46d7 (dino at ce26ddae, whose reading is the same), wall time of one
 `read_reconstruction_texel_agreement` over every measured point, with the
 photographs already read.
 
@@ -40,15 +40,15 @@ photographs already read.
 |---|---|---|---|---|
 | bull | 245 | 4.6 | 0.02 s (0.10 ms a point) | 0.45 s |
 | kerry | 354 | 9.1 | 0.05 s (0.13 ms a point) | 1.19 s |
-| dino | 1,239 | 18.9 | 0.37–1.07 s (0.30–0.86 ms a point) | 29–36 s |
+| dino | 1,239 | 18.9 | 0.32–0.42 s (0.26–0.34 ms a point) | 10.3–11.6 s |
 | seattle | 278 | 8.5 | 0.03 s (0.11 ms a point) | 1.01 s |
 
-The reading without a search costs under a millisecond a point.
-The dino search times varied between sessions on the same machine: eleven
-runs of the same search at commit 69c65b6d, whose per-render work is the
-same, took 12–13 s, and the runs at the commit above took 29–36 s, also in
-a fresh process, while the other three datasets took within 15% of their earlier times.
-The cause was not found.
+The reading without a search costs under half a millisecond a point.
+The dino figures were taken again on an idle machine, five runs without a
+search and two with one, after earlier runs on a loaded machine had taken
+29–36 s. An interleaved comparison of the same search at commits 69c65b6d and
+ce26ddae on an idle machine took 12.0–12.6 s for both, so the reframe did
+not change the search's cost.
 
 The reading without a search renders each view once. A search renders each
 view once per offset, 41 times at its defaults.

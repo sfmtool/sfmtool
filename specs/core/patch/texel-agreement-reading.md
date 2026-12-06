@@ -116,7 +116,8 @@ texel not read the float columns hold `NaN` and the counts `0`.
 
 The errors are a `TexelAgreementError`: options out of their range, heights
 that are not `R²` long for an `R` of at least `2`, a visibility that is not
-one entry per texel, more views than a `u32` counts, a patch at infinity or
+one entry per texel, more views than the counts hold (a window's texels
+times one less than the views past `u32::MAX`), a patch at infinity or
 one whose frame gives no normal, a reconstruction with no patch surface or no
 inline keypoints, a point past the points, views that are not one per image,
 inconsistent stored patch frames, a photograph that could not be read, and a
@@ -264,9 +265,10 @@ The geometry (the frame, the heights and the projections) is `f64`, as every
 warp map builds it. The grey samples, their normalisation and the residual
 sums are `f32`: each sample is a blend of 8-bit pixels, and a texel's sums run
 over at most `(2ρ + 1)²` samples of each view, a few hundred terms whose
-`f32` rounding bound is under `10⁻⁴` of the sum. The counts are `u32`, which
-holds the view count of any call (a call with more views than a `u32` holds
-is refused). Each point is read by one thread in a fixed order, so the
+`f32` rounding bound is under `10⁻⁴` of the sum. The view counts and the
+degrees of freedom are `u32`; a window's degrees of freedom are at most its
+texels times one less than the views, and a call for which that passes
+`u32::MAX` is refused before anything is read, so no count overflows. Each point is read by one thread in a fixed order, so the
 reading of a point is bit for bit the same for every thread count.
 
 ## Python binding

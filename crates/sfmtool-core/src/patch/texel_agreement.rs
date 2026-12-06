@@ -221,10 +221,13 @@ pub enum TexelAgreementError {
         /// The grid's texel count.
         texels: usize,
     },
-    /// More views than a view count holds.
+    /// More views than the counts hold: a window's degrees of freedom, at
+    /// most its texels times one less than the views, must fit in a `u32`.
     TooManyViews {
         /// The views given.
         views: usize,
+        /// The texels in the window.
+        window: usize,
     },
     /// The patch is a point at infinity, whose heights have no meaning: a
     /// height along its normal moves no view's projection.
@@ -271,9 +274,9 @@ impl fmt::Display for TexelAgreementError {
                 f,
                 "view {view}'s visibility has {len} entries, not one per texel ({texels})"
             ),
-            Self::TooManyViews { views } => write!(
+            Self::TooManyViews { views, window } => write!(
                 f,
-                "{views} views were given, more than a view count holds ({})",
+                "{views} views over a window of {window} texels give more degrees of freedom                  than a count holds ({})",
                 u32::MAX
             ),
             Self::AtInfinity => write!(
@@ -347,7 +350,8 @@ impl From<PhotographReadError> for TexelAgreementError {
 ///
 /// [`TexelAgreementError`] for options out of their range, heights that are
 /// not `R²` long for an `R` of at least `2`, a visibility that is not one
-/// entry per texel, more than `u32::MAX` views, a point at infinity, a frame
+/// entry per texel, more views than the counts hold (a window's texels times
+/// one less than the views past `u32::MAX`), a point at infinity, a frame
 /// that gives no normal, a photograph that could not be read, or a cancelled
 /// call.
 pub fn read_texel_agreement(
@@ -373,8 +377,16 @@ pub fn read_texel_agreement(
             });
         }
     }
-    if u32::try_from(views.len()).is_err() {
-        return Err(TexelAgreementError::TooManyViews { views: views.len() });
+    // A window's degrees of freedom are at most its texels times one less
+    // than the views, and are counted in a `u32`.
+    let radius = options.window_radius.min(r - 1);
+    let window = (2 * radius + 1) * (2 * radius + 1);
+    let most = views.len().saturating_sub(1).checked_mul(window);
+    if most.is_none_or(|most| u32::try_from(most).is_err()) || u32::try_from(views.len()).is_err() {
+        return Err(TexelAgreementError::TooManyViews {
+            views: views.len(),
+            window,
+        });
     }
     if patch.w == 0.0 {
         return Err(TexelAgreementError::AtInfinity);
@@ -391,7 +403,7 @@ pub fn read_texel_agreement(
         heights,
         r,
         &offsets,
-        options.window_radius.min(r - 1),
+        radius,
         options.offset_search.is_some(),
     ))
 }
