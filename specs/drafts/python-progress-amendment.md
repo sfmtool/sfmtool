@@ -5,7 +5,7 @@ carries everything the Rust type carries, and a migration that ends with it as
 the only way a binding takes progress. The rule it follows is that Python
 does what Rust does. Decided by the maintainer: `on_event` receives every
 event as a Rust sink would, from whichever thread reports or waits, and the
-snapshot keeps what the viewer's collector keeps, counts included; a kernel
+collector keeps what the viewer's collector keeps, counts included; a kernel
 that reports counts out of order is fixed in Rust; `Event` is a pyo3 complex
 enum; the pilot vote's live message and the end report's pilot line both
 stay; detail is set by whoever builds the `Progress`; a cancelled `Progress`
@@ -170,8 +170,8 @@ A new extension submodule, `sfmtool._sfmtool.progress`, with its public home
 [python-bindings.md § Submodules](../python-bindings.md#submodules) and a
 `tests/rust_bindings/progress/test_progress_registration.py`. A submodule
 rather than root names because the binding is several classes (`Progress`,
-`Phase`, `Event`, `LoggedPhase`, `StageCount`), and the root is kept to a
-few deliberate names (`tests/rust_bindings/reconstruction/test_reconstruction_patches_registration.py`
+`Phase`, `Event`, `Collected`, `Count`, `StageCount`, `LoggedPhase`), and the
+root is kept to a few deliberate names (`tests/rust_bindings/reconstruction/test_reconstruction_patches_registration.py`
 checks it). `ProgressCounter` leaves the root at the end of the migration,
 which changes `tests/test_lazy_loading.py`'s list of root names.
 
@@ -211,24 +211,42 @@ class Progress:
     def is_cancelled(self) -> bool: ...
     def check_cancel(self) -> None: ...   # raises InterruptedError
 
-    # What has been reported, readable from any thread at any time.
-    @property
-    def fraction(self) -> float: ...          # the greatest seen, 0.0 before any
-    @property
-    def status(self) -> str | None: ...       # the latest status message
-    @property
-    def count(self) -> tuple[int, int | None, str] | None: ...  # the newest (done, total, unit)
-    def counts(self) -> list[StageCount]: ...  # the newest count of each open stage
-    @property
-    def values(self) -> dict[str, float]: ... # name -> latest value
-    def phases(self) -> list[LoggedPhase]: ...
+    # What has been reported, read from any thread at any time.
+    def collected(self) -> Collected: ...
+
+
+class Collected:                    # frozen: one reading, taken under one lock
+    def count(self) -> Count | None: ...         # the newest count, of any unit
+    def counts(self) -> list[StageCount]: ...    # the newest count of each open stage
+    def fraction(self) -> float | None: ...      # the greatest seen, None before any
+    def status(self) -> str | None: ...          # the latest status message
+    def values(self) -> dict[str, float]: ...    # name -> latest value
+    def phases(self) -> list[LoggedPhase]: ...   # the phase log
 ```
+
+`Progress` reports and controls; it reads nothing back. That is Rust's split:
+a Rust `Progress` only reports, and reading what was reported is the
+collector's, in the viewer `Collector::count`, `counts`, `fraction` and
+`status` ([`crates/sfm-explorer/src/progress.rs`](../../crates/sfm-explorer/src/progress.rs)).
+It also keeps the reporting method `count(done, total, unit)` apart from the
+reading `count()`, which one class could not hold under one name.
+
+`progress.collected()` returns a `Collected`: what the operation's collector
+has kept, copied under its lock in one step, so the count, the stage counts,
+the fraction, the status, the values and the phases all describe the same
+moment. Reading them as six properties of a live object would take the lock
+six times, and a count could belong to a later moment than the fraction
+beside it. A caller that polls takes a new `Collected` each time. Its members
+are methods named after the viewer `Collector`'s, as the reading half of the
+same type; `values` and `phases`, which the viewer's `Collector` has no
+reader for, follow the same form. `Count` is a frozen class with `done`,
+`total` and `unit`, the viewer's `Count`.
 
 A `Progress` made by the constructor is the top of an operation: depth 0,
 the range `0..1`, its own cancel flag, its own phase log, and detail as
 `detailed` says. Every child (`split`, `split_evenly`, `silenced`, `tapped`,
 `detailed`, and the `Phase` from `phase`) shares the top's handler, cancel
-flag, log and snapshot, and differs from its parent where the Rust method
+flag and collector, and differs from its parent where the Rust method
 says it does: a phase one depth deeper, a split a narrower range, `silenced`
 no reports, `tapped` its own handler in place of the top's, `detailed` the
 other detail setting. These are the Rust semantics, and the Python methods
@@ -292,8 +310,8 @@ the first to check an enum and its variant classes.
 
 ### Delivery: a queue the calling thread drains
 
-The Rust sink never calls Python. It updates the snapshot and the phase log
-as each event arrives and, when the `Progress` has a handler, appends an
+The Rust sink never calls Python. It records each event in the operation's
+collector (§ "The collector") as it arrives and, when the `Progress` has a handler, appends an
 owned copy of the event to a queue that `run` makes for that one binding
 call (a mutex and a condition variable), all without the GIL. While the
 call runs, the thread that made it waits on that queue with the GIL
@@ -325,16 +343,16 @@ that held the GIL while waiting for the lock would deadlock with it. Nor does
 a `Progress` refuse a second thread. A caller that uses its `Progress` from
 one thread sees one thread and needs no lock.
 
-A `Progress` with no `on_event` queues nothing: its snapshot and phase log
-are kept, and that is all. The sink fills them as the events arrive, on
-whatever thread the call runs, so they are current while the call runs and
-not only when it returns. That is what replaces `ProgressCounter`: a
-background thread that echoes progress every few seconds reads
-`progress.count`, `progress.counts()` or `progress.fraction` instead of
-`counter.value`, and gets the total and unit with the count. A caller that
-wants the counts of one unit in particular, whatever else is counted beside
-it, keeps them itself in `on_event`, as the snapshot does not sort counts by
-unit (§ "The snapshot").
+A `Progress` with no `on_event` queues nothing: its collector keeps what it
+keeps, and that is all. The sink records into it as the events arrive, on
+whatever thread the call runs, so `collected()` is current while the call
+runs and not only when it returns. That is what replaces `ProgressCounter`:
+a background thread that echoes progress every few seconds takes
+`progress.collected()` and reads its `count()`, `counts()` or `fraction()`
+instead of `counter.value`, and gets the total and unit with the count. A
+caller that wants the counts of one unit in particular, whatever else is
+counted beside it, keeps them itself in `on_event`, as the collector does not
+keep counts by unit (§ "The collector").
 
 Events that Python code reports outside a binding call (with
 `progress.message(...)` between two binding calls, say) go to `on_event` at
@@ -356,7 +374,8 @@ Python does the same: whoever builds the `Progress` sets
 setting changed, and a binding runs the Rust function with the detail of the
 `Progress` it was given. This replaces `record_phases=True`: a caller that
 wants the phases of `grown_plane_normal` passes
-`progress=Progress(detailed=True)` and reads `progress.phases()` afterwards.
+`progress=Progress(detailed=True)` and reads `progress.collected().phases()`
+afterwards.
 
 How a user of the command line asks for detail is outside this draft, and is
 decided by the first command that wants it. One shape that matches the
@@ -365,8 +384,8 @@ the `Progress` it builds.
 
 ### The phase log
 
-`progress.phases()` returns the phases the operation has closed so far, as
-`sfmtool_progress::PhaseLog` keeps them: in the order entered, a phase before
+`Collected.phases()` returns the phases the operation had closed when the
+`Collected` was taken, as `sfmtool_progress::PhaseLog` keeps them: in the order entered, a phase before
 the phases inside it, each with its note, its start (seconds from when the
 top `Progress` was made), its duration and its messages. `LoggedPhase` is a
 frozen class with `name`, `depth`, `note`, `start_s`, `duration_s` and
@@ -448,7 +467,7 @@ def show(event):
 progress = Progress(on_event=show, detailed=timings)
 report = walk(capture, progress=progress, **source, **options)
 if timings:
-    for phase in progress.phases():
+    for phase in progress.collected().phases():
         click.echo(f"  {'  ' * phase.depth}{phase.name}: {phase.duration_s:.2f} s")
 ```
 
@@ -462,7 +481,8 @@ counts of one unit. The walk reports no other count to its caller (its
 its extraction workers report under `Progress::none()` with the pool's stop
 flag, in
 [`source.rs`](../../crates/sfmtool-core/src/analysis/pick_images/source.rs)),
-so a background thread reading `progress.count` would see the same number.
+so a background thread reading `progress.collected().count()` would see
+the same number.
 
 ### What is not bound, and why
 
@@ -476,8 +496,8 @@ so a background thread reading `progress.count` would see the same number.
   and `wants` and `Phase.is_recording` for a caller that wants to skip the
   work.
 - `Cancelled` is `InterruptedError`, as each binding raises it today.
-- `PhaseLog` is not a class of its own: each top `Progress` keeps one, and
-  `phases()` reads it.
+- `PhaseLog` is not a class of its own: each top `Progress`'s collector
+  keeps one, and `Collected.phases()` reads it.
 - `Level` is the strings `"info"` and `"warn"`, and `Debug` is `__repr__`.
 
 ## The Rust side
@@ -526,8 +546,8 @@ one only when the call has something to deliver while it runs:
   signal handlers.
 
 Every other call runs on the calling thread with the GIL released, with
-`progress=None` or with a `Progress` that has no handler. Its snapshot and
-phase log are still filled as events arrive. Its sink runs the signal
+`progress=None` or with a `Progress` that has no handler. Its collector
+still records the events as they arrive. Its sink runs the signal
 handlers at each event reported from the calling thread, as `pick_images`,
 `upgrade_workspace` and `signals::run_with_progress` do today, and skips
 that at an event from any other thread, where it would take the GIL and run
@@ -550,13 +570,16 @@ thread, so the second list can be checked against what the thread costs.
 
 `Progress<'a>` borrows its sink and its cancel flag, so a Python object
 cannot hold one. The Python `Progress` holds instead an
-`Arc<Shared>`, where `Shared` owns the sink's state (the snapshot, the
-`PhaseLog`, the handler) and the `AtomicBool` cancel flag, plus the position
+`Arc<Shared>`, where `Shared` owns the sink's state (the collector, holding
+the kept counts, fraction, status and values and the `PhaseLog` under one
+mutex, and the handler) and the `AtomicBool` cancel flag, plus the position
 of this child in the operation: its depth, its range, its detail, and whether
 it is silenced or tapped. The queue is not in `Shared`: `run` makes one for
 each binding call (§ "Delivery"). `run` and each reporting method build a
-`Progress<'_>` that borrows from that `Arc` for the length of the call. Children are new Python objects over the same `Arc` with another
-position.
+`Progress<'_>` that borrows from that `Arc` for the length of the call.
+Children are new Python objects over the same `Arc` with another position.
+`collected()` takes the collector's mutex once and copies what it holds into
+a new `Collected`, which owns its copy and holds no reference to `Shared`.
 
 ### What `sfmtool-progress` gains
 
@@ -631,11 +654,12 @@ A sink that only matches a name against a literal (`phase: "render"`,
 unchanged. The cost is one allocation per phase entered or count kept, in the
 collectors that keep them, and none for a sink that keeps nothing.
 
-### The snapshot
+### The collector
 
 Rust's `Progress` keeps nothing: it passes every event to the sink in the
-order it was reported, and what to keep is the collector's choice. The
-snapshot is a collector, and it keeps what the viewer's collector keeps
+order it was reported, and what to keep is the collector's choice. Each top
+`Progress` has a collector, which `collected()` reads, and it keeps what the
+viewer's collector keeps
 ([`crates/sfm-explorer/src/progress.rs`](../../crates/sfm-explorer/src/progress.rs),
 its handling of `Event::Count` and `Event::Fraction`): the latest count, and
 the greatest fraction seen, which is the collector's half of the
@@ -648,9 +672,9 @@ the latest value for each name, and it keeps counts exactly as the viewer's
 collector does (its `count` and `staged` fields, and its `Collector::count`
 and `Collector::counts`):
 
-- **`progress.count`**: the newest count the operation reported, of any
-  unit, as `(done, total, unit)`, or `None` before any.
-- **`progress.counts()`**: the newest count of each stage that reported one
+- **`Collected.count()`**: the newest count the operation reported, of any
+  unit, as a `Count`, or `None` before any.
+- **`Collected.counts()`**: the newest count of each stage that reported one
   and is still open, outermost first, as a list of `StageCount`. A count
   belongs to the stage that was innermost when it arrived (the top of the
   operation when no phase was open) and is dropped when that stage closes,
@@ -665,9 +689,11 @@ and `Collector::counts`):
 
 These are the viewer's names for the same two readings
 ([operation-progress.md § "In the viewer"](../gui/operation-progress.md#in-the-viewer)).
-The snapshot does not keep counts by unit, as the viewer does not; a caller
-that wants the counts of one unit keeps them in `on_event`, as the
-pick-images example does. The snapshot is shared by every call and thread
+`Collected.fraction()` is `None` before any fraction, as the viewer's
+`Collector::fraction` is. The collector does not keep counts by unit, as the
+viewer's does not; a caller that wants the counts of one unit keeps them in
+`on_event`, as the pick-images example does. The collector is shared by every
+call and thread
 under one `Progress` and follows the open stages from the `Enter` and
 `Leave` events alone, as the viewer's collector does, so it has the
 collector's limit: when several threads or calls open phases at once, a
@@ -698,7 +724,7 @@ check does. The queue keeps the sink free of the GIL whatever the handler
 does, and the calling thread takes the GIL once per batch of events.
 
 **Why not let Python poll a queue from its own thread.** A background Python
-thread can read the snapshot, and that stays possible. But a Python thread
+thread can take `collected()`, and that stays possible. But a Python thread
 other than the main thread cannot run signal handlers, so the binding would
 still need its own wait loop for Ctrl+C, and the caller would need a thread
 for every live display. Draining on the calling thread gives one loop that
@@ -796,10 +822,12 @@ Each step is one pull request, and each leaves the tree consistent.
    long as the event"). No Python change.
 2. **The type.** `sfmtool-progress` gains `Position`, `split_weights` and
    `OpenPhase`. `sfmtool-py` gains `progress.rs` with `PyProgress`, `Phase`,
-   `Event`, `LoggedPhase`, `StageCount` and `run`, the `sfmtool.progress`
-   module, its registration test, its row in python-bindings.md, and tests
-   of delivery order, the thread `on_event` runs on, `count` and `counts()`
-   against the viewer collector's readings of the same events, nesting
+   `Event`, `Collected`, `Count`, `StageCount`, `LoggedPhase` and `run`, the
+   `sfmtool.progress` module, its registration test, its row in
+   python-bindings.md, and tests of delivery order, the thread `on_event`
+   runs on, `Collected.count()`, `counts()` and `fraction()` against the
+   viewer collector's readings of the same events, that one `Collected`
+   holds one moment while a call runs, nesting
    through `split` and `phase`, `detailed`, the phase log, `cancel`, an
    exception from `on_event`, and Ctrl+C (through `signal.raise_signal` on
    the main thread). One test
