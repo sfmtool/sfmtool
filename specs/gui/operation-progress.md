@@ -258,14 +258,19 @@ every function in the chain is also easier to follow than two.
 
 ### Through the Python bindings
 
-`sfmtool-py` re-exports several of the functions that grow this parameter.
-**The bindings pass
-`Progress::none()`** and gain nothing: a Python-visible progress callback would
-have to be `Sync` and callable from inside a rayon region, which means
-reacquiring the GIL per report from arbitrary worker threads, and the Python
-layer has asked for none of it. So the binding signatures do not change, and a
-Python caller sees exactly what it sees today. Giving Python a sink is a
-non-goal below rather than a gap.
+`sfmtool-py` re-exports many of the functions that take this parameter, and
+Python does not see a `Progress`. Each binding writes its own sink. A binding
+that takes `progress=` keeps one number from the events in a
+`ProgressCounter`, a count or a value of its choosing, and drops the rest; the
+three bench bindings that take `record_phases=True` return the phases in their
+report after the call; a few keep their warning messages for the result; the
+others pass `Progress::none()`. Some of them also
+run Python's signal handlers so that Ctrl+C cancels the run
+([python-bindings.md](../python-bindings.md#signal-handlers-during-a-run)).
+A Python sink called from the reporting thread would take the GIL from inside
+a rayon region once per report. A binding of the whole `Progress` that
+delivers its events to Python on the calling thread instead is proposed in
+[python-progress-amendment.md](../drafts/python-progress-amendment.md).
 
 ### Precedent
 
@@ -1212,9 +1217,10 @@ it when asked, with the depths and order the panel draws;
   on something that says two runs are comparable, kept somewhere across
   sessions, and reasoned about when they are stale or absent. Declared constants
   are wrong by a little and understandable by anyone reading the call.
-- **A Python-visible sink.** The bindings pass `Progress::none()`
-  (§ "Through the Python bindings"); a callback across the GIL from inside a
-  rayon region is a different problem, and nothing has asked for it.
+- **A Python-visible sink.** A binding keeps one number of what its call
+  reports, or the phases after the call (§ "Through the Python bindings"); a
+  binding of the whole `Progress` is proposed in
+  [python-progress-amendment.md](../drafts/python-progress-amendment.md).
 - **Persisting the detail or the level.** Both live as long as the session.
 
 ## Decided along the way
