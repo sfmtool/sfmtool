@@ -32,8 +32,9 @@ writes its own sink that keeps one number, and the rest is dropped.
 This draft proposes a Python class `Progress` that a Python caller makes,
 passes to any binding that takes progress, and reads while the call runs and
 after it: every event the Rust side emits, in order, delivered to a Python
-function on the thread that called the binding; the latest count, fraction,
-status and values, readable from any thread; the phases with their times; a
+function on the thread that called the binding; the latest count and status,
+the greatest fraction and the latest values, readable from any thread; the
+phases with their times; a
 switch for detailed phases; and a cancel flag. Python code can also report
 into it, and pass a phase or a split of it to a binding so that the binding's
 events nest under Python's own.
