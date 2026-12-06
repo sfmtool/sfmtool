@@ -711,9 +711,10 @@ counter, flag or callback beside its `&Progress`, and a binding takes no
 **python-bindings.md**: the root table loses `ProgressCounter`; the
 `PhaseRecord` paragraph is replaced by a sentence pointing at the `progress`
 submodule; § "Signal handlers during a run" says every binding that takes
-`progress` runs the handlers through `progress::run`, at least every 50 ms
-from the calling thread, and the rest do not; § Submodules gains
-`### progress`.
+`progress` runs the handlers through `progress::run`: every 50 ms from the
+calling thread for a call that runs on a thread of its own, and at each event
+reported from the calling thread for the rest; bindings that take no
+`progress` do not run them; § Submodules gains `### progress`.
 
 **gui/operation-progress.md § "Through the Python bindings"** says what this
 draft's § "The proposed Python interface" and § "Why it is shaped this way"
