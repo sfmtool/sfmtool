@@ -1,29 +1,26 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The per-texel height reading of a measured patch surface: for each texel,
-//! the height offset from its base height at which the views that see it
-//! agree best, how well they agree there, and how sharply that agreement
-//! peaks.
+//! The per-texel agreement reading of a measured patch surface: for each
+//! texel, how well the views that see it agree there, each view's own part
+//! of that disagreement, and how many views saw it.
 //!
-//! `specs/core/patch/texel-height-reading.md` is the design.
-//! [`read_texel_heights`] reads one patch, at base heights the caller gives;
-//! [`read_reconstruction_texel_heights`] reads the measured points of a
+//! `specs/core/patch/texel-agreement-reading.md` is the design.
+//! [`read_texel_agreement`] reads one patch at heights the caller gives;
+//! [`read_reconstruction_texel_agreement`] reads the measured points of a
 //! reconstruction at their stored heights, through their observations'
-//! visibility bits.
+//! visibility bits. An optional offset search reads the agreement at offsets
+//! from the heights as well, as a diagnostic: the spec says why its best
+//! offsets are not heights to use.
 //!
 //! **Precision.** The geometry (the patch frame, the heights and the
 //! projections) is `f64`, as every warp map builds it. The grey samples, their
 //! normalisation and the residual sums are `f32`: a sample is a blend of 8-bit
 //! pixels, so it holds under three significant digits, and is kept unrounded
 //! because an offset that moves a view by a fraction of a pixel changes it
-//! by a fraction of a level; a texel's sums run
-//! over at most `(2ρ + 1)²` samples of each view (`ρ` the window radius), a
-//! few hundred terms whose `f32` rounding bound, about `n · 2⁻²⁴`, is under
-//! `10⁻⁴` of the sum, far below the differences between neighbouring offsets
-//! that the reading compares. The reported offsets are `f32`: the height
-//! codes' finest step is about `0.0016` half-extents, a thousand times an
-//! `f32`'s rounding at a height of `1`.
+//! by a fraction of a level; a texel's sums run over at most `(2ρ + 1)²`
+//! samples of each view (`ρ` the window radius), a few hundred terms whose
+//! `f32` rounding bound, about `n · 2⁻²⁴`, is under `10⁻⁴` of the sum.
 
 use std::fmt;
 use std::sync::atomic::AtomicUsize;
@@ -49,77 +46,96 @@ use sfmtool_sfmr_format::{decode_patch_height, unpack_visibility_bits, PatchSurf
 #[cfg(test)]
 mod tests;
 
-/// The most height offsets one reading renders each view at. Each offset
-/// renders every view once, so a search past it is a mistake in the call
-/// rather than a reading: `±1` half-extent at the default step is 41.
-pub const MAX_TEXEL_HEIGHT_OFFSETS: usize = 1001;
+/// The most height offsets one offset search renders each view at. Each
+/// offset renders every view once, so a search past it is a mistake in the
+/// call rather than a reading.
+pub const MAX_TEXEL_OFFSETS: usize = 1001;
 
 /// Scale from a median absolute deviation to the standard deviation of a
 /// normal distribution, `1 / Φ⁻¹(3/4)`.
 const MAD_TO_SIGMA: f32 = 1.482_6;
 
-/// The least grey spread a view is normalised by: one level of the 8-bit
-/// tile, below which a spread is the tile's own rounding.
+/// The least grey spread a view is normalised by: one level of an 8-bit
+/// photograph, below which a spread is the photograph's own rounding.
 const MIN_GREY_SPREAD: f32 = 1.0 / 255.0;
 
-/// How [`read_texel_heights`] searches.
+/// A diagnostic search of the agreement at offsets from the heights.
 ///
-/// `specs/core/patch/texel-height-reading.md` § "Parameters" says what each
-/// default is set against.
+/// `specs/core/patch/texel-agreement-reading.md` § "The offset search" says
+/// what its best offsets are and are not: they are not heights to use.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TexelHeightOptions {
-    /// How far the offsets reach either side of each texel's base height, in
-    /// half-extents. The search is the offsets `j · step` for every integer
-    /// `j` with `|j| ≤ round(search / step)`. Finite and above `0`. `1`.
+pub struct TexelOffsetSearch {
+    /// How far the offsets reach either side of each texel's height, in
+    /// half-extents: the offsets `j · step` for every integer `j` with
+    /// `|j| ≤ round(search / step)`. Finite and above `0`.
     pub search_half_extents: f64,
     /// The spacing of the offsets, in half-extents. Finite, above `0` and at
-    /// most [`Self::search_half_extents`]. `0.05`.
+    /// most [`Self::search_half_extents`].
     pub step_half_extents: f64,
+}
+
+impl Default for TexelOffsetSearch {
+    /// `±1` half-extent in steps of `0.05`: 41 offsets.
+    fn default() -> Self {
+        Self {
+            search_half_extents: 1.0,
+            step_half_extents: 0.05,
+        }
+    }
+}
+
+/// How [`read_texel_agreement`] reads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TexelAgreementOptions {
     /// The window a texel's agreement is read over: the texels at most this
     /// many columns and rows from it, `(2ρ + 1)²` of them inside the grid.
     /// A radius past the grid reads the whole grid. `1`.
     pub window_radius: usize,
     /// The sampler each view renders with, chosen once per view from its
-    /// tile's Jacobian on the base heights' flat frame and kept at every
-    /// offset. [`SamplerChoice::per_view`].
+    /// tile's Jacobian on the flat patch frame. [`SamplerChoice::per_view`].
     pub sampler: SamplerChoice,
+    /// The diagnostic offset search, or `None` to read at the heights alone.
+    /// `None`.
+    pub offset_search: Option<TexelOffsetSearch>,
 }
 
-impl Default for TexelHeightOptions {
+impl Default for TexelAgreementOptions {
     fn default() -> Self {
         Self {
-            search_half_extents: 1.0,
-            step_half_extents: 0.05,
             window_radius: 1,
             sampler: SamplerChoice::per_view(),
+            offset_search: None,
         }
     }
 }
 
-impl TexelHeightOptions {
-    /// The offsets the search renders, ascending and symmetric about `0`, in
-    /// half-extents, or the error naming the option out of its range: a
-    /// search or a step that is not finite and above `0`, a step past the
-    /// search, or more than [`MAX_TEXEL_HEIGHT_OFFSETS`] offsets.
-    pub fn offsets(&self) -> Result<Vec<f64>, TexelHeightError> {
-        let bad = |what: String| Err(TexelHeightError::Options(what));
-        let (search, step) = (self.search_half_extents, self.step_half_extents);
-        if !(search.is_finite() && search > 0.0) {
+impl TexelAgreementOptions {
+    /// The offsets the reading renders, ascending and symmetric about `0`,
+    /// in half-extents: `[0]` with no search. Or the error naming the option
+    /// out of its range: a search or a step that is not finite and above `0`,
+    /// a step past the search, or more than [`MAX_TEXEL_OFFSETS`] offsets.
+    pub fn offsets(&self) -> Result<Vec<f64>, TexelAgreementError> {
+        let Some(search) = &self.offset_search else {
+            return Ok(vec![0.0]);
+        };
+        let bad = |what: String| Err(TexelAgreementError::Options(what));
+        let (extent, step) = (search.search_half_extents, search.step_half_extents);
+        if !(extent.is_finite() && extent > 0.0) {
             return bad(format!(
-                "search_half_extents must be finite and above 0, got {search}"
+                "search_half_extents must be finite and above 0, got {extent}"
             ));
         }
-        if !(step.is_finite() && step > 0.0 && step <= search) {
+        if !(step.is_finite() && step > 0.0 && step <= extent) {
             return bad(format!(
                 "step_half_extents must be finite, above 0 and at most search_half_extents \
-                 ({search}), got {step}"
+                 ({extent}), got {step}"
             ));
         }
-        let half = (search / step).round();
-        if 2.0 * half + 1.0 > MAX_TEXEL_HEIGHT_OFFSETS as f64 {
+        let half = (extent / step).round();
+        if 2.0 * half + 1.0 > MAX_TEXEL_OFFSETS as f64 {
             return bad(format!(
-                "a search of {search} half-extents at a step of {step} renders {} offsets, \
-                 more than {MAX_TEXEL_HEIGHT_OFFSETS}",
+                "a search of {extent} half-extents at a step of {step} renders {} offsets, \
+                 more than {MAX_TEXEL_OFFSETS}",
                 2.0 * half + 1.0
             ));
         }
@@ -128,9 +144,9 @@ impl TexelHeightOptions {
     }
 }
 
-/// One view of the patch [`read_texel_heights`] reads.
+/// One view of the patch [`read_texel_agreement`] reads.
 #[derive(Clone)]
-pub struct TexelHeightView<'a> {
+pub struct TexelAgreementView<'a> {
     /// The view's camera, pose and photograph.
     pub view: ProjectedImage<'a>,
     /// Where the view's photograph shows the patch centre, in source-image
@@ -143,59 +159,55 @@ pub struct TexelHeightView<'a> {
     pub visible: Vec<bool>,
 }
 
-/// What [`read_texel_heights`] read: per texel of the `R × R` grid,
-/// row-major, the offset from the texel's base height at which the views
-/// agree best and what was read there.
+/// What [`read_texel_agreement`] read at the heights: per texel of the
+/// `R × R` grid, row-major.
 ///
-/// A texel is read where its base height is given and at least two views see
-/// it at some offset; every column holds `NaN` (and `view_counts` `0`) at a
-/// texel not read.
+/// A texel is read where its height is given and at least two views see it;
+/// at a texel not read the float columns hold `NaN` and the counts `0`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TexelHeightReading {
+pub struct TexelAgreement {
     /// `R`, the grid's edge.
     pub resolution: usize,
-    /// The best offset, in half-extents along the patch normal, added to the
-    /// base height: the offset of least residual, refined between its two
-    /// neighbours by the parabola through the three. At the end of the
-    /// search, or beside an offset no residual was read at, it is that grid
-    /// offset unrefined.
-    pub offsets: Vec<f32>,
-    /// The residual at the best grid offset, the least over the search: the
-    /// views' variance about their mean, pooled over the window's samples,
-    /// in units of each view's grey spread squared ([`read_texel_heights`]).
-    /// `0` where the views agree exactly, about `1` where they share nothing
-    /// but each normalised view's spread.
+    /// The residual: the views' variance about their mean, pooled over the
+    /// window's samples, in units of each view's grey spread squared
+    /// ([`read_texel_agreement`]). `0` where the views agree exactly, about
+    /// `1` where they share nothing but each normalised view's spread.
     pub residuals: Vec<f32>,
-    /// The residual at the base height, offset `0`.
-    pub base_residuals: Vec<f32>,
-    /// The second derivative of the residual in the offset at the best
-    /// offset, per half-extent squared, from the parabola through the best
-    /// grid offset and its two neighbours: how sharply the agreement peaks.
-    /// `NaN` where the offset is not refined.
-    pub curvatures: Vec<f32>,
-    /// The standard deviation of the best offset, in half-extents,
-    /// `sqrt(2 · residual / (n · curvature))` with `n` the window's residual
-    /// degrees of freedom at the best grid offset. Infinite where the
-    /// curvature is `0`, and `NaN` where the curvature is `NaN`.
-    pub sigmas: Vec<f32>,
-    /// How many views see the texel at the best grid offset: its visibility
-    /// bit is set and it lands on the photograph.
-    pub view_counts: Vec<u16>,
+    /// The residual's degrees of freedom: over the window's samples, each
+    /// sample's view count less one.
+    pub degrees_of_freedom: Vec<u32>,
+    /// How many views see the texel: its visibility bit is set and it lands
+    /// on the photograph.
+    pub view_counts: Vec<u32>,
     /// Per view given, then per texel (`views.len() · R²`): that view's
-    /// squared deviation from the views' mean over the window at the best
-    /// grid offset, scaled so that its expected value is the residual's,
-    /// `NaN` where the view does not see the texel there or the texel is not
-    /// read.
+    /// squared deviation from the views' mean over the window, scaled so
+    /// that its expected value is the residual's, `NaN` where the view does
+    /// not see the texel or the texel is not read.
     pub view_residuals: Vec<f32>,
+    /// The diagnostic offset search's reading, where one was asked for.
+    pub offset_search: Option<TexelOffsetReading>,
 }
 
-/// Why [`read_texel_heights`] or [`read_reconstruction_texel_heights`]
+/// What the diagnostic offset search read: per texel, row-major, the grid
+/// offset of least residual and that residual, `NaN` where no offset was
+/// read. Not a height to use: `specs/core/patch/texel-agreement-reading.md`
+/// § "The offset search" gives the cross-checks that say so.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TexelOffsetReading {
+    /// The offset of least residual, in half-extents along the patch normal
+    /// from the height given, ties going to the offset nearest `0`.
+    pub offsets: Vec<f32>,
+    /// The residual at that offset.
+    pub residuals: Vec<f32>,
+}
+
+/// Why [`read_texel_agreement`] or [`read_reconstruction_texel_agreement`]
 /// could not read.
 #[derive(Debug, Clone, PartialEq)]
-pub enum TexelHeightError {
+pub enum TexelAgreementError {
     /// An option is out of its range; the text says which.
     Options(String),
-    /// The base heights are not `R²` long for an `R` of at least `2`.
+    /// The heights are not `R²` long for an `R` of at least `2`.
     Heights {
         /// The length given.
         len: usize,
@@ -208,6 +220,11 @@ pub enum TexelHeightError {
         len: usize,
         /// The grid's texel count.
         texels: usize,
+    },
+    /// More views than a view count holds.
+    TooManyViews {
+        /// The views given.
+        views: usize,
     },
     /// The patch is a point at infinity, whose heights have no meaning: a
     /// height along its normal moves no view's projection.
@@ -242,18 +259,22 @@ pub enum TexelHeightError {
     Cancelled,
 }
 
-impl fmt::Display for TexelHeightError {
+impl fmt::Display for TexelAgreementError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Options(what) => write!(f, "{what}"),
             Self::Heights { len } => write!(
                 f,
-                "the base heights must hold R² values for a grid of R ≥ 2 texels a side, \
-                 got {len}"
+                "the heights must hold R² values for a grid of R ≥ 2 texels a side, got {len}"
             ),
             Self::Visibility { view, len, texels } => write!(
                 f,
                 "view {view}'s visibility has {len} entries, not one per texel ({texels})"
+            ),
+            Self::TooManyViews { views } => write!(
+                f,
+                "{views} views were given, more than a view count holds ({})",
+                u32::MAX
             ),
             Self::AtInfinity => write!(
                 f,
@@ -274,20 +295,20 @@ impl fmt::Display for TexelHeightError {
                 "{views} views were given for a reconstruction of {images} images"
             ),
             Self::Photograph(e) => write!(f, "a photograph could not be read: {e}"),
-            Self::Cancelled => write!(f, "the texel height reading was cancelled"),
+            Self::Cancelled => write!(f, "the texel agreement reading was cancelled"),
         }
     }
 }
 
-impl std::error::Error for TexelHeightError {}
+impl std::error::Error for TexelAgreementError {}
 
-impl From<Cancelled> for TexelHeightError {
+impl From<Cancelled> for TexelAgreementError {
     fn from(_: Cancelled) -> Self {
         Self::Cancelled
     }
 }
 
-impl From<PhotographReadError> for TexelHeightError {
+impl From<PhotographReadError> for TexelAgreementError {
     fn from(e: PhotographReadError) -> Self {
         match e {
             PhotographReadError::Cancelled => Self::Cancelled,
@@ -296,68 +317,70 @@ impl From<PhotographReadError> for TexelHeightError {
     }
 }
 
-/// Read the height of each texel of `patch`'s surface from `views`: for
-/// each texel, the offset from its base height in `heights` at which the
-/// views that see it agree best, the residual there and at the base height,
-/// how sharply the residual rises either side, and how many views saw it.
+/// Read how well `views` agree at each texel of `patch`'s surface at
+/// `heights`: the pooled residual, its degrees of freedom, the view count
+/// and each view's own part of the residual, and, with an offset search, the
+/// diagnostic best offset of each texel.
 ///
-/// `heights` holds the base height of each texel of the `R × R` grid,
-/// row-major, in half-extents along the patch normal; a `NaN` texel is off
-/// the surface: no view samples it and it is not read. Each view is rendered
-/// as an `R × R` tile through the patch re-anchored on its keypoint, at the
-/// base heights plus each offset of [`TexelHeightOptions::offsets`], one
-/// offset shared by every texel of a render; a sample counts for a view where
-/// its visibility bit is set and it lands on the photograph. Each view's
-/// grey in each render is normalised by its median and its median absolute
-/// deviation over the samples it sees in that render.
+/// `heights` holds the height of each texel of the `R × R` grid, row-major,
+/// in half-extents along the patch normal; a `NaN` texel is off the surface:
+/// no view samples it and it is not read. Heights need not lie in the
+/// `.sfmr` codes' range. Each view is rendered as an `R × R` tile through the
+/// patch re-anchored on its keypoint, at the heights (plus each offset of the
+/// search, one offset shared by every texel of a render); a sample counts
+/// for a view where its visibility bit is set and it lands on the
+/// photograph. Each view's grey in each render is normalised by its median
+/// and its median absolute deviation over the samples it sees in that
+/// render.
 ///
-/// At each offset and each sample that at least two views see, the residual
-/// is the views' squared deviations from their mean, and a texel's residual
-/// is their sum over its window divided by the window's degrees of freedom,
-/// the sum of each sample's view count less one. A texel takes a residual
-/// at an offset only where at least two views see the texel itself there.
-/// The best offset is the one of least residual, ties going to the offset
-/// nearest `0`, refined by the parabola through it and its two neighbours
-/// ([`TexelHeightReading`]). No view is a reference: every view that sees a
-/// sample counts the same there.
+/// At each sample that at least two views see, the views' squared deviations
+/// from their mean are summed, and a texel's residual is their sum over its
+/// window divided by the window's degrees of freedom, the sum of each
+/// sample's view count less one. A texel is read only where at least two
+/// views see the texel itself. No view is a reference: every view that sees
+/// a sample counts the same there.
 ///
 /// Reports through `progress` only by passing it to each tile render, and
 /// stops when it is cancelled.
 ///
 /// # Errors
 ///
-/// [`TexelHeightError`] for options out of their range, base heights that
-/// are not `R²` long for an `R` of at least `2`, a visibility that is not one
-/// entry per texel, a point at infinity, a frame that gives no normal, a
-/// photograph that could not be read, or a cancelled call.
-pub fn read_texel_heights(
+/// [`TexelAgreementError`] for options out of their range, heights that are
+/// not `R²` long for an `R` of at least `2`, a visibility that is not one
+/// entry per texel, more than `u32::MAX` views, a point at infinity, a frame
+/// that gives no normal, a photograph that could not be read, or a cancelled
+/// call.
+pub fn read_texel_agreement(
     patch: &OrientedPatch,
     heights: &[f64],
-    views: &[TexelHeightView<'_>],
+    views: &[TexelAgreementView<'_>],
     pool: &RegionPool,
-    options: &TexelHeightOptions,
+    options: &TexelAgreementOptions,
     progress: &Progress<'_>,
-) -> Result<TexelHeightReading, TexelHeightError> {
+) -> Result<TexelAgreement, TexelAgreementError> {
     let offsets = options.offsets()?;
     let r = heights.len().isqrt();
     if r < 2 || r * r != heights.len() {
-        return Err(TexelHeightError::Heights { len: heights.len() });
+        return Err(TexelAgreementError::Heights { len: heights.len() });
     }
     let texels = r * r;
     for (view, v) in views.iter().enumerate() {
         if v.visible.len() != texels {
-            return Err(TexelHeightError::Visibility {
+            return Err(TexelAgreementError::Visibility {
                 view,
                 len: v.visible.len(),
                 texels,
             });
         }
     }
+    if u32::try_from(views.len()).is_err() {
+        return Err(TexelAgreementError::TooManyViews { views: views.len() });
+    }
     if patch.w == 0.0 {
-        return Err(TexelHeightError::AtInfinity);
+        return Err(TexelAgreementError::AtInfinity);
     }
     if surface_displacement(patch).is_none() {
-        return Err(TexelHeightError::NoNormal);
+        return Err(TexelAgreementError::NoNormal);
     }
     let renders = views
         .iter()
@@ -369,6 +392,7 @@ pub fn read_texel_heights(
         r,
         &offsets,
         options.window_radius.min(r - 1),
+        options.offset_search.is_some(),
     ))
 }
 
@@ -380,18 +404,18 @@ struct ViewRender {
     seen: Vec<bool>,
 }
 
-/// Render `v` at the base heights plus each of `offsets`, `None` where the
-/// view sees no sample at any of them.
+/// Render `v` at the heights plus each of `offsets`, `None` where the view
+/// sees no sample at any of them.
 #[allow(clippy::too_many_arguments)]
 fn render_view(
     patch: &OrientedPatch,
     heights: &[f64],
-    v: &TexelHeightView<'_>,
+    v: &TexelAgreementView<'_>,
     offsets: &[f64],
     pool: &RegionPool,
-    options: &TexelHeightOptions,
+    options: &TexelAgreementOptions,
     progress: &Progress<'_>,
-) -> Result<Option<ViewRender>, TexelHeightError> {
+) -> Result<Option<ViewRender>, TexelAgreementError> {
     let texels = heights.len();
     if !v.visible.iter().any(|&b| b) {
         return Ok(None);
@@ -420,7 +444,7 @@ fn render_view(
         else {
             // The frame was checked to give a normal and the heights to be
             // a square, so the map is always built.
-            return Err(TexelHeightError::NoNormal);
+            return Err(TexelAgreementError::NoNormal);
         };
         // The tile's unrounded values: an offset that moves a view by a
         // fraction of a pixel changes them by a fraction of an 8-bit level,
@@ -442,9 +466,9 @@ fn render_view(
         );
     }
     // Normalise each render by its own median and spread over the samples
-    // the view sees in it. A normalisation fixed at the base heights would
-    // shrink the residual wherever an offset moves a view onto a region of
-    // lower contrast, and pull the best offset there.
+    // the view sees in it. A normalisation fixed at the heights given would
+    // shrink an offset's residual wherever it moves a view onto a region of
+    // lower contrast.
     let mut z = vec![0.0f32; grey.len()];
     for j in 0..offsets.len() {
         let at = j * texels;
@@ -477,7 +501,21 @@ struct OffsetSums {
     /// Per sample: the views' summed squared deviation from their mean.
     squares: Vec<f32>,
     /// Per sample: how many views see it.
-    count: Vec<u16>,
+    count: Vec<u32>,
+}
+
+/// The offset of least residual among `residuals` (one per offset, `None`
+/// where not read), ties going to the offset nearest `base`, then the lower
+/// one; `None` where no offset was read.
+fn least_residual(residuals: &[Option<f32>], base: usize) -> Option<usize> {
+    (0..residuals.len())
+        .filter_map(|j| residuals[j].map(|r| (j, r)))
+        .min_by(|&(a, ra), &(b, rb)| {
+            ra.total_cmp(&rb)
+                .then(a.abs_diff(base).cmp(&b.abs_diff(base)))
+                .then(a.cmp(&b))
+        })
+        .map(|(j, _)| j)
 }
 
 /// The reading of the views' renders.
@@ -487,18 +525,18 @@ fn read_renders(
     r: usize,
     offsets: &[f64],
     radius: usize,
-) -> TexelHeightReading {
+    searched: bool,
+) -> TexelAgreement {
     let texels = r * r;
-    let n_offsets = offsets.len();
     let views: Vec<&ViewRender> = renders.iter().flatten().collect();
-    let sums: Vec<OffsetSums> = (0..n_offsets)
+    let sums: Vec<OffsetSums> = (0..offsets.len())
         .map(|j| {
             let mut mean = vec![f32::NAN; texels];
             let mut squares = vec![0.0f32; texels];
-            let mut count = vec![0u16; texels];
+            let mut count = vec![0u32; texels];
             for i in 0..texels {
                 let at = j * texels + i;
-                let (mut n, mut sum) = (0u16, 0.0f32);
+                let (mut n, mut sum) = (0u32, 0.0f32);
                 for v in views.iter().filter(|v| v.seen[at]) {
                     n += 1;
                     sum += v.z[at];
@@ -507,7 +545,7 @@ fn read_renders(
                 if n < 2 {
                     continue;
                 }
-                let m = sum / f32::from(n);
+                let m = sum / n as f32;
                 mean[i] = m;
                 squares[i] = views
                     .iter()
@@ -529,128 +567,94 @@ fn read_renders(
         ys.flat_map(move |yy| xs.clone().map(move |xx| yy * r + xx))
             .filter(|&i| !heights[i].is_nan())
     };
-    // Per offset and texel: the residual and its degrees of freedom.
-    let residual = |j: usize, c: usize| -> Option<(f32, f32)> {
+    // At offset `j` and texel `c`: the residual and its degrees of freedom.
+    let residual = |j: usize, c: usize| -> Option<(f32, u32)> {
         let s = &sums[j];
         if heights[c].is_nan() || s.count[c] < 2 {
             return None;
         }
-        let (mut squares, mut dof) = (0.0f32, 0.0f32);
+        let (mut squares, mut dof) = (0.0f32, 0u32);
         for i in window(c) {
             if s.count[i] >= 2 {
                 squares += s.squares[i];
-                dof += f32::from(s.count[i] - 1);
+                dof += s.count[i] - 1;
             }
         }
-        Some((squares / dof, dof))
+        Some((squares / dof as f32, dof))
     };
-    let all_views = renders.len();
-    let mut reading = TexelHeightReading {
+    let base = offsets.len() / 2;
+    let mut reading = TexelAgreement {
         resolution: r,
-        offsets: vec![f32::NAN; texels],
         residuals: vec![f32::NAN; texels],
-        base_residuals: vec![f32::NAN; texels],
-        curvatures: vec![f32::NAN; texels],
-        sigmas: vec![f32::NAN; texels],
+        degrees_of_freedom: vec![0; texels],
         view_counts: vec![0; texels],
-        view_residuals: vec![f32::NAN; all_views * texels],
+        view_residuals: vec![f32::NAN; renders.len() * texels],
+        offset_search: searched.then(|| TexelOffsetReading {
+            offsets: vec![f32::NAN; texels],
+            residuals: vec![f32::NAN; texels],
+        }),
     };
-    let base = n_offsets / 2;
-    let step = if n_offsets > 1 {
-        (offsets[1] - offsets[0]) as f32
-    } else {
-        0.0
-    };
+    let s = &sums[base];
+    let at = base * texels;
     for c in 0..texels {
-        let costs: Vec<Option<(f32, f32)>> = (0..n_offsets).map(|j| residual(j, c)).collect();
-        // Least residual, ties to the offset nearest 0, then the lower one.
-        let Some(best) = (0..n_offsets)
-            .filter(|&j| costs[j].is_some())
-            .min_by(|&a, &b| {
-                let (ca, cb) = (costs[a].map_or(0.0, |x| x.0), costs[b].map_or(0.0, |x| x.0));
-                ca.total_cmp(&cb)
-                    .then(a.abs_diff(base).cmp(&b.abs_diff(base)))
-                    .then(a.cmp(&b))
-            })
-        else {
+        if let Some(search) = &mut reading.offset_search {
+            let costs: Vec<Option<f32>> = (0..offsets.len())
+                .map(|j| residual(j, c).map(|x| x.0))
+                .collect();
+            if let Some(best) = least_residual(&costs, base) {
+                search.offsets[c] = offsets[best] as f32;
+                search.residuals[c] = costs[best].unwrap_or(f32::NAN);
+            }
+        }
+        let Some((res, dof)) = residual(base, c) else {
             continue;
         };
-        let (at_best, dof) = costs[best].unwrap_or((f32::NAN, f32::NAN));
-        reading.base_residuals[c] = costs[base].map_or(f32::NAN, |x| x.0);
-        reading.view_counts[c] = sums[best].count[c];
-        let around = (best > 0 && best + 1 < n_offsets)
-            .then(|| Some((costs[best - 1]?.0, costs[best + 1]?.0)))
-            .flatten();
-        match around {
-            Some((below, above)) => {
-                let bend = below - 2.0 * at_best + above;
-                let curvature = bend / (step * step);
-                let shift = if bend > 0.0 {
-                    0.5 * step * (below - above) / bend
-                } else {
-                    0.0
-                };
-                reading.offsets[c] = offsets[best] as f32 + shift;
-                reading.residuals[c] = at_best;
-                reading.curvatures[c] = curvature;
-                reading.sigmas[c] = if curvature > 0.0 {
-                    (2.0 * at_best / (dof * curvature)).sqrt()
-                } else {
-                    f32::INFINITY
-                };
-            }
-            None => {
-                reading.offsets[c] = offsets[best] as f32;
-                reading.residuals[c] = at_best;
-            }
-        }
-        // Each view's own part of the residual at the best grid offset.
-        let s = &sums[best];
-        let mut v = 0;
-        for render in renders {
+        reading.residuals[c] = res;
+        reading.degrees_of_freedom[c] = dof;
+        reading.view_counts[c] = s.count[c];
+        // Each view's own part of the residual.
+        for (v, render) in renders.iter().enumerate() {
             let Some(render) = render else {
-                v += 1;
                 continue;
             };
-            let at = best * texels;
-            if render.seen[at + c] {
-                let (mut total, mut n) = (0.0f32, 0u32);
-                for i in window(c) {
-                    let k = s.count[i];
-                    if k >= 2 && render.seen[at + i] {
-                        let d = render.z[at + i] - s.mean[i];
-                        total += d * d * f32::from(k) / f32::from(k - 1);
-                        n += 1;
-                    }
-                }
-                reading.view_residuals[v * texels + c] = total / n as f32;
+            if !render.seen[at + c] {
+                continue;
             }
-            v += 1;
+            let (mut total, mut n) = (0.0f32, 0u32);
+            for i in window(c) {
+                let k = s.count[i];
+                if k >= 2 && render.seen[at + i] {
+                    let d = render.z[at + i] - s.mean[i];
+                    total += d * d * k as f32 / (k - 1) as f32;
+                    n += 1;
+                }
+            }
+            reading.view_residuals[v * texels + c] = total / n as f32;
         }
     }
     reading
 }
 
-/// The texel height readings of a reconstruction's measured points: each
+/// The texel agreement readings of a reconstruction's measured points: each
 /// point read, with what was read, and the points asked for that could not
 /// be read, by why.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct ReconstructionTexelHeights {
+pub struct ReconstructionTexelAgreement {
     /// The points read, ascending, each with its reading. The reading's
-    /// [`TexelHeightReading::view_residuals`] has one row per observation of
-    /// the point, in track order, `NaN` for an observation whose photograph
-    /// is not to hand.
-    pub readings: Vec<(usize, TexelHeightReading)>,
+    /// [`TexelAgreement::view_residuals`] has one row per observation of the
+    /// point, in track order, `NaN` for an observation whose photograph is
+    /// not to hand.
+    pub readings: Vec<(usize, TexelAgreement)>,
     /// Points asked for whose patch surface is not measured.
     pub unmeasured: Vec<usize>,
     /// Measured points asked for that are points at infinity, whose heights
-    /// have no meaning ([`TexelHeightError::AtInfinity`]).
+    /// have no meaning ([`TexelAgreementError::AtInfinity`]).
     pub at_infinity: Vec<usize>,
 }
 
-/// Read the texel heights of `points` of `recon`, or of every point whose
+/// Read the texel agreement of `points` of `recon`, or of every point whose
 /// patch surface is measured where `points` is `None`, at their stored
-/// heights ([`read_texel_heights`]), parallel across points (rayon).
+/// heights ([`read_texel_agreement`]), parallel across points (rayon).
 ///
 /// Each point is read through its stored patch frame, from each of its
 /// observations whose photograph `views` holds (`views[image]`), anchored on
@@ -663,32 +667,32 @@ pub struct ReconstructionTexelHeights {
 ///
 /// # Errors
 ///
-/// Before reading anything: [`TexelHeightError::NoPatchSurface`],
-/// [`TexelHeightError::NoInlineKeypoints`], [`TexelHeightError::Frames`],
-/// [`TexelHeightError::PointOutOfRange`] for a point past the points,
-/// [`TexelHeightError::ViewCount`] where `views` is not one per image, and
+/// Before reading anything: [`TexelAgreementError::NoPatchSurface`],
+/// [`TexelAgreementError::NoInlineKeypoints`], [`TexelAgreementError::Frames`],
+/// [`TexelAgreementError::PointOutOfRange`] for a point past the points,
+/// [`TexelAgreementError::ViewCount`] where `views` is not one per image, and
 /// options out of their range. While reading: a photograph that could not be
 /// read, and a cancelled call.
 #[allow(clippy::too_many_arguments)]
-pub fn read_reconstruction_texel_heights(
+pub fn read_reconstruction_texel_agreement(
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
     points: Option<&[usize]>,
     pool: &RegionPool,
-    options: &TexelHeightOptions,
+    options: &TexelAgreementOptions,
     patches_done: Option<&AtomicUsize>,
     progress: &Progress<'_>,
-) -> Result<ReconstructionTexelHeights, TexelHeightError> {
+) -> Result<ReconstructionTexelAgreement, TexelAgreementError> {
     options.offsets()?;
     let set = &recon.point_set;
     let columns = set
         .patch_surface()
-        .ok_or(TexelHeightError::NoPatchSurface)?;
+        .ok_or(TexelAgreementError::NoPatchSurface)?;
     let keypoints = recon
         .keypoints_xy()
-        .ok_or(TexelHeightError::NoInlineKeypoints)?;
+        .ok_or(TexelAgreementError::NoInlineKeypoints)?;
     if views.len() != recon.image_count() {
-        return Err(TexelHeightError::ViewCount {
+        return Err(TexelAgreementError::ViewCount {
             views: views.len(),
             images: recon.image_count(),
         });
@@ -697,7 +701,7 @@ pub fn read_reconstruction_texel_heights(
     let asked: Vec<usize> = match points {
         Some(points) => {
             if let Some(&point) = points.iter().find(|&&p| p >= point_count) {
-                return Err(TexelHeightError::PointOutOfRange {
+                return Err(TexelAgreementError::PointOutOfRange {
                     point,
                     points: point_count,
                 });
@@ -711,7 +715,7 @@ pub fn read_reconstruction_texel_heights(
             .filter(|&p| columns.status_of(p) == Some(PatchSurfaceStatus::Measured))
             .collect(),
     };
-    let cloud = PatchCloud::from_stored_patch_frames(recon).map_err(TexelHeightError::Frames)?;
+    let cloud = PatchCloud::from_stored_patch_frames(recon).map_err(TexelAgreementError::Frames)?;
     let mut patch_of: Vec<Option<usize>> = vec![None; point_count];
     if let Some(cloud) = &cloud {
         for (i, &p) in cloud.point_indexes.iter().enumerate() {
@@ -720,7 +724,7 @@ pub fn read_reconstruction_texel_heights(
             }
         }
     }
-    let mut out = ReconstructionTexelHeights::default();
+    let mut out = ReconstructionTexelAgreement::default();
     let mut to_read: Vec<(usize, &OrientedPatch)> = Vec::new();
     for &p in &asked {
         let patch = patch_of[p].and_then(|i| cloud.as_ref().map(|c| &c.patches[i]));
@@ -739,7 +743,7 @@ pub fn read_reconstruction_texel_heights(
     let texels = r * r;
     let offsets_of = &set.observation_offsets;
     let counter = PatchCounter::new(to_read.len(), patches_done, progress);
-    let read: Vec<Result<(usize, TexelHeightReading), TexelHeightError>> = to_read
+    let read: Vec<Result<(usize, TexelAgreement), TexelAgreementError>> = to_read
         .par_iter()
         .map(|&(p, patch)| {
             progress.check_cancel()?;
@@ -757,7 +761,7 @@ pub fn read_reconstruction_texel_heights(
                     continue;
                 };
                 rows.push(k);
-                point_views.push(TexelHeightView {
+                point_views.push(TexelAgreementView {
                     view,
                     keypoint: Some([f64::from(keypoints[[j, 0]]), f64::from(keypoints[[j, 1]])]),
                     visible: unpack_visibility_bits(
@@ -767,7 +771,7 @@ pub fn read_reconstruction_texel_heights(
                 });
             }
             let mut reading =
-                read_texel_heights(patch, &heights, &point_views, pool, options, progress)?;
+                read_texel_agreement(patch, &heights, &point_views, pool, options, progress)?;
             // One row per observation of the track.
             let mut by_track = vec![f32::NAN; observations.len() * texels];
             for (v, &k) in rows.iter().enumerate() {

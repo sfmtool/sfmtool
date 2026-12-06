@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The per-texel height reading on the synthetic relief, whose true height
+//! The per-texel agreement reading on the synthetic relief, whose true height
 //! field is known, and its refusals.
 
 use std::sync::atomic::AtomicBool;
@@ -19,14 +19,14 @@ fn true_heights() -> Vec<f64> {
 }
 
 /// Each view of `scene` anchored on its true keypoint, seeing every texel.
-fn all_views(scene: &Scene) -> Vec<TexelHeightView<'_>> {
+fn all_views(scene: &Scene) -> Vec<TexelAgreementView<'_>> {
     let views = scene.views();
     let keypoints = truth(&views);
     let texels = (RES * RES) as usize;
     views
         .into_iter()
         .zip(keypoints)
-        .map(|(view, keypoint)| TexelHeightView {
+        .map(|(view, keypoint)| TexelAgreementView {
             view,
             keypoint: Some(keypoint),
             visible: vec![true; texels],
@@ -36,10 +36,10 @@ fn all_views(scene: &Scene) -> Vec<TexelHeightView<'_>> {
 
 fn read(
     heights: &[f64],
-    views: &[TexelHeightView<'_>],
-    options: &TexelHeightOptions,
-) -> TexelHeightReading {
-    read_texel_heights(
+    views: &[TexelAgreementView<'_>],
+    options: &TexelAgreementOptions,
+) -> TexelAgreement {
+    read_texel_agreement(
         &patch(),
         heights,
         views,
@@ -48,6 +48,13 @@ fn read(
         &Progress::none(),
     )
     .expect("the relief reads")
+}
+
+fn searched() -> TexelAgreementOptions {
+    TexelAgreementOptions {
+        offset_search: Some(TexelOffsetSearch::default()),
+        ..TexelAgreementOptions::default()
+    }
 }
 
 /// The texels at most `margin` texels from the grid's edge excluded: the
@@ -60,91 +67,79 @@ fn inner(margin: usize) -> impl Fn(usize) -> bool {
     }
 }
 
-/// The share of `values` at most `bound`.
+/// The share of `values` at most `bound` in magnitude.
 fn share_within(values: &[f64], bound: f64) -> f64 {
     values.iter().filter(|v| v.abs() <= bound).count() as f64 / values.len() as f64
 }
 
 #[test]
-fn from_a_flat_base_the_offsets_recover_the_relief() {
+fn the_views_agree_better_at_the_true_heights_than_on_a_flat_base() {
     let scene = Scene::new();
     let views = all_views(&scene);
     let r = RES as usize;
-    let flat = vec![0.0; r * r];
     let truth = true_heights();
-    let reading = read(&flat, &views, &TexelHeightOptions::default());
-    let keep = inner(2);
-    let errors: Vec<f64> = (0..r * r)
-        .filter(|&k| keep(k))
-        .map(|k| f64::from(reading.offsets[k]) - truth[k])
-        .collect();
-    // The relief spans -0.045 to 0.8 half-extents; the offsets follow it.
-    assert!(
-        share_within(&errors, 0.05) > 0.9,
-        "{:.3} of the offsets within 0.05",
-        share_within(&errors, 0.05)
-    );
-    // The flat base is wrong almost everywhere; the best offset agrees
-    // better than the base height wherever the relief is far from it.
-    for k in (0..r * r).filter(|&k| keep(k) && truth[k] > 0.3) {
+    let at_truth = read(&truth, &views, &TexelAgreementOptions::default());
+    let flat = read(&vec![0.0; r * r], &views, &TexelAgreementOptions::default());
+    // Where the relief stands well off the flat square, the flat base
+    // misplaces the views against one another.
+    for k in (0..r * r).filter(|&k| inner(2)(k) && truth[k] > 0.3) {
         assert!(
-            reading.residuals[k] < reading.base_residuals[k],
-            "texel {k}"
+            at_truth.residuals[k] * 10.0 < flat.residuals[k],
+            "texel {k}: {} {}",
+            at_truth.residuals[k],
+            flat.residuals[k]
         );
     }
+    // With no search, the reading carries none.
+    assert!(at_truth.offset_search.is_none());
 }
 
 #[test]
-fn at_the_true_heights_the_offsets_sit_near_zero_and_a_bias_comes_back() {
+fn the_diagnostic_search_finds_the_relief_from_a_flat_base_and_a_bias_back() {
     let scene = Scene::new();
     let views = all_views(&scene);
     let r = RES as usize;
     let truth = true_heights();
     let keep = inner(2);
-    let at_truth = read(&truth, &views, &TexelHeightOptions::default());
-    let offsets: Vec<f64> = (0..r * r)
-        .filter(|&k| keep(k))
-        .map(|k| f64::from(at_truth.offsets[k]))
-        .collect();
-    assert!(share_within(&offsets, 0.03) > 0.9);
-    // Raised by 0.2 everywhere, the reading brings each texel back down.
-    let raised: Vec<f64> = truth.iter().map(|h| h + 0.2).collect();
-    let back = read(&raised, &views, &TexelHeightOptions::default());
+    let flat = read(&vec![0.0; r * r], &views, &searched());
+    let search = flat.offset_search.expect("a search was asked for");
     let errors: Vec<f64> = (0..r * r)
         .filter(|&k| keep(k))
-        .map(|k| f64::from(back.offsets[k]) + 0.2)
+        .map(|k| f64::from(search.offsets[k]) - truth[k])
+        .collect();
+    // The relief spans -0.045 to 0.8 half-extents; the grid step is 0.05.
+    assert!(
+        share_within(&errors, 0.05) > 0.9,
+        "{}",
+        share_within(&errors, 0.05)
+    );
+    let raised: Vec<f64> = truth.iter().map(|h| h + 0.2).collect();
+    let back = read(&raised, &views, &searched());
+    let search = back.offset_search.expect("a search was asked for");
+    let errors: Vec<f64> = (0..r * r)
+        .filter(|&k| keep(k))
+        .map(|k| f64::from(search.offsets[k]) + 0.2)
         .collect();
     assert!(share_within(&errors, 0.03) > 0.9);
-    // Where the views agree, the residual is the base height's at the
-    // truth, and the peak is sharp: σ well under the search step.
-    let sigmas: Vec<f64> = (0..r * r)
-        .filter(|&k| keep(k))
-        .map(|k| f64::from(at_truth.sigmas[k]))
-        .collect();
-    assert!(sigmas.iter().all(|s| *s > 0.0));
-    assert!(crate::numeric::median(&sigmas) < 0.02);
+    // The residual at the heights given is the search's at offset 0, which
+    // is no less than its least.
     for k in (0..r * r).filter(|&k| keep(k)) {
-        assert_eq!(at_truth.view_counts[k], 4);
-        assert!(at_truth.curvatures[k] > 0.0);
+        assert!(back.residuals[k] >= search.residuals[k]);
     }
 }
 
 #[test]
-fn sigma_is_the_parabolas_spread_over_the_windows_degrees_of_freedom() {
+fn the_degrees_of_freedom_count_each_samples_views_less_one() {
     let scene = Scene::new();
     let views = all_views(&scene);
     let r = RES as usize;
-    let reading = read(&true_heights(), &views, &TexelHeightOptions::default());
-    // An inner texel's 3 × 3 window has 9 samples each seen by 4 views:
-    // 27 degrees of freedom.
+    let reading = read(&true_heights(), &views, &TexelAgreementOptions::default());
+    // An inner texel's 3 × 3 window has 9 samples each seen by 4 views.
     let k = (r / 2 + 5) * r + r / 2 + 3;
-    let (res, curv) = (reading.residuals[k], reading.curvatures[k]);
-    let want = (2.0 * res / (27.0 * curv)).sqrt();
-    assert!(
-        (reading.sigmas[k] - want).abs() <= 1e-6 * want,
-        "{} {want}",
-        reading.sigmas[k]
-    );
+    assert_eq!(reading.degrees_of_freedom[k], 27);
+    assert_eq!(reading.view_counts[k], 4);
+    // A corner texel's window holds 4 samples.
+    assert_eq!(reading.degrees_of_freedom[0], 12);
 }
 
 #[test]
@@ -157,7 +152,7 @@ fn a_view_takes_part_only_where_its_bits_are_set() {
     for k in 0..r * r {
         views[1].visible[k] = k % r < r / 2;
     }
-    let reading = read(&true_heights(), &views, &TexelHeightOptions::default());
+    let reading = read(&true_heights(), &views, &TexelAgreementOptions::default());
     let keep = inner(2);
     for k in (0..r * r).filter(|&k| keep(k)) {
         let want = if k % r < r / 2 { 3 } else { 2 };
@@ -173,59 +168,71 @@ fn a_view_takes_part_only_where_its_bits_are_set() {
 }
 
 #[test]
+fn the_views_parts_average_to_the_residual_where_every_view_sees_the_window() {
+    let scene = Scene::new();
+    let views = all_views(&scene);
+    let r = RES as usize;
+    let texels = r * r;
+    let reading = read(&true_heights(), &views, &TexelAgreementOptions::default());
+    for k in (0..texels).filter(|&k| inner(2)(k)) {
+        // Each part is scaled by K / (K − 1), so with every view seeing every
+        // sample of the window their mean is the pooled residual.
+        let mean: f32 = (0..views.len())
+            .map(|v| reading.view_residuals[v * texels + k])
+            .sum::<f32>()
+            / views.len() as f32;
+        let residual = reading.residuals[k];
+        assert!(
+            (mean - residual).abs() <= 1e-4 * residual,
+            "texel {k}: {mean} {residual}"
+        );
+    }
+}
+
+#[test]
 fn a_texel_off_the_surface_is_not_read_and_not_sampled() {
     let scene = Scene::new();
     let views = all_views(&scene);
     let r = RES as usize;
     let truth = true_heights();
     let mut heights = truth.clone();
-    // A block of texels off the surface.
     let hole = |k: usize| (10..16).contains(&(k % r)) && (10..16).contains(&(k / r));
     for (k, h) in heights.iter_mut().enumerate() {
         if hole(k) {
             *h = f64::NAN;
         }
     }
-    let reading = read(&heights, &views, &TexelHeightOptions::default());
-    let whole = read(&truth, &views, &TexelHeightOptions::default());
-    for k in 0..r * r {
-        if hole(k) {
-            assert!(reading.offsets[k].is_nan() && reading.residuals[k].is_nan());
-            assert_eq!(reading.view_counts[k], 0);
-        }
+    let reading = read(&heights, &views, &TexelAgreementOptions::default());
+    let whole = read(&truth, &views, &TexelAgreementOptions::default());
+    for k in (0..r * r).filter(|&k| hole(k)) {
+        assert!(reading.residuals[k].is_nan());
+        assert_eq!(reading.view_counts[k], 0);
+        assert_eq!(reading.degrees_of_freedom[k], 0);
     }
-    // Beside the hole, the window drops its texels: the residual differs from
-    // the whole surface's, and the texel is still read.
+    // Beside the hole, the window drops its texels and the texel is still
+    // read.
     let beside = 12 * r + 16;
-    assert!(reading.offsets[beside].is_finite());
-    assert_ne!(reading.residuals[beside], whole.residuals[beside]);
-    // Far from it only the views' normalisation, read over every sample they
-    // see, moves, and the offset stays put.
-    let far = 30 * r + 30;
-    assert!((reading.offsets[far] - whole.offsets[far]).abs() < 1e-3);
+    assert!(reading.residuals[beside].is_finite());
+    assert!(reading.degrees_of_freedom[beside] < whole.degrees_of_freedom[beside]);
 }
 
 #[test]
-fn a_least_residual_at_the_end_of_the_search_is_not_refined() {
-    let scene = Scene::new();
-    let views = all_views(&scene);
-    let r = RES as usize;
-    // Raised by 0.5, beyond a search of 0.3.
-    let raised: Vec<f64> = true_heights().iter().map(|h| h + 0.5).collect();
-    let options = TexelHeightOptions {
-        search_half_extents: 0.3,
-        ..TexelHeightOptions::default()
-    };
-    let reading = read(&raised, &views, &options);
-    let keep = inner(2);
-    let at_end: Vec<usize> = (0..r * r)
-        .filter(|&k| keep(k) && reading.offsets[k] == -0.3)
-        .collect();
-    assert!(at_end.len() * 10 > (r - 4) * (r - 4) * 9);
-    for k in at_end {
-        assert!(reading.curvatures[k].is_nan() && reading.sigmas[k].is_nan());
-        assert!(reading.residuals[k].is_finite());
-    }
+fn a_tie_goes_to_the_offset_nearest_zero() {
+    // Offsets 0..=4 with the base at 2.
+    assert_eq!(least_residual(&[Some(1.0); 5], 2), Some(2));
+    assert_eq!(
+        least_residual(&[Some(0.5), Some(1.0), Some(2.0), Some(1.0), Some(0.5)], 2),
+        Some(0)
+    );
+    assert_eq!(
+        least_residual(&[Some(1.0), Some(0.5), Some(2.0), Some(0.5), Some(1.0)], 2),
+        Some(1)
+    );
+    assert_eq!(
+        least_residual(&[None, Some(0.5), None, None, Some(0.4)], 2),
+        Some(4)
+    );
+    assert_eq!(least_residual(&[None, None, None], 1), None);
 }
 
 #[test]
@@ -267,13 +274,18 @@ fn bad_input_is_refused() {
     let views = all_views(&scene);
     let pool = RegionPool::for_kernel_call();
     let heights = true_heights();
-    let run = |patch: &OrientedPatch, heights: &[f64], views: &[TexelHeightView<'_>], options| {
-        read_texel_heights(patch, heights, views, &pool, &options, &Progress::none())
+    let run = |patch: &OrientedPatch,
+               heights: &[f64],
+               views: &[TexelAgreementView<'_>],
+               options: TexelAgreementOptions| {
+        read_texel_agreement(patch, heights, views, &pool, &options, &Progress::none())
     };
-    let options = |search, step| TexelHeightOptions {
-        search_half_extents: search,
-        step_half_extents: step,
-        ..TexelHeightOptions::default()
+    let options = |search, step| TexelAgreementOptions {
+        offset_search: Some(TexelOffsetSearch {
+            search_half_extents: search,
+            step_half_extents: step,
+        }),
+        ..TexelAgreementOptions::default()
     };
     for (search, step) in [
         (0.0, 0.05),
@@ -284,41 +296,41 @@ fn bad_input_is_refused() {
     ] {
         assert!(matches!(
             run(&patch(), &heights, &views, options(search, step)),
-            Err(TexelHeightError::Options(_))
+            Err(TexelAgreementError::Options(_))
         ));
     }
-    // 1,001 offsets is the most.
     assert_eq!(options(1.0, 0.002).offsets().map(|o| o.len()), Ok(1001));
+    assert_eq!(TexelAgreementOptions::default().offsets(), Ok(vec![0.0]));
     assert!(matches!(
         run(
             &patch(),
             &heights[..5],
             &views,
-            TexelHeightOptions::default()
+            TexelAgreementOptions::default()
         ),
-        Err(TexelHeightError::Heights { len: 5 })
+        Err(TexelAgreementError::Heights { len: 5 })
     ));
     assert!(matches!(
-        run(&patch(), &[0.0], &views, TexelHeightOptions::default()),
-        Err(TexelHeightError::Heights { len: 1 })
+        run(&patch(), &[0.0], &views, TexelAgreementOptions::default()),
+        Err(TexelAgreementError::Heights { len: 1 })
     ));
     let mut short = views.clone();
     short[2].visible.pop();
     assert!(matches!(
-        run(&patch(), &heights, &short, TexelHeightOptions::default()),
-        Err(TexelHeightError::Visibility { view: 2, .. })
+        run(&patch(), &heights, &short, TexelAgreementOptions::default()),
+        Err(TexelAgreementError::Visibility { view: 2, .. })
     ));
     let mut far = patch();
     far.w = 0.0;
     assert_eq!(
-        run(&far, &heights, &views, TexelHeightOptions::default()),
-        Err(TexelHeightError::AtInfinity)
+        run(&far, &heights, &views, TexelAgreementOptions::default()),
+        Err(TexelAgreementError::AtInfinity)
     );
     let mut flat = patch();
     flat.half_extent = [0.0, 0.0];
     assert_eq!(
-        run(&flat, &heights, &views, TexelHeightOptions::default()),
-        Err(TexelHeightError::NoNormal)
+        run(&flat, &heights, &views, TexelAgreementOptions::default()),
+        Err(TexelAgreementError::NoNormal)
     );
 }
 
@@ -330,15 +342,15 @@ fn a_cancelled_reading_stops() {
     let sink = |_: crate::progress::Event<'_>| {};
     let progress = Progress::to(&sink).cancelled_by(&cancel);
     assert_eq!(
-        read_texel_heights(
+        read_texel_agreement(
             &patch(),
             &true_heights(),
             &views,
             &RegionPool::for_kernel_call(),
-            &TexelHeightOptions::default(),
+            &TexelAgreementOptions::default(),
             &progress,
         ),
-        Err(TexelHeightError::Cancelled)
+        Err(TexelAgreementError::Cancelled)
     );
 }
 
@@ -347,9 +359,9 @@ fn a_reconstruction_lists_what_it_does_not_read() {
     let mut recon = SfmrReconstruction::demo(6);
     let none: Vec<Option<ProjectedImage<'_>>> = vec![None; recon.image_count()];
     let pool = RegionPool::for_kernel_call();
-    let options = TexelHeightOptions::default();
+    let options = TexelAgreementOptions::default();
     let run = |recon: &SfmrReconstruction, views: &[Option<ProjectedImage<'_>>], points| {
-        read_reconstruction_texel_heights(
+        read_reconstruction_texel_agreement(
             recon,
             views,
             points,
@@ -361,7 +373,7 @@ fn a_reconstruction_lists_what_it_does_not_read() {
     };
     assert_eq!(
         run(&recon, &none, None),
-        Err(TexelHeightError::NoPatchSurface)
+        Err(TexelAgreementError::NoPatchSurface)
     );
     // Point 3 at infinity, a unit direction.
     let point = &mut recon.point_set.points[3];
@@ -370,14 +382,14 @@ fn a_reconstruction_lists_what_it_does_not_read() {
     with_test_patch_surface(&mut recon, 4);
     assert_eq!(
         run(&recon, &none[..3], None),
-        Err(TexelHeightError::ViewCount {
+        Err(TexelAgreementError::ViewCount {
             views: 3,
             images: recon.image_count()
         })
     );
     assert_eq!(
         run(&recon, &none, Some(&[0, 6])),
-        Err(TexelHeightError::PointOutOfRange {
+        Err(TexelAgreementError::PointOutOfRange {
             point: 6,
             points: 6
         })
@@ -392,13 +404,12 @@ fn a_reconstruction_lists_what_it_does_not_read() {
     // its row of view residuals.
     let offsets = &recon.point_set.observation_offsets;
     for (p, reading) in &got.readings {
-        assert!(reading.offsets.iter().all(|o| o.is_nan()));
+        assert!(reading.residuals.iter().all(|o| o.is_nan()));
         assert_eq!(
             reading.view_residuals.len(),
             (offsets[p + 1] - offsets[*p]) * 16
         );
     }
-    // Every measured point when none are named.
     let every = run(&recon, &none, None).expect("the listing reads");
     let read: Vec<usize> = every.readings.iter().map(|(p, _)| *p).collect();
     assert_eq!(read, vec![0, 1, 4]);

@@ -20,7 +20,7 @@ pub mod edited;
 pub mod measurement_endpoint;
 pub mod measurement_scale;
 pub mod range_expr;
-pub mod read_texel_heights;
+pub mod read_texel_agreement;
 pub mod render_patch_surfaces;
 pub mod sfmr_reconstruction;
 pub mod switch_camera_model;

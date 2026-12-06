@@ -1,10 +1,10 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `SfmrReconstruction.read_texel_heights`: per texel of each measured patch
-//! surface, the height offset at which the views agree best, the residual
-//! there and how sharply it peaks (see
-//! ``specs/core/patch/texel-height-reading.md``).
+//! `SfmrReconstruction.read_texel_agreement`: per texel of each measured
+//! patch surface, how well the views that see it agree, each view's own part
+//! of that, and how many views saw it (see
+//! ``specs/core/patch/texel-agreement-reading.md``).
 
 use numpy::ndarray::{Array1, Array3};
 use numpy::IntoPyArray;
@@ -14,8 +14,9 @@ use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
-use sfmtool_core::patch::texel_heights::{
-    read_reconstruction_texel_heights, TexelHeightError, TexelHeightOptions, TexelHeightReading,
+use sfmtool_core::patch::texel_agreement::{
+    read_reconstruction_texel_agreement, TexelAgreement, TexelAgreementError,
+    TexelAgreementOptions, TexelOffsetSearch,
 };
 
 use super::sfmr_reconstruction::PySfmrReconstruction;
@@ -24,30 +25,27 @@ use crate::patches::args::parse_sampler;
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::ProgressCounter;
 
-/// One `f32` column of a reading.
-type FloatColumn = fn(&TexelHeightReading) -> &[f32];
-
 /// The Python exception for `e`.
-fn to_py_err(e: TexelHeightError) -> PyErr {
+fn to_py_err(e: TexelAgreementError) -> PyErr {
     let message = e.to_string();
     match e {
-        TexelHeightError::PointOutOfRange { .. } => PyIndexError::new_err(message),
-        TexelHeightError::Cancelled => PyInterruptedError::new_err(message),
-        TexelHeightError::Photograph(_) => PyRuntimeError::new_err(message),
+        TexelAgreementError::PointOutOfRange { .. } => PyIndexError::new_err(message),
+        TexelAgreementError::Cancelled => PyInterruptedError::new_err(message),
+        TexelAgreementError::Photograph(_) => PyRuntimeError::new_err(message),
         _ => PyValueError::new_err(message),
     }
 }
 
-/// The `(n, R, R)` stack of one column of each reading.
+/// The `(n, R, R)` stack of one per-texel column of each reading.
 fn stack<T: Copy + numpy::Element>(
-    readings: &[(usize, TexelHeightReading)],
+    readings: &[(usize, TexelAgreement)],
     r: usize,
-    column: impl Fn(&TexelHeightReading) -> &[T],
+    column: impl Fn(&TexelAgreement) -> Option<&[T]>,
     fill: T,
 ) -> Array3<T> {
     let mut out = Array3::from_elem((readings.len(), r, r), fill);
     for (i, (_, reading)) in readings.iter().enumerate() {
-        for (k, &value) in column(reading).iter().enumerate() {
+        for (k, &value) in column(reading).unwrap_or(&[]).iter().enumerate() {
             out[[i, k / r, k % r]] = value;
         }
     }
@@ -56,11 +54,11 @@ fn stack<T: Copy + numpy::Element>(
 
 #[pymethods]
 impl PySfmrReconstruction {
-    /// Read the height of each texel of each measured patch surface from the
-    /// photographs: per texel, the offset from its stored height at which
-    /// the views that see it agree best, the residual there and at the stored
-    /// height, how sharply the residual rises either side, and how many views
-    /// saw it. See ``specs/core/patch/texel-height-reading.md``.
+    /// Read how well the photographs agree at each texel of each measured
+    /// patch surface, at its stored heights: the views' pooled residual over
+    /// a small window, its degrees of freedom, each view's own part of it,
+    /// and how many views saw the texel. See
+    /// ``specs/core/patch/texel-agreement-reading.md``.
     ///
     /// Each point is read through its stored patch frame from each
     /// observation, anchored on the observation's keypoint and through its
@@ -68,32 +66,37 @@ impl PySfmrReconstruction {
     /// other than the stored one (filled heights at excluded texels, other
     /// bits), store it with ``clone_with_changes`` first.
     ///
+    /// With ``search_half_extents`` the reading also searches the residual at
+    /// offsets from the stored heights, as a diagnostic. Its best offsets
+    /// are not heights to use: on the checked-in ground truths they make
+    /// overlapping patches agree worse, and a view held out of the search
+    /// agree no better, than the stored heights.
+    ///
     /// Args:
     ///     images: One source image (HxWxC uint8 numpy array) per
     ///         reconstruction image, or an :class:`ImagePyramidSet`.
     ///     points: The points to read; ``None`` (the default) reads every
     ///         point whose patch surface is measured.
-    ///     search_half_extents: How far the offsets reach either side of the
-    ///         stored height, in half-extents.
-    ///     step_half_extents: The offsets' spacing, in half-extents.
-    ///     window_radius: The agreement window's radius in texels; the
-    ///         window is ``(2r + 1)²`` texels.
+    ///     window_radius: The window's radius in texels; the window is
+    ///         ``(2r + 1)²`` texels.
     ///     sampler: ``"per_view"`` (the default), ``"bilinear"``,
     ///         ``"bilinear_mip"`` or ``"anisotropic"``.
+    ///     search_half_extents: ``None`` (the default) for no search, or how
+    ///         far the diagnostic search reaches either side, in
+    ///         half-extents.
+    ///     step_half_extents: The search's step, in half-extents.
     ///     progress: A ``ProgressCounter``, set to the count of points read.
     ///         The GIL is released while the reading runs.
     ///
     /// Returns:
     ///     A dict of read-only arrays: ``points`` (int64, the points read,
-    ///     ascending); per point read, ``(n, R, R)`` float32 ``offsets``
-    ///     (half-extents along the normal, added to the stored height),
-    ///     ``residuals`` (at the offset), ``base_residuals`` (at the stored
-    ///     height), ``curvatures`` (per half-extent squared, NaN where the
-    ///     least residual is at the search's end) and ``sigmas``
-    ///     (half-extents), and uint16 ``view_counts``, every float NaN at a
-    ///     texel not read; ``view_residuals``, a list with one ``(K, R, R)``
-    ///     float32 array per point read, one row per observation of its
-    ///     track; and int64 ``unmeasured`` and ``at_infinity``, the points
+    ///     ascending); per point read, ``(n, R, R)`` float32 ``residuals``,
+    ///     uint32 ``degrees_of_freedom`` and uint32 ``view_counts``, the
+    ///     float NaN and the counts 0 at a texel not read; ``view_residuals``,
+    ///     a list with one ``(K, R, R)`` float32 array per point read, one row
+    ///     per observation of its track; ``search_offsets`` and
+    ///     ``search_residuals``, ``(n, R, R)`` float32, or ``None`` with no
+    ///     search; and int64 ``unmeasured`` and ``at_infinity``, the points
     ///     asked for that were not read because their surface is not
     ///     measured or they are points at infinity.
     ///
@@ -111,29 +114,31 @@ impl PySfmrReconstruction {
         images,
         *,
         points=None,
-        search_half_extents=1.0,
-        step_half_extents=0.05,
         window_radius=1,
         sampler="per_view",
+        search_half_extents=None,
+        step_half_extents=0.05,
         progress=None,
     ))]
     #[allow(clippy::too_many_arguments)]
-    fn read_texel_heights<'py>(
+    fn read_texel_agreement<'py>(
         &self,
         py: Python<'py>,
         images: &Bound<'py, PyAny>,
         points: Option<Vec<usize>>,
-        search_half_extents: f64,
-        step_half_extents: f64,
         window_radius: usize,
         sampler: &str,
+        search_half_extents: Option<f64>,
+        step_half_extents: f64,
         progress: Option<ProgressCounter>,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let options = TexelHeightOptions {
-            search_half_extents,
-            step_half_extents,
+        let options = TexelAgreementOptions {
             window_radius,
             sampler: parse_sampler(sampler)?,
+            offset_search: search_half_extents.map(|search| TexelOffsetSearch {
+                search_half_extents: search,
+                step_half_extents,
+            }),
         };
         // Refuse the options before the photographs are decoded.
         options.offsets().map_err(to_py_err)?;
@@ -151,7 +156,7 @@ impl PySfmrReconstruction {
             })
             .collect();
         let read = crate::signals::run_with_progress(py, progress, |progress| {
-            read_reconstruction_texel_heights(
+            read_reconstruction_texel_agreement(
                 recon,
                 &views,
                 points.as_deref(),
@@ -168,22 +173,17 @@ impl PySfmrReconstruction {
         let point_ids: Vec<usize> = readings.iter().map(|(p, _)| *p).collect();
         let out = PyDict::new(py);
         out.set_item("points", read_only(ints(&point_ids).into_pyarray(py)))?;
-        let floats: [(&str, FloatColumn); 5] = [
-            ("offsets", |x| &x.offsets),
-            ("residuals", |x| &x.residuals),
-            ("base_residuals", |x| &x.base_residuals),
-            ("curvatures", |x| &x.curvatures),
-            ("sigmas", |x| &x.sigmas),
-        ];
-        for (name, column) in floats {
-            out.set_item(
-                name,
-                read_only(stack(readings, r, column, f32::NAN).into_pyarray(py)),
-            )?;
-        }
+        out.set_item(
+            "residuals",
+            read_only(stack(readings, r, |x| Some(&x.residuals), f32::NAN).into_pyarray(py)),
+        )?;
+        out.set_item(
+            "degrees_of_freedom",
+            read_only(stack(readings, r, |x| Some(&x.degrees_of_freedom), 0u32).into_pyarray(py)),
+        )?;
         out.set_item(
             "view_counts",
-            read_only(stack(readings, r, |x| &x.view_counts, 0u16).into_pyarray(py)),
+            read_only(stack(readings, r, |x| Some(&x.view_counts), 0u32).into_pyarray(py)),
         )?;
         let per_view = PyList::empty(py);
         for (_, reading) in readings {
@@ -193,6 +193,35 @@ impl PySfmrReconstruction {
             per_view.append(read_only(rows.into_pyarray(py)))?;
         }
         out.set_item("view_residuals", per_view)?;
+        if options.offset_search.is_some() {
+            out.set_item(
+                "search_offsets",
+                read_only(
+                    stack(
+                        readings,
+                        r,
+                        |x| x.offset_search.as_ref().map(|s| &s.offsets[..]),
+                        f32::NAN,
+                    )
+                    .into_pyarray(py),
+                ),
+            )?;
+            out.set_item(
+                "search_residuals",
+                read_only(
+                    stack(
+                        readings,
+                        r,
+                        |x| x.offset_search.as_ref().map(|s| &s.residuals[..]),
+                        f32::NAN,
+                    )
+                    .into_pyarray(py),
+                ),
+            )?;
+        } else {
+            out.set_item("search_offsets", py.None())?;
+            out.set_item("search_residuals", py.None())?;
+        }
         out.set_item(
             "unmeasured",
             read_only(ints(&read.unmeasured).into_pyarray(py)),

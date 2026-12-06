@@ -22,7 +22,7 @@ pub mod self_similarity;
 pub mod spawn;
 pub mod stored_bitmap;
 pub mod surface_render;
-pub mod texel_heights;
+pub mod texel_agreement;
 mod track_views;
 pub mod view_selection;
 

@@ -548,7 +548,7 @@ Paths in the *Source* column are relative to
 | [reconstruction/triangulate_points.rs](../crates/sfmtool-py/src/reconstruction/triangulate_points.rs) | `triangulate_points`, `VERDICT_CODES` | [triangulation-rules.md](core/reconstruction/triangulation-rules.md) |
 | [reconstruction/demo_scene.rs](../crates/sfmtool-py/src/reconstruction/demo_scene.rs) | `DemoScene` | [demo-scene.md](drafts/demo-scene.md) § "Python binding" |
 | [reconstruction/range_expr.rs](../crates/sfmtool-py/src/reconstruction/range_expr.rs) | `RangeExpr` | none (its grammar is used in [inspect-command.md](cli/reconstruction/inspect-command.md) and [to-colmap-bin-command.md](cli/colmap-interop/to-colmap-bin-command.md)) |
-| [reconstruction/read_texel_heights.rs](../crates/sfmtool-py/src/reconstruction/read_texel_heights.rs) | `SfmrReconstruction.read_texel_heights` | [texel-height-reading.md](core/patch/texel-height-reading.md) |
+| [reconstruction/read_texel_agreement.rs](../crates/sfmtool-py/src/reconstruction/read_texel_agreement.rs) | `SfmrReconstruction.read_texel_agreement` | [texel-agreement-reading.md](core/patch/texel-agreement-reading.md) |
 | [reconstruction/render_patch_surfaces.rs](../crates/sfmtool-py/src/reconstruction/render_patch_surfaces.rs) | `SfmrReconstruction.render_patch_surfaces` | [patch-cloud.md § Rendering measured surfaces into a photograph](core/patch/patch-cloud.md#rendering-measured-surfaces-into-a-photograph) |
 
 ### `patches`
