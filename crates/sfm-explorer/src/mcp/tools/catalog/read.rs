@@ -774,13 +774,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           1 + 0.25 tan(theta), theta its viewing angle, times four \
                           penalties that are 1 inside their band (agreement, for a pair ZNCC more than 0.15 below \
                           the best; cells, for a cell deficit over 0.3; coverage, under 0.99; \
-                          clipped, over 0.05), and picks the lowest cost. A row with no tile, \
+                          clipped, over 0.05 beyond what the track's typical row clips), and \
+                          picks the lowest cost. A row with no tile, \
                           under 0.9 coverage, or a viewing angle of 90 degrees or more (edge \
                           on or from behind) is never picked. The fields: \
                           is_reference; cost, in grid px; cost_ratio, its cost over the \
                           pick's; terms, {radius, radius_read (whether r is the row's own \
                           radius), capped_radius (1.5 where r reads at the cap, else 1), \
-                          angle, agreement, cells, coverage, clipped, clipped_allowance (the                           share of each row's clipped share the clipping penalty does not                           charge, because the track's typical row clips it too)}; \
+                          angle, agreement, cells, coverage, clipped, clipped_allowance (the \
+                          share of each row's clipped share the clipping penalty does not \
+                          charge, because the track's typical row clips it too)}; \
                           costliest_term, the term that adds most to its cost over the pick's \
                           (sharpness, capped_radius, angle, agreement, cells, coverage or \
                           clipped; null for the pick and a row left out); excluded_by, why the rule left the row \
