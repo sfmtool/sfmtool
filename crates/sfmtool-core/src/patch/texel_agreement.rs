@@ -409,17 +409,17 @@ pub fn read_texel_agreement(
 }
 
 /// One view's normalised grey at each offset, and where it sees the surface.
-struct ViewRender {
+pub(crate) struct ViewRender {
     /// Per offset, then per sample: the normalised grey.
-    z: Vec<f32>,
+    pub(crate) z: Vec<f32>,
     /// Per offset, then per sample: whether the view sees the sample.
-    seen: Vec<bool>,
+    pub(crate) seen: Vec<bool>,
 }
 
 /// Render `v` at the heights plus each of `offsets`, `None` where the view
 /// sees no sample at any of them.
 #[allow(clippy::too_many_arguments)]
-fn render_view(
+pub(crate) fn render_view(
     patch: &OrientedPatch,
     heights: &[f64],
     v: &TexelAgreementView<'_>,

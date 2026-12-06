@@ -579,25 +579,114 @@ taken out by a smooth bump: a Gaussian about the centre one cell stride wide
 centre does not offset the whole patch and no step forms around it. A height
 the codes cannot hold excludes the texel. A surface with no included centre
 texel (`NoCentreTexel` in the run's report), or none at all
-(`NoIncludedTexel`), is not stored.
+(`NoIncludedTexel`), is not stored. These are the **measured texels**: the
+texels whose heights the cells measured, which the next step starts from.
+
+The same is done once more on the **extended cell surface**: the included
+cells with every other cell that carries a measured height (a member or off
+cell with a finite height) added at that height, flattened as the included
+cells were. Its texels give the heights the cells measured outside the
+included cells, which a texel the next step brings back takes.
+
+### Which texels are the surface
+
+The cells decide which texels have a measured height, not which texels belong
+to the surface. A cell is left out of the included cells where it has no
+height the views agree on (unknown or no height), which on weak texture is a
+texture cut rather than evidence that the texel is off the surface, and an
+excluded region comes back only where the included cells enclose it inside
+the read square. So the texels are decided again, by whether the views agree
+there, in the frame the texels are read in:
+
+1. **The candidate surface.** The 4-component of the measured texels that
+   holds a measured centre texel keeps its heights; every other texel takes
+   the extended cell surface's height where it has one, and the rest are
+   filled by a membrane: each takes the mean of its four neighbours, solved
+   to convergence by successive over-relaxation with the texels that have a
+   height held.
+2. **Rendering.** Every image of the track's `in` observations is rendered
+   through the candidate surface, re-anchored on its keypoint, by the texel
+   agreement reading's render
+   ([../patch/texel-agreement-reading.md § Rendering](../patch/texel-agreement-reading.md#rendering)),
+   over the texels it sees: those that project inside its photograph and
+   that the candidate surface does not hide from its camera (§ "Visibility
+   bits", rules 1 and 2). A texel fewer than two views see is not read.
+3. **Membership by agreement.** At each texel read, over its `3 × 3` window,
+   the residual `W` is the views' variance about their mean pooled over the
+   window's samples (the texel agreement reading's residual), and `B` is the
+   between-sample mean square of the views' means over the window: one-way
+   analysis of variance with the window's samples as groups. Where the views
+   share the surface's texture, `F = B / W` is large; where they disagree or
+   there is no texture, it is about 1. The bar on `F` comes from the patch
+   itself: each view's render is scrambled against the others' (turned or
+   flipped by the `k mod 8`-th symmetry of the square for view `k`, and
+   shifted cyclically by `7 · ⌊k / 8⌋` texels), so that the views share
+   nothing but each keeps its own texture and spatial correlation, and the
+   bar is the `AGREEMENT_QUANTILE` (0.9973) quantile of `F` over the patch's
+   scrambled texels. A texel is a **member** where its `F` reaches the bar
+   (the views agree), or where its residual is at most the
+   `AGREEMENT_QUANTILE` quantile of the residuals at the texels where they
+   agree (no view differs from the others more than the views do where they
+   agree). The second clause keeps a texel with no texture, where nothing can
+   disagree, and a texel the views agree on with too little texture for `F`
+   to show it. A texel is left out only where the views differ there by more
+   than they ever do where they agree, and share no structure: the views see
+   different things. Where no texel is read, or the views agree at none, the
+   reading says nothing, and the measured texels are the members.
+4. **Anchoring.** The measured centre texels are members, and a centre texel
+   that was not measured never is. A member is kept where its nearest
+   measured member, by 4-steps through members, lies in the measured
+   component that holds the centre. So a texel brought back by agreement
+   cannot join a measured piece cut off from the centre to the surface:
+   that piece, and what lies nearer it, stays out. The kept members are then
+   the 4-component of the centre.
+5. **Necks.** Links narrower than `R / NECK_SQUARE_FRACTION` texels (at
+   least 2; a link one texel wide at `R = 24`) are cut by an opening by
+   reconstruction: the union of the squares of that side that lie inside the
+   kept texels, its piece that holds a centre texel, and every kept texel
+   within half that side of it by 4-steps through the kept texels, which
+   keeps the rim and the corners. The width is a share of the patch, so the
+   cut is the same at every `R`. Where no such square holds a centre texel
+   nothing is cut.
+6. **Small holes.** An excluded region that touches no edge of the patch
+   square and holds no centre texel is included where it holds at most
+   `SMALL_HOLE_TEXELS_AT_24` (4) texels at `R = 24`, scaled by `R²`: at that
+   size the views' split over a hole is the residual's own noise over one
+   window, so size decides rather than the views.
+
+A measured texel kept keeps its height. A texel brought back takes the
+extended cell surface's height where it has one, and is otherwise filled by
+the membrane from the kept texels with a height, within the kept texels; a
+fill is a mean of heights the codes hold, so it is one they hold too. The
+membrane fill of a texel with no texture is a placeholder: no view measures
+a height there, and a surface fitted over the whole patch with an energy for
+its shape is to replace it.
+
+Bringing a texel back changes which views see the others, so the visibility
+bits are read on the surface the step stores, not on the candidate surface.
 
 ### Visibility bits
 
 Each image of the track's `in` observations gets one row, which every
-observation of that image takes. Its bit at an included texel is `1` where
-all three hold:
+observation of that image takes. Its bit at an included texel of the stored
+surface is `1` where all three hold:
 
-1. the texel's place on the surface projects inside the photograph;
+1. the texel's place on the surface (its centre on the frame's square,
+   raised by its stored height along the frame's normal) projects inside the
+   photograph;
 2. the stored surface does not hide the texel from the camera: the ray from
    the texel's place to the camera centre, marched across the square in steps
    of half a texel, never passes more than `HIDDEN_TOLERANCE` (0.02)
    half-extents under the surface, read bilinearly over the included texels;
    a ray that leaves the surface downward, toward a camera behind the frame,
    is hidden;
-3. the view's measured shift at the texel's cell is not strong evidence
-   against the surface: its whitened residual from the cell's height has a
+3. the view's measured shift at the texel's cell (the cell it was followed
+   onto, or for a texel brought back the cell nearest its place on the read
+   plane) is not strong evidence against the surface: its whitened residual
+   from the cell's height has a
    χ² per degree of freedom of at most `STRONGLY_AGAINST_FACTOR` (4) times
-   `max_chi2`. A cell where the view found no match is no evidence, and the
+   `max_chi2`. A cell where the view found no match, or that is not in the
+   included cells, is no evidence, and the
    reading's reference, which has no shift of its own, is judged on the first
    two alone.
 
@@ -630,12 +719,17 @@ infinity is refused by the step, so it is never measured here.
 ### Constants
 
 The surface's settings are constants in
-[masked_plane/surface.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface.rs),
-not options: no caller chooses them yet. `CENTRE_SLOPE_SIGNIFICANCE` is a
-conventional significance level. Every other value is a first choice, set
-on the synthetic plane and roof and on real points by the agreement of the
-renders through the surface with the flat patch, and none has been varied
-one at a time.
+[masked_plane/surface.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface.rs)
+and, for the texels' membership,
+[masked_plane/surface/membership.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface/membership.rs),
+not options: no caller chooses them yet. `CENTRE_SLOPE_SIGNIFICANCE` and
+`AGREEMENT_QUANTILE` are conventional significance levels; the bars the
+membership compares against are read from each patch's own renders at that
+level, not set on any data. `SMALL_HOLE_TEXELS_AT_24` and
+`NECK_SQUARE_FRACTION` are stated as shares of the patch. Every other value
+is a first choice, set on the synthetic plane and roof and on real points by
+the agreement of the renders through the surface with the flat patch, and
+none has been varied one at a time.
 
 | Constant | Value | Meaning |
 |---|---|---|
@@ -649,6 +743,9 @@ one at a time.
 | `CONTINUITY_MAX_ANGLE_DEG` | 85° | the widest view angle the geometric part is read at |
 | `HIDDEN_TOLERANCE` | 0.02 half-extents | how far under the surface a ray may pass before the surface hides its texel |
 | `STRONGLY_AGAINST_FACTOR` | 4 | how many times `max_chi2` a view's χ² per degree of freedom must exceed to count against the surface |
+| `AGREEMENT_QUANTILE` | 0.9973 | the quantile of the scrambled renders' `F` a texel's `F` must reach for the views to agree there, and of the agreeing texels' residuals a texel's residual may reach: the coverage of 3σ in one dimension, not set on any data |
+| `NECK_SQUARE_FRACTION` | 12 | the patch side over the side of the square the neck cut opens with (at least 2 texels) |
+| `SMALL_HOLE_TEXELS_AT_24` | 4 | the largest enclosed hole filled whatever the views say, at `R = 24`, scaled by `R²` |
 
 ## Implementation notes
 
@@ -685,7 +782,9 @@ one at a time.
   besides the reference). On real points the step costs several times the grown-plane
   normal's time per point (a few tenths of a second of one thread at the
   median) and about a tenth of the pairwise-flow normal's; its masked fit reads
-  about as many render samples as the pairwise-flow normal.
+  about as many render samples as the pairwise-flow normal. Over a
+  reconstruction that holds patch surfaces, the texels' membership renders
+  every `in` view once more, an `R × R` tile each.
 
 ## Determinism and precision
 
@@ -698,8 +797,10 @@ need. The cell templates and their ZNCC are the cell registration's `f64`.
 Every per-cell quantity (a shift, its information, a height, its χ²) and the
 tilt fit are `f64`: there are a few hundred cells per view, so the precision
 costs nothing measurable, and the per-cell heights and the tilt fit solve
-normal equations whose conditioning falls with the baseline. The answer is the
-same for any thread count.
+normal equations whose conditioning falls with the baseline. The texels'
+membership sums its windows in `f32`, as the texel agreement reading does, a
+window being at most nine samples of each view; the membrane fill and the
+heights are `f64`. The answer is the same for any thread count.
 
 ## Parameters
 
@@ -803,13 +904,28 @@ from the other side or from above, a camera behind the frame sees nothing,
 and no excluded texel has a bit; a shift of 4.5 χ² per degree of freedom is
 no evidence against the surface and one of 18 is, but not where the view
 found no match; and such a shift unsets a view's bits but not those of the
-stored bitmap's reference. End to end, through `refine_normals`, in
+stored bitmap's reference. The texels' membership is tested on stated masks
+in
+[masked_plane/surface/membership/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface/membership/tests.rs):
+the membrane fill between two held edges is linear and leaves a texel no held
+texel reaches unset; a block joined to the body by a link one texel wide is
+cut and one joined by a link two wide is not, the link's first texel staying;
+a surface too thin for the square is left as it is; a measured piece cut off
+from the centre stays out with the members nearer it, while members nearer
+the centre's component are kept; and an enclosed hole of 4 texels is filled
+while one of 5, or one on the square's edge, is not. End to end, through
+`refine_normals`, in
 [bench/tests/masked_plane_surface.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_surface.rs)
 on the four-view scenes: a textured plane from 5° off is measured flat within
 a tenth of a half-extent, over 95% of the square included, the centre at 0,
 every observation seeing every included texel, the saved file valid, the
 readings read with no scores in a value with no bitmaps, and the bitmap
-carrying colour at every included texel in one with them; and a roof of 15°
+carrying colour at every included texel in one with them; a plane with a
+corner over which each view sees the texture shifted by its own amount, and a
+band with no texture, is measured with the corner left out (under 30% of its
+texels included, the window of a texel at its inner edge reaching onto the
+surface the views agree on), more than 90% of the band kept, which the cells
+alone leave out in part, and more than 95% of the rest included; and a roof of 15°
 faces through the point, with each of its four observations as the stored
 bitmap's reference, is turned to within 7.5° of the ridge's bisector, its
 heights falling away from the ridge at 0.8 to 1.2 of the true slope, and its
@@ -857,8 +973,13 @@ point.
   over a reconstruction that holds patch surfaces, the patch surface measured
   from its cells (§ "The measured patch surface"), not the cells themselves.
 - **Refining the surface texel by texel.** The heights are the cells'
-  interpolated to the texels; nothing fits a texel's height to the
-  photographs.
+  interpolated to the texels, or a membrane fill where no cell measured one;
+  nothing fits a texel's height to the photographs. The agreement that
+  decides a texel's membership is read at those heights and moves none.
+- **Visibility per observation for a dissenting view.** Where most views
+  agree over a region and a few see something else, the region is kept for
+  every view the geometry lets see it; clearing only the dissenting views'
+  bits there is not done.
 
 ## Open questions
 

@@ -1,0 +1,128 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The texel-level shaping of a measured surface's membership, on stated
+//! masks with no render: the membrane fill, the anchoring on the measured
+//! centre component, the neck cut and the small holes.
+
+use super::*;
+
+const R: usize = 24;
+
+/// The mask that holds the texels `x0..x1` by `y0..y1`.
+fn block(x0: usize, x1: usize, y0: usize, y1: usize) -> Vec<bool> {
+    (0..R * R)
+        .map(|i| (x0..x1).contains(&(i % R)) && (y0..y1).contains(&(i / R)))
+        .collect()
+}
+
+fn or(a: &[bool], b: &[bool]) -> Vec<bool> {
+    a.iter().zip(b).map(|(x, y)| *x || *y).collect()
+}
+
+fn centre() -> Vec<usize> {
+    centre_texels(R)
+        .into_iter()
+        .map(|(y, x)| y * R + x)
+        .collect()
+}
+
+#[test]
+fn the_membrane_fill_is_linear_between_two_held_edges_and_leaves_an_unreached_texel_unset() {
+    let mut heights = vec![f64::NAN; R * R];
+    let mut fixed = vec![false; R * R];
+    for y in 0..R {
+        heights[y * R] = 0.0;
+        heights[y * R + R - 1] = 0.46;
+        fixed[y * R] = true;
+        fixed[y * R + R - 1] = true;
+    }
+    // The last row is cut off from the rest of the domain by an excluded row.
+    let mut domain = vec![true; R * R];
+    for x in 0..R {
+        domain[(R - 2) * R + x] = false;
+    }
+    let mut cut = fixed.clone();
+    for x in 0..R {
+        cut[(R - 1) * R + x] = false;
+    }
+    membrane_fill(&mut heights, &cut, &domain, R);
+    for y in 0..R - 2 {
+        for x in 0..R {
+            let want = 0.46 * x as f64 / (R - 1) as f64;
+            assert!(
+                (heights[y * R + x] - want).abs() < 1e-6,
+                "{x} {y}: {}",
+                heights[y * R + x]
+            );
+        }
+    }
+    assert!((R * (R - 1)..R * R).all(|i| heights[i].is_nan()));
+}
+
+#[test]
+fn a_block_joined_by_a_neck_one_texel_wide_is_cut_and_one_two_wide_is_not() {
+    let body = block(4, 16, 4, 20);
+    let far = block(19, 24, 4, 12);
+    let thin = or(&or(&body, &far), &block(16, 19, 8, 9));
+    let kept = cut_necks(&thin, &centre(), R);
+    assert!(body.iter().zip(&kept).all(|(b, k)| !b || *k));
+    assert!(far.iter().zip(&kept).all(|(f, k)| !f || !*k));
+    // The neck's first texel stays: it is within reach of the body.
+    assert!(kept[8 * R + 16]);
+    let wide = or(&or(&body, &far), &block(16, 19, 8, 10));
+    assert_eq!(cut_necks(&wide, &centre(), R), wide);
+}
+
+#[test]
+fn a_surface_too_thin_for_the_square_is_left_as_it_is() {
+    let line = block(0, R, 11, 12);
+    assert_eq!(cut_necks(&line, &centre(), R), line);
+}
+
+/// [`keep`] of `member` with `measured` as the measured texels.
+fn kept(member: &[bool], measured: &[bool]) -> Vec<bool> {
+    let label = components(measured, R);
+    let centre = centre();
+    let centre_labels: Vec<usize> = centre
+        .iter()
+        .filter(|&&i| measured[i])
+        .map(|&i| label[i])
+        .collect();
+    keep(member, measured, &label, &centre_labels, &centre, R)
+}
+
+#[test]
+fn a_measured_piece_cut_off_from_the_centre_stays_out_with_the_members_nearer_it() {
+    let body = block(6, 18, 6, 18);
+    let piece = block(20, 24, 0, 4);
+    let measured = or(&body, &piece);
+    // Every texel is a member: the texels brought back join the piece to the
+    // body.
+    let all = vec![true; R * R];
+    let kept = kept(&all, &measured);
+    assert!(piece.iter().zip(&kept).all(|(p, k)| !p || !*k));
+    assert!(body.iter().zip(&kept).all(|(b, k)| !b || *k));
+    // Nearer the piece than the body: out; nearer the body: in.
+    assert!(!kept[R + 19]);
+    assert!(kept[12 * R + 2]);
+    assert!(kept[23 * R + 23]);
+}
+
+#[test]
+fn an_enclosed_hole_of_four_texels_is_filled_and_one_of_five_or_on_the_edge_is_not() {
+    let mut member = vec![true; R * R];
+    let four = block(3, 5, 3, 5);
+    let five = or(&block(16, 19, 4, 5), &block(17, 18, 3, 6));
+    let notch = block(0, 2, 18, 20);
+    for (i, m) in member.iter_mut().enumerate() {
+        if four[i] || five[i] || notch[i] {
+            *m = false;
+        }
+    }
+    assert_eq!(five.iter().filter(|&&b| b).count(), 5);
+    let kept = kept(&member, &member);
+    assert!(four.iter().zip(&kept).all(|(h, k)| !h || *k));
+    assert!(five.iter().zip(&kept).all(|(h, k)| !h || !*k));
+    assert!(notch.iter().zip(&kept).all(|(h, k)| !h || !*k));
+}

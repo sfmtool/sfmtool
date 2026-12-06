@@ -34,7 +34,14 @@
 //!   followed onto the cell surface, its height taken along the frame's
 //!   normal, less the centre plane's height, with what the centre texels
 //!   still hold taken out by a smooth bump so that they read `0`. A height
-//!   outside the codes' range excludes the texel.
+//!   outside the codes' range excludes the texel. These are the measured
+//!   texels; the same is read on the cells extended by every cell with a
+//!   measured height ([`SurfaceCells::extended`]).
+//! - **Membership** ([`SurfaceCells::rows`], in `membership`). The texels are
+//!   decided again by whether the views agree there, at the measured texels'
+//!   heights and the extended cells' or a membrane fill elsewhere, kept
+//!   joined to the measured centre, with one-texel links cut and small holes
+//!   filled.
 //! - **Visibility.** An observation's bit is set at an included texel that
 //!   projects inside its photograph, that the stored surface does not hide
 //!   from its camera, and where the view's measured shift is not strong
@@ -57,6 +64,10 @@ use super::cells::{components, quad, rank, Analysis, CellGrid};
 use super::report::MaskedPlaneCellClass as Class;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::ProjectedImage;
+
+mod membership;
+
+pub(crate) use membership::ObservedImage;
 
 /// How many of its σ a measured cell height may lie from its local plane and
 /// still be taken onto that plane. Beyond it the height keeps its distance
@@ -489,6 +500,23 @@ impl SurfaceCells {
         CellSurface { included, height }
     }
 
+    /// `surface` with every other cell that carries a measured height
+    /// added at that height: the cell surface as far as the cells measured
+    /// it, which the heights of texels regained by agreement are read from.
+    pub(crate) fn extended(&self, surface: &CellSurface) -> CellSurface {
+        let mut out = CellSurface {
+            included: surface.included.clone(),
+            height: surface.height.clone(),
+        };
+        for k in 0..self.grid.cells() {
+            if !out.included[k] && self.measured(k) {
+                out.included[k] = true;
+                out.height[k] = self.analysis.height[k];
+            }
+        }
+        out
+    }
+
     /// The surface's plane at the centre: a plane fitted to the included
     /// measured cells within three [`CENTRE_PLANE_SIGMA`] of the centre,
     /// weighted by a Gaussian of that σ and each height's inverse variance,
@@ -814,11 +842,9 @@ impl SurfaceCells {
 
     /// One observation's bits: set at an included texel that projects
     /// inside `view`'s photograph, that the stored surface does not hide from
-    /// its camera (the ray to the camera, marched across the square in
-    /// half-texel steps, never passes more than [`HIDDEN_TOLERANCE`]
-    /// half-extents under it), and, where `slot` names the view's reading,
-    /// where its measured shift at the texel's cell is not strong evidence
-    /// against the surface.
+    /// its camera ([`Self::seen_row`]), and, where `slot` names the view's
+    /// reading, where its measured shift at the texel's cell is not strong
+    /// evidence against the surface.
     fn visibility_row(
         &self,
         surface: &CellSurface,
@@ -826,18 +852,41 @@ impl SurfaceCells {
         view: &ProjectedImage<'_>,
         slot: Option<usize>,
     ) -> Vec<bool> {
-        let SurfaceHeights {
-            patch_frame,
-            r,
-            codes,
-            world,
-            cell,
-        } = heights;
-        let r = *r;
-        let decoded: Vec<f64> = codes
+        let decoded: Vec<f64> = heights
+            .codes
             .iter()
             .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
             .collect();
+        let seen = self.seen_row(
+            &heights.patch_frame,
+            heights.r,
+            &decoded,
+            &heights.world,
+            view,
+        );
+        seen.into_iter()
+            .enumerate()
+            .map(|(i, seen)| {
+                seen && !slot
+                    .is_some_and(|slot| self.strongly_against(surface, slot, heights.cell[i]))
+            })
+            .collect()
+    }
+
+    /// Where `view` sees a surface of heights `heights` (half-extents along
+    /// `patch_frame`'s normal, `NaN` off the surface) whose texels lie at
+    /// `world`: at a texel on the surface that projects inside the
+    /// photograph and that the surface does not hide from the camera (the
+    /// ray to the camera, marched across the square in half-texel steps,
+    /// never passes more than [`HIDDEN_TOLERANCE`] half-extents under it).
+    fn seen_row(
+        &self,
+        patch_frame: &OrientedPatch,
+        r: usize,
+        decoded: &[f64],
+        world: &[Vector3<f64>],
+        view: &ProjectedImage<'_>,
+    ) -> Vec<bool> {
         let c = patch_frame.center.coords;
         let (u, v, nf, e) = (
             patch_frame.u_axis,
@@ -853,8 +902,8 @@ impl SurfaceCells {
             .iter()
             .filter(|h| h.is_finite())
             .fold(f64::NEG_INFINITY, |m, &h| m.max(h));
-        // The stored surface's height at frame coordinates `s`, `t`, bilinear
-        // over the included texel centres.
+        // The surface's height at frame coordinates `s`, `t`, bilinear over
+        // the texel centres on it.
         let surface_at = |s: f64, t: f64| -> Option<f64> {
             let fx = ((s + 1.0) * r as f64 - 1.0) / 2.0;
             let fy = ((1.0 - t) * r as f64 - 1.0) / 2.0;
@@ -918,12 +967,7 @@ impl SurfaceCells {
                 })
         };
         (0..r * r)
-            .map(|i| {
-                codes[i] != PATCH_HEIGHT_EXCLUDED
-                    && inside(i)
-                    && !hidden(i)
-                    && !slot.is_some_and(|slot| self.strongly_against(surface, slot, cell[i]))
-            })
+            .map(|i| decoded[i].is_finite() && inside(i) && !hidden(i))
             .collect()
     }
 }
