@@ -69,7 +69,9 @@ use crate::camera::image::ImageF32WithGrad;
 use crate::camera::sampler::{RegionPool, ViewRegions};
 use crate::camera::PhotographReadError;
 use crate::patch::cloud::{OrientedPatch, PatchCloud};
-use crate::patch::keypoint_localize::{project, resolve_reference, seed_frame, shifted_center};
+use crate::patch::keypoint_localize::{
+    project, resolve_reference, seed_frame, shifted_center, MIN_WINDOW_COVERAGE,
+};
 use crate::patch::normal_refine::{build_support, ProjectedImage, Support, MIN_MASK_PIXELS};
 use crate::patch::stored_bitmap::{
     colours_whole_support, render_observation_tile, texel_has_colour, BitmapSurface,
@@ -87,7 +89,7 @@ pub use params::{KeypointRefinement, KeypointSubpixelParams};
 
 // The direct render through a measured surface, which the localizer's
 // sub-pixel step reads too.
-pub(in crate::patch) use kernels::render_core_on_surface;
+pub(in crate::patch) use kernels::{core_inside_photograph, render_core_on_surface};
 
 // Rendering + scoring kernels consumed by the Gauss–Newton orchestration below.
 use crate::camera::sampler::render_phase;
@@ -475,7 +477,7 @@ fn refine_patch_keypoints_impl<'s>(
                 ),
             };
             let view = &views[states[si].idx as usize];
-            refine_one_view(
+            let in_frame = refine_one_view_in_frame(
                 view,
                 &mut regions[si],
                 tiles[si].as_ref(),
@@ -490,6 +492,12 @@ fn refine_patch_keypoints_impl<'s>(
                 &mut scratch,
                 progress,
             )?;
+            let (view_support, tmpl) = match &in_frame {
+                Some((in_frame_support, in_frame_tmpl)) => {
+                    (in_frame_support, in_frame_tmpl.as_slice())
+                }
+                None => (view_support, tmpl),
+            };
             reanchor(
                 patch,
                 view,
@@ -645,7 +653,8 @@ impl GnScratch {
 /// reuses `g` as the value core for the normal equations.
 ///
 /// `regions` reads `view`'s photograph for every direct render; a read that
-/// fails is returned as its error.
+/// fails is returned as its error. `Ok(false)` where the core over `support`
+/// is off the photograph at the start, which leaves the view unscored.
 #[allow(clippy::too_many_arguments)]
 fn refine_one_view(
     view: &ProjectedImage<'_>,
@@ -661,7 +670,7 @@ fn refine_one_view(
     params: &KeypointSubpixelParams,
     scratch: &mut GnScratch,
     progress: &Progress<'_>,
-) -> Result<(), PhotographReadError> {
+) -> Result<bool, PhotographReadError> {
     let GnScratch {
         g,
         jg_u,
@@ -695,7 +704,7 @@ fn refine_one_view(
     let Some(mut best_score) = score_at(regions, st.off, g, zbuf)? else {
         // Seed core out of frame: nothing to refine against; keep the seed.
         st.score = f64::NAN;
-        return Ok(());
+        return Ok(false);
     };
     st.score = best_score;
     let mut cur = st.off;
@@ -753,7 +762,116 @@ fn refine_one_view(
 
     st.off = cur;
     st.score = best_score;
-    Ok(())
+    Ok(true)
+}
+
+/// How far inside the photograph, in grid px, a support pixel of a core that
+/// is partly off it must lie at the view's start to take part in the view's
+/// solve ([`core_inside_photograph`]): a read of the view's render-once tile
+/// at a fractional offset takes its cubic taps one grid px past the pixel,
+/// and a Gauss-Newton step moves the read up to about one grid px more, so a
+/// pixel this far inside stays readable through the first steps. Closer
+/// pixels would turn every fractional read away and leave the view at its
+/// start.
+const IN_FRAME_MARGIN: usize = 2;
+
+/// [`refine_one_view`], and where the view's core over `support` is partly
+/// off the photograph at its start, the same solve over the support pixels
+/// that lie [`IN_FRAME_MARGIN`] inside it there, against the template
+/// z-normalized again over them ([`in_frame_template`]). Those pixels must
+/// hold at least [`MIN_WINDOW_COVERAGE`] of `support`'s weight, the floor the
+/// localizer's search scores a shift partly out of frame under; with less, or
+/// fewer than [`MIN_MASK_PIXELS`] of them, the view keeps its start, unscored,
+/// as a core wholly off the photograph does.
+///
+/// Returns the support and template the view was solved over where they are
+/// not `support` and `tmpl`, for the solve made again from the keypoint it
+/// reaches ([`reanchor`]).
+#[allow(clippy::too_many_arguments)]
+fn refine_one_view_in_frame(
+    view: &ProjectedImage<'_>,
+    regions: &mut ViewRegions<'_>,
+    tile: Option<&RefineTile>,
+    st: &mut ViewState<'_>,
+    support: &Support,
+    tmpl: &[f32],
+    channels: usize,
+    resolution: u32,
+    wpp_u: f64,
+    wpp_v: f64,
+    params: &KeypointSubpixelParams,
+    scratch: &mut GnScratch,
+    progress: &Progress<'_>,
+) -> Result<Option<(Support, Vec<f32>)>, PhotographReadError> {
+    if refine_one_view(
+        view, regions, tile, st, support, tmpl, channels, resolution, wpp_u, wpp_v, params,
+        scratch, progress,
+    )? {
+        return Ok(None);
+    }
+    let inside = core_inside_photograph(
+        &st.patch_frame,
+        st.surface.map(|s| &s.heights),
+        view,
+        st.off[0],
+        st.off[1],
+        wpp_u,
+        wpp_v,
+        resolution,
+        IN_FRAME_MARGIN,
+    );
+    let Some((in_frame_support, in_frame_tmpl)) =
+        in_frame_template(support, tmpl, channels, |p| inside[p])
+    else {
+        return Ok(None);
+    };
+    refine_one_view(
+        view,
+        regions,
+        tile,
+        st,
+        &in_frame_support,
+        &in_frame_tmpl,
+        channels,
+        resolution,
+        wpp_u,
+        wpp_v,
+        params,
+        scratch,
+        progress,
+    )?;
+    Ok(Some((in_frame_support, in_frame_tmpl)))
+}
+
+/// The part of `support` whose pixels `keep` accepts, and `tmpl` (z-normalized
+/// over `support`, `√w` folded in, `[c · n + k]`) z-normalized again over it:
+/// the windowed ZNCC is unchanged by an affine change of either side, so the
+/// template's values over `support`, `√w` taken out again, stand for the
+/// reference's core there. `None` where the part keeps fewer than
+/// [`MIN_MASK_PIXELS`] pixels or under [`MIN_WINDOW_COVERAGE`] of `support`'s
+/// weight.
+fn in_frame_template(
+    support: &Support,
+    tmpl: &[f32],
+    channels: usize,
+    keep: impl Fn(usize) -> bool,
+) -> Option<(Support, Vec<f32>)> {
+    let (part, positions) = support.subset(keep);
+    let m = part.pixels.len();
+    if m < MIN_MASK_PIXELS || part.total_weight < MIN_WINDOW_COVERAGE * support.total_weight {
+        return None;
+    }
+    let n = support.pixels.len();
+    let mut raw = vec![0f32; channels * m];
+    for c in 0..channels {
+        for (k, &q) in positions.iter().enumerate() {
+            let sw = support.sqrt_weights[q];
+            raw[c * m + k] = if sw > 0.0 { tmpl[c * n + q] / sw } else { 0.0 };
+        }
+    }
+    let mut out = vec![0f32; channels * m];
+    znorm_core(&raw, &part, channels, &mut out);
+    Some((part, out))
 }
 
 /// An offset, in grid px, past which the refiner renders the view again through
@@ -952,7 +1070,9 @@ pub enum ReferenceTemplate<'a> {
 /// reference does not render in frame (or through its surface), the
 /// reference's channel count differs from the target's, the template and the
 /// target share fewer than eight texels, the target does not project into its
-/// frame, or the target's core is out of frame at its seed.
+/// frame, or the target's core at its seed is off the photograph past what
+/// the solve over its pixels on the photograph admits (see
+/// [`refine_patch_keypoints`]).
 ///
 /// `target_regions` reads the target's photograph, which every read of the
 /// target shares; the reference observation, where it is the template, is
@@ -1125,7 +1245,7 @@ pub fn refine_view_against_reference(
             progress,
         )?,
     };
-    refine_one_view(
+    let in_frame = refine_one_view_in_frame(
         target_view,
         target_regions,
         tile.as_ref(),
@@ -1140,13 +1260,17 @@ pub fn refine_view_against_reference(
         &mut scratch,
         progress,
     )?;
+    let (view_support, tmpl) = match &in_frame {
+        Some((in_frame_support, in_frame_tmpl)) => (in_frame_support, in_frame_tmpl.as_slice()),
+        None => (&view_support, tmpl.as_slice()),
+    };
     reanchor(
         patch,
         target_view,
         target_regions,
         &mut state,
-        &view_support,
-        &tmpl,
+        view_support,
+        tmpl,
         channels,
         resolution,
         wpp_u,

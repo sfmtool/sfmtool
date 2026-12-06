@@ -60,6 +60,10 @@ pub static SEARCH_COMBINE: Phase = Phase::new("search_combine");
 /// Sub-phase of [`SEARCH`]: the argmax pass + 3×3 quadratic sub-pixel fit
 /// on the combined grid.
 pub static SEARCH_ARGMAX: Phase = Phase::new("search_argmax");
+/// Sub-phase of [`SEARCH`]: scoring the shifts whose window is partly out of
+/// frame over their in-frame pixels (`score_cell_masked`). Zero for a tile
+/// wholly in frame.
+pub static SEARCH_MASKED: Phase = Phase::new("search_masked");
 
 // Event counters (no time attached).
 /// Context tile renders performed (one per view, and the reference's tile).
@@ -87,7 +91,7 @@ pub static N_DROP_ABS_ZNCC: AtomicU64 = AtomicU64::new(0);
 /// ([`min_relative_zncc`](super::KeypointLocalizeParams::min_relative_zncc)).
 pub static N_DROP_REL_ZNCC: AtomicU64 = AtomicU64::new(0);
 
-const PHASES: [&Phase; 12] = [
+const PHASES: [&Phase; 13] = [
     &TOTAL,
     &REFERENCE,
     &RENDER,
@@ -100,6 +104,7 @@ const PHASES: [&Phase; 12] = [
     &SEARCH_ACC,
     &SEARCH_COMBINE,
     &SEARCH_ARGMAX,
+    &SEARCH_MASKED,
 ];
 
 /// Zero all counters (start of a profiled batch).

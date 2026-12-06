@@ -14,10 +14,10 @@
 //! measured patch surface".
 
 use super::align::Template;
-use super::{prof, subpixel_peak, template_zncc, znorm_core, LocalizeError};
+use super::{prof, subpixel_peak, template_zncc, znorm_core, LocalizeError, MIN_WINDOW_COVERAGE};
 use crate::camera::sampler::ViewRegions;
 use crate::patch::cloud::OrientedPatch;
-use crate::patch::keypoint_subpixel::render_core_on_surface;
+use crate::patch::keypoint_subpixel::{core_inside_photograph, render_core_on_surface};
 use crate::patch::normal_refine::{ProjectedImage, Sampler, Support, MIN_MASK_PIXELS};
 use crate::patch::stored_bitmap::BitmapSurface;
 use crate::progress::Progress;
@@ -54,7 +54,15 @@ pub(super) struct SurfaceView<'a, 'r> {
 /// (`[col, row]` grid px on that frame), or `None` where that score cannot be
 /// read: fewer than [`MIN_MASK_PIXELS`] texels are shown by both the view and
 /// the reference, no channel carries texture over them, or the render at the
-/// peak leaves the photograph or the surface.
+/// peak leaves the photograph or the surface over more than the texels below
+/// admit.
+///
+/// Where the render at the peak leaves the photograph or the surface, the
+/// texels both show are cut to those at least one grid px inside it there
+/// ([`core_inside_photograph`]), so each neighbour's render still lands, and
+/// the nine cells are scored over those alone, as the search scores a shift
+/// partly out of frame; with fewer than [`MIN_MASK_PIXELS`] of them, or under
+/// [`MIN_WINDOW_COVERAGE`] of the shown texels' weight, there is no score.
 ///
 /// The peak and each neighbour `allowed` accepts are rendered through the
 /// view's surface carried by its frame slid to that cell
@@ -79,10 +87,78 @@ pub(super) fn surface_subpixel(
     let (support, positions) = template
         .support
         .subset(|p| target.surface.is_none_or(|s| s.shows_sample(p, r)));
-    let m = support.pixels.len();
-    if m < MIN_MASK_PIXELS {
+    if support.pixels.len() < MIN_MASK_PIXELS {
         return Ok(None);
     }
+    let mut target = target;
+    if let Some(found) = score_cells(
+        template,
+        &support,
+        &positions,
+        &mut target,
+        peak,
+        &allowed,
+        wpp_u,
+        wpp_v,
+        resolution,
+        progress,
+    )? {
+        return Ok(Some(found));
+    }
+    // The peak's render leaves the photograph or the surface: score the cells
+    // over the shown texels that stay on both about it.
+    let inside = core_inside_photograph(
+        target.patch_frame,
+        target.surface.map(|s| &s.heights),
+        target.view,
+        peak[0] as f64,
+        peak[1] as f64,
+        wpp_u,
+        wpp_v,
+        resolution,
+        1,
+    );
+    let (part, kept) = support.subset(|p| inside[p]);
+    if part.pixels.len() < MIN_MASK_PIXELS
+        || part.total_weight < MIN_WINDOW_COVERAGE * support.total_weight
+        || part.pixels.len() == support.pixels.len()
+    {
+        return Ok(None);
+    }
+    let part_positions: Vec<usize> = kept.iter().map(|&k| positions[k]).collect();
+    score_cells(
+        template,
+        &part,
+        &part_positions,
+        &mut target,
+        peak,
+        &allowed,
+        wpp_u,
+        wpp_v,
+        resolution,
+        progress,
+    )
+}
+
+/// [`surface_subpixel`] over `support`, the texels at `positions` of the
+/// template's support: the peak and its allowed neighbours rendered and
+/// scored over them, and the vertex of the quadratic through those scores.
+/// `None` where no channel carries texture over them or the peak's render
+/// leaves the photograph or the surface.
+#[allow(clippy::too_many_arguments)]
+fn score_cells(
+    template: &SurfaceTemplate,
+    support: &Support,
+    positions: &[usize],
+    target: &mut SurfaceView<'_, '_>,
+    peak: [i64; 2],
+    allowed: &impl Fn(i64, i64) -> bool,
+    wpp_u: f64,
+    wpp_v: f64,
+    resolution: u32,
+    progress: &Progress<'_>,
+) -> Result<Option<([f64; 2], f64)>, LocalizeError> {
+    let m = support.pixels.len();
     // The template over the texels both show, z-normalized again over them.
     let tc = template.channels;
     let nr = template.support.pixels.len();
@@ -92,7 +168,7 @@ pub(super) fn surface_subpixel(
             sub[c * m + k] = template.raw[c * nr + q];
         }
     }
-    let Some(tmpl) = Template::from_raw(&sub, tc, &support) else {
+    let Some(tmpl) = Template::from_raw(&sub, tc, support) else {
         return Ok(None);
     };
     // A view narrower than the reference keeps the template's leading
@@ -127,14 +203,14 @@ pub(super) fn surface_subpixel(
                     wpp_v,
                     resolution,
                     target.sampler,
-                    &support,
+                    support,
                     channels,
                     &mut raw,
                     progress,
                 )
             })?;
             if rendered {
-                znorm_core(&raw, &support, mask, &mut core);
+                znorm_core(&raw, support, mask, &mut core);
                 scores[(dy + 1) as usize][(dx + 1) as usize] =
                     Some(template_zncc(&core, values, kept, m));
             }
