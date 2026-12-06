@@ -11,6 +11,7 @@ import functools
 import json
 import shutil
 import signal
+import sys
 import threading
 import time
 import weakref
@@ -320,6 +321,38 @@ def test_a_signal_while_the_walk_runs_stops_it(steady: _Capture, on_event):
         pick_images([capture.sequence], progress=progress)
     thread.join()
     assert 0 < _frames_read(progress) < 150
+
+
+def test_a_signal_while_the_walk_runs_with_no_progress_stops_it(steady: _Capture):
+    """Ctrl+C while the walk runs with no ``Progress`` raises
+    ``KeyboardInterrupt`` from the walk, whose events run the signal handlers.
+    The SIGINT is set pending from C as the profile hook returns into the
+    call of ``pick_images``, as in the test below, so its handler first runs
+    at the walk's first event; the hook sees the call end with an exception
+    rather than return."""
+    set_interrupt = ctypes.pythonapi.PyErr_SetInterruptEx
+    set_interrupt.argtypes = [ctypes.c_int, ctypes.py_object]
+    set_interrupt.restype = ctypes.c_int
+    rearm = functools.partial(set_interrupt, signal.SIGINT)
+    ended = []
+
+    def profile(frame, event, arg):
+        if getattr(arg, "__name__", None) != "pick_images":
+            return
+        if event in ("c_return", "c_exception"):
+            ended.append(event)
+        elif event == "c_call":
+            token = _Token()
+            ref = weakref.ref(token, rearm)  # noqa: F841
+            del token
+
+    sys.setprofile(profile)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            pick_images([steady.sequence])
+    finally:
+        sys.setprofile(None)
+    assert ended == ["c_exception"]
 
 
 def test_cancelling_the_progress_stops_the_walk(steady: _Capture):

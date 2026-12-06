@@ -1288,7 +1288,7 @@ read, a missing file, the options and the source options and their errors,
 a sequence's camera and the term's fields in the report,
 the count of frames read and the phase `walk` in the `Progress`'s
 collector, a `KeyboardInterrupt` delivered while the walk runs under a
-`Progress` with no `on_event` and under one with one, a `Progress` cancelled
+`Progress` with no `on_event`, under one with one and with no `Progress`, a `Progress` cancelled
 from `on_event`, the events of a pilot reaching `on_event` on the calling
 thread (the phases `walk` and `pilot vote`, the message inside the second,
 naming the sequence, and the counts of frames read in order) and the phase

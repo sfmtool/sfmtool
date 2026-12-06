@@ -418,26 +418,33 @@ and `sfm embed-patches` passes it.
 
 ## Signal handlers during a run
 
-Two bindings run Python's signal handlers while a long run goes with the GIL
-released, so that Ctrl+C stops it: `sfmtool.analysis.pick_images`
-([pick-images.md](core/analysis/pick-images.md)) and `sfmtool.bench.refine_normals`
-([refine-normals.md](core/bench/refine-normals.md)). `pick_images` takes a
+Some bindings run Python's signal handlers while a long run goes with the GIL
+released, so that Ctrl+C stops it. `sfmtool.analysis.pick_images`
+([pick-images.md](core/analysis/pick-images.md)) takes a
 `sfmtool.progress.Progress` and runs through `progress::run` with
 `Watch::AtEvents`, which runs the handlers as
 [python-progress.md § "Cancellation and Ctrl+C"](python-progress.md#cancellation-and-ctrlc)
 says: at each event the walk reports from the calling thread, or, when the
 `Progress` has an `on_event` handler and the walk runs on a thread of its own,
-every 50 ms from the calling thread. `refine_normals` does it through a
-`SignalWatch` ([signals.rs](../crates/sfmtool-py/src/signals.rs)): the run's
-`Progress` is cancelled by the watch's flag, and the binding calls the watch's
-`check` every 50 ms from the calling thread, while the run goes on a thread of
-its own, since its points are refined on the rayon pool, whose workers cannot
+every 50 ms from the calling thread. The others do it through a
+`SignalWatch` ([signals.rs](../crates/sfmtool-py/src/signals.rs)):
+`sfmtool.bench.refine_normals`
+([refine-normals.md](core/bench/refine-normals.md)), the photograph cache's
+reads and `build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
+`ImagePyramidSet.read` (`run_watched` in
+[photographs.rs](../crates/sfmtool-py/src/photographs.rs)),
+`upgrade_workspace`, and the bindings that call `signals::run_with_progress`.
+The run's `Progress` is cancelled by the watch's flag, and the binding calls
+the watch's `check` wherever it can take the GIL: `upgrade_workspace` and
+`run_with_progress` from each progress event, and `refine_normals` and the
+photograph cache every 50 ms from the calling thread, while the run goes on a
+thread of its own, since its work runs on the rayon pool, whose workers cannot
 run the handlers. `check` takes the GIL and runs the handlers, unless one has
 raised already. A handler that raises (`KeyboardInterrupt` for Ctrl+C) sets
 the flag, and its exception is kept.
 
-`refine_normals` passes the run's result through the watch's `finish`, and
-`run` hands back its own the same way: each raises the kept exception
+A `SignalWatch` binding passes the run's result through the watch's `finish`,
+and `run` hands back its own the same way: each raises the kept exception
 whatever the result was. A handler can raise after
 the run's last check of the flag, so the run ends without being cancelled, or
 fails for another reason; the signal would be lost if its exception were
