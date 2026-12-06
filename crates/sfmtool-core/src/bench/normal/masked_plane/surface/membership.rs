@@ -294,7 +294,7 @@ impl SurfaceCells {
     ) -> Result<MeasuredRows, NormalError> {
         let r = heights.r;
         let texels = r * r;
-        let frame = heights.patch_frame.clone();
+        let patch_frame = heights.patch_frame.clone();
         let decode = |codes: &[i8]| -> Vec<f64> {
             codes
                 .iter()
@@ -328,7 +328,7 @@ impl SurfaceCells {
         membrane_fill(&mut candidate, &held, &vec![true; texels], r);
 
         // Every view rendered through it where it sees it.
-        let world = texel_world(&frame, r, &candidate);
+        let world = texel_world(&patch_frame, r, &candidate);
         let options = TexelAgreementOptions::default();
         let mut renders = Vec::with_capacity(observations.len());
         for o in observations {
@@ -338,10 +338,10 @@ impl SurfaceCells {
             let agreement_view = TexelAgreementView {
                 view: *view,
                 keypoint: o.keypoint,
-                visible: self.seen_row(&frame, r, &candidate, &world, view),
+                visible: self.seen_row(&patch_frame, r, &candidate, &world, view),
             };
             let render = render_view(
-                &frame,
+                &patch_frame,
                 &candidate,
                 &agreement_view,
                 &[0.0],
@@ -351,7 +351,7 @@ impl SurfaceCells {
             )
             .map_err(|e| match e {
                 TexelAgreementError::Photograph(e) => NormalError::from(e),
-                // The frame and the heights were made here: the one other
+                // The patch frame and the heights were made here: the one other
                 // refusal a render makes is a cancel.
                 _ => NormalError::Cancelled,
             })?;
@@ -395,7 +395,7 @@ impl SurfaceCells {
                 }
             })
             .collect();
-        let world = texel_world(&frame, r, &decode(&codes));
+        let world = texel_world(&patch_frame, r, &decode(&codes));
         let cell: Vec<usize> = (0..texels)
             .map(|i| {
                 if measured[i] {
@@ -407,7 +407,7 @@ impl SurfaceCells {
             })
             .collect();
         let finished = SurfaceHeights {
-            patch_frame: frame,
+            patch_frame,
             r,
             codes,
             world,
@@ -562,14 +562,14 @@ fn cut_necks(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
 }
 
 /// Each texel's place in the world at `heights` (half-extents along
-/// `frame`'s normal; the frame's plane where a height is `NaN`).
-fn texel_world(frame: &OrientedPatch, r: usize, heights: &[f64]) -> Vec<Vector3<f64>> {
-    let c = frame.center.coords;
+/// `patch_frame`'s normal; its plane where a height is `NaN`).
+fn texel_world(patch_frame: &OrientedPatch, r: usize, heights: &[f64]) -> Vec<Vector3<f64>> {
+    let c = patch_frame.center.coords;
     let (u, v, nf, e) = (
-        frame.u_axis,
-        frame.v_axis,
-        frame.normal(),
-        frame.half_extent[0],
+        patch_frame.u_axis,
+        patch_frame.v_axis,
+        patch_frame.normal(),
+        patch_frame.half_extent[0],
     );
     (0..r * r)
         .map(|i| {

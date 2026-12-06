@@ -610,7 +610,8 @@ there, in the frame the texels are read in:
    ([../patch/texel-agreement-reading.md § Rendering](../patch/texel-agreement-reading.md#rendering)),
    over the texels it sees: those that project inside its photograph and
    that the candidate surface does not hide from its camera (§ "Visibility
-   bits", rules 1 and 2). A texel fewer than two views see is not read.
+   bits", rules 1 and 2). A texel fewer than two views see is not read, and
+   is not a member.
 3. **Membership by agreement.** At each texel read, over its `3 × 3` window,
    the residual `W` is the views' variance about their mean pooled over the
    window's samples (the texel agreement reading's residual), and `B` is the
