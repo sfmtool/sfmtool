@@ -178,12 +178,11 @@ fn the_scrambles_keep_the_views_apart_and_no_scramble_repeats_another() {
             };
             let gap = |a: usize, b: usize| along(a % r, b % r).max(along(a / r, b / r));
             for (draw, views_of) in shifted.iter().enumerate() {
-                for i in 0..r * r {
-                    for j in 0..views {
-                        for k in j + 1..views {
-                            let d = gap(views_of[j][i], views_of[k][i]);
+                for (j, a) in views_of.iter().enumerate() {
+                    for (k, b) in views_of.iter().enumerate().skip(j + 1) {
+                        for (i, (&p, &q)) in a.iter().zip(b).enumerate() {
                             assert!(
-                                d >= apart,
+                                gap(p, q) >= apart,
                                 "R {r}, {views} views, draw {draw}: {j} and {k} at {i}"
                             );
                         }
