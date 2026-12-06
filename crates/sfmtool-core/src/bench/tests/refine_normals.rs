@@ -359,7 +359,7 @@ fn the_run_reports_its_points_and_stops_when_cancelled() {
     let phases = Mutex::new(Vec::new());
     let counted = AtomicU64::new(0);
     let sink = |event: Event<'_>| match event {
-        Event::Enter { phase, .. } => phases.lock().unwrap().push(phase),
+        Event::Enter { phase, .. } => phases.lock().unwrap().push(phase.to_string()),
         Event::Count { done, total, unit } => {
             assert_eq!((total, unit), (Some(3), "points"));
             counted.fetch_max(done, Ordering::Relaxed);

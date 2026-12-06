@@ -1340,7 +1340,7 @@ fn the_stages_are_named_for_a_reader_watching() {
     let seen = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| {
         if let Event::Leave { phase, .. } = event {
-            seen.lock().unwrap().push(phase);
+            seen.lock().unwrap().push(phase.to_string());
         }
     };
     let start = edited(nudged());

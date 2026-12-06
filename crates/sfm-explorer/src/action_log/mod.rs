@@ -840,7 +840,7 @@ impl ActionLog {
         });
         let mut rows = Vec::with_capacity(frame.len() + 1);
         rows.push(Detail::Phase {
-            name: Self::OVERHEAD,
+            name: Self::OVERHEAD.to_string(),
             depth: 0,
             took,
             cpu: None,

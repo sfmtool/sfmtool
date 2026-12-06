@@ -109,13 +109,13 @@ impl<'a> Progress<'a> {
     pub fn set_status_message(&self, text: fmt::Arguments<'_>);
     /// How far along, in this call's own unit. A known total also moves the
     /// bar, within this call's range (§ "Nesting").
-    pub fn count(&self, done: u64, total: Option<u64>, unit: &'static str);
+    pub fn count(&self, done: u64, total: Option<u64>, unit: &str);
     /// Where this call has got to within its own range, 0..=1.
     pub fn set_fraction(&self, f: f32);
     /// A number this call reached, under the name its documentation gives it,
     /// for a caller that acts on it as the call runs (§ "A value is not a
     /// message").
-    pub fn value(&self, name: &'static str, value: f64);
+    pub fn value(&self, name: &str, value: f64);
 
     /// Carve this call's range into N pieces, one per nested call, in
     /// proportion to `weights`. They are relative: normalised to their sum, so
@@ -125,9 +125,9 @@ impl<'a> Progress<'a> {
     pub fn split_evenly(&self, n: usize) -> impl Iterator<Item = Progress<'a>>;
 
     /// Open a phase. Always recorded; closes when the guard drops.
-    pub fn phase(&self, name: &'static str) -> Phase<'a>;
+    pub fn phase(&self, name: &'a str) -> Phase<'a>;
     /// The same, recorded only when detail is on; inert otherwise.
-    pub fn detail_phase(&self, name: &'static str) -> Phase<'a>;
+    pub fn detail_phase(&self, name: &'a str) -> Phase<'a>;
 }
 
 /// An open phase, and the `Progress` for whatever runs inside it.
@@ -162,9 +162,9 @@ and `&` so it never conflicts with another borrow (§ "In the viewer").
 pub enum Event<'a> {
     /// A phase opened. What a live panel needs to mark the stage that is
     /// running before it is over.
-    Enter { phase: &'static str, depth: u8 },
+    Enter { phase: &'a str, depth: u8 },
     /// A phase closed, with what it cost.
-    Leave { phase: &'static str, depth: u8, took: Duration, note: Option<&'a str> },
+    Leave { phase: &'a str, depth: u8, took: Duration, note: Option<&'a str> },
     /// Something worth reading, in words. Appends.
     Message { level: Level, depth: u8, text: &'a str },
     /// What the operation is doing right now. Replaces whatever it last said,
@@ -172,14 +172,14 @@ pub enum Event<'a> {
     Status { text: &'a str },
     /// How far along, in the reporting call's own unit: what the panel prints
     /// in words, `(7, Some(20), "iteration")`.
-    Count { done: u64, total: Option<u64>, unit: &'static str },
+    Count { done: u64, total: Option<u64>, unit: &'a str },
     /// Where the bar sits, already mapped out of the reporting call's range
     /// into the whole operation's, and already clamped monotone.
     Fraction { of_whole: f32 },
     /// A number the computation reached, named by the kernel that reports it,
     /// for a caller that acts on it. A collector that compares nothing ignores
     /// it.
-    Value { name: &'static str, value: f64 },
+    Value { name: &'a str, value: f64 },
 }
 
 pub enum Level { Info, Warn }
@@ -193,7 +193,7 @@ pub struct Cancelled;
 /// the closed ones in the order entered.
 pub struct PhaseLog { /* the moment it was made, and its slots */ }
 pub struct LoggedPhase {
-    pub name: &'static str,
+    pub name: String,
     pub depth: u8,
     pub note: Option<String>,
     pub start: Duration, // when its Enter arrived, from the log's making
@@ -201,6 +201,18 @@ pub struct LoggedPhase {
     pub messages: Vec<(Level, String)>,
 }
 ```
+
+An event's text and names (a phase's name, a count's unit, a value's name) are
+borrowed for the event's lifetime, which is the sink call: a sink that keeps
+one past the call copies it, and a sink that keeps nothing copies nothing. So a
+name need not be a literal. A phase's name lives as long as the `Progress`'s
+sink, since the `Phase` guard holds it until it drops and sends it again in the
+`Leave`; a count's unit and a value's name live for the call that reports them.
+The collectors that keep names copy them where they keep them: `PhaseLog` once
+per phase entered; the viewer's collector (§ "In the viewer") once per phase
+entered, for the transcript, twice more the first time a folded row is claimed,
+for the row and its fold key, and a count's unit twice per count, for the
+newest count and the stage's count.
 
 `PhaseLog` ([phase_log.rs](../../crates/sfmtool-progress/src/phase_log.rs))
 gives a phase a slot when its `Enter` arrives, the slot open at its depth, and
@@ -998,7 +1010,7 @@ since they are about the worker rather than about the parameter.
 
 ```rust
 pub(crate) enum Detail {
-    Phase { name: &'static str, depth: u8, took: Duration, cpu: Option<Duration>,
+    Phase { name: String, depth: u8, took: Duration, cpu: Option<Duration>,
             note: Option<String>, note_last: Option<String>, runs: u32 },
     Message { level: Level, depth: u8, text: String },
 }

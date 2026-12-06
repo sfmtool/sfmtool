@@ -288,7 +288,7 @@ fn geometry_search_reports_phases_and_cancels_without_a_partial_track() {
     let phases = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| {
         if let Event::Enter { phase, .. } = event {
-            phases.lock().unwrap().push(phase);
+            phases.lock().unwrap().push(phase.to_string());
         }
     };
     search_geometry(
@@ -304,7 +304,7 @@ fn geometry_search_reports_phases_and_cancels_without_a_partial_track() {
     let phases = phases.into_inner().unwrap();
     for expected in ["build reference", "score views", "add candidates"] {
         assert!(
-            phases.contains(&expected),
+            phases.contains(&expected.to_string()),
             "missing {expected:?}: {phases:?}"
         );
     }

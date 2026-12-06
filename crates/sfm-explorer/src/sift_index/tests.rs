@@ -809,7 +809,7 @@ fn a_cancel_during_the_read_stops_it_and_writes_nothing() {
             reading.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         Event::Count { done, unit, .. } if reading.load(std::sync::atomic::Ordering::Relaxed) => {
-            counted.lock().unwrap().push((done, unit));
+            counted.lock().unwrap().push((done, unit.to_string()));
             flag.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         _ => {}

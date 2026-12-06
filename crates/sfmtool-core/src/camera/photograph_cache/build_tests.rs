@@ -178,7 +178,7 @@ fn a_get_makes_a_missing_or_stale_mipmap_and_reads_it() {
     let phases = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| {
         if let Event::Enter { phase, .. } = event {
-            phases.lock().unwrap().push(phase);
+            phases.lock().unwrap().push(phase.to_string());
         }
     };
     let (found, _) = cache
@@ -288,9 +288,9 @@ fn a_cancelled_build_stops_within_a_stage_and_the_taker_makes_only_the_rest() {
         let (cache, path) = (Arc::clone(&held.cache), path.clone());
         let (cancel, encoded) = (Arc::clone(&cancel), Arc::clone(&encoded));
         move || {
-            let phase = Mutex::new("");
+            let phase = Mutex::new(String::new());
             let sink = |event: Event<'_>| match event {
-                Event::Enter { phase: name, .. } => *phase.lock().unwrap() = name,
+                Event::Enter { phase: name, .. } => *phase.lock().unwrap() = name.to_string(),
                 Event::Count { done, .. } if *phase.lock().unwrap() == "encode" => {
                     encoded.lock().unwrap().push(done);
                     // Cancelled once two levels are encoded.

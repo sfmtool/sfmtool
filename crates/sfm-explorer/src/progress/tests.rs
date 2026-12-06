@@ -24,13 +24,13 @@ fn collector() -> Collector {
 }
 
 /// Every row as `(name, depth, runs)`, for the rows that are phases.
-fn phases(detail: &[Detail]) -> Vec<(&'static str, u8, u32)> {
+fn phases(detail: &[Detail]) -> Vec<(&str, u8, u32)> {
     detail
         .iter()
         .filter_map(|row| match row {
             Detail::Phase {
                 name, depth, runs, ..
-            } => Some((*name, *depth, *runs)),
+            } => Some((name.as_str(), *depth, *runs)),
             Detail::Message { .. } => None,
         })
         .collect()
@@ -120,7 +120,7 @@ fn a_count_and_a_fraction_are_the_newest_only_and_never_part_of_the_detail() {
 
     let count = collector.count().expect("a count was reported");
     assert_eq!(
-        (count.done, count.total, count.unit),
+        (count.done, count.total, count.unit.as_str()),
         (7, Some(20), "iteration")
     );
     assert!(
@@ -139,41 +139,53 @@ fn a_count_and_a_fraction_are_the_newest_only_and_never_part_of_the_detail() {
 fn the_counts_of_the_open_stages_are_kept_outermost_first() {
     let collector = collector();
     let progress = collector.progress();
-    let shown = |collector: &Collector| -> Vec<(&'static str, u64, bool)> {
+    let shown = |collector: &Collector| -> Vec<(String, u64, bool)> {
         collector
             .counts()
             .iter()
-            .map(|staged| (staged.count.unit, staged.count.done, staged.under_way))
+            .map(|staged| {
+                (
+                    staged.count.unit.clone(),
+                    staged.count.done,
+                    staged.under_way,
+                )
+            })
             .collect()
     };
     let solve = progress.phase("solve");
     {
         let round = solve.phase("round");
         round.count(3, Some(60), "iteration");
-        assert_eq!(shown(&collector), [("iteration", 3, false)]);
+        assert_eq!(shown(&collector), [("iteration".to_string(), 3, false)]);
     }
     solve.count(1, Some(9), "round");
     // The first round's iterations went with it, and between rounds nothing
     // is open inside the solve.
-    assert_eq!(shown(&collector), [("round", 1, false)]);
+    assert_eq!(shown(&collector), [("round".to_string(), 1, false)]);
     {
         let round = solve.phase("round");
         // The next round is open inside the solve: work on it has begun.
-        assert_eq!(shown(&collector), [("round", 1, true)]);
+        assert_eq!(shown(&collector), [("round".to_string(), 1, true)]);
         round.count(4, Some(60), "iteration");
         assert_eq!(
             shown(&collector),
-            [("round", 1, true), ("iteration", 4, false)]
+            [
+                ("round".to_string(), 1, true),
+                ("iteration".to_string(), 4, false)
+            ]
         );
         round.count(5, Some(60), "iteration");
         assert_eq!(
             shown(&collector),
-            [("round", 1, true), ("iteration", 5, false)]
+            [
+                ("round".to_string(), 1, true),
+                ("iteration".to_string(), 5, false)
+            ]
         );
     }
     drop(solve);
     // Nothing that counted is open: the newest count, as `count` says.
-    assert_eq!(shown(&collector), [("iteration", 5, false)]);
+    assert_eq!(shown(&collector), [("iteration".to_string(), 5, false)]);
     assert_eq!(collector.count().map(|count| count.done), Some(5));
 }
 

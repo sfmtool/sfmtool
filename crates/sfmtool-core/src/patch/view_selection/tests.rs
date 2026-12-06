@@ -1621,7 +1621,7 @@ fn the_selector_reports_its_phases_and_cancels_instead_of_returning_a_partial_se
     let phases = Mutex::new(Vec::new());
     let counted = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| match event {
-        Event::Enter { phase, .. } => phases.lock().unwrap().push(phase),
+        Event::Enter { phase, .. } => phases.lock().unwrap().push(phase.to_string()),
         Event::Count { done, total, .. } => counted.lock().unwrap().push((done, total)),
         _ => {}
     };
@@ -1640,7 +1640,7 @@ fn the_selector_reports_its_phases_and_cancels_instead_of_returning_a_partial_se
     let phases = phases.into_inner().unwrap();
     for expected in ["build reference", "score views"] {
         assert!(
-            phases.contains(&expected),
+            phases.contains(&expected.to_string()),
             "missing {expected:?}: {phases:?}"
         );
     }

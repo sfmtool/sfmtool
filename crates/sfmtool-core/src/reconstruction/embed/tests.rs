@@ -84,10 +84,13 @@ fn the_conversion_names_its_stages() {
     let left = Mutex::new(Vec::new());
     let images = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| match event {
-        Event::Leave { phase, note, .. } => {
-            left.lock().unwrap().push((phase, note.map(str::to_string)))
+        Event::Leave { phase, note, .. } => left
+            .lock()
+            .unwrap()
+            .push((phase.to_string(), note.map(str::to_string))),
+        Event::Count { done, total, unit } => {
+            images.lock().unwrap().push((done, total, unit.to_string()))
         }
-        Event::Count { done, total, unit } => images.lock().unwrap().push((done, total, unit)),
         _ => {}
     };
     let embedded = recon
@@ -99,7 +102,7 @@ fn the_conversion_names_its_stages() {
         .expect("the fixture has a .sift file per image");
 
     let left = left.lock().unwrap();
-    let names: Vec<&str> = left.iter().map(|(phase, _)| *phase).collect();
+    let names: Vec<&str> = left.iter().map(|(phase, _)| phase.as_str()).collect();
     // A parent closes after everything it contained, so the three passes the
     // frame build makes come out before the stage they sit inside.
     assert_eq!(
@@ -121,7 +124,7 @@ fn the_conversion_names_its_stages() {
     assert_eq!(left[5].1.as_deref(), Some("24 observations"));
     // One count per image, in order, against the total the caller knows: once
     // for the scale walk the frames are sized from, once for the keypoint read.
-    let per_image: Vec<_> = (1..=8).map(|i| (i, Some(8), "image")).collect();
+    let per_image: Vec<_> = (1..=8).map(|i| (i, Some(8), "image".to_string())).collect();
     assert_eq!(
         *images.lock().unwrap(),
         [per_image.clone(), per_image].concat()

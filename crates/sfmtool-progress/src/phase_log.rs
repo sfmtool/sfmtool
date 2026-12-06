@@ -13,7 +13,7 @@ use crate::{Event, Level};
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoggedPhase {
     /// The name the phase was opened with.
-    pub name: &'static str,
+    pub name: String,
     /// Its depth, 0 for a phase opened at the top of the call.
     pub depth: u8,
     /// What [`crate::Phase::note`] said it did, if anything.
@@ -69,7 +69,8 @@ struct Kept {
 ///     let outer = progress.phase("solve");
 ///     let _inner = outer.detail_phase("linearise");
 /// }
-/// let names: Vec<_> = log.phases().iter().map(|p| (p.name, p.depth)).collect();
+/// let phases = log.phases();
+/// let names: Vec<_> = phases.iter().map(|p| (p.name.as_str(), p.depth)).collect();
 /// assert_eq!(names, [("solve", 0), ("linearise", 1)]);
 /// ```
 pub struct PhaseLog {
@@ -108,7 +109,7 @@ impl PhaseLog {
                 kept.open[d] = Some(kept.slots.len());
                 kept.slots.push(Slot {
                     phase: LoggedPhase {
-                        name: phase,
+                        name: phase.to_string(),
                         depth,
                         note: None,
                         start,
@@ -202,7 +203,7 @@ mod tests {
         log.record(leave("outer", 0, Duration::from_millis(1)));
 
         let phases = log.phases();
-        let names: Vec<_> = phases.iter().map(|p| (p.name, p.depth)).collect();
+        let names: Vec<_> = phases.iter().map(|p| (p.name.as_str(), p.depth)).collect();
         assert_eq!(
             names,
             [("outer", 0), ("first", 1), ("deep", 2), ("second", 1)]
@@ -239,7 +240,7 @@ mod tests {
             progress_note!(step, "done");
         }
         let phases = log.phases();
-        let names: Vec<_> = phases.iter().map(|p| p.name).collect();
+        let names: Vec<_> = phases.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(
             names,
             ["step", "stage", "inner", "stage", "inner", "stage", "inner"]

@@ -907,12 +907,12 @@ fn a_constraint_the_adjustment_cannot_honour_is_refused() {
 /// for the duration of the sink call.
 #[derive(Debug, Clone, PartialEq)]
 enum Owned {
-    Enter(&'static str, u8),
-    Leave(&'static str, u8, Option<String>),
+    Enter(String, u8),
+    Leave(String, u8, Option<String>),
     Message(Level, u8, String),
-    Count(u64, Option<u64>, &'static str),
+    Count(u64, Option<u64>, String),
     Fraction(f32),
-    Value(&'static str, f64),
+    Value(String, f64),
 }
 
 /// Somewhere for the events to land, with the cancel flag beside them so that
@@ -941,19 +941,19 @@ impl Collector {
 
     fn push(&self, event: Event<'_>) {
         let owned = match event {
-            Event::Enter { phase, depth } => Owned::Enter(phase, depth),
+            Event::Enter { phase, depth } => Owned::Enter(phase.to_string(), depth),
             Event::Leave {
                 phase, depth, note, ..
-            } => Owned::Leave(phase, depth, note.map(str::to_string)),
+            } => Owned::Leave(phase.to_string(), depth, note.map(str::to_string)),
             Event::Message { level, depth, text } => Owned::Message(level, depth, text.to_string()),
             Event::Count { done, total, unit } => {
                 if self.stop_after_a_round && unit == "round" {
                     self.cancel.store(true, Ordering::Relaxed);
                 }
-                Owned::Count(done, total, unit)
+                Owned::Count(done, total, unit.to_string())
             }
             Event::Fraction { of_whole } => Owned::Fraction(of_whole),
-            Event::Value { name, value } => Owned::Value(name, value),
+            Event::Value { name, value } => Owned::Value(name.to_string(), value),
             // The adjustment sets no status, and a status is live state a
             // finished entry would not keep anyway.
             Event::Status { .. } => return,
@@ -966,7 +966,7 @@ impl Collector {
     }
 
     /// `(name, depth)` of every phase opened.
-    fn entered(&self) -> Vec<(&'static str, u8)> {
+    fn entered(&self) -> Vec<(String, u8)> {
         self.events()
             .into_iter()
             .filter_map(|event| match event {
@@ -977,7 +977,7 @@ impl Collector {
     }
 
     /// `(name, depth, note)` of every phase closed.
-    fn left(&self) -> Vec<(&'static str, u8, Option<String>)> {
+    fn left(&self) -> Vec<(String, u8, Option<String>)> {
         self.events()
             .into_iter()
             .filter_map(|event| match event {
@@ -1236,7 +1236,7 @@ fn detail_adds_the_stages_inside_an_iteration() {
     // Under a round, which is under the solve.
     for name in ["linearise", "normal equations", "damping ladder"] {
         assert!(
-            collector.entered().contains(&(name, 2)),
+            collector.entered().contains(&(name.to_string(), 2)),
             "no {name} at depth 2"
         );
     }

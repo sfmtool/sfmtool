@@ -899,7 +899,7 @@ fn each_round_reports_its_cost_once_per_iteration_and_listening_changes_nothing(
     // counted.
     #[derive(Default)]
     struct Round {
-        values: Vec<(&'static str, f64)>,
+        values: Vec<(String, f64)>,
         iterations: usize,
     }
     let rounds: Mutex<Vec<Round>> = Mutex::new(Vec::new());
@@ -907,7 +907,11 @@ fn each_round_reports_its_cost_once_per_iteration_and_listening_changes_nothing(
         let mut rounds = rounds.lock().unwrap();
         match event {
             Event::Enter { phase: "round", .. } => rounds.push(Round::default()),
-            Event::Value { name, value } => rounds.last_mut().unwrap().values.push((name, value)),
+            Event::Value { name, value } => rounds
+                .last_mut()
+                .unwrap()
+                .values
+                .push((name.to_string(), value)),
             Event::Count {
                 unit: "iteration", ..
             } => rounds.last_mut().unwrap().iterations += 1,
@@ -929,7 +933,7 @@ fn each_round_reports_its_cost_once_per_iteration_and_listening_changes_nothing(
     assert_eq!(rounds.len(), DEFAULT_SCHEDULE.len());
     let n_obs = quiet.uv.len() as f64;
     for (r, round) in rounds.iter().enumerate() {
-        let names: Vec<&str> = round.values.iter().map(|(name, _)| *name).collect();
+        let names: Vec<&str> = round.values.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names[..2], [KEPT_VALUE, NOISE_VALUE], "round {r}");
         let (kept, noise) = (round.values[0].1, round.values[1].1);
         assert!(
@@ -939,9 +943,9 @@ fn each_round_reports_its_cost_once_per_iteration_and_listening_changes_nothing(
         assert!(noise > 0.0 && noise < 5.0, "round {r}: noise {noise}");
         let costs: Vec<f64> = round.values[2..]
             .iter()
-            .map(|&(name, cost)| {
+            .map(|(name, cost)| {
                 assert_eq!(name, COST_VALUE, "round {r}");
-                cost
+                *cost
             })
             .collect();
         assert!(round.iterations > 0, "round {r}");
