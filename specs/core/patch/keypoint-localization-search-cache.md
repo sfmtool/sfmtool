@@ -76,10 +76,14 @@ centering), which only feeds grid cells that are discarded.
 
 **Validity.** A per-pixel invalidity plane (`1.0` out of frame, else `0.0`) is
 built with the tile in the same row layout, beside a `bool` validity map. A
-shift whose window has any out-of-frame support pixel cannot be scored. The
-tile also records whether every pixel is in frame; then the invalidity plane
-is all zero (its pad columns too), so both strategies skip counting
-out-of-frame pixels, which could only add zeros.
+shift whose window has an out-of-frame support pixel is not scored from the
+correlation maps, which read those pixels too; it is scored over its in-frame
+pixels alone (`score_cell_masked`), or not at all under the coverage floor
+([patch-keypoint-localization.md § Views partly off the photograph](patch-keypoint-localization.md#views-partly-off-the-photograph)).
+The tile also records whether every pixel is in frame; then the invalidity
+plane is all zero (its pad columns too), so both strategies skip counting
+out-of-frame pixels, which could only add zeros, and no shift reaches the
+in-frame read.
 
 **Memory.** At the defaults one view's tile is about 15 KB and stays in L1
 while it is searched. The side grows with `search`, so the tile grows as its
@@ -138,11 +142,17 @@ both ground truths are identical, and the time per track falls by 18% on
 seoul_bull and 15% on kerry_park; on 40 long DnDTabletop tracks no change was
 measurable against the run-to-run spread.
 A separate single-accumulator pass over the invalidity plane, with the same
-structure and offsets, marks unscorable shifts; it is skipped for a tile with
-every pixel in frame. It is a plain loop left to the compiler: it runs only for
-a tile that reaches past the photograph's edge, which is rare in the bench
-read-back, so it takes a small share of the search's time. The argmax and
-the 3×3 quadratic sub-pixel fit follow.
+structure and offsets, counts each shift's out-of-frame support pixels; it is
+skipped for a tile with every pixel in frame. It is a plain loop left to the
+compiler: it runs only for a tile that reaches past the photograph's edge,
+which is rare in the bench read-back, so it takes a small share of the
+search's time. Each shift with a count is then scored over its in-frame
+pixels by `score_cell_masked`, a direct `f64` loop over the support that sums
+the template's and the window's moments over those pixels alone; reading the
+centred planes in `f64` needs no correction for the centring, which cancels
+from the ZNCC. It is timed as `search_masked`, and for a tile with every
+pixel in frame it does not run. The argmax and the 3×3 quadratic sub-pixel
+fit follow.
 
 ### Why centering enables f32
 
@@ -218,8 +228,10 @@ the best such diagonal and goes on. So the fit is always centred on a cell no
 scored neighbour beats, and reuses the 4 axis neighbours already scored to find
 that the walk had stopped and the 4 diagonals. A walk that never moves
 diagonally visits `9 + 3 · walk_steps` cells: the start and its 4
-neighbours, 3 new cells per step, and the 4 diagonals. Neighbours past `±margin` or with any
-out-of-frame support pixel are skipped.
+neighbours, 3 new cells per step, and the 4 diagonals. Neighbours past `±margin`,
+or partly out of frame and under the coverage floor, are skipped; a cell
+partly out of frame over the floor is scored over its in-frame pixels and
+ranked as the whole-grid search ranks it.
 
 **Per-cell scoring (`score_cell_one_channel`).** The AVX2 kernel processes 8
 support pixels per iteration with `_mm256_i32gather_ps` over a per-batch index
@@ -303,7 +315,10 @@ pattern instead.
   the ZNCC grid to a relative tolerance of about `1e-3` and the **exact argmax**
   on clear-peak fixtures (a template cut from the tile's own core at a known
   shift), including a flat channel, an out-of-frame region and a dropped
-  channel (`search_shift_matches_reference*`).
+  channel (`search_shift_matches_reference*`). The reference scores a
+  candidate partly out of frame by extracting its in-frame pixels and
+  z-normalizing the core and the template again over them, against which
+  `score_cell_masked`'s sums are checked.
 - **AVX2 against scalar.** The centered-`f32` scalar forms are the reference and
   the non-x86 / non-AVX2 fallback; `compute_channel_grids_avx2_matches_scalar`
   checks the 16-lane whole-grid kernel within `f32` tolerance (it uses FMA,

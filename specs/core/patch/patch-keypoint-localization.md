@@ -262,8 +262,11 @@ For one point with patch views `G`:
      3×3 cells around the peak (see
      [Sub-pixel step](keypoint-localization-search-cache.md#sub-pixel-hand-off)).
      The view's offset is that shift, and its score is the ZNCC at the
-     integer peak. A view no shift could be scored for (its core out of frame
-     at every shift) is dropped. For a view of a measured point the 3×3
+     integer peak. A shift whose window is partly off the photograph is
+     scored over its pixels on it
+     ([Views partly off the photograph](#views-partly-off-the-photograph)).
+     A view no shift could be scored for (under the coverage floor at every
+     shift) is dropped. For a view of a measured point the 3×3
      scores the quadratic is fitted to are read through the surface instead,
      after the search made again below
      ([Through a measured patch surface](#through-a-measured-patch-surface)).
@@ -353,6 +356,61 @@ its keypoint returns that keypoint as given. The reader's relationship
 (`keypoint → anchor`, the format spec) slides the patch onto the emitted
 keypoint's ray; its centre is on the same ray as `center_v`.
 
+## Views partly off the photograph
+
+A close view can show a point near the edge of its photograph, with part of
+the patch off it. The context tile renders those pixels black and marks them
+out of frame. The search scores a shift whose window has some of its support
+pixels out of frame over the pixels in frame alone, so the true placement of
+such a view is found rather than the best placement wholly in frame, which
+for a view at the edge is a wrong one.
+
+- **The score** (`score_cell_masked`) is the windowed ZNCC over the in-frame
+  support pixels `V`: the template and the view's window are each centred
+  and scaled again over `V`, per kept channel, and the channels averaged, as
+  for a window wholly in frame. The template carries `√w` folded in, so its
+  values over `V`, with `√w` taken out, stand for the reference's core
+  there; the windowed ZNCC does not change under an affine change of either
+  side.
+- **The coverage floor.** The pixels in frame must hold at least
+  `MIN_WINDOW_COVERAGE` (one half) of the window's weight, the **window
+  coverage**; under it the shift is not scored. The window is symmetric about
+  the patch centre, so a straight frame edge leaves at least half its weight
+  in frame exactly when the centre, which is the view's keypoint, is on the
+  photograph, and a keypoint off the photograph is not an observation the
+  view can make. The floor comes from the window's shape alone; a corner of
+  the frame only raises what it asks.
+- **The ranking.** A ZNCC over fewer pixels is a noisier estimate, so a
+  smaller overlap reaches a high score by chance more easily. A shift partly
+  out of frame is ranked by the full-window ZNCC that carries the same
+  evidence against chance: with Fisher's transform, `atanh(z)·√n` is about
+  unit normal for unrelated content over `n` independent samples, so the
+  score ranked is `tanh(atanh(z) · √ρ)`, where `ρ` is the in-frame pixels'
+  effective sample size over the whole window's, at most `1` (the effective
+  sample size of window weights `w` is `(Σw)² / Σw²`). The pixels of a
+  render are correlated with their neighbours, which shrinks both sample
+  sizes by about the same factor, so their ratio stands for the ratio of
+  independent samples. A shift wholly in frame has `ρ = 1` and is ranked by
+  its ZNCC unchanged. At `ρ = 3/4` a ZNCC of `0.9` ranks as `0.86`; at
+  `ρ = 1/2`, as `0.78`.
+- **What is reported.** The 3×3 quadratic is fitted to the ranked scores, which
+  are the plain ZNCC wherever the window is wholly in frame. A view's `zncc`
+  at a peak partly out of frame is the plain ZNCC over its in-frame pixels.
+
+A tile with every pixel in frame has no such shift, and its search is the
+same as before, bit for bit; so are the shifts wholly in frame of a tile
+that has some pixels out of frame, which are scored from the correlation
+maps as before (`shifts_wholly_in_frame_score_the_same_whatever_else_is_out_of_frame`).
+
+The rest of the localizer reads such a view consistently. The member gate
+reads its core over the samples in frame (§ "The member self-similarity
+gate"). The agreement gates read the blur-matched score, which correlates the
+samples that carry data in both the view's tile and the bitmap, so the
+pixels off the photograph take no part. The sub-pixel refiner solves a view
+whose core is partly off the photograph at its start over the support pixels
+two grid px inside it, under the same floor
+([keypoint-subpixel-refinement.md](keypoint-subpixel-refinement.md#a-core-partly-off-the-photograph)).
+
 ## Through a measured patch surface
 
 A measured point's patch is its included texels, each displaced along the
@@ -381,15 +439,21 @@ reference has one:
   texels by the same per-channel windowed ZNCC the search computes. A
   neighbour outside the window of the search that found the peak, past
   `±search` of the view's start, or whose render leaves the photograph or the
-  surface, is missing, as a cell out of the window or out of frame is to the
-  flat step.
+  surface, is missing, as a cell out of the window or under the coverage
+  floor is to the flat step. Where the render at the peak itself leaves the
+  photograph or the surface, the shared texels are cut to those at least one
+  grid px inside both there (`core_inside_photograph`), so each neighbour's
+  render still lands, and the nine cells are scored over those alone,
+  provided they hold at least `MIN_WINDOW_COVERAGE` of the shared texels'
+  weight.
 - **The step** is the vertex of the quadratic through those scores, by the
   same rule as on the flat square (§ "Sub-pixel hand-off" of
   [keypoint-localization-search-cache.md](keypoint-localization-search-cache.md#sub-pixel-hand-off)),
   and the view's `zncc` is the score at the integer peak through the surface.
   A view whose peak cannot be scored there (fewer than eight texels shared
   with the reference, no channel with texture over them, or a render at the
-  peak off the photograph or the surface) is dropped, as a view the search
+  peak off the photograph or the surface past what the cut above admits) is
+  dropped, as a view the search
   could not score is. A reference whose surface shows fewer than eight texels
   at its keypoint, or whose render through it leaves the photograph or the
   surface, gives nothing to align to, and every view keeps its start,
@@ -519,8 +583,10 @@ tile rendered for its search, with the default `SelfSimilarityParams`
 [the overlap way](zncc-self-similarity-radius.md#the-overlap-reading): at each
 shift only the samples both windows hold inside the core are correlated, so no
 pixel of the tile around the core enters the reading, and the radius does not
-depend on the search radius. Every sample counts as data; a pixel out of frame
-reads as the black it was rendered as, as every other read of the tile does.
+depend on the search radius. A core with a pixel out of frame is read over its
+samples in frame, as the search scores it there: the edge of the photograph is
+not texture of the view's, and read as data the black beyond it would pin a
+flat view at the frame's corner.
 The reference is not read: it is not moved, so it is not placed by its own
 texture.
 

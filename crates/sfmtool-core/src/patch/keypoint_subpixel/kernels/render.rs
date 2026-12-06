@@ -759,6 +759,45 @@ fn surface_map(
     )
 }
 
+/// Which pixels of the `R×R` core of `patch` slid by `(au, av)` grid px lie at
+/// least `margin` grid px inside the photograph, `row · R + col`: the pixel,
+/// and every core pixel within `margin` of it along both axes, project onto
+/// the photograph (and onto the surface, through `heights`). Read from the
+/// core's map alone ([`WarpMap::from_patch_surface`], `None` the flat square),
+/// with no read of the photograph.
+///
+/// A core partly off the photograph is aligned over the support pixels this
+/// keeps: the margin keeps every pixel a step of up to `margin` grid px either
+/// way still reads on the photograph.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::patch) fn core_inside_photograph(
+    patch: &OrientedPatch,
+    heights: Option<&PatchSurfaceHeights>,
+    view: &ProjectedImage<'_>,
+    au: f64,
+    av: f64,
+    wpp_u: f64,
+    wpp_v: f64,
+    resolution: u32,
+    margin: usize,
+) -> Vec<bool> {
+    let map = surface_map(patch, heights, view, au, av, wpp_u, wpp_v, resolution);
+    let r = resolution as usize;
+    let on: Vec<bool> = (0..r * r)
+        .map(|p| map.is_valid((p % r) as u32, (p / r) as u32))
+        .collect();
+    (0..r * r)
+        .map(|p| {
+            let (row, col) = (p / r, p % r);
+            let rows = row.saturating_sub(margin)..(row + margin + 1).min(r);
+            rows.into_iter().all(|y| {
+                let cols = col.saturating_sub(margin)..(col + margin + 1).min(r);
+                cols.into_iter().all(|x| on[y * r + x])
+            })
+        })
+        .collect()
+}
+
 /// [`render_core`] through the patch's measured surface: each support pixel is
 /// the photograph where its texel's place on the surface projects, with the
 /// surface carried by the frame slid by `(au, av)`. `false` (leaving `out`

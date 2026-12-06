@@ -138,7 +138,9 @@ pub fn refine_view_against_reference(
   reference does not render in frame (or through its surface) or has a
   different channel count from the target, the template and the target share
   fewer than eight texels, the target does not project into its frame, or the
-  target's core is out of frame at its seed.
+  target's core at its seed is off the photograph by more than its solve over
+  the pixels on it admits
+  ([A core partly off the photograph](#a-core-partly-off-the-photograph)).
 - **The batch form is parallel over points** (rayon). Its `Progress` receives a
   `patches` count, is polled for cancellation before each patch (a cancelled
   batch returns `PhotographReadError::Cancelled`), and, when detailed, times
@@ -265,7 +267,10 @@ For each view other than the reference, from its seed:
    `line_search_max` times, and keep the current `δ` if no step improves. A
    step that would carry the view more than `max_offset_px` grid px from its
    seed is rejected. A near-singular system (low texture, the aperture
-   problem) keeps the seed.
+   problem) keeps the seed. "Every sample" is every support pixel the view is
+   solved over: a view whose core is partly off the photograph at its seed is
+   solved over the pixels on it
+   ([A core partly off the photograph](#a-core-partly-off-the-photograph)).
 4. Stop when the accepted step is below `convergence_px` or after
    `max_gn_steps` steps.
 5. **Solve again at the reached keypoint.** Where the view moved more than
@@ -289,6 +294,29 @@ For each view other than the reference, from its seed:
 Output per view: the refined `δ_v` mapped to `keypoint_v` by projecting the
 centre of its frame moved by `δ_v`, as the localizer does
 ([patch-keypoint-localization.md](patch-keypoint-localization.md#mapping-a-shift-to-a-keypoint)).
+
+### A core partly off the photograph
+
+A view near the edge of its photograph can have part of its core off it at
+its seed, where the localizer placed it
+([patch-keypoint-localization.md § Views partly off the photograph](patch-keypoint-localization.md#views-partly-off-the-photograph)).
+Such a view is solved over the support pixels that lie at least
+`IN_FRAME_MARGIN` (2) grid px inside the photograph at the seed
+(`core_inside_photograph`, read from the core's warp map, through the view's
+surface where it has one), against the template z-normalized again over
+them (`in_frame_template`: the template's values with `√w` taken out stand
+for the reference's core there, since the ZNCC does not change under an
+affine change of either side). The margin keeps the solve moving: a read of
+the render-once tile at a fractional offset takes its cubic taps one grid px
+past the pixel, and a step moves the read up to about one more, so a pixel
+closer to the edge would turn every fractional read away and leave the view
+at its seed. The pixels kept must hold at least `MIN_WINDOW_COVERAGE` (one
+half) of the weight of the support the view would otherwise be solved over,
+the localizer's coverage floor, and number at least eight; otherwise the view
+keeps its seed, unscored, as a core wholly off the photograph does. The
+support and template are fixed for the solve, so every score it compares is
+over the same pixels, and the solve made again at the reached keypoint
+(step 5) uses them too.
 
 ## Parameters (defaults)
 
@@ -607,7 +635,10 @@ it is not validated by equivalence to one:
   every view keeps its seed, unscored, and there is no stored bitmap
   ([keypoint_subpixel/tests.rs](../../../crates/sfmtool-core/src/patch/keypoint_subpixel/tests.rs)).
 - **Guard correctness.** A flat, out-of-frame or non-improving case keeps the
-  seed. A seed outside the basin is a contract violation the refiner does not
+  seed. A core partly off the photograph is refined over its pixels on it,
+  and one mostly off it keeps its seed, unscored
+  (`a_view_partly_off_the_photograph_is_refined_over_its_pixels_on_it`,
+  `a_view_mostly_off_the_photograph_keeps_its_start_unscored`). A seed outside the basin is a contract violation the refiner does not
   detect: it may converge to a wrong nearby optimum.
 
 ## Composition

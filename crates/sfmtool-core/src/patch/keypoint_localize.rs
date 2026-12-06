@@ -68,6 +68,8 @@ pub use params::{
 pub use reference::{NoTemplate, TemplateKind, TrackReferences, ViewScore, ViewSearch};
 pub use seed::keypoint_grid_offset;
 
+pub(in crate::patch) use params::MIN_WINDOW_COVERAGE;
+
 pub(crate) use align::resolve_reference;
 pub(super) use seed::seed_frame;
 #[cfg(test)]
@@ -541,9 +543,9 @@ fn below_absolute_floor(zncc: f64, floor: f64) -> bool {
 /// Only the core is read: at each shift the reading correlates the samples
 /// both windows hold inside the core, so no pixel of the tile around it enters
 /// the number, and it does not depend on how wide a tile the caller rendered.
-/// Every sample counts as data, a pixel out of frame as the black it was
-/// rendered, as it does for every other read of the tile. Only the leading
-/// three channels are read, as a patch tile's colour.
+/// A core with a pixel out of frame is read over its samples in frame, as the
+/// search scores it there: the frame's edge is not texture of the view's. Only
+/// the leading three channels are read, as a patch tile's colour.
 ///
 /// # Panics
 ///
@@ -587,9 +589,18 @@ fn member_self_similarity_radius(
         width: resolution,
         height: resolution,
     };
+    // Which of the core's samples are in frame, where any is not. A core
+    // wholly in frame is read with every sample as data, the dense route.
+    let in_frame: Option<Vec<bool>> = (!tile.all_valid)
+        .then(|| {
+            (0..n)
+                .map(|p| tile.valid[(oy + p / resolution) * tile.res + ox + p % resolution])
+                .collect::<Vec<bool>>()
+        })
+        .filter(|data| data.iter().any(|&v| !v));
     zncc_self_similarity_radius(
         &core,
-        None,
+        in_frame.as_deref(),
         [0, 0, resolution, resolution],
         &SelfSimilarityParams::default(),
     )
@@ -983,6 +994,12 @@ pub fn localize_patch_cloud_keypoints(
 /// Reference (pre-optimization) translation search: score each candidate by
 /// extract → z-normalize → template dot. Kept as the oracle the accumulation
 /// [`search_shift`] is checked against in [`tests`]; not used in production.
+///
+/// A candidate partly out of frame is scored the same way over its in-frame
+/// support pixels alone: the core over them, and the template with `√w` taken
+/// out, each z-normalized again over them, then ranked by
+/// `tanh(atanh(z) · √ρ)` as the search ranks it; one under
+/// [`MIN_WINDOW_COVERAGE`] of the window's weight is not scored.
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn search_shift_ref(
@@ -1001,8 +1018,15 @@ fn search_shift_ref(
     let mut core = vec![0f32; channels * n];
     let span = (2 * margin + 1) as usize;
     let mut grid = vec![f64::NEG_INFINITY; span * span];
+    let mut plain = vec![f64::NAN; span * span];
     let at =
         |dy: i64, dx: i64| -> usize { ((dy + margin) as usize) * span + (dx + margin) as usize };
+    let ess = |weights: &[f64]| {
+        let (s, q) = weights
+            .iter()
+            .fold((0.0, 0.0), |(s, q), &w| (s + w, q + w * w));
+        s * s / q
+    };
     let mut best = (f64::NEG_INFINITY, 0i64, 0i64);
     for dy in -margin..=margin {
         for dx in -margin..=margin {
@@ -1011,17 +1035,48 @@ fn search_shift_ref(
             // margin` row is `dy = 0`, reading at `win_oy + margin = base_y`).
             let oy = (base_y as i64 + dy) as usize;
             let ox = (base_x as i64 + dx) as usize;
-            if !extract_core(tile, support, resolution, oy, ox, &mut raw) {
-                continue;
-            }
-            znorm_core(&raw, support, keep_mask, &mut core);
-            let z = template_zncc(&core, tmpl, channels, n);
-            grid[at(dy, dx)] = z;
+            let (z, ranked) = if extract_core(tile, support, resolution, oy, ox, &mut raw) {
+                znorm_core(&raw, support, keep_mask, &mut core);
+                let z = template_zncc(&core, tmpl, channels, n);
+                (z, z)
+            } else {
+                let (part, positions) = support
+                    .subset(|p| tile.valid[(oy + p / resolution) * tile.res + ox + p % resolution]);
+                if part.pixels.is_empty()
+                    || part.total_weight < MIN_WINDOW_COVERAGE * support.total_weight
+                {
+                    continue;
+                }
+                let m = part.pixels.len();
+                let mut part_raw = vec![0f32; tile.channels * m];
+                let mut part_tmpl = vec![0f32; channels * m];
+                for (k, &q) in positions.iter().enumerate() {
+                    let p = support.pixels[q];
+                    let cp = (oy + p / resolution) * tile.istride + ox + p % resolution;
+                    for c in 0..tile.channels {
+                        part_raw[c * m + k] = tile.planes[c][cp] + tile.means[c];
+                    }
+                    for c in 0..channels {
+                        part_tmpl[c * m + k] = tmpl[c * n + q] / support.sqrt_weights[q];
+                    }
+                }
+                let mut part_core = vec![0f32; channels * m];
+                znorm_core(&part_raw, &part, keep_mask, &mut part_core);
+                let every = vec![true; channels];
+                let mut part_unit = vec![0f32; channels * m];
+                znorm_core(&part_tmpl, &part, &every, &mut part_unit);
+                let z = template_zncc(&part_core, &part_unit, channels, m);
+                let rho = (ess(&part.weights) / ess(&support.weights)).min(1.0);
+                let bound = 1.0 - 1e-12;
+                (z, (z.clamp(-bound, bound).atanh() * rho.sqrt()).tanh())
+            };
+            grid[at(dy, dx)] = ranked;
+            plain[at(dy, dx)] = z;
             // An exact tie goes to the cell nearer the start, as in
             // `search_shift`.
             let nearer = dy.abs() + dx.abs() < best.1.abs() + best.2.abs();
-            if z > best.0 || (z == best.0 && nearer) {
-                best = (z, dy, dx);
+            if ranked > best.0 || (ranked == best.0 && nearer) {
+                best = (ranked, dy, dx);
             }
         }
     }
@@ -1043,7 +1098,7 @@ fn search_shift_ref(
         dy: py as f64 + sy,
         ix: px,
         iy: py,
-        peak,
+        peak: plain[at(py, px)],
     })
 }
 

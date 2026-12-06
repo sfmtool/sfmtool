@@ -18,7 +18,7 @@
 //! `I` is always the channel's **centered** planar plane
 //! (`I = I_raw − cache_mean`, in `ContextTile::planes`'s `istride`-stride layout).
 
-use crate::patch::normal_refine::Support;
+use crate::patch::normal_refine::{Support, FLAT_NORM_SQ_EPS};
 
 /// Each support pixel's offset from the window's top-left in the cache plane,
 /// `r_k · istride + c_k` (`r_k = pixel / resolution`, `c_k = pixel %
@@ -659,4 +659,110 @@ pub(super) fn count_invalid_at_cell(
         acc += invalid[(win_y + r_k) * istride + (win_x + c_k)];
     }
     acc
+}
+
+/// The windowed ZNCC of one shift whose window is partly out of frame, read
+/// over the support pixels in frame only, and the score the search ranks it
+/// by ([`score_cell_masked`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct MaskedScore {
+    /// The windowed ZNCC over the support pixels in frame, the template and
+    /// the window each z-normalized again over them, averaged over the kept
+    /// channels.
+    pub(super) plain: f64,
+    /// The full-window ZNCC that carries the same evidence:
+    /// `tanh(atanh(plain) · √ρ)`, `ρ` the in-frame pixels' effective sample
+    /// size over the whole window's, at most `1`. What the search compares
+    /// with the scores of shifts wholly in frame.
+    pub(super) ranked: f64,
+}
+
+/// The effective sample size `(Σ w)² / Σ w²` of a set of window weights: the
+/// number of equally weighted samples whose mean is as noisy as the weighted
+/// mean of these.
+pub(super) fn effective_sample_size(weights: impl Iterator<Item = f64>) -> f64 {
+    let (sum, sum_sq) = weights.fold((0.0, 0.0), |(s, q), w| (s + w, q + w * w));
+    if sum_sq > 0.0 {
+        sum * sum / sum_sq
+    } else {
+        0.0
+    }
+}
+
+/// Score the shift `(win_y, win_x)` over the support pixels in frame there,
+/// for a window that is partly out of frame: `None` where those pixels hold
+/// less than [`MIN_WINDOW_COVERAGE`](super::MIN_WINDOW_COVERAGE) of the
+/// window's weight.
+///
+/// The template `tmpl` (`[kc · n + k]`, `√w` folded in, z-normalized over the
+/// whole support) is centred and scaled again over the in-frame pixels `V`,
+/// as is the window, so the score is the windowed ZNCC of the two over `V`:
+/// with `kern = √w · t`, per kept channel
+/// `(Σ_V kern·I − (Σ_V kern / W_V) · Σ_V w·I) /
+/// √((Σ_V t² − (Σ_V kern)² / W_V) · (Σ_V w·I² − (Σ_V w·I)² / W_V))`,
+/// `W_V = Σ_V w`. A channel flat on either side over `V` contributes `0`, as
+/// it does to a shift wholly in frame. The sums are taken in `f64` straight
+/// from the centred planes, so the cache's centring needs no correction.
+///
+/// `kept_channels[kc]` is the tile channel kept channel `kc` reads, and
+/// `full_ess` is [`effective_sample_size`] of the whole support's weights.
+/// `in_frame` is scratch for the in-frame pixels' positions and plane
+/// offsets.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn score_cell_masked(
+    planes: &[Vec<f32>],
+    invalid: &[f32],
+    support: &Support,
+    tmpl: &[f32],
+    kept_channels: &[usize],
+    resolution: usize,
+    istride: usize,
+    win_y: usize,
+    win_x: usize,
+    full_ess: f64,
+    in_frame: &mut Vec<(usize, usize)>,
+) -> Option<MaskedScore> {
+    let n = support.pixels.len();
+    in_frame.clear();
+    let mut w_in = 0.0f64;
+    let mut w_sq_in = 0.0f64;
+    for (k, &p) in support.pixels.iter().enumerate() {
+        let at = (win_y + p / resolution) * istride + win_x + p % resolution;
+        if invalid[at] == 0.0 {
+            let w = support.weights[k];
+            w_in += w;
+            w_sq_in += w * w;
+            in_frame.push((k, at));
+        }
+    }
+    if !(w_in >= super::MIN_WINDOW_COVERAGE * support.total_weight) || w_sq_in <= 0.0 {
+        return None;
+    }
+    let mut sum = 0.0f64;
+    for (kc, &c) in kept_channels.iter().enumerate() {
+        let t = &tmpl[kc * n..][..n];
+        let plane = &planes[c];
+        let (mut k1, mut k2, mut cross, mut s1, mut s2) = (0.0f64, 0.0, 0.0, 0.0, 0.0);
+        for &(k, at) in in_frame.iter() {
+            let tk = f64::from(t[k]);
+            let kern = f64::from(support.sqrt_weights[k]) * tk;
+            let w = support.weights[k];
+            let v = f64::from(plane[at]);
+            k1 += kern;
+            k2 += tk * tk;
+            cross += kern * v;
+            s1 += w * v;
+            s2 += w * v * v;
+        }
+        let tmpl_norm_sq = k2 - k1 * k1 / w_in;
+        let norm_sq = s2 - s1 * s1 / w_in;
+        if tmpl_norm_sq >= FLAT_NORM_SQ_EPS && norm_sq >= FLAT_NORM_SQ_EPS {
+            sum += (cross - k1 / w_in * s1) / (tmpl_norm_sq * norm_sq).sqrt();
+        }
+    }
+    let plain = sum / kept_channels.len() as f64;
+    let rho = ((w_in * w_in / w_sq_in) / full_ess).min(1.0);
+    let bound = 1.0 - 1e-12;
+    let ranked = (plain.clamp(-bound, bound).atanh() * rho.sqrt()).tanh();
+    Some(MaskedScore { plain, ranked })
 }

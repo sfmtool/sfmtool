@@ -119,6 +119,19 @@ pub struct KeypointLocalizeParams {
 /// radius read (`3`), so it rejects flat and edge-only views, which read `3`.
 pub const DEFAULT_MAX_MEMBER_ZNCC_SELF_SIMILARITY_RADIUS: f64 = 2.5;
 
+/// The least share of the window's weight a view's core must have on the
+/// photograph for the localizer's search and the sub-pixel refiner to score
+/// it over the pixels it has there: the **window coverage** floor.
+///
+/// A core partly off the photograph is read over the support pixels on it
+/// alone. The window is symmetric about the patch centre, so a straight frame
+/// edge leaves at least half its weight on the photograph exactly when the
+/// centre, the view's keypoint, is on it; a keypoint off the photograph is
+/// not an observation the view can make. Half is that bound, from the
+/// window's shape and nothing measured, and a corner of the frame can only
+/// raise what it asks.
+pub(in crate::patch) const MIN_WINDOW_COVERAGE: f64 = 0.5;
+
 impl KeypointLocalizeParams {
     /// Whether [`Self::max_member_zncc_self_similarity_radius`] is on: finite
     /// and above `0`.
