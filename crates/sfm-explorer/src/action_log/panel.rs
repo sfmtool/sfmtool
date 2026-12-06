@@ -476,15 +476,7 @@ fn overhead_at(breakdown: &Breakdown<'_>) -> usize {
     breakdown
         .detail
         .iter()
-        .position(|row| {
-            matches!(
-                row,
-                Detail::Phase {
-                    name: ActionLog::OVERHEAD,
-                    ..
-                }
-            )
-        })
+        .position(|row| matches!(row, Detail::Phase { name, .. } if name == ActionLog::OVERHEAD))
         .unwrap_or(breakdown.detail.len())
 }
 

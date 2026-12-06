@@ -290,30 +290,30 @@ fn rate(costs: &[f64], i: usize, sigma2: f64) -> Option<f64> {
 
 /// An [`Event`] kept until it can be passed on.
 enum Held {
-    Enter(&'static str, u8),
-    Leave(&'static str, u8, Duration, Option<String>),
+    Enter(String, u8),
+    Leave(String, u8, Duration, Option<String>),
     Message(Level, u8, String),
     Status(String),
-    Count(u64, Option<u64>, &'static str),
+    Count(u64, Option<u64>, String),
     Fraction(f32),
-    Value(&'static str, f64),
+    Value(String, f64),
 }
 
 impl Held {
     fn of(event: Event<'_>) -> Self {
         match event {
-            Event::Enter { phase, depth } => Held::Enter(phase, depth),
+            Event::Enter { phase, depth } => Held::Enter(phase.to_string(), depth),
             Event::Leave {
                 phase,
                 depth,
                 took,
                 note,
-            } => Held::Leave(phase, depth, took, note.map(str::to_string)),
+            } => Held::Leave(phase.to_string(), depth, took, note.map(str::to_string)),
             Event::Message { level, depth, text } => Held::Message(level, depth, text.to_string()),
             Event::Status { text } => Held::Status(text.to_string()),
-            Event::Count { done, total, unit } => Held::Count(done, total, unit),
+            Event::Count { done, total, unit } => Held::Count(done, total, unit.to_string()),
             Event::Fraction { of_whole } => Held::Fraction(of_whole),
-            Event::Value { name, value } => Held::Value(name, value),
+            Event::Value { name, value } => Held::Value(name.to_string(), value),
         }
     }
 
@@ -793,7 +793,7 @@ mod tests {
     type Scripted = (
         [Vec<f64>; 2],
         Option<StopPoint>,
-        Vec<(&'static str, Option<String>)>,
+        Vec<(String, Option<String>)>,
     );
 
     /// The race of two scripted solves, one round of `max_iters` 5, the rule
@@ -805,7 +805,7 @@ mod tests {
                 notes
                     .lock()
                     .unwrap()
-                    .push((phase, note.map(str::to_string)));
+                    .push((phase.to_string(), note.map(str::to_string)));
             }
         };
         let part = Progress::to(&sink);
@@ -847,7 +847,7 @@ mod tests {
                 Event::Leave { phase, note, .. } => notes
                     .lock()
                     .unwrap()
-                    .push((phase, note.map(str::to_string))),
+                    .push((phase.to_string(), note.map(str::to_string))),
                 _ => {}
             };
             let part = Progress::to(&sink).cancelled_by(&flag);
@@ -862,8 +862,10 @@ mod tests {
             assert_eq!(stop, None, "slow: {slow}");
             seen.push(notes.into_inner().unwrap());
         }
-        let want: Vec<(&str, Option<String>)> =
-            vec![("solve with rows", None), ("solve with columns", None)];
+        let want: Vec<(String, Option<String>)> = vec![
+            ("solve with rows".to_string(), None),
+            ("solve with columns".to_string(), None),
+        ];
         assert_eq!(seen, [want.clone(), want]);
     }
 
@@ -890,7 +892,10 @@ mod tests {
             assert_eq!((results, stop), want.clone(), "delayed: {delayed}");
             assert_eq!(
                 notes,
-                [("solve with rows", None), ("solve with columns", None)],
+                [
+                    ("solve with rows".to_string(), None),
+                    ("solve with columns".to_string(), None)
+                ],
                 "delayed: {delayed}"
             );
         }
@@ -911,9 +916,9 @@ mod tests {
             assert_eq!(
                 notes,
                 [
-                    ("solve with rows", None),
+                    ("solve with rows".to_string(), None),
                     (
-                        "solve with columns",
+                        "solve with columns".to_string(),
                         Some("stopped at round 1, iteration 3".to_string())
                     )
                 ],

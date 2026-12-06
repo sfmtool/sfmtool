@@ -132,7 +132,7 @@ fn the_build_reports_through_both_halves() {
     let phases = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| match event {
         Event::Fraction { of_whole } => fractions.lock().unwrap().push(of_whole),
-        Event::Enter { phase, .. } => phases.lock().unwrap().push(phase),
+        Event::Enter { phase, .. } => phases.lock().unwrap().push(phase.to_string()),
         _ => {}
     };
     let finished = job(&Progress::to(&sink));
@@ -168,7 +168,7 @@ fn the_build_reports_through_both_halves() {
         "write cluster patches",
     ] {
         assert!(
-            phases.contains(&phase),
+            phases.iter().any(|p| p == phase),
             "{phase} was not reported: {phases:?}"
         );
     }

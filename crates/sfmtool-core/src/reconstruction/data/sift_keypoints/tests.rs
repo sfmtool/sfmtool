@@ -155,11 +155,11 @@ type LastCount = Option<(u64, Option<u64>)>;
 
 /// The phases `run` closed, in order, and the last count reported, given the
 /// `Progress` to report through.
-fn recording<T>(run: impl FnOnce(&Progress<'_>) -> T) -> (T, Vec<&'static str>, LastCount) {
+fn recording<T>(run: impl FnOnce(&Progress<'_>) -> T) -> (T, Vec<String>, LastCount) {
     let left = std::sync::Mutex::new(Vec::new());
     let count = std::sync::Mutex::new(None);
     let sink = |event: crate::progress::Event<'_>| match event {
-        crate::progress::Event::Leave { phase, .. } => left.lock().unwrap().push(phase),
+        crate::progress::Event::Leave { phase, .. } => left.lock().unwrap().push(phase.to_string()),
         crate::progress::Event::Count { done, total, .. } => {
             *count.lock().unwrap() = Some((done, total));
         }

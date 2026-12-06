@@ -699,10 +699,10 @@ fn a_view_whose_keypoint_is_off_past_the_growth_is_left_out() {
         target_sigma_deg: 0.5,
         ..Default::default()
     };
-    let seen: Mutex<Vec<(&'static str, u8)>> = Mutex::new(Vec::new());
+    let seen: Mutex<Vec<(String, u8)>> = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| {
         if let Event::Leave { phase, depth, .. } = event {
-            seen.lock().unwrap().push((phase, depth));
+            seen.lock().unwrap().push((phase.to_string(), depth));
         }
     };
     let progress = Progress::to(&sink).detailed(true);
@@ -1060,7 +1060,7 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
 }
 
 /// The depth of the first phase named `name` among `phases`.
-fn depth_of_phase(phases: &[(&'static str, u8, Option<String>)], name: &str) -> u8 {
+fn depth_of_phase(phases: &[(String, u8, Option<String>)], name: &str) -> u8 {
     phases
         .iter()
         .find(|(n, _, _)| *n == name)
@@ -1131,7 +1131,7 @@ fn the_grown_plane_normals_detail_phases_change_nothing() {
         )
         .expect("the step runs");
         let record = |detailed: bool| {
-            let seen: Mutex<Vec<(&'static str, u8, Option<String>)>> = Mutex::new(Vec::new());
+            let seen: Mutex<Vec<(String, u8, Option<String>)>> = Mutex::new(Vec::new());
             let sink = |event: Event<'_>| {
                 if let Event::Leave {
                     phase, depth, note, ..
@@ -1139,7 +1139,7 @@ fn the_grown_plane_normals_detail_phases_change_nothing() {
                 {
                     seen.lock()
                         .unwrap()
-                        .push((phase, depth, note.map(str::to_string)));
+                        .push((phase.to_string(), depth, note.map(str::to_string)));
                 }
             };
             let progress = Progress::to(&sink).detailed(detailed);
@@ -1172,7 +1172,7 @@ fn the_grown_plane_normals_detail_phases_change_nothing() {
         );
         assert!(sequence.trace.iter().all(|t| t.observation != row));
         let tries = sequence.trace.len();
-        let names = |phases: &[(&'static str, u8, Option<String>)], name: &str| {
+        let names = |phases: &[(String, u8, Option<String>)], name: &str| {
             phases.iter().filter(|(n, _, _)| *n == name).count()
         };
         // The overview: the step and one phase per try, nothing finer.
@@ -1274,7 +1274,10 @@ fn the_grown_plane_normals_detail_phases_change_nothing() {
             "turn",
         ];
         for (name, _, note) in &detailed_phases {
-            assert!(!own.contains(name) || note.is_some(), "{name} has no note");
+            assert!(
+                !own.contains(&name.as_str()) || note.is_some(),
+                "{name} has no note"
+            );
         }
         let depth_of = |name: &str| {
             detailed_phases

@@ -327,10 +327,12 @@ fn render_tiles_groups_the_renders_by_sampler() {
     };
     let pyramids = vec![&pyramid; tilts.len()];
 
-    let seen: Mutex<Vec<(&'static str, Option<String>)>> = Mutex::new(Vec::new());
+    let seen: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| {
         if let Event::Leave { phase, note, .. } = event {
-            seen.lock().unwrap().push((phase, note.map(str::to_string)));
+            seen.lock()
+                .unwrap()
+                .push((phase.to_string(), note.map(str::to_string)));
         }
     };
     let mut detailed_maps = maps();
@@ -348,8 +350,14 @@ fn render_tiles_groups_the_renders_by_sampler() {
     assert_eq!(
         *seen.lock().unwrap(),
         [
-            ("render bilinear_mip", Some("2 views".to_string())),
-            ("render anisotropic", Some("2 views".to_string())),
+            (
+                "render bilinear_mip".to_string(),
+                Some("2 views".to_string())
+            ),
+            (
+                "render anisotropic".to_string(),
+                Some("2 views".to_string())
+            ),
         ]
     );
 

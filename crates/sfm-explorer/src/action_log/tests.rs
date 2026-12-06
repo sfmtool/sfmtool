@@ -741,9 +741,9 @@ fn entry_with(took: Duration, detail: Vec<Detail>) -> Entry {
 }
 
 /// A phase row, for the entries built by hand above.
-fn phase(name: &'static str, depth: u8, ms: u64, cpu_ms: Option<u64>) -> Detail {
+fn phase(name: &str, depth: u8, ms: u64, cpu_ms: Option<u64>) -> Detail {
     Detail::Phase {
-        name,
+        name: name.to_string(),
         depth,
         took: Duration::from_millis(ms),
         cpu: cpu_ms.map(Duration::from_millis),
@@ -763,7 +763,7 @@ fn message(level: Level, depth: u8, text: &str) -> Detail {
 }
 
 /// Every phase row of the newest entry, as `(name, depth, runs)`.
-fn detail_phases(log: &ActionLog) -> Vec<(&'static str, u8, u32)> {
+fn detail_phases(log: &ActionLog) -> Vec<(&str, u8, u32)> {
     phase_rows(&log.entries().next_back().expect("an entry").detail)
 }
 
@@ -940,11 +940,7 @@ fn framed() -> Vec<(&'static str, u8, u32)> {
 /// entries were waiting for the same one.
 fn frame_note(detail: &[Detail]) -> Option<&str> {
     detail.iter().find_map(|row| match row {
-        Detail::Phase {
-            name: ActionLog::OVERHEAD,
-            note,
-            ..
-        } => note.as_deref(),
+        Detail::Phase { name, note, .. } if name == ActionLog::OVERHEAD => note.as_deref(),
         _ => None,
     })
 }
@@ -1218,7 +1214,7 @@ fn a_headless_bundle_adjustment_records_its_stages_and_the_kernels() {
         .next_back()
         .expect("the adjustment's entry");
     assert!(!entry.failed, "{}", entry.text);
-    let names: Vec<&'static str> = phase_rows(&entry.detail)
+    let names: Vec<&str> = phase_rows(&entry.detail)
         .into_iter()
         .map(|(name, _, _)| name)
         .collect();
@@ -1458,9 +1454,9 @@ fn ms(millis: u64) -> Duration {
 
 /// A phase row carrying a note and a run count, the two columns [`phase`]
 /// above leaves out.
-fn folded(name: &'static str, depth: u8, millis: u64, note: Option<&str>, runs: u32) -> Detail {
+fn folded(name: &str, depth: u8, millis: u64, note: Option<&str>, runs: u32) -> Detail {
     Detail::Phase {
-        name,
+        name: name.to_string(),
         depth,
         took: ms(millis),
         cpu: None,

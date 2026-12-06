@@ -531,7 +531,7 @@ fn a_build_in_a_workspace_with_mipmap_options_makes_the_out_of_core_mipmaps() {
     let phases = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| {
         if let Event::Enter { phase, .. } = event {
-            phases.lock().unwrap().push(phase);
+            phases.lock().unwrap().push(phase.to_string());
         }
     };
     let report = build_sift_files(&images, &options, &Progress::to(&sink)).unwrap();

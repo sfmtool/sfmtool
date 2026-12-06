@@ -71,7 +71,7 @@ pub(crate) enum Detail {
         /// The name the stage was opened with, which after folding is a key as
         /// well as a label: two unrelated stages under one parent must not
         /// share one.
-        name: &'static str,
+        name: String,
         /// How deep it sits, counted from 0 at the operation's top.
         depth: u8,
         /// Wall time, summed over `runs`.
@@ -107,18 +107,18 @@ pub(crate) enum Detail {
 ///
 /// Live state, like the status and the fraction beside it: only the newest is
 /// kept, and it never reaches an Action Log entry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Count {
     /// How many are behind it.
     pub(crate) done: u64,
     /// How many there are in total, when the operation knows.
     pub(crate) total: Option<u64>,
     /// What is being counted, singular: `"image"`, `"iteration"`.
-    pub(crate) unit: &'static str,
+    pub(crate) unit: String,
 }
 
 /// One stage's newest count, as [`Collector::counts`] lists it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StageCount {
     /// The count as the stage reported it.
     pub(crate) count: Count,
@@ -235,7 +235,7 @@ impl Collector {
     /// The newest count the operation reported, if any: the wire's `progress`.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn count(&self) -> Option<Count> {
-        lock(&self.state).count
+        lock(&self.state).count.clone()
     }
 
     /// The newest count of each stage that reported one and is still open,
@@ -305,15 +305,20 @@ struct Open {
     since: Instant,
 }
 
-/// What fold a phase belongs to: the row of the phase enclosing it, and its
-/// name.
+/// The row each fold has claimed, where the fold a phase belongs to is the
+/// row of the phase enclosing it, and its name.
 ///
 /// The enclosing *row* rather than the enclosing name, because the parent has
 /// already been folded by the time a child arrives. Three `round` guards are
 /// one row, so the `linearise` inside each of them shares one parent and folds
 /// into one row too, while the same name under two genuinely different parents
 /// keys differently and stays two rows.
-type Fold = (Option<usize>, &'static str);
+///
+/// Held as a map from the enclosing row to a map from name to row, rather
+/// than one map keyed by the pair, so that a phase entered again finds its row
+/// by the name its event lends without copying the name into a key: a name is
+/// copied only when its fold first claims a row.
+type Folds = HashMap<Option<usize>, HashMap<String, usize>>;
 
 #[derive(Default)]
 struct State {
@@ -335,7 +340,7 @@ struct State {
     /// The phases entered and not yet left, innermost last.
     open: Vec<Open>,
     /// Which row each fold has already claimed.
-    folds: HashMap<Fold, usize>,
+    folds: Folds,
     status: Option<String>,
     count: Option<Count>,
     /// The newest count of each stage that reported one, keyed by the
@@ -377,8 +382,12 @@ impl State {
             }
             Event::Status { text } => self.status = Some(text.to_string()),
             Event::Count { done, total, unit } => {
-                let count = Count { done, total, unit };
-                self.count = Some(count);
+                let count = Count {
+                    done,
+                    total,
+                    unit: unit.to_string(),
+                };
+                self.count = Some(count.clone());
                 // The stage it belongs to is the innermost open one, named by
                 // its run's transcript line, which no later run reuses. Counts
                 // of stages that have closed go here rather than when they
@@ -413,30 +422,35 @@ impl State {
     /// The row is pushed here rather than when the phase closes, which is what
     /// puts a parent above its children: a `Leave` knows the cost but arrives
     /// after everything it contained.
-    fn enter(&mut self, name: &'static str, depth: u8) {
+    fn enter(&mut self, name: &str, depth: u8) {
         // Anything still open at or below this depth cannot enclose this
         // phase, so it was abandoned: `Phase::cancel` emits no `Leave`.
         while self.open.last().is_some_and(|open| open.depth >= depth) {
             self.open.pop();
         }
         let parent = self.open.last().map(|open| open.row);
-        let rows = &mut self.rows;
-        let row = *self.folds.entry((parent, name)).or_insert_with(|| {
-            rows.push(Detail::Phase {
-                name,
-                depth,
-                took: Duration::ZERO,
-                cpu: None,
-                note: None,
-                note_last: None,
-                runs: 0,
-            });
-            rows.len() - 1
-        });
+        let names = self.folds.entry(parent).or_default();
+        let row = match names.get(name) {
+            Some(&row) => row,
+            None => {
+                self.rows.push(Detail::Phase {
+                    name: name.to_string(),
+                    depth,
+                    took: Duration::ZERO,
+                    cpu: None,
+                    note: None,
+                    note_last: None,
+                    runs: 0,
+                });
+                let row = self.rows.len() - 1;
+                names.insert(name.to_string(), row);
+                row
+            }
+        };
         // This run's own row, whatever the fold did: a phase entered for the
         // fortieth time is the fortieth line of the transcript.
         self.transcript.push(Detail::Phase {
-            name,
+            name: name.to_string(),
             depth,
             took: Duration::ZERO,
             cpu: None,
@@ -453,7 +467,7 @@ impl State {
     }
 
     /// Close a phase, adding its cost to the row its fold owns.
-    fn leave(&mut self, name: &'static str, depth: u8, took: Duration, note: Option<&str>) {
+    fn leave(&mut self, name: &str, depth: u8, took: Duration, note: Option<&str>) {
         // Children that never closed, for the same reason as in `enter`.
         while self.open.last().is_some_and(|open| open.depth > depth) {
             self.open.pop();
@@ -512,8 +526,8 @@ impl State {
             .filter(|(stage, _)| {
                 stage.is_none_or(|line| self.open.iter().any(|open| open.line == line))
             })
-            .map(|&(stage, count)| StageCount {
-                count,
+            .map(|(stage, count)| StageCount {
+                count: count.clone(),
                 // A stage opened after this one's run and still open is inside
                 // it, since the open stack nests and lines grow along it.
                 under_way: self
@@ -522,9 +536,9 @@ impl State {
                     .any(|open| stage.is_none_or(|line| open.line > line)),
             })
             .collect();
-        match (open.is_empty(), self.count) {
+        match (open.is_empty(), &self.count) {
             (true, Some(newest)) => vec![StageCount {
-                count: newest,
+                count: newest.clone(),
                 under_way: false,
             }],
             _ => open,

@@ -13,7 +13,7 @@ mod per_image_adjustments;
 mod readings;
 
 /// One phase a load closed: its name, its depth, and what it said it did.
-type ClosedPhase = (&'static str, u8, Option<String>);
+type ClosedPhase = (String, u8, Option<String>);
 
 /// Load `path` with a live sink, and hand back the value along with every
 /// phase the load closed.
@@ -30,7 +30,7 @@ fn load_recording(path: &std::path::Path) -> (SfmrReconstruction, Vec<ClosedPhas
         {
             left.lock()
                 .unwrap()
-                .push((phase, depth, note.map(str::to_string)));
+                .push((phase.to_string(), depth, note.map(str::to_string)));
         }
     };
     let recon = SfmrReconstruction::load(path, &Progress::to(&sink)).expect("the file loads");
@@ -39,8 +39,8 @@ fn load_recording(path: &std::path::Path) -> (SfmrReconstruction, Vec<ClosedPhas
 }
 
 /// The names of `phases`, in the order they closed.
-fn phase_names(phases: &[ClosedPhase]) -> Vec<&'static str> {
-    phases.iter().map(|(name, _, _)| *name).collect()
+fn phase_names(phases: &[ClosedPhase]) -> Vec<&str> {
+    phases.iter().map(|(name, _, _)| name.as_str()).collect()
 }
 
 /// What the phase called `name` said it did, if it closed at all.
