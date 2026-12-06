@@ -28,15 +28,27 @@ surface, and the point re-triangulated) and
   surface the reading reads;
 - **alternated**: `refit_points` then `refine_normals`, repeated three times.
   The keypoints' median move per round was 0.03–0.06 px in the first round
-  and 0.01–0.02 px in the third.
+  and 0.009–0.021 px in the third.
 
 ## Cost
 
-Measured at commit COST_COMMIT, wall time of one
+Measured at commit 287b46d7, wall time of one
 `read_reconstruction_texel_agreement` over every measured point, with the
 photographs already read.
 
-COST_TABLE
+| Dataset | Points | Views per point | No search | Search ±1 (41 offsets) |
+|---|---|---|---|---|
+| bull | 245 | 4.6 | 0.02 s (0.10 ms a point) | 0.45 s |
+| kerry | 354 | 9.1 | 0.05 s (0.13 ms a point) | 1.19 s |
+| dino | 1,239 | 18.9 | 0.37–1.07 s (0.30–0.86 ms a point) | 29–36 s |
+| seattle | 278 | 8.5 | 0.03 s (0.11 ms a point) | 1.01 s |
+
+The reading without a search costs under a millisecond a point.
+The dino search times varied between sessions on the same machine: eleven
+runs of the same search at commit 69c65b6d, whose per-render work is the
+same, took 12–13 s, and the runs at the commit above took 29–36 s, also in
+a fresh process, while the other three datasets took within 15% of their earlier times.
+The cause was not found.
 
 The reading without a search renders each view once. A search renders each
 view once per offset, 41 times at its defaults.
