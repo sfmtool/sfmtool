@@ -386,7 +386,7 @@ def _run(
     )
     from .._sfmtool import ProgressCounter
     from .._sfmtool.analysis import pick_images as walk
-    from .._sfmtool.workspace import NAMED_IMAGE_LISTS_FILE_NAME, NamedImageLists
+    from .._sfmtool.workspace import NamedImageLists
     from .._workspace import load_workspace_config
     from ..sift.extract import SiftExtractionError
 
@@ -408,11 +408,6 @@ def _run(
             "defined; pass --force to replace it, or --write-list with another "
             "name."
         )
-    where = "to replace the list of that name in" if replacing else "to be written to"
-    click.echo(
-        f"  Named image list: {write_list}, {where} "
-        f"{workspace_dir / NAMED_IMAGE_LISTS_FILE_NAME}"
-    )
 
     try:
         camrig_rigs, camrig_cameras, notes = find_rigs(filenames, workspace_dir)
@@ -436,6 +431,8 @@ def _run(
                 f"frames of {len(sequence.sensors)} sensors ({span})"
             )
         click.echo(density_term_plan_line(sequence, options["max_density_gain"]))
+    saved = "replace" if replacing else "be saved to"
+    click.echo(f"Result will {saved} named image list '{write_list}'")
     click.echo("")
 
     capture = capture_sequences(sequences, workspace_dir, config["feature_prefix_dir"])

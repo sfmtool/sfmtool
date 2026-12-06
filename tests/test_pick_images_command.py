@@ -356,8 +356,10 @@ def test_force_replaces_a_list_in_place(pan_workspace_with_sift: Path):
     )
     assert result.exit_code == 0, result.output
     assert (
-        f"  Named image list: pan, to replace the list of that name in {lists_path}\n"
-        in result.output
+        "  frames/pan_%03d.jpg, 100 frames (1-100)\n"
+        "    Local density term camera: a pilot focal vote on its first 30 chosen "
+        "frames, as no .camrig covers its frames\n"
+        "Result will replace named image list 'pan'\n\n" in result.output
     )
     data = json.loads((workspace / "r.json").read_text())
     (chosen,) = data["chosen_numbers"]
@@ -917,12 +919,8 @@ def test_a_camrig_rig_covering_some_images_walks_them_beside_the_others(
     )
     assert result.exit_code == 0, result.output
     assert "pan.camrig (2 sensors)" in result.output
-    # Before the walk, the starting status names the list and its file, and
-    # the camera each sequence's local density term will measure with.
-    assert (
-        "  Named image list: mixed, to be written to "
-        f"{workspace / NAMED_IMAGE_LISTS_FILE_NAME}\n" in result.output
-    )
+    # Before the walk, the starting status names the camera each sequence's
+    # local density term will measure with, and the list the result goes to.
     camrig = workspace / "rig" / "pan.camrig"
     assert (
         "Given 2 path(s), 9 image file(s) in 2 sequences:\n"
@@ -932,7 +930,8 @@ def test_a_camrig_rig_covering_some_images_walks_them_beside_the_others(
         "  rig/cam_b/pan_%03d.jpg and rig/cam_a/pan_%03d.jpg, 3 rig frames of 2 "
         "sensors (1-3)\n"
         f"    Local density term camera: the camera of {camrig}, sensor "
-        "cam_b/pan_%03d.jpg\n\n" in result.output
+        "cam_b/pan_%03d.jpg\n"
+        "Result will be saved to named image list 'mixed'\n\n" in result.output
     )
     data = json.loads((workspace / "r.json").read_text())
     assert [c["sensors"] for c in data["capture"]] == [None, CAMRIG_PATTERNS]
