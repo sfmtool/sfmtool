@@ -53,8 +53,7 @@ one keeps one number in it, chosen by the binding: `pick_images` keeps the
 the `PhotographCache` reads keep the value `mipmaps_made`
 ([`crates/sfmtool-py/src/photographs.rs`](../../crates/sfmtool-py/src/photographs.rs)),
 `refine_normals`, `SfmrReconstruction.save` and `find_image_file_hashes`
-keep the largest `Count` seen,
-the patch kernels read a `done` atomic their core function bumps (below),
+keep the largest `Count` seen, the patch kernels read a `done` atomic their core function bumps (below),
 and the rest keep the latest `Count` of whatever unit. Phases, messages,
 statuses, totals, units, fractions and every other value are dropped. A
 Python caller that prints a percentage has to know the total itself, which
@@ -223,9 +222,9 @@ the range `0..1`, its own cancel flag, its own phase log, and detail as
 flag, log and snapshot, and differs from its parent where the Rust method
 says it does: a phase one depth deeper, a split a narrower range, `silenced`
 no reports, `tapped` its own handler in place of the top's, `detailed` the
-other detail setting. These are the Rust
-semantics, and the Python methods are thin: each builds the Rust `Progress`
-the object stands for and calls the Rust method (§ "The Rust side").
+other detail setting. These are the Rust semantics, and the Python methods
+are thin: each builds the Rust `Progress` the object stands for and calls the
+Rust method (§ "The Rust side").
 
 `message` takes the level as the strings `"info"` and `"warn"`, the strings
 `PhaseRecord` already uses for a message's level.
@@ -240,9 +239,9 @@ the object stands for and calls the Rust method (§ "The Rust side").
 Python name cannot be `cancel`: `Phase` inherits `Progress.cancel()`, which
 sets the operation's cancel flag, and the Rust type has no such method to
 collide with. *Abandoned* is the word `Phase::cancel`'s documentation uses
-for a phase that never closes. A phase that is not
-recording (a `detail_phase` with detail off) is inert, as in Rust, and its
-`is_recording` property says so.
+for a phase that never closes. A phase that is not recording (a
+`detail_phase` with detail off) is inert, as in Rust, and its `is_recording`
+property says so.
 
 ```python
 with progress.phase("gather") as gather:
@@ -351,8 +350,8 @@ with progress.phase("embed patches") as embed:
 to the given function instead of to the parent's handler, and the function
 passes on what it chooses with `parent.forward(event)`. A tapped child's
 events are queued with its function, and the calling thread calls that
-function with them in place of `on_event`. A Python caller that
-compares two runs by their `cost` values reads them this way.
+function with them in place of `on_event`. A Python caller that compares
+two runs by their `cost` values reads them this way.
 
 ### Example: `sfm pick-images`
 
@@ -466,8 +465,9 @@ inside the crate's guarantees:
   depth, the start time, the note and whether it records, and borrows
   nothing, with `OpenPhase::position(&self) -> Position` for the position
   one depth deeper that the phase's own `Progress` stands at (the same
-  position when it is not recording). `Phase`'s `Drop` is rewritten over it. The Python `Phase` holds an
-  `OpenPhase` between `__enter__` and `__exit__`.
+  position when it is not recording). `Phase`'s `Drop` is rewritten over
+  it. The Python `Phase` holds an `OpenPhase` between `__enter__` and
+  `__exit__`.
 
 The names a Rust `Progress` takes are `&'static str` (a phase name, a count's
 unit, a value's name). A Python string is not. The binding interns each name
