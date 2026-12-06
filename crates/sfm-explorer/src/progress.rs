@@ -53,7 +53,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use sfmtool_core::progress::{Event, Level, Phase, Progress};
+use sfmtool_core::progress::{Event, Level, LiveState, Phase, Progress};
 
 #[cfg(test)]
 mod tests;
@@ -103,31 +103,10 @@ pub(crate) enum Detail {
     },
 }
 
-/// How far along an operation said it was, in its own unit.
-///
-/// Live state, like the status and the fraction beside it: only the newest is
-/// kept, and it never reaches an Action Log entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Count {
-    /// How many are behind it.
-    pub(crate) done: u64,
-    /// How many there are in total, when the operation knows.
-    pub(crate) total: Option<u64>,
-    /// What is being counted, singular: `"image"`, `"iteration"`.
-    pub(crate) unit: String,
-}
-
-/// One stage's newest count, as [`Collector::counts`] lists it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StageCount {
-    /// The count as the stage reported it.
-    pub(crate) count: Count,
-    /// Whether a stage is open inside the one that reported it: a solve
-    /// that has counted four rounds done and has its fifth round open is
-    /// under way on the fifth. False between rounds, and for the newest count
-    /// standing in for a stage that has closed.
-    pub(crate) under_way: bool,
-}
+/// How far along an operation said it was, and one stage's newest count:
+/// live state, like the status and the fraction beside them, kept by
+/// [`LiveState`] and never part of an Action Log entry.
+pub(crate) use sfmtool_core::progress::{Count, StageCount};
 
 /// What an operation has reported so far, as a panel draws it mid-flight.
 ///
@@ -229,35 +208,26 @@ impl Collector {
 
     /// What the operation last said it was doing, if anything.
     pub(crate) fn status(&self) -> Option<String> {
-        lock(&self.state).status.clone()
+        lock(&self.state).live.status().map(str::to_string)
     }
 
     /// The newest count the operation reported, if any: the wire's `progress`.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn count(&self) -> Option<Count> {
-        lock(&self.state).count.clone()
+        lock(&self.state).live.count().cloned()
     }
 
     /// The newest count of each stage that reported one and is still open,
     /// outermost first, or the newest count alone where none of those stages
-    /// is still open.
-    ///
-    /// A nested loop counts at each level: a bundle adjustment counts its
-    /// rounds in the solve and its iterations in each round, and the newest
-    /// count alone is the iteration, which says nothing about which round it
-    /// is in. A count belongs to the stage that was innermost when it arrived
-    /// and goes when that stage closes, so a finished round's iteration count
-    /// does not stay beside the next round's. Each says whether a stage is
-    /// open inside the one that reported it, which is how a reader of the
-    /// counts tells that work on the next unit has started.
+    /// is still open: [`LiveState::counts`].
     pub(crate) fn counts(&self) -> Vec<StageCount> {
-        lock(&self.state).counts()
+        lock(&self.state).live.counts()
     }
 
     /// How far along the operation is, in `0.0..=1.0` of the whole, if it has
-    /// said.
+    /// said: the greatest fraction it reported.
     pub(crate) fn fraction(&self) -> Option<f32> {
-        lock(&self.state).fraction
+        lock(&self.state).live.fraction()
     }
 }
 
@@ -341,17 +311,16 @@ struct State {
     open: Vec<Open>,
     /// Which row each fold has already claimed.
     folds: Folds,
-    status: Option<String>,
-    count: Option<Count>,
-    /// The newest count of each stage that reported one, keyed by the
-    /// transcript line of that stage's run, `None` for a count reported
-    /// outside every phase. Live state, like `count`.
-    staged: Vec<(Option<usize>, Count)>,
-    fraction: Option<f32>,
+    /// The status, the counts and the fraction: what the operation is doing
+    /// now and how far along it is. Followed through every event, and left
+    /// alone by [`State::take`], since it is the newest thing the operation
+    /// said rather than part of what it did.
+    live: LiveState,
 }
 
 impl State {
     fn record(&mut self, event: Event<'_>) {
+        self.live.record(event);
         match event {
             Event::Enter { phase, depth } => self.enter(phase, depth),
             Event::Leave {
@@ -380,40 +349,13 @@ impl State {
                     text: text.to_string(),
                 });
             }
-            Event::Status { text } => self.status = Some(text.to_string()),
-            Event::Count { done, total, unit } => {
-                let count = Count {
-                    done,
-                    total,
-                    unit: unit.to_string(),
-                };
-                self.count = Some(count.clone());
-                // The stage it belongs to is the innermost open one, named by
-                // its run's transcript line, which no later run reuses. Counts
-                // of stages that have closed go here rather than when they
-                // close, which keeps `leave` and `enter` about phases alone.
-                let owner = self.open.last().map(|open| open.line);
-                let open = &self.open;
-                self.staged.retain(|(stage, _)| {
-                    *stage != owner
-                        && stage.is_none_or(|line| open.iter().any(|open| open.line == line))
-                });
-                self.staged.push((owner, count));
-                // Lines grow with depth along the open stack, and the
-                // operation's own count, `None`, sorts first.
-                self.staged.sort_by_key(|(stage, _)| *stage);
-            }
-            Event::Fraction { of_whole } => {
-                // The kernels guarantee only that a call cannot report outside
-                // the range it was given. That the bar never runs backwards is
-                // the collector's, because only the collector sees the whole
-                // operation.
-                let seen = self.fraction.unwrap_or(0.0);
-                self.fraction = Some(of_whole.max(seen));
-            }
-            // A value is for a caller that compares what a kernel reached as
-            // it runs; the panel shows phases, messages and counts.
-            Event::Value { .. } => {}
+            // Live state, which `self.live` keeps; and a value, which is for a
+            // caller that compares what a kernel reached as it runs, where the
+            // panel shows phases, messages and counts.
+            Event::Status { .. }
+            | Event::Count { .. }
+            | Event::Fraction { .. }
+            | Event::Value { .. } => {}
         }
     }
 
@@ -515,33 +457,6 @@ impl State {
                 Some(said) if said == note => *last = None,
                 Some(_) => *last = Some(note.to_string()),
             }
-        }
-    }
-
-    /// See [`Collector::counts`].
-    fn counts(&self) -> Vec<StageCount> {
-        let open: Vec<StageCount> = self
-            .staged
-            .iter()
-            .filter(|(stage, _)| {
-                stage.is_none_or(|line| self.open.iter().any(|open| open.line == line))
-            })
-            .map(|(stage, count)| StageCount {
-                count: count.clone(),
-                // A stage opened after this one's run and still open is inside
-                // it, since the open stack nests and lines grow along it.
-                under_way: self
-                    .open
-                    .iter()
-                    .any(|open| stage.is_none_or(|line| open.line > line)),
-            })
-            .collect();
-        match (open.is_empty(), &self.count) {
-            (true, Some(newest)) => vec![StageCount {
-                count: newest.clone(),
-                under_way: false,
-            }],
-            _ => open,
         }
     }
 

@@ -470,3 +470,86 @@ fn a_cancelled_phase_leaves_no_row_but_its_children_keep_theirs() {
         rows(&detail)
     );
 }
+
+/// What the collector reads after each step of `readings.json`, a fixture the
+/// Python binding's collector is held to as well
+/// (`tests/rust_bindings/progress/test_progress_rust_bindings.py`), so the two
+/// read the same events the same way: the newest count, each open stage's
+/// newest count, the greatest fraction and the status.
+#[test]
+fn the_readings_after_each_step_are_the_fixture_s() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("readings.json")).expect("the fixture parses");
+    let steps = fixture["steps"].as_array().expect("a list of steps");
+    let collector = collector();
+    let progress = collector.progress();
+    let mut open: Vec<sfmtool_core::progress::Phase<'_>> = Vec::new();
+    let count_of = |value: &serde_json::Value| {
+        let count = value.as_array().expect("a count is a list");
+        (
+            count[0].as_u64().expect("done"),
+            count[1].as_u64(),
+            count[2].as_str().expect("unit").to_string(),
+        )
+    };
+    for (index, step) in steps.iter().enumerate() {
+        let what = step["do"].as_array().expect("a step is a list");
+        let top = open.last().map_or(progress, |phase| **phase);
+        match what[0].as_str().expect("an operation") {
+            "enter" => open.push(top.phase(what[1].as_str().expect("a name"))),
+            "leave" => drop(open.pop().expect("a phase to leave")),
+            "abandon" => open.pop().expect("a phase to abandon").cancel(),
+            "count" => {
+                let (done, total, unit) = count_of(&serde_json::json!(what[1..]));
+                top.count(done, total, &unit);
+            }
+            "fraction" => top.set_fraction(what[1].as_f64().expect("a fraction") as f32),
+            "status" => progress_status!(top, "{}", what[1].as_str().expect("a text")),
+            other => panic!("step {index}: unknown operation {other}"),
+        }
+
+        let expect = &step["expect"];
+        let count = collector
+            .count()
+            .map(|count| (count.done, count.total, count.unit));
+        assert_eq!(
+            count,
+            (!expect["count"].is_null()).then(|| count_of(&expect["count"])),
+            "step {index}: count"
+        );
+        let counts: Vec<_> = collector
+            .counts()
+            .into_iter()
+            .map(|staged| {
+                (
+                    (staged.count.done, staged.count.total, staged.count.unit),
+                    staged.under_way,
+                )
+            })
+            .collect();
+        let expected: Vec<_> = expect["counts"]
+            .as_array()
+            .expect("a list of stage counts")
+            .iter()
+            .map(|staged| (count_of(staged), staged[3].as_bool().expect("under_way")))
+            .collect();
+        assert_eq!(counts, expected, "step {index}: counts");
+        match (collector.fraction(), expect["fraction"].as_f64()) {
+            (Some(read), Some(wanted)) => {
+                assert!(
+                    (f64::from(read) - wanted).abs() < 1e-6,
+                    "step {index}: fraction {read}"
+                )
+            }
+            (read, wanted) => {
+                assert_eq!(read.is_some(), wanted.is_some(), "step {index}: fraction")
+            }
+        }
+        assert_eq!(
+            collector.status().as_deref(),
+            expect["status"].as_str(),
+            "step {index}: status"
+        );
+    }
+    assert!(open.is_empty(), "the fixture closes every phase it opens");
+}

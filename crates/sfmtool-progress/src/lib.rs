@@ -97,10 +97,12 @@
 //!
 //! The other one, that the fraction a caller *sees* never runs backwards, is
 //! the collector's: whoever owns the sink clamps what it reports to the
-//! greatest fraction seen so far in the operation. It is not implemented here,
-//! and there is nothing to look for. A kernel reporting nonsense can stall a
-//! bar; only the collector can stop it running the bar backwards, because only
-//! the collector sees the whole operation.
+//! greatest fraction seen so far in the operation. [`Progress`] does not do
+//! it, and there is nothing to look for there. A kernel reporting nonsense can
+//! stall a bar; only the collector can stop it running the bar backwards,
+//! because only the collector sees the whole operation. [`LiveState`] is that
+//! half, for a collector to keep: the viewer's and the Python binding's both
+//! do.
 //!
 //! ## Reporting without paying for it
 //!
@@ -115,6 +117,9 @@
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+mod live_state;
+pub use live_state::{Count, LiveState, StageCount};
 
 mod phase_log;
 pub use phase_log::{LoggedPhase, PhaseLog};
@@ -536,35 +541,59 @@ impl<'a> Progress<'a> {
     /// solve.set_fraction(0.5);
     /// ```
     pub fn split<const N: usize>(&self, weights: [f32; N]) -> [Progress<'a>; N] {
-        let mut share = [0.0f32; N];
-        for (share, weight) in share.iter_mut().zip(weights.iter()) {
-            *share = if weight.is_finite() && *weight > 0.0 {
-                *weight
+        let mut pieces = [*self; N];
+        self.carve(&weights, &mut pieces);
+        pieces
+    }
+
+    /// [`Self::split`] for a number of pieces known only at run time: one
+    /// piece per weight, in order, by the same rules. No weights give no
+    /// pieces.
+    ///
+    /// For a caller whose stages are data rather than code, such as the
+    /// Python binding of this type, which is handed a list of weights.
+    ///
+    /// ```
+    /// use sfmtool_progress::Progress;
+    ///
+    /// let progress = Progress::none();
+    /// let pieces = progress.split_weights(&[1.0, 3.0]);
+    /// assert_eq!(pieces.len(), 2);
+    /// ```
+    pub fn split_weights(&self, weights: &[f32]) -> Vec<Progress<'a>> {
+        let mut pieces = vec![*self; weights.len()];
+        self.carve(weights, &mut pieces);
+        pieces
+    }
+
+    /// Set each of `pieces` to its share of this call's range, in proportion
+    /// to the weight beside it. The one place the weights are normalised, for
+    /// [`Self::split`] and [`Self::split_weights`].
+    fn carve(&self, weights: &[f32], pieces: &mut [Progress<'a>]) {
+        let usable = |weight: f32| {
+            if weight.is_finite() && weight > 0.0 {
+                weight
             } else {
                 0.0
+            }
+        };
+        // Every share is finite and non-negative, so the sum is either usable
+        // or one of two degenerate cases: nothing positive was given, or the
+        // weights were large enough to overflow. Either splits evenly.
+        let total: f32 = weights.iter().map(|weight| usable(*weight)).sum();
+        let even = total <= 0.0 || !total.is_finite();
+        let share = |weight: f32| if even { 1.0 } else { usable(weight) };
+        let total = if even { weights.len() as f32 } else { total };
+        let mut start = 0.0f32;
+        for (piece, weight) in pieces.iter_mut().zip(weights) {
+            let part = share(*weight);
+            *piece = Progress {
+                offset: self.offset + self.extent * (start / total),
+                extent: self.extent * (part / total),
+                ..*self
             };
+            start += part;
         }
-        // Every share is finite and non-negative by now, so the sum is either
-        // usable or one of two degenerate cases: nothing positive was given, or
-        // the weights were large enough to overflow.
-        let mut total: f32 = share.iter().sum();
-        if total <= 0.0 || !total.is_finite() {
-            share = [1.0f32; N];
-            total = N as f32;
-        }
-
-        let mut start = [0.0f32; N];
-        let mut acc = 0.0f32;
-        for (start, share) in start.iter_mut().zip(share.iter()) {
-            *start = acc;
-            acc += *share;
-        }
-
-        std::array::from_fn(|i| Progress {
-            offset: self.offset + self.extent * (start[i] / total),
-            extent: self.extent * (share[i] / total),
-            ..*self
-        })
     }
 
     /// `n` equal pieces, for a loop with a known trip count whose body is big
@@ -590,41 +619,114 @@ impl<'a> Progress<'a> {
     /// The name lives as long as this `Progress`'s sink, since the guard
     /// holds it until it drops and sends it again in [`Event::Leave`].
     pub fn phase(&self, name: &'a str) -> Phase<'a> {
-        self.open(name, true)
+        self.guard(name, self.enter(name))
     }
 
     /// The same, recorded only when [`Self::is_detailed`], and inert
     /// otherwise: no clock read, no allocation, no event, and the guard's inner
     /// `Progress` stays at this depth, because no phase was opened.
     pub fn detail_phase(&self, name: &'a str) -> Phase<'a> {
+        self.guard(name, self.enter_detail(name))
+    }
+
+    fn guard(&self, name: &'a str, open: OpenPhase) -> Phase<'a> {
+        Phase {
+            inner: self.at(open.position()),
+            name,
+            open,
+        }
+    }
+
+    /// Open a phase as [`Self::phase`] does, emitting its [`Event::Enter`],
+    /// and hand back what closing it needs as a value that borrows nothing.
+    ///
+    /// For a caller that cannot hold a [`Phase`] guard, because the phase
+    /// closes in another call than the one that opened it: the Python
+    /// binding's `Phase` holds one between its `__enter__` and its
+    /// `__exit__`. Close it with [`OpenPhase::leave`]; dropping it instead
+    /// abandons the phase, as [`Phase::cancel`] does. Nested calls report
+    /// through `self.at(open.position())`.
+    ///
+    /// ```
+    /// use sfmtool_progress::{Event, Progress};
+    /// use std::sync::Mutex;
+    ///
+    /// let seen = Mutex::new(Vec::new());
+    /// let sink = |event: Event<'_>| match event {
+    ///     Event::Enter { phase, depth } | Event::Leave { phase, depth, .. } => {
+    ///         seen.lock().unwrap().push((phase.to_string(), depth));
+    ///     }
+    ///     _ => {}
+    /// };
+    /// let progress = Progress::to(&sink);
+    /// let open = progress.enter("solve");
+    /// progress.at(open.position()).phase("round");
+    /// open.leave(&progress, "solve");
+    /// assert_eq!(
+    ///     *seen.lock().unwrap(),
+    ///     [("solve".into(), 0), ("round".into(), 1), ("round".into(), 1), ("solve".into(), 0)]
+    /// );
+    /// ```
+    pub fn enter(&self, name: &str) -> OpenPhase {
+        self.open(name, true)
+    }
+
+    /// [`Self::enter`] as [`Self::detail_phase`] opens: recorded only when
+    /// [`Self::is_detailed`], and inert otherwise.
+    pub fn enter_detail(&self, name: &str) -> OpenPhase {
         self.open(name, self.detail)
     }
 
-    fn open(&self, name: &'a str, enabled: bool) -> Phase<'a> {
-        if !enabled || self.sink.is_none() {
-            return Phase {
-                inner: *self,
-                name,
+    fn open(&self, name: &str, enabled: bool) -> OpenPhase {
+        let recording = enabled && self.sink.is_some();
+        if recording {
+            self.emit(Event::Enter {
+                phase: name,
                 depth: self.depth,
-                started: None,
-                note: None,
-                recording: false,
-            };
+            });
         }
-        self.emit(Event::Enter {
-            phase: name,
-            depth: self.depth,
-        });
-        Phase {
-            inner: Progress {
-                depth: self.depth.saturating_add(1),
-                ..*self
-            },
-            name,
-            depth: self.depth,
-            started: Some(Instant::now()),
+        OpenPhase {
+            at: self.position(),
+            started: recording.then(Instant::now),
             note: None,
-            recording: true,
+            recording,
+        }
+    }
+
+    /// Where this `Progress` stands in its operation: its depth and the range
+    /// it owns. Not its sink, its cancel flag or its detail setting.
+    ///
+    /// For a caller that keeps a child's place in a value that borrows
+    /// nothing, and rebuilds the child with [`Self::at`] when it reports.
+    pub fn position(&self) -> Position {
+        Position {
+            depth: self.depth,
+            offset: self.offset,
+            extent: self.extent,
+        }
+    }
+
+    /// The same `Progress`, sink, cancel flag and detail setting, standing at
+    /// `position`.
+    ///
+    /// A [`Position`] comes only from [`Self::position`] or
+    /// [`OpenPhase::position`], so this cannot give a call a range that no
+    /// `Progress` of the operation was given.
+    ///
+    /// ```
+    /// use sfmtool_progress::Progress;
+    ///
+    /// let progress = Progress::none();
+    /// let [_, second] = progress.split([1.0, 1.0]);
+    /// let place = second.position();
+    /// assert_eq!(progress.at(place).position(), place);
+    /// ```
+    pub fn at(self, position: Position) -> Self {
+        Progress {
+            depth: position.depth,
+            offset: position.offset,
+            extent: position.extent,
+            ..self
         }
     }
 
@@ -661,13 +763,7 @@ impl fmt::Debug for Progress<'_> {
 pub struct Phase<'a> {
     inner: Progress<'a>,
     name: &'a str,
-    /// The depth the opening [`Event::Enter`] carried, which is one less than
-    /// `inner`'s whenever this guard is recording. Kept rather than recomputed
-    /// so that a saturated depth still closes what it opened.
-    depth: u8,
-    started: Option<Instant>,
-    note: Option<String>,
-    recording: bool,
+    open: OpenPhase,
 }
 
 impl Phase<'_> {
@@ -678,10 +774,7 @@ impl Phase<'_> {
     /// which does not evaluate its arguments for a phase that is not
     /// recording.
     pub fn note(&mut self, note: fmt::Arguments<'_>) {
-        if !self.recording {
-            return;
-        }
-        self.note = Some(fmt::format(note));
+        self.open.note(note);
     }
 
     /// Whether this guard will record anything at all.
@@ -689,7 +782,7 @@ impl Phase<'_> {
     /// False for a [`Progress::detail_phase`] on a `Progress` whose detail is
     /// off, and false for any phase on a `Progress` with no sink.
     pub fn is_recording(&self) -> bool {
-        self.recording
+        self.open.is_recording()
     }
 
     /// Drop the guard without recording: the phase did not run.
@@ -698,7 +791,95 @@ impl Phase<'_> {
     /// tracking what is open should treat a phase that never closes as one that
     /// was abandoned.
     pub fn cancel(mut self) {
-        self.recording = false;
+        self.open.recording = false;
+    }
+}
+
+/// Where a `Progress` stands in its operation: its depth and the range of the
+/// whole it owns, as [`Progress::position`] reads it and [`Progress::at`]
+/// puts a `Progress` back.
+///
+/// Opaque, so that a position can only come from a `Progress` that stood
+/// there or from the phase it opened ([`OpenPhase::position`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Position {
+    depth: u8,
+    /// Where the range starts within the whole operation's `0..=1`.
+    offset: f32,
+    /// How much of that range is owned.
+    extent: f32,
+}
+
+/// A phase that [`Progress::enter`] opened and that has not closed, holding
+/// what its [`Event::Leave`] needs and borrowing nothing.
+///
+/// What a [`Phase`] guard holds, for a caller that cannot hold the guard
+/// itself because the phase closes in another call than the one that opened
+/// it. [`Self::leave`] closes it; dropping it without that abandons it, as
+/// [`Phase::cancel`] does: no [`Event::Leave`] is sent.
+#[derive(Debug)]
+pub struct OpenPhase {
+    /// The position of the `Progress` that opened it, whose depth the
+    /// opening [`Event::Enter`] carried. Kept rather than recomputed from the
+    /// inner depth so that a saturated depth still closes what it opened.
+    at: Position,
+    started: Option<Instant>,
+    note: Option<String>,
+    recording: bool,
+}
+
+impl OpenPhase {
+    /// Where whatever runs inside the phase reports: one depth deeper over
+    /// the same range, or the opening `Progress`'s own position when the
+    /// phase is not recording, since no phase was opened.
+    pub fn position(&self) -> Position {
+        if self.recording {
+            Position {
+                depth: self.at.depth.saturating_add(1),
+                ..self.at
+            }
+        } else {
+            self.at
+        }
+    }
+
+    /// Say what this phase did, as [`Phase::note`] does.
+    pub fn note(&mut self, note: fmt::Arguments<'_>) {
+        if !self.recording {
+            return;
+        }
+        self.note = Some(fmt::format(note));
+    }
+
+    /// Whether it will record anything at all, as [`Phase::is_recording`]
+    /// says.
+    pub fn is_recording(&self) -> bool {
+        self.recording
+    }
+
+    /// Close the phase, sending its [`Event::Leave`] with `name`, the depth it
+    /// opened at, the time since it opened and its note, to the sink of
+    /// `progress`, which is the `Progress` that opened it or one reporting to
+    /// the same sink. Nothing when it is not recording.
+    pub fn leave(mut self, progress: &Progress<'_>, name: &str) {
+        self.close(progress, name);
+    }
+
+    /// What [`Self::leave`] and a [`Phase`] guard's `Drop` do: send the
+    /// [`Event::Leave`] once, and record nothing after it.
+    fn close(&mut self, progress: &Progress<'_>, name: &str) {
+        if !std::mem::replace(&mut self.recording, false) {
+            return;
+        }
+        let took = self
+            .started
+            .map_or(Duration::ZERO, |started| started.elapsed());
+        progress.emit(Event::Leave {
+            phase: name,
+            depth: self.at.depth,
+            took,
+            note: self.note.as_deref(),
+        });
     }
 }
 
@@ -712,18 +893,7 @@ impl<'a> std::ops::Deref for Phase<'a> {
 
 impl Drop for Phase<'_> {
     fn drop(&mut self) {
-        if !self.recording {
-            return;
-        }
-        let took = self
-            .started
-            .map_or(Duration::ZERO, |started| started.elapsed());
-        self.inner.emit(Event::Leave {
-            phase: self.name,
-            depth: self.depth,
-            took,
-            note: self.note.as_deref(),
-        });
+        self.open.close(&self.inner, self.name);
     }
 }
 
@@ -731,9 +901,9 @@ impl fmt::Debug for Phase<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Phase")
             .field("name", &self.name)
-            .field("depth", &self.depth)
-            .field("recording", &self.recording)
-            .field("note", &self.note)
+            .field("depth", &self.open.at.depth)
+            .field("recording", &self.open.recording)
+            .field("note", &self.open.note)
             .finish()
     }
 }
