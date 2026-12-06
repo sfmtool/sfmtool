@@ -52,6 +52,12 @@ record_phases=True)`, `pairwise_flow_normal(..., record_phases=True)` and
 `masked_plane_normal(..., record_phases=True)` are the bindings that offer it
 ([editable-track.md](core/bench/editable-track.md) § "Python bindings").
 
+A `ProgressCounter` and a `PhaseRecord` each keep part of what a call
+reports, and Python sees nothing else of its `Progress`. A binding of the
+whole `Progress`, with its events delivered to Python while the call runs,
+and replacing both, is proposed in
+[python-progress-amendment.md](drafts/python-progress-amendment.md).
+
 ## The global allocator
 
 The extension sets [`mimalloc`](https://github.com/microsoft/mimalloc) as
