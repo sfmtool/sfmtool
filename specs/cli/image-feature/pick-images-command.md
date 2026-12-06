@@ -620,7 +620,7 @@ output and not a setting of the workspace, reads `Result will be saved to
 named image list 'walk1'`, or, with `--force` and a list of that name
 already in the lists file, `Result will replace named image list 'walk1'`.
 
-Every line after them is built from the dict `pick_images` returns
+Every line after the blank line is built from the dict `pick_images` returns
 ([core/analysis/pick-images.md § The report](../../core/analysis/pick-images.md#the-report)),
 which names frames by their position in their sequence; the command prints
 them as file numbers through the sequences it built. With several sequences,
@@ -895,12 +895,10 @@ the list and the report, and with `--max-density-gain 1` on three of them no pil
 the seoul_bull photographs, whose pilot vote's pool spread is above 0.35; two
 photographs, too few for a vote; a `.camrig` rig covering some of the input
 files, walked as its rig sequence beside an ordinary sequence of the others,
-the starting status naming the pilot
-vote for the ordinary sequence and the `.camrig`'s camera for the rig and then the list the result will be saved
-to, whose
-list `resolve_camrig_for_solve` takes as the rig at its chosen frames
-beside the other chosen images; two `.camrig` rigs, each its own sequence; a
-match
+the starting status naming the pilot vote for the ordinary sequence, the
+`.camrig`'s camera for the rig and then the list the result will be saved to,
+a list `resolve_camrig_for_solve` takes as the rig at its chosen frames beside
+the other chosen images; two `.camrig` rigs, each its own sequence; a match
 floor too large for the binding, refused naming the option, and one below 1,
 a usage error; an invalid output name, and paths given with a list, which are
 usage errors. The JSON report and
