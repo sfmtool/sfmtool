@@ -381,8 +381,8 @@ reads, which they bear on
   the split's range; detail phases record only with detail on; the phase log
   keeps each closed phase with its note and messages and drops an abandoned
   one, and a reading has the phases closed by then and keeps them after
-  another closes; a tapped child reports to its function until it forwards; a silenced
-  child reports nothing and is still cancelled.
+  another closes; a tapped child reports to its function until it forwards;
+  a silenced child reports nothing and is still cancelled.
 - `cancel()` from `on_event` or another thread stops a call, and a cancelled
   `Progress` does not run again; an exception from `on_event` stops the call
   and is raised from it; SIGINT raised during a call, on each path `run` takes
