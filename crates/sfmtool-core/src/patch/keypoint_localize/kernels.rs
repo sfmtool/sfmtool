@@ -735,7 +735,7 @@ pub(super) fn score_cell_masked(
             in_frame.push((k, at));
         }
     }
-    if !(w_in >= super::MIN_WINDOW_COVERAGE * support.total_weight) || w_sq_in <= 0.0 {
+    if w_in < super::MIN_WINDOW_COVERAGE * support.total_weight || w_sq_in <= 0.0 {
         return None;
     }
     let mut sum = 0.0f64;
