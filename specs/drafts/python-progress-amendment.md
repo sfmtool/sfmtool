@@ -2,8 +2,15 @@
 
 **Status:** Draft. Proposes a Python binding of the Rust `Progress` type that
 carries everything the Rust type carries, and a migration that ends with it as
-the only way a binding takes progress. Nothing here is decided; the open
-questions are at the end. Amends
+the only way a binding takes progress. The rule it follows is that Python
+does what Rust does. Decided by the maintainer: `on_event` receives every
+event as a Rust sink would, and the snapshot keeps what the viewer's
+collector keeps; a kernel that reports counts out of order is fixed in Rust;
+the pilot vote's live message and the end report's pilot line both stay;
+detail is set by whoever builds the `Progress`; a cancelled `Progress` is not
+reused; a short call runs on the calling thread; and event names take the
+event's lifetime rather than living for the process. The design is
+otherwise not decided, and three questions are open at the end. Amends
 [gui/operation-progress.md § "Through the Python bindings"](../gui/operation-progress.md#through-the-python-bindings)
 and its non-goal *A Python-visible sink*,
 [python-bindings.md](../python-bindings.md) (the root names, the phase
@@ -263,19 +270,27 @@ class Event:                       # a pyo3 complex enum, one class per variant
 ```
 
 The variants and field names are Rust's `Event`'s, with `took` given in
-seconds as `took_s`, the way `PhaseRecord` gives `duration_s`. Each variant is
-a frozen class with `__match_args__`, so a handler can use `match`. Events are
-owned copies; the Rust event's borrowed text is copied once, in the sink.
+seconds as `took_s`, the way `PhaseRecord` gives `duration_s`. In pyo3 0.30
+(the version `sfmtool-py` uses) a complex enum's struct variant is a class of
+its own, a subclass of `Event`, with a getter per field and a
+`__match_args__` of its field names, so a handler can use `match` with
+keyword or positional patterns and `isinstance(e, Event)` holds for every
+variant. Events are owned copies: the Rust event's borrowed names and text
+are copied once, in the sink. Open question 1 weighs this form against seven
+separate classes.
 
 ### Delivery: a queue the calling thread drains
 
-The Rust sink never calls Python. It appends an owned event to a queue held
-by the `Progress` (a mutex and a condition variable) and updates the
-snapshot and the phase log, all without the GIL. While a binding runs, the
-thread that called it waits on that queue with the GIL released, and wakes
-when events arrive or 50 ms pass. Each time it wakes it takes the GIL once,
-runs Python's signal handlers, and calls `on_event` with every queued event,
-in order. When the run finishes it drains what is left and returns.
+The Rust sink never calls Python. It updates the snapshot and the phase log
+as each event arrives and, when the `Progress` has a handler, appends an
+owned copy of the event to a queue held by the `Progress` (a mutex and a
+condition variable), all without the GIL. While a binding with a handler to
+serve runs, the thread that called it waits on that queue with the GIL
+released, and wakes when events arrive or 50 ms pass. Each time it wakes it
+takes the GIL once, runs Python's signal handlers, and calls `on_event` with
+every queued event, in order. When the run finishes it drains what is left
+and returns. `on_event` receives every event, in the order the sink received
+them, as a Rust sink would; nothing is merged or dropped.
 
 So `on_event` is always called on the thread that called the binding, with
 the GIL held, one event at a time, never from a rayon worker and never
@@ -285,7 +300,9 @@ raises cancels the run and is raised from the binding once the run has
 stopped, as a signal handler's exception is today.
 
 A `Progress` with no `on_event` queues nothing: its snapshot and phase log
-are kept, and that is all. That is what replaces `ProgressCounter`: a
+are kept, and that is all. The sink fills them as the events arrive, on
+whatever thread the call runs, so they are current while the call runs and
+not only when it returns. That is what replaces `ProgressCounter`: a
 background thread that echoes progress every few seconds reads
 `progress.counts["frames"]` or `progress.fraction` instead of
 `counter.value`, and gets the total and unit with it.
@@ -296,12 +313,26 @@ once, on the reporting thread, since that thread holds the GIL already.
 
 ### Detailed phases
 
-`Progress(detailed=True)` turns on detail for the whole operation, and
-`progress.detailed(on)` returns a child with the setting changed, as in Rust.
-A binding runs the Rust function with the detail of the `Progress` it was
-given. This replaces `record_phases=True`: a caller that wants the phases of
-`grown_plane_normal` passes `progress=Progress(detailed=True)` and reads
-`progress.phases()` afterwards.
+In Rust, whoever builds the `Progress` sets its detail with
+`.detailed(on)`, and a kernel reads it with `is_detailed()` or opens
+`detail_phase`s that record only when it is on. The viewer is such a builder:
+its collector builds every operation's `Progress` with
+`Progress::to(sink).detailed(self.detail)`
+([`crates/sfm-explorer/src/progress.rs`](../../crates/sfm-explorer/src/progress.rs)),
+and the Action Log's **Detailed timing** checkbox or the MCP tool
+`set_timing_detail` sets that one switch
+([operation-progress.md § "Turning on detail"](../gui/operation-progress.md#turning-on-detail)).
+Python does the same: whoever builds the `Progress` sets
+`Progress(detailed=...)`, `progress.detailed(on)` returns a child with the
+setting changed, and a binding runs the Rust function with the detail of the
+`Progress` it was given. This replaces `record_phases=True`: a caller that
+wants the phases of `grown_plane_normal` passes
+`progress=Progress(detailed=True)` and reads `progress.phases()` afterwards.
+
+How a user of the command line asks for detail is outside this draft, and is
+decided by the first command that wants it. One shape that matches the
+viewer's single switch is a global `sfm` option that each command passes into
+the `Progress` it builds.
 
 ### The phase log
 
@@ -323,13 +354,17 @@ next check and raises `InterruptedError`, as a cancelled binding does today.
 `check_cancel()` raises `InterruptedError` when the flag is set, for a Python
 loop between binding calls.
 
+A cancelled `Progress` stays cancelled. There is no way to clear the flag,
+as there is none in Rust, where the flag is an `AtomicBool` the caller owns
+and a cancelled operation is over; a caller that wants to run again makes a
+new `Progress`.
+
 Every binding that takes progress runs Python's signal handlers while it
-runs, with or without a `Progress`: the calling thread runs them each time
-it wakes, so at least every 50 ms. A handler that raises
-(`KeyboardInterrupt` for Ctrl+C) sets the cancel flag, and its exception is
-raised from the binding whatever the run returned, as `SignalWatch::finish`
-does today. With `progress=None` the binding makes a private flag, as
-`run_with_progress` does today.
+runs, with or without a `Progress`, as § "Which calls run on a thread of
+their own" says. A handler that raises (`KeyboardInterrupt` for Ctrl+C) sets
+the cancel flag, and its exception is raised from the binding whatever the
+run returned, as `SignalWatch::finish` does today. With `progress=None` the
+binding makes a private flag, as `run_with_progress` does today.
 
 ### Reporting from Python, and passing a child to a binding
 
@@ -356,9 +391,13 @@ two runs by their `cost` values reads them this way.
 ### Example: `sfm pick-images`
 
 The walk opens a phase `pilot vote` for each sequence it votes on and, when
-the vote finishes, emits an info message saying what it found, in the words
-the end report uses today (§ "Steps", step 2, adds both to core). The command
-prints messages as they arrive and the frames read every 10 seconds:
+the vote finishes, emits an info message saying what it found (§ "Steps",
+step 3, adds both to core). The message is worded in Rust and printed while
+the run goes; the end report keeps its own pilot line, worded in Python by
+[`src/sfmtool/_pick_images_report.py`](../../src/sfmtool/_pick_images_report.py)
+from the report the walk returns. Both stay: the message says what happened
+when it happened, and the end report is the summary of the whole run. The
+command prints messages as they arrive and the frames read every 10 seconds:
 
 ```python
 from sfmtool.analysis import pick_images as walk
@@ -420,20 +459,55 @@ let report = crate::progress::run(py, progress.as_deref(), |progress| {
 let report = report.map_err(pick_images_err)?;
 ```
 
-`run` releases the GIL, starts the call on a scoped thread under a Rust
-`Progress` built from the Python object (its sink, its cancel flag, its
-position and its detail), and on the calling thread waits, drains and runs
-signal handlers as § "Delivery" describes, until the call's result arrives. A
-panic on the call's thread is resumed on the calling thread, as
-`refine_normals` and `run_watched` do now. `run` is the one copy of that loop;
-`run_with_progress`, `run_watched`, the loop in `refine_normals` and
+`run` releases the GIL and runs the call under a Rust `Progress` built from
+the Python object (its sink, its cancel flag, its position and its detail),
+either on a scoped thread while the calling thread waits, drains and runs
+signal handlers as § "Delivery" describes, or on the calling thread itself.
+A panic on the call's thread is resumed on the calling thread, as
+`refine_normals` and `run_watched` do now. `run` is the one copy of that
+loop; `run_with_progress`, `run_watched`, the loop in `refine_normals` and
 `SignalWatch` used from a sink all go.
 
-The call runs on a thread of its own even when it is short. `read_tile`
-already does (through `run_watched`), and nothing has shown the thread's
-cost in a profile; if one does, `run` can run the call on the calling thread
-when no `on_event` is set and the call is known to be short, checking signals
-from its events as now.
+### Which calls run on a thread of their own
+
+Starting a thread costs time a short call should not pay, so `run` starts
+one only when the call has something to deliver while it runs:
+
+- **The `Progress` has a handler** (`on_event`, or a tapped child's
+  function). The handler is called on the calling thread during the call,
+  which needs that thread free to wait and drain.
+- **The binding answers Ctrl+C within 50 ms**, which it says by calling
+  `run` with a watch argument rather than by anything the caller passes.
+  These are the bindings that do so today, through `refine_normals`' loop or
+  `run_watched` (`refine_normals`; `PhotographCache.read_level`, `read_tile`,
+  `read_region` and `build_mipmaps`; `check_mipmaps`, `prune_mipmaps`;
+  `ImagePyramidSet.read`), and the patch kernels that gain Ctrl+C in step 5
+  (`refine_cluster_patches`, `localize_keypoints`,
+  `validate_member_coherence`, `refine_keypoints`, `render_bitmaps`,
+  `read_observations`, `select_views`). Their work runs on the rayon pool, so
+  no event they report comes from the main thread, where alone CPython runs
+  signal handlers.
+
+Every other call runs on the calling thread with the GIL released, with
+`progress=None` or with a `Progress` that has no handler. Its snapshot and
+phase log are still filled as events arrive. Its sink runs the signal
+handlers at each event reported from the calling thread, as `pick_images`,
+`upgrade_workspace` and `signals::run_with_progress` do today, and skips
+that at an event from any other thread, where it would take the GIL and run
+no handler. So every call that answers Ctrl+C with `progress=None` today
+still does: `pick_images`, `upgrade_workspace`, `DemoScene`'s three methods,
+`read_texel_agreement`, `render_patch_surfaces`, `to_patch_surfaces` and
+`drop_patch_surfaces` check at each event from the calling thread, and the
+calls in the second list above get their thread whether or not a `Progress`
+is given. `SfmrReconstruction.save`, `find_image_file_hashes` and
+`NamedImageLists.resolve` answer Ctrl+C at events from the calling thread,
+which none of them does today.
+
+A call that runs on the calling thread and is given a handler later, by a
+caller that passes a `Progress` with `on_event`, pays for the thread; that
+caller asked for live delivery. Step 2 measures both paths: the time `run`
+adds to a call that returns at once, on the calling thread and on a scoped
+thread, so the second list can be checked against what the thread costs.
 
 ### What the Python object holds
 
@@ -460,34 +534,93 @@ inside the crate's guarantees:
   cannot widen a range the caller was not given.
 - `Progress::split_weights(&self, weights: &[f32]) -> Vec<Progress<'a>>`,
   with `split` rewritten over it, so the normalisation stays in one place.
-- An owned phase: `Progress::enter(&self, name) -> OpenPhase` and
-  `OpenPhase::leave(self, &Progress)`, where `OpenPhase` holds the name, the
-  depth, the start time, the note and whether it records, and borrows
+- An owned phase: `Progress::enter(&self, name: &str) -> OpenPhase` and
+  `OpenPhase::leave(self, &Progress, name: &str)`, where `OpenPhase` holds
+  the depth, the start time, the note and whether it records, and borrows
   nothing, with `OpenPhase::position(&self) -> Position` for the position
   one depth deeper that the phase's own `Progress` stands at (the same
   position when it is not recording). `Phase`'s `Drop` is rewritten over
-  it. The Python `Phase` holds an `OpenPhase` between `__enter__` and
-  `__exit__`.
+  it, with the name it holds. The Python `Phase` holds an `OpenPhase` and
+  its name, a `String`, between `__enter__` and `__exit__`.
 
-The names a Rust `Progress` takes are `&'static str` (a phase name, a count's
-unit, a value's name). A Python string is not. The binding interns each name
-it is given in a process-wide set and passes the interned `&'static str`, so
-each distinct name is allocated once and kept for the life of the process.
-That is the same contract `&'static str` states in Rust: a name is a
-constant. A name formatted per item (`f"image {i}"`) is a misuse in Python as
-it is in Rust, where it would not compile, and costs one string per distinct
-value; a status message or a note is what a changing name is for.
+These rest on a fourth change, made first (§ "Names that live as long as the
+event").
+
+### Names that live as long as the event
+
+`Event`'s names are `&'static str` today: an `Enter`'s and a `Leave`'s
+`phase`, a `Count`'s `unit` and a `Value`'s `name`, and so are the
+parameters of `Progress::phase`, `detail_phase`, `count` and `value`. A
+Python string is not `'static`, and keeping each name Python gives for the
+life of the process would tie it to the process rather than to the
+`Progress` it was reported through. The proposed change gives the names the
+event's lifetime, as the message text already has: `Event<'a>`'s `phase`,
+`unit` and `name` become `&'a str`. `Progress::phase` and `detail_phase` take
+`name: &'a str`, the lifetime of the `Progress`'s sink, since the `Phase`
+guard holds the name until it drops; `count` and `value` take a `&str` that
+lives for the call. A kernel passes string literals and is unchanged. A name
+from Python lives as long as the call that reports it, or as long as the
+Python `Phase` that holds it.
+
+A sink that keeps a name past the call copies it, as it already copies the
+text. Every sink that keeps one stops compiling until it does, since the
+event's lifetime is shorter than the field it would be stored in, so the
+compiler lists them. A `grep` of the workspace for sinks that match `Enter`,
+`Leave`, `Count` or `Value` finds these that keep a name:
+
+- `sfmtool_progress::PhaseLog`
+  ([`phase_log.rs`](../../crates/sfmtool-progress/src/phase_log.rs)):
+  `LoggedPhase::name` becomes a `String`, one copy per phase entered. Its
+  readers (`PhaseRecord::to_list` in `sfmtool-py`, and two tests in
+  `crates/sfmtool-core/src/bench/tests/reference_view.rs`) read it as a
+  `&str`.
+- The viewer's collector
+  ([`crates/sfm-explorer/src/progress.rs`](../../crates/sfm-explorer/src/progress.rs)):
+  the phase name it keeps for each open and closed phase, the `Count`'s
+  `unit`, and the name in its `Fold` key become `String`s, and its `enter`
+  and `leave` take `&str`. A name is copied once per phase entered; a unit
+  once per count kept.
+- The race of two bundle adjustments
+  ([`crates/sfmtool-core/src/reconstruction/bundle_adjust/race.rs`](../../crates/sfmtool-core/src/reconstruction/bundle_adjust/race.rs)):
+  its `Held` events, which hold a solve's events back before forwarding
+  them, keep the phase, unit and value names as `String`s.
+- The crate's own tests (`crates/sfmtool-progress/src/tests.rs`) and doc
+  tests, and the test sinks elsewhere that push a name into a
+  `Vec<&'static str>`: about twenty test files in `sfmtool-core` and
+  `sfm-explorer` match. Each copies the name or compares it inside the sink.
+
+A sink that only matches a name against a literal (`phase: "render"`,
+`name: COARSEST_PUBLISHED`) or reads it during the call, as most do, is
+unchanged. The cost is one allocation per phase entered or count kept, in the
+collectors that keep them, and none for a sink that keeps nothing.
 
 ### The snapshot
 
-The sink keeps, under the shared mutex: the greatest fraction seen (the
-collector's half of the monotonicity guarantee in
-[operation-progress.md § "Nesting"](../gui/operation-progress.md#nesting),
-that the bar a caller sees never runs backwards), the latest status, the
-latest `(done, total)` for each unit, and the latest value for each name.
-Counts reported from rayon workers can arrive out of order, as in
-`refine_normals`, whose binding keeps the largest count for that reason; see
-the open question on counts.
+Rust's `Progress` keeps nothing: it passes every event to the sink in the
+order it was reported, and what to keep is the collector's choice. The
+snapshot is a collector, and it keeps what the viewer's collector keeps
+([`crates/sfm-explorer/src/progress.rs`](../../crates/sfm-explorer/src/progress.rs),
+its handling of `Event::Count` and `Event::Fraction`): the latest count, and
+the greatest fraction seen, which is the collector's half of the
+monotonicity guarantee the crate's documentation puts on the collector
+([`crates/sfmtool-progress/src/lib.rs`](../../crates/sfmtool-progress/src/lib.rs),
+"Two guarantees, and only one of them lives here";
+[operation-progress.md § "Nesting"](../gui/operation-progress.md#nesting)).
+Under the shared mutex it keeps the greatest fraction, the latest status,
+the latest `(done, total)` for each unit, and the latest value for each name.
+The viewer keeps the latest count for each open stage, for its panel; the
+snapshot keeps it for each unit, since a unit is how a Python caller names
+the count it reads (`progress.counts["frames"]`).
+
+A kernel that reports its counts out of order is fixed in Rust, where the
+counts are made, rather than by a collector that guesses which count is
+current. `PatchCounter` already orders its reports, holding a mutex while it
+reports and dropping a count lower than one already reported.
+`refine_normals`' core loop
+([`crates/sfmtool-core/src/bench/refine_normals.rs`](../../crates/sfmtool-core/src/bench/refine_normals.rs))
+reports from rayon workers with no such ordering, which is why its binding
+keeps the largest count today; it changes to report as `PatchCounter` does,
+in step 4.
 
 ## Why it is shaped this way
 
@@ -594,27 +727,35 @@ message, and the binding's `progress`.
 
 Each step is one pull request, and each leaves the tree consistent.
 
-1. **The type.** `sfmtool-progress` gains `Position`, `split_weights` and
+1. **Names that live as long as the event.** `sfmtool-progress`'s `Event`
+   names become `&'a str`, `Progress::phase` and `detail_phase` take a
+   `&'a str` and `count` and `value` a `&str`, `LoggedPhase::name` becomes a
+   `String`, and the sinks that keep a name copy it (§ "Names that live as
+   long as the event"). No Python change.
+2. **The type.** `sfmtool-progress` gains `Position`, `split_weights` and
    `OpenPhase`. `sfmtool-py` gains `progress.rs` with `PyProgress`, `Phase`,
    `Event`, `LoggedPhase` and `run`, the `sfmtool.progress` module, its
    registration test, its row in python-bindings.md, and tests of delivery
    order, the thread `on_event` runs on, nesting through `split` and `phase`,
    `detailed`, the phase log, `cancel`, an exception from `on_event`, and
    Ctrl+C (through `signal.raise_signal` on the main thread). One test
-   measures event throughput through the queue against a no-op sink. No
-   binding takes it yet; `ProgressCounter` stays.
-2. **`pick_images`, the first user.** The core walk opens `pilot vote` and
+   measures event throughput through the queue against a no-op sink, and one
+   measures the time `run` adds to a call that returns at once, on the
+   calling thread and on a scoped thread. No binding takes it yet;
+   `ProgressCounter` stays.
+3. **`pick_images`, the first user.** The core walk opens `pilot vote` and
    emits the vote's message; the binding takes a `Progress`; `sfm
-   pick-images` prints events and gains the detailed-timing option of the
-   open question below. `ProgressCounter` leaves `pick_images` only.
-3. **The bindings that already run Ctrl+C**, one PR: `refine_normals`, the
-   photograph cache, `upgrade_workspace` and the `run_with_progress` users.
-   `SignalWatch`, `run_with_progress` and `run_watched` go.
-4. **The patch kernels and their core `done` parameters**, one PR:
+   pick-images` prints events as they arrive. `ProgressCounter` leaves
+   `pick_images` only.
+4. **The bindings that already run Ctrl+C**, one PR: `refine_normals`, whose
+   core loop orders its counts as `PatchCounter` does, the photograph cache,
+   `upgrade_workspace` and the `run_with_progress` users. `SignalWatch`,
+   `run_with_progress` and `run_watched` go.
+5. **The patch kernels and their core `done` parameters**, one PR:
    `refine_cluster_patches`, `localize_keypoints`, `validate_member_coherence`,
    `refine_keypoints`, `render_bitmaps`, `read_observations`, `select_views`,
    and `PatchCounter`'s atomic. `_poll_progress` goes.
-5. **The rest and the removals**: `save`, `find_image_file_hashes`,
+6. **The rest and the removals**: `save`, `find_image_file_hashes`,
    `NamedImageLists.resolve`, the three `record_phases` bindings, the Python
    pipeline functions with a print-function `progress`, then
    `ProgressCounter` and `PhaseRecord` themselves, and the standing specs
@@ -622,33 +763,29 @@ Each step is one pull request, and each leaves the tree consistent.
 
 ## Open questions
 
-1. **Counts out of order.** Should the snapshot keep the latest count per
-   unit, the greatest, or the greatest until the total changes? The latest
-   is what a reporter meant if it reports in order, and `PatchCounter` does;
-   `refine_normals`' core loop does not. The draft leans to fixing the
-   reporters that are out of order (as `PatchCounter` already serialises its
-   reports) and keeping the latest.
-2. **The pilot vote's words.** The message text would be formatted in Rust,
-   while the end report's pilot line is formatted in Python
-   (`_pick_images_report.py`). Keep both, or have the end report print the
-   messages the run kept?
-3. **How a command turns detail on.** A per-command `--detailed-timing`
-   option, a global `sfm --detailed-timing`, or an environment variable? None
-   of the commands has one today.
-4. **A `Progress` reused after a cancel.** The cancel flag stays set once a
-   run is cancelled, as Rust's flag does. Should the Python class offer a way
-   to clear it, or should a caller make a new `Progress`?
-5. **`Event` as a pyo3 complex enum.** No `#[pyclass]` enum exists in
-   `sfmtool-py` yet. The alternative is seven separate frozen classes in the
-   module (`EnterEvent`, …), which `match` handles the same way.
-6. **The thread per call.** Is the scoped thread acceptable for the short
-   calls (`read_tile`, `NamedImageLists.resolve`)? `read_tile` pays it today.
-7. **Two Python threads on one `Progress`.** A Python thread that reports
+1. **`Event` as a pyo3 complex enum, or seven classes.** A complex enum
+   (`#[pyclass] enum Event { Enter { .. }, .. }`) mirrors the Rust type
+   variant for variant; `isinstance(e, Event)` holds for every variant, and
+   `match` works with keyword and positional patterns, since pyo3 0.30 gives
+   each struct variant a `__match_args__`. But it would be the first
+   `#[pyclass]` enum in `sfmtool-py`, so the registration tests, the
+   bindings index and any stubs have to learn the shape, and the generated
+   variant classes leave less room for documentation or methods of their own.
+   Seven plain frozen classes (`EnterEvent`, …) are what the crate already
+   makes, each with its own docstring, and `match` works on them too; but
+   they are seven public names with no common base unless one is added, and
+   further from the Rust type. The draft recommends the complex enum, and
+   seven classes if the registration conventions fight it.
+2. **The photograph reads.** `PhotographCache.read_level`, `read_tile` and
+   `read_region` run on a thread of their own today, through `run_watched`,
+   because a read can make a missing mipmap on the rayon pool; a read of a
+   tile already in memory is among the shortest calls in the list. Should
+   they keep the thread, and with it Ctrl+C within 50 ms during a mipmap
+   build, or run on the calling thread and answer Ctrl+C only at events from
+   it? Step 2's measurement of the thread's cost is the evidence.
+3. **Two Python threads on one `Progress`.** A Python thread that reports
    into a `Progress`, or runs a binding under it, while another thread runs a
    binding under it, delivers its events on its own thread, so `on_event`
    can be called from two threads, and out of order with the queued events.
    Should delivery take a per-operation lock, or should a `Progress` refuse
    a second thread?
-8. **Names given by Python.** Is interning, with its bounded leak, acceptable,
-   or should `Event` and `PhaseLog` carry `Cow<'static, str>` names instead,
-   which changes every sink in the viewer and core?
