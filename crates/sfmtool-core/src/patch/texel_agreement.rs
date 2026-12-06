@@ -276,7 +276,7 @@ impl fmt::Display for TexelAgreementError {
             ),
             Self::TooManyViews { views, window } => write!(
                 f,
-                "{views} views over a window of {window} texels give more degrees of freedom                  than a count holds ({})",
+                "{views} views over a window of {window} texels give more degrees of freedom than a count holds ({})",
                 u32::MAX
             ),
             Self::AtInfinity => write!(
