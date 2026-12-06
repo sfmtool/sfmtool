@@ -355,6 +355,12 @@ def test_force_replaces_a_list_in_place(pan_workspace_with_sift: Path):
         ]
     )
     assert result.exit_code == 0, result.output
+    assert (
+        "  frames/pan_%03d.jpg, 100 frames (1-100)\n"
+        "    Local density term camera: a pilot focal vote on its first 30 chosen "
+        "frames, as no .camrig covers its frames\n"
+        "Result will replace named image list 'pan'\n\n" in result.output
+    )
     data = json.loads((workspace / "r.json").read_text())
     (chosen,) = data["chosen_numbers"]
     lists = json.loads(lists_path.read_text())["named_image_lists"]
@@ -867,6 +873,11 @@ def test_the_local_density_term_takes_a_camrig_camera_scaled_or_is_turned_off(
     )
     assert all(s["density"]["essential_split"] for s in walk["steps"])
     assert "Local density by step" in on.output
+    camrig = workspace / "frames" / "cam.camrig"
+    assert (
+        "  frames/pan_%03d.jpg, 30 frames (1-30)\n"
+        f"    Local density term camera: the camera of {camrig}\n" in on.output
+    )
     # The .camrig's camera is used, and no pilot vote runs.
     assert walk["pilot_vote"] is None
     assert "Pilot vote" not in on.output
@@ -875,6 +886,10 @@ def test_the_local_density_term_takes_a_camrig_camera_scaled_or_is_turned_off(
         ["pick-images", "frames", *FAST, "--max-density-gain", "1", "--force"]
     )
     assert off.exit_code == 0, off.output
+    assert (
+        "    Local density term camera: none, as --max-density-gain is 1 turns the "
+        "term off\n" in off.output
+    )
     assert "Local density term: off, --max-density-gain is 1" in off.output
     assert "Local density by step" not in off.output
     for bad in ("0.5", "nan"):
@@ -904,7 +919,20 @@ def test_a_camrig_rig_covering_some_images_walks_them_beside_the_others(
     )
     assert result.exit_code == 0, result.output
     assert "pan.camrig (2 sensors)" in result.output
-    assert "9 image file(s) in 2 sequences" in result.output
+    # Before the walk, the starting status names the camera each sequence's
+    # local density term will measure with, and the list the result goes to.
+    camrig = workspace / "rig" / "pan.camrig"
+    assert (
+        "Given 2 path(s), 9 image file(s) in 2 sequences:\n"
+        "  frames/pan_%03d.jpg, 3 frames (1-3)\n"
+        "    Local density term camera: a pilot focal vote on its first 30 chosen "
+        "frames, as no .camrig covers its frames\n"
+        "  rig/cam_b/pan_%03d.jpg and rig/cam_a/pan_%03d.jpg, 3 rig frames of 2 "
+        "sensors (1-3)\n"
+        f"    Local density term camera: the camera of {camrig}, sensor "
+        "cam_b/pan_%03d.jpg\n"
+        "Result will be saved to named image list 'mixed'\n\n" in result.output
+    )
     data = json.loads((workspace / "r.json").read_text())
     assert [c["sensors"] for c in data["capture"]] == [None, CAMRIG_PATTERNS]
     assert [c["images"][0] for c in data["capture"]] == [

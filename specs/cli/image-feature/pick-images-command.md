@@ -106,7 +106,11 @@ defines `NAME`, `picked` included, with an error naming the file and the list
 and saying to pass `--force` to replace it or `--write-list` with another
 name. So a second run in a workspace that already holds a first run's
 `picked` stops before it reads an image, rather than replacing the first run's
-choice unasked. `NamedImageLists.write_lists` makes the same check
+choice unasked. Before the walk it prints the name of the list its result
+will be saved to, or, with `--force` and a list of that name, that its result
+will replace that list ([Report](#report)), so a run that would write where
+the user did not mean it to can be stopped before the walk.
+`NamedImageLists.write_lists` makes the same check
 again when the file is written, so a list another command added in the
 meantime is refused rather than lost. The output name may be the input list's
 own name only with `--force`; the input is resolved before anything is
@@ -158,10 +162,12 @@ In order, it:
 1. Resolves the input files and finds the workspace.
 2. Loads the workspace file, which refuses a version 1 workspace
    ([workspace.md § A command that uses a workspace requires version 2](../../workspace/workspace.md#a-command-that-uses-a-workspace-requires-version-2)).
-3. Without `--force`, refuses a list name the lists file already defines.
+3. Reads the lists file and, without `--force`, refuses a list name it
+   already defines.
 4. Finds the rigs and cameras, from the `.camrig` files covering the input
    files, groups the files into sequences, each with the camera of its
-   reference sensor, and prints them.
+   reference sensor, and prints them, each with the camera its local density
+   term will measure with, and then the list the result will be saved to.
 5. Calls `sfmtool.analysis.pick_images` with one `CaptureSequence` per
    sequence and its pilot vote at the default, on: with the `sfmtool`
    feature tool, with the workspace's feature options, so that it extracts
@@ -550,7 +556,9 @@ Resolved with `-r NAME`, the list gives exactly the chosen frames' images.
 
 The command prints the workspace, the `.camrig` that defines a rig
 ([Collecting the frames](#collecting-the-frames)), the sequences it
-collected, a walk section per sequence, and the list it wrote. For one
+collected, each with the camera its local density term will measure with,
+the list the result will be saved to, a walk section per sequence, and the
+list it wrote. For one
 sequence:
 
 ```text
@@ -558,7 +566,11 @@ Using workspace: /captures/garden
   Feature tool: sfmtool
 Given 1 path(s), 6120 image file(s) in 1 sequence:
   frames/walk1_%04d.jpg, 6120 frames (1-6120)
+    Local density term camera: a pilot focal vote on its first 30 chosen frames, as no .camrig covers its frames
+Result will be saved to named image list 'walk1'
 
+  ... 675 frames read so far
+  ... 1367 frames read so far
 Walk: target step 10% (band 7-13%), match floor 600
   Chosen: 512 of 6120 frames; read: 2730 frames (2718 extracted, 12 reused)
   Local density term: on, with the pilot vote's pinhole camera, focal 1222.3 px, pool spread 0.124; 61 of 511 steps walked with a gain above 1
@@ -582,7 +594,33 @@ Time on the command's thread:
 Completed in 6m 12.40s
 ```
 
-Every line is built from the dict `pick_images` returns
+The lines down to the blank line after the sequences are printed before the
+walk starts, so a user sees where the list will go and what the term will
+measure with while there is still time to stop the run and start it again
+with other options. The line under each sequence names the camera its local
+density term will measure with ([Cameras](#cameras)): a `.camrig`'s, named as
+the term's line after the walk names it; with no `.camrig` camera,
+`a pilot focal vote on its first 30 chosen frames`, followed by why there is
+none, `as no .camrig covers its frames` or `as /captures/a.camrig covers only
+120 of its 3478 frames`; or, with `--max-density-gain 1`, `none, as
+--max-density-gain is 1 turns the term off`. A rig sequence's reads:
+
+```text
+  rig/cam_a/%04d.jpg and rig/cam_b/%04d.jpg, 1200 rig frames of 2 sensors (1-1200)
+    Local density term camera: the camera of /captures/kp/rig/kp.camrig, sensor cam_a/%04d.jpg
+```
+
+The camera line says what the walk will try. Whether it used the camera, and
+the focal the pilot vote found, are in the term's line after the walk, the
+only place the vote's result is printed: while the walk runs, the binding
+reports only the count of frames read.
+
+The result's line, unindented after the sequences since it is the command's
+output and not a setting of the workspace, reads `Result will be saved to
+named image list 'walk1'`, or, with `--force` and a list of that name
+already in the lists file, `Result will replace named image list 'walk1'`.
+
+Every line after the blank line is built from the dict `pick_images` returns
 ([core/analysis/pick-images.md § The report](../../core/analysis/pick-images.md#the-report)),
 which names frames by their position in their sequence; the command prints
 them as file numbers through the sequences it built. With several sequences,
@@ -828,7 +866,8 @@ that `-r NAME` and `sfm sift -r NAME` resolve to exactly the chosen frames; the
 JSON file and a
 second run that reuses every `.sift` file, replacing the first run's `picked`
 with `--force`; the refusal of a defined name before any image is read, given
-or `picked` by default, and `--force` replacing a list in place; a list with a
+or `picked` by default, and `--force` replacing a list in place, which the
+starting status says the result will do; a list with a
 slice as input, and the input list's own name as output only with `--force`;
 a range narrowing a folder; the seoul_bull
 photographs, whose neighbouring frames match below the floor, every step
@@ -843,8 +882,9 @@ sorts last, written one entry per sensor, whose list
 frames; a single-sensor `.camrig` defining no rig, whether it covers every
 input file or only some; two single-sensor `.camrig` files, each sequence
 walked with the local density term on and its own camera; a `.camrig` camera
-at twice the frames' size, scaled to them, with no pilot vote, a run with
-`--max-density-gain 1`, which turns the term off, and a maximum gain below 1
+at twice the frames' size, scaled to them, named as the sequence's camera
+before the walk, with no pilot vote, a run with
+`--max-density-gain 1`, which turns the term off and says so before the walk, and a maximum gain below 1
 or not a number, refused naming the option; a run with no `.camrig` on the
 pan, whose pilot vote reaches no consensus, and whose term is off saying so;
 seattle_backyard's photographs with no `.camrig`, in a workspace that keeps
@@ -855,9 +895,10 @@ the list and the report, and with `--max-density-gain 1` on three of them no pil
 the seoul_bull photographs, whose pilot vote's pool spread is above 0.35; two
 photographs, too few for a vote; a `.camrig` rig covering some of the input
 files, walked as its rig sequence beside an ordinary sequence of the others,
-whose list `resolve_camrig_for_solve` takes as the rig at its chosen frames
-beside the other chosen images; two `.camrig` rigs, each its own sequence; a
-match
+the starting status naming the pilot vote for the ordinary sequence, the
+`.camrig`'s camera for the rig and then the list the result will be saved to,
+a list `resolve_camrig_for_solve` takes as the rig at its chosen frames beside
+the other chosen images; two `.camrig` rigs, each its own sequence; a match
 floor too large for the binding, refused naming the option, and one below 1,
 a usage error; an invalid output name, and paths given with a list, which are
 usage errors. The JSON report and
@@ -896,7 +937,8 @@ for numbers that run past their padded width and the error for numbers
 padded in ways no one frame field writes, a
 `.camrig` rig's frames, patterns, sensor order and reference sensor's
 camera, the camera of a single-sensor `.camrig` covering all or some of a
-sequence's frames, every error, the list
+sequence's frames and the line naming each one's camera before the walk,
+every error, the list
 entries, a lone chosen frame, a range split in parts, the slice suggestion,
 and the report's walk section: its heading, the frames chosen and read, the swaps, the steps stopped at the match floor and those
 at the next frame among them, a run of the motion table whose steps

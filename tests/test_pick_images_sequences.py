@@ -20,6 +20,7 @@ from sfmtool._pick_images import (
     list_entries,
 )
 from sfmtool._pick_images_report import (
+    density_term_plan_line,
     pilot_source,
     slice_suggestion,
     time_lines,
@@ -179,6 +180,19 @@ def test_a_sequence_takes_the_camera_of_a_camrig_covering_all_its_frames():
     assert b.camera is None
     assert b.camera_source == f"{ROOT / 'b.camrig'} covers only 1 of its 2 frames"
     assert c.camera is None and c.camera_source == "no .camrig covers its frames"
+
+    # Before the walk, each sequence's line names the camera its local
+    # density term will measure with.
+    pilot = "    Local density term camera: a pilot focal vote on its first 30 chosen "
+    assert [density_term_plan_line(s, 3.0) for s in (a, b, c)] == [
+        f"    Local density term camera: the camera of {ROOT / 'a.camrig'}",
+        f"{pilot}frames, as {ROOT / 'b.camrig'} covers only 1 of its 2 frames",
+        f"{pilot}frames, as no .camrig covers its frames",
+    ]
+    assert {density_term_plan_line(s, 1.0) for s in (a, b, c)} == {
+        "    Local density term camera: none, as --max-density-gain is 1 turns the "
+        "term off"
+    }
 
 
 def test_camrig_rig_errors_name_the_files():

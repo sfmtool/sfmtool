@@ -1,7 +1,8 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The text `sfm pick-images` prints from the report `pick_images` returns.
+"""The text `sfm pick-images` prints from the report `pick_images` returns,
+and the line naming each sequence's camera before the walk.
 
 The report names frames by their position in their sequence; every line here
 names them by file number, through the command's sequences. See
@@ -104,6 +105,23 @@ def _vote_source(vote: dict) -> str:
         f"the pilot walk chose {len(vote['frames'])} frames, and a vote needs "
         f"at least {outcome['min_frames']}"
     )
+
+
+def density_term_plan_line(sequence: PickSequence, max_density_gain: float) -> str:
+    """The line printed under a sequence before the walk, naming the camera
+    the local density term will measure with: the `.camrig`'s, or a pilot
+    focal vote's, with why no `.camrig` gives one; or none, with the term
+    off."""
+    if max_density_gain == 1:
+        camera = "none, as --max-density-gain is 1 turns the term off"
+    elif sequence.camera is not None:
+        camera = sequence.camera_source
+    else:
+        camera = (
+            "a pilot focal vote on its first 30 chosen frames, as "
+            f"{sequence.camera_source}"
+        )
+    return f"    Local density term camera: {camera}"
 
 
 def _pilot_line(vote: dict) -> str:
