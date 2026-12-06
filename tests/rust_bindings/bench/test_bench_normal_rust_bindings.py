@@ -1289,7 +1289,10 @@ class TestMaskedPlaneNormal:
         readings to within float rounding (the bench adds the nine cells'
         sums for a tile's ellipse where a writer with the photographs reads
         the whole tile's). Its alpha is 0 exactly at the texels that are
-        excluded or that the reference observation does not see."""
+        excluded or that the reference observation does not see. Point 197,
+        whose measured surface leaves some texels out, so that the bitmap has
+        texels without colour."""
+        point = 197
         _, images = ground_truth
         path = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
         recon = SfmrReconstruction.load(str(path))
@@ -1300,18 +1303,18 @@ class TestMaskedPlaneNormal:
             patch_bitmaps=bitmaps, reference_observations=references
         ).to_patch_surfaces()
         edited = EditedReconstruction(recon)
-        _, track = create_track(Bench(), edited, PAIRWISE_POINT)
+        _, track = create_track(Bench(), edited, point)
         turned, report = masked_plane_normal(track, edited, images)
         assert report["estimate"]["surface"] == "measured"
         committed, done = commit(edited, turned)
         bench, forward, _ = committed.materialize()
         row = int(forward[done["point"]])
         run, _ = refine_normals(
-            recon, images, point_indexes=[PAIRWISE_POINT], method="masked_plane"
+            recon, images, point_indexes=[point], method="masked_plane"
         )
         bitmap = bench.patch_bitmaps[row]
-        np.testing.assert_array_equal(bitmap, run.patch_bitmaps[PAIRWISE_POINT])
-        np.testing.assert_array_equal(bench.colors[row], run.colors[PAIRWISE_POINT])
+        np.testing.assert_array_equal(bitmap, run.patch_bitmaps[point])
+        np.testing.assert_array_equal(bench.colors[row], run.colors[point])
 
         def rows(rec, point):
             first = int(np.searchsorted(rec.track_point_indexes, point))
@@ -1319,7 +1322,7 @@ class TestMaskedPlaneNormal:
             return first, first + count
 
         b0, b1 = rows(bench, row)
-        r0, r1 = rows(run, PAIRWISE_POINT)
+        r0, r1 = rows(run, point)
         ours, theirs = bench.observation_readings, run.observation_readings
         for key, value in ours.items():
             if not isinstance(value, np.ndarray):

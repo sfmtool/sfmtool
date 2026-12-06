@@ -20,10 +20,10 @@ from sfmtool.xform._arg_parser import parse_transform_args
 
 from ..conftest import SEOUL_BULL_DIR
 
-# Point 2 of the v02 ground truth, which the masked-plane normal turns and
-# measures a surface for (as the binding's own test shows), and point 264,
-# its one point at infinity, which the step skips.
-_POINTS = [2, 264]
+# Point 197 of the v02 ground truth, which the masked-plane normal turns and
+# measures a surface for that leaves some texels of its bitmap without
+# colour, and point 264, its one point at infinity, which the step skips.
+_POINTS = [197, 264]
 
 
 def test_the_steps_parse_and_take_no_value():
@@ -39,7 +39,7 @@ def test_the_steps_parse_and_take_no_value():
 
 @pytest.fixture
 def two_points(tmp_path):
-    """Points 2 and 264 of seoul_bull's v02 ground truth, saved under
+    """Points 197 and 264 of seoul_bull's v02 ground truth, saved under
     ``tmp_path``; the saved file resolves its workspace, and so its
     photographs, in ``test-data``, which nothing here writes."""
     recon = SfmrReconstruction.load(

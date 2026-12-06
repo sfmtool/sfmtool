@@ -1,0 +1,663 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Which texels of the measured surface are included, decided by whether
+//! the views agree there: `specs/core/bench/masked-plane-normal.md`
+//! § "Which texels are the surface".
+//!
+//! The texels the cell surface measured give a **candidate surface**: the
+//! measured component that holds the centre at its heights, the rest of the
+//! patch square at the heights the cells measured there where they did, and
+//! filled from those elsewhere. Every view is rendered through it at the
+//! texel agreement reading's render, and a texel is a member where the views
+//! share structure there past what they share with their renders scrambled
+//! against each other, or where they differ no more than they do at the
+//! texels where they share it. The members are then kept joined to the
+//! measured centre, with links one texel wide cut and small enclosed holes
+//! filled.
+//!
+//! The window sums are `f32`, as the texel agreement reading's are; the
+//! heights and the fill are `f64`, as the rest of the surface's are.
+
+use std::collections::VecDeque;
+
+use nalgebra::Vector3;
+
+use sfmtool_sfmr_format::{
+    centre_texels, decode_patch_height, encode_patch_height, PATCH_HEIGHT_EXCLUDED,
+};
+
+use super::super::cells::components;
+use super::{CellSurface, MeasuredRows, SurfaceCells, SurfaceHeights};
+use crate::bench::normal::NormalError;
+use crate::camera::sampler::RegionPool;
+use crate::numeric::quantile;
+use crate::patch::cloud::OrientedPatch;
+use crate::patch::normal_refine::ProjectedImage;
+use crate::patch::texel_agreement::{
+    render_view, RenderError, TexelAgreementOptions, TexelAgreementView, ViewRender,
+};
+use crate::progress::Progress;
+
+/// The quantile of the scrambled views' agreement a texel's agreement must
+/// reach for the views to share structure there, and the quantile of the
+/// residuals at the texels where they do that a texel's residual may reach
+/// and still count as no disagreement: the coverage of three σ in one
+/// dimension, as `CENTRE_SLOPE_SIGNIFICANCE` takes it. The conventional 3σ,
+/// not tuned.
+pub(crate) const AGREEMENT_QUANTILE: f64 = 0.9973;
+
+/// The most scrambles of the views' renders the agreement bar is read over
+/// ([`scramble_slots`]): each puts the views in other places on the lattice
+/// of shifts, so that the views' shifts relative to one another differ from
+/// every other scramble's. With four, the bar is about the 6th largest of
+/// 2,304 values at `R = 24` rather than the 2nd of 576. Two views have only
+/// three such placings, so they get three.
+pub(crate) const NULL_DRAWS: usize = 4;
+
+/// The placings [`scramble_slots`] tries for each scramble before it gives
+/// the scramble up as one that would repeat an earlier one.
+const SCRAMBLE_TRIES: u64 = 64;
+
+/// The largest enclosed hole, in texels at `R = 24`, that is filled whatever
+/// the views say; it scales with `R²`, so it is the same share of the patch
+/// at every resolution. Below it a hole's per-view split is the residual's
+/// own noise over one window.
+pub(crate) const SMALL_HOLE_TEXELS_AT_24: f64 = 4.0;
+
+/// The patch side over the side of the square the neck cut opens with: a
+/// link narrower than `R / 12` texels (2 at `R = 24`, so a link one texel
+/// wide) is cut. At least 2 texels.
+pub(crate) const NECK_SQUARE_FRACTION: f64 = 12.0;
+
+/// One image of the point's observations the rows are written for.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ObservedImage {
+    /// The image.
+    pub(crate) image: u32,
+    /// Whether it is the image of the stored bitmap's reference observation.
+    pub(crate) reference: bool,
+    /// Where its photograph shows the patch centre, source-image px.
+    pub(crate) keypoint: Option<[f64; 2]>,
+}
+
+/// The 4-neighbours of texel `i` of an `r × r` grid.
+fn neighbours(i: usize, r: usize) -> impl Iterator<Item = usize> {
+    let (y, x) = (i / r, i % r);
+    [
+        (y > 0).then(|| i - r),
+        (y + 1 < r).then(|| i + r),
+        (x > 0).then(|| i - 1),
+        (x + 1 < r).then(|| i + 1),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// A membrane (harmonic) fill: every texel of `domain` that is not `fixed`
+/// takes the mean of its neighbours in `domain`, solved by successive
+/// over-relaxation with the `fixed` texels holding their heights. A texel of
+/// `domain` that no fixed texel reaches through `domain` is left `NaN`.
+fn membrane_fill(heights: &mut [f64], fixed: &[bool], domain: &[bool], r: usize) {
+    let n = r * r;
+    let mut reached: Vec<bool> = (0..n).map(|i| domain[i] && fixed[i]).collect();
+    let mut stack: Vec<usize> = (0..n).filter(|&i| reached[i]).collect();
+    while let Some(i) = stack.pop() {
+        for q in neighbours(i, r) {
+            if domain[q] && !reached[q] {
+                reached[q] = true;
+                stack.push(q);
+            }
+        }
+    }
+    for i in 0..n {
+        if domain[i] && !fixed[i] {
+            heights[i] = f64::NAN;
+        }
+    }
+    let free: Vec<usize> = (0..n)
+        .filter(|&i| domain[i] && !fixed[i] && reached[i])
+        .collect();
+    if free.is_empty() {
+        return;
+    }
+    // Start from the mean of the fixed texels, then relax at the factor that
+    // is optimal for Laplace's equation on a square of `r` a side.
+    let (sum, count) = (0..n)
+        .filter(|&i| domain[i] && fixed[i])
+        .fold((0.0, 0usize), |(s, c), i| (s + heights[i], c + 1));
+    let start = if count > 0 { sum / count as f64 } else { 0.0 };
+    for &i in &free {
+        heights[i] = start;
+    }
+    let omega = 2.0 / (1.0 + (std::f64::consts::PI / r as f64).sin());
+    for _ in 0..(50 * r) {
+        let mut change: f64 = 0.0;
+        for &i in &free {
+            let (sum, count) = neighbours(i, r)
+                .filter(|&q| domain[q])
+                .fold((0.0, 0usize), |(s, c), q| (s + heights[q], c + 1));
+            let next = heights[i] + omega * (sum / count as f64 - heights[i]);
+            change = change.max((next - heights[i]).abs());
+            heights[i] = next;
+        }
+        if change < 1e-9 {
+            break;
+        }
+    }
+}
+
+/// At each texel, from the views' normalised renders: the residual (the
+/// views' variance about their mean, pooled over the texel's `3 × 3`
+/// window), the between-sample mean square of the views' means over the
+/// window, and how many views see the texel itself. `NaN` where fewer than
+/// two views see the texel.
+fn window_statistics(renders: &[&ViewRender], r: usize) -> (Vec<f32>, Vec<f32>, Vec<u32>) {
+    let texels = r * r;
+    let mut mean = vec![0.0f32; texels];
+    let mut squares = vec![0.0f32; texels];
+    let mut count = vec![0u32; texels];
+    for i in 0..texels {
+        let (mut k, mut sum) = (0u32, 0.0f32);
+        for v in renders.iter().filter(|v| v.seen[i]) {
+            k += 1;
+            sum += v.z[i];
+        }
+        count[i] = k;
+        if k == 0 {
+            continue;
+        }
+        let m = sum / k as f32;
+        mean[i] = m;
+        squares[i] = renders
+            .iter()
+            .filter(|v| v.seen[i])
+            .map(|v| (v.z[i] - m) * (v.z[i] - m))
+            .sum();
+    }
+    let mut within = vec![f32::NAN; texels];
+    let mut between = vec![f32::NAN; texels];
+    for c in 0..texels {
+        if count[c] < 2 {
+            continue;
+        }
+        let (x, y) = (c % r, c / r);
+        let ys = y.saturating_sub(1)..=(y + 1).min(r - 1);
+        let xs = x.saturating_sub(1)..=(x + 1).min(r - 1);
+        let window: Vec<usize> = ys
+            .flat_map(|yy| xs.clone().map(move |xx| yy * r + xx))
+            .filter(|&i| count[i] >= 2)
+            .collect();
+        let (mut ss, mut dof, mut weight, mut weighted) = (0.0f32, 0u32, 0.0f32, 0.0f32);
+        for &i in &window {
+            ss += squares[i];
+            dof += count[i] - 1;
+            weight += count[i] as f32;
+            weighted += count[i] as f32 * mean[i];
+        }
+        within[c] = ss / dof as f32;
+        if window.len() >= 2 {
+            let grand = weighted / weight;
+            let spread: f32 = window
+                .iter()
+                .map(|&i| count[i] as f32 * (mean[i] - grand) * (mean[i] - grand))
+                .sum();
+            between[c] = spread / (window.len() - 1) as f32;
+        }
+    }
+    (within, between, count)
+}
+
+/// A 64-bit mix of `x` (SplitMix64's finaliser), to order the lattice's
+/// slots for a scramble.
+fn mix(x: u64) -> u64 {
+    let x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
+
+/// The lattice the scrambles shift the views on: `g = ⌈√views⌉` slots a
+/// side.
+fn lattice_side(views: usize) -> usize {
+    (views as f64).sqrt().ceil().max(1.0) as usize
+}
+
+/// For each scramble, the slot of the `g × g` lattice ([`lattice_side`])
+/// each of `views` views is shifted to. The first scramble puts view `k` in
+/// slot `k`; each later one puts the views in slots ordered by a fixed mix,
+/// trying [`SCRAMBLE_TRIES`] orders for one whose slots relative to view
+/// `0`'s differ from every earlier scramble's, so that no scramble is a
+/// translation of another, and is left out where none does. At most
+/// [`NULL_DRAWS`] scrambles.
+fn scramble_slots(views: usize) -> Vec<Vec<usize>> {
+    let g = lattice_side(views);
+    let n = g * g;
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    let mut seen: Vec<Vec<(usize, usize)>> = Vec::new();
+    for draw in 0..NULL_DRAWS as u64 {
+        for attempt in 0..SCRAMBLE_TRIES {
+            let mut order: Vec<usize> = (0..n).collect();
+            if draw > 0 || attempt > 0 {
+                let seed = (draw * SCRAMBLE_TRIES + attempt).wrapping_mul(1_000_003);
+                order.sort_by_key(|&s| mix(seed.wrapping_add(s as u64)));
+            }
+            let slots: Vec<usize> = order.into_iter().take(views).collect();
+            let relative: Vec<(usize, usize)> = slots
+                .iter()
+                .map(|&s| {
+                    (
+                        (s % g + g - slots[0] % g) % g,
+                        (s / g + g - slots[0] / g) % g,
+                    )
+                })
+                .collect();
+            if !seen.contains(&relative) {
+                seen.push(relative);
+                out.push(slots);
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// A view's render shifted cyclically to `slot` of a `g × g` lattice of the
+/// grid: by `round(slot_x · R / g)` texels along `x` and as many along `y`
+/// for `slot_y`. Shifted to different slots, two views show at every texel
+/// parts of their renders at least `⌊R / g⌋ − 1` texels apart along one axis
+/// (`R / g` less the rounding to whole texels), and keep their own texture
+/// and spatial correlation. The slot `(0, 0)` leaves a render as it is: what
+/// matters is that no two views are shifted alike, as a turn or flip of the
+/// square would leave its centre lines in place in every view.
+fn scrambled(v: &ViewRender, slot: usize, g: usize, r: usize) -> ViewRender {
+    let texels = r * r;
+    let step = r as f64 / g as f64;
+    let shift = |at: usize| ((at as f64 * step).round() as usize) % r;
+    let (sx, sy) = (shift(slot % g), shift(slot / g));
+    let from = |i: usize| ((i / r + sy) % r) * r + (i % r + sx) % r;
+    ViewRender {
+        z: (0..texels).map(|i| v.z[from(i)]).collect(),
+        seen: (0..texels).map(|i| v.seen[from(i)]).collect(),
+    }
+}
+
+/// The share structure statistic `between / within` at each texel, `NaN`
+/// where it is not read.
+fn shared_structure(renders: &[&ViewRender], r: usize) -> (Vec<f64>, Vec<f64>, Vec<u32>) {
+    let (within, between, count) = window_statistics(renders, r);
+    let f = within
+        .iter()
+        .zip(&between)
+        .map(|(&w, &b)| f64::from(b / w))
+        .map(|f| if f.is_finite() { f } else { f64::NAN })
+        .collect();
+    (f, within.into_iter().map(f64::from).collect(), count)
+}
+
+/// Each texel's membership from the views' renders at the candidate surface:
+/// a texel at least two views see is a member where its shared-structure
+/// statistic reaches the [`AGREEMENT_QUANTILE`] of the same statistic over
+/// the patch with the renders scrambled against each other (the views
+/// agree), or where its residual is at most that quantile of the residuals
+/// at the texels where the views agree (no view differs from the others
+/// more than they do where they agree, as on a texel with no texture). Where
+/// no texel is read, or the views agree at none, the reading says nothing,
+/// and the measured texels are the members.
+fn members(renders: &[&ViewRender], r: usize, measured: &[bool]) -> Vec<bool> {
+    let texels = r * r;
+    let (f, within, count) = shared_structure(renders, r);
+    let g = lattice_side(renders.len());
+    let mut null_f: Vec<f64> = Vec::with_capacity(NULL_DRAWS * texels);
+    for slots in scramble_slots(renders.len()) {
+        let nulls: Vec<ViewRender> = renders
+            .iter()
+            .zip(&slots)
+            .map(|(v, &slot)| scrambled(v, slot, g, r))
+            .collect();
+        let null_refs: Vec<&ViewRender> = nulls.iter().collect();
+        let (f, _, _) = shared_structure(&null_refs, r);
+        null_f.extend(f.into_iter().filter(|f| f.is_finite()));
+    }
+    let readable = |c: usize| count[c] >= 2;
+    if null_f.is_empty() {
+        return measured.to_vec();
+    }
+    let f_bar = quantile(&null_f, AGREEMENT_QUANTILE);
+    let agree: Vec<bool> = (0..texels)
+        .map(|c| readable(c) && f[c].is_finite() && f[c] >= f_bar)
+        .collect();
+    let agreeing: Vec<f64> = (0..texels)
+        .filter(|&c| agree[c] && within[c].is_finite())
+        .map(|c| within[c])
+        .collect();
+    if agreeing.is_empty() {
+        return measured.to_vec();
+    }
+    let w_bar = quantile(&agreeing, AGREEMENT_QUANTILE);
+    (0..texels)
+        .map(|c| readable(c) && (agree[c] || within[c] <= w_bar))
+        .collect()
+}
+
+impl SurfaceCells {
+    /// The point's rows: the texels of `heights` (the cell surface's texels)
+    /// and `extended` (the texels of every cell with a measured height)
+    /// decided by agreement (see the module's documentation), and each
+    /// image's visibility bits on the surface that leaves.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn rows(
+        &self,
+        surface: &CellSurface,
+        heights: SurfaceHeights,
+        extended: Option<SurfaceHeights>,
+        observations: &[ObservedImage],
+        views: &[ProjectedImage<'_>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<MeasuredRows, NormalError> {
+        let r = heights.r;
+        let texels = r * r;
+        let patch_frame = heights.patch_frame.clone();
+        let decode = |codes: &[i8]| -> Vec<f64> {
+            codes
+                .iter()
+                .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
+                .collect()
+        };
+        let measured_h = decode(&heights.codes);
+        let measured: Vec<bool> = measured_h.iter().map(|h| h.is_finite()).collect();
+        let reach_h = extended
+            .as_ref()
+            .map_or_else(|| vec![f64::NAN; texels], |e| decode(&e.codes));
+        let centre: Vec<usize> = centre_texels(r)
+            .into_iter()
+            .map(|(y, x)| y * r + x)
+            .collect();
+        let label = components(&measured, r);
+        let centre_labels: Vec<usize> = centre
+            .iter()
+            .filter(|&&i| measured[i])
+            .map(|&i| label[i])
+            .collect();
+        let anchor: Vec<bool> = (0..texels)
+            .map(|i| label[i] != 0 && centre_labels.contains(&label[i]))
+            .collect();
+
+        // The candidate surface.
+        let mut candidate: Vec<f64> = (0..texels)
+            .map(|i| if anchor[i] { measured_h[i] } else { reach_h[i] })
+            .collect();
+        let held: Vec<bool> = (0..texels).map(|i| candidate[i].is_finite()).collect();
+        membrane_fill(&mut candidate, &held, &vec![true; texels], r);
+
+        // Every view rendered through it where it sees it.
+        let world = texel_world(&patch_frame, r, &candidate);
+        let options = TexelAgreementOptions::default();
+        let mut renders = Vec::with_capacity(observations.len());
+        for o in observations {
+            let Some(view) = views.get(o.image as usize) else {
+                continue;
+            };
+            let agreement_view = TexelAgreementView {
+                view: *view,
+                keypoint: o.keypoint,
+                visible: self.seen_row(&patch_frame, r, &candidate, &world, view),
+            };
+            let render = render_view(
+                &patch_frame,
+                &candidate,
+                &agreement_view,
+                &[0.0],
+                pool,
+                &options,
+                progress,
+            )
+            .map_err(|e| match e {
+                RenderError::Cancelled => NormalError::Cancelled,
+                RenderError::Photograph(e) => NormalError::from(e),
+                // A frame with no normal is no patch frame to measure on.
+                RenderError::NoNormal => NormalError::NoPatchFrame,
+            })?;
+            renders.extend(render);
+        }
+        let rendered: Vec<&ViewRender> = renders.iter().collect();
+        let member = members(&rendered, r, &measured);
+        let kept = keep(&member, &measured, &label, &centre_labels, &centre, r);
+
+        // The heights: a measured texel kept keeps its own; another takes
+        // the cells' height where they measured one, and is filled from its
+        // kept neighbours elsewhere.
+        let own: Vec<bool> = (0..texels).map(|i| kept[i] && measured[i]).collect();
+        let from_cells: Vec<bool> = (0..texels)
+            .map(|i| kept[i] && !measured[i] && reach_h[i].is_finite())
+            .collect();
+        let mut filled: Vec<f64> = (0..texels)
+            .map(|i| {
+                if own[i] {
+                    measured_h[i]
+                } else if from_cells[i] {
+                    reach_h[i]
+                } else {
+                    f64::NAN
+                }
+            })
+            .collect();
+        let held: Vec<bool> = (0..texels).map(|i| own[i] || from_cells[i]).collect();
+        membrane_fill(&mut filled, &held, &kept, r);
+        let codes: Vec<i8> = (0..texels)
+            .map(|i| {
+                if own[i] {
+                    heights.codes[i]
+                } else if let (true, Some(e)) = (from_cells[i], &extended) {
+                    e.codes[i]
+                } else if kept[i] {
+                    // A fill is a mean of codable heights, so it is codable.
+                    encode_patch_height(filled[i]).unwrap_or(PATCH_HEIGHT_EXCLUDED)
+                } else {
+                    PATCH_HEIGHT_EXCLUDED
+                }
+            })
+            .collect();
+        let world = texel_world(&patch_frame, r, &decode(&codes));
+        let cell: Vec<usize> = (0..texels)
+            .map(|i| {
+                if measured[i] {
+                    heights.cell[i]
+                } else {
+                    let g = self.plane.grid(world[i]);
+                    self.nearest_cell(g[0], g[1]).unwrap_or(heights.cell[i])
+                }
+            })
+            .collect();
+        let finished = SurfaceHeights {
+            patch_frame,
+            r,
+            codes,
+            world,
+            cell,
+        };
+        let images: Vec<(u32, bool)> = observations
+            .iter()
+            .map(|o| (o.image, o.reference))
+            .collect();
+        Ok(self.bits(surface, finished, &images, views))
+    }
+}
+
+/// The texels kept of `member`, in order:
+///
+/// 1. **Anchoring.** A member is kept where its nearest measured member,
+///    through members, lies in the measured component that holds the
+///    centre; the measured centre texels are always members, and a centre
+///    texel that was not measured never is. The members joined to the centre
+///    are then the 4-component of the centre.
+/// 2. **Necks** ([`cut_necks`]), every measured centre texel kept through
+///    the cut.
+/// 3. **Small holes.** An excluded region that touches no edge of the square
+///    and holds no centre texel is included where it holds at most
+///    [`SMALL_HOLE_TEXELS_AT_24`] texels at `R = 24`, scaled by `R²`.
+fn keep(
+    member: &[bool],
+    measured: &[bool],
+    label: &[usize],
+    centre_labels: &[usize],
+    centre: &[usize],
+    r: usize,
+) -> Vec<bool> {
+    let texels = r * r;
+    let mut m = member.to_vec();
+    for &i in centre {
+        m[i] = measured[i];
+    }
+    let mut source = vec![0usize; texels];
+    let mut queue = VecDeque::new();
+    for i in 0..texels {
+        if m[i] && measured[i] {
+            source[i] = label[i];
+            queue.push_back(i);
+        }
+    }
+    while let Some(i) = queue.pop_front() {
+        for q in neighbours(i, r) {
+            if m[q] && source[q] == 0 {
+                source[q] = source[i];
+                queue.push_back(q);
+            }
+        }
+    }
+    let anchored: Vec<bool> = (0..texels)
+        .map(|i| m[i] && source[i] != 0 && centre_labels.contains(&source[i]))
+        .collect();
+    let mut kept = cut_necks(&component_of(&anchored, centre, r), centre, r);
+    // The cut keeps every measured centre texel, which may meet the rest
+    // only at a corner or by a link one texel wide: the stored surface's
+    // centre texels must keep the heights whose mean is `0`.
+    for &i in centre {
+        if measured[i] {
+            kept[i] = true;
+        }
+    }
+
+    let side = r as f64 / 24.0;
+    let largest = (SMALL_HOLE_TEXELS_AT_24 * side * side).round() as usize;
+    let outside: Vec<bool> = kept.iter().map(|k| !k).collect();
+    let holes = components(&outside, r);
+    let mut regions: Vec<Vec<usize>> = Vec::new();
+    for (i, &l) in holes.iter().enumerate() {
+        if l == 0 {
+            continue;
+        }
+        if regions.len() < l {
+            regions.resize_with(l, Vec::new);
+        }
+        regions[l - 1].push(i);
+    }
+    for region in regions {
+        let on_edge = region.iter().any(|&i| {
+            let (y, x) = (i / r, i % r);
+            y == 0 || x == 0 || y + 1 == r || x + 1 == r
+        });
+        let holds_centre = region.iter().any(|i| centre.contains(i));
+        if !on_edge && !holds_centre && region.len() <= largest {
+            for i in region {
+                kept[i] = true;
+            }
+        }
+    }
+    kept
+}
+
+/// The 4-component of `mask` that holds a centre texel.
+fn component_of(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
+    let label = components(mask, r);
+    let labels: Vec<usize> = centre
+        .iter()
+        .filter(|&&i| mask[i])
+        .map(|&i| label[i])
+        .collect();
+    label
+        .iter()
+        .map(|l| *l != 0 && labels.contains(l))
+        .collect()
+}
+
+/// Opening by reconstruction: the union of the `s × s` squares that lie
+/// inside `mask` (`s` the patch side over [`NECK_SQUARE_FRACTION`], at least
+/// 2), its piece that holds a centre texel, and every texel of `mask` within
+/// `⌊s / 2⌋` steps of that piece through `mask`, so the rim and corners stay
+/// and a link narrower than `s` texels is cut. Where no square holds a
+/// centre texel, `mask` as it is.
+fn cut_necks(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
+    let s = ((r as f64 / NECK_SQUARE_FRACTION).round() as usize).max(2);
+    if s > r {
+        return mask.to_vec();
+    }
+    let texels = r * r;
+    let mut opened = vec![false; texels];
+    for y0 in 0..=(r - s) {
+        for x0 in 0..=(r - s) {
+            if (y0..y0 + s).all(|y| (x0..x0 + s).all(|x| mask[y * r + x])) {
+                for y in y0..y0 + s {
+                    for x in x0..x0 + s {
+                        opened[y * r + x] = true;
+                    }
+                }
+            }
+        }
+    }
+    let core = component_of(&opened, centre, r);
+    if !core.iter().any(|&b| b) {
+        return mask.to_vec();
+    }
+    let reach = s / 2;
+    let mut dist = vec![usize::MAX; texels];
+    let mut queue = VecDeque::new();
+    for i in 0..texels {
+        if core[i] {
+            dist[i] = 0;
+            queue.push_back(i);
+        }
+    }
+    while let Some(i) = queue.pop_front() {
+        if dist[i] >= reach {
+            continue;
+        }
+        for q in neighbours(i, r) {
+            if mask[q] && dist[q] == usize::MAX {
+                dist[q] = dist[i] + 1;
+                queue.push_back(q);
+            }
+        }
+    }
+    let kept: Vec<bool> = (0..texels).map(|i| dist[i] != usize::MAX).collect();
+    component_of(&kept, centre, r)
+}
+
+/// Each texel's place in the world at `heights` (half-extents along
+/// `patch_frame`'s normal; its plane where a height is `NaN`).
+fn texel_world(patch_frame: &OrientedPatch, r: usize, heights: &[f64]) -> Vec<Vector3<f64>> {
+    let c = patch_frame.center.coords;
+    let (u, v, nf, e) = (
+        patch_frame.u_axis,
+        patch_frame.v_axis,
+        patch_frame.normal(),
+        patch_frame.half_extent[0],
+    );
+    (0..r * r)
+        .map(|i| {
+            let (x, y) = (i % r, i / r);
+            let s = (2 * x + 1) as f64 / r as f64 - 1.0;
+            let t = 1.0 - (2 * y + 1) as f64 / r as f64;
+            let h = if heights[i].is_finite() {
+                heights[i]
+            } else {
+                0.0
+            };
+            c + (u * s + v * t + nf * h) * e
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

@@ -233,6 +233,102 @@ fn a_plane_is_measured_flat_and_seen_whole_by_every_view() {
     assert!(valid, "{errors:?}");
 }
 
+/// Where a ray from `c` along `d` meets the plane through `WORLD` facing `n`,
+/// in the coordinates of [`basis`]`(n)`, world units from `WORLD`.
+fn plane_coordinates(n: Vector3<f64>, c: [f64; 3], d: [f64; 3]) -> Option<[f64; 2]> {
+    let (e1, e2) = basis(n);
+    let (cv, dv) = (Vector3::from(c), Vector3::from(d));
+    super::pairwise_flow_normal::meet(cv, dv, n).map(|t| {
+        let p = cv + dv * t - WORLD.coords;
+        [p.dot(&e1), p.dot(&e2)]
+    })
+}
+
+/// `surface` with two kinds of region laid over it, placed by where a ray
+/// meets the plane through `WORLD` facing `n`: over `disagreeing` each camera
+/// sees the texture shifted by its own amount, as where something off the
+/// surface stands in front of it, and over `flat` there is no texture.
+fn with_regions(
+    surface: impl Fn([f64; 3], [f64; 3]) -> f64,
+    n: Vector3<f64>,
+    disagreeing: impl Fn([f64; 2]) -> bool,
+    flat: impl Fn([f64; 2]) -> bool,
+) -> impl Fn([f64; 3], [f64; 3]) -> f64 {
+    move |c, d| match plane_coordinates(n, c, d) {
+        Some(q) if disagreeing(q) => {
+            let shift = 0.2 * (c[0] + 2.0 * c[1]);
+            128.0
+                + texture(q[0] + shift, q[1] - shift, 30.0, 1.0)
+                + super::pairwise_flow_normal::grain(c, d, 2.0)
+        }
+        Some(q) if flat(q) => 128.0 + super::pairwise_flow_normal::grain(c, d, 2.0),
+        _ => surface(c, d),
+    }
+}
+
+/// The corner of the patch square past 0.4 of its half-extent along both of
+/// [`basis`]'s axes, about a 7-texel square at 24 texels a side.
+fn far_corner(q: [f64; 2]) -> bool {
+    q[0] > 0.4 * HALF && q[1] > 0.4 * HALF
+}
+
+/// The band of the patch square past 0.6 of its half-extent the other way
+/// along [`basis`]'s first axis, about 5 texels wide at 24 a side.
+fn near_band(q: [f64; 2]) -> bool {
+    q[0] < -0.6 * HALF
+}
+
+/// A textured plane with a corner the four views disagree over and a band
+/// with no texture: membership by agreement leaves the corner out and keeps
+/// the band, where the cells, which measure no height on a band with no
+/// texture, would leave it out; the rest of the square is included.
+#[test]
+fn a_region_the_views_disagree_over_is_left_out_and_one_with_no_texture_kept() {
+    let n = truth();
+    let scene = Scene::looking_at(
+        &four_views(),
+        WORLD,
+        camera(),
+        with_regions(
+            super::pairwise_flow_normal::plane(n, 30.0, 2.0),
+            n,
+            far_corner,
+            near_band,
+        ),
+    );
+    let measured = measure(&scene, n, Some(3), false);
+    let r = (measured.codes.len() as f64).sqrt() as usize;
+    let (e1, e2) = basis(n);
+    let included = measured.included();
+    // Texels clearly inside a region: a texel's width from its edge.
+    let texel = 2.0 * HALF / r as f64;
+    let (mut corner, mut band, mut rest) = ([0, 0], [0, 0], [0, 0]);
+    for (i, &inc) in included.iter().enumerate() {
+        let s = (2 * (i % r) + 1) as f64 / r as f64 - 1.0;
+        let t = 1.0 - (2 * (i / r) + 1) as f64 / r as f64;
+        let p = measured.u * s + measured.v * t;
+        let q = [p.dot(&e1), p.dot(&e2)];
+        let tally = if far_corner([q[0] - texel, q[1] - texel]) {
+            &mut corner
+        } else if near_band([q[0] + texel, q[1]]) {
+            &mut band
+        } else if !far_corner([q[0] + texel, q[1] + texel]) && !near_band([q[0] - texel, q[1]]) {
+            &mut rest
+        } else {
+            continue;
+        };
+        tally[usize::from(inc)] += 1;
+    }
+    let share = |t: [usize; 2]| t[1] as f64 / (t[0] + t[1]) as f64;
+    assert!(corner[0] + corner[1] >= 16, "{corner:?}");
+    assert!(band[0] + band[1] >= 48, "{band:?}");
+    // A texel at the corner's inner edge reads a window that reaches onto
+    // the surface around it, which the views agree on.
+    assert!(share(corner) < 0.3, "corner {corner:?}");
+    assert!(share(band) > 0.9, "band {band:?}");
+    assert!(share(rest) > 0.95, "rest {rest:?}");
+}
+
 /// A roof through `WORLD`: height `-slope · |p · a|` along `n`, `a` the first
 /// of [`basis`]`(n)`.
 fn roof(n: Vector3<f64>, slope: f64) -> impl Fn([f64; 3], [f64; 3]) -> f64 {
@@ -847,10 +943,18 @@ fn the_visibility_bits_follow_the_observations() {
 
 // ---- Each render path through the surface --------------------------------
 
-/// The roof scene of [`the_bench_commits_the_surface_refine_normals_stores`].
+/// The roof scene of [`the_bench_commits_the_surface_refine_normals_stores`]
+/// with a corner the views disagree over ([`far_corner`]), so that its
+/// measured surface leaves texels out.
 fn roof_scene() -> Scene {
     let slope = 15f64.to_radians().tan();
-    Scene::looking_at(&four_views(), WORLD, camera(), roof(truth(), slope))
+    let n = truth();
+    Scene::looking_at(
+        &four_views(),
+        WORLD,
+        camera(),
+        with_regions(roof(n, slope), n, far_corner, |_| false),
+    )
 }
 
 /// The roof's value with patch bitmaps and patch surfaces, and the track of
