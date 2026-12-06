@@ -11,7 +11,10 @@ enum; the pilot vote's live message and the end report's pilot line both
 stay; detail is set by whoever builds the `Progress`; a cancelled `Progress`
 is not reused; a short call runs on the calling thread; and event names take
 the event's lifetime rather than living for the process. The design is
-otherwise not decided, and one question is open at the end. Amends
+otherwise not decided, and one question is open at the end. Step 1 of the
+[steps](#steps) is built: event names take the event's lifetime
+([§ "Names that live as long as the event"](#names-that-live-as-long-as-the-event)).
+Amends
 [gui/operation-progress.md § "Through the Python bindings"](../gui/operation-progress.md#through-the-python-bindings)
 and its non-goal *A Python-visible sink*,
 [python-bindings.md](../python-bindings.md) (the root names, the phase
@@ -604,56 +607,51 @@ inside the crate's guarantees:
   it, with the name it holds. The Python `Phase` holds an `OpenPhase` and
   its name, a `String`, between `__enter__` and `__exit__`.
 
-These rest on a fourth change, made first (§ "Names that live as long as the
-event").
+These rest on a fourth change, made first and built (§ "Names that live as
+long as the event").
 
 ### Names that live as long as the event
 
-`Event`'s names are `&'static str` today: an `Enter`'s and a `Leave`'s
-`phase`, a `Count`'s `unit` and a `Value`'s `name`, and so are the
-parameters of `Progress::phase`, `detail_phase`, `count` and `value`. A
-Python string is not `'static`, and keeping each name Python gives for the
-life of the process would tie it to the process rather than to the
-`Progress` it was reported through. The proposed change gives the names the
-event's lifetime, as the message text already has: `Event<'a>`'s `phase`,
-`unit` and `name` become `&'a str`. `Progress::phase` and `detail_phase` take
-`name: &'a str`, the lifetime of the `Progress`'s sink, since the `Phase`
-guard holds the name until it drops; `count` and `value` take a `&str` that
-lives for the call. A kernel passes string literals and is unchanged. A name
+*Built* (step 1), and described in
+[gui/operation-progress.md § "The parameter"](../gui/operation-progress.md#the-parameter).
+`Event`'s names have the event's lifetime, as the message text has: an
+`Enter`'s and a `Leave`'s `phase`, a `Count`'s `unit` and a `Value`'s `name`
+are `&'a str`. `Progress::phase` and `detail_phase` take `name: &'a str`, the
+lifetime of the `Progress`'s sink, since the `Phase` guard holds the name until
+it drops; `count` and `value` take a `&str` that lives for the call. A kernel
+passes string literals and was unchanged. A Python string is not `'static`, and
+keeping each name Python gives for the life of the process would have tied it
+to the process rather than to the `Progress` it was reported through; a name
 from Python lives as long as the call that reports it, or as long as the
 Python `Phase` that holds it.
 
-A sink that keeps a name past the call copies it, as it already copies the
-text. Every sink that keeps one stops compiling until it does, since the
-event's lifetime is shorter than the field it would be stored in, so the
-compiler lists them. A `grep` of the workspace for sinks that match `Enter`,
-`Leave`, `Count` or `Value` finds these that keep a name:
+A sink that keeps a name past the call copies it, as it copies the text. These
+are the sinks that keep one:
 
 - `sfmtool_progress::PhaseLog`
   ([`phase_log.rs`](../../crates/sfmtool-progress/src/phase_log.rs)):
-  `LoggedPhase::name` becomes a `String`, one copy per phase entered. Its
-  readers (`PhaseRecord::to_list` in `sfmtool-py`, and two tests in
-  `crates/sfmtool-core/src/bench/tests/reference_view.rs`) read it as a
-  `&str`.
+  `LoggedPhase::name` is a `String`, one copy per phase entered.
+  `PhaseRecord::to_list` in `sfmtool-py` and the tests in
+  `crates/sfmtool-core/src/bench/tests/reference_view.rs` read it.
 - The viewer's collector
   ([`crates/sfm-explorer/src/progress.rs`](../../crates/sfm-explorer/src/progress.rs)):
-  the phase name it keeps for each open and closed phase, the `Count`'s
-  `unit`, and the name in its `Fold` key become `String`s, and its `enter`
-  and `leave` take `&str`. A name is copied once per phase entered; a unit
-  once per count kept.
+  `Detail::Phase`'s `name` and `Count`'s `unit` are `String`s, and its `enter`
+  and `leave` take `&str`. Its folds are a map from the enclosing row to a map
+  from name to row, so a phase entered again finds its row without copying its
+  name: a name is copied once per phase entered, for the transcript, and twice
+  more the first time a folded row is claimed. A unit is copied twice per
+  count, for the newest count and the stage's count.
 - The race of two bundle adjustments
   ([`crates/sfmtool-core/src/reconstruction/bundle_adjust/race.rs`](../../crates/sfmtool-core/src/reconstruction/bundle_adjust/race.rs)):
   its `Held` events, which hold a solve's events back before forwarding
   them, keep the phase, unit and value names as `String`s.
-- The crate's own tests (`crates/sfmtool-progress/src/tests.rs`) and doc
-  tests, and the test sinks elsewhere that push a name into a
-  `Vec<&'static str>`: about twenty test files in `sfmtool-core` and
-  `sfm-explorer` match. Each copies the name or compares it inside the sink.
+- The crate's own tests and doc tests, and the test sinks in `sfmtool-core`
+  and `sfm-explorer` that kept a name: each keeps a `String` or compares the
+  name inside the sink.
 
 A sink that only matches a name against a literal (`phase: "render"`,
 `name: COARSEST_PUBLISHED`) or reads it during the call, as most do, is
-unchanged. The cost is one allocation per phase entered or count kept, in the
-collectors that keep them, and none for a sink that keeps nothing.
+unchanged, and copies nothing.
 
 ### The collector
 
@@ -820,7 +818,7 @@ Each step is one pull request, and each leaves the tree consistent.
    names become `&'a str`, `Progress::phase` and `detail_phase` take a
    `&'a str` and `count` and `value` a `&str`, `LoggedPhase::name` becomes a
    `String`, and the sinks that keep a name copy it (§ "Names that live as
-   long as the event"). No Python change.
+   long as the event"). No Python change. *Built.*
 2. **The type.** `sfmtool-progress` gains `Position`, `split_weights` and
    `OpenPhase`. `sfmtool-py` gains `progress.rs` with `PyProgress`, `Phase`,
    `Event`, `Collected`, `Count`, `StageCount`, `LoggedPhase` and `run`, the

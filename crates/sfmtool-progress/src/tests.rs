@@ -14,12 +14,12 @@ use std::sync::Mutex;
 /// for the duration of the sink call.
 #[derive(Debug, Clone, PartialEq)]
 enum Owned {
-    Enter(&'static str, u8),
-    Leave(&'static str, u8, Option<String>),
+    Enter(String, u8),
+    Leave(String, u8, Option<String>),
     Message(Level, u8, String),
-    Count(u64, Option<u64>, &'static str),
+    Count(u64, Option<u64>, String),
     Fraction(f32),
-    Value(&'static str, f64),
+    Value(String, f64),
 }
 
 /// Somewhere for events to land, shaped like the collector the viewer will
@@ -37,14 +37,14 @@ impl Collector {
 
     fn push(&self, event: Event<'_>) {
         let owned = match event {
-            Event::Enter { phase, depth } => Owned::Enter(phase, depth),
+            Event::Enter { phase, depth } => Owned::Enter(phase.to_string(), depth),
             Event::Leave {
                 phase, depth, note, ..
-            } => Owned::Leave(phase, depth, note.map(str::to_string)),
+            } => Owned::Leave(phase.to_string(), depth, note.map(str::to_string)),
             Event::Message { level, depth, text } => Owned::Message(level, depth, text.to_string()),
-            Event::Count { done, total, unit } => Owned::Count(done, total, unit),
+            Event::Count { done, total, unit } => Owned::Count(done, total, unit.to_string()),
             Event::Fraction { of_whole } => Owned::Fraction(of_whole),
-            Event::Value { name, value } => Owned::Value(name, value),
+            Event::Value { name, value } => Owned::Value(name.to_string(), value),
             Event::Status { text } => {
                 *self.status.lock().unwrap() = Some(text.to_string());
                 return;
@@ -151,14 +151,14 @@ fn nested_phases_enter_and_leave_in_order_at_their_own_depths() {
     assert_eq!(
         collector.events(),
         vec![
-            Owned::Enter("solve", 0),
+            Owned::Enter("solve".into(), 0),
             Owned::Message(Level::Info, 1, "85 images".to_string()),
-            Owned::Enter("linearise", 1),
+            Owned::Enter("linearise".into(), 1),
             Owned::Message(Level::Info, 2, "12 blocks".to_string()),
-            Owned::Leave("linearise", 1, None),
-            Owned::Enter("row map", 1),
-            Owned::Leave("row map", 1, None),
-            Owned::Leave("solve", 0, None),
+            Owned::Leave("linearise".into(), 1, None),
+            Owned::Enter("row map".into(), 1),
+            Owned::Leave("row map".into(), 1, None),
+            Owned::Leave("solve".into(), 0, None),
             Owned::Message(Level::Info, 0, "done".to_string()),
         ]
     );
@@ -231,10 +231,10 @@ fn a_note_reaches_its_own_leave_and_nowhere_else() {
     assert_eq!(
         collector.events(),
         vec![
-            Owned::Enter("patch atlas", 0),
-            Owned::Enter("thumbnails", 1),
-            Owned::Leave("thumbnails", 1, None),
-            Owned::Leave("patch atlas", 0, Some("46231 tiles".to_string())),
+            Owned::Enter("patch atlas".into(), 0),
+            Owned::Enter("thumbnails".into(), 1),
+            Owned::Leave("thumbnails".into(), 1, None),
+            Owned::Leave("patch atlas".into(), 0, Some("46231 tiles".to_string())),
         ]
     );
 }
@@ -254,9 +254,9 @@ fn a_cancelled_phase_emits_no_leave() {
     assert_eq!(
         collector.events(),
         vec![
-            Owned::Enter("kept", 0),
-            Owned::Enter("abandoned", 1),
-            Owned::Leave("kept", 0, None),
+            Owned::Enter("kept".into(), 0),
+            Owned::Enter("abandoned".into(), 1),
+            Owned::Leave("kept".into(), 0, None),
         ]
     );
 }
@@ -307,9 +307,9 @@ fn detail_phase_records_when_detail_is_on() {
     assert_eq!(
         collector.events(),
         vec![
-            Owned::Enter("packing", 0),
+            Owned::Enter("packing".into(), 0),
             Owned::Message(Level::Info, 1, "inside".to_string()),
-            Owned::Leave("packing", 0, Some("46231 tiles".to_string())),
+            Owned::Leave("packing".into(), 0, Some("46231 tiles".to_string())),
         ]
     );
 }
@@ -401,8 +401,8 @@ fn a_note_is_not_built_for_a_phase_that_is_not_recording() {
     assert_eq!(
         collector.events(),
         vec![
-            Owned::Enter("overview", 0),
-            Owned::Leave("overview", 0, Some("17 tiles".to_string())),
+            Owned::Enter("overview".into(), 0),
+            Owned::Leave("overview".into(), 0, Some("17 tiles".to_string())),
         ]
     );
 }
@@ -449,13 +449,45 @@ fn a_value_reaches_the_sink_through_a_phase_and_a_split() {
     assert_eq!(
         collector.events(),
         vec![
-            Owned::Enter("round", 0),
-            Owned::Value("cost", 12.5),
-            Owned::Value("cost", 12.25),
-            Owned::Leave("round", 0, None),
+            Owned::Enter("round".into(), 0),
+            Owned::Value("cost".into(), 12.5),
+            Owned::Value("cost".into(), 12.25),
+            Owned::Leave("round".into(), 0, None),
         ]
     );
     assert_eq!(collector.status(), None);
+}
+
+/// A phase name lives as long as the sink, and a unit or a value name as long
+/// as the call, so names made at run time can be reported, as a binding's
+/// caller makes them.
+#[test]
+fn names_made_at_run_time_are_reported() {
+    let collector = Collector::new();
+    let sink = |event: Event<'_>| collector.push(event);
+    let progress = Progress::to(&sink).detailed(true);
+    let round = format!("round {}", 3);
+    {
+        let phase = progress.phase(&round);
+        let detail = format!("{round} detail");
+        let _inner = phase.detail_phase(&detail);
+        let unit = String::from("tile");
+        phase.count(2, None, &unit);
+        drop(unit);
+        let name = String::from("cost");
+        phase.value(&name, 0.5);
+    }
+    assert_eq!(
+        collector.events(),
+        vec![
+            Owned::Enter("round 3".into(), 0),
+            Owned::Enter("round 3 detail".into(), 1),
+            Owned::Count(2, None, "tile".into()),
+            Owned::Value("cost".into(), 0.5),
+            Owned::Leave("round 3 detail".into(), 1, None),
+            Owned::Leave("round 3".into(), 0, None),
+        ]
+    );
 }
 
 #[test]
@@ -634,10 +666,10 @@ fn a_known_total_moves_the_bar_and_an_unknown_one_does_not() {
     assert_eq!(
         collector.events(),
         vec![
-            Owned::Count(3, Some(4), "image"),
+            Owned::Count(3, Some(4), "image".into()),
             Owned::Fraction(0.875),
-            Owned::Count(9, None, "image"),
-            Owned::Count(1, Some(0), "image"),
+            Owned::Count(9, None, "image".into()),
+            Owned::Count(1, Some(0), "image".into()),
         ]
     );
 }
@@ -749,7 +781,7 @@ fn a_tapped_progress_keeps_its_depth_range_detail_and_cancel_flag() {
     // The tap holds the values back and passes everything else on.
     let held = Mutex::new(Vec::new());
     let tap = |event: Event<'_>| match event {
-        Event::Value { name, value } => held.lock().unwrap().push((name, value)),
+        Event::Value { name, value } => held.lock().unwrap().push((name.to_string(), value)),
         other => outer.forward(other),
     };
     let tapped = outer.tapped(&tap);
@@ -764,7 +796,7 @@ fn a_tapped_progress_keeps_its_depth_range_detail_and_cancel_flag() {
     assert!(tapped.is_cancelled());
     drop(outer);
 
-    assert_eq!(*held.lock().unwrap(), [("cost", 4.0)]);
+    assert_eq!(*held.lock().unwrap(), [("cost".to_string(), 4.0)]);
     assert_eq!(
         collector.boundaries(),
         [

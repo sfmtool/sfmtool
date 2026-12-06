@@ -256,7 +256,7 @@ const BOTH: [RollingShutterScanlines; 2] = [
 ];
 
 /// The phase names opened at any depth, in order, that name a race's solve.
-fn race_phases(collector: &Collector) -> Vec<&'static str> {
+fn race_phases(collector: &Collector) -> Vec<String> {
     collector
         .entered()
         .into_iter()

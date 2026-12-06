@@ -339,13 +339,13 @@ fn collect_texts(shape: &egui::Shape, out: &mut Vec<String>) {
 /// Here rather than in one test module because three of them ask the same
 /// question of three different operations, and a second copy would be a second
 /// answer to keep in step.
-pub(crate) fn phase_rows(detail: &[Detail]) -> Vec<(&'static str, u8, u32)> {
+pub(crate) fn phase_rows(detail: &[Detail]) -> Vec<(&str, u8, u32)> {
     detail
         .iter()
         .filter_map(|row| match row {
             Detail::Phase {
                 name, depth, runs, ..
-            } => Some((*name, *depth, *runs)),
+            } => Some((name.as_str(), *depth, *runs)),
             Detail::Message { .. } => None,
         })
         .collect()

@@ -1327,7 +1327,7 @@ fn many_reports_in_one_frame_are_one_drain() {
         .count()
         .expect("the operation counted");
     assert_eq!(
-        (count.done, count.total, count.unit),
+        (count.done, count.total, count.unit.as_str()),
         (999, Some(1000), "iteration")
     );
 
@@ -1814,7 +1814,7 @@ fn the_bar_is_drawn_only_where_a_count_was_reported() {
     assert_eq!(
         super::panel::bar(&task.collector, &live),
         super::panel::Bar::Unmeasured {
-            phase: Some("gather arrays"),
+            phase: Some("gather arrays".to_string()),
         },
     );
     let texts = painted(&mut state);

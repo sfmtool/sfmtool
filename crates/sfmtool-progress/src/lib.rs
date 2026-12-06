@@ -152,22 +152,23 @@ impl std::error::Error for Cancelled {}
 
 /// One thing a computation said, as the sink sees it.
 ///
-/// The borrowed text is valid only for the duration of the sink call: a
-/// collector that keeps an event owns what it keeps.
+/// The borrowed text and names (a phase's name, a count's unit, a value's
+/// name) are valid only for the duration of the sink call: a collector that
+/// keeps an event, or any of its text, owns what it keeps.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event<'a> {
     /// A phase opened. What a live panel needs to mark the stage that is
     /// running, before it is over.
     Enter {
         /// The name the phase was opened with.
-        phase: &'static str,
+        phase: &'a str,
         /// How deep it sits, counted from 0 at the operation's top.
         depth: u8,
     },
     /// A phase closed, with what it cost.
     Leave {
         /// The name the matching [`Event::Enter`] carried.
-        phase: &'static str,
+        phase: &'a str,
         /// The same depth the matching [`Event::Enter`] carried.
         depth: u8,
         /// Wall time between the guard being made and being dropped.
@@ -198,7 +199,7 @@ pub enum Event<'a> {
         /// How many there are in total, when the caller knows.
         total: Option<u64>,
         /// What is being counted, singular: `"image"`, `"iteration"`.
-        unit: &'static str,
+        unit: &'a str,
     },
     /// Where the bar sits, already mapped out of the reporting call's range
     /// into the whole operation's.
@@ -211,7 +212,7 @@ pub enum Event<'a> {
     /// reported. A collector that compares nothing ignores it.
     Value {
         /// What the number is, as the reporting kernel names it: `"cost"`.
-        name: &'static str,
+        name: &'a str,
         /// The number.
         value: f64,
     },
@@ -236,7 +237,7 @@ pub enum Event<'a> {
 /// let seen = Mutex::new(Vec::new());
 /// let sink = |event: Event<'_>| {
 ///     if let Event::Leave { phase, .. } = event {
-///         seen.lock().unwrap().push(phase);
+///         seen.lock().unwrap().push(phase.to_string());
 ///     }
 /// };
 /// let progress = Progress::to(&sink);
@@ -347,7 +348,7 @@ impl<'a> Progress<'a> {
     /// let seen = Mutex::new(Vec::new());
     /// let sink = |event: Event<'_>| {
     ///     if let Event::Enter { phase, depth } = event {
-    ///         seen.lock().unwrap().push((phase, depth));
+    ///         seen.lock().unwrap().push((phase.to_string(), depth));
     ///     }
     /// };
     /// let progress = Progress::to(&sink);
@@ -363,7 +364,7 @@ impl<'a> Progress<'a> {
     /// tapped.value("cost", 2.5);
     /// let _inner = tapped.phase("inner");
     /// assert_eq!(*costs.lock().unwrap(), [2.5]);
-    /// assert_eq!(*seen.lock().unwrap(), [("outer", 0), ("inner", 1)]);
+    /// assert_eq!(*seen.lock().unwrap(), [("outer".to_string(), 0), ("inner".to_string(), 1)]);
     /// ```
     pub fn tapped<'b>(&self, tap: &'b (dyn Fn(Event<'_>) + Sync)) -> Progress<'b>
     where
@@ -473,7 +474,7 @@ impl<'a> Progress<'a> {
     ///
     /// This is what a loop over many items reports. Splitting a range per item
     /// would be the wrong shape and the wrong cost.
-    pub fn count(&self, done: u64, total: Option<u64>, unit: &'static str) {
+    pub fn count(&self, done: u64, total: Option<u64>, unit: &str) {
         if self.sink.is_none() {
             return;
         }
@@ -505,7 +506,7 @@ impl<'a> Progress<'a> {
     /// report a number it has already computed once per iteration at no
     /// measurable cost. Report only what is computed anyway: the argument is
     /// evaluated whether or not anything listens.
-    pub fn value(&self, name: &'static str, value: f64) {
+    pub fn value(&self, name: &str, value: f64) {
         self.emit(Event::Value { name, value });
     }
 
@@ -585,18 +586,21 @@ impl<'a> Progress<'a> {
     /// every stage of an operation that can exceed a frame should have one, so
     /// that the first question about a surprising number is never
     /// unanswerable.
-    pub fn phase(&self, name: &'static str) -> Phase<'a> {
+    ///
+    /// The name lives as long as this `Progress`'s sink, since the guard
+    /// holds it until it drops and sends it again in [`Event::Leave`].
+    pub fn phase(&self, name: &'a str) -> Phase<'a> {
         self.open(name, true)
     }
 
     /// The same, recorded only when [`Self::is_detailed`], and inert
     /// otherwise: no clock read, no allocation, no event, and the guard's inner
     /// `Progress` stays at this depth, because no phase was opened.
-    pub fn detail_phase(&self, name: &'static str) -> Phase<'a> {
+    pub fn detail_phase(&self, name: &'a str) -> Phase<'a> {
         self.open(name, self.detail)
     }
 
-    fn open(&self, name: &'static str, enabled: bool) -> Phase<'a> {
+    fn open(&self, name: &'a str, enabled: bool) -> Phase<'a> {
         if !enabled || self.sink.is_none() {
             return Phase {
                 inner: *self,
@@ -656,7 +660,7 @@ impl fmt::Debug for Progress<'_> {
 /// [`Phase::note`] was told.
 pub struct Phase<'a> {
     inner: Progress<'a>,
-    name: &'static str,
+    name: &'a str,
     /// The depth the opening [`Event::Enter`] carried, which is one less than
     /// `inner`'s whenever this guard is recording. Kept rather than recomputed
     /// so that a saturated depth still closes what it opened.
@@ -855,7 +859,7 @@ macro_rules! progress_status {
 /// let seen = Mutex::new(Vec::new());
 /// let sink = |event: Event<'_>| {
 ///     if let Event::Leave { phase, note, .. } = event {
-///         seen.lock().unwrap().push((phase, note.map(str::to_string)));
+///         seen.lock().unwrap().push((phase.to_string(), note.map(str::to_string)));
 ///     }
 /// };
 /// let progress = Progress::to(&sink);
@@ -865,7 +869,7 @@ macro_rules! progress_status {
 /// }
 /// assert_eq!(
 ///     *seen.lock().unwrap(),
-///     [("patch atlas", Some("46231 tiles".to_string()))]
+///     [("patch atlas".to_string(), Some("46231 tiles".to_string()))]
 /// );
 /// ```
 #[macro_export]

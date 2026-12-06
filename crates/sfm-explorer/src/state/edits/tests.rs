@@ -3788,7 +3788,7 @@ fn a_race_whose_trailing_solve_is_stopped_says_where_in_the_entry_and_the_breakd
             crate::progress::Detail::Phase { name, note, .. }
                 if name.starts_with("solve with ") =>
             {
-                Some((*name, note.clone()))
+                Some((name.clone(), note.clone()))
             }
             _ => None,
         })

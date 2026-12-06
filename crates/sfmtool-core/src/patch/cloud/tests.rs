@@ -1781,14 +1781,14 @@ fn from_affine_shape_at_depth_refuses_a_bad_depth_or_shape() {
 
 /// Every phase a build left, and every fraction it reported, in the order the
 /// sink saw them.
-fn reported_by_a_build(recon: &SfmrReconstruction) -> (Vec<&'static str>, Vec<f32>) {
+fn reported_by_a_build(recon: &SfmrReconstruction) -> (Vec<String>, Vec<f32>) {
     use crate::progress::Event;
     use std::sync::Mutex;
 
     let left = Mutex::new(Vec::new());
     let fractions = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| match event {
-        Event::Leave { phase, .. } => left.lock().unwrap().push(phase),
+        Event::Leave { phase, .. } => left.lock().unwrap().push(phase.to_string()),
         Event::Fraction { of_whole } => fractions.lock().unwrap().push(of_whole),
         _ => {}
     };

@@ -602,7 +602,7 @@ pub(super) fn phase(name: &'static str, depth: u8, ms: u64) -> Detail {
 /// A phase row as the collector leaves one that ran more than once, with
 /// whatever its runs said at either end.
 fn folded(
-    name: &'static str,
+    name: &str,
     depth: u8,
     ms: u64,
     runs: u32,
@@ -610,7 +610,7 @@ fn folded(
     note_last: Option<&str>,
 ) -> Detail {
     Detail::Phase {
-        name,
+        name: name.to_string(),
         depth,
         took: std::time::Duration::from_millis(ms),
         cpu: None,

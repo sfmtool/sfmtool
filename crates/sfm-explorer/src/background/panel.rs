@@ -276,7 +276,7 @@ pub(crate) enum Bar {
     /// all the panel can honestly say.
     Unmeasured {
         /// The innermost open phase, or `None` before anything has opened one.
-        phase: Option<&'static str>,
+        phase: Option<String>,
     },
 }
 
@@ -294,7 +294,11 @@ pub(crate) fn bar(collector: &Collector, live: &Live) -> Bar {
             count: counts_text(&in_progress(&collector.counts()), true),
         },
         None => Bar::Unmeasured {
-            phase: live.open.last().and_then(|&row| phase_name(live, row)),
+            phase: live
+                .open
+                .last()
+                .and_then(|&row| phase_name(live, row))
+                .map(str::to_string),
         },
     }
 }
@@ -303,7 +307,7 @@ pub(crate) fn bar(collector: &Collector, live: &Live) -> Bar {
 ///
 /// The unit leads because it is singular: a bare `12 iteration` reads as a
 /// typo where `iteration 12` reads as a label.
-fn count_text(count: Count) -> String {
+fn count_text(count: &Count) -> String {
     match count.total {
         Some(total) => format!("{} {}/{total}", count.unit, count.done),
         None => format!("{} {}", count.unit, count.done),
@@ -327,7 +331,7 @@ fn in_progress(counts: &[StageCount]) -> Vec<Count> {
         .iter()
         .enumerate()
         .map(|(at, staged)| {
-            let mut count = staged.count;
+            let mut count = staged.count.clone();
             if at < innermost && staged.under_way {
                 count.done = match count.total {
                     Some(total) => (count.done + 1).min(total),
@@ -344,7 +348,7 @@ fn in_progress(counts: &[StageCount]) -> Vec<Count> {
 /// first is its numbers alone, `round 4/9 · 4/60`, which is the short form the
 /// title line falls back to. `None` where nothing has reported a count.
 fn counts_text(counts: &[Count], units: bool) -> Option<String> {
-    let mut parts = counts.iter().enumerate().map(|(at, &count)| {
+    let mut parts = counts.iter().enumerate().map(|(at, count)| {
         if units || at == 0 {
             count_text(count)
         } else {
@@ -365,7 +369,7 @@ fn counts_text(counts: &[Count], units: bool) -> Option<String> {
 /// always shows, as the one count did before nested counts were drawn: it is
 /// the number a reader watches move.
 fn counts_in(ui: &egui::Ui, counts: &[Count], room: f32) -> Option<String> {
-    let innermost = count_text(*counts.last()?);
+    let innermost = count_text(counts.last()?);
     let fits = |text: &String| text_width(ui, text) <= room * COUNT_SHARE;
     [counts_text(counts, true), counts_text(counts, false)]
         .into_iter()
@@ -375,9 +379,9 @@ fn counts_in(ui: &egui::Ui, counts: &[Count], room: f32) -> Option<String> {
 }
 
 /// The name of the phase at `row`, or `None` where that row is a message.
-fn phase_name(live: &Live, row: usize) -> Option<&'static str> {
+fn phase_name(live: &Live, row: usize) -> Option<&str> {
     match live.rows.get(row) {
-        Some(Detail::Phase { name, .. }) => Some(name),
+        Some(Detail::Phase { name, .. }) => Some(name.as_str()),
         _ => None,
     }
 }

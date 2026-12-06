@@ -469,7 +469,7 @@ fn get_many_keeps_order_and_reports_the_tally() {
     let counts = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| {
         if let Event::Count { done, total, unit } = event {
-            counts.lock().unwrap().push((done, total, unit));
+            counts.lock().unwrap().push((done, total, unit.to_string()));
         }
     };
     let paths: Vec<&Path> = vec![&a, &missing, &b, &c];
@@ -499,7 +499,9 @@ fn get_many_keeps_order_and_reports_the_tally() {
     counts.sort();
     assert_eq!(
         counts,
-        (1..=4).map(|n| (n, Some(4), "images")).collect::<Vec<_>>()
+        (1..=4)
+            .map(|n| (n, Some(4), "images".to_string()))
+            .collect::<Vec<_>>()
     );
 
     // A second call reads nothing.
