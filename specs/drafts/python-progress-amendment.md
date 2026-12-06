@@ -680,9 +680,9 @@ and `Collector::counts`):
   operation when no phase was open) and is dropped when that stage closes,
   so a finished round's iteration count does not stay beside the next
   round's. Where no stage that counted is still open, the list is the newest
-  count alone. `StageCount` is a frozen class with `done`, `total`, `unit`
-  and `under_way`, which is true while a stage is open inside the one that
-  reported the count, as the viewer's `StageCount::under_way` is: a solve
+  count alone. `StageCount` is a frozen class with `count`, a `Count`, and
+  `under_way`, as the viewer's `StageCount` is. `under_way` is true while a
+  stage is open inside the one that reported the count: a solve
   that has counted four rounds and has its fifth open is under way on the
   fifth. It is false for the newest count standing in for a stage that has
   closed.
