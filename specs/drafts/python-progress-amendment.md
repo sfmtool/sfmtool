@@ -550,12 +550,12 @@ thread, so the second list can be checked against what the thread costs.
 
 `Progress<'a>` borrows its sink and its cancel flag, so a Python object
 cannot hold one. The Python `Progress` holds instead an
-`Arc<Shared>`, where `Shared` owns the sink's state (the queue, the
-snapshot, the `PhaseLog`, the handler) and the `AtomicBool` cancel flag,
-plus the position of this child in the operation: its depth, its range, its
-detail, and whether it is silenced or tapped. `run` and each reporting method
-build a `Progress<'_>` that borrows from that `Arc` for the length of the
-call. Children are new Python objects over the same `Arc` with another
+`Arc<Shared>`, where `Shared` owns the sink's state (the snapshot, the
+`PhaseLog`, the handler) and the `AtomicBool` cancel flag, plus the position
+of this child in the operation: its depth, its range, its detail, and whether
+it is silenced or tapped. The queue is not in `Shared`: `run` makes one for
+each binding call (§ "Delivery"). `run` and each reporting method build a
+`Progress<'_>` that borrows from that `Arc` for the length of the call. Children are new Python objects over the same `Arc` with another
 position.
 
 ### What `sfmtool-progress` gains
@@ -660,13 +660,18 @@ and `Collector::counts`):
   and `under_way`, which is true while a stage is open inside the one that
   reported the count, as the viewer's `StageCount::under_way` is: a solve
   that has counted four rounds and has its fifth open is under way on the
-  fifth.
+  fifth. It is false for the newest count standing in for a stage that has
+  closed.
 
 These are the viewer's names for the same two readings
 ([operation-progress.md § "In the viewer"](../gui/operation-progress.md#in-the-viewer)).
 The snapshot does not keep counts by unit, as the viewer does not; a caller
 that wants the counts of one unit keeps them in `on_event`, as the
-pick-images example does.
+pick-images example does. The snapshot is shared by every call and thread
+under one `Progress` and follows the open stages from the `Enter` and
+`Leave` events alone, as the viewer's collector does, so it has the
+collector's limit: when several threads or calls open phases at once, a
+count can be given to the wrong stage.
 
 A kernel that reports its counts out of order is fixed in Rust, where the
 counts are made, rather than by a collector that guesses which count is
@@ -795,8 +800,9 @@ Each step is one pull request, and each leaves the tree consistent.
    module, its registration test, its row in python-bindings.md, and tests
    of delivery order, the thread `on_event` runs on, `count` and `counts()`
    against the viewer collector's readings of the same events, nesting
-   through `split` and `phase`, `detailed`, the phase log, `cancel`, an exception from `on_event`, and
-   Ctrl+C (through `signal.raise_signal` on the main thread). One test
+   through `split` and `phase`, `detailed`, the phase log, `cancel`, an
+   exception from `on_event`, and Ctrl+C (through `signal.raise_signal` on
+   the main thread). One test
    measures event throughput through the queue against a no-op sink, and one
    measures the time `run` adds to a call that returns at once, on the
    calling thread and on a scoped thread. No binding takes it yet;
