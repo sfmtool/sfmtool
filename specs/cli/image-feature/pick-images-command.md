@@ -51,8 +51,7 @@ creates the workspace and the frames first
 |--------|---------|---------|
 | `--write-list NAME` | `picked` | The name of the named image list the chosen frames are written as. |
 | `--force` | off | Replace a list of that name if the workspace already defines one. |
-| `-r/--range` | | A range of file numbers, or the name of a named image list with an optional slice, that narrows the input ([the shared `-r/--range` option](../README.md#the-shared--r--range-option)). |
-| `--named-image-list NAME` | | Read the input frames from this named image list, in place of `PATHS`. |
+| `-r/--range` | | A range of file numbers, or the name of a named image list with an optional slice, that narrows the input; a list's images are read in place of `PATHS` ([the shared `-r/--range` option](../README.md#the-shared--r--range-option)). |
 | `--target-step PERCENT` | `10` | The base target: the step to aim for between two chosen frames, the median feature displacement in percent of the image's long side, before the local density term divides it by its gain. |
 | `--max-density-gain GAIN` | `3` | The most the local density term divides the base target by, where the steps chosen show a near foreground in front of a distant view ([core/analysis/pick-images.md § The local density term](../../core/analysis/pick-images.md#the-local-density-term)). The term measures with the camera of the `.camrig` that covers a sequence's frames, or, with none, the pilot vote's ([Cameras](#cameras)). `1` turns it off and runs no pilot vote. Finite and at least 1. |
 | `--step-band FRACTION` | `0.3` | How far a step may be from the target and still be accepted: within `target × (1 ± FRACTION)`, 7% to 13% at the defaults. |
@@ -80,9 +79,9 @@ a camera, and the pilot is where it comes from; a capture whose camera is
 known gets it from a `.camrig`, which the pilot never overrides.
 
 **Why `--write-list` and not a positional name or `--name`.** On the commands
-that take it, `--named-image-list NAME` names a list to **read**, and this
-command takes that option too, for its input. A bare `--name` beside it would
-leave a reader to guess which of the two names is the output, and a positional
+that take it, `-r NAME` names a list to **read**, and this command takes it
+too, for its input. A bare `--name` would leave a reader to guess whether it
+names the input or the output, and a positional
 name would be confused with `PATHS`. `--write-list` says what it does. A name
 that breaks the list name rule is a usage error before anything is read.
 
@@ -436,11 +435,13 @@ Usage errors, exit status 2, come first, with nothing created:
   the options given and `--new-workspace`. Each is detected by whether it was
   given on the command line, so `--feature-tool sfmtool`, the default, is
   refused too.
-- With it, `--named-image-list`, and a list name in `-r`, are usage errors,
-  since a new workspace has no lists; so are no videos, a range that does not
-  parse, an invalid `--fps`, `--max-frame-size` or `--hdr-exposure`, and the
-  workspace options'
-  own errors (`--dsp` with the `sfmtool` tool, `--quantize-bits 17`, …).
+- With it, these are usage errors too: a list name in `-r`, since a new
+  workspace has no lists, with the note on reading a value as a list when the
+  value has no slice
+  ([the shared `-r/--range` option](../README.md#the-shared--r--range-option));
+  no videos; a range that does not parse; an invalid `--fps`,
+  `--max-frame-size` or `--hdr-exposure`; and the workspace options' own
+  errors (`--dsp` with the `sfmtool` tool, `--quantize-bits 17`, …).
 
 Then `plan_extraction` finds ffmpeg and ffprobe, probes every video and
 applies every check of
@@ -883,9 +884,10 @@ non-empty `DIR`, an image and a missing video refused in one error with
 nothing created; `--hdr-exposure` with the SDR videos refused by the
 extraction's checks, which shows it reaches them, with nothing created; a
 `DIR` inside a workspace refused and not created; the
-usage errors with `--new-workspace` (`--named-image-list`, a list name in
-`-r`, `--dsp` with the `sfmtool` tool, an invalid `--fps`, a `--hdr-exposure`
-of `nan`), with nothing created; and each `--new-workspace` option given
+usage errors with `--new-workspace` (a list name in `-r`, with and without a
+slice; a span with a mistyped step, which is read as a list name and gets the
+suggestion of the stepped span; `--dsp` with the `sfmtool` tool; an invalid
+`--fps`; a `--hdr-exposure` of `nan`), with nothing created; and each `--new-workspace` option given
 without it.
 [test_pick_images_sequences.py](../../../tests/test_pick_images_sequences.py)
 checks the grouping on names alone: folders, names, letter case, `%`,

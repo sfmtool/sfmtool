@@ -1119,7 +1119,6 @@ def _write_camrig_per_sequence(
 def estimate_intrinsics(
     input_path,
     range_expr,
-    named_image_list,
     model_option,
     camrig_path,
     pattern,
@@ -1175,7 +1174,7 @@ def estimate_intrinsics(
 
     from .._sfmtool.geometry import estimate_intrinsics as estimate
 
-    image_selection = parse_image_selection(range_expr, named_image_list)
+    image_selection = parse_image_selection(range_expr)
     vote_options = {
         "seed": seed,
         "draws": draws,

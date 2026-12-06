@@ -67,7 +67,6 @@ IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
 def motion(
     paths,
     range_expr,
-    named_image_list,
     initial_stride,
     min_stride,
     max_stride,
@@ -95,7 +94,7 @@ def motion(
     from ..motion.image_sequence import analyze_image_sequence
     from .._filenames import number_from_filename
 
-    selection = parse_image_selection(range_expr, named_image_list)
+    selection = parse_image_selection(range_expr)
     range_expr = selection.range_expr
     if selection.list_name is not None and paths:
         raise click.UsageError(

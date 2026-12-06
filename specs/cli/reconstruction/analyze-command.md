@@ -41,8 +41,7 @@ algorithms and parameter semantics.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `--range / -r` | string | | Range expression for file numbers, or a named image list's name (only with `--metrics`) |
-| `--named-image-list` | name | | Use only the reconstruction's images that are members of this named image list; with `-r RANGE`, only its members whose frame number is in `RANGE` (only with `--metrics`) |
+| `--range / -r` | string | | Range expression for file numbers, or the name of a named image list, which keeps only the reconstruction's images that are its members; one name with one range keeps the list's members whose frame number is in the range (only with `--metrics`) |
 | `--near-percentile` | float (0–100) | 5.0 | Near depth percentile (only with `--frustum`; must be less than `--far-percentile`) |
 | `--far-percentile` | float (0–100) | 95.0 | Far depth percentile (only with `--frustum`) |
 | `--samples` | int (min 100) | 100 | Monte Carlo samples per frustum pair (only with `--frustum`) |

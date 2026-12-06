@@ -72,8 +72,7 @@ Exactly one is required:
 | `--flow-skip` | int | 5 | Sliding window size for flow matching |
 | `--max-features` | int | | Maximum features per image |
 | `--camera-model` | choice | auto | Camera model to start from: it replaces the model EXIF inference picks, and refits to this model the camera a `.camrig` or `camera_config.json` supplies (see [Camera Intrinsics](#camera-intrinsics)); one of the 11 supported COLMAP model names (`PINHOLE`, `SIMPLE_PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`, `RAD_TAN_THIN_PRISM_FISHEYE`). The same vocabulary is accepted by `match` and `camrig create`. |
-| `--range / -r` | string | | Range expression for file numbers, from the input directories or the images of a `.matches` file; or a named image list's name, optionally with a slice (`'NAME[:30]'`) |
-| `--named-image-list` | name | | Use the images of this named image list of the workspace in place of image paths, or, with a `.matches` file, only the file's images that are among the list's images; with `-r RANGE`, only its members whose frame number is in `RANGE` |
+| `--range / -r` | string | | Range expression for file numbers, from the input directories or the images of a `.matches` file; or the name of a named image list, optionally with a slice (`'NAME[:30]'`), whose images are used in place of image paths, or, with a `.matches` file, which keeps only the file's images that are among the list's images; one name with one range keeps the list's members whose frame number is in the range |
 | `--detect-infinity / --no-detect-infinity` | bool | `true` | Reclassify points whose depth the solve could not pin down as points at infinity (`w = 0`). See [sfmr file format §7](../../formats/sfmr-file-format.md). |
 
 ## Input Modes
@@ -92,8 +91,8 @@ workspace file and sfmtool 0.4.1, the last release that upgrades it
 
 ### From a named image list
 
-With `-r NAME` or `--named-image-list NAME` and no `PATHS`, the images are the
-members of that named image list of the workspace found from the current
+With `-r NAME` and no `PATHS`, the images are the members of that named image
+list of the workspace found from the current
 directory, in the list's order, keeping only the members that are image files;
 a range given with the name narrows the list, and a slice after the name takes
 part of it by position, in the slice's order (`-r 'walk1_sharp[:30]'` is its
@@ -124,7 +123,7 @@ again to match on the workspace's current features. The check is
 [`colmap/db_setup.py`](../../../src/sfmtool/colmap/db_setup.py), which
 `sfm to-colmap-db` and `sfm match --derive-pairs` share.
 
-`-r` and `--named-image-list` choose which of the file's images to solve. The
+`-r` chooses which of the file's images to solve. The
 images left out are not written to the database, and neither is any pair that
 involves one of them; the kept images stay in the file's order.
 
@@ -173,8 +172,8 @@ sorted order of their directory path relative to the deepest directory holding a
 images, then of their pattern. Since no window spans two sequences, the outputs of two
 sequences share no images. The command fails, writing nothing, when the images hold no
 numbered sequence, or when some of them are in none, listing them in sorted order of
-directory and then file name, the first five and a count of the rest; `-r` or
-`--named-image-list` leaves such images out.
+directory and then file name, the first five and a count of the rest; `-r`
+leaves such images out.
 
 `--seq-overlap` cannot be combined with `--output` (each window writes its own
 automatically-named output) or with a `.matches` input file (the windows drive

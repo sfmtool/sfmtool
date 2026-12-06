@@ -35,7 +35,6 @@ _MODE_OPTIONS: dict[str, list[tuple[str, str]]] = {
 _DERIVE_PAIRS_STRAY_OPTIONS: list[tuple[str, str]] = [
     ("max_feature_count", "--max-features"),
     ("range_expr", "--range"),
-    ("named_image_list", "--named-image-list"),
 ]
 
 
@@ -184,7 +183,6 @@ def match(
     max_feature_count,
     output_path,
     range_expr,
-    named_image_list,
     flow_match,
     flow_preset,
     flow_wide_baseline_skip,
@@ -270,7 +268,7 @@ def match(
         _run_derive_pairs_mode(paths, output_path, camera_model)
         return
 
-    selection = parse_image_selection(range_expr, named_image_list)
+    selection = parse_image_selection(range_expr)
     range_expr = selection.range_expr
     if selection.list_name is not None and paths:
         raise click.UsageError(

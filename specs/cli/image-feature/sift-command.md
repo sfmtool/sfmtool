@@ -56,8 +56,7 @@ Exactly one of these is required:
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `--filter-sfm` | path | | Only draw features used in a `.sfmr` reconstruction (with `--draw`) |
-| `--range / -r` | string | | Range expression for file numbers (e.g., `1-100`, `1-100:2`, `5,10,15`), or a named image list's name |
-| `--named-image-list` | name | | Use the images of this named image list of the workspace in place of `PATHS`; with `-r RANGE`, only its members whose frame number is in `RANGE` |
+| `--range / -r` | string | | Range expression for file numbers (e.g., `1-100`, `1-100:2`, `5,10,15`), or the name of a named image list of the workspace, whose images are used in place of `PATHS`; one name with one range keeps the list's members whose frame number is in the range |
 | `--num-threads / -t` | int | -1 (all) | Thread count for extraction (`colmap` and `opencv` only) |
 | `--tool` | `colmap` \| `opencv` \| `sfmtool` | workspace | Use this feature tool instead of the workspace |
 | `--dsp / --no-dsp` | bool | off | Domain size pooling; requires `--tool colmap` |

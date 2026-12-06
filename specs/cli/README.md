@@ -38,7 +38,7 @@ modules.
 A helper that several commands share is a `_`-named module in
 `sfmtool._commands`, so it has no row in `COMMANDS`.
 [`_range_options.py`](../../src/sfmtool/_commands/_range_options.py) holds
-the `-r/--range` and `--named-image-list` options that ten commands share
+the `-r/--range` option that ten commands share
 ([below](#the-shared--r--range-option)), and the `--filter-points` option of
 `sfm to-colmap-bin` and `sfm to-nerfstudio`.
 [`_sfmr_path.py`](../../src/sfmtool/_commands/_sfmr_path.py) provides
@@ -89,7 +89,12 @@ way:
   anything else; one that does not is a usage error giving the parser's
   message and the range syntax with its examples. A range given alone reaches
   the command as the string it was given, so each command's handling of a
-  range is its own.
+  range is its own. After the range syntax, the `-r` help says that a value
+  with a letter is a list name, what a list does in the command and which
+  workspace's lists file defines it (one sentence each for the image-directory,
+  the reconstruction and the `.matches` commands below, which `sfm solve`
+  extends for a `.matches` file), and then how a name and a range combine and
+  what a slice takes.
 - **A slice after the name takes part of the list by position**, with Python's
   list slice syntax and rules: `-r 'walk1[:30]'` is the list's first 30
   images, `-r 'walk1[-30:]'` its last 30 and `-r 'walk1[::3]'` every third
@@ -104,11 +109,8 @@ way:
   characters in bash and zsh, so a value with a slice is quoted. The rules in
   full are in
   [named-image-lists.md § Slices](../workspace/named-image-lists.md#slices).
-- **`--named-image-list NAME`** is the long form for a list, for scripts that
-  want to say which they mean. Its value must be a valid name, and may carry a
-  slice (`--named-image-list 'walk1[:30]'`).
-- **One name and one range may be given together**, as two `-r` options or as
-  `--named-image-list` with one `-r`. The images are then the list's members
+- **One name and one range may be given together**, as two `-r` options, in
+  either order. The images are then the list's members
   whose frame number the range also selects: the range narrows every entry of
   the list, by the number the entry's frame field captures. An entry with no
   frame field has no frame number to narrow, so narrowing a list with such an
@@ -121,14 +123,13 @@ way:
   names it defines, or says the workspace has no lists file. A list name given
   where no workspace is found is an error saying that no workspace was found
   and so no named image lists are defined.
-- **The note on reading a value as a list.** When a `-r` value gave the list,
-  each of those errors and the error for a list given with image paths end
-  with a note saying that the value was read as a named image list, not a
+- **The note on reading a value as a list.** Each of those errors, the error
+  for a list given with image paths and `sfm pick-images`' error for a list
+  given with `--new-workspace` end with a note saying that the value was read as a named image list, not a
   range, because it has a letter in it, and that a range holds only digits,
   `-`, `:` and `,`, with the examples above. So does the error for a `-r`
   value with no `[` that is not a valid name. A value with a slice was meant
-  as a list, and a list given with `--named-image-list` was asked for by name,
-  so their errors carry no note.
+  as a list, so its errors carry no note.
 - **A span with a mistyped step.** A value that is a span followed by `x`,
   `by`, `step`, `every` or `/` and a number, in any case and with or without
   spaces between the parts (`1-10389x10`, `1-100 step 10`, `1-100/10`), is
@@ -194,7 +195,7 @@ sfm solve -i -r walk1_sharp            # the list's images
 sfm sift --extract -r rig_sharp -r 10-20   # the list, narrowed to frames 10-20
 sfm solve -i -r 'walk1_sharp[:30]'     # the list's first 30 images
 sfm solve -g pairs.matches -r 'walk1_sharp[:30]'  # the same 30, from the pairs file
-sfm to-colmap-bin result.sfmr out/ --named-image-list hero_shots
+sfm to-colmap-bin result.sfmr out/ -r hero_shots
 ```
 
 ## Writing a `.sfmr`

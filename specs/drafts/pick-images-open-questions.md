@@ -32,8 +32,8 @@ it does not refuse a capture whose camera moves little, which refused a
 
 - **The output option's name.** The command uses `--write-list NAME`. `--name`
   was the maintainer's example; it reads less clearly beside the input's
-  `--named-image-list`.
-- **Taking `-r` and `--named-image-list` for the input.** The command is one of
+  `-r NAME`.
+- **Taking `-r` for the input.** The command is one of
   the commands of the shared `-r/--range` option, so a list or a range can
   narrow the input. Without them the input would be `PATHS` alone.
 - **An asymmetric band.** ±30% held on every capture, but a short step costs

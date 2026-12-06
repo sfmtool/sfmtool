@@ -30,7 +30,7 @@ from sfmtool.cli import main
 ei = importlib.import_module("sfmtool._commands.estimate_intrinsics")
 
 # No `-r`: the selection `_load_cameras` gets when the command is run plainly.
-_NO_SELECTION = ei.parse_image_selection((), None)
+_NO_SELECTION = ei.parse_image_selection(())
 
 
 # ── Synthetic estimates ───────────────────────────────────────────────────
@@ -1125,7 +1125,7 @@ def test_r_restricts_the_vote_to_the_selected_images(cluster_matches_file: Path)
     assert 0 < direct_starts[-1] < whole_starts[-1]
 
     ((_camera, selection, data),) = ei._load_cameras(
-        cluster_matches_file, ei.parse_image_selection(("front",), None)
+        cluster_matches_file, ei.parse_image_selection(("front",))
     )
     npt.assert_array_equal(np.asarray(selection.cluster_starts), direct_starts)
     assert data["image_names"] == names

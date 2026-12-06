@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! A slice of a named image list by position, Python's `[start:stop:step]`,
-//! and the split of a `-r` or `--named-image-list` value into a list name and
-//! a slice. The rules are in `specs/workspace/named-image-lists.md` §
+//! and the split of a `-r` value that names a list into a list name and a
+//! slice. The rules are in `specs/workspace/named-image-lists.md` §
 //! "Slices".
 
 use std::fmt;
@@ -168,9 +168,9 @@ impl fmt::Display for NamedImageListSlice {
     }
 }
 
-/// Split a `-r` or `--named-image-list` value into the list's name and its
-/// slice: `walk1` is the name `walk1` and no slice, and `walk1[:30]` the
-/// name `walk1` and the slice `[:30]`.
+/// Split a `-r` value that names a list into the list's name and its slice:
+/// `walk1` is the name `walk1` and no slice, and `walk1[:30]` the name
+/// `walk1` and the slice `[:30]`.
 ///
 /// The text before the first `[` is the name, and must be a valid list name
 /// ([`is_named_image_list_name`]); the text from the `[` to the end is the

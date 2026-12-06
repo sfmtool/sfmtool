@@ -27,7 +27,6 @@ def to_colmap_bin(
     input_sfmr: str,
     output_dir: str,
     range_expr: tuple[str, ...],
-    named_image_list: str | None,
     filter_points: bool,
 ):
     """Convert a .sfmr file to COLMAP .bin format.
@@ -59,7 +58,7 @@ def to_colmap_bin(
     input_path = check_sfmr_path(input_sfmr, "Input path")
     output_path = Path(output_dir)
 
-    selection = parse_image_selection(range_expr, named_image_list)
+    selection = parse_image_selection(range_expr)
     validate_range_options(selection, filter_points)
 
     try:

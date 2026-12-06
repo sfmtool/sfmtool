@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""`-r/--range` and `--named-image-list` on the eight commands that take them.
+"""`-r/--range` and the named image lists it names, on the commands that take it.
 
 The image-directory commands (`sift`, `match`, `motion`, `solve`) run in a
 small workspace of six seoul_bull images with a lists file; their expensive
@@ -175,13 +175,10 @@ def test_a_value_with_a_letter_that_is_not_a_name_says_what_a_name_may_contain(
     assert result.exit_code != 0
     assert "--range 'bull_all[5]' is not a valid slice" in result.output
     assert "not a range" not in result.output
-    result = _invoke(["sift", "--extract", "--named-image-list", "123"])
-    assert result.exit_code != 0
-    assert "--named-image-list '123' is not a valid" in result.output
 
 
-def test_the_long_form_names_a_list(list_workspace, recorded_sift):
-    result = _invoke(["sift", "--extract", "--named-image-list", "hero"])
+def test_a_list_gives_its_images_in_its_own_order(list_workspace, recorded_sift):
+    result = _invoke(["sift", "--extract", "-r", "hero"])
     assert result.exit_code == 0, result.output
     # The list's order, not the directory's.
     assert _names(recorded_sift[0]) == [
@@ -192,7 +189,7 @@ def test_the_long_form_names_a_list(list_workspace, recorded_sift):
 
 @pytest.mark.parametrize(
     "args",
-    [["-r", "bull_odd", "-r", "1-1"], ["--named-image-list", "bull_odd", "-r", "1"]],
+    [["-r", "bull_odd", "-r", "1-1"], ["-r", "1", "-r", "bull_odd"]],
 )
 def test_one_name_and_one_range_narrow_the_list(list_workspace, recorded_sift, args):
     result = _invoke(["sift", "--extract", *args])
@@ -272,7 +269,7 @@ def test_a_list_named_like_a_mistyped_range_is_still_a_list(
 
 
 def test_two_names_or_two_ranges_are_errors(list_workspace):
-    result = _invoke(["sift", "--extract", "-r", "hero", "--named-image-list", "x"])
+    result = _invoke(["sift", "--extract", "-r", "hero", "-r", "x"])
     assert result.exit_code != 0
     assert "at most one named image list" in result.output
     result = _invoke(["sift", "--extract", "-r", "1-2", "-r", "4"])
@@ -325,13 +322,7 @@ def test_an_unknown_name_names_the_file_and_the_lists_it_defines(list_workspace)
     assert "'bull_odd', 'bull_all', 'everything', 'hero', 'only_notes'" in output
     assert _read_as_a_list("walk") in output
     assert "did you mean" not in output
-    # --named-image-list asks for a list, so its error says nothing of ranges.
-    result = _invoke(["sift", "--extract", "--named-image-list", "walk"])
-    assert result.exit_code != 0
-    output = " ".join(result.output.split())
-    assert "no named image list is called 'walk'" in output
-    assert "not a range" not in output
-    # A value with a slice was meant as a list, so its error has no note either.
+    # A value with a slice was meant as a list, so its error has no note.
     result = _invoke(["sift", "--extract", "-r", "walk[:3]"])
     assert result.exit_code != 0
     output = " ".join(result.output.split())
@@ -425,15 +416,10 @@ def test_match_derive_pairs_rejects_a_list(list_workspace):
     result = _invoke(["match", "--derive-pairs", "x.matches", "-r", "hero"])
     assert result.exit_code != 0
     assert "--range" in result.output
-    result = _invoke(
-        ["match", "--derive-pairs", "x.matches", "--named-image-list", "hero"]
-    )
-    assert result.exit_code != 0
-    assert "--named-image-list" in result.output
 
 
 def test_solve_takes_a_list(list_workspace, recorded_solve):
-    result = _invoke(["solve", "-i", "--named-image-list", "bull_odd"])
+    result = _invoke(["solve", "-i", "-r", "bull_odd"])
     assert result.exit_code == 0, result.output
     paths, workspace_dir, _ = recorded_solve[0]
     assert _names(paths) == [f"seoul_bull_sculpture_{i:02d}.jpg" for i in (1, 3, 5)]
@@ -554,7 +540,7 @@ def _assert_mapper_got(result, calls, workspace, numbers) -> None:
     [
         (["-r", "hero"], (2, 4), "named image list 'hero'"),
         (
-            ["--named-image-list", "bull_all"],
+            ["-r", "bull_all"],
             (1, 2, 3, 4),
             "named image list 'bull_all'",
         ),
@@ -708,8 +694,8 @@ def test_a_range_narrows_the_list_before_the_slice(list_workspace, recorded_sift
     ) in result.output
 
 
-def test_the_long_form_takes_a_slice(list_workspace, recorded_solve):
-    result = _invoke(["solve", "-i", "--named-image-list", "bull_all[-2:]"])
+def test_solve_takes_a_negative_slice(list_workspace, recorded_solve):
+    result = _invoke(["solve", "-i", "-r", "bull_all[-2:]"])
     assert result.exit_code == 0, result.output
     paths, workspace_dir, _ = recorded_solve[0]
     assert _names(paths) == [
@@ -744,8 +730,8 @@ def test_match_and_motion_take_a_slice(list_workspace, recorded_match, recorded_
         (["-r", "10-20[::2]"], "'10-20' is a range, not a name"),
         (["-r", "[:3]"], "no name comes before the '['"),
         (
-            ["--named-image-list", "bull_all[1:2:3:4]"],
-            "--named-image-list 'bull_all[1:2:3:4]' is not a valid slice",
+            ["-r", "bull_all[1:2:3:4]"],
+            "--range 'bull_all[1:2:3:4]' is not a valid slice",
         ),
     ],
 )
@@ -871,7 +857,7 @@ def test_to_colmap_bin_narrows_and_filters_points(
             "to-colmap-bin",
             str(sfmr),
             str(tmp_path / "colmap"),
-            "--named-image-list",
+            "-r",
             "first_three",
             "-r",
             "2-3",
@@ -957,9 +943,9 @@ def test_analyze_range_is_unchanged(seoul_bull_ground_truth_sfmr):
     result = _invoke(["analyze", "--coviz", str(sfmr), "-r", "1-4"])
     assert result.exit_code != 0
     assert "--range can only be used with --metrics." in result.output
-    result = _invoke(["analyze", "--coviz", str(sfmr), "--named-image-list", "a"])
+    result = _invoke(["analyze", "--coviz", str(sfmr), "-r", "a"])
     assert result.exit_code != 0
-    assert "--named-image-list can only be used with --metrics." in result.output
+    assert "--range can only be used with --metrics." in result.output
 
 
 def test_panorama_uses_a_list(seoul_bull_workspace, tmp_path):
@@ -1036,11 +1022,14 @@ def test_help_explains_both_forms(command):
         "A range is file numbers and spans separated by commas, and a span may "
         f"take a step after a ':', as in {RANGE_EXAMPLES}."
     ) in output
-    assert "--named-image-list NAME" in output
+    assert "--named-image-list" not in output
     assert "A value with a letter in it is instead the name of a named image list" in (
         output
     )
-    assert "A slice after the name, quoted, takes part of the list by position" in (
-        output
+    # Click may wrap the help at a hyphen of the file name.
+    assert "with the list read from the .sfm-named-image-lists.json of the" in (
+        output.replace("- ", "-")
     )
-    assert "'NAME[:30]' is its first 30 images" in output
+    assert "Give one name and one range, as two -r options" in output
+    assert "A slice after the name, quoted, then takes part of" in output
+    assert "'NAME[:30]' is the first 30" in output

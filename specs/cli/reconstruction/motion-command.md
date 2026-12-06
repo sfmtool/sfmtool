@@ -73,8 +73,7 @@ sfm motion [OPTIONS] PATHS...
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--range`, `-r` | | Range expression of file numbers to use from input directories, or a named image list's name (see below). |
-| `--named-image-list NAME` | | Use the images of this named image list of the workspace in place of `PATHS`; with `-r RANGE`, only its members whose frame number is in `RANGE`. |
+| `--range`, `-r` | | Range expression of file numbers to use from input directories, or the name of a named image list of the workspace, whose images are used in place of `PATHS`; one name with one range keeps the list's members whose frame number is in the range (see below). |
 | `--initial-stride N` | 1 | Starting stride for adaptive sampling. Must be at least 1. |
 | `--min-stride N` | 1 | Minimum stride (floor for adaptive shrinking). Must be at least 1. |
 | `--max-stride N` | 32 | Maximum stride (ceiling for adaptive growing). Must be at least 2; Click rejects a smaller value. |

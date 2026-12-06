@@ -35,8 +35,7 @@ sfm estimate-intrinsics -i MATCHES [OPTIONS...]
 | Option | Default | Description |
 |---|---|---|
 | `-i, --input MATCHES` | required | Cluster-bearing `.matches` file (from `sfm match --cluster`) |
-| `-r, --range RANGE\|NAME` | all images | Estimate from only the file's images whose file number the range holds, or that are among a named image list's images, optionally with a slice (`'NAME[:30]'`); see [Selecting images](#selecting-images) |
-| `--named-image-list NAME` | | The long form for a list; with `-r RANGE`, only its members whose frame number is in `RANGE` |
+| `-r, --range RANGE\|NAME` | all images | Estimate from only the file's images whose file number the range holds, or that are among a named image list's images, optionally with a slice (`'NAME[:30]'`); one name with one range keeps the list's members whose frame number is in the range; see [Selecting images](#selecting-images) |
 | `--model [auto\|pinhole\|fisheye]` | `auto` | Which camera-model columns to run: `auto` votes pinhole-only and adds the second column, arbitrating between them, only when that vote comes back weak; the named forms run one column and skip arbitration |
 | `--write-camrig PATH` | off | Write the estimate as a one-sensor `.camrig` at PATH (see below) |
 | `--pattern PATTERN` | derived | Image pattern stored in the `.camrig`; defaults to the selected images' common directory plus one `*` segment per directory level below it, ending `*<ext>` for the extension their names share (`*` when they mix), narrowed to `<prefix>*<ext>` when it would match images `-r` left out (see [`--write-camrig`](#--write-camrig)) |
@@ -135,7 +134,7 @@ image.
 
 ### Selecting images
 
-`-r` and `--named-image-list` choose which of the file's images the vote runs
+`-r` chooses which of the file's images the vote runs
 on, with exactly the values `sfm solve -r` takes with a `.matches` file and
 the same resolution
 ([solve-command.md § From a `.matches` file](solve-command.md#from-a-matches-file),

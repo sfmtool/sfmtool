@@ -1157,7 +1157,8 @@ def test_new_workspace_inside_a_workspace_is_refused(tmp_path: Path, pan_videos)
 @pytest.mark.parametrize(
     "args, message",
     [
-        (["--named-image-list", "walk"], "A new workspace has no named image lists"),
+        (["-r", "walk[:3]"], "A new workspace has no named image lists"),
+        (["-r", "1-5x2"], "did you mean '1-5:2'?"),
         (["-r", "walk"], "A new workspace has no named image lists"),
         (["--dsp"], "--dsp/--no-dsp option is only supported for COLMAP"),
         (["--fps", "0"], "--fps"),

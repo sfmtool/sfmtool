@@ -189,7 +189,6 @@ def pick_images(
     write_list,
     force,
     range_expr,
-    named_image_list,
     target_step,
     max_density_gain,
     step_band,
@@ -253,7 +252,7 @@ def pick_images(
             "one letter."
         )
 
-    selection = parse_image_selection(range_expr, named_image_list)
+    selection = parse_image_selection(range_expr)
     options = {
         "target_step_percent": target_step,
         "max_density_gain": max_density_gain,
@@ -591,8 +590,8 @@ def _pick_from_videos(
     start = time.monotonic()
     if selection.list_name is not None:
         raise click.UsageError(
-            "A new workspace has no named image lists; --named-image-list and a "
-            "list name in -r are not taken with --new-workspace."
+            "A new workspace has no named image lists, so a list name in -r is "
+            "not taken with --new-workspace." + selection.list_note()
         )
     if not videos:
         raise click.UsageError("--new-workspace needs one or more videos.")
