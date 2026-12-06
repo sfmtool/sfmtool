@@ -146,36 +146,62 @@ fn a_measured_centre_texel_met_only_at_a_corner_is_kept_through_the_neck_cut() {
 }
 
 #[test]
-fn the_scrambles_move_every_texel_and_keep_the_views_apart() {
-    for views in [2usize, 3, 5, 8, 13] {
-        let g = (views as f64).sqrt().ceil() as usize;
-        let apart = R / g;
-        for draw in 0..NULL_DRAWS {
+fn the_scrambles_keep_the_views_apart_and_no_scramble_repeats_another() {
+    for r in [12usize, 24] {
+        for views in [2usize, 3, 5, 8, 13, 36, 37, 55, 64] {
+            let g = lattice_side(views);
+            let apart = (r / g).saturating_sub(1);
+            let draws = scramble_slots(views);
+            let expected = if views == 2 { 3 } else { NULL_DRAWS };
+            assert_eq!(draws.len(), expected, "{views} views");
             // Each view's render holds its own texel index, so the scramble
             // says where each texel's value came from.
-            let renders: Vec<ViewRender> = (0..views)
-                .map(|k| {
-                    let v = ViewRender {
-                        z: (0..R * R).map(|i| i as f32).collect(),
-                        seen: vec![true; R * R],
-                    };
-                    scrambled(&v, k, views, draw, R)
+            let shifted: Vec<Vec<Vec<usize>>> = draws
+                .iter()
+                .map(|slots| {
+                    slots
+                        .iter()
+                        .map(|&slot| {
+                            let v = ViewRender {
+                                z: (0..r * r).map(|i| i as f32).collect(),
+                                seen: vec![true; r * r],
+                            };
+                            let z = scrambled(&v, slot, g, r).z;
+                            z.into_iter().map(|x| x as usize).collect()
+                        })
+                        .collect()
                 })
                 .collect();
-            for i in 0..R * R {
-                for j in 0..views {
-                    for k in j + 1..views {
-                        let (a, b) = (renders[j].z[i] as usize, renders[k].z[i] as usize);
-                        let along = |p: usize, q: usize| {
-                            let d = p.abs_diff(q);
-                            d.min(R - d)
-                        };
-                        let d = along(a % R, b % R).max(along(a / R, b / R));
-                        assert!(
-                            d >= apart - 1,
-                            "{views} views, draw {draw}: {j} and {k} at {i}"
-                        );
+            let along = |p: usize, q: usize| {
+                let d = p.abs_diff(q);
+                d.min(r - d)
+            };
+            let gap = |a: usize, b: usize| along(a % r, b % r).max(along(a / r, b / r));
+            for (draw, views_of) in shifted.iter().enumerate() {
+                for i in 0..r * r {
+                    for j in 0..views {
+                        for k in j + 1..views {
+                            let d = gap(views_of[j][i], views_of[k][i]);
+                            assert!(
+                                d >= apart,
+                                "R {r}, {views} views, draw {draw}: {j} and {k} at {i}"
+                            );
+                        }
                     }
+                }
+            }
+            // No scramble is a translation of another: the views' sources
+            // relative to view 0's differ at some texel.
+            for a in 0..shifted.len() {
+                for b in a + 1..shifted.len() {
+                    let relative = |d: &Vec<Vec<usize>>, k: usize| {
+                        let (p, q) = (d[0][0], d[k][0]);
+                        ((q % r + r - p % r) % r, (q / r + r - p / r) % r)
+                    };
+                    assert!(
+                        (1..views).any(|k| relative(&shifted[a], k) != relative(&shifted[b], k)),
+                        "R {r}, {views} views: draws {a} and {b} repeat"
+                    );
                 }
             }
         }

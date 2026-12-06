@@ -617,19 +617,30 @@ there, in the frame the texels are read in:
    window's samples (the texel agreement reading's residual), and `B` is the
    between-sample mean square of the views' means over the window: one-way
    analysis of variance with the window's samples as groups. Where the views
-   share the surface's texture, `F = B / W` is large; where they disagree or
-   there is no texture, it is about 1. The bar on `F` comes from the patch
-   itself. Each view's render is shifted cyclically so that at every texel
-   it shows a part of its own render other than the other views show there:
-   the views' shifts lie on a `g × g` lattice of the grid, `g = ⌈√K⌉` for
-   `K` views, so any two lie at least `R / g` texels apart along one axis at
-   every texel. A shift keeps each view's texture and spatial correlation,
-   and moves every texel, where a turn or flip of the square would leave
-   its centre lines in place. The shifted views share structure only by
-   chance, where their textures happen to match. The lattice is drawn
-   `NULL_DRAWS` (4) times, moved by half a step along each axis, and the bar
-   is the `AGREEMENT_QUANTILE` (0.9973) quantile of `F` over the patch's
-   scrambled texels of all four, about the 6th largest of 2,304 values at
+   share texture that varies over the window, `F = B / W` is large. Where
+   they disagree it is about 1 for texture that varies over the window, and
+   below 1 for texture smooth over it, whose means change little across the
+   window while the views still differ; with no texture, only noise, it is
+   about 1. So the bar on `F` comes from the patch itself. Each view's
+   render is shifted cyclically to a slot of a `g × g` lattice of the grid,
+   `g = ⌈√K⌉` for `K` views, each view to its own slot, by `round(i · R / g)`
+   texels along each axis for slot `i`. Two views in different slots then
+   show at every texel parts of their renders at least `⌊R / g⌋ − 1` texels
+   apart along one axis (`R / g` less the rounding to whole texels). At
+   `R = 24` they are 12 texels apart for two views, 6 for up to 16 and 3
+   from 37 views on, where the `3 × 3` windows of two views' sources only
+   just do not overlap. A shift
+   keeps each view's texture and spatial correlation. One view, in the slot
+   at the origin, is not shifted; what matters is that no two views are
+   shifted alike, where a turn or flip of the square would leave its centre
+   lines in place in every view. The shifted views share structure only by
+   chance, where their textures happen to match. Up to `NULL_DRAWS` (4) such
+   scrambles are drawn, each placing the views in other slots, chosen so that
+   the views' shifts relative to one another differ from every other
+   scramble's and none is a translation of another; two views have only
+   three such placings. The bar is the `AGREEMENT_QUANTILE` (0.9973)
+   quantile of `F` over the patch's scrambled texels of all of them, about
+   the 6th largest of 2,304 values at
    `R = 24`. A texel is a **member** where its `F` reaches the bar (the
    views agree), or where its residual is at most the `AGREEMENT_QUANTILE`
    quantile of the residuals at the texels where they agree (the views
@@ -753,7 +764,7 @@ none has been varied one at a time.
 | `HIDDEN_TOLERANCE` | 0.02 half-extents | how far under the surface a ray may pass before the surface hides its texel |
 | `STRONGLY_AGAINST_FACTOR` | 4 | how many times `max_chi2` a view's χ² per degree of freedom must exceed to count against the surface |
 | `AGREEMENT_QUANTILE` | 0.9973 | the quantile of the scrambled renders' `F` a texel's `F` must reach for the views to agree there, and of the agreeing texels' residuals a texel's residual may reach: the coverage of 3σ in one dimension, not set on any data |
-| `NULL_DRAWS` | 4 | the lattices of shifts the scrambled renders are drawn on, so the bar on `F` is read over four times the texels |
+| `NULL_DRAWS` | 4 | the most scrambles the bar on `F` is read over, each placing the views in other slots of the lattice (three for two views) |
 | `NECK_SQUARE_FRACTION` | 12 | the patch side over the side of the square the neck cut opens with (at least 2 texels) |
 | `SMALL_HOLE_TEXELS_AT_24` | 4 | the largest enclosed hole filled whatever the views say, at `R = 24`, scaled by `R²` |
 
@@ -925,9 +936,10 @@ from the centre stays out with the members nearer it, while members nearer
 the centre's component are kept; an enclosed hole of 4 texels is filled
 while one of 5, or one on the square's edge, is not; a measured centre
 texel that meets the rest only at a corner, or by a spur one texel wide, is
-kept through the neck cut; and for 2 to 13 views and each draw, the
-scrambles keep any two views' sources at every texel at least `R / g` texels
-apart, less one for the rounding. End to end, through
+kept through the neck cut; and for 2 to 64 views at `R` of 12 and 24, every
+scramble keeps any two views' sources at every texel at least `⌊R / g⌋ − 1`
+texels apart, two views get three scrambles and more get four, and no
+scramble is a translation of another. End to end, through
 `refine_normals`, in
 [bench/tests/masked_plane_surface.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_surface.rs)
 on the four-view scenes: a textured plane from 5° off is measured flat within

@@ -47,11 +47,17 @@ use crate::progress::Progress;
 /// not tuned.
 pub(crate) const AGREEMENT_QUANTILE: f64 = 0.9973;
 
-/// How many scrambles of the views' renders the agreement bar is read
-/// over: four lattices of shifts, offset by half a step along each axis, so
-/// that the bar is about the 6th largest of 2,304 values at `R = 24` rather
-/// than the 2nd of 576.
+/// The most scrambles of the views' renders the agreement bar is read over
+/// ([`scramble_slots`]): each puts the views in other places on the lattice
+/// of shifts, so that the views' shifts relative to one another differ from
+/// every other scramble's. With four, the bar is about the 6th largest of
+/// 2,304 values at `R = 24` rather than the 2nd of 576. Two views have only
+/// three such placings, so they get three.
 pub(crate) const NULL_DRAWS: usize = 4;
+
+/// The placings [`scramble_slots`] tries for each scramble before it gives
+/// the scramble up as one that would repeat an earlier one.
+const SCRAMBLE_TRIES: u64 = 64;
 
 /// The largest enclosed hole, in texels at `R = 24`, that is filled whatever
 /// the views say; it scales with `R²`, so it is the same share of the patch
@@ -202,24 +208,73 @@ fn window_statistics(renders: &[&ViewRender], r: usize) -> (Vec<f32>, Vec<f32>, 
     (within, between, count)
 }
 
-/// View `k` of `views`'s render, shifted cyclically so that at every texel
-/// it shows a part of its own render other than the other views show there:
-/// the views' shifts lie on a `g × g` lattice of the grid (`g = ⌈√views⌉`),
-/// so any two differ by at least `R / g` texels along one axis at every
-/// texel, and draw `d` moves the whole lattice by half a step along `x`
-/// (`d` odd) and `y` (`d ≥ 2`). A shift keeps each view's own texture and
-/// its spatial correlation, and fixes no texel, as a turn or a flip of the
-/// square would fix its centre.
-fn scrambled(v: &ViewRender, k: usize, views: usize, draw: usize, r: usize) -> ViewRender {
+/// A 64-bit mix of `x` (SplitMix64's finaliser), to order the lattice's
+/// slots for a scramble.
+fn mix(x: u64) -> u64 {
+    let x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
+
+/// The lattice the scrambles shift the views on: `g = ⌈√views⌉` slots a
+/// side.
+fn lattice_side(views: usize) -> usize {
+    (views as f64).sqrt().ceil().max(1.0) as usize
+}
+
+/// For each scramble, the slot of the `g × g` lattice ([`lattice_side`])
+/// each of `views` views is shifted to. The first scramble puts view `k` in
+/// slot `k`; each later one puts the views in slots ordered by a fixed mix,
+/// trying [`SCRAMBLE_TRIES`] orders for one whose slots relative to view
+/// `0`'s differ from every earlier scramble's, so that no scramble is a
+/// translation of another, and is left out where none does. At most
+/// [`NULL_DRAWS`] scrambles.
+fn scramble_slots(views: usize) -> Vec<Vec<usize>> {
+    let g = lattice_side(views);
+    let n = g * g;
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    let mut seen: Vec<Vec<(usize, usize)>> = Vec::new();
+    for draw in 0..NULL_DRAWS as u64 {
+        for attempt in 0..SCRAMBLE_TRIES {
+            let mut order: Vec<usize> = (0..n).collect();
+            if draw > 0 || attempt > 0 {
+                let seed = (draw * SCRAMBLE_TRIES + attempt).wrapping_mul(1_000_003);
+                order.sort_by_key(|&s| mix(seed.wrapping_add(s as u64)));
+            }
+            let slots: Vec<usize> = order.into_iter().take(views).collect();
+            let relative: Vec<(usize, usize)> = slots
+                .iter()
+                .map(|&s| {
+                    (
+                        (s % g + g - slots[0] % g) % g,
+                        (s / g + g - slots[0] / g) % g,
+                    )
+                })
+                .collect();
+            if !seen.contains(&relative) {
+                seen.push(relative);
+                out.push(slots);
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// A view's render shifted cyclically to `slot` of a `g × g` lattice of the
+/// grid: by `round(slot_x · R / g)` texels along `x` and as many along `y`
+/// for `slot_y`. Shifted to different slots, two views show at every texel
+/// parts of their renders at least `⌊R / g⌋ − 1` texels apart along one axis
+/// (`R / g` less the rounding to whole texels), and keep their own texture
+/// and spatial correlation. The slot `(0, 0)` leaves a render as it is: what
+/// matters is that no two views are shifted alike, as a turn or flip of the
+/// square would leave its centre lines in place in every view.
+fn scrambled(v: &ViewRender, slot: usize, g: usize, r: usize) -> ViewRender {
     let texels = r * r;
-    let g = (views as f64).sqrt().ceil().max(1.0) as usize;
     let step = r as f64 / g as f64;
-    let phase = |on: bool| if on { step / 2.0 } else { 0.0 };
-    let shift = |slot: usize, phase: f64| ((slot as f64 * step + phase).round() as usize) % r;
-    let (sx, sy) = (
-        shift(k % g, phase(draw % 2 == 1)),
-        shift(k / g, phase(draw >= 2)),
-    );
+    let shift = |at: usize| ((at as f64 * step).round() as usize) % r;
+    let (sx, sy) = (shift(slot % g), shift(slot / g));
     let from = |i: usize| ((i / r + sy) % r) * r + (i % r + sx) % r;
     ViewRender {
         z: (0..texels).map(|i| v.z[from(i)]).collect(),
@@ -252,12 +307,13 @@ fn shared_structure(renders: &[&ViewRender], r: usize) -> (Vec<f64>, Vec<f64>, V
 fn members(renders: &[&ViewRender], r: usize, measured: &[bool]) -> Vec<bool> {
     let texels = r * r;
     let (f, within, count) = shared_structure(renders, r);
+    let g = lattice_side(renders.len());
     let mut null_f: Vec<f64> = Vec::with_capacity(NULL_DRAWS * texels);
-    for draw in 0..NULL_DRAWS {
+    for slots in scramble_slots(renders.len()) {
         let nulls: Vec<ViewRender> = renders
             .iter()
-            .enumerate()
-            .map(|(k, v)| scrambled(v, k, renders.len(), draw, r))
+            .zip(&slots)
+            .map(|(v, &slot)| scrambled(v, slot, g, r))
             .collect();
         let null_refs: Vec<&ViewRender> = nulls.iter().collect();
         let (f, _, _) = shared_structure(&null_refs, r);
