@@ -263,8 +263,8 @@ Python does not see a `Progress`. Each binding writes its own sink. A binding
 that takes `progress=` keeps one number from the events in a
 `ProgressCounter`, a count or a value of its choosing, and drops the rest; the
 three bench bindings that take `record_phases=True` return the phases in their
-report after the call; a few keep their warning messages for the result; the
-others pass `Progress::none()`. Some of them also
+report after the call; three raise their warning messages as `UserWarning`
+after the call; the others pass `Progress::none()`. Some of them also
 run Python's signal handlers so that Ctrl+C cancels the run
 ([python-bindings.md](../python-bindings.md#signal-handlers-during-a-run)).
 A Python sink called from the reporting thread would take the GIL from inside

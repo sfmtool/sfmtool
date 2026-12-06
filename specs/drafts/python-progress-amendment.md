@@ -52,7 +52,8 @@ one keeps one number in it, chosen by the binding: `pick_images` keeps the
 ([`crates/sfmtool-py/src/analysis/pick_images.rs`](../../crates/sfmtool-py/src/analysis/pick_images.rs)),
 the `PhotographCache` reads keep the value `mipmaps_made`
 ([`crates/sfmtool-py/src/photographs.rs`](../../crates/sfmtool-py/src/photographs.rs)),
-`refine_normals` and `find_image_file_hashes` keep the largest `Count` seen,
+`refine_normals`, `SfmrReconstruction.save` and `find_image_file_hashes`
+keep the largest `Count` seen,
 the patch kernels read a `done` atomic their core function bumps (below),
 and the rest keep the latest `Count` of whatever unit. Phases, messages,
 statuses, totals, units, fractions and every other value are dropped. A
@@ -144,12 +145,13 @@ and the users of `_poll_progress`: `_cluster_patches.py`, `_embed_patches.py`,
 `xform/_patch_surfaces.py` and `xform/_refine_normals.py`. Thirteen test
 modules make a `ProgressCounter`.
 
-Beyond these, 51 calls in 32 files of `crates/sfmtool-py/src/` pass
+Beyond these, 44 calls in 30 files of `crates/sfmtool-py/src/` pass
 `&Progress::none()`; some of them, such as `bundle_adjust`, run long enough
 that STANDARDS asks for a way to pass progress in. Three bindings in
 `bench/patch_file.rs` and `sift/files.rs` run with a sink that keeps the text
-of each warning `Message` and return those texts with their result. They are
-not part of the migration: the warnings are part of what they return.
+of each warning `Message` and raise each text as a Python `UserWarning` after
+the call. They are not part of the migration: the warnings are part of what
+they report to their caller.
 
 ## The proposed Python interface
 
@@ -220,7 +222,8 @@ the range `0..1`, its own cancel flag, its own phase log, and detail as
 `detailed`, and the `Phase` from `phase`) shares the top's handler, cancel
 flag, log and snapshot, and differs from its parent where the Rust method
 says it does: a phase one depth deeper, a split a narrower range, `silenced`
-no reports, `detailed` the other detail setting. These are the Rust
+no reports, `tapped` its own handler in place of the top's, `detailed` the
+other detail setting. These are the Rust
 semantics, and the Python methods are thin: each builds the Rust `Progress`
 the object stands for and calls the Rust method (§ "The Rust side").
 
@@ -232,8 +235,12 @@ the object stands for and calls the Rust method (§ "The Rust side").
 `progress.phase(name)` returns a `Phase`, a context manager and a subclass of
 `Progress`, as Rust's `Phase` derefs to a `Progress`. Entering it emits
 `Enter`; leaving it emits `Leave` with the time between the two and the note.
-`Phase.note(text)` sets the note, as `Phase::note` does, and `Phase.cancel()`
-closes it without a `Leave`, as `Phase::cancel` does. A phase that is not
+`Phase.note(text)` sets the note, as `Phase::note` does, and
+`Phase.abandon()` closes it without a `Leave`, as `Phase::cancel` does. The
+Python name cannot be `cancel`: `Phase` inherits `Progress.cancel()`, which
+sets the operation's cancel flag, and the Rust type has no such method to
+collide with. *Abandoned* is the word `Phase::cancel`'s documentation uses
+for a phase that never closes. A phase that is not
 recording (a `detail_phase` with detail off) is inert, as in Rust, and its
 `is_recording` property says so.
 
@@ -342,7 +349,9 @@ with progress.phase("embed patches") as embed:
 
 `tapped(on_event)` gives Python the same hook Rust has: the child's events go
 to the given function instead of to the parent's handler, and the function
-passes on what it chooses with `parent.forward(event)`. A Python caller that
+passes on what it chooses with `parent.forward(event)`. A tapped child's
+events are queued with its function, and the calling thread calls that
+function with them in place of `on_event`. A Python caller that
 compares two runs by their `cost` values reads them this way.
 
 ### Example: `sfm pick-images`
@@ -379,6 +388,22 @@ if timings:
 The line printed when the vote finishes reads like
 `pilot vote: pinhole camera, focal 1222.3 px, pool spread 0.124, from 30 frames`.
 `echo_frames_read` and its thread go.
+
+### What is not bound, and why
+
+- `Progress::none()` is `progress=None`, and `Progress::to(sink)` with
+  `cancelled_by(flag)` is the constructor: a Python `Progress` owns its
+  handler and its cancel flag, so a Python caller cannot hand it a flag of
+  its own; `cancel()` sets the one it has.
+- The `progress_info!`, `progress_warn!`, `progress_status!` and
+  `progress_note!` macros exist to skip formatting when nothing listens. A
+  Python f-string is evaluated before the call, so Python gets the methods,
+  and `wants` and `Phase.is_recording` for a caller that wants to skip the
+  work.
+- `Cancelled` is `InterruptedError`, as each binding raises it today.
+- `PhaseLog` is not a class of its own: each top `Progress` keeps one, and
+  `phases()` reads it.
+- `Level` is the strings `"info"` and `"warn"`, and `Debug` is `__repr__`.
 
 ## The Rust side
 
@@ -439,7 +464,9 @@ inside the crate's guarantees:
 - An owned phase: `Progress::enter(&self, name) -> OpenPhase` and
   `OpenPhase::leave(self, &Progress)`, where `OpenPhase` holds the name, the
   depth, the start time, the note and whether it records, and borrows
-  nothing. `Phase`'s `Drop` is rewritten over it. The Python `Phase` holds an
+  nothing, with `OpenPhase::position(&self) -> Position` for the position
+  one depth deeper that the phase's own `Progress` stands at (the same
+  position when it is not recording). `Phase`'s `Drop` is rewritten over it. The Python `Phase` holds an
   `OpenPhase` between `__enter__` and `__exit__`.
 
 The names a Rust `Progress` takes are `&'static str` (a phase name, a count's
@@ -529,7 +556,7 @@ takes a `Progress`.
 - **The Python pipeline functions whose `progress` is a print function**
   (`_embed_patches.embed_patches`, the renderer `sfm render-patches` calls)
   take a `Progress` and report through it, and their commands print events.
-- **The 51 calls that pass `&Progress::none()`** are out of this migration's
+- **The 44 calls that pass `&Progress::none()`** are out of this migration's
   scope except where a row above already covers them; a binding of a long
   function among them gains `progress=None` as STANDARDS asks, each in its
   own change.
@@ -616,6 +643,12 @@ Each step is one pull request, and each leaves the tree consistent.
    module (`EnterEvent`, …), which `match` handles the same way.
 6. **The thread per call.** Is the scoped thread acceptable for the short
    calls (`read_tile`, `NamedImageLists.resolve`)? `read_tile` pays it today.
-7. **Names given by Python.** Is interning, with its bounded leak, acceptable,
+7. **Two Python threads on one `Progress`.** A Python thread that reports
+   into a `Progress`, or runs a binding under it, while another thread runs a
+   binding under it, delivers its events on its own thread, so `on_event`
+   can be called from two threads, and out of order with the queued events.
+   Should delivery take a per-operation lock, or should a `Progress` refuse
+   a second thread?
+8. **Names given by Python.** Is interning, with its bounded leak, acceptable,
    or should `Event` and `PhaseLog` carry `Cow<'static, str>` names instead,
    which changes every sink in the viewer and core?
