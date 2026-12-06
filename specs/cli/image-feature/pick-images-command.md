@@ -887,8 +887,8 @@ extraction's checks, which shows it reaches them, with nothing created; a
 usage errors with `--new-workspace` (a list name in `-r`, with and without a
 slice; a span with a mistyped step, which is read as a list name and gets the
 suggestion of the stepped span; `--dsp` with the `sfmtool` tool; an invalid
-`--fps`; a `--hdr-exposure` of `nan`), with nothing created; and each `--new-workspace` option given
-without it.
+`--fps`; a `--hdr-exposure` of `nan`), with nothing created; and each
+`--new-workspace` option given without it.
 [test_pick_images_sequences.py](../../../tests/test_pick_images_sequences.py)
 checks the grouping on names alone: folders, names, letter case, `%`,
 parenthesized numbers, padded and unpadded numbers, the frame field chosen

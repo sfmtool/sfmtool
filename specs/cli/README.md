@@ -125,9 +125,9 @@ way:
   and so no named image lists are defined.
 - **The note on reading a value as a list.** Each of those errors, the error
   for a list given with image paths and `sfm pick-images`' error for a list
-  given with `--new-workspace` end with a note saying that the value was read as a named image list, not a
-  range, because it has a letter in it, and that a range holds only digits,
-  `-`, `:` and `,`, with the examples above. So does the error for a `-r`
+  given with `--new-workspace` end with a note saying that the value was read
+  as a named image list, not a range, because it has a letter in it, and that
+  a range holds only digits, `-`, `:` and `,`, with the examples above. So does the error for a `-r`
   value with no `[` that is not a valid name. A value with a slice was meant
   as a list, so its errors carry no note.
 - **A span with a mistyped step.** A value that is a span followed by `x`,

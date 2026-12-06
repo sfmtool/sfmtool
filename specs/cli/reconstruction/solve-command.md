@@ -92,11 +92,10 @@ workspace file and sfmtool 0.4.1, the last release that upgrades it
 ### From a named image list
 
 With `-r NAME` and no `PATHS`, the images are the members of that named image
-list of the workspace found from the current
-directory, in the list's order, keeping only the members that are image files;
-a range given with the name narrows the list, and a slice after the name takes
-part of it by position, in the slice's order (`-r 'walk1_sharp[:30]'` is its
-first 30 images). Giving image paths as well is an error, and the list's
+list of the workspace found from the current directory, in the list's order,
+keeping only the members that are image files; a range given with the name
+narrows the list, and a slice after the name takes part of it by position, in
+the slice's order (`-r 'walk1_sharp[:30]'` is its first 30 images). Giving image paths as well is an error, and the list's
 workspace is the solve's workspace. A list given with a `.matches` file
 filters the file's images instead
 ([From a `.matches` file](#from-a-matches-file)). The rules and errors are in
