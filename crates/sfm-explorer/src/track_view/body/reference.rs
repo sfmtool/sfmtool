@@ -493,8 +493,8 @@ fn decision_lines(standing: ReferenceStanding, m: &TrackMeasurement) -> Vec<Stri
             ));
             lines.push(if cost.clipped_allowance > 0.0 {
                 format!(
-                    "Clipped \u{d7}{:.2}: 1 up to {:.0}% of the photograph beyond the {:.1}% \
-                     the track's typical row clips, plus 1 for every {:.0}% more.",
+                    "Clipped \u{d7}{:.2}: 1 up to {:.0}% of the photograph past the track's \
+                     clipping allowance of {:.1}%, plus 1 for every {:.0}% more.",
                     cost.clipped,
                     100.0 * options.clipped_band,
                     100.0 * cost.clipped_allowance,

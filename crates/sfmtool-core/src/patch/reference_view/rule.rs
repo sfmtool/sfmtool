@@ -228,8 +228,10 @@ pub struct ReferenceCost {
     pub clipped: f64,
     /// The track's clipping allowance, the same for every view the pick is
     /// made from: the share of each view's clipped share the clipping
-    /// penalty does not charge, because the track's typical view clips it
-    /// too ([`ReferenceViewOptions::clipped_surface_share`]).
+    /// penalty does not charge, the excess of the track's median clipped
+    /// share over the band, in full once that median reaches
+    /// [`ReferenceViewOptions::clipped_surface_share`] and scaled down below
+    /// it.
     pub clipped_allowance: f64,
     /// The cost, in grid px.
     pub cost: f64,

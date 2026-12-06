@@ -578,8 +578,9 @@ track's typical agreement, so a sharp view is not penalised by it either.
 
 ### The clipping allowance
 
-The clipping penalty charges a view for what it clips beyond what the
-track's typical view clips. The **clipping allowance** is read once per track
+The clipping penalty reads a view's clipped share less the track's
+**clipping allowance**, which grows with how far the track's median view
+clips past the band. The allowance is read once per track
 from the clipped shares of the views the pick is made from: with `m` their
 median and `e = max(0, m − clipped_band)`,
 
@@ -709,7 +710,7 @@ procedure run again against the second review proposes no change to any value
 | `coverage_scale` | `0.03` | A view covering `0.96` of its tile counts as twice as blurry, and one at the floor of `0.9` four times. Measured: no hand pick turns on it, from `0.003` to `0.3`. |
 | `clipped_band` | `0.05` | A clipped region holds neither texture nor its true colour. Measured: below `0.05` the hand picks lose (`0`: 25 exact and 66 lenient of 77, against 29 and 68); above it they hardly change. 95 of the 679 pool tracks have an eligible view clipped past `0.05`. |
 | `clipped_scale` | `0.05` | A view with a tenth of its pixels clipped counts as twice as blurry. Measured: below `0.03` one exact match is lost; from `0.03` to `0.5` the hand picks change by at most one. |
-| `clipped_surface_share` | `0.15` | The typical clipped share at and past which a track's clipping counts wholly as its surface's ([§ "The clipping allowance"](#the-clipping-allowance)). Set at the share past which turning a view down for its clipped share no longer picks a view that agrees better with the others. Measured after the other parameters: from `0.075` to `1` no hand pick changes, and at `0.15` the pool and ground-truth picks it changes agree with the other views at least as well ([§ "The clipping allowance measured"](#the-clipping-allowance-measured)). |
+| `clipped_surface_share` | `0.15` | The typical clipped share at and past which a track's clipping counts wholly as its surface's ([§ "The clipping allowance"](#the-clipping-allowance)). Set at the share past which turning a view down for its clipped share no longer picks a view that agrees better with the others. Measured after the other parameters: from `0.075` to `1` no hand pick changes, and at `0.15` the pool picks it changes agree a little better with the other views (pair ZNCC 0.927 → 0.935) and the dino_dog_toy ones better (0.865 → 0.902), while the four v01 ground-truth picks it changes agree and align slightly worse (0.960 → 0.957, 0.183 → 0.198 px) and the three kerry_park v02 ones align worse (0.18 → 0.25 px, worse on 2 of 3) ([§ "The clipping allowance measured"](#the-clipping-allowance-measured)). |
 | `min_coverage` | `0.9` | The hard limit ([§ "Hard limits"](#hard-limits)). Set by decision. |
 | `unread_radius` | `1` grid px | The radius every view takes where no view has one. The per-dataset medians of the stored bitmap's radius run from 0.40 to 1.06 grid px ([§ "Cost of the stored bitmap"](#cost-of-the-stored-bitmap)). Not measured: no eligible view of the 679 pool tracks lacks a radius, so no track reads it. |
 
@@ -1188,8 +1189,11 @@ first). Picks changed, agreeing better / worse:
 
 At `0.15` the dino_dog_toy picks it changes agree better on all ten (pair
 ZNCC 0.865 → 0.902), and the seattle_backyard and pool picks a little better on average (0.918 →
-0.923 and 0.927 → 0.935); the three kerry_park picks align the other views
-worse (0.18 px → 0.25 px), and the four ground-truth picks split evenly.
+0.923 and 0.927 → 0.935). The three kerry_park picks it changes align the
+other views worse (0.18 px → 0.25 px, worse on 2 of 3, though their pair
+ZNCC is better on 2), and the four v01 ground-truth picks agree and align
+slightly worse (pair ZNCC 0.960 → 0.957, better on 2 and worse on 2;
+alignment 0.183 px → 0.198 px, better on 2 and worse on 2).
 The Grown Plane Normal of each of the 23 changed tracks of the three datasets,
 with the old pick and then the new one as the reference, each from every
 `in` view and leaving each other view out in turn, moves a median of 0° from

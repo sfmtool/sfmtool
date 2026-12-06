@@ -402,7 +402,7 @@ fn the_reference_cell_names_the_cost_and_the_term_that_adds_most_to_it() {
         "{hover}"
     );
     assert!(hover.contains("   90   80    -"), "{hover}");
-    // A track whose typical row clips names the allowance.
+    // A track with a clipping allowance names it.
     let mut allowed = picked_standing();
     if let Ok(cost) = allowed.cost.as_mut() {
         cost.clipped_allowance = 0.38;
@@ -410,7 +410,7 @@ fn the_reference_cell_names_the_cost_and_the_term_that_adds_most_to_it() {
     let hover = cell(&row(allowed)).hover.expect("a hover");
     assert!(
         hover.contains(
-            "1 up to 5% of the photograph beyond the 38.0% the track's typical row clips"
+            "1 up to 5% of the photograph past the track's clipping allowance of 38.0%, plus 1"
         ),
         "{hover}"
     );
