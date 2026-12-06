@@ -619,21 +619,28 @@ there, in the frame the texels are read in:
    analysis of variance with the window's samples as groups. Where the views
    share the surface's texture, `F = B / W` is large; where they disagree or
    there is no texture, it is about 1. The bar on `F` comes from the patch
-   itself: each view's render is scrambled against the others' (turned or
-   flipped by the `k mod 8`-th symmetry of the square for view `k`, and
-   shifted cyclically by `7 · ⌊k / 8⌋` texels), so that the views share
-   nothing but each keeps its own texture and spatial correlation, and the
-   bar is the `AGREEMENT_QUANTILE` (0.9973) quantile of `F` over the patch's
-   scrambled texels. A texel is a **member** where its `F` reaches the bar
-   (the views agree), or where its residual is at most the
-   `AGREEMENT_QUANTILE` quantile of the residuals at the texels where they
-   agree (no view differs from the others more than the views do where they
-   agree). The second clause keeps a texel with no texture, where nothing can
-   disagree, and a texel the views agree on with too little texture for `F`
-   to show it. A texel is left out only where the views differ there by more
-   than they ever do where they agree, and share no structure: the views see
-   different things. Where no texel is read, or the views agree at none, the
-   reading says nothing, and the measured texels are the members.
+   itself. Each view's render is shifted cyclically so that at every texel
+   it shows a part of its own render other than the other views show there:
+   the views' shifts lie on a `g × g` lattice of the grid, `g = ⌈√K⌉` for
+   `K` views, so any two lie at least `R / g` texels apart along one axis at
+   every texel. A shift keeps each view's texture and spatial correlation,
+   and moves every texel, where a turn or flip of the square would leave
+   its centre lines in place. The shifted views share structure only by
+   chance, where their textures happen to match. The lattice is drawn
+   `NULL_DRAWS` (4) times, moved by half a step along each axis, and the bar
+   is the `AGREEMENT_QUANTILE` (0.9973) quantile of `F` over the patch's
+   scrambled texels of all four, about the 6th largest of 2,304 values at
+   `R = 24`. A texel is a **member** where its `F` reaches the bar (the
+   views agree), or where its residual is at most the `AGREEMENT_QUANTILE`
+   quantile of the residuals at the texels where they agree (the views
+   differ there no more than at nearly every texel where they agree). The
+   second clause keeps a texel with no texture, where nothing can disagree,
+   and a texel the views agree on with too little texture for `F` to show
+   it. A texel is left out only where the views differ there by more than at
+   all but 0.27% of the texels where they agree, and share no more structure
+   than scrambled views do: the views see different things. Where no texel
+   is read, or the views agree at none, the reading says nothing, and the
+   measured texels are the members.
 4. **Anchoring.** The measured centre texels are members, and a centre texel
    that was not measured never is. A member is kept where its nearest
    measured member, by 4-steps through members, lies in the measured
@@ -648,7 +655,9 @@ there, in the frame the texels are read in:
    within half that side of it by 4-steps through the kept texels, which
    keeps the rim and the corners. The width is a share of the patch, so the
    cut is the same at every `R`. Where no such square holds a centre texel
-   nothing is cut.
+   nothing is cut. A measured centre texel is kept through the cut, also
+   where it meets the rest only at a corner or by a link one texel wide, so
+   that the stored centre texels keep the heights whose mean is `0`.
 6. **Small holes.** An excluded region that touches no edge of the patch
    square and holds no centre texel is included where it holds at most
    `SMALL_HOLE_TEXELS_AT_24` (4) texels at `R = 24`, scaled by `R²`: at that
@@ -658,10 +667,9 @@ there, in the frame the texels are read in:
 A measured texel kept keeps its height. A texel brought back takes the
 extended cell surface's height where it has one, and is otherwise filled by
 the membrane from the kept texels with a height, within the kept texels; a
-fill is a mean of heights the codes hold, so it is one they hold too. The
-membrane fill of a texel with no texture is a placeholder: no view measures
-a height there, and a surface fitted over the whole patch with an energy for
-its shape is to replace it.
+fill is a mean of heights the codes hold, so it is one they hold too. No
+view measures a height at a texel with no texture, so its fill is not a
+measurement of the surface there.
 
 Bringing a texel back changes which views see the others, so the visibility
 bits are read on the surface the step stores, not on the candidate surface.
@@ -745,6 +753,7 @@ none has been varied one at a time.
 | `HIDDEN_TOLERANCE` | 0.02 half-extents | how far under the surface a ray may pass before the surface hides its texel |
 | `STRONGLY_AGAINST_FACTOR` | 4 | how many times `max_chi2` a view's χ² per degree of freedom must exceed to count against the surface |
 | `AGREEMENT_QUANTILE` | 0.9973 | the quantile of the scrambled renders' `F` a texel's `F` must reach for the views to agree there, and of the agreeing texels' residuals a texel's residual may reach: the coverage of 3σ in one dimension, not set on any data |
+| `NULL_DRAWS` | 4 | the lattices of shifts the scrambled renders are drawn on, so the bar on `F` is read over four times the texels |
 | `NECK_SQUARE_FRACTION` | 12 | the patch side over the side of the square the neck cut opens with (at least 2 texels) |
 | `SMALL_HOLE_TEXELS_AT_24` | 4 | the largest enclosed hole filled whatever the views say, at `R = 24`, scaled by `R²` |
 
@@ -913,8 +922,12 @@ texel reaches unset; a block joined to the body by a link one texel wide is
 cut and one joined by a link two wide is not, the link's first texel staying;
 a surface too thin for the square is left as it is; a measured piece cut off
 from the centre stays out with the members nearer it, while members nearer
-the centre's component are kept; and an enclosed hole of 4 texels is filled
-while one of 5, or one on the square's edge, is not. End to end, through
+the centre's component are kept; an enclosed hole of 4 texels is filled
+while one of 5, or one on the square's edge, is not; a measured centre
+texel that meets the rest only at a corner, or by a spur one texel wide, is
+kept through the neck cut; and for 2 to 13 views and each draw, the
+scrambles keep any two views' sources at every texel at least `R / g` texels
+apart, less one for the rounding. End to end, through
 `refine_normals`, in
 [bench/tests/masked_plane_surface.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_surface.rs)
 on the four-view scenes: a textured plane from 5° off is measured flat within
@@ -986,6 +999,7 @@ point.
 
 The questions still open about the step (the answer's sensitivity to where the
 cell grid lies, weakly textured sky passing as members, the narrow capture
-range that needs the Grown Plane stage first) are collected, with what is
+range that needs the Grown Plane stage first, the heights of the texels the
+membership brings back) are collected, with what is
 known of each, in
 [masked-plane-normal-open-questions.md](../../drafts/masked-plane-normal-open-questions.md).

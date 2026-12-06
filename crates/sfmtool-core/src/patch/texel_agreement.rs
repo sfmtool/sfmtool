@@ -397,7 +397,8 @@ pub fn read_texel_agreement(
     let renders = views
         .iter()
         .map(|v| render_view(patch, heights, v, &offsets, pool, options, progress))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(TexelAgreementError::from)?;
     Ok(read_renders(
         &renders,
         heights,
@@ -416,6 +417,42 @@ pub(crate) struct ViewRender {
     pub(crate) seen: Vec<bool>,
 }
 
+/// Why [`render_view`] could not render a view.
+#[derive(Debug)]
+pub(crate) enum RenderError {
+    /// The reading was cancelled.
+    Cancelled,
+    /// A photograph could not be read.
+    Photograph(PhotographReadError),
+    /// The patch frame gives no normal, so no warp map is built.
+    NoNormal,
+}
+
+impl From<Cancelled> for RenderError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
+
+impl From<PhotographReadError> for RenderError {
+    fn from(e: PhotographReadError) -> Self {
+        match e {
+            PhotographReadError::Cancelled => Self::Cancelled,
+            e => Self::Photograph(e),
+        }
+    }
+}
+
+impl From<RenderError> for TexelAgreementError {
+    fn from(e: RenderError) -> Self {
+        match e {
+            RenderError::Cancelled => Self::Cancelled,
+            RenderError::Photograph(e) => Self::Photograph(e),
+            RenderError::NoNormal => Self::NoNormal,
+        }
+    }
+}
+
 /// Render `v` at the heights plus each of `offsets`, `None` where the view
 /// sees no sample at any of them.
 #[allow(clippy::too_many_arguments)]
@@ -427,7 +464,7 @@ pub(crate) fn render_view(
     pool: &RegionPool,
     options: &TexelAgreementOptions,
     progress: &Progress<'_>,
-) -> Result<Option<ViewRender>, TexelAgreementError> {
+) -> Result<Option<ViewRender>, RenderError> {
     let texels = heights.len();
     if !v.visible.iter().any(|&b| b) {
         return Ok(None);
@@ -456,7 +493,7 @@ pub(crate) fn render_view(
         else {
             // The frame was checked to give a normal and the heights to be
             // a square, so the map is always built.
-            return Err(TexelAgreementError::NoNormal);
+            return Err(RenderError::NoNormal);
         };
         // The tile's unrounded values: an offset that moves a view by a
         // fraction of a pixel changes them by a fraction of an 8-bit level,

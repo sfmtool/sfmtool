@@ -35,7 +35,7 @@ use crate::numeric::quantile;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::texel_agreement::{
-    render_view, TexelAgreementError, TexelAgreementOptions, TexelAgreementView, ViewRender,
+    render_view, RenderError, TexelAgreementOptions, TexelAgreementView, ViewRender,
 };
 use crate::progress::Progress;
 
@@ -46,6 +46,12 @@ use crate::progress::Progress;
 /// dimension, as `CENTRE_SLOPE_SIGNIFICANCE` takes it. The conventional 3σ,
 /// not tuned.
 pub(crate) const AGREEMENT_QUANTILE: f64 = 0.9973;
+
+/// How many scrambles of the views' renders the agreement bar is read
+/// over: four lattices of shifts, offset by half a step along each axis, so
+/// that the bar is about the 6th largest of 2,304 values at `R = 24` rather
+/// than the 2nd of 576.
+pub(crate) const NULL_DRAWS: usize = 4;
 
 /// The largest enclosed hole, in texels at `R = 24`, that is filled whatever
 /// the views say; it scales with `R²`, so it is the same share of the patch
@@ -196,26 +202,25 @@ fn window_statistics(renders: &[&ViewRender], r: usize) -> (Vec<f32>, Vec<f32>, 
     (within, between, count)
 }
 
-/// View `k`'s render moved so that it shares no structure with the other
-/// views': turned or flipped by the `k mod 8`-th symmetry of the square, and
-/// shifted cyclically by `7 · ⌊k / 8⌋` texels along each axis.
-fn scrambled(v: &ViewRender, k: usize, r: usize) -> ViewRender {
+/// View `k` of `views`'s render, shifted cyclically so that at every texel
+/// it shows a part of its own render other than the other views show there:
+/// the views' shifts lie on a `g × g` lattice of the grid (`g = ⌈√views⌉`),
+/// so any two differ by at least `R / g` texels along one axis at every
+/// texel, and draw `d` moves the whole lattice by half a step along `x`
+/// (`d` odd) and `y` (`d ≥ 2`). A shift keeps each view's own texture and
+/// its spatial correlation, and fixes no texel, as a turn or a flip of the
+/// square would fix its centre.
+fn scrambled(v: &ViewRender, k: usize, views: usize, draw: usize, r: usize) -> ViewRender {
     let texels = r * r;
-    let shift = 7 * (k / 8);
-    let from = |i: usize| -> usize {
-        let (x, y) = ((i % r + shift) % r, (i / r + shift) % r);
-        let (x, y) = match k % 8 {
-            0 => (x, y),
-            1 => (r - 1 - y, x),
-            2 => (r - 1 - x, r - 1 - y),
-            3 => (y, r - 1 - x),
-            4 => (r - 1 - x, y),
-            5 => (x, r - 1 - y),
-            6 => (y, x),
-            _ => (r - 1 - y, r - 1 - x),
-        };
-        y * r + x
-    };
+    let g = (views as f64).sqrt().ceil().max(1.0) as usize;
+    let step = r as f64 / g as f64;
+    let phase = |on: bool| if on { step / 2.0 } else { 0.0 };
+    let shift = |slot: usize, phase: f64| ((slot as f64 * step + phase).round() as usize) % r;
+    let (sx, sy) = (
+        shift(k % g, phase(draw % 2 == 1)),
+        shift(k / g, phase(draw >= 2)),
+    );
+    let from = |i: usize| ((i / r + sy) % r) * r + (i % r + sx) % r;
     ViewRender {
         z: (0..texels).map(|i| v.z[from(i)]).collect(),
         seen: (0..texels).map(|i| v.seen[from(i)]).collect(),
@@ -247,14 +252,17 @@ fn shared_structure(renders: &[&ViewRender], r: usize) -> (Vec<f64>, Vec<f64>, V
 fn members(renders: &[&ViewRender], r: usize, measured: &[bool]) -> Vec<bool> {
     let texels = r * r;
     let (f, within, count) = shared_structure(renders, r);
-    let nulls: Vec<ViewRender> = renders
-        .iter()
-        .enumerate()
-        .map(|(k, v)| scrambled(v, k, r))
-        .collect();
-    let null_refs: Vec<&ViewRender> = nulls.iter().collect();
-    let (null_f, _, _) = shared_structure(&null_refs, r);
-    let null_f: Vec<f64> = null_f.into_iter().filter(|f| f.is_finite()).collect();
+    let mut null_f: Vec<f64> = Vec::with_capacity(NULL_DRAWS * texels);
+    for draw in 0..NULL_DRAWS {
+        let nulls: Vec<ViewRender> = renders
+            .iter()
+            .enumerate()
+            .map(|(k, v)| scrambled(v, k, renders.len(), draw, r))
+            .collect();
+        let null_refs: Vec<&ViewRender> = nulls.iter().collect();
+        let (f, _, _) = shared_structure(&null_refs, r);
+        null_f.extend(f.into_iter().filter(|f| f.is_finite()));
+    }
     let readable = |c: usize| count[c] >= 2;
     if null_f.is_empty() {
         return measured.to_vec();
@@ -350,10 +358,10 @@ impl SurfaceCells {
                 progress,
             )
             .map_err(|e| match e {
-                TexelAgreementError::Photograph(e) => NormalError::from(e),
-                // The patch frame and the heights were made here: the one other
-                // refusal a render makes is a cancel.
-                _ => NormalError::Cancelled,
+                RenderError::Cancelled => NormalError::Cancelled,
+                RenderError::Photograph(e) => NormalError::from(e),
+                // A frame with no normal is no patch frame to measure on.
+                RenderError::NoNormal => NormalError::NoPatchFrame,
             })?;
             renders.extend(render);
         }
@@ -428,7 +436,8 @@ impl SurfaceCells {
 ///    centre; the measured centre texels are always members, and a centre
 ///    texel that was not measured never is. The members joined to the centre
 ///    are then the 4-component of the centre.
-/// 2. **Necks** ([`cut_necks`]).
+/// 2. **Necks** ([`cut_necks`]), every measured centre texel kept through
+///    the cut.
 /// 3. **Small holes.** An excluded region that touches no edge of the square
 ///    and holds no centre texel is included where it holds at most
 ///    [`SMALL_HOLE_TEXELS_AT_24`] texels at `R = 24`, scaled by `R²`.
@@ -465,6 +474,14 @@ fn keep(
         .map(|i| m[i] && source[i] != 0 && centre_labels.contains(&source[i]))
         .collect();
     let mut kept = cut_necks(&component_of(&anchored, centre, r), centre, r);
+    // The cut keeps every measured centre texel, which may meet the rest
+    // only at a corner or by a link one texel wide: the stored surface's
+    // centre texels must keep the heights whose mean is `0`.
+    for &i in centre {
+        if measured[i] {
+            kept[i] = true;
+        }
+    }
 
     let side = r as f64 / 24.0;
     let largest = (SMALL_HOLE_TEXELS_AT_24 * side * side).round() as usize;

@@ -126,3 +126,58 @@ fn an_enclosed_hole_of_four_texels_is_filled_and_one_of_five_or_on_the_edge_is_n
     assert!(five.iter().zip(&kept).all(|(h, k)| !h || !*k));
     assert!(notch.iter().zip(&kept).all(|(h, k)| !h || !*k));
 }
+
+#[test]
+fn a_measured_centre_texel_met_only_at_a_corner_is_kept_through_the_neck_cut() {
+    // The body holds centre texel (11, 11); centre texel (12, 12) meets it
+    // only at a corner.
+    let mut measured = block(0, 12, 0, 12);
+    measured[12 * R + 12] = true;
+    let corner = kept(&measured, &measured);
+    assert!(corner[11 * R + 11]);
+    assert!(corner[12 * R + 12]);
+    // And one on a spur one texel wide.
+    let mut spur = block(0, 12, 0, 12);
+    for x in 12..16 {
+        spur[12 * R + x] = true;
+    }
+    let spurred = kept(&spur, &spur);
+    assert!(spurred[12 * R + 12]);
+}
+
+#[test]
+fn the_scrambles_move_every_texel_and_keep_the_views_apart() {
+    for views in [2usize, 3, 5, 8, 13] {
+        let g = (views as f64).sqrt().ceil() as usize;
+        let apart = R / g;
+        for draw in 0..NULL_DRAWS {
+            // Each view's render holds its own texel index, so the scramble
+            // says where each texel's value came from.
+            let renders: Vec<ViewRender> = (0..views)
+                .map(|k| {
+                    let v = ViewRender {
+                        z: (0..R * R).map(|i| i as f32).collect(),
+                        seen: vec![true; R * R],
+                    };
+                    scrambled(&v, k, views, draw, R)
+                })
+                .collect();
+            for i in 0..R * R {
+                for j in 0..views {
+                    for k in j + 1..views {
+                        let (a, b) = (renders[j].z[i] as usize, renders[k].z[i] as usize);
+                        let along = |p: usize, q: usize| {
+                            let d = p.abs_diff(q);
+                            d.min(R - d)
+                        };
+                        let d = along(a % R, b % R).max(along(a / R, b / R));
+                        assert!(
+                            d >= apart - 1,
+                            "{views} views, draw {draw}: {j} and {k} at {i}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

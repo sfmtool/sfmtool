@@ -78,3 +78,15 @@ folded into the spec.
   overlap divisor 4, the cell side 8 and reach 4, and the rounds' damping 0.6,
   cap 8° and stops were set together on the same points that score them, and
   have not been measured one at a time against other values.
+- **Heights of the texels brought back by agreement.** A texel the
+  membership brings back takes the extended cell surface's height or a
+  membrane fill from its kept neighbours
+  ([core/bench/masked-plane-normal.md § Which texels are the surface](../core/bench/masked-plane-normal.md#which-texels-are-the-surface)).
+  On the four checked-in ground truths such a texel lies two to six times
+  further from an overlapping patch's measured surface than a measured
+  texel does at the same distance from the centre, where the views agree
+  there and where it has no texture alike. A surface fitted over the whole
+  patch, with an energy for its shape and the measured texels as its data,
+  is the likely replacement for the fill; the agreement reading's best
+  offsets are not, for the reasons in
+  [core/patch/texel-agreement-reading.md § The offset search](../core/patch/texel-agreement-reading.md#the-offset-search).
