@@ -27,8 +27,7 @@ sfm panorama <RECONSTRUCTION.sfmr> --output <PANO.png> [OPTIONS...]
 |--------|------|---------|-------------|
 | `--output / -o` | path | required | Output panorama image path (e.g. `pano.png`) |
 | `--image-dir` | path | reconstruction's workspace dir | Directory the reconstruction's image names are relative to |
-| `--range / -r` | string | all | Composite only images whose file number matches this range expression (e.g. `10-50` or `0-9,20-29`), or the members of the named image list it names |
-| `--named-image-list` | name | none | Composite only the reconstruction's images that are members of this named image list; with `-r RANGE`, only its members whose frame number is in `RANGE` |
+| `--range / -r` | string | all | Composite only images whose file number matches this range expression (e.g. `10-50` or `0-9,20-29`), or the members of the named image list it names; one name with one range keeps the list's members whose frame number is in the range |
 | `--near-image` | string | none | Composite only images spatially near this reference image (matched by exact name or path suffix). Requires `--near-count` and/or `--near-radius` |
 | `--near-count` | int | none | With `--near-image`, keep the N images whose cameras are closest to the reference (reference always included) |
 | `--near-radius` | float | none | With `--near-image`, keep images whose cameras are within this world-space distance of the reference |

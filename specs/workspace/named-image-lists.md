@@ -10,8 +10,8 @@ a reconstruction records, the slice that takes part of a list by position, and
 how lists are added to the file or replaced in it.
 The set is called a **named image list** ([GLOSSARY.md](../GLOSSARY.md)).
 
-The ten commands that take `-r/--range` accept a list's name there, with
-`--named-image-list` as the long form, and a [slice](#slices) after the name
+The ten commands that take `-r/--range` accept a list's name there, and a
+[slice](#slices) after the name
 (`-r 'walk1[:30]'`); how they reach a list and which of its members they use
 is in [the commands](#the-commands) below and in
 [`../cli/README.md`](../cli/README.md#the-shared--r--range-option).
@@ -219,8 +219,8 @@ members, before the extension test.
 
 ### Syntax
 
-The value of `-r` or `--named-image-list` is a list name, optionally followed
-by one slice:
+A `-r` value that names a list is a list name, optionally followed by one
+slice:
 
 ```text
 NAME
@@ -505,7 +505,7 @@ impl NamedImageListSlice {
 
 impl fmt::Display for NamedImageListSlice { /* `[start:stop]` or `[start:stop:step]` */ }
 
-/// A `-r` or `--named-image-list` value: the list's name and its slice.
+/// A `-r` value that names a list: the list's name and its slice.
 pub fn split_named_image_list_value(
     value: &str,
 ) -> Result<(&str, Option<NamedImageListSlice>), NamedImageListSliceError>;

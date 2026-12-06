@@ -55,7 +55,6 @@ def to_nerfstudio(
     jpeg_quality: int,
     include_colmap: bool,
     range_expr: tuple[str, ...],
-    named_image_list: str | None,
     filter_points: bool,
 ):
     """Convert a pinhole .sfmr reconstruction to a Nerfstudio dataset.
@@ -81,7 +80,7 @@ def to_nerfstudio(
 
     input_path = check_sfmr_path(input_sfmr, "Input path")
 
-    selection = parse_image_selection(range_expr, named_image_list)
+    selection = parse_image_selection(range_expr)
     validate_range_options(selection, filter_points)
 
     if output_dir is None:

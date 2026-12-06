@@ -39,8 +39,7 @@ sfm to-nerfstudio <INPUT.sfmr> [<OUTPUT_DIR>] [OPTIONS...]
 | `--jpeg-quality` | int 1–100 | 95 | JPEG quality for downsampled pyramid images |
 | `--include-colmap` | flag | off | Also emit a `sparse/` directory with COLMAP `.bin` files |
 | `--range / -r` | range expr or name | none | Export only images whose file number matches the range (e.g. `10-50` or `0-9,20-29`), or the members of the named image list it names. Observations on excluded images are dropped. |
-| `--named-image-list` | name | none | Export only the reconstruction's images that are members of this named image list; with `-r RANGE`, only its members whose frame number is in `RANGE`. |
-| `--filter-points` | flag | off | With `--range` or `--named-image-list`, also drop 3D points that have no remaining observations. Requires one of them. |
+| `--filter-points` | flag | off | With `--range`, also drop 3D points that have no remaining observations. Requires `--range`. |
 
 `-r/--range` also accepts the name of one of the named image lists of the
 reconstruction's workspace: a value with a letter in it is a name, one name

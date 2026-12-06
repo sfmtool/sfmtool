@@ -373,8 +373,8 @@ fn is_named_image_list_name_py(name: &str) -> bool {
     is_named_image_list_name(name)
 }
 
-/// Split a `-r` or `--named-image-list` value into the list's name and its
-/// slice, or `None` when it has none: `"walk1[:30]"` gives
+/// Split a `-r` value that names a list into the list's name and its slice,
+/// or `None` when it has none: `"walk1[:30]"` gives
 /// `("walk1", NamedImageListSlice(stop=30))`, and `"walk1"` gives
 /// `("walk1", None)`.
 ///

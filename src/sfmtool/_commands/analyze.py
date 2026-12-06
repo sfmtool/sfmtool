@@ -127,7 +127,6 @@ def analyze(
     sigma_px,
     depth_likelihood_ratio_threshold,
     range_expr,
-    named_image_list,
     near_percentile,
     far_percentile,
     num_samples,
@@ -210,14 +209,10 @@ def analyze(
             "--depth-reliability are mutually exclusive."
         )
 
-    selection = parse_image_selection(range_expr, named_image_list)
+    selection = parse_image_selection(range_expr)
     if not metrics_flag:
         if range_expr:
             raise click.UsageError("--range can only be used with --metrics.")
-        if named_image_list is not None:
-            raise click.UsageError(
-                "--named-image-list can only be used with --metrics."
-            )
 
     if not depth_reliability_flag:
         if sigma_px is not None:

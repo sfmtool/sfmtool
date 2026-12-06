@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The `-r/--range` and `--named-image-list` options shared by ten commands.
+"""The `-r/--range` option shared by ten commands.
 
 `sfm sift`, `sfm match`, `sfm motion`, `sfm pick-images` and `sfm solve` pick
 images from image directories; `sfm analyze --metrics`, `sfm panorama`,
@@ -9,12 +9,11 @@ images from image directories; `sfm analyze --metrics`, `sfm panorama`,
 `sfm estimate-intrinsics` picks them from a `.matches` file. Each takes `-r/--range`,
 whose value is either a range expression of file numbers or the name of a
 named image list of the workspace, optionally followed by a slice such as
-`[:30]`, and `--named-image-list NAME`, the long form for a list. One name and
-one range together narrow the list, and a slice then takes part of the
-narrowed list by position. The options, the range syntax their help gives,
-the rule that tells a name from a range, the check that a range parses, the
-errors and the resolution of a list all live here so that the ten commands
-cannot drift apart.
+`[:30]`. One name and one range, given as two `-r` options, narrow the list,
+and a slice then takes part of the narrowed list by position. The option, the
+range syntax its help gives, the rule that tells a name from a range, the
+check that a range parses, the errors and the resolution of a list all live
+here so that the ten commands cannot drift apart.
 
 A range on its own reaches each command as the string it always took
 (`ImageSelection.range_expr`), so a command's handling of a range is its own
@@ -96,52 +95,56 @@ def _range_or_name_note(value: str) -> str:
     return note
 
 
-_NAME_HELP = (
-    " A value with a letter in it is instead the name of a named image list "
-    "of the workspace (see --named-image-list); give one name and one range, "
-    "as two -r options, to keep the list's members whose frame number is in "
-    "the range. A slice after the name, quoted, takes part of the list by "
-    "position, as for a Python list: 'NAME[:30]' is its first 30 images, "
-    "'NAME[-30:]' its last 30 and 'NAME[::3]' every third one."
-)
+_NAME_HELP = " A value with a letter in it is instead the name of a named image list."
 
+# What a list does in each kind of command, and which workspace's
+# .sfm-named-image-lists.json defines it.
 _LIST_HELP = {
     "paths": (
-        "Use the images of this named image list, defined in the workspace's "
-        ".sfm-named-image-lists.json, in place of image paths. The workspace "
-        "is found from the current directory. With -r RANGE, keep only the "
-        "members whose frame number is in RANGE. A slice after the name, "
-        "such as 'NAME[:30]', then takes part of the list's images by position."
+        " The list's images are used in place of image paths, with the list "
+        "read from the .sfm-named-image-lists.json of the workspace found from "
+        "the current directory."
     ),
     "reconstruction": (
-        "Use only the reconstruction's images that are members of this named "
-        "image list, defined in the .sfm-named-image-lists.json of the "
-        "reconstruction's workspace. With -r RANGE, keep only the members "
-        "whose frame number is in RANGE. A slice after the name, such as "
-        "'NAME[:30]', then takes part of the members the reconstruction holds "
-        "by position."
+        " Only the reconstruction's images that are members of the list are "
+        "used, with the list read from the .sfm-named-image-lists.json of the "
+        "reconstruction's workspace."
     ),
     "matches": (
-        "Use only the .matches file's images that are among this named image "
-        "list's images, with the list read from the "
-        ".sfm-named-image-lists.json of the file's workspace. With -r RANGE, "
-        "keep only the members whose frame number is in RANGE. A slice after "
-        "the name, such as 'NAME[:30]', takes part of the list's images by "
-        "position."
+        " Only the .matches file's images that are among the list's images are "
+        "used, with the list read from the .sfm-named-image-lists.json of the "
+        "file's workspace."
     ),
 }
+
+# What a slice counts: for a "reconstruction" command the list's members that
+# the reconstruction holds, for the others the list's images.
+_SLICE_OF = {
+    "paths": "the list's images",
+    "reconstruction": "the members the reconstruction holds",
+    "matches": "the list's images",
+}
+
+
+def _narrow_and_slice_help(on: str) -> str:
+    return (
+        " Give one name and one range, as two -r options, to keep the list's "
+        "members whose frame number is in the range. A slice after the name, "
+        f"quoted, then takes part of {_SLICE_OF[on]} by position, as for a "
+        "Python list: 'NAME[:30]' is the first 30, 'NAME[-30:]' the last 30 "
+        "and 'NAME[::3]' every third one."
+    )
 
 
 @dataclass(frozen=True)
 class ImageSelection:
-    """What `-r/--range` and `--named-image-list` asked for.
+    """What `-r/--range` asked for.
 
     At most one range and at most one list name. With both, the range narrows
     the list rather than being applied on its own. `list_slice` is the slice
     given after the list's name, which takes part of the narrowed list by
     position. `list_range_value` is the `-r` value that gave the list, or None
-    when `--named-image-list` gave it or the value has a slice, which was
-    meant as a list.
+    when the value has a slice, which was meant as a list.
     """
 
     range_expr: str | None = None
@@ -176,35 +179,28 @@ class ImageSelection:
 def range_option(
     range_help: str, *, on: str, list_help_extra: str = ""
 ) -> Callable[[Callable], Callable]:
-    """Attach `-r/--range` and `--named-image-list` to a command.
+    """Attach `-r/--range` to a command.
 
     `range_help` is what the command's range does; the range syntax and the
-    sentence about list names are added to it. `on` is `"paths"` for a
+    sentences about list names are added to it. `on` is `"paths"` for a
     command that picks images from image directories, `"reconstruction"` for
     one that picks them from a reconstruction and `"matches"` for one that
-    picks them from a `.matches` file. `list_help_extra` is added to the help of
-    `--named-image-list`, for what a list does in the command beyond that. The
-    command receives `range_expr`, a tuple of the `-r` values, and
-    `named_image_list`, and turns them into an `ImageSelection` with
+    picks them from a `.matches` file, and chooses the sentence on what a list
+    does in the command. `list_help_extra` follows that sentence, for what a
+    list does in the command beyond it. The command receives `range_expr`, a
+    tuple of the `-r` values, and turns it into an `ImageSelection` with
     `parse_image_selection`.
     """
-    list_help = _LIST_HELP[on] + list_help_extra
+    list_help = _NAME_HELP + _LIST_HELP[on] + list_help_extra
 
     def attach(f: Callable) -> Callable:
-        f = click.option(
-            "--named-image-list",
-            "named_image_list",
-            metavar="NAME",
-            default=None,
-            help=list_help,
-        )(f)
         f = click.option(
             "--range",
             "-r",
             "range_expr",
             metavar="RANGE|NAME",
             multiple=True,
-            help=range_help + _RANGE_HELP + _NAME_HELP,
+            help=range_help + _RANGE_HELP + list_help + _narrow_and_slice_help(on),
         )(f)
         return f
 
@@ -216,17 +212,17 @@ def _is_list_value(value: str) -> bool:
     return "[" in value or any(c.isalpha() for c in value)
 
 
-def _split_list_value(value: str, option: str) -> tuple[str, str, object]:
-    """`value`, its list name and its slice, or the usage error naming `option`."""
+def _split_list_value(value: str) -> tuple[str, str, object]:
+    """`value`, its list name and its slice, or the usage error for it."""
     from .._sfmtool.workspace import split_named_image_list_value
 
     try:
         name, list_slice = split_named_image_list_value(value)
     except ValueError as e:
-        message = f"{option} {e}."
+        message = f"--range {e}."
         # A value with no '[' that is not a valid name has a letter in it, and
         # may be a mistyped range; one with a slice was meant as a list.
-        if option == "--range" and "[" not in value:
+        if "[" not in value:
             message += " " + _range_or_name_note(value)
         raise click.UsageError(message)
     return value, name, list_slice
@@ -246,10 +242,8 @@ def _check_range(value: str) -> None:
         raise click.UsageError(message)
 
 
-def parse_image_selection(
-    range_values: tuple[str, ...], named_image_list: str | None
-) -> ImageSelection:
-    """Sort the `-r` values and `--named-image-list` into a range and a name.
+def parse_image_selection(range_values: tuple[str, ...]) -> ImageSelection:
+    """Sort the `-r` values into a range and a name.
 
     A `-r` value with a letter or a `[` in it is a list name, optionally
     followed by a slice, and any other value is a range, which must parse as
@@ -257,11 +251,9 @@ def parse_image_selection(
     """
     names: list[tuple[str, str, object]] = []
     ranges: list[str] = []
-    if named_image_list is not None:
-        names.append(_split_list_value(named_image_list, "--named-image-list"))
     for value in range_values:
         if _is_list_value(value):
-            names.append(_split_list_value(value, "--range"))
+            names.append(_split_list_value(value))
         else:
             _check_range(value)
             ranges.append(value)
@@ -283,11 +275,7 @@ def parse_image_selection(
         range_expr=ranges[0] if ranges else None,
         list_name=list_name,
         list_slice=list_slice,
-        list_range_value=(
-            list_value
-            if named_image_list is None and list_value and "[" not in list_value
-            else None
-        ),
+        list_range_value=(list_value if list_value and "[" not in list_value else None),
     )
 
 
@@ -503,13 +491,13 @@ def reconstruction_list_indices(
 
 
 def range_options(f: Callable) -> Callable:
-    """Attach `-r/--range`, `--named-image-list` and `--filter-points`."""
+    """Attach `-r/--range` and `--filter-points`."""
     f = click.option(
         "--filter-points",
         "filter_points",
         is_flag=True,
         default=False,
-        help="With --range or --named-image-list, also drop 3D points that have "
+        help="With --range, also drop 3D points that have "
         "no remaining observations. Default is to keep all 3D points.",
     )(f)
     f = range_option(
@@ -523,7 +511,7 @@ def range_options(f: Callable) -> Callable:
 def validate_range_options(selection: ImageSelection, filter_points: bool) -> None:
     """Reject `--filter-points` without a range or list to filter against."""
     if filter_points and not selection.given:
-        raise click.UsageError("--filter-points requires --range or --named-image-list")
+        raise click.UsageError("--filter-points requires --range")
 
 
 def apply_range_filter(

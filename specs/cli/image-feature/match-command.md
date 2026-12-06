@@ -121,8 +121,7 @@ descriptor that would be longer gives up detail in steps until it fits:
 | `--cluster-preset` | `accurate` \| `balanced` \| `fast` | `accurate` | Kd-tree forest preset for cluster matching |
 | `--max-features` | int | | Maximum features per image |
 | `--output / -o` | path | auto | Output `.matches` file path (default: timestamped, required for `--merge`) |
-| `--range / -r` | string | | Range expression for file numbers, or a named image list's name |
-| `--named-image-list` | name | | Use the images of this named image list of the workspace in place of `PATHS`; with `-r RANGE`, only its members whose frame number is in `RANGE` |
+| `--range / -r` | string | | Range expression for file numbers, or the name of a named image list of the workspace, whose images are used in place of `PATHS`; one name with one range keeps the list's members whose frame number is in the range |
 | `--camera-model` | choice | auto | Camera model to use (e.g., `SIMPLE_RADIAL`, `OPENCV`): it replaces the model EXIF inference picks, and refits to this model the camera a `.camrig` or `camera_config.json` supplies (see [Camera Intrinsics](#camera-intrinsics)). Accepts the same 11 COLMAP model names as `solve` and `camrig create`. |
 
 `--cluster` has one more matcher option with no flag: the minimum cluster
@@ -131,7 +130,7 @@ which is the smallest cluster that yields a pair match. The value is still
 recorded as `min_size` in the file's matcher options (with `mode`, `d`, `alpha`
 and `preset`), so a reader sees every parameter the clusters were built with.
 
-`--max-features`, `--range` and `--named-image-list` describe an image set being matched, so
+`--max-features` and `--range` describe an image set being matched, so
 `--derive-pairs` — whose image set is fixed by the clusters file it reads —
 rejects them. `--camera-model` feeds geometric verification, so `--cluster`,
 which verifies nothing, rejects it too; under `--derive-pairs` it selects the
@@ -334,7 +333,7 @@ sfm match --derive-pairs matches/my-clusters.matches
 sfm match --exhaustive --range 1-100 --max-features 4096
 
 # Match the images of a named image list
-sfm match --exhaustive --named-image-list walk1_sharp
+sfm match --exhaustive -r walk1_sharp
 
 # Merge matches from different strategies
 sfm match --merge seq.matches exhaustive.matches -o combined.matches

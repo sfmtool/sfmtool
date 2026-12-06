@@ -143,7 +143,6 @@ def panorama(
     output_path,
     image_dir,
     range_expr,
-    named_image_list,
     near_image,
     near_count,
     near_radius,
@@ -194,7 +193,7 @@ def panorama(
         camrig_path = Path(camrig_path)
 
     reconstruction_path = check_sfmr_path(reconstruction_path, "Reconstruction path")
-    selection = parse_image_selection(range_expr, named_image_list)
+    selection = parse_image_selection(range_expr)
     if camrig_path is not None:
         if camrig_path.suffix.lower() != ".camrig":
             raise click.UsageError(

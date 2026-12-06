@@ -43,9 +43,9 @@ _IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
     "A range expression of file numbers to use from the input directories, "
     "or from the images of a .matches file.",
     on="paths",
-    list_help_extra=" With a .matches file, use only the file's images that "
-    "are among the list's images, with the list read from the file's "
-    "workspace.",
+    list_help_extra=" With a .matches file, only the file's images that are "
+    "among the list's images are used, with the list read from the "
+    ".sfm-named-image-lists.json of the file's workspace.",
 )
 @click.option(
     "--incremental",
@@ -134,7 +134,6 @@ def solve(
     colmap_dir,
     max_feature_count,
     range_expr,
-    named_image_list,
     incremental,
     global_mode,
     sfmr_dir,
@@ -175,7 +174,7 @@ def solve(
     from ..cli import deduce_workspace
     from .._solve_driver import _run_sequential_overlap_sfm, _run_sfm
 
-    selection = parse_image_selection(range_expr, named_image_list)
+    selection = parse_image_selection(range_expr)
     range_expr = selection.range_expr
     given_matches = len(paths) == 1 and paths[0].endswith(".matches")
     if selection.list_name is not None and paths and not given_matches:

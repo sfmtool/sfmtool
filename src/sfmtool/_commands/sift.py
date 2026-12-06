@@ -75,7 +75,6 @@ def sift(
     draw_output_dir,
     filter_sfm_path,
     range_expr,
-    named_image_list,
     num_threads,
     tool,
     domain_size_pooling,
@@ -93,7 +92,7 @@ def sift(
     if filter_sfm_path and not draw_output_dir:
         raise click.UsageError("--filter-sfm can only be used with --draw mode.")
 
-    selection = parse_image_selection(range_expr, named_image_list)
+    selection = parse_image_selection(range_expr)
     range_expr = selection.range_expr
     if selection.list_name is not None and paths:
         raise click.UsageError(

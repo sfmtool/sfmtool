@@ -194,7 +194,7 @@ def _numbered_sequences(image_paths: list[Path]) -> list[tuple[str, dict[int, Pa
             f"Sequential overlap mode solves numbered sequences of at least three "
             f"images, and {len(outside)} of the provided images "
             f"{'is' if len(outside) == 1 else 'are'} in none: "
-            f"{listed}. Leave them out, for example with -r or --named-image-list."
+            f"{listed}. Leave them out, for example with -r."
         )
     return sequences
 
