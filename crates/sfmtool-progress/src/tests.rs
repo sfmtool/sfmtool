@@ -809,3 +809,158 @@ fn a_tapped_progress_keeps_its_depth_range_detail_and_cancel_flag() {
     // Half of the second half of the whole.
     assert_eq!(collector.fractions(), [0.75]);
 }
+
+// ---------------------------------------------------------------------------
+// Positions, run-time splits and open phases
+// ---------------------------------------------------------------------------
+
+/// `split_weights` carves exactly as `split` does, for usable and degenerate
+/// weights alike, and no weights give no pieces.
+#[test]
+fn split_weights_carves_as_split_does() {
+    let parent = Progress::none().split([1.0, 3.0])[1];
+    let cases: [[f32; 3]; 4] = [
+        [1.0, 2.0, 5.0],
+        [0.0, 0.0, 0.0],
+        [-1.0, f32::NAN, 2.0],
+        [f32::MAX, f32::MAX, f32::MAX],
+    ];
+    for weights in cases {
+        let fixed = parent.split(weights);
+        let run_time = parent.split_weights(&weights);
+        assert_eq!(run_time.len(), 3);
+        for (fixed, run_time) in fixed.iter().zip(&run_time) {
+            assert_eq!(fixed.position(), run_time.position(), "{weights:?}");
+        }
+    }
+    assert!(parent.split_weights(&[]).is_empty());
+}
+
+/// A position read from one `Progress` puts another back where the first
+/// stood, keeping the second's sink, cancel flag and detail setting.
+#[test]
+fn at_puts_a_progress_where_a_position_was_read() {
+    let collector = Collector::new();
+    let sink = |event: Event<'_>| collector.push(event);
+    let flag = AtomicBool::new(true);
+    let progress = Progress::to(&sink).cancelled_by(&flag).detailed(true);
+    let [_, deep] = progress.split([1.0, 1.0]);
+    let deep = deep.phase("outer");
+    let place = deep.position();
+
+    let rebuilt = progress.at(place);
+    assert_eq!(rebuilt.position(), place);
+    assert!(rebuilt.is_cancelled());
+    assert!(rebuilt.is_detailed());
+    rebuilt.set_fraction(0.5);
+    rebuilt.message(Level::Info, format_args!("at depth one"));
+    drop(deep);
+    assert_eq!(
+        collector.events()[1..3],
+        [
+            Owned::Fraction(0.75),
+            Owned::Message(Level::Info, 1, "at depth one".to_string()),
+        ]
+    );
+}
+
+/// An open phase reports its `Enter` when opened and its `Leave` when left,
+/// at the opening depth, with its note; what runs inside reports one depth
+/// deeper over the same range.
+#[test]
+fn an_open_phase_enters_and_leaves_as_a_guard_does() {
+    let collector = Collector::new();
+    let sink = |event: Event<'_>| collector.push(event);
+    let progress = Progress::to(&sink);
+    let half = progress.split([1.0, 1.0])[1];
+    let mut open = half.enter("solve");
+    assert!(open.is_recording());
+    let inside = half.at(open.position());
+    inside.set_fraction(0.5);
+    drop(inside.phase("round"));
+    open.note(format_args!("{} rounds", 1));
+    open.leave(&half, "solve");
+    assert_eq!(
+        collector.events(),
+        [
+            Owned::Enter("solve".to_string(), 0),
+            Owned::Fraction(0.75),
+            Owned::Enter("round".to_string(), 1),
+            Owned::Leave("round".to_string(), 1, None),
+            Owned::Leave("solve".to_string(), 0, Some("1 rounds".to_string())),
+        ]
+    );
+}
+
+/// An open phase dropped without being left is abandoned: no `Leave`.
+#[test]
+fn an_open_phase_dropped_is_abandoned() {
+    let collector = Collector::new();
+    let sink = |event: Event<'_>| collector.push(event);
+    let progress = Progress::to(&sink);
+    drop(progress.enter("abandoned"));
+    assert_eq!(
+        collector.events(),
+        [Owned::Enter("abandoned".to_string(), 0)]
+    );
+}
+
+/// A detail phase with detail off, and any phase with no sink, opens
+/// nothing: no event, and the inside stands where the opener stood.
+#[test]
+fn an_open_phase_that_does_not_record_stays_at_its_opener() {
+    let collector = Collector::new();
+    let sink = |event: Event<'_>| collector.push(event);
+    let progress = Progress::to(&sink);
+    let mut open = progress.enter_detail("detail");
+    assert!(!open.is_recording());
+    assert_eq!(open.position(), progress.position());
+    open.note(format_args!("unused"));
+    open.leave(&progress, "detail");
+
+    let quiet = Progress::none();
+    let open = quiet.enter("overview");
+    assert!(!open.is_recording());
+    assert_eq!(open.position(), quiet.position());
+    assert!(collector.events().is_empty());
+
+    let detailed = progress.detailed(true);
+    let open = detailed.enter_detail("detail");
+    assert!(open.is_recording());
+    assert_ne!(open.position(), detailed.position());
+    open.leave(&detailed, "detail");
+    assert_eq!(
+        collector.events(),
+        [
+            Owned::Enter("detail".to_string(), 0),
+            Owned::Leave("detail".to_string(), 0, None),
+        ]
+    );
+}
+
+/// The live state keeps a count with the stage innermost when it arrived,
+/// drops it when an abandoned stage is passed over by a sibling, and keeps the
+/// greatest fraction.
+#[test]
+fn live_state_drops_the_count_of_an_abandoned_stage() {
+    let live = Mutex::new(LiveState::new());
+    let sink = |event: Event<'_>| live.lock().unwrap().record(event);
+    let progress = Progress::to(&sink);
+    let solve = progress.phase("solve");
+    solve.count(1, Some(2), "round");
+    let probe = solve.phase("probe");
+    probe.count(3, None, "try");
+    assert_eq!(live.lock().unwrap().counts().len(), 2);
+    probe.cancel();
+    // The abandoned stage still looks open until a sibling enters.
+    assert_eq!(live.lock().unwrap().counts().len(), 2);
+    let _next = solve.phase("next");
+    let counts = live.lock().unwrap().counts();
+    assert_eq!(counts.len(), 1);
+    assert_eq!(counts[0].count.unit, "round");
+    assert!(counts[0].under_way);
+    progress.set_fraction(0.25);
+    assert_eq!(live.lock().unwrap().fraction(), Some(0.5));
+    progress_status!(progress, "{}", "reading");
+    assert_eq!(live.lock().unwrap().status(), Some("reading"));
+}

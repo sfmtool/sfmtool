@@ -121,6 +121,9 @@ impl<'a> Progress<'a> {
     /// proportion to `weights`. They are relative: normalised to their sum, so
     /// `[1.0, 9.0]` and `[0.1, 0.9]` are the same split (§ "Nesting").
     pub fn split<const N: usize>(&self, weights: [f32; N]) -> [Progress<'a>; N];
+    /// The same for a number of pieces known only at run time, one per weight,
+    /// by the same rules; `split` is written over it.
+    pub fn split_weights(&self, weights: &[f32]) -> Vec<Progress<'a>>;
     /// N equal pieces, for a loop with a known trip count.
     pub fn split_evenly(&self, n: usize) -> impl Iterator<Item = Progress<'a>>;
 
@@ -128,6 +131,34 @@ impl<'a> Progress<'a> {
     pub fn phase(&self, name: &'a str) -> Phase<'a>;
     /// The same, recorded only when detail is on; inert otherwise.
     pub fn detail_phase(&self, name: &'a str) -> Phase<'a>;
+
+    /// Where this stands in its operation: its depth and its range.
+    pub fn position(&self) -> Position;
+    /// The same sink, cancel flag and detail, standing at `position`.
+    pub fn at(self, position: Position) -> Self;
+    /// Open a phase as `phase` and `detail_phase` do, holding what closing it
+    /// needs in a value that borrows nothing.
+    pub fn enter(&self, name: &str) -> OpenPhase;
+    pub fn enter_detail(&self, name: &str) -> OpenPhase;
+}
+
+/// A depth and a range, opaque: it comes only from a `Progress` that stood
+/// there or from the phase it opened.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Position { /* depth, offset, extent */ }
+
+/// A phase `enter` opened, which closes in another call than the one that
+/// opened it. Dropping it without `leave` abandons it, as `Phase::cancel` does.
+pub struct OpenPhase { /* the opener's position, the start, the note */ }
+
+impl OpenPhase {
+    /// Where whatever runs inside it reports: one depth deeper, or the
+    /// opener's own position when it is not recording.
+    pub fn position(&self) -> Position;
+    pub fn note(&mut self, note: fmt::Arguments<'_>);
+    pub fn is_recording(&self) -> bool;
+    /// Send its `Leave`, named `name`, to `progress`'s sink.
+    pub fn leave(self, progress: &Progress<'_>, name: &str);
 }
 
 /// An open phase, and the `Progress` for whatever runs inside it.
@@ -135,7 +166,7 @@ impl<'a> Progress<'a> {
 /// Derefs to a `Progress` one depth deeper, over the same range and the same
 /// sink, so a nested call is `inner(&p)?` and its phases nest under this one
 /// without anything being passed but the guard.
-pub struct Phase<'a> { /* the child Progress, the name, the start */ }
+pub struct Phase<'a> { /* the child Progress, the name, an OpenPhase */ }
 
 impl<'a> std::ops::Deref for Phase<'a> {
     type Target = Progress<'a>;
@@ -200,7 +231,24 @@ pub struct LoggedPhase {
     pub took: Duration,  // its Leave's duration
     pub messages: Vec<(Level, String)>,
 }
+
+/// What a collector keeps of what an operation is doing now and how far along
+/// it is (§ "In the viewer"): `record` takes each event; `status`, `count`,
+/// `counts` and `fraction` read it.
+pub struct LiveState { /* the open stages, the counts, the fraction, the status */ }
+pub struct Count { pub done: u64, pub total: Option<u64>, pub unit: String }
+pub struct StageCount { pub count: Count, pub under_way: bool }
 ```
+
+A `Phase` guard borrows its sink, so a caller that opens a phase in one call
+and closes it in another, or keeps a child's place between calls, cannot hold
+one. `position`, `at` and `enter` serve that caller: it keeps a `Position` or
+an `OpenPhase`, neither of which borrows anything, and builds a `Progress`
+standing at the position each time it reports. A `Phase` is that same
+`OpenPhase` held beside its name and the `Progress` it derefs to, and its
+`Drop` is `leave`. The Python binding is the caller they exist for
+([python-progress.md](../python-progress.md)), as `split_weights` is for a
+split whose weights arrive as a list.
 
 An event's text and names (a phase's name, a count's unit, a value's name) are
 borrowed for the event's lifetime, which is the sink call: a sink that keeps
@@ -270,18 +318,25 @@ every function in the chain is also easier to follow than two.
 
 ### Through the Python bindings
 
-`sfmtool-py` re-exports many of the functions that take this parameter, and
-Python does not see a `Progress`. Each binding writes its own sink. A binding
-that takes `progress=` keeps one number from the events in a
-`ProgressCounter`, a count or a value of its choosing, and drops the rest; the
-three bench bindings that take `record_phases=True` return the phases in their
-report after the call; three raise their warning messages as `UserWarning`
-after the call; the others pass `Progress::none()`. Some of them also
-run Python's signal handlers so that Ctrl+C cancels the run
+`sfmtool-py` re-exports many of the functions that take this parameter.
+`sfmtool.progress.Progress` is the Python binding of the whole type
+([python-progress.md](../python-progress.md)): a Python caller makes one, with
+a function to receive every event, reports into it and makes children of it as
+Rust code does, and reads what its collector kept, a `LiveState` and a phase
+log, while a call runs and after it. A Python sink called from the reporting
+thread would take the GIL from inside a rayon region once per report, so the
+binding's sink never calls Python: it queues each event, and the thread that
+made the call delivers them.
+
+No binding takes one yet. Each binding writes its own sink. A binding that
+takes `progress=` keeps one number from the events in a `ProgressCounter`, a
+count or a value of its choosing, and drops the rest; the three bench bindings
+that take `record_phases=True` return the phases in their report after the
+call; three raise their warning messages as `UserWarning` after the call; the
+others pass `Progress::none()`. Some of them also run Python's signal handlers
+so that Ctrl+C cancels the run
 ([python-bindings.md](../python-bindings.md#signal-handlers-during-a-run)).
-A Python sink called from the reporting thread would take the GIL from inside
-a rayon region once per report. A binding of the whole `Progress` that
-delivers its events to Python on the calling thread instead is proposed in
+Moving them onto `sfmtool.progress.Progress` is proposed in
 [python-progress-amendment.md](../drafts/python-progress-amendment.md).
 
 ### Precedent
@@ -656,7 +711,7 @@ The sink is a **collector**, and the viewer has two.
 
 ```rust
 /// Somewhere for events to land. Shared, never borrowed mutably.
-pub(crate) struct Collector { /* Mutex<Vec<Detail>>, the open phase, counts */ }
+pub(crate) struct Collector { /* Mutex: the rows, the transcript, the open phases, a LiveState */ }
 
 impl Collector {
     pub(crate) fn progress(&self) -> Progress<'_>;
@@ -684,13 +739,24 @@ level: a bundle adjustment reports its rounds from the solve and its iterations
 from inside each round, so the newest count alone is the iteration and says
 nothing about the round. `counts` answers with both, `[round 4/9, iteration
 4/60]`, and drops a stage's count when the stage closes, so a finished round's
-iteration count does not stand beside the next round's. The stage is named by
-its run's transcript row, which no later run reuses, and `Event::Count` carries
-no depth of its own: the open phase stack the collector already keeps is what
-places it. Where no stage that counted is still open, `counts` is the newest
-count, which is what `count` returns and what the wire's `progress` carries.
-Nothing in the kernels changes for this: each loop already reports its own count
-through the `Progress` it was handed.
+iteration count does not stand beside the next round's. `Event::Count` carries
+no depth of its own: the stack of open stages, followed from the `Enter` and
+`Leave` events by depth, is what places it, and a stage is named by its run, a
+number given to each phase entered, which no later run reuses. Where no stage
+that counted is still open, `counts` is the newest count, which is what `count`
+returns and what the wire's `progress` carries. Nothing in the kernels changes
+for this: each loop already reports its own count through the `Progress` it was
+handed.
+
+The status, the counts and the fraction are a `LiveState`
+([live_state.rs](../../crates/sfmtool-progress/src/live_state.rs)), which the
+collector feeds every event and reads them from. It is in `sfmtool-progress`
+rather than in the viewer because the Python binding's collector keeps the same
+readings ([python-progress.md](../python-progress.md)), and one type keeps them
+from drifting apart. Beside it,
+[`live_state_readings.json`](../../crates/sfmtool-progress/src/live_state_readings.json)
+lists a sequence of steps with what a collector reads after each; the
+viewer's collector test and the Python binding's test both run it.
 
 The counts stay as reported, the units done. `under_way` is true while a stage
 opened after the counting stage's run is still open, which on the nested stack
@@ -1138,6 +1204,13 @@ pair exists for.
   thread-local collector is what this design exists to avoid.
 - Two `Progress` values with different levels used concurrently on two threads
   each see their own level.
+- `split_weights` carves as `split` does, degenerate weights included; `at`
+  puts a `Progress` back where a `position` was read, keeping its own sink,
+  flag and detail; an `OpenPhase` enters and leaves as a guard does, is
+  abandoned when dropped, and when not recording stands where its opener
+  stood.
+- `LiveState` drops the count of an abandoned stage once a sibling enters, and
+  keeps the greatest fraction.
 
 `crates/sfm-explorer/src/scene_renderer/upload/tests.rs`, against the headless
 `noop` device:
@@ -1177,6 +1250,9 @@ pair exists for.
   reading.
 - Messages are mirrored to `log` at the matching level under
   `sfm_explorer::progress`.
+- After each step of `sfmtool-progress`'s `live_state_readings.json` the
+  collector's `count`, `counts`, `fraction` and `status` read what the file
+  says (`progress/tests.rs`), as the Python binding's do.
 
 Coverage, which is the overview level's own requirement rather than a mechanism
 test: every operation in § "What carries phases" records at least one phase,
@@ -1229,10 +1305,6 @@ it when asked, with the depths and order the panel draws;
   on something that says two runs are comparable, kept somewhere across
   sessions, and reasoned about when they are stale or absent. Declared constants
   are wrong by a little and understandable by anyone reading the call.
-- **A Python-visible sink.** A binding keeps one number of what its call
-  reports, or the phases after the call (§ "Through the Python bindings"); a
-  binding of the whole `Progress` is proposed in
-  [python-progress-amendment.md](../drafts/python-progress-amendment.md).
 - **Persisting the detail or the level.** Both live as long as the session.
 
 ## Decided along the way

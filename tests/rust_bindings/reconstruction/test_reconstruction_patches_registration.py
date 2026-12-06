@@ -146,6 +146,7 @@ _SUBMODULES = (
     "matching",
     "patches",
     "photographs",
+    "progress",
     "reconstruction",
     "sift",
     "spatial",

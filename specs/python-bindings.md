@@ -15,7 +15,7 @@ column reads *none* is a binding that no spec describes.
 
 ## How the module is assembled
 
-[`lib.rs`](../crates/sfmtool-py/src/lib.rs) registers fourteen submodules, each
+[`lib.rs`](../crates/sfmtool-py/src/lib.rs) registers fifteen submodules, each
 through the `register` function of its source module, and sets each
 submodule's `__name__` to the public `sfmtool.<name>`, so tracebacks and help
 text name the public location. Three names are registered at the root for
@@ -53,10 +53,10 @@ record_phases=True)`, `pairwise_flow_normal(..., record_phases=True)` and
 ([editable-track.md](core/bench/editable-track.md) § "Python bindings").
 
 A `ProgressCounter` and a `PhaseRecord` each keep part of what a call
-reports, and Python sees nothing else of its `Progress`. A binding of the
-whole `Progress`, with its events delivered to Python while the call runs,
-and replacing both, is proposed in
-[python-progress-amendment.md](drafts/python-progress-amendment.md).
+reports. The `progress` submodule binds the whole `Progress`, with its events
+delivered to Python while a call runs ([python-progress.md](python-progress.md));
+no binding takes one yet, and moving the bindings onto it, replacing both, is
+proposed in [python-progress-amendment.md](drafts/python-progress-amendment.md).
 
 ## The global allocator
 
@@ -146,6 +146,7 @@ the same objects:
 | [`sfmtool.matching`](../src/sfmtool/matching.py) | `_sfmtool.matching` |
 | [`sfmtool.patches`](../src/sfmtool/patches.py) | `_sfmtool.patches` |
 | [`sfmtool.photographs`](../src/sfmtool/photographs.py) | `_sfmtool.photographs` |
+| [`sfmtool.progress`](../src/sfmtool/progress.py) | `_sfmtool.progress` |
 | [`sfmtool.reconstruction`](../src/sfmtool/reconstruction.py) | `_sfmtool.reconstruction` |
 | [`sfmtool.sift`](../src/sfmtool/sift/__init__.py) | `_sfmtool.sift` |
 | [`sfmtool.spatial`](../src/sfmtool/spatial.py) | `_sfmtool.spatial` |
@@ -180,7 +181,7 @@ this way, where a flat root surface would hold the binding
 `match_image_pair` and `sfmtool.feature_match` the Python
 `match_image_pair` that takes different arguments, and the bench's steps
 (`commit`, `split`, `fit`) would read as something else beside the rest. The
-fourteen public modules, and `sfmtool.rig`, are listed in `_LAZY_SUBPACKAGES`
+fifteen public modules, and `sfmtool.rig`, are listed in `_LAZY_SUBPACKAGES`
 and bound on the root on first use by the root's module `__getattr__`, so
 `import sfmtool` followed by `sfmtool.fileio.read_sfmr(…)` works and
 `import sfmtool` still loads nothing but the extension. The root also holds
@@ -679,6 +680,13 @@ part of `fileio`, whose names are the I/O of sfmtool's file formats, which
 mip level files are not
 ([mipmaps.md § "What is written in one"](core/camera/mipmaps.md#what-is-written-in-one)),
 or of `patches`, whose names are the patch kernels'.
+
+### `progress`
+
+| Source | Exposes | Spec |
+|--------|---------|------|
+| [progress.rs](../crates/sfmtool-py/src/progress.rs), [progress/event.rs](../crates/sfmtool-py/src/progress/event.rs), [progress/collected.rs](../crates/sfmtool-py/src/progress/collected.rs), [progress/run.rs](../crates/sfmtool-py/src/progress/run.rs) | `Progress(on_event=None, *, detailed=False)`, the binding of the whole Rust `Progress`: its reporting methods (`phase`, `detail_phase`, `message`, `set_status_message`, `count`, `set_fraction`, `value`, `wants`), its children (`split`, `split_evenly`, `silenced`, `tapped`, `forward`, `detailed`), its cancel flag (`cancel`, `is_cancelled`, `check_cancel`) and `collected()`; `Phase`, a phase as a context manager and a subclass of `Progress`, with `note`, `abandon` and `is_recording`; `Event`, a complex enum with a class per variant of Rust's `Event`; `Collected`, one reading of what the operation's collector kept, with `count()`, `counts()`, `fraction()`, `status()`, `values()` and `phases()`, and the `Count`, `StageCount` and `LoggedPhase` they return. `run` in `run.rs` is how a binding runs its core call under one; no binding does yet | [python-progress.md](python-progress.md) |
+| [progress/replay.rs](../crates/sfmtool-py/src/progress/replay.rs) | `_replay(scripts, progress=None, *, on_pool=False, watch="events", noop_sink=False)`, internal test support: reports each script through `run`, as a binding's core call would | [python-progress.md](python-progress.md#test-support) |
 
 ## Keeping the index current
 

@@ -1,0 +1,401 @@
+# Progress in Python
+
+A long computation in sfmtool's Rust core reports, as it runs, which stage it
+is in and what each stage cost, remarks worth keeping, what it is doing now,
+how far along it is and numbers it reached, and it can be told to stop. Rust
+code passes it a `Progress` parameter for that
+([gui/operation-progress.md](gui/operation-progress.md)). `sfmtool.progress` is
+the Python binding of that parameter: a Python caller makes a `Progress`,
+passes it to a binding, receives every event the computation reports while the
+call runs, on the thread that made the call, reads what has been reported from
+any thread at any time, reports into it from Python, and cancels it. The rule
+the binding follows is that Python does what Rust does: each Python method is
+the Rust method of the same name, and what the binding keeps is what the
+viewer's collector keeps.
+
+No binding takes one yet. Moving the bindings that take a `ProgressCounter`,
+`record_phases=True` or nothing onto it is proposed in
+[drafts/python-progress-amendment.md](drafts/python-progress-amendment.md).
+
+## Python interface
+
+The classes are in [`crates/sfmtool-py/src/progress.rs`](../crates/sfmtool-py/src/progress.rs)
+and the files beside it, bound as `sfmtool.progress`.
+
+```python
+class Progress:
+    def __init__(self, on_event=None, *, detailed=False): ...
+
+    # Reporting, as Rust's methods of the same names.
+    def phase(self, name: str) -> Phase: ...
+    def detail_phase(self, name: str) -> Phase: ...
+    def message(self, level: str, text: str) -> None: ...   # "info" or "warn"
+    def set_status_message(self, text: str) -> None: ...
+    def count(self, done: int, total: int | None, unit: str) -> None: ...
+    def set_fraction(self, f: float) -> None: ...
+    def value(self, name: str, value: float) -> None: ...
+    def wants(self, level: str) -> bool: ...
+
+    # Children, as Rust's methods of the same names.
+    def split(self, weights: Sequence[float]) -> list[Progress]: ...
+    def split_evenly(self, n: int) -> list[Progress]: ...
+    def silenced(self) -> Progress: ...
+    def tapped(self, on_event) -> Progress: ...
+    def forward(self, event: Event) -> None: ...
+    def detailed(self, on: bool) -> Progress: ...
+    is_detailed: bool                                       # property
+
+    # Cancellation.
+    def cancel(self) -> None: ...
+    is_cancelled: bool                                      # property
+    def check_cancel(self) -> None: ...                     # raises InterruptedError
+
+    # What has been reported, from any thread at any time.
+    def collected(self) -> Collected: ...
+
+
+class Phase(Progress):              # a context manager
+    def note(self, text: str) -> None: ...
+    def abandon(self) -> None: ...
+    is_recording: bool                                      # property
+
+
+class Event:                        # a pyo3 complex enum, one class per variant
+    Enter(phase: str, depth: int)
+    Leave(phase: str, depth: int, took_s: float, note: str | None)
+    Message(level: str, depth: int, text: str)
+    Status(text: str)
+    Count(done: int, total: int | None, unit: str)
+    Fraction(of_whole: float)
+    Value(name: str, value: float)
+
+
+class Collected:                    # one reading, copied under one lock
+    def count(self) -> Count | None: ...         # the newest count, of any unit
+    def counts(self) -> list[StageCount]: ...    # the newest count of each open stage
+    def fraction(self) -> float | None: ...      # the greatest seen
+    def status(self) -> str | None: ...          # the latest status message
+    def values(self) -> dict[str, float]: ...    # name -> latest value
+    def phases(self) -> list[LoggedPhase]: ...   # the phase log
+
+class Count:        done: int; total: int | None; unit: str
+class StageCount:   count: Count; under_way: bool
+class LoggedPhase:  name: str; depth: int; note: str | None; start_s: float
+                    duration_s: float; messages: list[tuple[str, str]]
+```
+
+```python
+from sfmtool.progress import Event, Progress
+
+def show(event):
+    match event:
+        case Event.Message(level="warn", text=text):
+            print(f"warning: {text}")
+        case Event.Count(done=done, total=total, unit=unit):
+            print(f"{done}/{total} {unit}")
+
+progress = Progress(on_event=show, detailed=True)
+with progress.phase("embed patches") as embed:
+    read, refine = embed.split([1, 4])
+    # each a binding that takes `progress`, nested one depth under the phase
+    pyramids = read_pyramids(recon, progress=read)
+    recon = refine_patches(recon, pyramids, progress=refine)
+for phase in progress.collected().phases():
+    print(f"{'  ' * phase.depth}{phase.name}: {phase.duration_s:.2f} s")
+```
+
+### Why it is shaped this way
+
+**`Progress` reports and controls; `Collected` reads.** A Rust `Progress`
+only reports, and reading what was reported is a collector's job: the viewer's
+`Collector::count`, `counts`, `fraction` and `status`. Python keeps the split,
+and it lets the reporting method `count(done, total, unit)` and the reading
+`count()` keep the Rust names on two classes. `collected()` copies everything
+the collector holds under its lock in one step, so a count, the fraction
+beside it and the values describe the same moment; six properties read from a
+live object would take the lock six times, and a count could be from a later
+moment than the fraction beside it.
+
+**Each method calls the Rust method.** Mapping a split's fraction into its
+parent's range, clamping, depth and the inert detail phase are the Rust type's
+logic; a Python copy would drift from it
+([STANDARDS.md](STANDARDS.md#logic-lives-in-rust-not-in-python-wrappers)). A
+Python `Progress` holds what a Rust `Progress` borrows, and builds a Rust
+`Progress` standing where the Python one stands for the length of each call
+(§ "What the Python object holds").
+
+**`Event` is a pyo3 complex enum** because Rust's `Event` is an enum: each
+variant is a class of its own and a subclass of `Event`, with a getter per
+field and a `__match_args__` of the field names, so `isinstance(e, Event)` holds
+for every event and `match` picks the kind by keyword or by position. The field
+names are Rust's, with `took` given in seconds as `took_s`; `level` is
+`"info"` or `"warn"`. An event is an owned copy, made once in the sink.
+
+**`Phase` is a subclass of `Progress`**, as Rust's `Phase` derefs to one. Its
+method that closes without a `Leave` is `abandon`, the word `Phase::cancel`'s
+documentation uses, since `cancel` is `Progress.cancel()`, which sets the
+operation's cancel flag.
+
+### What is not bound
+
+`Progress::none()` is `progress=None`. `Progress::to(sink)` with
+`cancelled_by(flag)` is the constructor: a Python `Progress` owns its handler
+and its cancel flag, so a caller cannot hand it a flag of its own. The
+`progress_info!` family exists to skip formatting when nothing listens, and a
+Python f-string is evaluated before the call, so Python has the methods, with
+`wants` and `Phase.is_recording` for a caller that wants to skip the work.
+`Cancelled` is `InterruptedError`; `Level` is the strings `"info"` and
+`"warn"`; `PhaseLog` is `Collected.phases()`.
+
+## Behaviour
+
+### A top `Progress` and its children
+
+A `Progress` made by the constructor is the top of an operation: depth 0, the
+range `0..1`, its own cancel flag, its own collector, its handler, and
+detail as `detailed` says. Every child (`split`, `split_evenly`, `silenced`,
+`tapped`, `detailed`, and a `Phase`) shares the top's cancel flag and collector,
+and differs from its parent where the Rust method says: a phase one depth
+deeper, a split a narrower range, `silenced` no reports and detail off,
+`tapped` its own handler in place of the operation's sink, `detailed` the other
+detail setting. `collected()` on any child reads the top's collector.
+
+A tapped child's events go to its function and nowhere else, as in Rust: the
+operation's collector and handler see only what the function passes on with
+`forward` on the parent. `forward(event)` sends an event as it is, depth and
+fraction included, and raises `ValueError` for an event made in Python with a
+level other than `"info"` or `"warn"` or a `took_s` that is not a finite
+number of seconds of at least 0.
+
+### Phases
+
+`progress.phase(name)` returns a `Phase` that is not yet open. Entering its
+`with` block opens it, reporting its `Enter`; leaving the block reports its
+`Leave`, with the time between the two and its note, whether the block ends
+normally or by an exception, which is not suppressed. `note(text)` sets the
+note, `abandon()` closes the phase without a `Leave`, and `is_recording` is
+false for a `detail_phase` with detail off and for a phase of a `silenced`
+`Progress`, which report nothing.
+
+Inside the block the `Phase` is a `Progress` one depth deeper over its parent's
+range, at its parent's depth when it is not recording. Outside the block, before
+it is entered or after it is left, reporting through it, passing it to a
+binding, making a child of it, `note`, `abandon` and `is_recording` raise
+`RuntimeError`; a child made inside the block keeps working after it. A phase
+is entered once: entering it again, and leaving it twice or before entering
+it, raise `RuntimeError`. A `Phase` dropped while open is abandoned.
+
+### Delivery
+
+`on_event` receives every event, in the order the sink received it; nothing is
+merged or dropped. The events of one binding call reach it on the thread that
+made the call, with the GIL held, never on a rayon worker, so it can print or
+call `progress.cancel()`. An event Python code reports reaches it at once, on
+the reporting thread, and an exception it raises then is raised from the
+reporting method. A tapped child's function receives that child's events the
+same way.
+
+`on_event` is called from every thread that reports into the `Progress` or
+waits on a binding call under it, and two such threads can call it at once,
+as a Rust sink can be called from any thread. The events reported on one
+thread, and those of one binding call, arrive in the order reported; events of
+different threads or calls may interleave. A handler that keeps state across
+calls guards it itself. The `Progress` takes no lock around delivery: such a
+lock would be held while calling Python, and a thread holding the GIL while
+waiting for it would deadlock with the holder.
+
+### What the collector keeps
+
+The collector is shared by every child and thread of one operation, under one
+mutex. It keeps what the viewer's collector keeps, through the same type,
+`sfmtool_progress::LiveState`
+([gui/operation-progress.md § "In the viewer"](gui/operation-progress.md#in-the-viewer)):
+
+- `count()`: the newest count of any unit, or `None` before any.
+- `counts()`: the newest count of each stage that reported one and is still
+  open, outermost first. A count belongs to the stage innermost when it arrived
+  (the top when no phase was open) and goes when that stage closes. Where no
+  stage that counted is still open, the list is the newest count alone.
+  `under_way` is true while a stage is open inside the one that reported the
+  count.
+- `fraction()`: the greatest fraction reported, so it never runs backwards, or
+  `None` before any.
+- `status()`: the latest status.
+
+Beside those it keeps the latest value of each name, in the order the names
+were first reported, and the phase log, `sfmtool_progress::PhaseLog`: the
+phases closed, in the order entered, a phase before the phases inside it, each
+with its note, its start counted from when the top `Progress` was made, its
+duration and its messages. The collector follows the open stages from the
+`Enter` and `Leave` events by depth, so when several threads or calls open
+phases at once a count can be given to the wrong stage, and `PhaseLog` can lose
+a phase opened concurrently at one depth. It does not keep counts by unit; a
+caller that wants the counts of one unit keeps them in `on_event`.
+
+The collector records each event as it arrives, on whatever thread reports it,
+so `collected()` is current while a call runs: a thread that echoes progress
+every few seconds takes a new `Collected` each time. A reading copies the
+counts, the status and the values under the collector's lock and shares the
+phase log, which is copied once after each phase closes rather than by every
+reading, so a reading takes under a microsecond however many phases have
+closed. Every event the call reports takes the same lock, so a poller that
+reads in a tight loop still costs a call that reports events rapidly: a call
+reporting about nine hundred thousand events from one rayon worker took two to
+five times as long under one.
+
+### Cancellation and Ctrl+C
+
+`cancel()` sets the operation's cancel flag, from any thread, and every binding
+running under that `Progress` or a child of it stops at its next check and
+raises `InterruptedError`. `check_cancel()` raises `InterruptedError` when the
+flag is set, for a Python loop between binding calls. The flag stays set, as
+Rust's `AtomicBool` does: a binding given a cancelled `Progress`, or a child of
+one, raises `InterruptedError` without running, and a caller that wants to run
+again makes a new `Progress`.
+
+A binding call runs Python's signal handlers while it runs, with or without a
+`Progress`, a `silenced` one included, as § "How a binding takes it" says: the
+signal check is the binding's, not a report. A handler that raises,
+`KeyboardInterrupt` for Ctrl+C, sets the cancel flag, and its exception is
+raised from the binding once the call has returned, whatever the call
+returned; so is an exception `on_event` raises during the call, after which no
+more events are delivered.
+
+## Rust side
+
+### How a binding takes it
+
+A binding declares `progress: Option<PyRef<'_, PyProgress>>`, default `None`,
+and runs its core call through `progress::run`
+([run.rs](../crates/sfmtool-py/src/progress/run.rs)):
+
+```rust
+pub(crate) enum Watch { AtEvents, Polled }
+
+pub(crate) fn run<T: Send>(
+    py: Python<'_>,
+    progress: Option<&PyProgress>,
+    watch: Watch,
+    call: impl FnOnce(&Progress<'_>) -> T + Send,
+) -> PyResult<T>;
+```
+
+```rust
+let report = crate::progress::run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+    core_function(&inputs, progress)
+})?; // the exception of a signal or event handler, else the call's result
+let report = report.map_err(core_function_err)?;
+```
+
+`run` releases the GIL and runs `call` under a Rust `Progress` built from the
+Python one (its sink, its cancel flag, its position and its detail), or, for
+`None`, under one with a cancel flag of its own. It raises `RuntimeError` for a
+`Phase` that is not open and `InterruptedError` for a cancelled `Progress`
+before calling anything.
+
+**Which calls run on a thread of their own.** Starting a thread costs time a
+short call should not pay, so `run` starts one only when the call has something
+to deliver while it runs: when the `Progress` has a handler (`on_event`, or a
+tapped child's function), or when the binding passes `Watch::Polled`, which is
+for a call whose work runs on the rayon pool, whose workers cannot run signal
+handlers. The call then runs on a scoped thread, and the calling thread waits
+on a queue `run` makes for that call (a mutex and a condition variable). It
+wakes when events arrive or 50 ms pass, and each time it takes the GIL once,
+runs Python's signal handlers and calls the handler with every queued event, in
+order; when the call returns it delivers what is left. Every other call runs on
+the calling thread with the GIL released, and its sink runs the signal handlers
+at each event reported from the calling thread. It skips that at an event from
+any other thread, where CPython runs no handler and taking the GIL would only
+slow the workers. A call under a `silenced` `Progress` runs under the sink a
+call given no `Progress` gets, which runs the signal handlers and keeps
+nothing: the `Progress` reports nothing, as Rust's `silenced` does, but the
+signal check is the binding's rather than a report. A panic on the call's
+thread is resumed on the calling thread.
+
+The sink never calls Python, and takes the GIL only for that signal check: it
+records each event in the collector and, when there is a handler, appends an
+owned copy to the queue. A sink that called Python from a rayon worker would
+take the GIL in the middle of parallel work once per event, so every worker
+would wait for every other and for any Python thread holding the GIL.
+
+### What the Python object holds
+
+`Progress<'a>` borrows its sink and its cancel flag, so a Python object cannot
+hold one. A `PyProgress` holds an `Arc` of what every child of its operation
+shares (the cancel flag, the collector under its mutex, and the handler), where
+its events go (the operation's sink, nowhere for `silenced`, or a tap's
+function), its detail setting, and its `Position`, the depth and range
+`sfmtool_progress::Progress::position` reads and `at` puts back. A `Phase`
+holds its name and, once entered, an `OpenPhase`, the borrow-free half of a
+Rust `Phase` guard that `Progress::enter` returns and `leave` closes; its
+position is the `OpenPhase`'s. Each reporting method and each `run` builds a
+`Progress<'_>` borrowing from the `Arc` for the length of the call, a child is
+a new Python object over the same `Arc` at another position, and
+`collected()` copies what the collector holds into a `Collected` that holds no
+reference to it, except the closed phases: the collector keeps them in an
+`Arc` that it replaces after a phase closes, and a `Collected` shares it.
+
+### Test support
+
+`sfmtool.progress._replay(scripts, progress=None, *, on_pool=False,
+watch="events", noop_sink=False)` runs a Rust function that reports each
+script, a list of `Event`s and tuples such as `("sleep", 0.01)`, through `run`,
+on the call's thread or as tasks on the rayon pool, checking the cancel flag
+before each step; `noop_sink=True` runs it under a sink that does nothing,
+without `run`, to measure against ([replay.rs](../crates/sfmtool-py/src/progress/replay.rs)).
+It is internal and exists for the tests below: it is what lets them drive `run`
+without a real binding, and it lives in this module rather than a module of its
+own because it is part of nothing else.
+
+## Cost
+
+Measured by the two timing tests below on the development machine (Windows,
+release build, at rest). Through the queue, a handler that does nothing
+receives about 13 million events a second from one rayon worker, against about
+38 million recorded by the collector alone with no handler, so the queue does
+not limit a handler that does any work. `run` adds nothing measurable to a call
+that returns at once on the calling thread, and about 70 µs when it starts a
+scoped thread, which is what a call given a handler, or passed
+`Watch::Polled`, pays.
+The figures are recorded with the draft's open question about the photograph
+reads, which they bear on
+([drafts/python-progress-amendment.md § "Open questions"](drafts/python-progress-amendment.md#open-questions)).
+
+## Testing
+
+[`tests/rust_bindings/progress/test_progress_rust_bindings.py`](../tests/rust_bindings/progress/test_progress_rust_bindings.py):
+
+- The events of one call reach `on_event` in the order reported; those of
+  several rayon workers all arrive, each worker's in its order; and they reach
+  it on the thread that made the call, the main thread or another, while an
+  event Python reports reaches it on the reporting thread.
+- After each step of the viewer's
+  [`live_state_readings.json`](../crates/sfmtool-progress/src/live_state_readings.json),
+  reported through Python's own `Progress` and `Phase`, `Collected.count()`,
+  `counts()`, `fraction()` and `status()` read what the viewer's collector reads
+  after the same step; the same steps reported by one call read the same at the
+  end.
+- One `Collected` taken while a call reports from a rayon worker reads one
+  moment.
+- A split of a phase nests a call's events one depth deeper with fractions in
+  the split's range; detail phases record only with detail on; the phase log
+  keeps each closed phase with its note and messages and drops an abandoned
+  one, and a reading has the phases closed by then and keeps them after
+  another closes; a tapped child reports to its function until it forwards;
+  a silenced child reports nothing and is still cancelled.
+- `cancel()` from `on_event` or another thread stops a call, and a cancelled
+  `Progress` does not run again; an exception from `on_event` stops the call
+  and is raised from it; SIGINT raised during a call, on each path `run` takes
+  and under a silenced `Progress`, stops the call promptly and has its
+  handler's exception raised from it.
+- A call on a thread of its own, made on a helper thread joined with a
+  timeout, returns when it ends, so a wait that never ends fails rather than
+  hangs the suite.
+- Misuse raises a Python exception: a handler that is not callable, a level
+  that is not a level, a `Phase` used outside its block, entered twice or left
+  twice, and a malformed script.
+- Two timing tests report the event throughput and the time `run` adds to a
+  call that returns at once (§ "Cost"), asserting only loose bounds.
+
+[`test_progress_registration.py`](../tests/rust_bindings/progress/test_progress_registration.py)
+checks what the submodule registers.

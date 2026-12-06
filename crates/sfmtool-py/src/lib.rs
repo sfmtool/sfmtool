@@ -12,7 +12,7 @@
 //! `_sfmtool.patches`, `_sfmtool.bench`, `_sfmtool.matching`,
 //! `_sfmtool.analysis`, `_sfmtool.flow`, `_sfmtool.spatial`,
 //! `_sfmtool.spherical`, `_sfmtool.explorer`, `_sfmtool.workspace`,
-//! `_sfmtool.photographs`). The
+//! `_sfmtool.photographs`, `_sfmtool.progress`). The
 //! extension is internal to the Python package:
 //! each submodule's public home is the Python module `sfmtool.<name>`, which
 //! re-exports it (`sfmtool/sift/__init__.py` for `sift`). Each submodule's
@@ -160,6 +160,10 @@ pub use py_progress::ProgressCounter;
 pub(crate) mod signals;
 
 mod phase_record;
+
+// The binding of the whole `Progress`, and `run`, through which a binding
+// runs its core call under one.
+mod progress;
 
 // ── The bench beside a reconstruction, and the editable track on it ───────
 
@@ -396,6 +400,10 @@ fn _sfmtool(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // The photograph cache, which makes the mipmaps of out-of-core
     // photographs.
     helpers::install_submodule(m, "sfmtool.photographs", photographs::register)?;
+
+    // Progress: what a long call reports and how it is cancelled, delivered
+    // to Python while the call runs.
+    helpers::install_submodule(m, "sfmtool.progress", progress::register)?;
 
     // Deliberately root-level: `ProgressCounter` is cross-cutting progress
     // instrumentation consumed by patch AND matching kernels, so no single

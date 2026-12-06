@@ -49,3 +49,8 @@ section, with repo paths written as relative Markdown links.
 [python-bindings.md](python-bindings.md) maps each submodule of the compiled
 `sfmtool._sfmtool` extension, and each source file of the `sfmtool-py` crate
 that builds it, to the spec that describes what its bindings do.
+
+[python-progress.md](python-progress.md) describes `sfmtool.progress`, the
+Python binding of the `Progress` parameter: how a Python caller receives a
+call's events while it runs, reads what was reported, reports from Python and
+cancels, and how a binding runs its call under one.
