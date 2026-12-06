@@ -471,15 +471,17 @@ fn a_cancelled_phase_leaves_no_row_but_its_children_keep_theirs() {
     );
 }
 
-/// What the collector reads after each step of `readings.json`, a fixture the
+/// What the collector reads after each step of `live_state_readings.json` in `sfmtool-progress`, a fixture the
 /// Python binding's collector is held to as well
 /// (`tests/rust_bindings/progress/test_progress_rust_bindings.py`), so the two
 /// read the same events the same way: the newest count, each open stage's
 /// newest count, the greatest fraction and the status.
 #[test]
 fn the_readings_after_each_step_are_the_fixture_s() {
-    let fixture: serde_json::Value =
-        serde_json::from_str(include_str!("readings.json")).expect("the fixture parses");
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../sfmtool-progress/src/live_state_readings.json"
+    ))
+    .expect("the fixture parses");
     let steps = fixture["steps"].as_array().expect("a list of steps");
     let collector = collector();
     let progress = collector.progress();

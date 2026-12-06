@@ -21,7 +21,7 @@ from sfmtool.progress import _replay
 from sfmtool.progress import Collected, Count, Event, Phase, Progress, StageCount
 
 ROOT = Path(__file__).resolve().parents[3]
-READINGS = ROOT / "crates" / "sfm-explorer" / "src" / "progress" / "readings.json"
+READINGS = ROOT / "crates" / "sfmtool-progress" / "src" / "live_state_readings.json"
 
 
 def _without_times(events):
@@ -116,6 +116,29 @@ def test_on_event_runs_on_the_thread_that_made_the_call():
     assert caller["ident"] != threading.get_ident()
 
 
+@pytest.mark.parametrize("how", ["polled", "a handler"])
+def test_a_call_on_a_thread_of_its_own_returns_when_it_ends(how):
+    """A call that runs on a thread of its own, while the calling thread
+    waits for its events, returns when the call ends. Made on a helper
+    thread and waited for with a timeout, so a wait that never ends fails
+    this test rather than hanging the suite."""
+    kwargs = (
+        {"watch": "polled"}
+        if how == "polled"
+        else {"progress": Progress(on_event=lambda e: None)}
+    )
+    played = []
+
+    def call():
+        played.append(_replay([[Event.Count(1, None, "step")]], on_pool=True, **kwargs))
+
+    thread = threading.Thread(target=call, daemon=True)
+    thread.start()
+    thread.join(timeout=10)
+    assert not thread.is_alive(), "the call did not return within 10 s"
+    assert played == [1]
+
+
 # -- What the collector keeps --------------------------------------------------
 
 
@@ -144,7 +167,7 @@ def _assert_reads(collected, expect, step):
 
 
 def test_collected_reads_what_the_viewer_s_collector_reads():
-    """After each step of `readings.json`, `Collected.count()`, `counts()`,
+    """After each step of `live_state_readings.json`, `Collected.count()`, `counts()`,
     `fraction()` and `status()` read what the viewer's collector reads after
     the same step (`progress/tests.rs` in `sfm-explorer` checks it against
     the same file). The steps report through Python's own `Progress` and
@@ -442,28 +465,32 @@ class _Interrupted(Exception):
 
 @pytest.mark.parametrize(
     "how",
-    ["none", "no handler", "a handler", "polled"],
+    ["none", "no handler", "silenced", "a handler", "polled"],
 )
 def test_ctrl_c_stops_a_call(how):
     """SIGINT raised while a call runs runs its handler on the main thread,
-    which stops the call and has its exception raised from it: at an event
-    the call reports from the calling thread (with no `Progress`, or one with
-    no handler), or every 50 ms while the call runs on a thread of its own
-    (with a handler to deliver to, or `watch="polled"`, from the pool)."""
+    which stops the call promptly and has its exception raised from it: at an
+    event the call reports from the calling thread (with no `Progress`, one
+    with no handler, or a silenced one, which reports nothing but is still
+    watched), or every 50 ms while the call runs on a thread of its own (with
+    a handler to deliver to, or `watch="polled"`, from the pool). The script
+    would run for ten seconds or more."""
     progress = {
         "none": None,
         "no handler": Progress(),
+        "silenced": Progress().silenced(),
         "a handler": Progress(on_event=lambda e: None),
         "polled": Progress(),
     }[how]
     on_pool = how in ("a handler", "polled")
     watch = "polled" if how == "polled" else "events"
+    counted = how not in ("none", "silenced")
 
     def handler(signum, frame):
         raise _Interrupted
 
     def interrupt():
-        if progress is None:
+        if not counted:
             time.sleep(0.2)
         else:
             deadline = time.monotonic() + 10
@@ -475,13 +502,17 @@ def test_ctrl_c_stops_a_call(how):
     try:
         thread = threading.Thread(target=interrupt)
         thread.start()
+        started = time.monotonic()
         with pytest.raises(_Interrupted):
             _replay([_counting(2000, 0.005)], progress, on_pool=on_pool, watch=watch)
+        took = time.monotonic() - started
         _join(thread)
     finally:
         signal.signal(signal.SIGINT, previous)
+    assert took < 5, f"the call ran {took:.1f} s after SIGINT"
     if progress is not None:
         assert progress.is_cancelled
+    if counted:
         assert progress.collected().count().done < 2000
 
 

@@ -44,8 +44,9 @@ pub(crate) enum Watch {
 /// GIL once, runs Python's signal handlers, and calls the handler with every
 /// event queued, in order. Otherwise the call runs on the calling thread, and
 /// its sink runs the signal handlers at each event reported from the calling
-/// thread. Either way the collector records every event as it arrives, on
-/// whatever thread reports it.
+/// thread, a silenced `Progress` included: it reports nothing, but its call
+/// is watched as one given no `Progress` is. Either way the collector records
+/// every event as it arrives, on whatever thread reports it.
 ///
 /// A signal handler or an event handler that raises sets the cancel flag,
 /// and its exception is raised once the call has returned, whatever the call
@@ -101,9 +102,13 @@ fn on_the_calling_thread<T: Send>(
             }
         }
     };
+    // A silenced `Progress` reports nothing, but the signal check is the
+    // binding's rather than a report, so its call runs under the sink that
+    // checks and keeps nothing, as a call given no `Progress` does, with the
+    // operation's cancel flag.
     let result = py.detach(|| match at {
-        Some((progress, position)) => call(&progress.build(&sink, position)),
-        None => call(&Progress::to(&sink).cancelled_by(cancel)),
+        Some((progress, position)) if progress.reports() => call(&progress.build(&sink, position)),
+        _ => call(&Progress::to(&sink).cancelled_by(cancel)),
     });
     let raised = raised.into_inner().unwrap_or_else(|p| p.into_inner());
     finish(raised, result)

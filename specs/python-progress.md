@@ -234,9 +234,14 @@ caller that wants the counts of one unit keeps them in `on_event`.
 
 The collector records each event as it arrives, on whatever thread reports it,
 so `collected()` is current while a call runs: a thread that echoes progress
-every few seconds takes a new `Collected` each time. A poller that calls it in
-a tight loop holds the collector's lock most of the time and slows the call it
-watches.
+every few seconds takes a new `Collected` each time. A reading copies the
+counts, the status and the values under the collector's lock and shares the
+phase log, which is copied once after each change to it rather than by every
+reading, so a reading takes under a microsecond however many phases have
+closed. Every event the call reports takes the same lock, so a poller that
+reads in a tight loop still costs a call that reports events rapidly: a call
+reporting about nine hundred thousand events from one rayon worker took two to
+five times as long under one.
 
 ### Cancellation and Ctrl+C
 
@@ -248,8 +253,9 @@ Rust's `AtomicBool` does: a binding given a cancelled `Progress`, or a child of
 one, raises `InterruptedError` without running, and a caller that wants to run
 again makes a new `Progress`.
 
-A binding call runs Python's signal handlers while it runs, as § "How a binding
-takes it" says. A handler that raises, `KeyboardInterrupt` for Ctrl+C, sets the
+A binding call runs Python's signal handlers while it runs, with or without a
+`Progress`, a `silenced` one included, as § "How a binding takes it" says: the
+signal check is the binding's, not a report. A handler that raises, `KeyboardInterrupt` for Ctrl+C, sets the
 cancel flag, and its exception is raised from the binding once the call has
 returned, whatever the call returned; so is an exception `on_event` raises
 during the call, after which no more events are delivered.
@@ -299,9 +305,11 @@ order; when the call returns it delivers what is left. Every other call runs on
 the calling thread with the GIL released, and its sink runs the signal handlers
 at each event reported from the calling thread. It skips that at an event from
 any other thread, where CPython runs no handler and taking the GIL would only
-slow the workers. A `silenced` `Progress` has no sink, so a call under one runs
-no handler at its events. A panic on the call's thread is resumed on the
-calling thread.
+slow the workers. A call under a `silenced` `Progress` runs under the sink a
+call given no `Progress` gets, which runs the signal handlers and keeps
+nothing: the `Progress` reports nothing, as Rust's `silenced` does, but the
+signal check is the binding's rather than a report. A panic on the call's
+thread is resumed on the calling thread.
 
 The sink never calls Python, and takes the GIL only for that signal check: it
 records each event in the collector and, when there is a handler, appends an
@@ -323,7 +331,8 @@ position is the `OpenPhase`'s. Each reporting method and each `run` builds a
 `Progress<'_>` borrowing from the `Arc` for the length of the call, a child is
 a new Python object over the same `Arc` at another position, and
 `collected()` copies what the collector holds into a `Collected` that holds no
-reference to it.
+reference to it, except the closed phases: the collector keeps them in an
+`Arc` that it replaces when the log changes, and a `Collected` shares it.
 
 ### Test support
 
@@ -360,7 +369,7 @@ reads, which they bear on
   it on the thread that made the call, the main thread or another, while an
   event Python reports reaches it on the reporting thread.
 - After each step of the viewer's
-  [`progress/readings.json`](../crates/sfm-explorer/src/progress/readings.json),
+  [`live_state_readings.json`](../crates/sfmtool-progress/src/live_state_readings.json),
   reported through Python's own `Progress` and `Phase`, `Collected.count()`,
   `counts()`, `fraction()` and `status()` read what the viewer's collector reads
   after the same step; the same steps reported by one call read the same at the
@@ -374,8 +383,12 @@ reads, which they bear on
   child reports nothing and is still cancelled.
 - `cancel()` from `on_event` or another thread stops a call, and a cancelled
   `Progress` does not run again; an exception from `on_event` stops the call
-  and is raised from it; SIGINT raised during a call, on each path `run` takes,
-  has its handler's exception raised from the call.
+  and is raised from it; SIGINT raised during a call, on each path `run` takes
+  and under a silenced `Progress`, stops the call promptly and has its
+  handler's exception raised from it.
+- A call on a thread of its own, made on a helper thread joined with a
+  timeout, returns when it ends, so a wait that never ends fails rather than
+  hangs the suite.
 - Misuse raises a Python exception: a handler that is not callable, a level
   that is not a level, a `Phase` used outside its block, entered twice or left
   twice, and a malformed script.

@@ -161,6 +161,12 @@ impl PyProgress {
         matches!(self.route, Route::Top)
     }
 
+    /// Whether this `Progress` reports at all: false for a `silenced` one,
+    /// whose Rust `Progress` has no sink.
+    fn reports(&self) -> bool {
+        !matches!(self.route, Route::Silenced)
+    }
+
     /// The cancel flag every child of the operation shares.
     fn cancel_flag(&self) -> &AtomicBool {
         &self.shared.cancel

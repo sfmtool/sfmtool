@@ -207,7 +207,7 @@ is closest to "Python does what Rust does":
    viewer's collector and the Python one both feed it. It names a stage by a
    run number it gives each phase entered, where the viewer named it by the
    phase's transcript row; the readings are the same.
-   [`progress/readings.json`](../../crates/sfm-explorer/src/progress/readings.json)
+   [`live_state_readings.json`](../../crates/sfmtool-progress/src/live_state_readings.json)
    holds a sequence of steps and what a collector reads after each, and the
    viewer's collector test and the Python test both run it, so the comparison
    the step asked for holds whichever side changes.
@@ -235,9 +235,15 @@ is closest to "Python does what Rust does":
    call; the exception is the call's, as the draft says. An exception it raises
    for an event Python reported is raised from the reporting method and does
    not set the cancel flag, since the caller's own code is the one interrupted.
-8. **A `silenced` `Progress` has no sink**, as in Rust, so a call under one
-   runs no signal handler at its events; a binding that passes
-   `Watch::Polled` still answers Ctrl+C every 50 ms.
+8. **A call under a `silenced` `Progress` answers Ctrl+C as one given no
+   `Progress` does.** Its Rust `Progress` has no sink, as in Rust, so `run`
+   runs the call under the sink it makes for `progress=None`, which runs the
+   signal handlers at each event from the calling thread and keeps nothing,
+   with the operation's cancel flag. This follows what the draft settled
+   and [python-progress.md § "Cancellation and Ctrl+C"](../python-progress.md#cancellation-and-ctrlc)
+   states, that every binding that takes `progress` runs the handlers
+   with or without a `Progress`: the signal check is the binding's, not a
+   report.
 9. **The watch argument is `Watch::AtEvents` or `Watch::Polled`**, the second
    for the bindings in § "Which calls run on a thread of their own".
 10. **`Collected.values()` lists the names in the order first reported.**

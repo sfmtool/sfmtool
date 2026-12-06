@@ -5,6 +5,8 @@
 //! reading of it, with the classes its readers return: `Count`,
 //! `StageCount` and `LoggedPhase`.
 
+use std::sync::Arc;
+
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -20,6 +22,12 @@ pub(super) struct Kept {
     live: LiveState,
     values: Vec<(String, f64)>,
     log: PhaseLog,
+    /// The phases `log` had closed when a reading last asked, shared with
+    /// every reading taken since, or `None` once an event has changed the
+    /// log. A reading of an unchanged log then copies a pointer under the
+    /// lock rather than every phase; the copy is made once per change, by the
+    /// first reading after it.
+    closed: Option<Arc<Vec<LoggedPhase>>>,
 }
 
 impl Kept {
@@ -30,6 +38,7 @@ impl Kept {
             live: LiveState::new(),
             values: Vec::new(),
             log: PhaseLog::new(),
+            closed: None,
         }
     }
 
@@ -45,20 +54,24 @@ impl Kept {
             }
             Event::Enter { .. } | Event::Leave { .. } | Event::Message { .. } => {
                 self.log.record(event);
+                self.closed = None;
             }
             Event::Status { .. } | Event::Count { .. } | Event::Fraction { .. } => {}
         }
     }
 
-    /// A copy of everything kept, which owns what it holds.
-    pub(super) fn collected(&self) -> PyCollected {
+    /// A copy of everything kept, which owns what it holds or shares it
+    /// read-only.
+    pub(super) fn collected(&mut self) -> PyCollected {
+        let log = &self.log;
+        let phases = Arc::clone(self.closed.get_or_insert_with(|| Arc::new(log.phases())));
         PyCollected {
             count: self.live.count().cloned(),
             counts: self.live.counts(),
             fraction: self.live.fraction(),
             status: self.live.status().map(str::to_string),
             values: self.values.clone(),
-            phases: self.log.phases(),
+            phases,
         }
     }
 }
@@ -78,7 +91,7 @@ pub(crate) struct PyCollected {
     fraction: Option<f32>,
     status: Option<String>,
     values: Vec<(String, f64)>,
-    phases: Vec<LoggedPhase>,
+    phases: Arc<Vec<LoggedPhase>>,
 }
 
 #[pymethods]

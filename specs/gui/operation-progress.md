@@ -753,8 +753,9 @@ The status, the counts and the fraction are a `LiveState`
 collector feeds every event and reads them from. It is in `sfmtool-progress`
 rather than in the viewer because the Python binding's collector keeps the same
 readings ([python-progress.md](../python-progress.md)), and one type keeps them
-from drifting apart. [`progress/readings.json`](../../crates/sfm-explorer/src/progress/readings.json)
-lists a sequence of steps with what the collector reads after each; the
+from drifting apart. Beside it,
+[`live_state_readings.json`](../../crates/sfmtool-progress/src/live_state_readings.json)
+lists a sequence of steps with what a collector reads after each; the
 viewer's collector test and the Python binding's test both run it.
 
 The counts stay as reported, the units done. `under_way` is true while a stage
@@ -1249,9 +1250,9 @@ pair exists for.
   reading.
 - Messages are mirrored to `log` at the matching level under
   `sfm_explorer::progress`.
-- After each step of `progress/readings.json` the collector's `count`,
-  `counts`, `fraction` and `status` read what the file says
-  (`progress/tests.rs`), as the Python binding's do.
+- After each step of `sfmtool-progress`'s `live_state_readings.json` the
+  collector's `count`, `counts`, `fraction` and `status` read what the file
+  says (`progress/tests.rs`), as the Python binding's do.
 
 Coverage, which is the overview level's own requirement rather than a mechanism
 test: every operation in § "What carries phases" records at least one phase,
