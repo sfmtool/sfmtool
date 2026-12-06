@@ -93,7 +93,9 @@ parameters over a copy of the rule written in Python.
   photograph) leaves unjudged, the cell deficits recomputed with each, with
   none and with the cells of no texture also left out of the typical
   agreement, the hand-pick, pool and ground-truth picks of each, and the
-  cells of `cell_survey.json` by the cause named. `--capped-radius-factor`
+  cells of `cell_survey.json` by the cause named. The Python rule reads the
+  clipping allowance as the Rust rule does, and section 3 sweeps
+  `clipped_surface_share` with the other parameters. `--capped-radius-factor`
   replaces that
   parameter's starting value for sections 2 to 10 (section 1 always checks
   the Rust rule's defaults).
