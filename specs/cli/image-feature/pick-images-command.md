@@ -12,9 +12,10 @@ it is easy, and more frames where a near foreground passes in front of a
 distant view, measured with the camera of a `.camrig` that covers the frames
 or, with none, the camera a focal vote finds on the first frames chosen. A
 capture whose neighbouring frames already match with fewer than
-that, such as frames already subsampled from a video, keeps every frame. It prints what it found,
-and when given a name it writes the frames it chose
+that, such as frames already subsampled from a video, keeps every frame. It prints what it found
+and writes the frames it chose
 as a named image list ([workspace/named-image-lists.md](../../workspace/named-image-lists.md)),
+`picked` unless given another name,
 which `sfm solve -r NAME` and the other commands that take `-r` then use.
 
 It measures everything from SIFT features. Each frame it reads, and each it
@@ -48,8 +49,8 @@ creates the workspace and the frames first
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `--write-list NAME` | | Write the chosen frames as the named image list `NAME`. Without it the command only reports. |
-| `--force` | off | Replace a list of that name if the workspace already defines one. Only with `--write-list`. |
+| `--write-list NAME` | `picked` | The name of the named image list the chosen frames are written as. |
+| `--force` | off | Replace a list of that name if the workspace already defines one. |
 | `-r/--range` | | A range of file numbers, or the name of a named image list with an optional slice, that narrows the input ([the shared `-r/--range` option](../README.md#the-shared--r--range-option)). |
 | `--named-image-list NAME` | | Read the input frames from this named image list, in place of `PATHS`. |
 | `--target-step PERCENT` | `10` | The base target: the step to aim for between two chosen frames, the median feature displacement in percent of the image's long side, before the local density term divides it by its gain. |
@@ -82,10 +83,15 @@ known gets it from a `.camrig`, which the pilot never overrides.
 that take it, `--named-image-list NAME` names a list to **read**, and this
 command takes that option too, for its input. A bare `--name` beside it would
 leave a reader to guess which of the two names is the output, and a positional
-name would be confused with `PATHS`. `--write-list` says what it does, and its
-absence says that the run only reports: the same command reports and writes,
-and a list is written exactly when a name is given. A name that breaks the
-list name rule is a usage error before anything is read.
+name would be confused with `PATHS`. `--write-list` says what it does. A name
+that breaks the list name rule is a usage error before anything is read.
+
+**Always a list.** Every run that finishes writes its chosen frames as a list,
+under the name `picked` when `--write-list` is not given. A run can take
+minutes, and a run that only reported would leave nothing for `sfm solve` to
+use but the report's text. There is no report-only run: a capture's frames
+need a workspace for their `.sift` files, and the lists file is in the same
+workspace, so wherever the command can run it can write the list.
 
 **`-r` narrows the input.** A range keeps the files whose number
 `number_from_filename` reads is in it, and a list name replaces `PATHS` with
@@ -97,8 +103,11 @@ command orders each sequence by file number ([Collecting the frames](#collecting
 
 **Refusing to overwrite.** Before it reads any image, the command reads the
 workspace's lists file (`NamedImageLists.read`) and stops when it already
-defines `NAME`, with an error naming the file and the list and saying to pass
-`--force` to replace it. `NamedImageLists.write_lists` makes the same check
+defines `NAME`, `picked` included, with an error naming the file and the list
+and saying to pass `--force` to replace it or `--write-list` with another
+name. So a second run in a workspace that already holds a first run's
+`picked` stops before it reads an image, rather than replacing the first run's
+choice unasked. `NamedImageLists.write_lists` makes the same check
 again when the file is written, so a list another command added in the
 meantime is refused rather than lost. The output name may be the input list's
 own name only with `--force`; the input is resolved before anything is
@@ -114,13 +123,13 @@ chosen.
 every folder and sequence it was given ([Writing the list](#writing-the-list)).
 
 **Exit status.** The command exits 0 when it finishes, whatever it found, as
-`sfm motion` does, having written the list when given `--write-list`. An
+`sfm motion` does, having written the list. An
 error that stops the run exits 1, and a usage error 2.
 
 ### Examples
 
 ```bash
-# Report on a capture without writing anything
+# Choose the frames and write them as the list picked
 sfm pick-images frames/
 
 # Choose the frames and write them as the list walk1
@@ -130,6 +139,9 @@ sfm solve -i -r walk1
 
 # Larger steps, and only frames 1-3000
 sfm pick-images frames/ -r 1-3000 --target-step 15 --write-list walk1_fast
+
+# Choose again with larger steps, replacing the first run's list picked
+sfm pick-images frames/ --target-step 15 --force
 
 # Several sequences into one list, replacing an earlier one
 sfm pick-images walk1/ walk2/ walk3/ --write-list all_walks --force
@@ -147,8 +159,7 @@ In order, it:
 1. Resolves the input files and finds the workspace.
 2. Loads the workspace file, which refuses a version 1 workspace
    ([workspace.md § A command that uses a workspace requires version 2](../../workspace/workspace.md#a-command-that-uses-a-workspace-requires-version-2)).
-3. With `--write-list` and no `--force`, refuses a name the lists file already
-   defines.
+3. Without `--force`, refuses a list name the lists file already defines.
 4. Finds the rigs and cameras, from the `.camrig` files covering the input
    files, groups the files into sequences, each with the camera of its
    reference sensor, and prints them.
@@ -157,8 +168,7 @@ In order, it:
    feature tool, with the workspace's feature options, so that it extracts
    the `.sift` files itself; with another tool, after extracting every input
    frame, to read them ([Extraction](#extraction)).
-6. Prints the report, writes the list when a name was given, and writes the
-   JSON file when asked.
+6. Prints the report, writes the list, and writes the JSON file when asked.
 
 ### Collecting the frames
 
@@ -388,12 +398,12 @@ not image folders, and the command:
 5. With `--prune-images`, deletes the frames not chosen ([Pruning](#pruning)).
 
 ```bash
-sfm pick-images --new-workspace garden walk1.mp4 walk2.mov --write-list picked
+sfm pick-images --new-workspace garden walk1.mp4 walk2.mov
 cd garden && sfm solve -i -r picked
 
 # A COLMAP workspace, every frame of a short video, only the chosen frames kept
 sfm pick-images --new-workspace orbit orbit.mov --fps full \
-    --feature-tool colmap --max-features 4096 --prune-images --write-list picked
+    --feature-tool colmap --max-features 4096 --prune-images --write-list orbit
 ```
 
 The flow is `_pick_from_videos` in
@@ -457,7 +467,7 @@ binding refuses, comes after the extraction, so the frames are on disk.
 
 ### Pruning
 
-`--prune-images` deletes, after pick-images has finished and written the list
+`--prune-images` deletes, after pick-images has finished and written the list,
 and the JSON file when asked for, and only then:
 
 - every frame this run extracted that pick-images did not choose, frames that
@@ -481,9 +491,9 @@ Pruned 86 frames not chosen, and 49 .sift files of them.
 ```
 
 A failed or cancelled pick deletes nothing. Pruning frees the disk after the
-run; the peak is still every extracted frame. `--prune-images` needs no
-`--write-list`: the frames left in each directory are the chosen ones, which
-`sfm solve DIR/<stem>` reads.
+run; the peak is still every extracted frame. The frames left in each
+directory are the chosen ones, which `sfm solve DIR/<stem>` reads as well as
+`sfm solve -r` with the written list's name.
 
 ## Writing the list
 
@@ -563,7 +573,7 @@ Walk: target step 10% (band 7-13%), match floor 600
 
 Extracted and never read: 40 frames
 
-Wrote the named image list walk1 (512 images) to /captures/garden/.sfm-named-image-lists.json
+Wrote the chosen frames as the named image list walk1 (512 images) to /captures/garden/.sfm-named-image-lists.json
   For a quick test solve, try -r 'walk1[:30]', -r 'walk1[241:271]' or -r 'walk1[-30:]'
 
 Time on the command's thread:
@@ -661,15 +671,14 @@ rest.
   report's `frames_extracted_unread`. With the `sfmtool` tool these are
   frames the walk predicted and did not read; with another tool, the input
   frames extracted first that the walk did not read.
-- **The list.** When a list is written, its name, its number of images and the
+- **The list.** The name of the list written, its number of images and the
   file. A list of more than 60 images that holds no rig gets a line of three
   slices of 30 images to try as quick test solves, in the syntax of
   [named-image-lists.md § Slices](../../workspace/named-image-lists.md#slices):
   the first 30, the 30 from the middle starting at `(n − 30) // 2` for a list
   of `n` images, and the last 30. A smaller list's first and last 30 would
   overlap or be the whole list, and a rig list's slices would take one sensor's
-  images, since its entries go one per sensor. When no name was given, a line
-  gives the count of frames chosen and says to pass `--write-list NAME`.
+  images, since its entries go one per sensor.
 
 ### Time breakdown
 
@@ -772,7 +781,7 @@ positions, not numbers), with these keys added:
 | `options` | the five numeric options, under the binding's names |
 | `capture` | per sequence: `patterns`, `sensors` (for a rig, each sensor's image pattern as the `.camrig` stores it; `null` otherwise), `numbers` (the frame's number at each position), `images` (each frame's workspace-relative image paths), `camera` (the camera dict the walk was given, as the `.camrig` stores it, or `null`, as for a sequence whose camera came from the pilot vote) and `camera_source` (the text the term's line names it by, or says why there is none, the pilot vote's model, focal and pool spread among them) |
 | `chosen_numbers` | per sequence, the chosen frames' numbers |
-| `named_image_list` | the written list's `name`, `path`, `images` and `entries`, or `null` |
+| `named_image_list` | the written list's `name`, `path`, `images` and `entries` |
 | `command_times` | the command's own times, in seconds, on its thread: `preparing_seconds` and `videos` (per video its file name as `video`, its extraction's `seconds` and `hdr`, `null` for an SDR video and for an HDR video its `decoding_seconds` and `waiting_for_writers_seconds`, which add up to `seconds`, and its `writers` threads' summed `conversion_seconds` and `encoding_seconds`), `null` and `[]` without `--new-workspace`; `collecting_frames_seconds`; `extracting_first_seconds`, `null` with the `sfmtool` tool; and `picking_seconds`, the call of `pick_images` |
 
 The file is written after the report and the list.
@@ -810,13 +819,15 @@ runs the command with click's runner on scratch workspaces. Its video is a
 synthetic pan: crops sliding a few pixels per frame across one checked-in
 photograph. The tests that do not check the extraction start from a copy of
 one workspace of the pan whose `.sift` files are extracted once per module. It
-covers a report-only run that writes nothing but `.sift` files and prints the
-count of frames extracted and never read; an `opencv` workspace, whose every
+covers a run without `--write-list`, which writes the list `picked` and
+nothing else but `.sift` files and prints the count of frames extracted and
+never read; an `opencv` workspace, whose every
 input frame gets a `.sift` file before the walk reads them; a written list
 that `-r NAME` and `sfm sift -r NAME` resolve to exactly the chosen frames; the
 JSON file and a
-second run that reuses every `.sift` file; the refusal of a defined name before
-any image is read, and `--force` replacing a list in place; a list with a
+second run that reuses every `.sift` file, replacing the first run's `picked`
+with `--force`; the refusal of a defined name before any image is read, given
+or `picked` by default, and `--force` replacing a list in place; a list with a
 slice as input, and the input list's own name as output only with `--force`;
 a range narrowing a folder; the seoul_bull
 photographs, whose neighbouring frames match below the floor, every step
@@ -838,8 +849,8 @@ pan, whose pilot vote reaches no consensus, and whose term is off saying so;
 seattle_backyard's photographs with no `.camrig`, in a workspace that keeps
 1600 features a frame, more than the 1500 the vote takes of each, whose pilot
 vote's pinhole camera the walk measures with, reported in the term's line, the
-pilot's line and the JSON, with nothing new in the workspace but `.sift` files
-and the report, and with `--max-density-gain 1` on three of them no pilot;
+pilot's line and the JSON, with nothing new in the workspace but `.sift` files,
+the list and the report, and with `--max-density-gain 1` on three of them no pilot;
 the seoul_bull photographs, whose pilot vote's pool spread is above 0.35; two
 photographs, too few for a vote; a `.camrig` rig covering some of the input
 files, walked as its rig sequence beside an ordinary sequence of the others,
@@ -847,8 +858,8 @@ whose list `resolve_camrig_for_solve` takes as the rig at its chosen frames
 beside the other chosen images; two `.camrig` rigs, each its own sequence; a
 match
 floor too large for the binding, refused naming the option, and one below 1,
-a usage error; an invalid output name; and `--force` without `--write-list`
-and paths given with a list, which are usage errors. The JSON report and
+a usage error; an invalid output name, and paths given with a list, which are
+usage errors. The JSON report and
 reuse test, the `opencv` workspace and the `--new-workspace` flow each check
 the time breakdown: the walk's figures in the JSON add up to its
 `total_seconds`, the call took at least that, and the printed lines give the
@@ -860,7 +871,7 @@ For `--new-workspace`, two 40-frame videos are written once per module from
 the two pans with ffmpeg's built-in `mpeg4` encoder and extracted at
 `--fps full`. The tests cover the whole flow on both videos, with
 `--max-features` reaching the workspace file, the sequences in pick-images'
-order, a list that resolves to the frames the JSON report chose, a `.sift`
+order, a list `picked`, written with no `--write-list`, that resolves to the frames the JSON report chose, a `.sift`
 file for each chosen frame and every frame kept without `--prune-images`;
 `--prune-images` with `-r 5-36`, after which exactly the chosen frames, their
 `.sift` files, the workspace, lists and record files and the JSON report are

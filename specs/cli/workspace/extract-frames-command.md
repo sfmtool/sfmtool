@@ -47,7 +47,7 @@ sfm extract-frames orbit.mov -o frames --fps full --max-frame-size full
 sfm extract-frames walk_hdr.mp4 -o frames --hdr-exposure -0.5
 
 # Then, in a workspace, as for any frames
-sfm pick-images captures/garden --write-list picked
+sfm pick-images captures/garden
 ```
 
 The command is [`_commands/extract_frames.py`](../../../src/sfmtool/_commands/extract_frames.py),

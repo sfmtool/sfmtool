@@ -187,7 +187,7 @@ def _assert_times(data: dict, output: str) -> None:
     )
 
 
-def test_report_only_writes_nothing_but_sift_files(pan_workspace: Path):
+def test_without_write_list_the_list_is_picked(pan_workspace: Path):
     before = _files(pan_workspace)
     result = _invoke(["pick-images", "frames", *FAST])
     assert result.exit_code == 0, result.output
@@ -200,13 +200,15 @@ def test_report_only_writes_nothing_but_sift_files(pan_workspace: Path):
         in result.output
     )
     assert "  Pilot vote: 14 frames chosen, " in result.output
-    assert "pass --write-list NAME" in result.output
+    assert "Wrote the chosen frames as the named image list picked (" in result.output
     added = _files(pan_workspace) - before
-    assert added
+    sift_files = added - {NAMED_IMAGE_LISTS_FILE_NAME}
+    assert added - sift_files == {NAMED_IMAGE_LISTS_FILE_NAME}
+    assert sift_files
     assert all(
-        p.endswith(".jpg.sift") and p.startswith("frames/features/") for p in added
+        p.endswith(".jpg.sift") and p.startswith("frames/features/") for p in sift_files
     )
-    assert not (pan_workspace / NAMED_IMAGE_LISTS_FILE_NAME).exists()
+    assert _resolve(pan_workspace, "picked")
 
 
 def test_write_list_writes_the_chosen_frames(pan_workspace_with_sift: Path):
@@ -226,7 +228,10 @@ def test_write_list_writes_the_chosen_frames(pan_workspace_with_sift: Path):
     assert entry["pattern"] == "frames/pan_%03d.jpg"
     assert set(RangeExpr(entry["range"])) == set(chosen)
     assert _resolve(workspace, "pan") == [f"frames/pan_{n:03d}.jpg" for n in chosen]
-    assert f"Wrote the named image list pan ({len(chosen)} images)" in result.output
+    assert (
+        f"Wrote the chosen frames as the named image list pan ({len(chosen)} images)"
+        in result.output
+    )
     assert data["named_image_list"]["entries"] == [entry]
 
     # `sfm sift -r NAME` takes the same images.
@@ -258,7 +263,7 @@ def test_json_report_and_reuse_of_sift_files(pan_workspace: Path):
         f"vote{'' if vote['n_pool'] == 1 else 's'})"
     )
     assert a["sequences"][0]["density_term"] == {"status": "off", "reason": "no_camera"}
-    assert a["named_image_list"] is None
+    assert a["named_image_list"]["name"] == "picked"
     assert len(a["frames_extracted"]) == len(a["frames"])
     assert all(a["frames_extracted"])
     read = a["sequences"][0]["frames_read"]
@@ -282,8 +287,9 @@ def test_json_report_and_reuse_of_sift_files(pan_workspace: Path):
     ) == round(source["seconds"], 2)
     assert "Extracting the videos' frames" not in first.output
 
-    # A second run reads the same frames and extracts none of them.
-    second = _invoke(["pick-images", "frames", *FAST, "--json", "b.json"])
+    # A second run reads the same frames and extracts none of them; it
+    # replaces the first run's list `picked` with --force.
+    second = _invoke(["pick-images", "frames", *FAST, "--force", "--json", "b.json"])
     assert second.exit_code == 0, second.output
     b = json.loads((pan_workspace / "b.json").read_text())
     assert b["chosen_numbers"] == a["chosen_numbers"]
@@ -301,9 +307,25 @@ def test_an_existing_name_is_refused_before_any_image_is_read(pan_workspace: Pat
     assert (
         f"{lists_path}: the named image list 'pan' is already defined" in result.output
     )
-    assert "--force" in result.output
+    assert "pass --force to replace it, or --write-list with another name" in (
+        result.output
+    )
     assert not (pan_workspace / "frames" / "features").exists()
     assert "x.jpg" in lists_path.read_text()
+
+    # Without --write-list the name is `picked`, refused the same way.
+    lists_path.write_text(
+        json.dumps(
+            {"version": 1, "named_image_lists": {"picked": [{"pattern": "x.jpg"}]}}
+        )
+    )
+    result = CliRunner().invoke(main, ["pick-images", "frames"])
+    assert result.exit_code == 1, result.output
+    assert (
+        f"{lists_path}: the named image list 'picked' is already defined; pass "
+        "--force to replace it, or --write-list with another name." in result.output
+    )
+    assert not (pan_workspace / "frames" / "features").exists()
 
 
 def test_force_replaces_a_list_in_place(pan_workspace_with_sift: Path):
@@ -428,7 +450,9 @@ def test_another_feature_tool_extracts_every_frame_first(
     assert "Time on other threads" not in result.output
 
     # A second run reads the same files and extracts none.
-    again = _invoke(["pick-images", "frames", *OPENCV_FAST, "--json", "b.json"])
+    again = _invoke(
+        ["pick-images", "frames", *OPENCV_FAST, "--force", "--json", "b.json"]
+    )
     assert again.exit_code == 0, again.output
     b = json.loads((workspace / "b.json").read_text())
     assert b["frames"] == data["frames"]
@@ -524,14 +548,19 @@ def test_a_sequence_with_no_camrig_takes_the_pilot_vote_s_camera(
         f"{vote['seconds']:.1f} s" in result.output
     )
     assert data["times"]["pilot_vote_seconds"] == vote["seconds"] > 0
-    # The vote wrote nothing into the workspace: only .sift files and the
-    # report are new.
+    # The vote wrote nothing into the workspace: only .sift files, the list
+    # and the report are new.
     added = _files(workspace) - before
-    assert {p for p in added if not p.endswith(".jpg.sift")} == {"r.json"}
+    assert {p for p in added if not p.endswith(".jpg.sift")} == {
+        "r.json",
+        NAMED_IMAGE_LISTS_FILE_NAME,
+    }
 
     # A maximum gain of 1 runs no pilot vote, on three frames, which with
     # the default gain would have one.
-    off = _invoke(["pick-images", "photos", "-r", "1-3", "--max-density-gain", "1"])
+    off = _invoke(
+        ["pick-images", "photos", "-r", "1-3", "--max-density-gain", "1", "--force"]
+    )
     assert off.exit_code == 0, off.output
     assert "Local density term: off, --max-density-gain is 1" in off.output
     assert "Pilot vote" not in off.output
@@ -842,13 +871,15 @@ def test_the_local_density_term_takes_a_camrig_camera_scaled_or_is_turned_off(
     assert walk["pilot_vote"] is None
     assert "Pilot vote" not in on.output
 
-    off = _invoke(["pick-images", "frames", *FAST, "--max-density-gain", "1"])
+    off = _invoke(
+        ["pick-images", "frames", *FAST, "--max-density-gain", "1", "--force"]
+    )
     assert off.exit_code == 0, off.output
     assert "Local density term: off, --max-density-gain is 1" in off.output
     assert "Local density by step" not in off.output
     for bad in ("0.5", "nan"):
         refused = CliRunner().invoke(
-            main, ["pick-images", "frames", "--max-density-gain", bad]
+            main, ["pick-images", "frames", "--max-density-gain", bad, "--force"]
         )
         assert refused.exit_code == 1, refused.output
         assert "max_density_gain must be finite and at least 1" in refused.output
@@ -921,12 +952,7 @@ def test_an_invalid_output_name_is_a_usage_error(pan_workspace: Path):
     assert "--write-list '12-3' is not a valid list name" in result.output
 
 
-def test_force_without_a_list_and_paths_with_a_list_are_usage_errors(
-    pan_workspace: Path,
-):
-    result = CliRunner().invoke(main, ["pick-images", "frames", "--force"])
-    assert result.exit_code == 2, result.output
-    assert "--force replaces a written list; give --write-list." in result.output
+def test_paths_with_a_list_are_a_usage_error(pan_workspace: Path):
     result = CliRunner().invoke(main, ["pick-images", "frames", "-r", "pan_all"])
     assert result.exit_code == 2, result.output
     assert "give paths or a list, not both" in result.output
@@ -997,7 +1023,7 @@ def test_new_workspace_extracts_the_videos_and_picks_from_their_frames(
         workspace,
         pan_videos,
         *FAST,
-        *["--max-features", "1024", "--write-list", "picked"],
+        *["--max-features", "1024"],
         *["--json", str(workspace / "r.json")],
     )
     assert result.exit_code == 0, result.output

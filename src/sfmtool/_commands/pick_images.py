@@ -93,9 +93,10 @@ _NEW_WORKSPACE_ONLY = {
     "--write-list",
     "write_list",
     metavar="NAME",
-    default=None,
-    help="Write the chosen frames as the named image list NAME in the workspace's "
-    ".sfm-named-image-lists.json. Without it the command only reports.",
+    default="picked",
+    show_default=True,
+    help="The name of the named image list the chosen frames are written as, in "
+    "the workspace's .sfm-named-image-lists.json.",
 )
 @click.option(
     "--force",
@@ -210,8 +211,9 @@ def pick_images(
     a cluster match of them; the vote writes nothing. Each
     frame read, or predicted to be read, gets a .sift
     file, extracted with the workspace's settings; with a feature tool other
-    than sfmtool, every input frame is extracted first. With --write-list NAME the chosen frames are written as
-    the named image list NAME, for `sfm solve -r NAME`.
+    than sfmtool, every input frame is extracted first. The chosen frames
+    are written as the named image list `picked`, or NAME with --write-list
+    NAME, for `sfm solve -r NAME`.
 
     With --new-workspace DIR, PATHS are videos: the command creates a
     workspace at DIR with the workspace options, as `sfm ws init DIR` does,
@@ -223,7 +225,7 @@ def pick_images(
 
         sfm pick-images frames/ --write-list walk1
 
-        sfm pick-images --new-workspace garden walk.mp4 --write-list picked
+        sfm pick-images --new-workspace garden walk.mp4
     """
     from .._sfmtool.workspace import is_named_image_list_name
 
@@ -244,14 +246,12 @@ def pick_images(
                     f"Path '{path}' does not exist.", param_hint="'[PATHS]...'"
                 )
 
-    if write_list is not None and not is_named_image_list_name(write_list):
+    if not is_named_image_list_name(write_list):
         raise click.UsageError(
             f"--write-list '{write_list}' is not a valid list name: a name holds "
             "only the ASCII letters, the digits, '-', '_' and '.', with at least "
             "one letter."
         )
-    if force and write_list is None:
-        raise click.UsageError("--force replaces a written list; give --write-list.")
 
     selection = parse_image_selection(range_expr, named_image_list)
     options = {
@@ -397,7 +397,7 @@ def _run(
     click.echo(f"Using workspace: {workspace_dir}")
     click.echo(f"  Feature tool: {config['feature_tool']}")
 
-    if write_list is not None and not force:
+    if not force:
         try:
             lists = NamedImageLists.read(workspace_dir)
         except (ValueError, OSError) as e:
@@ -405,7 +405,8 @@ def _run(
         if lists is not None and write_list in lists:
             raise click.ClickException(
                 f"{lists.path}: the named image list '{write_list}' is already "
-                "defined; pass --force to replace it."
+                "defined; pass --force to replace it, or --write-list with another "
+                "name."
             )
 
     try:
@@ -503,43 +504,35 @@ def _run(
         for p in r["chosen"]
         for image in s.images[p]
     ]
-    written_list = None
-    if write_list is not None:
-        entries = [
-            entry
-            for sequence, numbers in zip(sequences, chosen)
-            for entry in list_entries(sequence, numbers)
-        ]
-        try:
-            lists_path = NamedImageLists.write_lists(
-                workspace_dir, [(write_list, entries)], replace=force
-            )
-        except (ValueError, OSError) as e:
-            raise click.ClickException(str(e))
-        image_count = sum(
-            len(numbers) * len(s.patterns) for s, numbers in zip(sequences, chosen)
+    entries = [
+        entry
+        for sequence, numbers in zip(sequences, chosen)
+        for entry in list_entries(sequence, numbers)
+    ]
+    try:
+        lists_path = NamedImageLists.write_lists(
+            workspace_dir, [(write_list, entries)], replace=force
         )
-        written_list = {
-            "name": write_list,
-            "path": str(lists_path),
-            "images": image_count,
-            "entries": [{"pattern": p, "range": str(r)} for p, r in entries],
-        }
-        click.echo("")
-        click.echo(
-            f"Wrote the named image list {write_list} ({image_count} images) to "
-            f"{lists_path}"
-        )
-        if all(s.sensors is None for s in sequences):
-            suggestion = slice_suggestion(write_list, image_count)
-            if suggestion is not None:
-                click.echo(suggestion)
-    else:
-        click.echo("")
-        click.echo(
-            f"Chose {sum(len(n) for n in chosen)} frames; pass --write-list NAME to "
-            "write them as a named image list."
-        )
+    except (ValueError, OSError) as e:
+        raise click.ClickException(str(e))
+    image_count = sum(
+        len(numbers) * len(s.patterns) for s, numbers in zip(sequences, chosen)
+    )
+    written_list = {
+        "name": write_list,
+        "path": str(lists_path),
+        "images": image_count,
+        "entries": [{"pattern": p, "range": str(r)} for p, r in entries],
+    }
+    click.echo("")
+    click.echo(
+        f"Wrote the chosen frames as the named image list {write_list} "
+        f"({image_count} images) to {lists_path}"
+    )
+    if all(s.sensors is None for s in sequences):
+        suggestion = slice_suggestion(write_list, image_count)
+        if suggestion is not None:
+            click.echo(suggestion)
 
     if json_path is not None:
         data = dict(report)
@@ -579,7 +572,7 @@ def _pick_from_videos(
     hdr_exposure: float | None,
     prune_images: bool,
     workspace_options: dict,
-    write_list: str | None,
+    write_list: str,
     force: bool,
     options: dict,
     json_path: Path | None,

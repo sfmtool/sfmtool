@@ -5,7 +5,7 @@
 Amends [cli/image-feature/pick-images-command.md](../cli/image-feature/pick-images-command.md)
 and [core/analysis/pick-images.md](../core/analysis/pick-images.md). Decided
 with the maintainer: the command's name and its one-command shape (it reports,
-and writes a list when given a name), that a written list records nothing
+and writes a list, `picked` unless given another name), that a written list records nothing
 about how it was picked, the refusal to overwrite without `--force`, one list
 per run across every sequence, the workspace and `.sift` version 2
 requirement, SIFT matching through a KD-forest as the measure of motion, the
