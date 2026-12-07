@@ -17,9 +17,11 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from sfmtool.fileio import read_image_rgb
+from sfmtool.patches import CameraViews, PatchCloud
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
 
@@ -70,10 +72,43 @@ CANCEL = {
     "read_observations": {"resolution": 128},
 }
 
-# Settings under which the localizer takes about 3 s over the 280 points on
-# the development machine, a patch about 0.1 s, so a run stopped a moment in
-# has far from finished.
-SLOW_LOCALIZE = {"resolution": 192, "search": 48}
+# How many copies of the ground truth's 280 points the Ctrl+C test's cloud
+# holds: the localizer takes about 3.4 s over the 16800 patches on the
+# development machine, a patch a few milliseconds, so a run stopped a moment
+# in has far from finished, and the patches under way end soon after the
+# signal even on a loaded machine.
+COPIES = 60
+
+
+@pytest.fixture(scope="module")
+def many(scene):
+    """``COPIES`` copies of the ground truth's points as one cloud, with the
+    ``CameraViews`` of its images and each copy's track as its patch views."""
+    recon, _, images = scene
+    views = CameraViews(
+        recon.cameras,
+        np.asarray(recon.quaternions_wxyz, np.float64),
+        np.asarray(recon.translations, np.float64),
+        np.asarray(recon.camera_indexes, np.uint32),
+    )
+    n = recon.point_count
+    points = np.asarray(recon.track_point_indexes, np.uint32)
+    image_indexes = np.asarray(recon.track_image_indexes, np.uint32)
+    track_points = np.concatenate([points + k * n for k in range(COPIES)])
+    track_images = np.tile(image_indexes, COPIES)
+    cloud = PatchCloud.from_tracks(
+        views,
+        np.tile(np.asarray(recon.positions_xyzw, np.float64), (COPIES, 1)),
+        track_points.astype(np.uint32),
+        track_images,
+        normal="mean_viewing",
+        extent="pixel_radius",
+        extent_value=4.0,
+    )
+    patch_views: dict[int, list[int]] = {}
+    for point, image in zip(track_points.tolist(), track_images.tolist()):
+        patch_views.setdefault(point, []).append(image)
+    return cloud, views, patch_views, images
 
 
 @pytest.mark.parametrize("name", list(KERNELS))
@@ -118,17 +153,17 @@ class _Interrupted(Exception):
 
 
 @pytest.mark.parametrize("given", [True, False], ids=["progress", "no_progress"])
-def test_a_signal_stops_the_kernel_promptly(scene, given):
+def test_a_signal_stops_the_kernel_promptly(many, given):
     """A SIGINT raised from another thread 0.2 s into a localizer run of
-    about 3 s stops it, with a ``Progress`` or without one, and the binding
+    several seconds stops it, with a ``Progress`` or without one, and the binding
     raises what the handler raised. Every patch kernel runs through the same
     path (``Watch::Polled``), so one stands for them. The run returns well
     before it would have ended: the calling thread runs the handlers within
     50 ms, and each worker stops before its next patch, so the run returns
-    once the patches under way end, about 0.1 s after the signal on the
+    once the patches under way end, 0.05 to 0.12 s after the signal on the
     development machine. The handler is the test's own, so a late signal
     cannot stop the test session."""
-    recon, cloud, images = scene
+    cloud, views, patch_views, images = many
     sent = []
 
     def fire():
@@ -144,14 +179,16 @@ def test_a_signal_stops_the_kernel_promptly(scene, given):
     try:
         timer.start()
         with pytest.raises(_Interrupted):
-            cloud.localize_keypoints(recon, images, progress=progress, **SLOW_LOCALIZE)
+            cloud.localize_keypoints(
+                views, images, patch_views=patch_views, progress=progress
+            )
         returned = time.perf_counter()
     finally:
         timer.cancel()
         timer.join(timeout=10)
         signal.signal(signal.SIGINT, previous)
     assert not timer.is_alive()
-    assert returned - sent[0] < 1.5
+    assert returned - sent[0] < 1.0
     if progress is not None:
         assert progress.is_cancelled
         count = progress.collected().count()
