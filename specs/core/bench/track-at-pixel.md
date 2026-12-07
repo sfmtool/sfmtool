@@ -118,7 +118,10 @@ pub enum TrackAtPixelError {
 member it tries, named as the member (`clusters`, `transfer`, `sweep`,
 `constellation`). Every read, fit and search a member makes gets the flag of
 `progress`, silenced (`Progress::silenced`), so it reports nothing inside that
-phase, and a call the cancel stops answers as a stage that failed. So the
+phase, and a call the cancel stops answers as a stage that failed. Where the
+cascade renders a member's bitmap again (see "The track" below), the scoring
+of the rows against it gets `progress` itself, so it reports its own phases
+(`render tiles`, `walked tiles`) inside that member's phase. So the
 cascade reads the flag in front of each member, after each member, whatever it
 answered, and before it answers with a track: a query cancelled while a member
 ran answers `Cancelled`, never a track or a refusal made of what the member
