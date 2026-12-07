@@ -1349,9 +1349,9 @@ fn show_bench_stage_group(
 }
 
 /// `[▸] [👁] Points (1,204,551 · 12 at ∞) [∞]`, then the line
-/// `Style [Dots|Patches]` directly under it, then, expanded, the selection and
-/// hover rows. The point style selector is drawn only on a node that carries
-/// patch data, the one kind of node on which the two styles draw differently.
+/// `Style [Dots|Patches]` directly under it, then, expanded, the selection
+/// row. The point style selector is drawn only on a node that carries patch
+/// data, the one kind of node on which the two styles draw differently.
 ///
 /// Built from `CollapsingState`'s parts rather than `show_header(..).body(..)`
 /// so the selector line sits between the header and the body: it is a control
