@@ -32,6 +32,7 @@ from sfmtool.bench import (
 )
 from sfmtool.fileio import read_image_rgb
 from sfmtool.patches import ImagePyramidSet
+from sfmtool.progress import Progress
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from tests.conftest import SEOUL_BULL_DIR, TEST_DATA_DIR
 
@@ -682,14 +683,15 @@ class TestGrownPlaneNormal:
         with pytest.raises(ValueError, match="cluster"):
             grown_plane_normal(track, edited, images)
 
-    def test_no_phases_are_recorded_by_default(self, grown):
-        _, report = grown
-        assert "phases" not in report
-
-    def test_recorded_phases_change_nothing(self, fitted, edited, images, grown):
+    def test_a_detailed_progress_records_the_phases_and_changes_nothing(
+        self, fitted, edited, images, grown
+    ):
         plain_track, plain = grown
-        turned, report = grown_plane_normal(fitted, edited, images, record_phases=True)
-        phases = report.pop("phases")
+        progress = Progress(detailed=True)
+        turned, report = grown_plane_normal(fitted, edited, images, progress=progress)
+        phases = progress.collected().phases()
+        # The report never carries the phases; the `Progress` holds them.
+        assert "phases" not in report and "phases" not in plain
         _assert_same(report, plain)
         np.testing.assert_array_equal(_normal(turned), _normal(plain_track))
         # The keypoints the step wrote are the same too.
@@ -700,28 +702,18 @@ class TestGrownPlaneNormal:
 
         assert phases
         for phase in phases:
-            assert set(phase) == {
-                "name",
-                "depth",
-                "note",
-                "start_s",
-                "duration_s",
-                "messages",
-            }
-            assert phase["duration_s"] >= 0.0 and phase["start_s"] >= 0.0
-            assert isinstance(phase["depth"], int)
-            for message in phase["messages"]:
-                assert message["level"] in {"info", "warn"}
-        names = [phase["name"] for phase in phases]
+            assert phase.duration_s >= 0.0 and phase.start_s >= 0.0
+            assert isinstance(phase.depth, int)
+            for level, _ in phase.messages:
+                assert level in {"info", "warn"}
+        names = [phase.name for phase in phases]
         assert names[0] == "grown plane normal"
-        assert phases[0]["depth"] == 0
+        assert phases[0].depth == 0
         # In entry order: each phase follows the phase it is inside, and
         # starts no earlier.
         for k, phase in enumerate(phases[1:], start=1):
-            parent = next(
-                p for p in reversed(phases[:k]) if p["depth"] + 1 == phase["depth"]
-            )
-            assert parent["start_s"] <= phase["start_s"]
+            parent = next(p for p in reversed(phases[:k]) if p.depth + 1 == phase.depth)
+            assert parent.start_s <= phase.start_s
         seq = report["estimate"]
         assert names.count("grown plane view") == len(seq["trace"])
         growths = sum(len(entry["attempts"]) for entry in seq["trace"])
@@ -747,10 +739,10 @@ class TestGrownPlaneNormal:
             assert names.count(once) == 1
         # Every phase lies within the step's.
         step = phases[0]
-        end = step["start_s"] + step["duration_s"]
+        end = step.start_s + step.duration_s
         for phase in phases[1:]:
-            assert phase["depth"] >= 1
-            assert phase["start_s"] + phase["duration_s"] <= end + 1e-3
+            assert phase.depth >= 1
+            assert phase.start_s + phase.duration_s <= end + 1e-3
 
 
 def _assert_same(a, b):
@@ -976,20 +968,21 @@ class TestPairwiseFlowNormal:
         edited, images = ground_truth
         # One round each, so the comparison costs a third of a default run.
         plain_track, plain = pairwise_flow_normal(flow_track, edited, images, rounds=1)
-        assert "phases" not in plain
+        progress = Progress(detailed=True)
         turned, report = pairwise_flow_normal(
             flow_track,
             edited,
             images,
             **{**PAIRWISE_DEFAULTS, "rounds": 1},
-            record_phases=True,
+            progress=progress,
         )
-        phases = report.pop("phases")
+        phases = progress.collected().phases()
+        assert "phases" not in report and "phases" not in plain
         _assert_same(report, plain)
         np.testing.assert_array_equal(_normal(turned), _normal(plain_track))
-        names = [phase["name"] for phase in phases]
+        names = [phase.name for phase in phases]
         assert names[0] == "pairwise flow normal"
-        assert phases[0]["depth"] == 0
+        assert phases[0].depth == 0
         assert names.count("round") == 1
         assert names.count("crops") == 1
 
@@ -1146,16 +1139,25 @@ class TestMaskedPlaneNormal:
         }
         # The masked fit starts where Grown Plane Normal leaves the patch.
         edited, images = ground_truth
-        grown, _ = grown_plane_normal(flow_track, edited, images)
+        progress = Progress()
+        grown, _ = grown_plane_normal(flow_track, edited, images, progress=progress)
         np.testing.assert_allclose(e["start_normal"], _normal(grown), atol=1e-9)
+        # Without detail the step's phases are recorded and its detail
+        # phases, such as `setup` and `turn`, are not.
+        names = [p.name for p in progress.collected().phases()]
+        assert names[0] == "grown plane normal"
+        assert "setup" not in names and "turn" not in names
 
     def test_the_masked_fit_alone_starts_from_the_given_normal(
         self, flow_track, ground_truth
     ):
         edited, images = ground_truth
+        progress = Progress()
         _, report = masked_plane_normal(
-            flow_track, edited, images, start="given", max_rounds=2
+            flow_track, edited, images, start="given", max_rounds=2, progress=progress
         )
+        phases = progress.collected().phases()
+        assert (phases[0].name, phases[0].depth) == ("masked plane normal", 0)
         e = report["estimate"]
         assert e["start"] == "given" and e["grown_plane"] is None
         np.testing.assert_allclose(e["start_normal"], _normal(flow_track), atol=1e-9)

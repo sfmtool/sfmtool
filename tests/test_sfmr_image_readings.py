@@ -14,9 +14,12 @@ from click.testing import CliRunner
 
 from sfmtool.cli import main
 from sfmtool.fileio import SiftFile, read_image_rgb, read_sfmr, write_sfmr
+from sfmtool.progress import Progress
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.sift import ImageToGray, image_readings_from_rgb
 from sfmtool.sift.file import get_sift_path_from_recon
+
+from .conftest import ctrl_c_as_called
 
 
 def _as_stored(sharpness: np.ndarray) -> np.ndarray:
@@ -167,13 +170,18 @@ class TestWithoutReadings:
         recon = SfmrReconstruction.from_data(
             demo_workspace.parent, _without_readings(demo_workspace)
         )
-        from sfmtool import ProgressCounter
-
         out = demo_workspace.parent / "resaved.sfmr"
-        counter = ProgressCounter()
-        recon.save(out, progress=counter)
-        # The gather counts every image it read.
-        assert counter.value == recon.image_count
+        progress = Progress()
+        recon.save(out, progress=progress)
+        # The gather counts every image it read, in a phase of its own.
+        collected = progress.collected()
+        count = collected.count()
+        assert (count.done, count.total, count.unit) == (
+            recon.image_count,
+            recon.image_count,
+            "image",
+        )
+        assert [p.name for p in collected.phases()] == ["image readings"]
         # The value itself is not changed by the save.
         assert recon.sharpness is None
 
@@ -207,6 +215,29 @@ class TestWithoutReadings:
             saved.gradient_structure_tensors_xx_yy_xy,
             demo.gradient_structure_tensors_xx_yy_xy,
         )
+
+    @pytest.mark.parametrize("given", [False, True], ids=["no_progress", "progress"])
+    def test_ctrl_c_stops_a_save_before_it_writes(
+        self, demo_workspace_once, tmp_path, given
+    ):
+        """A SIGINT pending as the save starts is raised from it, with or
+        without a ``Progress``: its handler runs when the gather's phase is
+        entered on the calling thread, the gather stops before reading an
+        image, and nothing is written."""
+        recon = SfmrReconstruction.from_data(
+            demo_workspace_once.parent, _without_readings(demo_workspace_once)
+        )
+        out = tmp_path / "resaved.sfmr"
+        progress = Progress() if given else None
+        # The path is given as a str: a Path would run its `__fspath__`, and
+        # the handler with it, before the save begins.
+        ended = ctrl_c_as_called(
+            "save", lambda: recon.save(str(out), progress=progress)
+        )
+        assert ended == ["c_exception"]
+        assert not out.exists()
+        if given:
+            assert progress.collected().count() is None
 
     def test_a_reconstruction_without_its_images_is_not_saved(self, demo_workspace):
         workspace = demo_workspace.parent

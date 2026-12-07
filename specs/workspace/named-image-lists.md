@@ -597,7 +597,9 @@ has no lists file), the `path`, `workspace_dir` and `names` properties,
 `slice_members(name, slice, items, narrow=None)`, which takes a list of any
 objects. Both resolvers return a list of `NamedImageListMember`, with `path`,
 `entry` and `frame`. `narrow` is a `sfmtool.reconstruction.RangeExpr`, and
-`progress` a `ProgressCounter` that counts the directory entries read. The
+`progress` a `sfmtool.progress.Progress` that receives a count of the
+directory entries read, in the unit `entries`, after each directory listed;
+cancelling it, or Ctrl+C, stops the walk before the next directory. The
 static method `write_lists(workspace_dir, lists, replace=False)` writes the
 file as [Writing the file](#writing-the-file) says and returns its path;
 `lists` is a sequence of `(name, entries)` pairs, each entry a

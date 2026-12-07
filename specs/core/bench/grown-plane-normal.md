@@ -388,8 +388,9 @@ try, per pick and per pair, each attempt with its `stage_turn_deg` and
 fields. `turned_support`, `stage_turn_cap_deg`, `min_stage_turn_cap_deg` and
 `max_grid_rounds` are keywords of `grown_plane_normal` and
 `sfmtool.bench.refine_normals` alike, through the keyword set the two share
-(`GrownPlaneKeywords`). With `record_phases=True` the report also carries
-the phases the step recorded. The evaluation scripts `grid_plane_eval.py` and
+(`GrownPlaneKeywords`). Given a `sfmtool.progress.Progress` as `progress`,
+the step reports its phases through it, the detail phases when it is
+detailed, and `progress.collected().phases()` reads them after the call. The evaluation scripts `grid_plane_eval.py` and
 `grid_plane_detail.py` in
 [scripts/track_at_pixel/normal_sources](../../../scripts/track_at_pixel/normal_sources)
 run it with `--grown`.

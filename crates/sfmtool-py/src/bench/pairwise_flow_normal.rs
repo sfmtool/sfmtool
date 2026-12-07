@@ -15,14 +15,13 @@ use sfmtool_core::bench::{
     PairwiseFlowRound, PairwiseFlowRounds,
 };
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::progress::{Event, Progress};
 
 use super::normal::{maybe_vector, normal_report_dict};
 use super::{fit_options, refused, views_of, PyEditableTrack};
 use crate::flow::optical::FlowParamOverrides;
 use crate::helpers::kernel_err;
 use crate::patches::views::{resolve_pyramids, PosedViews};
-use crate::phase_record::PhaseRecord;
+use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::PyEditedReconstruction;
 
 /// The word for how a round of the pairwise-flow normal, or the step, ended.
@@ -255,12 +254,16 @@ pub(super) fn rounds_dict<'py>(
 /// (``NaN`` where there is none), ``pairs_fitted``, ``pairs_determined`` and
 /// ``pairs_combined``. Vectors are float64 arrays.
 ///
-/// With ``record_phases=True`` (default ``False``; the result is the same
-/// either way) the report also carries ``phases``, as
-/// :func:`grown_plane_normal`'s does. The step runs with the GIL released.
+/// ``progress``, a :class:`sfmtool.progress.Progress`, receives the step's
+/// phases, ``pairwise flow normal`` at the top, and its detail phases when
+/// detail is on, as :func:`grown_plane_normal`'s does; the result is the
+/// same either way. Cancelling it stops the step. The step runs with the GIL
+/// released, and Ctrl+C, or an exception ``on_event`` raises, stops it at the
+/// next event reported from the calling thread and is raised from it.
 ///
 /// Raises ``ValueError`` with the reason when the step is refused, including a
-/// setting it does not take.
+/// setting it does not take, and ``InterruptedError`` when ``progress`` was
+/// cancelled.
 #[pyfunction]
 #[pyo3(signature = (
     track,
@@ -307,7 +310,7 @@ pub(super) fn rounds_dict<'py>(
     max_cache_bytes = None,
     sigma_px = None,
     depth_likelihood_ratio_threshold = None,
-    record_phases = false,
+    progress = None,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn pairwise_flow_normal(
@@ -355,7 +358,7 @@ fn pairwise_flow_normal(
     max_cache_bytes: Option<usize>,
     sigma_px: Option<f64>,
     depth_likelihood_ratio_threshold: Option<f64>,
-    record_phases: bool,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let options = PairwiseFlowKeywords {
         rounds,
@@ -405,29 +408,20 @@ fn pairwise_flow_normal(
     let posed = PosedViews::from_reconstruction(&edited.inner.base);
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);
-    let record = PhaseRecord::new();
-    let sink = |event: Event<'_>| record.sink(event);
-    let (next, report) = py
-        .detach(|| {
-            let progress = if record_phases {
-                Progress::to(&sink).detailed(true)
-            } else {
-                Progress::none()
-            };
-            core_pairwise_flow_normal(
-                &track.inner,
-                &edited.inner,
-                &views,
-                &RegionPool::for_kernel_call(),
-                &options,
-                &progress,
-            )
-        })
-        .map_err(kernel_err)?;
+    let (track, edited) = (&track.inner, &edited.inner);
+    // The step reports its phases from the calling thread.
+    let (next, report) = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_pairwise_flow_normal(
+            track,
+            edited,
+            &views,
+            &RegionPool::for_kernel_call(),
+            &options,
+            progress,
+        )
+    })?
+    .map_err(kernel_err)?;
     let d = normal_report_dict(py, &report)?;
-    if record_phases {
-        d.set_item("phases", record.to_list(py)?)?;
-    }
     Ok((
         PyEditableTrack {
             inner: Arc::new(next),

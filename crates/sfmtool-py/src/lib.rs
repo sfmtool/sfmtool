@@ -19,15 +19,14 @@
 //! `__name__` reads as that public name, so binding objects report the public
 //! location in tracebacks, IPython and Sphinx.
 //! The only root-level registrations are `build_profile` (build
-//! introspection of this extension), `ProgressCounter` (cross-cutting
-//! progress instrumentation shared by patch and matching kernels),
-//! `THUMBNAIL_SIZE` (the edge both on-disk formats pin, which the Python
-//! extractors resize to), `run_explorer` (the viewer, which `sfm explorer`
+//! introspection of this extension), `THUMBNAIL_SIZE` (the edge both
+//! on-disk formats pin, which the Python extractors resize to),
+//! `run_explorer` (the viewer, which `sfm explorer`
 //! calls from `sfmtool/_commands/explorer.py`), `_build_git_describe`
 //! (the commit the extension was built from, which `sfm version` reads in
 //! `sfmtool/cli.py`) and `_machine_facts` (the SIMD level, CPU, thread pool,
 //! memory and GPU adapter, which `sfm version` reads in
-//! `sfmtool/_machine_report.py`). The first three are re-exported by
+//! `sfmtool/_machine_report.py`). The first two are re-exported by
 //! `sfmtool/__init__.py`; `run_explorer`, `_build_git_describe` and
 //! `_machine_facts` are not. The package root re-exports no other binding.
 //!
@@ -153,11 +152,6 @@ mod patches;
 pub use patches::{
     PyCameraViews, PyImagePyramidSet, PyOrientedPatch, PyPatchCloud, PyRansacPhotometricOutput,
 };
-
-mod py_progress;
-pub use py_progress::ProgressCounter;
-
-mod phase_record;
 
 // The binding of the whole `Progress`, and `run`, through which a binding
 // runs its core call under one.
@@ -403,13 +397,7 @@ fn _sfmtool(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // to Python while the call runs.
     helpers::install_submodule(m, "sfmtool.progress", progress::register)?;
 
-    // Deliberately root-level: `ProgressCounter` is cross-cutting progress
-    // instrumentation consumed by patch AND matching kernels, so no single
-    // submodule is its honest home. `sfmtool/__init__.py` re-exports both
-    // root names explicitly (no wildcard).
-    m.add_class::<ProgressCounter>()?;
-
-    // Also deliberately root-level: the thumbnail edge is one fact shared by
+    // Deliberately root-level: the thumbnail edge is one fact shared by
     // both on-disk formats and by the Python side that *produces* the pixels
     // (the SIFT extractors and `_undistort_images` resize to it; `sift/file.py`
     // validates against it). Exposing the Rust constant is what stops the

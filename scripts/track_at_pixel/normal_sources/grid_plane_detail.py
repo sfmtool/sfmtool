@@ -20,8 +20,9 @@ Today's Grid Plane Normal (``finite_difference_normal`` with
 evaluation's ``grown_*`` fields (its error, its outcome, ``"held"`` where
 it kept the start against a large turn on weak evidence, the error of the
 plane it found, ``σ``, confidence, views joined and left out, wall time and
-per-try trace), with its detail phases recorded
-(``record_phases=True``); ``--grown-opt KEY=VALUE``, repeated, passes it a
+per-try trace), with its detail phases recorded (through a
+``sfmtool.progress.Progress(detailed=True)``); ``--grown-opt KEY=VALUE``,
+repeated, passes it a
 keyword and implies ``--grown``.
 
     pixi run -e test python scripts/track_at_pixel/normal_sources/grid_plane_detail.py \\
@@ -45,7 +46,9 @@ the grown step's after ``grown-`` (or ``--label``):
   ``old3_*``, ``new_*`` and, with ``--grown``, ``grown_*`` fields, the trace
   with each proposal's error to the ground truth), plus ``point_id``,
   ``start``, ``new_options``, with ``--grown`` ``grown_options``,
-  ``grown_phases`` (the step's recorded phases, as the binding gives them) and
+  ``grown_phases`` (the step's recorded phases, each a dict of ``name``,
+  ``depth``, ``note``, ``start_s``, ``duration_s`` and ``messages``, a list
+  of dicts of ``level`` and ``text``) and
   ``grown_phase_ms`` (each phase name's summed ``ms`` and ``count``), and
   ``detail``, the step's detail record with every array replaced by
   ``{"npz": KEY, "shape": [...], "dtype": ...}``;
@@ -79,6 +82,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
+
+from sfmtool.progress import Progress
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -150,13 +155,27 @@ def run(ds, edited, p, start, new_options, grown_options=None):
         row, track, edited, ds, {**new_options, "record_detail": True}, to_cam, gt
     )
     if grown_options is not None:
+        progress = Progress(detailed=True)
         grown = run_grown(
-            row, track, edited, ds, {**grown_options, "record_phases": True}, to_cam, gt
+            row, track, edited, ds, {**grown_options, "progress": progress}, to_cam, gt
         )
         if grown is not None:
-            row["grown_phases"] = grown["phases"]
-            row["grown_phase_ms"] = phase_breakdown(grown["phases"])
+            phases = [phase_dict(p) for p in progress.collected().phases()]
+            row["grown_phases"] = phases
+            row["grown_phase_ms"] = phase_breakdown(phases)
     return row, None if report is None else report["estimate"]["detail"]
+
+
+def phase_dict(phase):
+    """A phase of the log as a dict, for the point's JSON."""
+    return {
+        "name": phase.name,
+        "depth": phase.depth,
+        "note": phase.note,
+        "start_s": phase.start_s,
+        "duration_s": phase.duration_s,
+        "messages": [{"level": lv, "text": text} for lv, text in phase.messages],
+    }
 
 
 def phase_breakdown(phases):

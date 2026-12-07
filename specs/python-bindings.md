@@ -18,7 +18,7 @@ column reads *none* is a binding that no spec describes.
 [`lib.rs`](../crates/sfmtool-py/src/lib.rs) registers fifteen submodules, each
 through the `register` function of its source module, and sets each
 submodule's `__name__` to the public `sfmtool.<name>`, so tracebacks and help
-text name the public location. Three names are registered at the root for
+text name the public location. Two names are registered at the root for
 the package, and three more for one command each: `run_explorer`, the viewer
 that `sfm explorer` calls
 ([explorer-command.md](cli/visualization/explorer-command.md));
@@ -35,29 +35,12 @@ three:
 |------|------------|------|
 | `build_profile()` | `"debug"` or `"release"`, the Cargo profile the extension was built with; benchmarks refuse a debug build | none |
 | `THUMBNAIL_SIZE` | the thumbnail edge length both on-disk formats store, which the Python SIFT extractors resize to | [sift-file-format.md](formats/sift-file-format.md), [sfmr-file-format.md](formats/sfmr-file-format.md) |
-| `ProgressCounter` ([source](../crates/sfmtool-py/src/py_progress.rs)) | a thread-safe counter a long GIL-releasing kernel increments and Python polls from another thread: `SfmrReconstruction.save`, `find_image_file_hashes` and `NamedImageLists.resolve` take one | none ([sfmr-file-format.md](formats/sfmr-file-format.md), [named-image-lists.md](workspace/named-image-lists.md)) |
 
-A binding that hands a step's phases back to Python runs the step with a
-detailed `Progress` whose sink is a `PhaseRecord`
-([phase_record.rs](../crates/sfmtool-py/src/phase_record.rs)), and puts the
-record's list in its report: one dict per closed phase, in the order
-entered, with `name`, `depth`, `note`, `start_s`, `duration_s` and
-`messages`. The keeping is `sfmtool_progress::PhaseLog`'s: a phase takes the
-slot open at its depth when its `Enter` arrives and fills it when its `Leave`
-does, so a phase comes before the phases inside it, `start_s` is the time of
-the `Enter` and `duration_s` the `Leave`'s duration, and a message goes to the
-phase open one depth above it. One slot per depth holds for a call that
-reports from one thread at a time. `grown_plane_normal(...,
-record_phases=True)`, `pairwise_flow_normal(..., record_phases=True)` and
-`masked_plane_normal(..., record_phases=True)` are the bindings that offer it
-([editable-track.md](core/bench/editable-track.md) § "Python bindings").
-
-A `ProgressCounter` and a `PhaseRecord` each keep part of what a call
-reports. The `progress` submodule binds the whole `Progress`, with its events
-delivered to Python while a call runs ([python-progress.md](python-progress.md));
-the bindings § "Signal handlers during a run" lists take one, and moving the
-other bindings onto it, replacing both, is proposed in
-[python-progress-amendment.md](drafts/python-progress-amendment.md).
+A binding that reports what a long call does, or lets it be stopped, takes a
+`sfmtool.progress.Progress` as `progress`, default `None`: what the call
+reports reaches Python while it runs, and its counts, phases and messages
+are read from the `Progress` afterwards, `progress.collected().phases()` for
+the phases a step closed ([python-progress.md](python-progress.md)).
 
 ## The global allocator
 
@@ -286,7 +269,8 @@ mutably is the class's own `&mut self` methods, and the bindings in other
 modules read it through `PySfmrReconstruction::inner()`, which hands out a
 shared reference. Those methods are `save`, which changes only the metadata
 (it gathers the image readings a value lacks for the write alone, with the GIL
-released and counted on an optional `ProgressCounter`, and keeps none),
+released and counted through an optional `sfmtool.progress.Progress`, and
+keeps none),
 and `recompute_point_errors` and `recompute_infinity_point_errors`, which
 rewrite each point's `rms_reprojection_error` in place. Every other method
 returns a new reconstruction, with no array gathered yet. A new `&mut self`
@@ -418,11 +402,11 @@ and `sfm embed-patches` passes it.
 
 ## Signal handlers during a run
 
-Some bindings run Python's signal handlers while a long run goes with the GIL
-released, so that Ctrl+C stops it. Each takes a `sfmtool.progress.Progress`
-and runs through `progress::run`
-([run.rs](../crates/sfmtool-py/src/progress/run.rs)), which runs the handlers
-as [python-progress.md § "Cancellation and Ctrl+C"](python-progress.md#cancellation-and-ctrlc)
+Every binding that takes `progress` runs Python's signal handlers while its
+run goes with the GIL released, so that Ctrl+C stops it. It runs through
+`progress::run` ([run.rs](../crates/sfmtool-py/src/progress/run.rs)), which
+runs the handlers as
+[python-progress.md § "Cancellation and Ctrl+C"](python-progress.md#cancellation-and-ctrlc)
 says, with or without a `Progress`:
 
 - **Every 50 ms from the calling thread** (`Watch::Polled`), while the run
@@ -448,22 +432,28 @@ says, with or without a `Progress`:
   ([pick-images.md](core/analysis/pick-images.md)), `upgrade_workspace`,
   `DemoScene.render`, `reconstruction` and `write_workspace`,
   `SfmrReconstruction.read_texel_agreement`, `render_patch_surfaces`,
-  `to_patch_surfaces`, `drop_patch_surfaces`, `select_point_subset` and
-  `filter_observations_by_mask`, and a read of the
-  photograph cache that it answers from the tiles or mipmap files it holds
+  `to_patch_surfaces`, `drop_patch_surfaces`, `select_point_subset`,
+  `filter_observations_by_mask`, `save` and
+  `find_image_file_hashes`, `NamedImageLists.resolve`
+  ([named-image-lists.md](workspace/named-image-lists.md)), the normal steps
+  `sfmtool.bench.grown_plane_normal`, `pairwise_flow_normal` and
+  `masked_plane_normal` ([editable-track.md](core/bench/editable-track.md)),
+  and a read of the photograph cache that it answers from the tiles or mipmap
+  files it holds
   ([python-progress.md § "How a binding takes it"](python-progress.md#how-a-binding-takes-it)).
-  `read_texel_agreement`, `render_patch_surfaces` and `drop_patch_surfaces`
-  read on the rayon pool, so a Ctrl+C while their workers read is answered at
-  the next event from the calling thread or when they return.
+  `read_texel_agreement`, `render_patch_surfaces`, `drop_patch_surfaces`, and
+  `save` while it gathers image readings, read on the rayon pool, so a Ctrl+C
+  while their workers read is answered at the next event from the calling
+  thread or when they return.
 
 A handler that raises (`KeyboardInterrupt` for Ctrl+C) sets the run's cancel
 flag, and its exception is raised once the run has returned, whatever the run
 returned. A handler can raise after the run's last check of the flag, so the
 run ends without being cancelled, or fails for another reason; the signal
 would be lost if its exception were raised only in place of a cancellation. A
-run cancelled through its `Progress` raises `InterruptedError`. No other
-binding runs the handlers, so a Ctrl+C during one of them reaches Python once
-it returns.
+run cancelled through its `Progress` raises `InterruptedError`. A binding
+that takes no `progress` runs no handler, so a Ctrl+C during one reaches
+Python once it returns.
 
 ## Format errors
 

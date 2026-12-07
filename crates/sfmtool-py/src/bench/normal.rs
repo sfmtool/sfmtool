@@ -31,7 +31,7 @@ use sfmtool_core::bench::{
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::cell_plane_normals::{CellPlaneStatus, NormalDeterminacy};
 use sfmtool_core::patch::cluster_refine::{CellStatus, LoopStop};
-use sfmtool_core::progress::{Event, Progress};
+use sfmtool_core::progress::Progress;
 use sfmtool_matches_format::ClusterCellStatus;
 
 use super::{
@@ -39,7 +39,7 @@ use super::{
 };
 use crate::helpers::kernel_err;
 use crate::patches::views::{resolve_pyramids, PosedViews};
-use crate::phase_record::PhaseRecord;
+use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::PyEditedReconstruction;
 
 /// The word for why a cell loop stopped.
@@ -1208,17 +1208,17 @@ fn grid_plane_normal(
 /// ``reason`` word or ``"view_left_out"``) and ``grid_rounds``, as an
 /// attempt's.
 ///
-/// With ``record_phases=True`` (default ``False``; the result is the same
-/// either way) the step runs with a detailed progress record, and the report
-/// also carries ``phases``: one dict per phase the step closed, in the order
-/// entered, a phase before the phases inside it, each with ``name``,
-/// ``depth``, ``note`` (what the phase did, or ``None``), ``start_s`` (seconds
-/// from the beginning of the call to the phase's entry), ``duration_s``
-/// (seconds) and ``messages`` (a list of dicts with ``level`` and ``text``).
-/// Without it the report has no ``phases``.
+/// ``progress``, a :class:`sfmtool.progress.Progress`, receives the step's
+/// phases, ``grown plane normal`` at the top, and the detail phases inside
+/// it when detail is on (``Progress(detailed=True)``), which
+/// ``progress.collected().phases()`` reads after the call; the result is the
+/// same either way. Cancelling it stops the step. The step runs with the GIL
+/// released, and Ctrl+C, or an exception ``on_event`` raises, stops it at the
+/// next event reported from the calling thread and is raised from it.
 ///
 /// Raises ``ValueError`` with the reason when the step is refused, including a
-/// setting it does not take.
+/// setting it does not take, and ``InterruptedError`` when ``progress`` was
+/// cancelled.
 #[pyfunction]
 #[pyo3(signature = (
     track,
@@ -1254,7 +1254,7 @@ fn grid_plane_normal(
     max_cache_bytes = None,
     sigma_px = None,
     depth_likelihood_ratio_threshold = None,
-    record_phases = false,
+    progress = None,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn grown_plane_normal(
@@ -1291,7 +1291,7 @@ fn grown_plane_normal(
     max_cache_bytes: Option<usize>,
     sigma_px: Option<f64>,
     depth_likelihood_ratio_threshold: Option<f64>,
-    record_phases: bool,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let options = GrownPlaneKeywords {
         resolution,
@@ -1330,26 +1330,20 @@ fn grown_plane_normal(
     let posed = PosedViews::from_reconstruction(&edited.inner.base);
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);
-    let record = PhaseRecord::new();
-    let sink = |event: Event<'_>| record.sink(event);
-    let progress = if record_phases {
-        Progress::to(&sink).detailed(true)
-    } else {
-        Progress::none()
-    };
-    let (next, report) = core_grown_plane_normal(
-        &track.inner,
-        &edited.inner,
-        &views,
-        &RegionPool::for_kernel_call(),
-        &options,
-        &progress,
-    )
+    let (track, edited) = (&track.inner, &edited.inner);
+    // The step reports its phases from the calling thread.
+    let (next, report) = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_grown_plane_normal(
+            track,
+            edited,
+            &views,
+            &RegionPool::for_kernel_call(),
+            &options,
+            progress,
+        )
+    })?
     .map_err(kernel_err)?;
     let d = normal_report_dict(py, &report)?;
-    if record_phases {
-        d.set_item("phases", record.to_list(py)?)?;
-    }
     Ok((
         PyEditableTrack {
             inner: Arc::new(next),

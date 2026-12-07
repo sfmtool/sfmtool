@@ -11,12 +11,10 @@
 //! to the current versions.
 
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 
 use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
 use sfmtool_core::camera::mipmap::MipmapOptions;
-use sfmtool_core::progress::{Event, Progress};
 use sfmtool_core::workspace::{
     enable_mipmap_options, is_named_image_list_name, parse_mipmap_options, read_mipmap_options,
     sfmtool_workspace_marker, split_named_image_list_value, write_sfmtool_workspace_marker,
@@ -28,7 +26,7 @@ use sfmtool_core::workspace::{
 use crate::helpers::py_to_serde;
 use crate::progress::{run, PyProgress, Watch};
 use crate::sift::image_readings::PyImageToGray;
-use crate::{ProgressCounter, PyRangeExpr};
+use crate::PyRangeExpr;
 
 /// The Python exception for `e`: the `OSError` subclass for a failed read or
 /// write, `InterruptedError` for a cancelled resolve, and `ValueError` for a
@@ -282,31 +280,30 @@ impl PyNamedImageLists {
     /// root, and return its members in the list's order.
     ///
     /// `narrow`, a `RangeExpr`, keeps only the members whose frame number it
-    /// also holds. `progress`, a `ProgressCounter`, counts the directory
-    /// entries the walk has read. Raises `ValueError` for an unknown name, a
-    /// list that matches no file, a file two entries match, and a `narrow`
-    /// given for a list with an entry without a frame field; the `OSError`
-    /// subclass for a directory that cannot be listed. The GIL is released
-    /// while the walk runs.
+    /// also holds. `progress`, a `sfmtool.progress.Progress`, receives a
+    /// count of the directory entries the walk has read, in the unit
+    /// `entries`, after each directory it lists; cancelling it stops the walk
+    /// before the next directory. The GIL is released while the walk runs,
+    /// and Ctrl+C, or an exception `on_event` raises, stops it after the
+    /// directory it is listing and is raised from it. Raises `ValueError`
+    /// for an unknown name, a list that matches no file, a file two entries
+    /// match, and a `narrow` given for a list with an entry without a frame
+    /// field; the `OSError` subclass for a directory that cannot be listed;
+    /// `InterruptedError` when `progress` was cancelled.
     #[pyo3(signature = (name, narrow=None, progress=None))]
     fn resolve(
         &self,
         py: Python<'_>,
         name: &str,
         narrow: Option<PyRef<'_, PyRangeExpr>>,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Vec<PyNamedImageListMember>> {
         let narrow = narrow.as_ref().map(|r| r.inner().clone());
-        let counter = progress.as_ref().map(ProgressCounter::handle);
-        let sink = |event: Event<'_>| {
-            if let (Event::Count { done, .. }, Some(counter)) = (event, &counter) {
-                counter.store(done as usize, Ordering::Relaxed);
-            }
-        };
-        py.detach(|| {
-            self.inner
-                .resolve(name, narrow.as_ref(), &Progress::to(&sink))
-        })
+        let inner = &self.inner;
+        // The walk lists the directories on the calling thread.
+        run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+            inner.resolve(name, narrow.as_ref(), progress)
+        })?
         .map(to_py_members)
         .map_err(to_py_err)
     }

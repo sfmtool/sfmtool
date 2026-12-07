@@ -17,13 +17,12 @@ use sfmtool_core::bench::{
     MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::progress::{Event, Progress};
 
 use super::normal::{normal_report_dict, sequence_dict};
 use super::{fit_options, refused, views_of, PyEditableTrack};
 use crate::helpers::kernel_err;
 use crate::patches::views::{resolve_pyramids, PosedViews};
-use crate::phase_record::PhaseRecord;
+use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::PyEditedReconstruction;
 
 /// The start `word` names.
@@ -249,10 +248,16 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// (``"no_cell_reading"``, ``"no_centre_texel"``, ``"no_included_texel"`` or
 /// ``"too_few_cells"``), when the track's surface is unmeasured. In a
 /// reconstruction that holds none, ``surface`` and ``included_texels`` are
-/// ``None`` and no surface is measured. With ``record_phases=True`` the report also carries ``phases``,
-/// as :func:`grown_plane_normal`'s.
+/// ``None`` and no surface is measured.
 ///
-/// Raises ``ValueError`` with the reason when the step is refused.
+/// ``progress``, a :class:`sfmtool.progress.Progress`, receives the step's
+/// phases, as :func:`grown_plane_normal`'s does; the result is the same
+/// either way. Cancelling it stops the step. The step runs with the GIL
+/// released, and Ctrl+C, or an exception ``on_event`` raises, stops it at the
+/// next event reported from the calling thread and is raised from it.
+///
+/// Raises ``ValueError`` with the reason when the step is refused, and
+/// ``InterruptedError`` when ``progress`` was cancelled.
 #[pyfunction]
 #[pyo3(signature = (
     track,
@@ -290,7 +295,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
     max_cache_bytes = None,
     sigma_px = None,
     depth_likelihood_ratio_threshold = None,
-    record_phases = false,
+    progress = None,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn masked_plane_normal(
@@ -329,7 +334,7 @@ fn masked_plane_normal(
     max_cache_bytes: Option<usize>,
     sigma_px: Option<f64>,
     depth_likelihood_ratio_threshold: Option<f64>,
-    record_phases: bool,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let d = MaskedPlaneNormalOptions::default();
     let options = MaskedPlaneNormalOptions {
@@ -373,26 +378,20 @@ fn masked_plane_normal(
     let posed = PosedViews::from_reconstruction(&edited.inner.base);
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);
-    let record = PhaseRecord::new();
-    let sink = |event: Event<'_>| record.sink(event);
-    let progress = if record_phases {
-        Progress::to(&sink).detailed(true)
-    } else {
-        Progress::none()
-    };
-    let (next, report) = core_masked_plane_normal(
-        &track.inner,
-        &edited.inner,
-        &views,
-        &RegionPool::for_kernel_call(),
-        &options,
-        &progress,
-    )
+    let (track, edited) = (&track.inner, &edited.inner);
+    // The step reports its phases from the calling thread.
+    let (next, report) = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_masked_plane_normal(
+            track,
+            edited,
+            &views,
+            &RegionPool::for_kernel_call(),
+            &options,
+            progress,
+        )
+    })?
     .map_err(kernel_err)?;
     let d = normal_report_dict(py, &report)?;
-    if record_phases {
-        d.set_item("phases", record.to_list(py)?)?;
-    }
     Ok((
         PyEditableTrack {
             inner: Arc::new(next),

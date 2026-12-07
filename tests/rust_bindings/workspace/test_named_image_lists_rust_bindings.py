@@ -11,7 +11,7 @@ import random
 
 import pytest
 
-from sfmtool import ProgressCounter
+from sfmtool.progress import Progress
 from sfmtool.reconstruction import RangeExpr
 from sfmtool.workspace import (
     NAMED_IMAGE_LISTS_FILE_NAME,
@@ -20,6 +20,8 @@ from sfmtool.workspace import (
     is_named_image_list_name,
     split_named_image_list_value,
 )
+
+from ...conftest import ctrl_c_as_called
 
 
 def _touch(path):
@@ -204,11 +206,29 @@ def test_invalid_json(workspace):
 def test_resolve_counts_entries_read(workspace):
     _write_lists(workspace, _LISTS)
     lists = NamedImageLists.read(workspace)
-    counter = ProgressCounter()
-    lists.resolve("walk1_sharp", progress=counter)
+    progress = Progress()
+    lists.resolve("walk1_sharp", progress=progress)
     # The root's five entries (the workspace and lists files, and three
     # directories) and the twenty frames; `rig` and `photos` are not listed.
-    assert counter.value == 25
+    count = progress.collected().count()
+    assert (count.done, count.total, count.unit) == (25, None, "entries")
+
+
+@pytest.mark.parametrize("given", [False, True], ids=["no_progress", "progress"])
+def test_ctrl_c_stops_a_resolve(workspace, given):
+    """A SIGINT pending as the walk starts is raised from ``resolve``, with or
+    without a ``Progress``: its handler runs at the count after the root is
+    listed, and the walk lists no other directory, its cancel flag set by
+    the handler."""
+    _write_lists(workspace, _LISTS)
+    lists = NamedImageLists.read(workspace)
+    progress = Progress() if given else None
+    ended = ctrl_c_as_called(
+        "resolve", lambda: lists.resolve("walk1_sharp", progress=progress)
+    )
+    assert ended == ["c_exception"]
+    if given:
+        assert progress.collected().count().done == 5
 
 
 def test_is_named_image_list_name():
