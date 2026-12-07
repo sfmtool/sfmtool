@@ -1771,6 +1771,7 @@ before.
 | FOV slider | sets `camera.fov` | No | Yes | Yes: the FOV only |
 | Alt+pinch | `target_push_pull()` | No | Yes | Yes: the target only |
 | Home | resets orientation | N/A | No (explicit reset) | Refused, with a status line |
+| Zoom to Fit (`Z` with no camera selected, Scene panel row) | `compute_fit()` | Yes | No | Refused, with a status line |
 
 The MCP `set_view` tool's relative forms follow the same table, since each goes
 through the method of the gesture it stands for: `turn` is `nodal_pan_by` and
@@ -1784,10 +1785,11 @@ through, so no input leaves camera view: every **No** in the fourth column's
 neighbour becomes a **Yes**, and the two inputs that were never part of a pose,
 the field of view and the orbit target, still are not. Every path that would
 otherwise drop camera view goes through one funnel,
-`Viewer3D::leave_camera_view`, which is where the lock is consulted. `Home` is
-the exception: both its forms move the viewport away from the camera by a reset
-rather than by a hand, so neither is a move anybody asked for. The lock, and what
-committing it does, are [`edits/move-camera.md`](edits/move-camera.md).
+`Viewer3D::leave_camera_view`, which is where the lock is consulted. `Home` and
+Zoom to Fit are refused rather than carried to the camera: they move the
+viewport by a reset or a framing rather than by a hand, so neither is a move of
+the camera anybody asked for. The lock, and what committing it does, are
+[`edits/move-camera.md`](edits/move-camera.md).
 
 **Swapped bindings in camera view:** The default (unmodified) drag/scroll/gesture
 performs **nodal pan** (free-look) instead of orbit, keeping camera view active.
