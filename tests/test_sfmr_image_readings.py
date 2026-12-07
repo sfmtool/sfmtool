@@ -229,7 +229,11 @@ class TestWithoutReadings:
         )
         out = tmp_path / "resaved.sfmr"
         progress = Progress() if given else None
-        ended = ctrl_c_as_called("save", lambda: recon.save(out, progress=progress))
+        # The path is given as a str: a Path would run its `__fspath__`, and
+        # the handler with it, before the save begins.
+        ended = ctrl_c_as_called(
+            "save", lambda: recon.save(str(out), progress=progress)
+        )
         assert ended == ["c_exception"]
         assert not out.exists()
         if given:
