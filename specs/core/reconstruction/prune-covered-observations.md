@@ -24,7 +24,10 @@ which knows nothing about a reconstruction; this is that rule asked of a value.
 The operation lives in
 [prune_covered.rs](../../../crates/sfmtool-core/src/reconstruction/prune_covered.rs),
 bound as `EditedReconstruction.prune_covered_observations` on
-`sfmtool.reconstruction`.
+`sfmtool.reconstruction`, and run by the viewer's
+[Prune Covered Observations](../../gui/edits/prune-covered-observations.md)
+edit and by `sfm xform --prune-covered-observations`
+([prune-covered-observations-command.md](../../cli/reconstruction/xform/prune-covered-observations-command.md)).
 
 ```rust
 /// The rules one prune judges each observation by.
@@ -78,6 +81,7 @@ pub enum PruneCoveredError {
     NoKeypoints,
     NoPosedImages,
     BadFootprintFraction(f64),
+    ZeroMinObservations,
     Rule(CoveredByFinerError),
     Cancelled,
 }
@@ -226,7 +230,7 @@ Defined by `PruneCoveredOptions::default()` in
 | `footprint_fraction` | `0.5` | What fraction of an observation's projected patch radius its footprint is. |
 | `ratio` | `2.0` | How many times finer the covering observation has to be. One octave. |
 | `min_fine_radius_px` | `1.0` | A covering observation projecting below this says nothing. |
-| `min_observations` | `2` | Surviving observations a point needs to be kept. |
+| `min_observations` | `2` | Surviving observations a point needs to be kept. At least 1: a minimum of 0 is refused, since it would keep points with no observation. |
 
 ## Python bindings
 
@@ -278,7 +282,8 @@ observation's projected radius is a known multiple of its neighbour's.
 - **An overlay is folded in first**, and the map carries an index through both
   steps.
 - **Every refusal**: no patch frames, no inline keypoints, no posed images, an
-  unusable fraction, and a cancelled prune, which writes nothing.
+  unusable fraction, a minimum of no observations, and a cancelled prune,
+  which writes nothing.
 - **A point with no frame of its own** is counted degenerate and read past,
   covering nothing.
 

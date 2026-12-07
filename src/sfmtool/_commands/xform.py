@@ -337,6 +337,20 @@ from ..xform._arg_parser import (
     ),
 )
 @click.option(
+    "--prune-covered-observations",
+    is_flag=False,
+    flag_value="",
+    multiple=True,
+    help=(
+        "Retire every observation that a finer observation of another point "
+        "covers in the same image, and drop the points left with fewer than "
+        "min_observations. Optional comma-separated key=value params "
+        "(footprint_fraction=0.5, ratio=2, min_fine_radius_px=1, "
+        "min_observations=2 by default). Requires patch frames (convert first "
+        "with --to-embedded-patches). Moves no point and reads no files."
+    ),
+)
+@click.option(
     "--camera-model",
     multiple=True,
     help=(
@@ -422,6 +436,7 @@ def xform(ctx, input_path, output_path, **kwargs):
       --filter-by-patch-size MULT         Remove points with world-space patch size > MULT x median
       --include-by-distribution COUNT[,verbose]  Keep COUNT well-distributed cameras/rig frames
       --select-points COUNT[,KEY=VAL...]  Keep COUNT points and their observations (per_image=, min_per_image=, order=, seed=)
+      --prune-covered-observations [PARAMS]  Retire observations a finer one covers (footprint_fraction=, ratio=, min_fine_radius_px=, min_observations=)
 
     \b
     Points at infinity:
@@ -592,7 +607,7 @@ def xform(ctx, input_path, output_path, **kwargs):
             "--include-glob, --exclude-glob, --remove-short-tracks, --remove-narrow-tracks, "
             "--remove-large-features, --remove-isolated, --filter-by-reprojection-error, "
             "--filter-by-zncc-self-similarity-radius, --filter-by-patch-size, "
-            "--include-by-distribution, --select-points, "
+            "--include-by-distribution, --select-points, --prune-covered-observations, "
             "--find-points-at-infinity, --classify-points-at-infinity, "
             "--camera-model, --drop-image-adjustments, --bundle-adjust, --refine-normals, --refine-keypoints, "
             "--localize-keypoints, --to-embedded-patches, --to-patch-surfaces, "

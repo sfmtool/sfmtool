@@ -541,6 +541,37 @@ fn an_unusable_footprint_fraction_is_refused() {
     assert_eq!(error, PruneCoveredError::BadFootprintFraction(0.0));
 }
 
+/// A minimum of no observations would keep points the value cannot hold, so it
+/// is refused, naming the minimum, and a minimum of one is not.
+#[test]
+fn a_minimum_of_no_observations_is_refused() {
+    let start = edited(scene());
+    let error = prune_covered_observations(
+        &start,
+        &PruneCoveredOptions {
+            min_observations: 0,
+            ..PruneCoveredOptions::default()
+        },
+        &Progress::none(),
+    )
+    .expect_err("a point with no observation");
+    assert_eq!(error, PruneCoveredError::ZeroMinObservations);
+    assert_eq!(
+        error.to_string(),
+        "the minimum observations a point keeps must be at least 1, and 0 would keep points \
+         with no observation"
+    );
+    prune_covered_observations(
+        &start,
+        &PruneCoveredOptions {
+            min_observations: 1,
+            ..PruneCoveredOptions::default()
+        },
+        &Progress::none(),
+    )
+    .expect("a minimum of one keeps points with an observation");
+}
+
 /// A prune asked to stop writes nothing.
 #[test]
 fn a_cancelled_prune_writes_nothing() {

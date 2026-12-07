@@ -49,6 +49,7 @@ from . import (
     IncludeRangeFilter,
     LocalizeKeypointsTransform,
     MinimalTransform,
+    PruneCoveredObservationsTransform,
     RefineKeypointsTransform,
     RefineNormalsTransform,
     RemoveIsolatedPointsFilter,
@@ -612,6 +613,36 @@ def _parse_select_points(param: str, _max_features: int | None):
     return SelectPointsFilter(count, **kwargs)
 
 
+# The --prune-covered-observations keys, each with its caster; they are the
+# keyword arguments of EditedReconstruction.prune_covered_observations, which
+# owns the defaults and refuses a value outside its range.
+_PRUNE_COVERED_KEYS: dict[str, Callable[[str], object]] = {
+    "footprint_fraction": float,
+    "ratio": float,
+    "min_fine_radius_px": float,
+    "min_observations": int,
+}
+
+
+def parse_prune_covered_params(param: str) -> PruneCoveredObservationsTransform:
+    """Parse a ``--prune-covered-observations`` ``key=value`` string.
+
+    An empty string takes the binding's defaults. A negative
+    ``min_observations``, which the binding's unsigned count could not take,
+    is a usage error here, naming the value; a minimum of 0 reaches the
+    operation, which refuses it.
+    """
+    kwargs = _parse_kv_params(
+        param, "--prune-covered-observations", _PRUNE_COVERED_KEYS
+    )
+    least = kwargs.get("min_observations")
+    if least is not None and least < 0:
+        raise click.UsageError(
+            f"--prune-covered-observations min_observations must not be negative, got {least}"
+        )
+    return PruneCoveredObservationsTransform(**kwargs)
+
+
 def _parse_find_points_at_infinity(param: str, max_features: int | None):
     parts = param.split(",")
     if not 1 <= len(parts) <= 4:
@@ -782,6 +813,12 @@ _TRANSFORM_OPTIONS: dict[str, tuple[str, Callable[[str, int | None], object]]] =
     "--exclude-glob": ("required", lambda p, _: ExcludeGlobFilter(p)),
     "--include-by-distribution": ("required", _parse_include_by_distribution),
     "--select-points": ("required", _parse_select_points),
+    "--prune-covered-observations": (
+        "optional",
+        lambda p, _: _parse_optional(
+            p, "--prune-covered-observations", parse_prune_covered_params
+        ),
+    ),
     "--camera-model": ("required", lambda p, _: parse_camera_model_params(p)),
     "--drop-image-adjustments": (
         "required",
