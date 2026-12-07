@@ -158,7 +158,9 @@ impl PySfmrReconstruction {
                 })
             })
             .collect();
-        let read = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        // The points are read on the rayon pool, whose events run no signal
+        // handler.
+        let read = run(py, progress.as_deref(), Watch::Polled, |progress| {
             read_reconstruction_texel_agreement(
                 recon,
                 &views,

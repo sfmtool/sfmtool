@@ -17,7 +17,8 @@ is a thin wrapper over it.
 from __future__ import annotations
 
 import os
-from typing import Any
+from contextlib import nullcontext
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -29,7 +30,6 @@ from sfmtool._patch_compaction import (
     with_observation_readings,
 )
 from sfmtool._pose_math import recon_camera_centers
-from sfmtool._progress import _poll_count, _timed_step
 from sfmtool._sfmtool.bench import refine_normals
 from sfmtool._sfmtool.reconstruction import SfmrReconstruction
 from sfmtool._sfmtool.patches import ImagePyramidSet, PatchCloud
@@ -38,6 +38,16 @@ from sfmtool.xform._filter_by_zncc_self_similarity_radius import (
     points_passing_zncc_self_similarity_radius,
 )
 from sfmtool.xform._patch_params import _SAMPLERS
+
+if TYPE_CHECKING:
+    from sfmtool.progress import Phase, Progress
+
+
+def _stage(progress: Progress | None, name: str) -> Phase | nullcontext[None]:
+    """A phase ``name`` of ``progress`` to run one stage in, or a block that
+    reports nothing when there is no ``progress``. Entered, it gives the
+    ``Phase`` (or ``None``) to pass to the stage's kernel call."""
+    return nullcontext() if progress is None else progress.phase(name)
 
 
 def _refine_subpixel(
@@ -278,7 +288,7 @@ def _grown_plane_normals(
     recon: SfmrReconstruction,
     pyramids: ImagePyramidSet,
     resolution: int,
-    log: Any,
+    progress: Progress | None,
     label: str,
 ) -> PatchCloud:
     """Turn each finite point's patch of ``recon`` to its grown-plane normal
@@ -296,22 +306,26 @@ def _grown_plane_normals(
     observations and readings are not, since the later steps choose each
     point's reference, and the compaction and the final passes write the
     colours, bitmaps and readings the output stores.
+
+    The step runs in a phase ``{label}: refining normals ({n} pts)`` of
+    ``progress``, whose note says how many normals it turned, left unchanged
+    and refused.
     """
-    with (
-        _timed_step(log, f"  {label}: refining normals ({recon.point_count} pts)..."),
-        _poll_count(log, recon.point_count, unit="points") as progress,
-    ):
+    with _stage(
+        progress, f"{label}: refining normals ({recon.point_count} pts)"
+    ) as stage:
         refined, report = refine_normals(
-            recon, pyramids, resolution=resolution, progress=progress
+            recon, pyramids, resolution=resolution, progress=stage
         )
-    if log:
-        agreement = report["mean_agreement"]
-        agreement_text = "n/a" if np.isnan(agreement) else f"{agreement:.2f}"
-        log(
-            f"  {label}: turned {report['turned']} of {report['read']} normals "
-            f"(mean agreement {agreement_text}); left unchanged: "
-            f"{report['none_joined'] + report['weak_turn']}, refused: {report['kept']}"
-        )
+        if stage is not None:
+            agreement = report["mean_agreement"]
+            agreement_text = "n/a" if np.isnan(agreement) else f"{agreement:.2f}"
+            stage.note(
+                f"{label}: turned {report['turned']} of {report['read']} normals "
+                f"(mean agreement {agreement_text}); left unchanged: "
+                f"{report['none_joined'] + report['weak_turn']}, "
+                f"refused: {report['kept']}"
+            )
     return refined.patches
 
 
@@ -445,7 +459,7 @@ def embed_patches(
     max_zncc_self_similarity_radius: float = DEFAULT_MAX_ZNCC_SELF_SIMILARITY_RADIUS,
     localize_search_strategy: str = "exhaustive",
     sampler: str = "per_view",
-    progress: Any = None,
+    progress: Progress | None = None,
 ) -> SfmrReconstruction:
     """Convert a ``sift_files`` reconstruction to ``embedded_patches``, running the
     full photometric pipeline (see
@@ -572,9 +586,17 @@ def embed_patches(
             round-1 bitmap render. The default is the member gates' ``2.5``;
             ``3`` or more turns nothing out, and ``0`` (or a non-positive value)
             disables the cull.
-        progress: Optional callable (e.g. ``click.echo``) that receives a per-round
-            summary line reporting the mean normal change (deg) and mean keypoint
-            shift (px); when given, those metrics are computed each round.
+        progress: A :class:`sfmtool.progress.Progress` that receives each
+            stage as a phase, named as ``sfm embed-patches`` prints it (such
+            as ``round 1/2: selecting views (99 pts)``), with the counts of
+            the kernel the stage runs; the normal refinement's phase has a
+            note saying how many normals it turned. Each round reports, as an
+            info message, its mean normal change (deg) and mean keypoint
+            shift (px), and the grazing observations it dropped and the
+            points the self-similarity cull dropped where there are any.
+            The round metrics are computed only when ``progress`` wants info
+            messages. Cancelling it stops the run at its next kernel call
+            with ``InterruptedError``.
 
     Returns:
         A new ``embedded_patches`` :class:`SfmrReconstruction`, ready to ``save()``.
@@ -588,7 +610,9 @@ def embed_patches(
     if not isinstance(subpixel, bool):
         raise ValueError(f"subpixel must be a bool, got {subpixel!r}")
 
-    log = progress if callable(progress) else None
+    # The per-round metrics cost a pass over the patches, made only for a
+    # Progress that keeps the messages they are reported in.
+    report_rounds = progress is not None and progress.wants("info")
     half_extent = patch_size / 2.0
     cull_self_similar = max_zncc_self_similarity_radius > 0
     keypoint_anchor = _keypoint_anchoring_enabled()
@@ -599,7 +623,7 @@ def embed_patches(
     if isinstance(images, ImagePyramidSet):
         pyramids = images
     else:
-        with _timed_step(log, f"  building image pyramids ({len(images)} imgs)..."):
+        with _stage(progress, f"building image pyramids ({len(images)} imgs)"):
             pyramids = ImagePyramidSet(recon, images)
 
     # 0. The single `.sift`-consuming step: baseline embedded conversion. It sizes
@@ -612,10 +636,10 @@ def embed_patches(
     if recon.feature_source == "embedded_patches":
         embedded = recon
     else:
-        with _timed_step(
-            log,
-            f"  round 1/{rounds}: converting sift→patches "
-            f"({recon.point_count} pts, {len(images)} imgs)...",
+        with _stage(
+            progress,
+            f"round 1/{rounds}: converting sift→patches "
+            f"({recon.point_count} pts, {len(images)} imgs)",
         ):
             embedded = recon.to_embedded_patches(
                 normal="mean_viewing", extent="feature_size", extent_value=half_extent
@@ -627,17 +651,16 @@ def embed_patches(
     #    step 3.5.)
     if embedded.patches is None:
         raise ValueError("to_embedded_patches produced no patch frames to refine")
-    n_before = _patch_normals(embedded.patches) if log else None
+    n_before = _patch_normals(embedded.patches) if report_rounds else None
     cloud = _grown_plane_normals(
-        embedded, pyramids, resolution, log, f"round 1/{rounds}"
+        embedded, pyramids, resolution, progress, f"round 1/{rounds}"
     )
 
     # 2. Expand + vet the patch views per point (round 1 only; membership is fixed
     #    afterwards).
-    with (
-        _timed_step(log, f"  round 1/{rounds}: selecting views ({len(cloud)} pts)..."),
-        _poll_count(log, len(cloud), unit="patches") as progress,
-    ):
+    with _stage(
+        progress, f"round 1/{rounds}: selecting views ({len(cloud)} pts)"
+    ) as stage:
         selections = cloud.select_views(
             embedded,
             pyramids,
@@ -649,7 +672,7 @@ def embed_patches(
             # reprojection. Candidates have no observation, so they keep the
             # projection either way.
             keypoint_anchor=keypoint_anchor,
-            progress=progress,
+            progress=stage,
         )
     patch_views: dict[int, list[int]] = {
         int(s["point_index"]): np.asarray(s["admitted"]).tolist() for s in selections
@@ -674,12 +697,9 @@ def embed_patches(
                 if by_image is None
                 else [by_image.get(int(v)) for v in views]
             )
-    with (
-        _timed_step(
-            log, f"  round 1/{rounds}: localizing keypoints ({len(cloud)} pts)..."
-        ),
-        _poll_count(log, len(cloud), unit="patches") as progress,
-    ):
+    with _stage(
+        progress, f"round 1/{rounds}: localizing keypoints ({len(cloud)} pts)"
+    ) as stage:
         localizations = cloud.localize_keypoints(
             embedded,
             pyramids,
@@ -694,7 +714,7 @@ def embed_patches(
             resolution=resolution,
             search_strategy=localize_search_strategy,
             sampler=sampler,
-            progress=progress,
+            progress=stage,
         )
 
     # Drop grazing observations against the refined normal before the
@@ -713,9 +733,10 @@ def embed_patches(
         np.asarray(embedded.point_is_at_infinity),
         max_obliquity_deg,
     )
-    if log and n_dropped:
-        log(
-            f"  dropped {n_dropped} grazing obs (> {max_obliquity_deg:.0f} deg off normal)"
+    if report_rounds and n_dropped:
+        progress.message(
+            "info",
+            f"dropped {n_dropped} grazing obs (> {max_obliquity_deg:.0f} deg off normal)",
         )
 
     # 3.5. Sub-pixel keypoint refinement, seeded at the localizer's kept keypoints
@@ -727,12 +748,9 @@ def embed_patches(
     #      (with subpixel off the pass is render-only: seeds kept, bitmaps
     #      still rendered).
     seed_loc = localizations
-    with (
-        _timed_step(
-            log, f"  round 1/{rounds}: sub-pixel keypoint refine ({len(cloud)} pts)..."
-        ),
-        _poll_count(log, len(cloud), unit="patches") as progress,
-    ):
+    with _stage(
+        progress, f"round 1/{rounds}: sub-pixel keypoint refine ({len(cloud)} pts)"
+    ) as stage:
         # Round-1 bitmaps are needed for the final compaction on a
         # single-round run AND for the early self-similarity cull (below) on any
         # run; render them whenever either consumer is active.
@@ -745,13 +763,14 @@ def embed_patches(
             resolution=resolution,
             sampler=sampler,
             render_bitmaps=rounds == 1 or cull_self_similar,
-            progress=progress,
+            progress=stage,
         )
-    if log:
+    if report_rounds:
         ndeg = _mean_angle_deg(n_before, _patch_normals(cloud))
         kpx = _mean_keypoint_shift(seed_loc, localizations)
-        log(
-            f"  round 1/{rounds}: normal Δ {ndeg:.3f}°, keypoint Δ {kpx:.3f}px (vs seed)"
+        progress.message(
+            "info",
+            f"round 1/{rounds}: normal Δ {ndeg:.3f}°, keypoint Δ {kpx:.3f}px (vs seed)",
         )
 
     # Early self-similarity cull: drop points whose round-1 bitmap
@@ -765,11 +784,12 @@ def embed_patches(
         localizations, n_culled = _cull_by_zncc_self_similarity_radius(
             bitmaps, localizations, max_zncc_self_similarity_radius
         )
-        if log and n_culled:
-            log(
-                f"  culled {n_culled} points whose bitmap slides over itself "
+        if report_rounds and n_culled:
+            progress.message(
+                "info",
+                f"culled {n_culled} points whose bitmap slides over itself "
                 f"(ZNCC self-similarity radius > "
-                f"{max_zncc_self_similarity_radius:.2f} grid px)"
+                f"{max_zncc_self_similarity_radius:.2f} grid px)",
             )
 
     # Rounds 2..N: compact the current state into a self-contained embedded recon
@@ -785,12 +805,12 @@ def embed_patches(
         emb_r = compact_to_embedded_patches(
             work_recon, work_cloud, work_loc, hashes, min_views=1
         )
-        n_before = _patch_normals(emb_r.patches) if log else None
+        n_before = _patch_normals(emb_r.patches) if report_rounds else None
         # Each point's track is now the views the localizer kept, the ones
         # view selection added included, so the plane is fitted over all of
         # them at the previous round's keypoints.
         cloud_r = _grown_plane_normals(
-            emb_r, pyramids, resolution, log, f"round {r}/{rounds}"
+            emb_r, pyramids, resolution, progress, f"round {r}/{rounds}"
         )
         base_loc = _localizations_from_recon(emb_r)
         # Re-prune grazing observations against THIS round's refined normal: the
@@ -806,13 +826,10 @@ def embed_patches(
             np.asarray(emb_r.point_is_at_infinity),
             max_obliquity_deg,
         )
-        with (
-            _timed_step(
-                log,
-                f"  round {r}/{rounds}: sub-pixel keypoint refine ({len(cloud_r)} pts)...",
-            ),
-            _poll_count(log, len(cloud_r), unit="patches") as progress,
-        ):
+        with _stage(
+            progress,
+            f"round {r}/{rounds}: sub-pixel keypoint refine ({len(cloud_r)} pts)",
+        ) as stage:
             loc_r, bitmaps, valid = _refine_subpixel(
                 cloud_r,
                 emb_r,
@@ -822,15 +839,16 @@ def embed_patches(
                 resolution=resolution,
                 sampler=sampler,
                 render_bitmaps=r == rounds,
-                progress=progress,
+                progress=stage,
             )
-        if log:
+        if report_rounds:
             ndeg = _mean_angle_deg(n_before, _patch_normals(cloud_r))
             kpx = _mean_keypoint_shift(base_loc, loc_r)
             drop_note = f", dropped {n_dropped} grazing obs" if n_dropped else ""
-            log(
-                f"  round {r}/{rounds}: normal Δ {ndeg:.3f}°, "
-                f"keypoint Δ {kpx:.3f}px{drop_note}"
+            progress.message(
+                "info",
+                f"round {r}/{rounds}: normal Δ {ndeg:.3f}°, "
+                f"keypoint Δ {kpx:.3f}px{drop_note}",
             )
         work_recon, work_cloud, work_loc = emb_r, cloud_r, loc_r
         hashes = emb_r.image_file_hashes
@@ -844,7 +862,7 @@ def embed_patches(
     #    reference is then rendered again from the compacted value's stored
     #    (f32) keypoints and frames, so dropping and adding the bitmaps later
     #    gives the same bytes.
-    with _timed_step(log, "  compacting survivors into embedded_patches..."):
+    with _stage(progress, "compacting survivors into embedded_patches"):
         result = compact_to_embedded_patches(
             work_recon,
             work_cloud,
@@ -855,7 +873,7 @@ def embed_patches(
             min_views=min_views,
         )
     if result.patch_bitmap_resolution is not None:
-        with _timed_step(log, "  rendering bitmaps from the stored references..."):
+        with _stage(progress, "rendering bitmaps from the stored references"):
             final_bitmaps, references = render_from_references(
                 result,
                 pyramids,
@@ -869,7 +887,7 @@ def embed_patches(
             )
         # 5. Read every observation on its own render, against the bitmaps the
         #    file stores: the rows each observation's readings are kept in.
-        with _timed_step(log, "  reading each observation on its render..."):
+        with _stage(progress, "reading each observation on its render"):
             result = with_observation_readings(
                 result, pyramids, resolution=resolution, sampler=sampler
             )

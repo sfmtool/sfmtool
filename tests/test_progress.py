@@ -5,9 +5,10 @@
 
 from __future__ import annotations
 
+import re
 import threading
 
-from sfmtool._progress import _poll_count, _progress_poll_loop
+from sfmtool._progress import _poll_count, _progress_poll_loop, _StageEcho
 from sfmtool.progress import Progress
 
 
@@ -113,3 +114,71 @@ def test_ws_echo_progress_echoes_each_change_of_its_reading(monkeypatch):
         progress.count(5, 9, "images")
         progress.value("mipmaps_made", 2.0)
         assert log.next() == "  ... 2 done in the current step"
+
+
+def test_stage_echo_prints_stages_messages_and_the_stage_count():
+    """``_StageEcho`` prints a top-level stage's name as it starts, its time
+    and note as it ends and each top-level message, and while a stage runs
+    echoes the newest count of the first unit counted in it; a deeper phase
+    or message prints nothing, and a count of another unit does not replace
+    the stage's."""
+    log = _Lines()
+    progress = Progress(on_event=_StageEcho(log, interval=0.01))
+    with progress.phase("round 1/2: refining normals (4 pts)") as stage:
+        assert log.lines == ["  round 1/2: refining normals (4 pts)..."]
+        stage.count(2, 4, "points")
+        assert log.next() == "    2/4 patches (50%)"
+        stage.count(1, 9, "patches")
+        with stage.phase("refine normals") as inner:
+            inner.message("info", "a kernel's own message")
+        for _ in range(3):
+            assert log.next() == "    2/4 patches (50%)"
+        stage.note("round 1/2: turned 3 of 4 normals")
+    progress.message("info", "round 1/2: normal Δ 1.000°")
+    # A stage with no count echoes no count line, and has no note line.
+    with progress.phase("compacting survivors into embedded_patches"):
+        pass
+    tail = log.lines[log.lines.index("  round 1/2: refining normals (4 pts)...") + 1 :]
+    tail = [line for line in tail if line != "    2/4 patches (50%)"]
+    assert re.fullmatch(r"    \.\.\.done \(\d+\.\ds\)", tail[0]), tail
+    assert re.fullmatch(r"    \.\.\.done \(\d+\.\ds\)", tail[4]), tail
+    assert tail[1:4] + tail[5:] == [
+        "  round 1/2: turned 3 of 4 normals",
+        "  round 1/2: normal Δ 1.000°",
+        "  compacting survivors into embedded_patches...",
+    ]
+    assert not any("kernel" in line or "refine normals" in line for line in log.lines)
+
+
+def test_stage_echo_waits_an_interval_before_its_first_count_line():
+    """A stage shorter than the interval prints no count line, and the
+    poller stops with the stage."""
+    lines: list[str] = []
+    echo = _StageEcho(lines.append, interval=3600)
+    progress = Progress(on_event=echo)
+    with progress.phase("stage") as stage:
+        stage.count(1, 2, "patches")
+    assert lines[0] == "  stage..."
+    assert len(lines) == 2 and lines[1].startswith("    ...done (")
+    assert echo._poller is None
+
+
+def test_stage_echo_prints_no_done_line_for_a_stage_that_raised():
+    """A stage ended by an exception prints neither a done line nor its
+    note, and its poller stops; a stage run while an earlier exception is
+    being handled, which finishes, prints both."""
+    lines: list[str] = []
+    echo = _StageEcho(lines.append, interval=3600)
+    progress = Progress(on_event=echo)
+    try:
+        with progress.phase("failing stage") as stage:
+            stage.note("a note")
+            raise ValueError("the stage failed")
+    except ValueError:
+        assert lines == ["  failing stage..."]
+        assert echo._poller is None
+        with progress.phase("stage in an except block") as stage:
+            stage.note("its note")
+    assert lines[1] == "  stage in an except block..."
+    assert lines[2].startswith("    ...done (")
+    assert lines[3:] == ["  its note"]

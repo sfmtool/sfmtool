@@ -1,36 +1,35 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Progress/timing helpers for long, GIL-releasing Rust passes.
+"""How the command line prints what a :class:`sfmtool.progress.Progress`
+reports.
 
-Small, dependency-light utilities shared by the pipeline drivers (e.g.
-:mod:`sfmtool._embed_patches`, :mod:`sfmtool._cluster_patches`): a
-timed-step context manager for start/elapsed logging, and a background poller
-that echoes ``done/total`` while a counted pass runs, read from the newest
-count a :class:`sfmtool.progress.Progress` has collected.
+:class:`_StageEcho` is the ``on_event`` handler ``sfm embed-patches`` gives
+the ``Progress`` it passes :func:`sfmtool._embed_patches.embed_patches`: it
+prints each stage as it starts and the time it took, the run's messages, and
+every 5 s how far the stage's kernel has got. :func:`_poll_count` echoes the
+same ``done/total`` line while one binding call runs, from the newest count
+the ``Progress`` it yields has collected.
 """
 
 from __future__ import annotations
 
+import sys
 import threading
-import time
 from contextlib import contextmanager
 from typing import Any
 
+from sfmtool.progress import Event
 
-@contextmanager
-def _timed_step(log: Any, label: str):
-    """Log ``label`` at the start of a step and its elapsed wall time on
-    completion, so each blocking Rust pass shows a start line (and a "done"
-    line proving it advanced) rather than one silent block. A no-op when
-    ``log`` is ``None``."""
-    if log is None:
-        yield
-        return
-    log(label)
-    t0 = time.perf_counter()
-    yield
-    log(f"    ...done ({time.perf_counter() - t0:.1f}s)")
+
+def _log_count(log: Any, done: int, total: int) -> None:
+    """Echo ``done`` of ``total`` as ``    done/total patches (percent%)``,
+    whatever the unit counted, when it is strictly between 0 and ``total``.
+    A count can read 0 before the first item finishes and equal ``total``
+    just as the pass ends; only genuine mid-pass progress is echoed, so no
+    redundant 0%/100% line prints around a stage's done line."""
+    if 0 < done < total:
+        log(f"    {done}/{total} patches ({100 * done // total}%)")
 
 
 def _progress_poll_loop(
@@ -46,12 +45,7 @@ def _progress_poll_loop(
     an injected ``read`` (the live path reads a ``Progress``'s collected
     count)."""
     while not stop.wait(interval):
-        done = read()
-        # `done` can momentarily read 0 before the first patches finish, and
-        # equal `total` just as the pass ends; only report genuine mid-pass
-        # progress so we never print a redundant 0%/100% around the done line.
-        if 0 < done < total:
-            log(f"    {done}/{total} patches ({100 * done // total}%)")
+        _log_count(log, read(), total)
 
 
 @contextmanager
@@ -96,3 +90,80 @@ def _poll_count(
     finally:
         stop.set()
         poller.join(timeout=interval)
+
+
+class _StageEcho:
+    """The ``on_event`` handler that prints a pipeline function's stages, the
+    phases it opens at the top of the ``Progress`` it is given (depth 0):
+
+    - at a stage's start, ``  <stage>...``;
+    - at its end, ``    ...done (<seconds>s)``, then ``  <note>`` when the
+      stage has a note;
+    - each message reported at the top, ``  <text>``;
+    - every ``interval`` seconds while a stage runs, from a thread of its
+      own, the newest count of the first unit counted in the stage, through
+      :func:`_log_count`. A later count of another unit, such as a patch
+      count a normal refinement reports after counting its points, does not
+      replace it.
+
+    Events deeper than the top, the phases and messages of the kernels a
+    stage calls, print nothing. A stage that ends by an exception prints no
+    done line and no note, since it did not finish. Its phase still reports
+    its end, from the ``with`` block's exit while that exception is raised,
+    so the handler tells such an end by the exception being handled
+    (``sys.exception()``) differing from the one at the stage's start."""
+
+    def __init__(self, log: Any, *, interval: float = 5.0):
+        self._log = log
+        self._interval = interval
+        self._stop: threading.Event | None = None
+        self._poller: threading.Thread | None = None
+        self._unit: str | None = None
+        self._count: tuple[int, int] | None = None
+        self._raising_at_start: BaseException | None = None
+
+    def __call__(self, event: Event) -> None:
+        match event:
+            case Event.Enter(phase=name, depth=0):
+                self._log(f"  {name}...")
+                self._raising_at_start = sys.exception()
+                self._start()
+            case Event.Leave(depth=0, took_s=took, note=note):
+                self._end()
+                if sys.exception() is not self._raising_at_start:
+                    return
+                self._log(f"    ...done ({took:.1f}s)")
+                if note is not None:
+                    self._log(f"  {note}")
+            case Event.Message(depth=0, text=text):
+                self._log(f"  {text}")
+            case Event.Count(done=done, total=total, unit=unit) if self._stop:
+                if self._unit is None:
+                    self._unit = unit
+                if unit == self._unit and total is not None:
+                    self._count = (done, total)
+
+    def _start(self) -> None:
+        """Start a stage's poller, which echoes its count until :meth:`_end`."""
+        self._end()
+        self._unit = None
+        self._count = None
+        stop = threading.Event()
+
+        def poll() -> None:
+            while not stop.wait(self._interval):
+                count = self._count
+                if count is not None:
+                    _log_count(self._log, *count)
+
+        self._stop = stop
+        self._poller = threading.Thread(target=poll, daemon=True)
+        self._poller.start()
+
+    def _end(self) -> None:
+        """Stop the running stage's poller, if there is one."""
+        if self._stop is not None:
+            self._stop.set()
+            self._poller.join(timeout=self._interval)
+        self._stop = None
+        self._poller = None

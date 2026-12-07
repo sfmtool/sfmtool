@@ -253,14 +253,16 @@ split whose weights arrive as a list.
 An event's text and names (a phase's name, a count's unit, a value's name) are
 borrowed for the event's lifetime, which is the sink call: a sink that keeps
 one past the call copies it, and a sink that keeps nothing copies nothing. So a
-name need not be a literal. A phase's name lives as long as the `Progress`'s
-sink, since the `Phase` guard holds it until it drops and sends it again in the
-`Leave`; a count's unit and a value's name live for the call that reports them.
-The collectors that keep names copy them where they keep them: `PhaseLog` once
-per phase entered; the viewer's collector (§ "In the viewer") once per phase
-entered, for the transcript, twice more the first time a folded row is claimed,
-for the row and its fold key, and a count's unit twice per count, for the
-newest count and the stage's count.
+name need not be a literal: a name from Python is not, and keeping each one for
+the life of the process, as a `'static` name would need, would tie it to the
+process rather than to the `Progress` it was reported through. A phase's name
+lives as long as the `Progress`'s sink, since the `Phase` guard holds it until
+it drops and sends it again in the `Leave`; a count's unit and a value's name
+live for the call that reports them. The collectors that keep names copy them
+where they keep them: `PhaseLog` once per phase entered; the viewer's collector
+(§ "In the viewer") once per phase entered, for the transcript, twice more the
+first time a folded row is claimed, for the row and its fold key, and a count's
+unit twice per count, for the newest count and the stage's count.
 
 `PhaseLog` ([phase_log.rs](../../crates/sfmtool-progress/src/phase_log.rs))
 gives a phase a slot when its `Enter` arrives, the slot open at its depth, and

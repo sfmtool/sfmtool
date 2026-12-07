@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 import zipfile
 from pathlib import Path
 from unittest.mock import patch as mock_patch
@@ -91,6 +92,13 @@ def test_embed_patches_cli_round_trips(monkeypatch, seoul_bull_workspace, tmp_pa
         result = CliRunner().invoke(main, args)
     assert result.exit_code == 0, result.output
     assert out.exists()
+    # Each stage's line as it starts, its time as it ends, and each round's
+    # summary, in that order, from the Progress the command prints.
+    lines = result.output.splitlines()
+    n = SfmrReconstruction.load(src).point_count
+    start = lines.index(f"  round 1/2: selecting views ({n} pts)...")
+    assert re.fullmatch(r"    \.\.\.done \(\d+\.\ds\)", lines[start + 1])
+    assert sum(line.startswith("  round 2/2: normal Δ ") for line in lines) == 1
 
     valid, errors = verify_sfmr(str(out))
     assert valid, f"integrity check failed: {errors}"

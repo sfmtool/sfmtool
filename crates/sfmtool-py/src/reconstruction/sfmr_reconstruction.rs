@@ -319,12 +319,13 @@ impl PySfmrReconstruction {
     /// phase ``image readings`` when they are gathered, with a count of
     /// ``image`` that climbs toward the image count, and the phase
     /// ``keypoints`` when a ``sift_files`` reconstruction's inline keypoints
-    /// are read from its ``.sift`` files; cancelling it while those are read
-    /// stops the save, and nothing is written. Ctrl+C, or an exception
-    /// ``on_event`` raises, is answered at the next event reported from the
-    /// calling thread, as a phase is entered or left, and raised from the
-    /// save: one during the gather, whose images are read on the rayon pool,
-    /// is answered when the gather ends.
+    /// are read from its ``.sift`` files; cancelling it before the file is
+    /// written stops the save, and nothing is written. The save runs on a
+    /// thread of its own while the calling thread runs the signal handlers
+    /// every 50 ms, since the gather reads its images on the rayon pool:
+    /// Ctrl+C, or an exception ``on_event`` raises, stops it within about
+    /// 50 ms, the images already being read finish, nothing is written, and
+    /// the exception is raised from the save.
     ///
     /// Raises:
     ///     InterruptedError: ``progress`` was cancelled.
@@ -394,10 +395,10 @@ impl PySfmrReconstruction {
             }
         }
 
-        // The save enters its phases from the calling thread; the readings
-        // it gathers count from the rayon pool.
+        // The readings the save gathers are read on the rayon pool, whose
+        // events run no signal handler.
         let inner = &self.inner;
-        let record = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+        let record = run(py, progress.as_deref(), Watch::Polled, |p| {
             inner.save(&path, p)
         })?
         .map_err(crate::format_errors::write_err)?;
@@ -1690,7 +1691,8 @@ impl PySfmrReconstruction {
             .as_ref()
             .map(|pyramids| crate::bench::views_of(&posed, pyramids));
         let recon = &self.inner;
-        let (inner, how) = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+        // The points are rendered and read again on the rayon pool.
+        let (inner, how) = run(py, progress.as_deref(), Watch::Polled, |p| {
             recon.drop_patch_surfaces(views.as_deref(), &RegionPool::for_kernel_call(), p)
         })?
         .map_err(reconstruction_err)?;

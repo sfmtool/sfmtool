@@ -17,6 +17,7 @@ import pytest
 
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.fileio import verify_sfmr
+from sfmtool.progress import Event, Progress
 
 from ..conftest import SEOUL_BULL_POINT_STEP, every_nth_point
 from .conftest import load_images
@@ -33,12 +34,27 @@ def scene(seoul_bull_workspace_once: Path):
     return recon, load_images(recon)
 
 
-def _run(recon, images, rounds: int, **kwargs):
+class _Run:
+    """What :func:`_run` gives back: the reconstruction, the ``Progress`` the
+    run reported into and every event it received, in order."""
+
+    def __init__(self, out, progress, events):
+        self.out = out
+        self.progress = progress
+        self.events = events
+
+    def messages(self) -> list[str]:
+        """The text of every message the run reported."""
+        return [e.text for e in self.events if isinstance(e, Event.Message)]
+
+
+def _run(recon, images, rounds: int, **kwargs) -> _Run:
     """``embed_patches`` with the sub-pixel pass at ``patch_size=10`` and
-    ``resolution=12``, and its ``progress`` lines."""
+    ``resolution=12``, given a ``Progress`` that keeps every event."""
     from sfmtool._embed_patches import embed_patches
 
-    lines: list[str] = []
+    events: list = []
+    progress = Progress(on_event=events.append)
     out = embed_patches(
         recon,
         images,
@@ -46,10 +62,10 @@ def _run(recon, images, rounds: int, **kwargs):
         subpixel=True,
         rounds=rounds,
         resolution=12,
-        progress=lines.append,
+        progress=progress,
         **kwargs,
     )
-    return out, lines
+    return _Run(out, progress, events)
 
 
 # A self-similarity bar low enough that round 1 culls some of the subset's
@@ -59,7 +75,7 @@ _LOW_SELF_SIMILARITY_BAR = 0.8
 
 @pytest.fixture(scope="module")
 def one_round(scene):
-    """``(out, lines)``: :func:`_run` with one round at the low self-similarity
+    """A :class:`_Run` of :func:`_run` with one round at the low self-similarity
     bar, run once for the sub-pixel and multiple-rounds tests, which only read
     it."""
     recon, images = scene
@@ -128,7 +144,7 @@ def test_embed_patches_subpixel_lk_round_trips(scene, one_round, tmp_path: Path)
         resolution=12,
         max_zncc_self_similarity_radius=_LOW_SELF_SIMILARITY_BAR,
     )
-    refined, _ = one_round
+    refined = one_round.out
 
     assert baseline.feature_source == refined.feature_source == "embedded_patches"
 
@@ -213,13 +229,13 @@ def _observed_images(
     return observed
 
 
-def _self_similarity_culled(lines: list[str]) -> int:
+def _self_similarity_culled(run: _Run) -> int:
     """The number of points the round-1 ZNCC self-similarity cull dropped, read
-    from its ``progress`` line (absent when it dropped none)."""
+    from its message (absent when it dropped none)."""
     counts = [
         int(m.group(1))
-        for line in lines
-        if (m := re.search(r"culled (\d+) points whose bitmap", line))
+        for text in run.messages()
+        if (m := re.search(r"culled (\d+) points whose bitmap", text))
     ]
     assert len(counts) <= 1
     return counts[0] if counts else 0
@@ -245,13 +261,14 @@ def test_embed_patches_multiple_rounds_round_trips(scene, one_round, tmp_path: P
     # resolution=12 (vs default 24) is a cheaper sampling grid; both runs use
     # it, so the comparison between them is unaffected. Both runs take the low
     # self-similarity bar, so that round 1 culls some of the subset's points.
-    one, one_lines = one_round
-    three, lines = _run(
+    one = one_round.out
+    run = _run(
         recon,
         images,
         rounds=3,
         max_zncc_self_similarity_radius=_LOW_SELF_SIMILARITY_BAR,
     )
+    three = run.out
 
     assert three.feature_source == "embedded_patches"
     assert three.point_count > 0
@@ -260,9 +277,9 @@ def test_embed_patches_multiple_rounds_round_trips(scene, one_round, tmp_path: P
     # self-similarity radius, and no later step brings a point back: together
     # the two outputs hold input points only, and no more of them than that
     # cull left.
-    n_culled = _self_similarity_culled(lines)
+    n_culled = _self_similarity_culled(run)
     assert n_culled > 0
-    assert _self_similarity_culled(one_lines) == n_culled
+    assert _self_similarity_culled(one_round) == n_culled
     input_counts = Counter(_positions(recon))
     one_counts = Counter(_positions(one))
     three_counts = Counter(_positions(three))
@@ -284,14 +301,71 @@ def test_embed_patches_multiple_rounds_round_trips(scene, one_round, tmp_path: P
         assert three_images[key] <= one_images[key], key
     assert any(three_images[key] < one_images[key] for key in common)
 
-    # One per-round summary line (the "normal Δ ..." metric line) per round.
-    # Phase lines share the "round N/M:" prefix, so match the summary distinctly.
-    assert sum("normal Δ" in line for line in lines) == 3
+    # One per-round summary message (the "normal Δ ..." metric line) per
+    # round, each round's in its turn.
+    summaries = [text for text in run.messages() if "normal Δ" in text]
+    assert [text.split(":")[0] for text in summaries] == [
+        "round 1/3",
+        "round 2/3",
+        "round 3/3",
+    ]
     # Each round's normal change is a number: a patch turned by a few
     # nanoradians once came back with NaN axes, and round 3 reported `nan°`.
-    assert not any("nan°" in line for line in lines), lines
+    assert not any("nan°" in text for text in summaries), summaries
 
     out = tmp_path / "rounds.sfmr"
     three.save(str(out), operation="embed-patches rounds=3")
     valid, errors = verify_sfmr(str(out))
     assert valid, f"integrity check failed: {errors}"
+
+
+def test_embed_patches_reports_its_stages_as_phases(scene, one_round):
+    """Each stage is a phase at the top of the ``Progress`` the run is given,
+    named as ``sfm embed-patches`` prints it, in order; the normal
+    refinement's phase notes the normals it turned; the round's summary is a
+    message at the top, after the sub-pixel phase; and each kernel stage has
+    its kernel's counts, of the points the normal refinement reads and of the
+    patches the others work on."""
+    recon, images = scene
+    run = one_round
+    n = recon.point_count
+    top = [p for p in run.progress.collected().phases() if p.depth == 0]
+    # The images are arrays, so their pyramids are built first.
+    assert top[0].name == f"building image pyramids ({len(images)} imgs)"
+    names = [p.name for p in top[1:]]
+    assert names[:5] == [
+        f"round 1/1: converting sift→patches ({n} pts, {recon.image_count} imgs)",
+        f"round 1/1: refining normals ({n} pts)",
+        f"round 1/1: selecting views ({n} pts)",
+        f"round 1/1: localizing keypoints ({n} pts)",
+        f"round 1/1: sub-pixel keypoint refine ({n} pts)",
+    ]
+    assert names[5:] == [
+        "compacting survivors into embedded_patches",
+        "rendering bitmaps from the stored references",
+        "reading each observation on its render",
+    ]
+    notes = {p.name: p.note for p in top}
+    assert re.fullmatch(
+        r"round 1/1: turned \d+ of \d+ normals \(mean agreement [0-9.]+\); "
+        r"left unchanged: \d+, refused: \d+",
+        notes[names[1]],
+    ), notes[names[1]]
+    assert all(notes[name] is None for name in names if name != names[1])
+
+    # Which top-level stage each event arrived in, and the counts of each.
+    stage, counts, after = None, {}, []
+    for event in run.events:
+        match event:
+            case Event.Enter(phase=name, depth=0):
+                stage = name
+            case Event.Leave(depth=0):
+                after.append(stage)
+                stage = None
+            case Event.Count(unit=unit, total=total):
+                counts.setdefault(stage, set()).add((unit, total))
+            case Event.Message(depth=0, text=text) if "normal Δ" in text:
+                assert after[-1] == names[4]
+    assert ("points", n) in counts[names[1]]
+    for name in names[2:5]:
+        assert {unit for unit, _ in counts[name]} == {"patches"}, name

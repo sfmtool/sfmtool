@@ -36,6 +36,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -43,6 +44,9 @@ import numpy as np
 from .._sfmtool.fileio import read_image_rgb, write_image_rgb
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._sfmtool.geometry import CameraIntrinsics, RotQuaternion
+
+if TYPE_CHECKING:
+    from ..progress import Progress
 
 MODES = ("texture", "normal", "flat", "wire")
 
@@ -455,7 +459,7 @@ def render_patches(
     upscale: float = 1.0,
     backface_cull: bool = True,
     image_filter: Iterable[str] | None = None,
-    progress: Callable[[str, int, Path], None] | None = None,
+    progress: Progress | None = None,
 ) -> list[tuple[str, int, Path]]:
     """Render patch overlays for every (matching) registered image.
 
@@ -471,8 +475,13 @@ def render_patches(
             the rest -- an honest alignment check without bleed-through.
         image_filter: if given, only render images whose name contains one of
             these substrings.
-        progress: optional callback ``(image_name, n_patches, output_path)``
-            invoked after each image is written.
+        progress: A :class:`sfmtool.progress.Progress` that receives, for
+            each image rendered, a phase named by the image, with the note
+            ``<n> patches -> <file name>`` once its file is written, and
+            after it a count of the ``images`` rendered of those matching
+            ``image_filter``. The patch surfaces are rendered under the
+            image's phase. Cancelling it stops the run at the next image, or
+            in the surface render, with ``InterruptedError``.
 
     Returns:
         ``(image_name, n_patches_drawn, output_path)`` for each rendered image.
@@ -510,12 +519,11 @@ def render_patches(
     translations = recon.translations
     point_colors = np.asarray(recon.colors)
 
-    results: list[tuple[str, int, Path]] = []
-    for idx, name in enumerate(recon.image_names):
-        if image_filter and not any(s in name for s in image_filter):
-            continue
+    def render_one(idx: int, name: str, phase: Progress | None) -> tuple[Path, int]:
+        """Render image ``idx`` and write it, returning its file and the
+        number of patches drawn."""
 
-        def surfaces(width: int, height: int, idx: int = idx) -> dict:
+        def surfaces(width: int, height: int) -> dict:
             return recon.render_patch_surfaces(
                 idx,
                 width=width,
@@ -524,6 +532,7 @@ def render_patches(
                 patch_scale=scale,
                 color=mode == "texture",
                 both_sides=not backface_cull,
+                progress=phase,
             )
 
         canvas, n_drawn = _render_image(
@@ -558,7 +567,22 @@ def render_patches(
         stem = Path(name).with_suffix("").as_posix().replace("/", "__")
         out_path = output_dir / f"{stem}_{mode}.png"
         write_image_rgb(out_path, canvas)
+        return out_path, n_drawn
+
+    selected = [
+        (idx, name)
+        for idx, name in enumerate(recon.image_names)
+        if not image_filter or any(s in name for s in image_filter)
+    ]
+    results: list[tuple[str, int, Path]] = []
+    for done, (idx, name) in enumerate(selected):
+        if progress is None:
+            out_path, n_drawn = render_one(idx, name, None)
+        else:
+            progress.check_cancel()
+            with progress.phase(name) as phase:
+                out_path, n_drawn = render_one(idx, name, phase)
+                phase.note(f"{n_drawn} patches -> {out_path.name}")
+            progress.count(done + 1, len(selected), "images")
         results.append((name, n_drawn, out_path))
-        if progress is not None:
-            progress(name, n_drawn, out_path)
     return results

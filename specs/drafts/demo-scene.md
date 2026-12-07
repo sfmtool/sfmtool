@@ -300,10 +300,10 @@ field's type, raises `OverflowError` from the argument's conversion; a
 failed encode or decode, or a failed write of a photograph, a directory,
 the marker or the `.sfmr`, raises `OSError` (the subclass for its
 `io::ErrorKind` for a directory or the marker). Python's
-signal handlers run while a call goes, as in `upgrade_workspace`, at each
-event reported from the calling thread (`Watch::AtEvents`): Ctrl+C cancels the
-call and raises `KeyboardInterrupt`, and a cancelled `Progress` raises
-`InterruptedError`.
+signal handlers run every 50 ms from the calling thread while a call goes on
+a thread of its own (`Watch::Polled`), since the photographs and the patch
+bitmaps are rendered on the rayon pool: Ctrl+C cancels the call and raises
+`KeyboardInterrupt`, and a cancelled `Progress` raises `InterruptedError`.
 
 **Cost in a test session.** Rendering and building the value take well under a
 second ([Cost](#cost)): through the binding, on the 32-thread x86-64 Windows

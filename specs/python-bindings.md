@@ -425,26 +425,27 @@ says, with or without a `Progress`:
   or patch, and a read of the photograph cache, `read_level`, `read_tile` or
   `read_region`, that the cache cannot answer from what it holds: one that
   may make a mipmap, decode the photograph whole, or wait while another
-  thread does either in the same cache.
+  thread does either in the same cache. So do `DemoScene.render`,
+  `reconstruction` and `write_workspace`, which render on the rayon pool,
+  and `SfmrReconstruction.read_texel_agreement`, `render_patch_surfaces`,
+  `drop_patch_surfaces` and `save`, which read, render or gather image
+  readings on it.
 - **At each event reported from the calling thread** (`Watch::AtEvents`), or
   every 50 ms when the `Progress` has an `on_event` handler and the run goes
   on a thread of its own: `sfmtool.analysis.pick_images`
   ([pick-images.md](core/analysis/pick-images.md)), `upgrade_workspace`,
-  `DemoScene.render`, `reconstruction` and `write_workspace`,
-  `SfmrReconstruction.read_texel_agreement`, `render_patch_surfaces`,
-  `to_patch_surfaces`, `drop_patch_surfaces`, `select_point_subset`,
-  `filter_observations_by_mask`, `save` and
-  `find_image_file_hashes`, `NamedImageLists.resolve`
+  `SfmrReconstruction.to_patch_surfaces`, `select_point_subset`,
+  `filter_observations_by_mask` and `find_image_file_hashes`,
+  `NamedImageLists.resolve`
   ([named-image-lists.md](workspace/named-image-lists.md)), the normal steps
   `sfmtool.bench.grown_plane_normal`, `pairwise_flow_normal` and
   `masked_plane_normal` ([editable-track.md](core/bench/editable-track.md)),
   and a read of the photograph cache that it answers from the tiles or mipmap
   files it holds
   ([python-progress.md § "How a binding takes it"](python-progress.md#how-a-binding-takes-it)).
-  `read_texel_agreement`, `render_patch_surfaces`, `drop_patch_surfaces`, and
-  `save` while it gathers image readings, read on the rayon pool, so a Ctrl+C
-  while their workers read is answered at the next event from the calling
-  thread or when they return.
+
+A run on a thread of its own runs the handlers once before the thread
+starts, so a signal already pending stops it before it does any work.
 
 A handler that raises (`KeyboardInterrupt` for Ctrl+C) sets the run's cancel
 flag, and its exception is raised once the run has returned, whatever the run

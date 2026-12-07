@@ -149,6 +149,18 @@ relative path is preserved with `/` replaced by `__`, so per-sensor rig frames
 with the same basename (e.g. `fisheye_left/frame_05` and
 `fisheye_right/frame_05`) do not collide.
 
+As each image's file is written the command prints its line,
+`  images/frame_05.jpg: 812 patches -> images__frame_05_wire.png`, and at the
+end `Rendered <n> image(s) to: <dir>`. The renderer, `render_patches` in
+[`_patch_renderer.py`](../../../src/sfmtool/visualization/_patch_renderer.py),
+reports into the `sfmtool.progress.Progress` it is given
+([python-progress.md](../../python-progress.md)): a phase per image, named by
+the image and noting `<n> patches -> <file name>` once the file is written,
+with the image's surface render nested under it, and after each image a
+count of the `images` rendered. The command prints each such note from its
+`on_event` handler. Cancelling the `Progress` stops the render at the next
+image, or in the surface render, with `InterruptedError`.
+
 ## Usage Examples
 
 ```bash

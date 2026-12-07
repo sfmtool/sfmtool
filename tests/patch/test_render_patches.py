@@ -9,6 +9,7 @@ surfaces its photographs show and whose bitmaps were rendered from those
 photographs, so a render can be checked against the photograph it is drawn on.
 """
 
+import re
 from pathlib import Path
 
 import cv2
@@ -20,6 +21,7 @@ from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.patches import PatchCloud
 from sfmtool.cli import main
 from sfmtool.fileio import read_image_rgb
+from sfmtool.progress import Event, Progress
 from sfmtool.visualization._patch_renderer import (
     MODES,
     PatchRenderError,
@@ -135,6 +137,64 @@ class TestRenderPatches:
         assert n_drawn > 0
         img = cv2.imread(str(path))
         assert img is not None and img.size > 0
+
+    def test_progress_reports_each_image_as_a_phase(self, demo, tmp_path):
+        """Each image rendered is a phase named by the image, noting how many
+        patches it drew and its file once written, followed by a count of the
+        images rendered of those the filter matched; the surface render's
+        events are nested under the image's phase."""
+        events = []
+        progress = Progress(on_event=events.append)
+        results = render_patches(
+            _surfaced(
+                demo, measured=range(demo.point_count), height=lambda s, t: 0.2 * s
+            ),
+            tmp_path / "flat",
+            mode="flat",
+            image_filter=["demo_1", "demo_3"],
+            progress=progress,
+        )
+        assert [name for name, _, _ in results] == [
+            "images/demo_1.jpg",
+            "images/demo_3.jpg",
+        ]
+        top = [
+            (type(e).__name__, getattr(e, "phase", None))
+            for e in events
+            if isinstance(e, (Event.Enter, Event.Leave)) and e.depth == 0
+        ]
+        assert top == [
+            ("Enter", "images/demo_1.jpg"),
+            ("Leave", "images/demo_1.jpg"),
+            ("Enter", "images/demo_3.jpg"),
+            ("Leave", "images/demo_3.jpg"),
+        ]
+        notes = [e.note for e in events if isinstance(e, Event.Leave) and e.depth == 0]
+        assert notes == [f"{n} patches -> {path.name}" for _, n, path in results]
+        images = [
+            (e.done, e.total)
+            for e in events
+            if isinstance(e, Event.Count) and e.unit == "images"
+        ]
+        assert images == [(1, 2), (2, 2)]
+        # The flat mode renders the measured, curved patch surfaces, whose
+        # count of patches arrives inside each image's phase.
+        open_image, counted = None, set()
+        for e in events:
+            if isinstance(e, Event.Enter) and e.depth == 0:
+                open_image = e.phase
+            elif isinstance(e, Event.Leave) and e.depth == 0:
+                open_image = None
+            elif isinstance(e, Event.Count) and e.unit == "patches":
+                counted.add(open_image)
+        assert counted == {"images/demo_1.jpg", "images/demo_3.jpg"}
+
+    def test_a_cancelled_progress_renders_nothing(self, demo, tmp_path):
+        progress = Progress()
+        progress.cancel()
+        with pytest.raises(InterruptedError):
+            render_patches(demo, tmp_path / "none", mode="wire", progress=progress)
+        assert not list((tmp_path / "none").glob("*.png"))
 
     def test_texture_requires_bitmaps(self, demo, tmp_path):
         recon = demo.clone_with_changes(patch_bitmaps=None)
@@ -730,3 +790,10 @@ class TestRenderPatchesCLI:
         assert result.exit_code == 0, result.output
         pngs = list(out.glob("*_wire.png"))
         assert len(pngs) == 1
+        # The image's line, as each image's file is written, before the summary.
+        lines = result.output.splitlines()
+        (line,) = [line for line in lines if " patches -> " in line]
+        assert re.fullmatch(
+            r"  images/demo_2\.jpg: \d+ patches -> images__demo_2_wire\.png", line
+        ), line
+        assert lines.index(line) < lines.index(f"Rendered 1 image(s) to: {out}")

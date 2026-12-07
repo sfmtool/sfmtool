@@ -329,6 +329,14 @@ so there is no second `.sift` read; its `valid` mask drops the points with no
 valid bitmap). The writer requires the patch frame for an
 `embedded_patches` file (`has_uv_frames = true`).
 
+`progress` is a `sfmtool.progress.Progress` or `None`
+([python-progress.md](../../python-progress.md)). Each stage runs in a phase
+of it, named as `sfm embed-patches` prints the stage, and its binding is
+passed that phase, so its counts and phases nest under it; the normal step's
+phase notes how many normals it turned. Each round's mean normal change and
+mean keypoint shift, its grazing drop and the self-similarity cull are info
+messages, computed only for a `Progress` that wants them.
+
 Points at infinity flow through end to end — the kernels are first-class on them
 through the `w`-aware render/selection/localization paths — and
 `compact_to_embedded_patches` preserves their `w = 0` via `positions_xyzw`.
