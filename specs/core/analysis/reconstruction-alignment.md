@@ -143,7 +143,8 @@ pub struct AlignFit {
     pub transform: Se3Transform,      // source's native coordinates → target's
     pub correspondences: usize,
     pub inliers: usize,
-    pub rms: f64,                     // over the inliers, in the target's units
+    pub rms: f64,                     // over the inliers, in the target's units;
+                                      // weighted by precision for the point mode
     pub source: AlignSource,
     pub points: Option<PointsReport>, // the point mode's account; None for cameras
     pub images: ImagePairing,
@@ -159,12 +160,13 @@ pub struct PointsAlignment {
     pub transform: Se3Transform,
     pub correspondences: usize,
     pub inliers: usize,
-    pub rms: f64,
+    pub rms: f64,                            // weighted by precision, targets' units
     pub report: PointsReport,
 }
 pub struct PointsReport {
     pub targets: Vec<TargetCorrespondences>, // one per target, in order
     pub inlier_share: f64,
+    pub normalised_rms: f64,                 // what the fit minimises
     pub warnings: Vec<AlignWarning>,
 }
 pub fn align_by_points(
@@ -211,8 +213,30 @@ metadata, one file per image, and the fit.
 the RMS residual `‖s·R·a + t − b‖` over the inliers, the mode, the
 `ImagePairing` the fit started from, and for the point mode `points`: per
 target, what each side's tracks gave (`TargetCorrespondences`, with a
-`CarriedTracks` per side and the two signals below), the inlier share, and the
-warnings.
+`CarriedTracks` per side and the two signals below), the inlier share, the
+normalised RMS, and the warnings.
+
+**The residual of a point fit** is reported as two numbers, both over the
+inliers. With `rᵢ = ‖s·R·aᵢ + t − bᵢ‖` and `vᵢ = s²·σ_a,ᵢ² + σ_b,ᵢ²`:
+
+- `rms`, the **weighted RMS**, `sqrt(Σ rᵢ²/vᵢ / Σ 1/vᵢ)`, in the target's
+  units. Each residual counts as much as the fit counts it, so a far place
+  triangulated loosely, which may lie metres from the other reconstruction's
+  without moving the fit, hardly moves this either: it reads how closely the
+  structure that sets the fit agrees. The plain RMS does not: on the bull's two
+  ground truths, whose sculpture agrees to about a centimetre and whose
+  background to about a metre, it is metres.
+- `normalised_rms`, `sqrt(mean rᵢ²/vᵢ)`, without units: each residual in units
+  of the spread one pixel of noise per ray gives it, which is what the fit
+  minimises. Two reconstructions that agree up to a similarity read about 1 or
+  less, less where their keypoints are better than a pixel, and two that
+  differ by a little more than their noise read a little above: 1.4 for the
+  bull's two ground truths. It is over the inliers, whose residuals are within
+  a few spreads by definition, so a reconstruction with a broken part or poses
+  that have not converged shows in the inlier share and the warnings rather
+  than here.
+
+The camera mode's `rms` is the plain RMS over its kept centres.
 
 ### Correspondences by cameras
 
@@ -559,7 +583,8 @@ progress=None)` is the binding of `align_by_points`
 `targets` is a list of `(target, pairs)` rows, `pairs` the
 `(source image, target image)` index pairs `pair_images` returns. It returns a
 dict of `transform` (an `Se3Transform`), `correspondences`, `inliers`,
-`inlier_share`, `rms`, `warnings` (the sentences) and `targets`, one dict per
+`inlier_share`, `rms` (the weighted RMS), `normalised_rms`, `warnings` (the
+sentences) and `targets`, one dict per
 target with `correspondences`, `pairs_used`, `pairs_of_different_size`,
 `residual_ratio`, `triangulated_share`, `none_reason` (why a target gave no
 correspondence, else `None`), and `source_tracks` and `target_tracks`, dicts of

@@ -1252,8 +1252,8 @@ other's patch squares, and a robust, uncertainty-weighted similarity is fitted t
 correspondences, so two reconstructions that share a single image still align when they
 have patch frames
 ([reconstruction-alignment.md](../../../core/analysis/reconstruction-alignment.md#correspondences-by-points-cross_triangulationrs)).
-The progress lines give the correspondence and inlier counts, the RMS error, the
-transform, and a `WARNING:` line for each sign that the two differ by more than a
+The progress lines give the correspondence and inlier counts, the weighted and normalised
+RMS (as `sfm align` prints them), the transform, and a `WARNING:` line for each sign that the two differ by more than a
 similarity. A `sift_files` reference must be in a version 2 workspace, checked before any
 step, since its keypoints are read from its `.sift` files when it carries no inline
 keypoints.

@@ -60,7 +60,10 @@ class AlignToPointsTransform:
             f"    Found {alignment.n_point_correspondences} point correspondences, "
             f"{alignment.n_inliers} inliers"
         )
-        print(f"    Point RMS error: {alignment.point_rms_error:.6f}")
+        print(
+            f"    Weighted RMS: {alignment.point_rms_error:.6f}, "
+            f"normalised RMS: {alignment.normalised_rms:.2f}"
+        )
         for warning in alignment.warnings:
             print(f"    WARNING: {warning}")
         print(f"    Transform scale: {alignment.transform.scale:.6f}")

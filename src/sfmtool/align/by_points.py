@@ -27,7 +27,11 @@ def estimate_alignment_from_points(
     Returns:
         AlignmentResult with the transform from the source to the targets'
         frame. Beside it: ``n_point_correspondences`` and ``n_inliers``,
-        ``inlier_share``, ``point_rms_error`` (the inliers' RMS residual),
+        ``inlier_share``, ``point_rms_error`` (the inliers' RMS residual in
+        the targets' units, each weighted by its correspondence's precision as
+        the fit weights it), ``normalised_rms`` (the RMS of the inliers'
+        residuals over their expected spread at one pixel of noise per ray,
+        what the fit minimises),
         ``warnings`` (sentences, each a sign that the reconstructions differ by
         more than a similarity), ``n_point_correspondences_per_target``,
         ``point_correspondence_errors_per_target`` (why a target with none has
@@ -47,6 +51,7 @@ def estimate_alignment_from_points(
     )
     result.total_rms_error = fit["rms"]
     result.point_rms_error = fit["rms"]
+    result.normalised_rms = fit["normalised_rms"]
     result.n_point_correspondences = fit["correspondences"]
     result.n_inliers = fit["inliers"]
     result.inlier_share = fit["inlier_share"]
@@ -114,7 +119,10 @@ def estimate_alignment_from_points_with_logging(
             f"    Found {result.n_point_correspondences} point correspondences, "
             f"{result.n_inliers} inliers ({result.inlier_share * 100:.1f}%)"
         )
-        click.echo(f"    Point RMS error: {result.point_rms_error:.4f}")
+        click.echo(
+            f"    Weighted RMS: {result.point_rms_error:.4f}, "
+            f"normalised RMS: {result.normalised_rms:.2f}"
+        )
     for warning in result.warnings:
         click.echo(click.style(f"    WARNING: {warning}", fg="yellow", bold=True))
 

@@ -312,8 +312,6 @@ def _align_with_points(
                     click.echo(f"  Error: {e}")
                 continue
             errors.pop(idx, None)
-            if verbose:
-                click.echo(f"  RMS error = {result.total_rms_error:.4f}")
 
             aligned_recon = apply_transforms(
                 recon=current_recons[idx],

@@ -129,7 +129,10 @@ pub struct AlignFit {
     /// the trimmed refit's kept share, for the point mode those within
     /// [`INLIER_SPREADS`](super::robust_similarity::INLIER_SPREADS) spreads.
     pub inliers: usize,
-    /// RMS residual over the inliers, in the target's units.
+    /// RMS residual over the inliers, in the target's units. For the point
+    /// mode each residual is weighted by its correspondence's precision,
+    /// `1 / (s²·σ_s² + σ_t²)`, as the fit weights it
+    /// ([`PointsAlignment::rms`]).
     pub rms: f64,
     /// Which mode produced them.
     pub source: AlignSource,
@@ -255,6 +258,13 @@ pub struct PointsReport {
     pub targets: Vec<TargetCorrespondences>,
     /// The share of the correspondences that are inliers.
     pub inlier_share: f64,
+    /// The RMS over the inliers of each residual divided by its expected
+    /// spread at one pixel of noise per ray, `sqrt(s²·σ_s² + σ_t²)`: what the
+    /// fit minimises, in units of that spread. Two reconstructions that agree
+    /// up to a similarity and whose keypoints are good to a pixel read about 1
+    /// or less. Only the inliers count, so a broken part shows in
+    /// [`Self::inlier_share`] and the warnings, not here.
+    pub normalised_rms: f64,
     /// The signs that the reconstructions differ by more than a similarity.
     pub warnings: Vec<AlignWarning>,
 }
@@ -268,7 +278,12 @@ pub struct PointsAlignment {
     pub correspondences: usize,
     /// How many of them are inliers of the fit.
     pub inliers: usize,
-    /// RMS residual over the inliers, in the targets' units.
+    /// RMS residual over the inliers, in the targets' units, each residual
+    /// weighted by its correspondence's precision, `1 / (s²·σ_s² + σ_t²)`, as
+    /// the fit weights it. A far place triangulated loosely, which the fit
+    /// hardly counts, hardly counts here either, so this reads how closely the
+    /// structure that sets the fit agrees, not how far the far background
+    /// lies from the other reconstruction's.
     pub rms: f64,
     pub report: PointsReport,
 }
@@ -372,17 +387,7 @@ pub fn align_by_points(
     let fit = fit_robust_similarity(&correspondences, estimate_scale).map_err(|e| e.to_string())?;
     let n = correspondences.len();
     let inliers = fit.inliers.iter().filter(|&&i| i).count();
-    let sum_sq: f64 = correspondences
-        .iter()
-        .zip(&fit.inliers)
-        .filter(|(_, &inlier)| inlier)
-        .map(|(c, _)| (fit.transform.apply_to_point(&c.source) - c.target).norm_squared())
-        .sum();
-    let rms = if inliers > 0 {
-        (sum_sq / inliers as f64).sqrt()
-    } else {
-        0.0
-    };
+    let (rms, normalised_rms) = residual_summary(&correspondences, &fit.inliers, &fit.transform);
     let inlier_share = inliers as f64 / n as f64;
     let warnings = warnings(&reports, inlier_share);
     Ok(PointsAlignment {
@@ -393,9 +398,36 @@ pub fn align_by_points(
         report: PointsReport {
             targets: reports,
             inlier_share,
+            normalised_rms,
             warnings,
         },
     })
+}
+
+/// Over the inliers: the RMS residual in the target's units with each
+/// residual weighted by `1 / (s²·σ_s² + σ_t²)`, and the RMS of the residuals
+/// divided by `sqrt(s²·σ_s² + σ_t²)`. Both are 0 with no inlier.
+fn residual_summary(
+    correspondences: &[WeightedCorrespondence],
+    inliers: &[bool],
+    transform: &Se3Transform,
+) -> (f64, f64) {
+    let (mut weighted, mut weight, mut normalised, mut count) = (0.0, 0.0, 0.0, 0usize);
+    for (c, _) in correspondences.iter().zip(inliers).filter(|(_, &i)| i) {
+        let r2 = (transform.apply_to_point(&c.source) - c.target).norm_squared();
+        let spread2 = (transform.scale * c.source_sigma).powi(2) + c.target_sigma.powi(2);
+        weighted += r2 / spread2;
+        weight += 1.0 / spread2;
+        normalised += r2 / spread2;
+        count += 1;
+    }
+    if count == 0 {
+        return (0.0, 0.0);
+    }
+    (
+        (weighted / weight).sqrt(),
+        (normalised / count as f64).sqrt(),
+    )
 }
 
 /// The warnings on a point fit: each signal read on the worst target and

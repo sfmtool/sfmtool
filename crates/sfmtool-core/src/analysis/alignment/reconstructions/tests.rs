@@ -281,6 +281,14 @@ fn the_seoul_bull_ground_truth_aligns_by_points_to_a_moved_copy_of_itself() {
         fit.transform.scale
     );
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    // A stored point differs from its track triangulated again by the
+    // midpoint by a fraction of its σ, the only residual an exact copy has.
+    assert!(fit.rms < 2e-3, "weighted RMS {}", fit.rms);
+    assert!(
+        report.normalised_rms < 0.5,
+        "normalised RMS {}",
+        report.normalised_rms
+    );
 }
 
 /// The two versions of the bull's ground truth differ by more than rounding,
@@ -615,4 +623,58 @@ fn same_named_images_of_different_files_pair_by_name() {
             "{source:?} did not recover the similarity"
         );
     }
+}
+
+// ── What a point fit reports of its residuals ───────────────────────────
+
+#[test]
+fn the_residuals_are_summarised_weighted_and_normalised() {
+    use crate::analysis::alignment::WeightedCorrespondence;
+    // Under the identity: a near place 0.01 off with σ 0.01 a side, a far one
+    // 3.0 off with σ 1.0 a side, and an outlier left out.
+    let place = |x: f64, off: f64, sigma: f64| WeightedCorrespondence {
+        source: Point3::new(x, 0.0, 0.0),
+        target: Point3::new(x, off, 0.0),
+        source_sigma: sigma,
+        target_sigma: sigma,
+    };
+    let c = [
+        place(1.0, 0.01, 0.01),
+        place(50.0, 3.0, 1.0),
+        place(2.0, 40.0, 0.01),
+    ];
+    let (weighted, normalised) =
+        residual_summary(&c, &[true, true, false], &Se3Transform::identity());
+
+    // Weights 1 / (2σ²): 5000 and 0.5.
+    let expected_weighted = ((5000.0 * 1e-4 + 0.5 * 9.0) / 5000.5f64).sqrt();
+    assert!((weighted - expected_weighted).abs() < 1e-12, "{weighted}");
+    assert!(
+        weighted < 0.04,
+        "the far place sets the weighted RMS: {weighted}"
+    );
+    // Each residual over sqrt(2)σ: 0.7071 and 2.1213.
+    let expected_normalised = ((0.5 + 4.5) / 2.0f64).sqrt();
+    assert!(
+        (normalised - expected_normalised).abs() < 1e-12,
+        "{normalised}"
+    );
+}
+
+/// The bull's two ground truths agree on the sculpture to about a centimetre
+/// and on the far background by about a metre. The point fit's RMS reads the
+/// former.
+#[test]
+fn the_rms_of_a_point_fit_reads_the_structure_that_sets_it() {
+    let a = seoul_bull(1);
+    let b = seoul_bull(2);
+
+    let fit = align(&b, &a, options(AlignSource::Points, true)).expect("a fit");
+
+    assert!(fit.rms < 0.05, "weighted RMS {}", fit.rms);
+    let normalised = fit.points.expect("a point fit").normalised_rms;
+    assert!(
+        normalised > 0.0 && normalised < 3.0,
+        "normalised RMS {normalised}"
+    );
 }

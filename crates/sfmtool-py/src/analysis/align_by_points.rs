@@ -59,7 +59,11 @@ fn carried_dict<'py>(py: Python<'py>, c: &CarriedTracks) -> PyResult<Bound<'py, 
 /// Returns:
 ///     A dict: ``transform`` (an ``Se3Transform``, source to the targets'
 ///     frame); ``correspondences``, ``inliers`` and ``inlier_share``;
-///     ``rms``, the inliers' RMS residual in the targets' units; ``warnings``,
+///     ``rms``, the inliers' RMS residual in the targets' units, each
+///     residual weighted by its correspondence's precision as the fit weights
+///     it; ``normalised_rms``, the RMS of the inliers' residuals divided by
+///     their expected spread at one pixel of noise per ray, what the fit
+///     minimises (about 1 or less for a consistent pair); ``warnings``,
 ///     a list of sentences, each a sign that the reconstructions differ by more
 ///     than a similarity; and ``targets``, one dict per target with
 ///     ``correspondences``, ``pairs_used``, ``pairs_of_different_size``,
@@ -117,6 +121,7 @@ fn align_by_points<'py>(
     out.set_item("inliers", fit.inliers)?;
     out.set_item("inlier_share", fit.report.inlier_share)?;
     out.set_item("rms", fit.rms)?;
+    out.set_item("normalised_rms", fit.report.normalised_rms)?;
     let warnings: Vec<String> = fit.report.warnings.iter().map(|w| w.to_string()).collect();
     out.set_item("warnings", warnings)?;
     let per_target = PyList::empty(py);

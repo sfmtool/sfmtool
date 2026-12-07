@@ -1397,16 +1397,17 @@ its `.sift` files for the point mode's keypoints. If datasets outgrow that, the
 fit moves to a background thread without UI change.
 
 Outcome feedback is recorded in the Action Log and shown in the status line,
-with correspondence count, inliers, post-fit RMS residual and how the
+with correspondence count, inliers, post-fit residual and how the
 images were paired:
 `Aligned run_b → run_a: 214/243 cameras, RMS 0.031; images paired: 243 by
 file hash, 0 by name`. Images paired by name whose files are known to differ
 are counted after the pairing (`, 3 of them different files`), as `sfm align`
-prints them. A point fit follows the pairing with each of its warnings, a sign
-that the two nodes differ by more than a similarity, as
-`; warning: <sentence>`:
-`Aligned broken → gt: 660/837 points, RMS 0.410; images paired: 48 by file
-hash, 0 by name; warning: only 79% of the point correspondences fit the
+prints them. A point fit gives two residuals in place of the RMS, and
+follows the pairing with each of its warnings, a sign that the two nodes
+differ by more than a similarity, as `; warning: <sentence>`:
+`Aligned bull_v02_disturbed → seoul_bull_sculpture_ground_truth_v02: 323/530
+points, weighted RMS 0.016, normalised RMS 0.89; images paired: 17 by file
+hash, 0 by name; warning: only 61% of the point correspondences fit the
 transform (warning below 85%), so it may describe only part of the
 reconstruction`. On
 failure (no shared images, too few correspondences, keypoints that cannot be
@@ -1420,9 +1421,14 @@ Unlike a fit's outcome, the per-node eyes, the interaction cursor, the tint and
 the solo record entries of their own too, so a comparison session reads back as
 a list of what was toggled and when.
 
-"Inliers" means the RANSAC inlier count in point mode and the trimmed-refit's
-kept count in camera mode (which runs no RANSAC); the RMS is over that same
-subset, recovered under the final transform, and is in the **target's** units.
+"Inliers" means the correspondences within the robust fit's inlier bar in
+point mode and the trimmed refit's kept count in camera mode; the RMS is over
+that same subset, under the final transform, in the **target's** units. In
+point mode it is the RMS weighted by each correspondence's precision, as the
+fit weights it, and the normalised RMS beside it is each residual in units of
+the spread one pixel of noise gives it, about 1 or less for two nodes that
+agree up to a similarity
+([reconstruction-alignment.md](../core/analysis/reconstruction-alignment.md#aligning-two-reconstructions-reconstructionsrs)).
 
 `Reset Transform` returns a node to identity, as a reframe, and
 `Bake Transform`, immediately below it, writes the transform into the

@@ -22,17 +22,25 @@ pub(crate) use sfmtool_core::analysis::alignment::{
 };
 
 /// `Aligned run_b → run_a: 214/243 cameras, RMS 0.031; images paired: 243 by
-/// file hash, 0 by name`. The text after the first semicolon is the pairing's
+/// file hash, 0 by name`. A point fit gives its RMS weighted by precision and
+/// its normalised RMS instead: `494/494 points, weighted RMS 0.014,
+/// normalised RMS 0.42`. The text after the first semicolon is the pairing's
 /// own summary ([`sfmtool_core::analysis::alignment::ImagePairing::summary`]),
 /// the same text `sfm align` prints. Each warning of a point fit follows as
 /// `; warning: <sentence>`.
 pub(crate) fn success_message(source_label: &str, target_label: &str, fit: &AlignFit) -> String {
+    let residual = match &fit.points {
+        Some(points) => format!(
+            "weighted RMS {:.3}, normalised RMS {:.2}",
+            fit.rms, points.normalised_rms
+        ),
+        None => format!("RMS {:.3}", fit.rms),
+    };
     let mut message = format!(
-        "Aligned {source_label} → {target_label}: {}/{} {}, RMS {:.3}; {}",
+        "Aligned {source_label} → {target_label}: {}/{} {}, {residual}; {}",
         fit.inliers,
         fit.correspondences,
         fit.source.noun(),
-        fit.rms,
         fit.images.summary(),
     );
     for warning in fit.points.iter().flat_map(|p| &p.warnings) {

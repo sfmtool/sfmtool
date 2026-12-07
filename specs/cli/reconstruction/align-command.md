@@ -91,7 +91,12 @@ what each side's tracks gave.
 With `--method points`, each alignment prints, per aligned neighbour, its correspondence count
 and, for each side, how many of its tracks seen in two or more shared images were kept and how
 many seen in one shared image were placed; then the total, the inliers with their share, and
-the RMS error. A point fit can succeed with **warnings**, each printed in yellow as a
+two residuals over the inliers: the **weighted RMS**, in the reference's units, with each
+residual counted as much as the fit counts it, so that a loosely triangulated far background
+does not dominate it, and the **normalised RMS**, each residual in units of the spread one
+pixel of noise per ray gives it, about 1 or less for two reconstructions that agree up to a
+similarity ([reconstruction-alignment.md](../../core/analysis/reconstruction-alignment.md#aligning-two-reconstructions-reconstructionsrs)).
+A point fit can succeed with **warnings**, each printed in yellow as a
 `WARNING:` line: the tracks triangulated through the other reconstruction's cameras miss their
 rays by more than 5 times what each reconstruction's own tracks do; fewer than 90 % of the
 tracks triangulated in front of the other's cameras; or fewer than 85 % of the correspondences

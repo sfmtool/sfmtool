@@ -50,13 +50,14 @@ fn a_point_mode_fit_is_reported_in_points() {
         points: Some(PointsReport {
             targets: Vec::new(),
             inlier_share: 0.959,
+            normalised_rms: 0.42,
             warnings: Vec::new(),
         }),
         images: by_hash(17),
     };
     assert_eq!(
         success_message("b", "a", &fit),
-        "Aligned b → a: 9988/10412 points, RMS 0.003; images paired: 17 by file hash, 0 by name"
+        "Aligned b → a: 9988/10412 points, weighted RMS 0.003, normalised RMS 0.42; images paired: 17 by file hash, 0 by name"
     );
 }
 
@@ -71,6 +72,7 @@ fn a_point_fit_with_a_warning_says_so_after_the_pairing() {
         points: Some(PointsReport {
             targets: Vec::new(),
             inlier_share: 0.789,
+            normalised_rms: 2.6,
             warnings: vec![AlignWarning::InlierShare { share: 0.789 }],
         }),
         images: by_hash(48),
@@ -78,7 +80,8 @@ fn a_point_fit_with_a_warning_says_so_after_the_pairing() {
     assert_eq!(
         success_message("broken", "gt", &fit),
         concat!(
-            "Aligned broken → gt: 660/837 points, RMS 0.410; images paired: 48 by file hash, ",
+            "Aligned broken → gt: 660/837 points, weighted RMS 0.410, normalised RMS 2.60; ",
+            "images paired: 48 by file hash, ",
             "0 by name; warning: only 79% of the point correspondences fit the transform ",
             "(warning below 85%), so it may describe only part of the reconstruction"
         )

@@ -54,6 +54,9 @@ def test_the_fit_and_its_account():
     assert fit["inliers"] == fit["correspondences"] > 0
     assert fit["inlier_share"] == 1.0
     assert fit["warnings"] == []
+    # The target is twice the source's size: 2 mm there is 1 mm in metres.
+    assert fit["rms"] < 4e-3
+    assert 0.0 < fit["normalised_rms"] < 0.5
     (target,) = fit["targets"]
     assert target["pairs_used"] == 17
     assert target["none_reason"] is None
