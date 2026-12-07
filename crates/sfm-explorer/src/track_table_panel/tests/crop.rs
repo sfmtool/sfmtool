@@ -136,7 +136,7 @@ fn cache_photograph(state: &AppState, id: ReconId, image: usize) {
             ((p % w) % 9 * 14 + (p / w) % 7 * 18) as u8
         })
         .collect();
-    state.insert_photograph(id, image, ImageU8::new(w, h, 3, data));
+    state.insert_photograph(id, image, ImageU8::new(w, h, 3, data).unwrap());
 }
 
 /// A state holding the [`crop_recon`] node, selected, with the photographs of
@@ -997,7 +997,7 @@ fn crop_cells_drawn_through_regions_equal_the_whole_pyramid_crops() {
         let data = (0..w * h * 3)
             .map(|i: u32| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
             .collect();
-        state.insert_photograph(id, 0, ImageU8::new(w, h, 3, data));
+        state.insert_photograph(id, 0, ImageU8::new(w, h, 3, data).unwrap());
         let ctx = egui::Context::default();
         ctx.all_styles_mut(|style| {
             style.interaction.tooltip_delay = 0.0;

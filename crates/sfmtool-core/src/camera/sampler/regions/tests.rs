@@ -32,12 +32,12 @@ fn held(pyramid: &ImageU8Pyramid, regions: &LevelRegions) -> ImageU8Pyramid {
                 for y in r.y0..r.y1 {
                     for x in r.x0..r.x1 {
                         for c in 0..img.channels() {
-                            data.push(img.get_pixel(x, y, c));
+                            data.push(img.get_pixel(x, y, c).unwrap());
                         }
                     }
                 }
                 PyramidLevel {
-                    image: ImageU8::new(r.width(), r.height(), img.channels(), data),
+                    image: ImageU8::new(r.width(), r.height(), img.channels(), data).unwrap(),
                     origin: [r.x0, r.y0],
                     full_size: [img.width(), img.height()],
                 }
@@ -117,7 +117,7 @@ fn a_map_walked_on_the_rayon_pool_gives_the_serial_walks_regions() {
         .num_threads(1)
         .build()
         .unwrap();
-    let all_nan = WarpMap::new(64, 64, vec![f32::NAN; 2 * 64 * 64]);
+    let all_nan = WarpMap::new(64, 64, vec![f32::NAN; 2 * 64 * 64]).unwrap();
     for map in [
         affine_map(64, [2.5, 0.4, -30.0, -0.3, 2.1, -20.0], 7),
         diagonal_map(64, 6.0, 0.5, 100.0, 75.0),

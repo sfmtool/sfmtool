@@ -1194,7 +1194,7 @@ fn a_tile_straddling_the_seam_picks_the_same_mip_level_as_one_ahead() {
 /// width between texels still reads as one.
 #[test]
 fn only_an_equirectangular_source_wraps_x_differences() {
-    let mut raw = WarpMap::new(2, 2, vec![1999.0, 0.0, 1.0, 0.0, 1999.0, 1.0, 1.0, 1.0]);
+    let mut raw = WarpMap::new(2, 2, vec![1999.0, 0.0, 1.0, 0.0, 1999.0, 1.0, 1.0, 1.0]).unwrap();
     raw.compute_jacobians();
     assert_eq!(raw.get_jacobian(0, 0)[0][0], -1998.0);
 
@@ -1222,4 +1222,20 @@ fn singular_values_of_a_2x2_matrix() {
     close(singular_values_2x2([[c, -s], [s, c]]), [1.0, 1.0]);
     close(singular_values_2x2([[2.0, 0.0], [0.0, -5.0]]), [5.0, 2.0]);
     close(singular_values_2x2([[3.0, 4.0], [0.0, 0.0]]), [5.0, 0.0]);
+}
+
+#[test]
+fn new_refuses_data_of_another_length() {
+    assert_eq!(
+        WarpMap::new(3, 2, vec![0.0; 11]).err(),
+        Some(WarpMapError::DataLength {
+            width: 3,
+            height: 2,
+            len: 11,
+        })
+    );
+    // A dimension product past `usize` is refused, not wrapped round.
+    assert!(WarpMap::new(u32::MAX, u32::MAX, Vec::new()).is_err());
+    let map = WarpMap::new(3, 2, vec![0.5; 12]).expect("the length fits");
+    assert_eq!((map.width(), map.height()), (3, 2));
 }

@@ -237,7 +237,8 @@ pub(super) fn decode_mip_level_region(
     if let Some(Some(last)) = last {
         place(&[last], short)?;
     }
-    Ok(ImageU8::new(w as u32, h as u32, 3, out))
+    Ok(ImageU8::new(w as u32, h as u32, 3, out)
+        .expect("the data holds one byte per channel of every pixel"))
 }
 
 /// `jpeg-decoder` 0.3.2's scalar YCbCr to RGB conversion (`ycbcr_to_rgb` in
@@ -384,7 +385,8 @@ impl OriginalRegions {
         for strip in strips {
             self.decode_strip(&strip, rows, (x0, y0, w, h), &mut out)?;
         }
-        Ok(ImageU8::new(w as u32, h as u32, 3, out))
+        Ok(ImageU8::new(w as u32, h as u32, 3, out)
+            .expect("the data holds one byte per channel of every pixel"))
     }
 
     /// Pixel columns `x0..x1` split into strips, each decoded by a frame at

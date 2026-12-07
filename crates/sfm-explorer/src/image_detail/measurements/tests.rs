@@ -33,7 +33,7 @@ struct Frame {
 }
 
 fn pyramid() -> HeldPhotograph {
-    let pixels = ImageU8::new(640, 480, 3, vec![90u8; 640 * 480 * 3]);
+    let pixels = ImageU8::new(640, 480, 3, vec![90u8; 640 * 480 * 3]).unwrap();
     HeldPhotograph::new(&pixels)
 }
 

@@ -20,7 +20,7 @@ fn sobel_and_value_reads_through_a_source_equal_the_whole_level() {
     let data = (0..width * height * 3)
         .map(|i: u32| (i.wrapping_mul(2654435761) >> 13) as u8)
         .collect();
-    let image = ImageU8::new(width, height, 3, data);
+    let image = ImageU8::new(width, height, 3, data).unwrap();
     let levels = ImageU8Pyramid::full_levels(width, height);
     let pyramid = Arc::new(ImageU8Pyramid::build(&image, levels));
     let source = TiledPhotograph::cut(&pyramid, 32);

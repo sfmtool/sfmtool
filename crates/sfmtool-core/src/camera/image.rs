@@ -33,30 +33,67 @@ pub struct ImageU8 {
     pub(super) data: Vec<u8>,
 }
 
+/// Why [`ImageU8::new`] refused its pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageU8Error {
+    /// `data` does not hold one byte per channel of every pixel.
+    DataLength {
+        /// The image's width, in px.
+        width: u32,
+        /// The image's height, in px.
+        height: u32,
+        /// Channels per pixel.
+        channels: u32,
+        /// How many bytes `data` holds.
+        len: usize,
+    },
+}
+
+impl std::fmt::Display for ImageU8Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::DataLength {
+                width,
+                height,
+                channels,
+                len,
+            } => write!(
+                f,
+                "a {width} x {height} image of {channels} channels holds {width} * {height} * {channels} bytes, but {len} were given"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ImageU8Error {}
+
 impl ImageU8 {
-    /// Create a new image from existing data.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `data.len() != width * height * channels`.
-    pub fn new(width: u32, height: u32, channels: u32, data: Vec<u8>) -> Self {
-        let expected = (width as usize) * (height as usize) * (channels as usize);
-        assert_eq!(
-            data.len(),
-            expected,
-            "ImageU8::new: data length {} does not match {}x{}x{} = {}",
-            data.len(),
-            width,
-            height,
-            channels,
-            expected,
-        );
-        Self {
+    /// Create a new image from existing data, row-major with channels
+    /// interleaved. [`ImageU8Error::DataLength`] unless `data` holds
+    /// `width * height * channels` bytes.
+    pub fn new(
+        width: u32,
+        height: u32,
+        channels: u32,
+        data: Vec<u8>,
+    ) -> Result<Self, ImageU8Error> {
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(channels as usize));
+        if expected != Some(data.len()) {
+            return Err(ImageU8Error::DataLength {
+                width,
+                height,
+                channels,
+                len: data.len(),
+            });
+        }
+        Ok(Self {
             width,
             height,
             channels,
             data,
-        }
+        })
     }
 
     /// Decode the image file at `path` to 3-channel RGB.
@@ -68,7 +105,8 @@ impl ImageU8 {
     /// file's contents, not its extension, choose the decoder.
     pub fn read_rgb(path: &std::path::Path) -> Result<Self, ::image::ImageError> {
         let rgb = Self::decode(path)?.into_rgb8();
-        Ok(Self::new(rgb.width(), rgb.height(), 3, rgb.into_raw()))
+        Ok(Self::new(rgb.width(), rgb.height(), 3, rgb.into_raw())
+            .expect("the image crate holds one byte per channel of every pixel"))
     }
 
     /// Decode an image file held in memory to 3-channel RGB: the pixels
@@ -84,7 +122,8 @@ impl ImageU8 {
             reader.decode()?
         };
         let rgb = image.into_rgb8();
-        Ok(Self::new(rgb.width(), rgb.height(), 3, rgb.into_raw()))
+        Ok(Self::new(rgb.width(), rgb.height(), 3, rgb.into_raw())
+            .expect("the image crate holds one byte per channel of every pixel"))
     }
 
     /// Decode the image file at `path` to 4-channel RGBA.
@@ -95,7 +134,8 @@ impl ImageU8 {
     /// marks pixels with data, as in a reconstruction's stored patch bitmaps.
     pub fn read_rgba(path: &std::path::Path) -> Result<Self, ::image::ImageError> {
         let rgba = Self::decode(path)?.into_rgba8();
-        Ok(Self::new(rgba.width(), rgba.height(), 4, rgba.into_raw()))
+        Ok(Self::new(rgba.width(), rgba.height(), 4, rgba.into_raw())
+            .expect("the image crate holds one byte per channel of every pixel"))
     }
 
     /// Decode the file at `path` with the decoder its contents name, not its
@@ -330,16 +370,16 @@ impl ImageU8 {
         self.data
     }
 
-    /// Get a single pixel value.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `col >= width`, `row >= height`, or `channel >= channels`.
-    pub fn get_pixel(&self, col: u32, row: u32, channel: u32) -> u8 {
+    /// The value of `channel` at pixel `(col, row)`, or `None` when `col`,
+    /// `row` or `channel` is past the image's width, height or channels.
+    pub fn get_pixel(&self, col: u32, row: u32, channel: u32) -> Option<u8> {
+        if col >= self.width || row >= self.height || channel >= self.channels {
+            return None;
+        }
         let idx = (row as usize) * (self.width as usize) * (self.channels as usize)
             + (col as usize) * (self.channels as usize)
             + (channel as usize);
-        self.data[idx]
+        Some(self.data[idx])
     }
 
     /// Downsample by 2x using a box filter (2x2 average).
@@ -795,7 +835,8 @@ impl ImageU8Pyramid {
                 image.height,
                 image.channels,
                 image.data.clone(),
-            ),
+            )
+            .expect("the data holds one byte per channel of every pixel"),
             num_levels,
         )
     }
@@ -933,14 +974,18 @@ impl ImageF32WithGrad {
         self.channels
     }
 
-    /// `(value, ∂I/∂x, ∂I/∂y)` at output pixel `(col, row)`, channel `ch`. Mirrors
-    /// [`ImageU8::get_pixel`]'s pattern; in inner-loop callers prefer
+    /// `(value, ∂I/∂x, ∂I/∂y)` at output pixel `(col, row)`, channel `ch`, or
+    /// `None` past the image's width, height or channels, as
+    /// [`ImageU8::get_pixel`] answers. In inner-loop callers prefer
     /// [`value`](Self::value) / [`grad_x`](Self::grad_x) / [`grad_y`](Self::grad_y)
     /// and walk by raw index to avoid the per-access bounds check.
-    pub fn get_pixel_with_grad(&self, col: u32, row: u32, ch: u32) -> (f32, f32, f32) {
+    pub fn get_pixel_with_grad(&self, col: u32, row: u32, ch: u32) -> Option<(f32, f32, f32)> {
+        if col >= self.width || row >= self.height || ch >= self.channels {
+            return None;
+        }
         let idx = (row as usize * self.width as usize + col as usize) * self.channels as usize
             + ch as usize;
-        (self.value[idx], self.grad_x[idx], self.grad_y[idx])
+        Some((self.value[idx], self.grad_x[idx], self.grad_y[idx]))
     }
 
     /// Raw value slice (`channels`-interleaved, row-major). Use with the public

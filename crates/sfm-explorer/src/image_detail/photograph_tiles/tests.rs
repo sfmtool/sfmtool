@@ -119,11 +119,11 @@ fn a_view_asks_for_the_tiles_whose_cores_it_meets() {
 /// carries its neighbours' pixels as its border.
 #[test]
 fn a_tile_is_uploaded_as_its_pixels() {
-    let rgb = super::texture_image(&ImageU8::new(3, 2, 3, (0..18).collect()));
+    let rgb = super::texture_image(&ImageU8::new(3, 2, 3, (0..18).collect()).unwrap());
     assert_eq!(rgb.size, [3, 2]);
     assert_eq!(rgb.pixels[0], egui::Color32::from_rgb(0, 1, 2));
     assert_eq!(rgb.pixels[4], egui::Color32::from_rgb(12, 13, 14));
-    let grey = super::texture_image(&ImageU8::new(2, 1, 1, vec![5, 6]));
+    let grey = super::texture_image(&ImageU8::new(2, 1, 1, vec![5, 6]).unwrap());
     assert_eq!(
         grey.pixels,
         vec![egui::Color32::from_gray(5), egui::Color32::from_gray(6)]
@@ -165,7 +165,7 @@ fn synthetic(width: u32, height: u32) -> ImageU8 {
     let data = (0..height)
         .flat_map(|y| (0..width).flat_map(move |x| [x as u8, y as u8, (x ^ y) as u8]))
         .collect();
-    ImageU8::new(width, height, 3, data)
+    ImageU8::new(width, height, 3, data).unwrap()
 }
 
 /// Run one frame of the panel at `panel` points showing image 0 of `node`.
@@ -759,7 +759,8 @@ fn the_panel_keeps_256_tiles_and_drops_the_least_recently_drawn() {
             4,
             3,
             vec![7; (TILE_SIZE as usize + 2) * 4 * 3],
-        ),
+        )
+        .unwrap(),
     };
     let image = crate::scene::ImageRef::new(node().id, 0);
     let mut tiles = super::PhotographTiles::new();

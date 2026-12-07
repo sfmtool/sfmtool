@@ -833,12 +833,10 @@ impl ViewSources {
     /// The views over what [`Self::fetch`] found, with the placeholder in every
     /// slot that has no photograph.
     fn into_views(self, fetched: Fetched) -> DecodedViews {
-        let placeholder = Arc::new(TiledPhotograph::from_image(ImageU8::new(
-            1,
-            1,
-            3,
-            vec![0u8; 3],
-        )));
+        let placeholder = Arc::new(TiledPhotograph::from_image(
+            ImageU8::new(1, 1, 3, vec![0u8; 3])
+                .expect("the data holds one byte per channel of every pixel"),
+        ));
         let (sources, present): (Vec<_>, Vec<_>) = fetched
             .into_iter()
             .map(|found| match found.flatten() {

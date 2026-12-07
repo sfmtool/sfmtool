@@ -80,7 +80,7 @@ fn render_plane_view(center: [f64; 3], off: [f64; 2], tex: fn(f64, f64) -> f64) 
             data.push(tex(x - off[0], y - off[1]).clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 1, data)
+    ImageU8::new(IMG_W, IMG_H, 1, data).unwrap()
 }
 
 struct Scene {
@@ -175,7 +175,7 @@ fn render_infinity_view(off: [f64; 2]) -> ImageU8 {
             );
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 1, data)
+    ImageU8::new(IMG_W, IMG_H, 1, data).unwrap()
 }
 
 /// Patch on the plane, normal toward the cameras (-z).
@@ -805,7 +805,10 @@ fn facing_axes_face_the_camera_from_a_few_nanoradians_off_and_from_behind() {
     use super::seed::facing_axes;
 
     let camera = pinhole();
-    let source = in_memory(ImageU8Pyramid::build(&ImageU8::new(1, 1, 1, vec![0]), 1));
+    let source = in_memory(ImageU8Pyramid::build(
+        &ImageU8::new(1, 1, 1, vec![0]).unwrap(),
+        1,
+    ));
     // A normal off the world's axes, so the cross products rounding makes are
     // not exact.
     let patch = OrientedPatch::from_center_normal(
@@ -2347,13 +2350,13 @@ fn widen(img: &ImageU8, channels: u32) -> ImageU8 {
     let mut data = Vec::with_capacity((w * h * channels) as usize);
     for row in 0..h {
         for col in 0..w {
-            let v = img.get_pixel(col, row, 0) as f64;
+            let v = img.get_pixel(col, row, 0).unwrap() as f64;
             for c in 0..channels {
                 data.push((v * gains[c as usize % 4]).clamp(0.0, 255.0).round() as u8);
             }
         }
     }
-    ImageU8::new(w, h, channels, data)
+    ImageU8::new(w, h, channels, data).unwrap()
 }
 
 /// A ring scene whose views render `channels[k]`-channel imagery — the mixed

@@ -329,7 +329,7 @@ fn read_source_rect_returns_the_rectangles_pixels() {
         for y in rect.y0..rect.y1 {
             for x in rect.x0..rect.x1 {
                 for c in 0..3 {
-                    expected.push(img.get_pixel(x, y, c));
+                    expected.push(img.get_pixel(x, y, c).unwrap());
                 }
             }
         }

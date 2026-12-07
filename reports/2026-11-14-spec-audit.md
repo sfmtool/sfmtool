@@ -267,6 +267,7 @@ command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
 **Non-goals/deferrals checked:** 1 (no Non-goals section; "is a later step", line 23, is pipeline order and the step exists in `layers.rs`).
 **Recommendation:** update code — fix the stale binding docstring; and under STANDARDS § "Caller input never panics", validate the forest's image count in `constellation_seeds` (below). Small spec edits for the three spec-side items.
 **Unclear / incorrect / suspicious:** *Probable panic on caller input (unconfirmed by running):* `constellation_seeds` (`constellation.rs:327–333`) checks only `index.keypoints.len()`; the image ids `search_descriptors` reports come from the forest's origin table (`kdforest/constellation.rs:205`), so a forest built over more images than `views` indexes `cameras[i]` out of bounds; the binding does not check either. `constellation.rs:367,370` silently skip `seed_cluster_with`/`search_descriptors` errors, including real `KdfError` read failures. `points.rs:541` counts `observations().len()` against `min_views` while sightings drop keypoint-less observations. Core has no direct `nearby_points` test with a `w = 0` point (only via `find_tests.rs:430`).
+> _Status (2026-12-07): **Done** (the probable panic only) — confirmed by a test: a forest over more images than `views` panicked in `meet_rays`. `constellation_seeds`, `nearby_tracks` and `build_track_at_pixel` now count the forest's images (`LazyKdForest::image_count`) and refuse a mismatch as `InputMismatch`, branch `fix-1207-04-caller-input-panics`._
 
 ### specs/core/bench/track-at-pixel.md
 **Summary:** The operation behind the viewer's *Create Track Here* and the MCP `create_track_at_pixel`: from a pixel in one photograph, build a candidate track (members found by geometry, descriptors and constellation search, then fitted, cleaned and gated) ready to be judged on the bench. Accurate: all 35 Parameters-table defaults match the `Default` impls, all 15 `StageRecord` variants and the error variants match, and the finish order, gate order, anchoring rules and member constants match.
@@ -328,6 +329,7 @@ command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
 **Non-goals/deferrals checked:** 4 of 4 hold (cluster patches reads its own photographs; thumbnails/background from elsewhere; no on-disk cache; budget only from the env var).
 **Recommendation:** update code — STANDARDS § "Caller input never panics": `PhotographCache::new` asserts `levels >= 1` (`photograph_cache.rs:193`, documented `# Panics`, spec l.56) on public `sfmtool-core` API; clamp or return an error, then make the spec follow. Separately update spec for the two omissions and trim 273–280.
 **Unclear / incorrect / suspicious:** `insert` says the pyramid "should have `levels` levels" (`:326–327`) but never checks; a wrong depth would be served silently (test-only use today). `camera/mod.rs` is still a `mod.rs` (module-file backlog).
+> _Status (2026-12-07): **Done** (the `levels` panic and the unchecked `insert` depth) — already fixed by #1312, which removed the level count: `PhotographCache::new` takes `PhotographCacheOptions`, and `insert` takes an `ImageU8` and builds its pyramid at `ImageU8Pyramid::full_levels`, so neither has a depth to check. Noted on branch `fix-1207-04-caller-input-panics`._
 
 ### specs/cli/reconstruction/solve-command.md
 **Summary:** `sfm solve` runs COLMAP's incremental or GLOMAP's global mapper (via pycolmap) on images or a `.matches` file and writes `.sfmr` models. Option names, short flags (`-i/-g/-s/-o/-r`) and the stated defaults (`--refine-rig`/`--detect-infinity` on, `--flow-preset default`, `--flow-skip 5`) match the Click decorators; the `-i`/`-g` exclusivity, `--seq-overlap` exclusions, clusters-file refusal, save order and the "No 3D points" error all match. Drift is in what the spec omits or states loosely. (`--help` not run; decorators read.)
@@ -381,6 +383,7 @@ command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
 **Non-goals/deferrals checked:** 9; all hold (orientation ignored, 8-bit writes, 12-bit/lossless JPEG refused, 1 GiB file / 512 MiB decode limits, RGBA→JPEG refused, Huffman off). Live deferral: switch back to zune-jpeg once it passes `read_decodes_a_jpeg_with_one_scan_per_component` (`tests.rs:537`). No test for refusing EXR/HDR writes or a 16384-px WebP read.
 **Recommendation:** update code — `image_dimensions` binding should use `read_error`; STANDARDS § "Caller input never panics": `ImageU8::new` (`image.rs:39`, `# Panics` on data-length mismatch) and `get_pixel` are public and panic (backlog; add a `Result` constructor). Update spec for the error mapping, `Limits`, dependency wording. Shrink the two third copies.
 **Unclear / incorrect / suspicious:** The EXR/HDR `ValueError` claim (178–180) relies on the image crate rejecting Rgb8 for those encoders, untested. "One writer" has two Rust exceptions (web-export atlas, MCP screenshots), admitted only at 283–287.
+> _Status (2026-12-07): **Done** (the `ImageU8::new` / `get_pixel` panics only) — `ImageU8::new` returns `ImageU8Error::DataLength` and the bindings raise it as `ValueError`; `get_pixel` (and `ImageF32WithGrad::get_pixel_with_grad`) return `None` past the width, height or channels, where `get_pixel` used to read the next row's pixel for a column past the width; the spec's interface lists both, branch `fix-1207-04-caller-input-panics`._
 
 ### specs/core/camera/hdr-to-srgb.md
 **Summary:** The fixed recipe (versioned) that converts a phone's HLG or PQ BT.2020 10-bit frame to an sRGB image for extracted video frames. Constants, the eight recipe steps, the row-sum-preserving matrix, the EETF, threshold-search rounding, errors, parallel rows and the binding's timing dict all match.
@@ -416,6 +419,7 @@ command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
 **Non-goals/deferrals checked:** 4, 1 stale: L950–952 calls storing `a` beside per-observation readings "proposed" in a draft — built (`observation_reading_options.anisotropic_threshold`, `readings.rs:113`, sfmr-file-format.md:2300). "Pose derivation stays in the Python wrapper" describes nothing (no caller in `src/`). Per-pixel depth map and GPU still absent (hold).
 **Recommendation:** update code — STANDARDS § "Caller input never panics": `max_anisotropy = 0` reaches `.clamp(1, 0)` (`remap.rs:526`), which panics on any compressive pixel, and Python `WarpMap.remap_aniso(img, max_anisotropy=0)` (`warp.rs:280–291`) passes it straight through, so it raises `PanicException`; `remap_aniso`, `remap_bilinear_mip` and `WarpMap::new` also assert on caller input. Fix the two code-doc errors; `PyImagePyramid::new` (`warp.rs:323–324`) re-implements `full_levels` — call it. Then update the spec for everything above (delete or write the phantom tests).
 **Unclear / incorrect / suspicious:** "~1° of anisotropic" (`sampler.rs:66`) has no source in any spec. The phantom test list gives false confidence in coverage. Settings structs `ViewSelectParams`, `KeypointLocalizeParams`, `KeypointSubpixelParams`, `MemberCoherenceParams` hold caller choices — `*Options` rule backlog.
+> _Status (2026-12-07): **Partially done** — the caller-input panics are fixed: `remap_aniso`, `remap_aniso_with_pyramid`, `remap_bilinear_mip` and their `_with_grad[_into]` twins return `RemapError` (`NoSvd`, `ZeroMaxAnisotropy`), which the bindings raise as `ValueError`; `WarpMap::new` returns `WarpMapError`; the spec's L179 sentence and API blocks say so. Still open: `WarpMap::get_svd` and `get_jacobian` panic without their data, and the other spec and code-doc items above. Branch `fix-1207-04-caller-input-panics`._
 
 
 ## Code without specs
@@ -457,6 +461,15 @@ command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
    (`bench/nearby/constellation.rs:327–333`; not run). This one is unconfirmed
    and should get a test first. Also `PhotographCache::new` (`levels == 0`) and
    `ImageU8::new`/`get_pixel`.
+
+   > _Status (2026-12-07): **Done** — `remap_aniso` and the other remaps that
+   > read the SVD return `RemapError` (`NoSvd`, `ZeroMaxAnisotropy`), raised by
+   > the bindings as `ValueError`, and `WarpMap::new` returns `WarpMapError`;
+   > the `constellation_seeds` panic was confirmed by a test and the forest's
+   > image count is now checked (`InputMismatch`), as in `nearby_tracks` and
+   > `build_track_at_pixel`; `ImageU8::new` returns `ImageU8Error` and
+   > `get_pixel` an `Option`; `PhotographCache::new` takes no level count since
+   > #1312. Branch `fix-1207-04-caller-input-panics`._
 2. **`.sfmr` format spec still leans on code and has unversioned meaning
    changes** (failure 6). A reader cannot tell whether a file's
    reprojection-error column holds the mean or the RMS, or which meaning of

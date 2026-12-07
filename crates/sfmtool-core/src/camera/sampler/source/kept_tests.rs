@@ -30,7 +30,7 @@ fn pixels_of(image: &ImageU8, rect: LevelRect) -> Vec<u8> {
     for y in rect.y0..rect.y1 {
         for x in rect.x0..rect.x1 {
             for c in 0..image.channels() {
-                data.push(image.get_pixel(x, y, c));
+                data.push(image.get_pixel(x, y, c).unwrap());
             }
         }
     }
@@ -254,7 +254,11 @@ fn the_other_reads_reuse_the_regions_a_render_kept() {
         let expected: Vec<u8> = (-1..3)
             .flat_map(|r| (-1..3).map(move |q| (q, r)))
             .flat_map(|(q, r)| (0..3).map(move |c| (q, r, c)))
-            .map(|(q, r, c)| level.get_pixel((x0 + q) as u32, (y0 + r) as u32, c))
+            .map(|(q, r, c)| {
+                level
+                    .get_pixel((x0 + q) as u32, (y0 + r) as u32, c)
+                    .unwrap()
+            })
             .collect();
         assert_eq!(samples.window(k), &expected[..], "({x}, {y})");
     }

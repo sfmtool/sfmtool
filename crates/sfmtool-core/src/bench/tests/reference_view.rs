@@ -247,9 +247,9 @@ fn the_shared_tile_leaves_the_self_similarity_readings_as_a_direct_render_gives_
             if k >= 3 || (channels == 2 && k == 1) {
                 u8::MAX
             } else if rendered.channels() >= 3 {
-                rendered.get_pixel(c as u32, r as u32, k as u32)
+                rendered.get_pixel(c as u32, r as u32, k as u32).unwrap()
             } else {
-                rendered.get_pixel(c as u32, r as u32, 0)
+                rendered.get_pixel(c as u32, r as u32, 0).unwrap()
             }
         });
         let values: Vec<f32> = samples.iter().map(|&v| f32::from(v)).collect();

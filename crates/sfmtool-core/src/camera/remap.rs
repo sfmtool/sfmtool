@@ -16,6 +16,49 @@ pub(crate) use texels::{bilinear_cell, HeldLevel, LevelTexels, PyramidTexels};
 
 pub use crate::camera::image::{ImageF32WithGrad, ImageU8, ImageU8Pyramid};
 
+/// Why a remap refused its arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemapError {
+    /// The sampler reads the map's SVD, and [`WarpMap::compute_svd`] has not
+    /// been called on it.
+    NoSvd,
+    /// `max_anisotropy` is 0, which allows no sample along the major axis; the
+    /// fewest it can allow is 1.
+    ZeroMaxAnisotropy,
+}
+
+impl std::fmt::Display for RemapError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoSvd => write!(
+                f,
+                "the warp map has no SVD; call compute_svd() on it before this remap"
+            ),
+            Self::ZeroMaxAnisotropy => write!(f, "max_anisotropy must be at least 1, not 0"),
+        }
+    }
+}
+
+impl std::error::Error for RemapError {}
+
+/// [`RemapError::NoSvd`] unless `map` has its SVD.
+fn check_svd(map: &WarpMap) -> Result<(), RemapError> {
+    if map.has_svd() {
+        Ok(())
+    } else {
+        Err(RemapError::NoSvd)
+    }
+}
+
+/// [`check_svd`], and [`RemapError::ZeroMaxAnisotropy`] for a cap of 0.
+fn check_aniso(map: &WarpMap, max_anisotropy: u32) -> Result<(), RemapError> {
+    check_svd(map)?;
+    if max_anisotropy == 0 {
+        return Err(RemapError::ZeroMaxAnisotropy);
+    }
+    Ok(())
+}
+
 /// Run `fill_row` over every destination row, sequentially for small outputs
 /// and for remaps nested inside an already-parallel caller (where rayon
 /// scaffolding dwarfs the row work — e.g. every patch-sized remap, which runs
@@ -246,6 +289,7 @@ pub(crate) fn remap_bilinear_held(src: &HeldLevel<'_>, map: &WarpMap) -> ImageU8
     });
     count_call(map);
     ImageU8::new(map.width(), map.height(), c, data)
+        .expect("the data holds one byte per channel of every pixel")
 }
 
 /// The `SFMTOOL_PROFILE` counters of one remap call.
@@ -326,19 +370,17 @@ pub(crate) fn mip_level_for_sigma(sigma_major: f32, num_levels: usize) -> usize 
 /// exactly like [`remap_bilinear`]. On a non-compressive map every pixel
 /// selects level 0, so the output is bit-identical to [`remap_bilinear`].
 ///
-/// Requires [`WarpMap::compute_svd`] to have been called first (panics if not).
-pub fn remap_bilinear_mip(pyramid: &ImageU8Pyramid, map: &WarpMap) -> ImageU8 {
-    assert!(
-        map.has_svd(),
-        "remap_bilinear_mip requires WarpMap SVD data; call compute_svd() first"
-    );
-
+/// [`RemapError::NoSvd`] unless [`WarpMap::compute_svd`] has been called on
+/// `map`.
+pub fn remap_bilinear_mip(pyramid: &ImageU8Pyramid, map: &WarpMap) -> Result<ImageU8, RemapError> {
+    check_svd(map)?;
     let c = pyramid.level(0).channels();
     let data = remap_rows(map.width(), map.height(), c, |row, row_data| {
         bilinear_mip_row(pyramid, map, row, row_data);
     });
     count_call(map);
-    ImageU8::new(map.width(), map.height(), c, data)
+    Ok(ImageU8::new(map.width(), map.height(), c, data)
+        .expect("the data holds one byte per channel of every pixel"))
 }
 
 /// One output row of [`remap_bilinear_mip`] from any pyramid, into
@@ -376,8 +418,6 @@ pub(crate) fn bilinear_mip_row<P: PyramidTexels>(
 
 /// Apply a warp map with anisotropic filtering.
 ///
-/// Requires [`WarpMap::compute_svd`] to have been called first (panics if not).
-///
 /// Builds a Gaussian pyramid of the source image. For each output pixel,
 /// reads the precomputed SVD of the local Jacobian, selects the pyramid level
 /// from the minor singular value, and takes multiple trilinearly-blended
@@ -387,17 +427,27 @@ pub(crate) fn bilinear_mip_row<P: PyramidTexels>(
 /// over the footprint's length `sigma_major`. Falls back to a single bilinear
 /// sample when the mapping is non-compressive (`sigma_major <= 1`).
 ///
-/// `max_anisotropy` caps the number of samples along the major axis.
-pub fn remap_aniso(src: &ImageU8, map: &WarpMap, max_anisotropy: u32) -> ImageU8 {
+/// `max_anisotropy` caps the number of samples along the major axis, and is
+/// at least 1.
+///
+/// [`RemapError::NoSvd`] unless [`WarpMap::compute_svd`] has been called on
+/// `map`, and [`RemapError::ZeroMaxAnisotropy`] for a `max_anisotropy` of 0.
+pub fn remap_aniso(
+    src: &ImageU8,
+    map: &WarpMap,
+    max_anisotropy: u32,
+) -> Result<ImageU8, RemapError> {
+    check_aniso(map, max_anisotropy)?;
     let pyramid = ImageU8Pyramid::build(src, ImageU8Pyramid::full_levels(src.width, src.height));
     remap_aniso_with_pyramid(&pyramid, map, max_anisotropy)
 }
 
-/// Like [`remap_aniso`], but resamples from a prebuilt [`ImageU8Pyramid`].
+/// Like [`remap_aniso`], but resamples from a prebuilt [`ImageU8Pyramid`],
+/// with the same errors.
 ///
 /// Use this to warp a single source image through many different maps (e.g.
 /// many small per-keypoint patches) without rebuilding the Gaussian pyramid on
-/// every call. Requires [`WarpMap::compute_svd`] to have been called first.
+/// every call.
 ///
 /// On an x86-64 CPU with AVX2 the rows run through an AVX2 kernel that
 /// samples eight output pixels at once wherever they read the same pyramid
@@ -408,14 +458,16 @@ pub fn remap_aniso_with_pyramid(
     pyramid: &ImageU8Pyramid,
     map: &WarpMap,
     max_anisotropy: u32,
-) -> ImageU8 {
-    remap_aniso_dispatch(pyramid, map, max_anisotropy, true).0
+) -> Result<ImageU8, RemapError> {
+    check_aniso(map, max_anisotropy)?;
+    Ok(remap_aniso_dispatch(pyramid, map, max_anisotropy, true).0)
 }
 
 /// [`remap_aniso_with_pyramid`], using the AVX2 kernel only where `simd` is
 /// true and the CPU has it, so a test can run the scalar path on any CPU.
 /// Returns the image and the number of eight-pixel groups the AVX2 kernel
-/// rendered, so a test can tell that the kernel ran.
+/// rendered, so a test can tell that the kernel ran. Its callers have checked
+/// the arguments as [`remap_aniso_with_pyramid`] does.
 pub(crate) fn remap_aniso_dispatch(
     pyramid: &ImageU8Pyramid,
     map: &WarpMap,
@@ -841,32 +893,30 @@ fn remap_rows_f32x3_into(
 /// repeated rendering (e.g. the photometric refiner's per-GN-step gradient
 /// build) prefer [`remap_aniso_with_grad_into`] with a reused scratch.
 ///
-/// Requires [`WarpMap::compute_svd`] to have been called first.
+/// The errors are those of [`remap_aniso_with_pyramid`].
 pub fn remap_aniso_with_grad(
     pyramid: &ImageU8Pyramid,
     map: &WarpMap,
     max_anisotropy: u32,
-) -> ImageF32WithGrad {
+) -> Result<ImageF32WithGrad, RemapError> {
     let mut out = ImageF32WithGrad::empty();
-    remap_aniso_with_grad_into(pyramid, map, max_anisotropy, &mut out);
-    out
+    remap_aniso_with_grad_into(pyramid, map, max_anisotropy, &mut out)?;
+    Ok(out)
 }
 
 /// [`remap_aniso_with_grad`] writing into an `out` scratch, resized in place to
 /// fit the warp's dimensions. Reuse `out` across calls to avoid the per-call
 /// `~3·W·H·C·sizeof(f32)` allocation.
 ///
-/// Requires [`WarpMap::compute_svd`] to have been called first.
+/// The errors are those of [`remap_aniso_with_pyramid`]; on one, `out` is
+/// left as it was.
 pub fn remap_aniso_with_grad_into(
     pyramid: &ImageU8Pyramid,
     map: &WarpMap,
     max_anisotropy: u32,
     out: &mut ImageF32WithGrad,
-) {
-    assert!(
-        map.has_svd(),
-        "remap_aniso_with_grad requires WarpMap SVD data; call compute_svd() first"
-    );
+) -> Result<(), RemapError> {
+    check_aniso(map, max_anisotropy)?;
     let out_w = map.width();
     let out_h = map.height();
     let c = pyramid.level(0).channels();
@@ -895,6 +945,7 @@ pub fn remap_aniso_with_grad_into(
         &mut out.grad_y,
         fill_row,
     );
+    Ok(())
 }
 
 /// One output row of a value and gradient render: the row's slices of the
@@ -1051,11 +1102,15 @@ pub(crate) fn bilinear_grad_row<T: LevelTexels>(
 /// Owning version. For repeated rendering prefer
 /// [`remap_bilinear_mip_with_grad_into`].
 ///
-/// Requires [`WarpMap::compute_svd`] to have been called first.
-pub fn remap_bilinear_mip_with_grad(pyramid: &ImageU8Pyramid, map: &WarpMap) -> ImageF32WithGrad {
+/// [`RemapError::NoSvd`] unless [`WarpMap::compute_svd`] has been called on
+/// `map`.
+pub fn remap_bilinear_mip_with_grad(
+    pyramid: &ImageU8Pyramid,
+    map: &WarpMap,
+) -> Result<ImageF32WithGrad, RemapError> {
     let mut out = ImageF32WithGrad::empty();
-    remap_bilinear_mip_with_grad_into(pyramid, map, &mut out);
-    out
+    remap_bilinear_mip_with_grad_into(pyramid, map, &mut out)?;
+    Ok(out)
 }
 
 /// [`remap_bilinear_mip_with_grad`] writing into an `out` scratch, resized in
@@ -1064,16 +1119,14 @@ pub fn remap_bilinear_mip_with_grad(pyramid: &ImageU8Pyramid, map: &WarpMap) -> 
 /// `cluster_refine::level_for_map`); NaN map entries write zero value and
 /// gradient, exactly like [`remap_bilinear_with_grad_into`].
 ///
-/// Requires [`WarpMap::compute_svd`] to have been called first.
+/// [`RemapError::NoSvd`] unless [`WarpMap::compute_svd`] has been called on
+/// `map`; on it, `out` is left as it was.
 pub fn remap_bilinear_mip_with_grad_into(
     pyramid: &ImageU8Pyramid,
     map: &WarpMap,
     out: &mut ImageF32WithGrad,
-) {
-    assert!(
-        map.has_svd(),
-        "remap_bilinear_mip_with_grad requires WarpMap SVD data; call compute_svd() first"
-    );
+) -> Result<(), RemapError> {
+    check_svd(map)?;
     let out_w = map.width();
     let out_h = map.height();
     let c = pyramid.level(0).channels();
@@ -1104,6 +1157,7 @@ pub fn remap_bilinear_mip_with_grad_into(
 
     prof::add(&prof::CALLS, 1);
     prof::add(&prof::PX_TOTAL, out_w as u64 * out_h as u64);
+    Ok(())
 }
 
 /// One output row of [`remap_bilinear_mip_with_grad_into`] from any pyramid.

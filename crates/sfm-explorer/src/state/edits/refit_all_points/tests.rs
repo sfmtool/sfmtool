@@ -45,7 +45,7 @@ pub(crate) fn refit_state(missing: Option<usize>) -> (AppState, ReconId) {
                 ((p % w) % 9 * 14 + (p / w) % 7 * 18) as u8
             })
             .collect();
-        state.insert_photograph(id, image, ImageU8::new(w, h, 3, data));
+        state.insert_photograph(id, image, ImageU8::new(w, h, 3, data).unwrap());
     }
     (state, id)
 }

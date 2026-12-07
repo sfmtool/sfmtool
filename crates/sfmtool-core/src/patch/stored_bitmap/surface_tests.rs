@@ -141,7 +141,7 @@ impl Scene {
                 data.push((sum / 9.0).round().clamp(0.0, 255.0) as u8);
             }
         }
-        TiledPhotograph::from_image(ImageU8::new(SIDE, SIDE, 1, data))
+        TiledPhotograph::from_image(ImageU8::new(SIDE, SIDE, 1, data).unwrap())
     }
 }
 

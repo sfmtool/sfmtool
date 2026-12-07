@@ -21,7 +21,7 @@ pub(crate) fn synthetic_rgb(width: u32, height: u32) -> ImageU8 {
             data.push(((x + y) % 256) as u8 / 2 + texture);
         }
     }
-    ImageU8::new(width, height, 3, data)
+    ImageU8::new(width, height, 3, data).unwrap()
 }
 
 /// How a test JPEG is written.

@@ -570,7 +570,8 @@ fn a_texel_the_surface_hides_from_a_camera_gets_no_bit_and_an_excluded_one_none(
     let surface = cells.cell_surface();
     let heights = stepped();
     let r = heights.r;
-    let photograph = TiledPhotograph::from_image(ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]));
+    let photograph =
+        TiledPhotograph::from_image(ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]).unwrap());
     let camera = camera();
     let row = |centre: [f64; 3]| {
         let pose = looking_at_origin(centre);
@@ -634,7 +635,8 @@ fn the_stored_bitmaps_reference_is_not_judged_by_its_measured_shift() {
     // cell 0, the cell every texel of `stepped` is read at.
     cells.analysis.residual[0][0] = [6.0, 0.0];
     let surface = cells.cell_surface();
-    let photograph = TiledPhotograph::from_image(ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]));
+    let photograph =
+        TiledPhotograph::from_image(ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]).unwrap());
     let camera = camera();
     let pose = looking_at_origin([0.0, 0.0, 3.0]);
     let views = vec![

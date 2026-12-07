@@ -104,7 +104,7 @@ fn a_get_makes_a_missing_or_stale_mipmap_and_reads_it() {
     let negative = {
         let image = synthetic_rgb(300, 200);
         let data = image.data().iter().map(|v| 255 - v).collect();
-        ImageU8::new(300, 200, 3, data)
+        ImageU8::new(300, 200, 3, data).unwrap()
     };
     let readable = JpegOptions {
         sampling: jpeg_encoder::SamplingFactor::F_2_2,

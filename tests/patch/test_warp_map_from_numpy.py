@@ -68,3 +68,17 @@ def test_image_pyramid_remap_aniso_matches_one_shot():
 
     assert pyr.num_levels >= 2
     np.testing.assert_array_equal(reused, one_shot)
+
+
+def test_remap_aniso_refuses_an_anisotropy_cap_of_zero():
+    """A cap of 0 samples is a ValueError from both remap_aniso methods."""
+    image = np.zeros((16, 16), dtype=np.uint8)
+    cols, rows = np.meshgrid(np.arange(8), np.arange(8))
+    map_x = (cols * 2 + 0.5).astype(np.float32)
+    map_y = (rows * 2 + 0.5).astype(np.float32)
+    with pytest.raises(ValueError, match="max_anisotropy"):
+        WarpMap.from_numpy(map_x, map_y).remap_aniso(image, max_anisotropy=0)
+    with pytest.raises(ValueError, match="max_anisotropy"):
+        ImagePyramid(image).remap_aniso(
+            WarpMap.from_numpy(map_x, map_y), max_anisotropy=0
+        )

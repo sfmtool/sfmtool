@@ -154,6 +154,7 @@ fn tile_core(tile: &PhotographTile) -> ImageU8 {
         core.extend_from_slice(&data[from..from + span]);
     }
     ImageU8::new(w, h, tile.pixels.channels(), core)
+        .expect("the data holds one byte per channel of every pixel")
 }
 
 /// `level` as RGBA rows for an `Rgba8UnormSrgb` texture, with alpha 255 where

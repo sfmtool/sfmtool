@@ -90,12 +90,15 @@ impl DemoScene {
         self.photographs
             .iter()
             .map(|image| {
-                TiledPhotograph::from_image(ImageU8::new(
-                    image.width(),
-                    image.height(),
-                    image.channels(),
-                    image.data().to_vec(),
-                ))
+                TiledPhotograph::from_image(
+                    ImageU8::new(
+                        image.width(),
+                        image.height(),
+                        image.channels(),
+                        image.data().to_vec(),
+                    )
+                    .expect("the data holds one byte per channel of every pixel"),
+                )
             })
             .collect()
     }
