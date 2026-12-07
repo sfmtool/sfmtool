@@ -208,8 +208,9 @@ since OpenCV draws a tuple in whatever channel order the array has.
   about half OpenCV's speed on one thread at worst. With the GIL released,
   eight threads take 0.4 to 0.5 s. The `image` crate's own JPEG encoder,
   which writes 4:4:4 only, writes files 14% larger at a quarter of OpenCV's
-  speed, so `ImageU8::write` encodes with `jpeg-encoder`. `jpeg-encoder` is licensed "(MIT OR Apache-2.0) AND
-  IJG", and the credit the IJG licence asks for is in
+  speed, so `ImageU8::write` encodes with `jpeg-encoder`. `jpeg-encoder` is
+  licensed "(MIT OR Apache-2.0) AND IJG", and the credit the IJG licence asks
+  for is in
   [THIRD-PARTY-NOTICES.md](../../../THIRD-PARTY-NOTICES.md).
 - **PNG compression.** A PNG is written at the `png` crate's fast compression
   with adaptive row filtering. On the same 85 photographs that is 4% smaller
@@ -340,9 +341,6 @@ video to sRGB ([hdr-to-srgb.md](hdr-to-srgb.md)):
   `patch_crossval`, `kdf_constellation_eval`).
 
 The viewer's MCP screenshots are PNGs encoded in memory by `ImageU8::encode`.
-The `web-export` atlas pages are JPEGs from the `image` crate's encoder, at
-4:4:4, at `--jpeg-quality`
-([web_export/atlas.rs](../../../crates/sfmtool-core/src/web_export/atlas.rs)).
 
 ## Tests
 

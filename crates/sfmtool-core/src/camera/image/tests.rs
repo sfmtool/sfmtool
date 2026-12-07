@@ -477,14 +477,20 @@ fn a_webp_16384_wide_is_written_but_refused_by_the_reader_and_the_header_read() 
     ImageU8::from_channels(16384, 1, 3)
         .write(&path, DEFAULT_JPEG_QUALITY)
         .unwrap();
-    assert!(matches!(
-        ImageU8::read_rgb(&path),
-        Err(::image::ImageError::Decoding(_))
-    ));
-    assert!(matches!(
-        image_dimensions(&path),
-        Err(::image::ImageError::Decoding(_))
-    ));
+    // When an `image` crate release reads this file, these two fail: then
+    // correct the spec's sentence on the 16384-wide WebP, the doc of
+    // `image_dimensions` and this test to say that it reads.
+    let read = ImageU8::read_rgb(&path);
+    assert!(
+        matches!(read, Err(::image::ImageError::Decoding(_))),
+        "the image crate now reads a 16384-wide WebP: {:?}",
+        read.map(|image| (image.width(), image.height()))
+    );
+    let dimensions = image_dimensions(&path);
+    assert!(
+        matches!(dimensions, Err(::image::ImageError::Decoding(_))),
+        "{dimensions:?}"
+    );
     // One pixel narrower, both read it.
     ImageU8::from_channels(16383, 1, 3)
         .write(&path, DEFAULT_JPEG_QUALITY)
