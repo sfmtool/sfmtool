@@ -126,6 +126,8 @@ All 17 files (4,380 lines) were read in full and checked against the core functi
 - Effort: medium.
 - Risk: low.
 
+> _Status (2026-12-06): **Superseded** in its proposed mechanism — `ProgressCounter` and `py_progress.rs` are removed; a binding takes a `sfmtool.progress.Progress` and runs its core call through `progress::run`, as `pick_images` does ([Long-running functions take a Progress](../specs/STANDARDS.md#long-running-functions-take-a-progress)), so that is the fix for `track_table` and `covered_by_finer`. Not done otherwise: both bindings still pass `Progress::none()`, and the 13 core functions take no `Progress`, branch `progress-final-step`._
+
 **Name normal determinacy codes in core**
 - Location: binding `analysis/cell_plane_normals.rs:27`, `bench/normal.rs:76-82`; core `NormalDeterminacy::code` at `patch/cell_plane_normals.rs:156`.
 - Problem: two bindings spell `"none"`, `"one_axis"`, `"both_axes"`, one relying on the order of `code()` with no check; `CellPlaneStatus::NAMES` (line 186) already shows the shared form.
@@ -248,6 +250,8 @@ All 16 files (4,369 lines) were read in full, with Python probes against the reb
 - Proposed fix: one `ProgressCounter` sink helper in `py_progress.rs` following `bench/refine_normals.rs:197-204`, and `&Progress::to(&sink)` at every site; `done` removed from the five core drivers and from `PatchCounter`; each `_reporting` pair merged into one function taking `&Progress`; `progress=None` on `from_reconstruction`, `from_tracks` and `spawn_candidate_tracks`; the comment at `cloud.rs:83-85` deleted. [Long-running functions take a Progress](../specs/STANDARDS.md#long-running-functions-take-a-progress), [One interface, no progress variants](../specs/STANDARDS.md#one-interface-no-progress-variants).
 - Effort: medium.
 - Risk: low — the Python keywords stay.
+
+> _Status (2026-12-06): **Partially done** — the patch kernel bindings take a `sfmtool.progress.Progress` through `progress::run` and can be cancelled, and `done` is gone from the core drivers and from `PatchCounter` (PR #1484); the proposed `ProgressCounter` helper is superseded, since `ProgressCounter` and `py_progress.rs` are removed on branch `progress-final-step`. Still open: the `refine_patch_keypoints_reporting` and `member_zncc_matrix_reporting` pairs, and `progress` on `from_reconstruction`, `from_tracks` and `spawn_candidate_tracks`, which still pass `Progress::none()`, with the comment now at `cloud.rs:84`._
 
 **Read alpha the same way in the two tile bindings**
 - Location: `self_similarity.rs:80-127,225-277`, `blur_matched.rs:25-55`.
@@ -418,6 +422,8 @@ Each finding here comes from a kept hit of a mechanical check, confirmed by read
 - Proposed fix: `&Progress` on the format crates' whole-file functions and on the core functions above; an optional `ProgressCounter` on the bindings through one shared sink in `py_progress.rs` (the one the analysis and patch findings below need).
 - Effort: high, across crates; best done crate by crate.
 - Risk: low — signatures change at every caller.
+
+> _Status (2026-12-06): **Superseded** for the binding half — `ProgressCounter` and `py_progress.rs` are removed; a binding takes a `sfmtool.progress.Progress` through `progress::run` instead ([Long-running functions take a Progress](../specs/STANDARDS.md#long-running-functions-take-a-progress)). The core and format-crate half is not changed by that, branch `progress-final-step`._
 
 **Merge the progress-variant pairs the check-11 suffixes miss**
 - Location (check 11): `kdforest/persistent.rs:619/638` (`self_join_with_distances` / `self_join_with_distances_progress`); the patch pairs are in "Let Python cancel the patch kernels" below.

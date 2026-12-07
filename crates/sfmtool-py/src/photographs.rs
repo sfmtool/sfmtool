@@ -33,7 +33,7 @@ use sfmtool_core::camera::{
 use sfmtool_core::progress::{Cancelled, Progress};
 
 use crate::helpers::read_only;
-use crate::progress::{run, PyProgress, Watch};
+use crate::progress::{cancelled_err, run, PyProgress, Watch};
 
 /// A budget given in bytes: the default when `None`, refused when negative.
 fn budget(name: &str, value: Option<i64>, default: fn() -> u64) -> PyResult<u64> {
@@ -501,11 +501,6 @@ impl PyPhotographCache {
             .expect("an ImageU8 holds height * width * channels bytes");
         Ok(read_only(array.into_pyarray(py)))
     }
-}
-
-/// `InterruptedError` for a run that was cancelled.
-fn cancelled_err(e: Cancelled) -> PyErr {
-    PyInterruptedError::new_err(e.to_string())
 }
 
 /// A list of `(path, message)` pairs.

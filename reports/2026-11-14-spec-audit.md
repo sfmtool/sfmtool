@@ -351,6 +351,9 @@ command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
 **Implementing code:** `crates/sfmtool-core/src/numeric.rs` (median/quantile family, `:107–221`) and `numeric/tests.rs` (`the_workspace_*` tests and allowlists); `crates/sfmtool-core/tests/license_headers.rs`; `tests/test_module_layout.py`; `tests/test_lazy_loading.py`; `#![warn(unreachable_pub)]` in `sfm-explorer/src/lib.rs:20`; `ci.yml` clippy step and `msrv` job; `[workspace.lints.rustdoc]`; `--durations=15` in `pyproject.toml`.
 **Inconsistencies:**
   - L459: `import sfmtool` "binds the extension's names and nothing else"; `src/sfmtool/__init__.py:10–13,53` binds only `THUMBNAIL_SIZE`, `ProgressCounter` and `build_profile`, and binding modules load lazily through `_LAZY_SUBPACKAGES` (as L427–429 itself says). Reword L459.
+
+    > _Status (2026-12-06): **Not done** — `ProgressCounter` is removed, so the package root binds only `THUMBNAIL_SIZE` and `build_profile`; the sentence, now at line 543, still says it binds "the extension's names", branch `progress-final-step`._
+
   - L414: "Each part of the package has one of these shapes" — `src/sfmtool/web_export/` is plain-named and defines its code in `__init__.py`, fitting none of the four. **Needs decision:** change `web_export/` or add a shape.
   - L368–369: `lib.rs` re-exports the catalog "from mcp/call_check.rs"; the path is `call_check` → `mcp/mod.rs:74` → `lib.rs:79`. Trivial.
   - L657–658: coverage "measured at nearly three times the time of a plain run" holds for pytest (851.5 s vs 302.7 s); for sfmtool-core it is ~8× (76.7 s vs 9.6 s, `scripts/coverage.sh:63–66`). Qualify.
