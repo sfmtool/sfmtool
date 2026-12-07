@@ -442,7 +442,8 @@ says, with or without a `Progress`:
   ([pick-images.md](core/analysis/pick-images.md)), `upgrade_workspace`,
   `DemoScene.render`, `reconstruction` and `write_workspace`,
   `SfmrReconstruction.read_texel_agreement`, `render_patch_surfaces`,
-  `to_patch_surfaces` and `drop_patch_surfaces`, and a read of the
+  `to_patch_surfaces`, `drop_patch_surfaces`, `select_point_subset` and
+  `filter_observations_by_mask`, and a read of the
   photograph cache that it answers from the tiles or mipmap files it holds
   ([python-progress.md § "How a binding takes it"](python-progress.md#how-a-binding-takes-it)).
   `read_texel_agreement`, `render_patch_surfaces` and `drop_patch_surfaces`

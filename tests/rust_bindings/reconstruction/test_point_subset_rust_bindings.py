@@ -12,6 +12,7 @@ import shutil
 import numpy as np
 import pytest
 
+from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
 from tests.conftest import SEOUL_BULL_DIR
 
@@ -183,3 +184,32 @@ def test_masks_of_the_wrong_length_raise_value_error(recon):
     keep_observation = np.ones(recon.observation_count, dtype=bool)
     with pytest.raises(ValueError, match="keep_point has 3 entries"):
         recon.filter_observations_by_mask(np.ones(3, dtype=bool), keep_observation)
+
+
+def test_a_progress_receives_the_phases_of_both_calls(recon):
+    events = []
+    subset = recon.select_point_subset(50, progress=Progress(on_event=events.append))
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered == ["Find eligible points", "Order points", "Select points"]
+    assert any(isinstance(e, Event.Count) for e in events)
+    events.clear()
+    recon.filter_observations_by_mask(
+        subset["keep_point"],
+        subset["keep_observation"],
+        progress=Progress(on_event=events.append),
+    )
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered == ["Take out rows", "Score points again"]
+
+
+def test_a_cancelled_progress_raises_interrupted_error(recon):
+    progress = Progress()
+    progress.cancel()
+    with pytest.raises(InterruptedError):
+        recon.select_point_subset(50, progress=progress)
+    keep_point = np.ones(recon.point_count, dtype=bool)
+    keep_observation = np.ones(recon.observation_count, dtype=bool)
+    with pytest.raises(InterruptedError):
+        recon.filter_observations_by_mask(
+            keep_point, keep_observation, progress=progress
+        )

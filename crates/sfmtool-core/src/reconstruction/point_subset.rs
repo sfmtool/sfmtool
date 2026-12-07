@@ -532,9 +532,16 @@ impl SfmrReconstruction {
             return Err(PointSubsetError::PointWithoutObservations { point });
         }
         progress.check_cancel()?;
-        let (mut out, lost) = self.select_rows(keep_observation, keep_point);
+        let (mut out, lost) = {
+            let _phase = progress.phase("Take out rows");
+            self.select_rows(keep_observation, keep_point)
+        };
         progress.check_cancel()?;
-        out.rescore_points(&lost)?;
+        {
+            let _phase = progress.phase("Score points again");
+            out.rescore_points(&lost)?;
+        }
+        progress.check_cancel()?;
         // The histograms count one entry per observation. The derivation also
         // fills each missing normal with the point's mean viewing normal when
         // the value carries normals, and this call does not mean to touch any

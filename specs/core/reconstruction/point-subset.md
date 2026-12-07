@@ -101,6 +101,13 @@ let smaller = recon.filter_observations_by_mask(
 )?;
 ```
 
+The selection reports three phases, `Find eligible points`, `Order points`
+and `Select points`, with a count of the points walked in the third; the
+filter reports two, `Take out rows` and `Score points again`. Both are
+cancelled through `progress`. The bindings take a `sfmtool.progress.Progress`
+and run on the calling thread unless it has a handler
+([python-progress.md § "How a binding takes it"](../../python-progress.md#how-a-binding-takes-it)).
+
 `PointSubsetError` names what was not usable: a rank of the wrong length
 (`RankLength`) or holding a NaN (`RankNotANumber`), image flags of the wrong
 length (`ImagesLength`), a cap of zero (`ZeroCap`), a minimum track length of

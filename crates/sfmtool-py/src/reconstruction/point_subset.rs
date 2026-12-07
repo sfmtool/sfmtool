@@ -18,6 +18,7 @@ use sfmtool_core::reconstruction::point_subset::{
 use sfmtool_core::reconstruction::ReconstructionError;
 
 use super::sfmr_reconstruction::PySfmrReconstruction;
+use crate::progress::{run, PyProgress, Watch};
 
 /// The Python exception for a selection's error.
 fn subset_err(e: PointSubsetError) -> PyErr {
@@ -75,9 +76,9 @@ impl PySfmrReconstruction {
     ///     seed: The seed of ``"random"`` and ``"spread"``.
     ///     rank: One float per point for ``order="rank"``, lower first.
     ///     images: One bool per image, the images to select in, or ``None``.
-    ///     progress: A :class:`~sfmtool.ProgressCounter` set to the points
-    ///         walked; the call runs with the GIL released, and Ctrl+C stops
-    ///         it.
+    ///     progress: A ``sfmtool.progress.Progress`` that receives the
+    ///         selection's phases and the count of points walked. Cancelling
+    ///         it stops the selection. The GIL is released while it runs.
     ///
     /// Returns:
     ///     A dict: ``keep_point`` (``(N,)`` bool), ``keep_observation`` (one
@@ -87,10 +88,16 @@ impl PySfmrReconstruction {
     ///     ``points_kept_for_coverage`` and ``observations_kept``, and
     ///     ``images_below_minimum`` (``uint32`` image indexes). Pass the two
     ///     masks to :meth:`filter_observations_by_mask` for the
-    ///     reconstruction they describe. Raises ``ValueError`` for an unknown
-    ///     order, a ``rank`` given or missing against ``order``, and the
-    ///     errors the selection names (a zero cap, a floor above the cap, a
-    ///     NaN rank, a wrong length).
+    ///     reconstruction they describe.
+    ///
+    /// Raises:
+    ///     ValueError: for an unknown order, a ``rank`` given or missing
+    ///         against ``order``, and the errors the selection names (a zero
+    ///         cap, a floor above the cap, a NaN rank, a wrong length).
+    ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+    ///     or ``progress``'s ``on_event`` raised while the call ran, which
+    ///     stops it.
+    ///     InterruptedError: when ``progress`` was cancelled.
     // This is a Python docstring (rendered by `help()`), not Rust prose: its
     // indented `Args:` / `Returns:` continuation paragraphs read as Markdown
     // indented code blocks, which rustdoc then tries to parse as Rust.
@@ -119,7 +126,7 @@ impl PySfmrReconstruction {
         seed: u64,
         rank: Option<PyReadonlyArray1<'py, f64>>,
         images: Option<PyReadonlyArray1<'py, bool>>,
-        progress: Option<crate::ProgressCounter>,
+        progress: Option<PyRef<'py, PyProgress>>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let order = match (order, rank) {
             ("random", None) => PointOrder::Random { seed },
@@ -155,7 +162,7 @@ impl PySfmrReconstruction {
             images: images.map(|i| flags(&i, "images")).transpose()?,
         };
         let recon = self.inner();
-        let subset = crate::signals::run_with_progress(py, progress, |p| {
+        let subset = run(py, progress.as_deref(), Watch::AtEvents, |p| {
             recon.select_point_subset(&order, &options, p)
         })?
         .map_err(subset_err)?;
@@ -187,12 +194,18 @@ impl PySfmrReconstruction {
     /// observation has its RMS reprojection error scored again over the
     /// observations it keeps (from the inline keypoints, or else from the
     /// ``.sift`` files of its images), and the depth statistics are computed
-    /// again. ``progress`` is a :class:`~sfmtool.ProgressCounter`, which this
-    /// call reports no count to; it runs with the GIL released.
+    /// again. ``progress``, a ``sfmtool.progress.Progress``, receives its
+    /// two phases: taking out the rows, and scoring the points again.
+    /// Cancelling it stops the call. The GIL is released while it runs.
     ///
     /// Raises:
-    ///     ValueError: A mask has the wrong length or is not contiguous.
+    ///     ValueError: A mask has the wrong length or is not contiguous, or
+    ///         keeps a point with none of its observations.
     ///     OSError: A ``.sift`` file could not be read.
+    ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+    ///     or ``progress``'s ``on_event`` raised while the call ran, which
+    ///     stops it.
+    ///     InterruptedError: when ``progress`` was cancelled.
     #[allow(rustdoc::invalid_rust_codeblocks)]
     #[pyo3(signature = (keep_point, keep_observation, *, progress = None))]
     fn filter_observations_by_mask(
@@ -200,12 +213,12 @@ impl PySfmrReconstruction {
         py: Python<'_>,
         keep_point: PyReadonlyArray1<'_, bool>,
         keep_observation: PyReadonlyArray1<'_, bool>,
-        progress: Option<crate::ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<PySfmrReconstruction> {
         let keep_point = flags(&keep_point, "keep_point")?;
         let keep_observation = flags(&keep_observation, "keep_observation")?;
         let recon = self.inner();
-        let out = crate::signals::run_with_progress(py, progress, |p| {
+        let out = run(py, progress.as_deref(), Watch::AtEvents, |p| {
             recon.filter_observations_by_mask(&keep_point, &keep_observation, p)
         })?
         .map_err(subset_err)?;
