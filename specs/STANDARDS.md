@@ -80,9 +80,11 @@ function that calls one that takes a `Progress`. Also report:
   `&Progress::none()` instead of passing its own down (or a `phase` or `split`
   of it). The caller's progress display stops moving and cancellation stops
   working for that stage.
-- A Python-facing binding of such a function that offers no way to pass
-  progress in (`ProgressCounter`, see
-  [py_progress.rs](../crates/sfmtool-py/src/py_progress.rs)).
+- A Python-facing binding of such a function that takes no `progress`
+  argument: a `sfmtool.progress.Progress`, default `None`, that the
+  binding runs the function under through `progress::run` in
+  [`crates/sfmtool-py/src/progress/run.rs`](../crates/sfmtool-py/src/progress/run.rs)
+  ([python-progress.md](python-progress.md)).
 
 Out of scope: short functions (a single reprojection, a per-point kernel
 called from inside a loop that already reports). The threshold is about the
@@ -98,6 +100,12 @@ to a `verbose: bool` or `show_progress: bool` flag next to or instead of a
 `Progress`, which are a second interface in a different form. Two interfaces
 drift apart, and callers pick the one that cannot be cancelled. The fix merges
 them into one function that takes `&Progress` and updates the callers.
+
+So a core function takes no counter, flag or callback beside its `&Progress`
+for its caller to read progress from or stop it through, and a binding takes no
+`record_phases` or counter argument beside `progress`: `progress=None` is the
+Python spelling of `&Progress::none()`, and a Python caller that wants a count
+or the phases reads them from the `Progress` it passed.
 
 Out of scope: a private helper that takes no `Progress` because it is short.
 

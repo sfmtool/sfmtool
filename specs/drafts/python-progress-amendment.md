@@ -25,7 +25,12 @@ building them in [§ "Decided while building step 4"](#decided-while-building-st
 and the patch kernels, whose core functions lost their `done` counters, with
 the choices made while building them in
 [§ "Decided while building step 5"](#decided-while-building-step-5).
-Step 6 moves the other bindings onto it.
+The first part of step 6 is built too: the last bindings that took a
+`ProgressCounter` or `record_phases` take it, `ProgressCounter` and
+`PhaseRecord` are gone, and the standing specs say so, with the choices made
+in [§ "Decided while building step 6"](#decided-while-building-step-6).
+What is left is the Python pipeline functions whose `progress` is a print
+function, and then this draft's retirement.
 Amends
 [python-progress.md](../python-progress.md),
 [gui/operation-progress.md § "Through the Python bindings"](../gui/operation-progress.md#through-the-python-bindings),
@@ -607,7 +612,11 @@ Each step is one pull request, and each leaves the tree consistent.
    `NamedImageLists.resolve`, the three `record_phases` bindings, the Python
    pipeline functions with a print-function `progress`, then
    `ProgressCounter` and `PhaseRecord` themselves, and the standing specs
-   rewritten as § "What the standing specs say after" says.
+   rewritten as § "What the standing specs say after" says. Split in two
+   PRs. The first, *built*, is the bindings, the removals and the standing
+   specs, as [§ "Decided while building step 6"](#decided-while-building-step-6)
+   says. The second is the Python pipeline functions, after which this draft
+   is retired into the standing specs.
 
 ## Decided while building step 4
 
@@ -745,3 +754,37 @@ closest to "Python does what Rust does":
    (`patches` or `clusters`), so its line is `_poll_progress`' line every
    5 s. The count it reads moves about every hundredth of the batch, where
    `done` moved at every patch.
+
+## Decided while building step 6
+
+The first part of step 6 chose, where the draft was silent or did not fit the
+code, what is closest to "Python does what Rust does":
+
+1. **`Watch::AtEvents` for all six**, as § "Which calls run on a thread of
+   their own" says. `find_image_file_hashes` reads its `.sift` files and
+   `NamedImageLists.resolve` lists its directories on the calling thread, so
+   each answers Ctrl+C at the next file or directory. `save` enters its
+   phases on the calling thread and gathers the image readings on the rayon
+   pool, so a Ctrl+C during the gather is answered when it ends, after which
+   the save writes the file and raises the handler's exception; one before
+   the gather stops the save before anything is written. `Watch::Polled`
+   would answer during the gather, and is left to a later change, as it was
+   for `read_texel_agreement` (§ "Decided while building step 4", 2).
+2. **The gather's counts come in order.** `gather_image_readings` counted
+   its images from rayon workers with no ordering, which is why the binding
+   kept the largest count; it counts through `PatchCounter` with the unit
+   `image`, as § "Counts reported out of order" requires.
+3. **A cancelled normal step raises `InterruptedError`.** The three
+   `record_phases` bindings now run under a `Progress` that can be
+   cancelled, so `kernel_err` treats `NormalError::Cancelled`, and a
+   cancelled photograph read inside the step, as a cancellation rather than
+   a `ValueError`.
+4. **The positional `progress` of `save`, `find_image_file_hashes` and
+   `resolve` stays positional**, where it was, rather than becoming
+   keyword-only as the step 4 and 5 bindings' are, so no caller changes for
+   the type alone.
+5. **The phases are no longer in the report.** A caller reads
+   `progress.collected().phases()`, whose `LoggedPhase` has the fields the
+   report's dicts had, a message as a `(level, text)` tuple.
+   `grid_plane_detail.py` writes them to its JSON as the dicts it wrote
+   before.

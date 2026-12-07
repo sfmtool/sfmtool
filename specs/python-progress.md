@@ -21,14 +21,21 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `ImagePyramidSet.read`, `upgrade_workspace`, `DemoScene.render`,
 `reconstruction` and `write_workspace`, `SfmrReconstruction`'s
 `read_texel_agreement`, `render_patch_surfaces`, `to_patch_surfaces`,
-`drop_patch_surfaces`, `select_point_subset` and
-`filter_observations_by_mask`, `sfmtool.matching.refine_cluster_patches`, and
-`PatchCloud`'s `select_views`, `localize_keypoints`, `refine_keypoints`,
+`drop_patch_surfaces`, `select_point_subset`, `filter_observations_by_mask`,
+`save` and `find_image_file_hashes`,
+`NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal`,
+`pairwise_flow_normal` and `masked_plane_normal`,
+`sfmtool.matching.refine_cluster_patches`, and `PatchCloud`'s
+`select_views`, `localize_keypoints`, `refine_keypoints`,
 `validate_member_coherence`, `render_bitmaps` and `read_observations`;
-§ "How a binding takes it" says which run on a thread of their own. Moving
-the bindings that take a `ProgressCounter`,
-`record_phases=True` or nothing onto it is proposed in
-[drafts/python-progress-amendment.md](drafts/python-progress-amendment.md).
+§ "How a binding takes it" says which run on a thread of their own. A
+binding takes no other counter or phase record: a caller reads the counts
+and the phases from the `Progress` it passed, as `grown_plane_normal`'s
+phases are read with `progress.collected().phases()` after a call given
+`Progress(detailed=True)`. Python's own pipeline functions that report
+progress, `embed_patches` and the renderer `sfm render-patches` calls, take a
+`Progress` too and report through it
+([drafts/python-progress-amendment.md § "Steps"](drafts/python-progress-amendment.md#steps), step 6).
 
 ## Python interface
 

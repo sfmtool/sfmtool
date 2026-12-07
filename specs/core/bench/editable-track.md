@@ -4324,16 +4324,20 @@ views matched against each other, with `observations`, `images`,
 `kept`, `refusal` (`None`, a `reason` word or `"view_left_out"`) and
 `grid_rounds`. Keypoints and vectors are float64 arrays, and a field the
 Rust report leaves `None` is `None`. `grown_plane_normal(...,
-record_phases=True)` runs the step with a detailed `Progress` and adds
-`phases` to the report, one dict per phase the step closed, in the order
-entered, a phase before the phases inside it, with
-`name`, `depth`, `note`, `start_s`, `duration_s` and `messages`; without it
-the step runs with `Progress::none()` and the report has no `phases`. The
-result is the same either way.
+progress=None)` runs the step under the `sfmtool.progress.Progress` given,
+with the GIL released, through `progress::run` with `Watch::AtEvents`
+([python-progress.md](../../python-progress.md)): it reports the phase
+`grown plane normal` and the phases inside it, its detail phases when the
+`Progress` is detailed, and `progress.collected().phases()` reads them after
+the call, in the order entered, a phase before the phases inside it, each
+with its name, depth, note, start, duration and messages. Cancelling the
+`Progress` stops the step with `InterruptedError`, and Ctrl+C stops it at the
+next event from the calling thread. The result is the same with or without
+a `Progress`.
 
 `pairwise_flow_normal` takes every `PairwiseFlowNormalOptions` setting as a
 keyword in the same way, the fields of its `flow` as keywords with a `flow_`
-prefix, and `record_phases` as `grown_plane_normal` does. Its `estimate` has
+prefix, and `progress` as `grown_plane_normal` does. Its `estimate` has
 `kind` `"pairwise_flow"` and carries every round;
 [pairwise-flow-normal.md](pairwise-flow-normal.md) § "Python binding" lists
 its keywords and fields.
@@ -4342,7 +4346,7 @@ its keywords and fields.
 [bench/masked_plane_normal.rs](../../../crates/sfmtool-py/src/bench/masked_plane_normal.rs),
 takes every `MaskedPlaneNormalOptions` setting as a keyword of the same name,
 `start` as `"grown_plane"` or `"given"`, `warm_start` as the `state` dict a
-call returned, and `record_phases` as `grown_plane_normal` does. Its
+call returned, and `progress` as `grown_plane_normal` does. Its
 `estimate` has `kind` `"masked_plane"`;
 [masked-plane-normal.md](masked-plane-normal.md) § "Python binding" lists its
 fields.

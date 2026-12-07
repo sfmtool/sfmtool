@@ -3893,9 +3893,14 @@ describes. Other parts of this spec are implemented by:
   Explorer does before it records the version a save writes
   ([source](../../crates/sfmtool-core/src/reconstruction/image_readings.rs));
   `write_sfmr` refuses a value without them and computes nothing. The Python
-  `SfmrReconstruction.save` takes an optional `ProgressCounter` as `progress`
-  and gathers with the GIL released. A save that reads `.sift` files costs one
-  small read per image; one that decodes images costs about one decode per
+  `SfmrReconstruction.save` takes an optional `sfmtool.progress.Progress` as
+  `progress`, which receives the phase `image readings` and its count of
+  `image`, and gathers with the GIL released. Ctrl+C is answered at the next
+  event the save reports from the calling thread, as a phase is entered or
+  left: one pressed before the gather stops the save before anything is
+  written, and one pressed while the rayon workers gather is answered once
+  the gather ends. A save that reads `.sift` files costs one small read per
+  image; one that decodes images costs about one decode per
   image (a 1920-pixel JPEG decodes to grey in about 6 ms on one thread).
   The gather runs in two passes on the rayon pool. The first takes every
   row that needs no decode, from the value or a `.sift` file, all in

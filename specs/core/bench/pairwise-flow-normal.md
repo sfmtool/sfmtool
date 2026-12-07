@@ -347,9 +347,9 @@ keyword left out, or `None`, takes `PairwiseFlowNormalOptions::default()`'s
 value, and a setting `PairwiseFlowNormalOptions::check` refuses raises
 `ValueError` before a photograph is decoded; a flow setting is refused in the
 flow's words, which name the field without the prefix. The step runs with the
-GIL released, with `Progress::none()`, or with
-`record_phases=True` with a detailed `Progress` whose phases come back in the
-report's `phases`, as `grown_plane_normal`'s do.
+GIL released, under the `sfmtool.progress.Progress` given as `progress`, or
+`None`, whose phases `progress.collected().phases()` reads after the call, as
+`grown_plane_normal`'s are.
 
 It returns `(EditableTrack, report)`, the report in the dict form every normal
 step's has, with an `estimate` of `kind` `"pairwise_flow"`: `outcome`
@@ -966,7 +966,8 @@ on point 2 of seoul_bull v02, seen in 7 photographs, which the step turns in
 three rounds of 10 pairs in well under a second: the report holds every round,
 each round renders on the plane the round before passed on, and each radius
 row's counts agree with its pairs' fits; the keywords at the Rust defaults, and
-`record_phases`, change nothing; `rounds`, `radii`, `max_pairs` and the
+a detailed `Progress`, change nothing, and the `Progress` records the step's
+phases; `rounds`, `radii`, `max_pairs` and the
 samples per patch reach the step; a `flow_patch_size` wider than every crop
 leaves every pair with no fit and the normal undetermined; and settings the
 step does not take, a flow setting among them, are refused, as is a cluster.
