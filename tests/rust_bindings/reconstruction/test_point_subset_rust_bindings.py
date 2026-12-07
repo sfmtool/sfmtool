@@ -166,6 +166,19 @@ def test_a_zero_cap_raises_value_error(recon):
         recon.select_point_subset(0)
 
 
+def test_a_kept_point_with_no_observations_raises_value_error(recon):
+    keep_observation = np.ones(recon.observation_count, dtype=bool)
+    keep_observation[recon.track_point_indexes == 3] = False
+    with pytest.raises(
+        ValueError,
+        match="point 3 is kept with none of its observations, and a "
+        "reconstruction holds no point without an observation",
+    ):
+        recon.filter_observations_by_mask(
+            np.ones(recon.point_count, dtype=bool), keep_observation
+        )
+
+
 def test_masks_of_the_wrong_length_raise_value_error(recon):
     keep_observation = np.ones(recon.observation_count, dtype=bool)
     with pytest.raises(ValueError, match="keep_point has 3 entries"):

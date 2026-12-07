@@ -222,7 +222,8 @@ impl std::fmt::Display for PointSubsetError {
             } => write!(f, "{mask} has {got} entries and needs {expected}"),
             Self::PointWithoutObservations { point } => write!(
                 f,
-                "point {point} is kept with none of its observations, and a reconstruction                  holds no point without an observation"
+                "point {point} is kept with none of its observations, and a reconstruction holds \
+                 no point without an observation"
             ),
             Self::Reconstruction(e) => write!(f, "{e}"),
             Self::Cancelled => write!(

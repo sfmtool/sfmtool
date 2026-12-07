@@ -105,9 +105,10 @@ let smaller = recon.filter_observations_by_mask(
 (`RankLength`) or holding a NaN (`RankNotANumber`), image flags of the wrong
 length (`ImagesLength`), a cap of zero (`ZeroCap`), a minimum track length of
 zero (`ZeroMinTrackLength`), a per-image floor above the per-image cap
-(`MinimumAboveCap`), a mask of the wrong length (`MaskLength`), masks that keep a point with none
-of its observations (`PointWithoutObservations`), a `.sift` read
-that failed while scoring points again (`Reconstruction`), and a cancelled call
+(`MinimumAboveCap`), a mask of the wrong length (`MaskLength`), masks that
+keep a point with none of its observations (`PointWithoutObservations`), a
+`.sift` read that failed while scoring points again (`Reconstruction`), and a
+cancelled call
 (`Cancelled`). The binding raises `InterruptedError` for the last, `OSError`
 for a failed read and `ValueError` for the rest.
 

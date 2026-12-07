@@ -69,7 +69,7 @@ class SelectPointsFilter:
                 f"  Warning: {for_coverage} of the {kept} kept points "
                 f"({100 * for_coverage / kept:.0f}%) were taken to give images "
                 "their minimum observations. Those points lean toward long "
-                "tracks, which shifts the subset's track lengths and "
+                "tracks, which can shift the subset's track lengths and "
                 "reprojection errors away from the whole's; pass "
                 "min_per_image=0 where the distribution matters."
             )

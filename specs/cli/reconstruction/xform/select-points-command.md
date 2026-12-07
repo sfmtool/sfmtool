@@ -34,9 +34,10 @@ sfm xform <input.sfmr> [<output.sfmr>] --select-points COUNT[,per_image=N][,min_
 - `order=random|spread`: the order points are taken in. `random` (the default)
   is a random order, in which every point is equally likely at every place, so
   the points the main pass takes keep the distribution of every per-point
-  quantity in expectation. `spread` takes one point from each part of the space the points
-  occupy before a second from any part, coarse to fine, which keeps sparse
-  regions in a small subset but gives them a larger share than they hold.
+  quantity in expectation. `spread` takes one point from each part of the
+  space the points occupy before a second from any part, coarse to fine,
+  which keeps sparse regions in a small subset but gives them a larger share
+  than they hold.
 - `seed=S`: the seed of either order. Default 0. The same input, options and
   seed give the same subset on every run and platform.
 
@@ -103,7 +104,7 @@ When the top-up takes 5% or more of the kept points, the step warns. On the
 ```
   [1/1] Select 124 points in random order (seed 0)
   Kept 202 of 1243 eligible points (78 for image coverage, 0 of 0 at infinity) and 4366 of 23432 observations
-  Warning: 78 of the 202 kept points (39%) were taken to give images their minimum observations. Those points lean toward long tracks, which shifts the subset's track lengths and reprojection errors away from the whole's; pass min_per_image=0 where the distribution matters.
+  Warning: 78 of the 202 kept points (39%) were taken to give images their minimum observations. Those points lean toward long tracks, which can shift the subset's track lengths and reprojection errors away from the whole's; pass min_per_image=0 where the distribution matters.
 ```
 
 When images have fewer observations of eligible points than `min_per_image`
