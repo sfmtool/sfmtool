@@ -870,10 +870,12 @@ fn a_moved_track_commits_its_surface_carried_by_the_reconstruction_rule() {
     }
 }
 
-/// A patch a masked fit measured, moved since only by a Fit or within its own
-/// square, starts its next masked fit from its own frame, the Grown Plane
-/// stage skipped; turned by hand, slid out of its own square, or carrying no
-/// measured surface, it runs the stage first.
+/// A patch carrying a measured surface in its own frame starts its next
+/// masked fit from that frame, the Grown Plane stage skipped: after a Fit, a
+/// slide within its own square, and a turn by hand that was committed and put
+/// on the bench again. Turned or slid out of its square on the bench and not
+/// committed, which leaves the surface stated against the frame before, or
+/// carrying no measured surface, it runs the stage first.
 #[test]
 fn a_measured_patch_a_fit_moved_starts_the_masked_fit_from_its_own_frame() {
     let scene = roof_scene();
@@ -936,6 +938,58 @@ fn a_measured_patch_a_fit_moved_starts_the_masked_fit_from_its_own_frame() {
             assert!(fit.grown_plane.is_some(), "{what}");
         }
     }
+
+    // A turn by hand, committed: the reconstruction states the surface in
+    // the turned frame, and the point put on the bench again continues from
+    // that frame, whatever produced its surface.
+    let (turned_far, _) = crate::bench::tilt_patch(
+        &turned,
+        &edited,
+        super::pairwise_flow_normal::tilted(frame.normal(), 20.0, 40.0),
+    )
+    .expect("a tilt");
+    // The turn drops the bitmap, which this value stores: a fit renders it.
+    let (turned_far, _) = crate::bench::fit(
+        &turned_far,
+        &edited,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &crate::bench::FitOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the turned track fits");
+    let (next, report) = crate::bench::commit(&edited, &turned_far).expect("written");
+    let reloaded = crate::bench::track_of_point(&next, report.point, None).expect("live");
+    let status = reloaded
+        .track()
+        .and_then(|p| p.patch_surface_in_frame())
+        .map(|s| s.status);
+    assert_eq!(status, Some(PatchSurfaceStatus::Measured));
+    let (_, report) = masked(&reloaded, &next, &scene);
+    let NormalEstimate::MaskedPlane(fit) = report.estimate else {
+        unreachable!("the masked-plane normal reports a masked-plane estimate")
+    };
+    assert_eq!(
+        fit.grown_plane_skipped,
+        Some(crate::bench::MaskedPlaneSkipReason::MeasuredSurface),
+        "committed turn: {fit}"
+    );
+    let from = degrees(
+        Vector3::from(fit.start_normal),
+        patch_frame_of(&reloaded).normal(),
+    );
+    assert!(
+        from.min(180.0 - from) < 1e-6,
+        "committed turn: started {from}° off"
+    );
+    let turned_by_hand = degrees(
+        patch_frame_of(&reloaded).normal(),
+        patch_frame_of(&turned).normal(),
+    );
+    assert!(
+        (turned_by_hand.min(180.0 - turned_by_hand) - 20.0).abs() < 0.5,
+        "the committed frame is the turned one: {turned_by_hand}°"
+    );
 }
 
 /// The visibility bits follow the observations: an observation turned `out`

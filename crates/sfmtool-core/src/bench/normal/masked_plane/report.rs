@@ -12,10 +12,11 @@ use super::super::grown_plane::GrownPlaneSequence;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MaskedPlaneStart {
     /// Grown Plane Normal first, at its options, and the masked fit from the
-    /// normal it leaves the patch at: the masked fit refines within about 10°
-    /// of its start, and Grown Plane brings a far start within that. Where
-    /// the patch is already where a masked fit left it, the Grown Plane stage
-    /// is skipped ([`MaskedPlaneFit::grown_plane_skipped`],
+    /// normal it leaves the patch at: the masked fit refines from its start,
+    /// usually within about 10° of it, and Grown Plane brings a far start
+    /// within that. Where a usable per-cell state is given, or the patch
+    /// carries a measured patch surface stated in its own frame, the Grown
+    /// Plane stage is skipped ([`MaskedPlaneFit::grown_plane_skipped`],
     /// [`MaskedPlaneSkipReason`]).
     #[default]
     GrownPlaneFirst,
@@ -24,18 +25,17 @@ pub enum MaskedPlaneStart {
 }
 
 /// Why the Grown Plane stage was skipped under
-/// [`MaskedPlaneStart::GrownPlaneFirst`]: the patch is already where a masked
-/// fit left it, and the stage, which brings a far start within the masked
-/// fit's reach, would only move it away.
+/// [`MaskedPlaneStart::GrownPlaneFirst`]: the masked fit continues from the
+/// patch's own frame, and the stage, which brings a far start within the
+/// masked fit's reach, would only move it away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaskedPlaneSkipReason {
     /// A per-cell state the step could use was given
     /// ([`MaskedPlaneWarmStart::Used`]).
     PerCellState,
-    /// The patch carries a measured patch surface, which only this step
-    /// states, stated against a frame of the patch's own normal whose centre
-    /// lies within the patch's own square: the patch has moved since only as
-    /// a Fit moves one, and has not been turned.
+    /// The patch carries a measured patch surface stated in its own frame
+    /// (the patch's normal, its centre within the patch's own square),
+    /// whatever produced it: the masked fit continues from that frame.
     MeasuredSurface,
 }
 

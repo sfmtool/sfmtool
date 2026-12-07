@@ -61,6 +61,16 @@ folded into the spec.
   settled (as the pairwise-flow normal says unstable), take the mean of the
   calls' answers, or stop turning once the step falls under the reported σ, is
   open.
+- **Drift of a continued masked fit.** A point holding a measured patch
+  surface continues from its own frame, with no Grown Plane stage, so run
+  after run the masked fit refines its last answer. Most runs move little,
+  but nothing bounds the chain: on the roof scene of the bench tests single
+  continued runs turned 14.6° to 22.7°, and on the kerry_park ground truth a
+  point at the edge of a tree against the sky turned 33° and then 52° over
+  two rounds of refit and masked plane. Whether such a run should fall back
+  to the Grown Plane stage (past some turn, at the round limit, at a
+  reversal, or where a fresh Grown Plane start reads back better), and how
+  that fits with keeping a committed hand turn, is open.
 - **Two member counts for one point.** On relief, masked fits started a few
   degrees apart on one patch can end on planes a degree or two apart whose
   member cells differ by a factor of two or more. The mask grows only through

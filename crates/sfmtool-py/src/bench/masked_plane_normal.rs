@@ -211,10 +211,10 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// stage under ``start="grown_plane"``: it belongs to the placement it was
 /// left at, which is a masked fit's answer, so pass it only for the track the
 /// call that returned it gave back. The stage is skipped too, with no state,
-/// on a track that carries a measured patch surface stated against a frame
-/// of the patch's own normal whose centre lies within the patch's own square:
-/// the patch is where a masked fit left it, moved since only as :func:`fit`
-/// moves one. Settings outside what the step takes are
+/// on a track that carries a measured patch surface stated in its own frame
+/// (the patch's normal, its centre within the patch's own square), whatever
+/// produced the surface: the masked fit continues from that frame, so a
+/// committed hand turn is kept rather than searched away. Settings outside what the step takes are
 /// refused before the photographs are decoded. ``images`` and the last four
 /// keywords are :func:`fit`'s, and set the reading the step ends with.
 ///

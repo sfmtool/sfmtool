@@ -1084,11 +1084,14 @@ or the normal, or an Undo or Redo to a version where the patch stands elsewhere,
 unused, and the press starts afresh. A Redo back onto the step's own version
 finds the frame again and uses the state. Closing or replacing the
 reconstruction forgets its states. The state is not part of any version and is
-not saved. On a node with patch surfaces, a press on a track that carries the
-measured surface a masked fit left skips the Grown Plane stage with no state,
-where the patch has not been turned since and its centre has stayed within its
-own square, as after *Fit*: the masked fit starts from the patch's frame and
-reads the cells afresh
+not saved. On a node with patch surfaces, a press on a track that carries a
+measured surface stated in the patch's own frame skips the Grown Plane stage
+with no state, whatever produced the surface: after *Fit*, which keeps the
+surface in the patch's frame, and on a point whose turn by hand was committed
+and that is put on the bench again, the masked fit starts from the patch's
+frame and reads the cells afresh. A turn or a slide out of the patch's square
+on the bench, not yet committed, leaves the surface stated against the frame
+before it, and the press runs the Grown Plane stage
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
 § "Why it is shaped this way").
 
