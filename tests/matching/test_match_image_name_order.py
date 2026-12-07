@@ -93,9 +93,9 @@ def test_sequential_pairs_neighbours_in_the_image_name_order(
     }
 
 
-def _pairwise(names: list[str], pairs: list[tuple[int, int]]) -> dict:
-    """A pairwise `.matches` dict over `names`, one match per pair, each
-    image with as many features as its index in `names` plus one."""
+def _pairwise(workspace: Path, names: list[str], pairs: list[tuple[int, int]]) -> dict:
+    """A pairwise `.matches` dict over `names`, one match per pair, for a
+    file written to a directory one level below `workspace`."""
     n = len(names)
     return {
         "metadata": {
@@ -105,7 +105,7 @@ def _pairwise(names: list[str], pairs: list[tuple[int, int]]) -> dict:
             "matching_tool_version": "0.2",
             "matching_options": {},
             "workspace": {
-                "absolute_path": "/tmp/workspace",
+                "absolute_path": str(workspace),
                 "relative_path": "..",
                 "contents": {
                     "feature_tool": "sfmtool",
@@ -136,10 +136,14 @@ def _pairwise(names: list[str], pairs: list[tuple[int, int]]) -> dict:
 
 
 def test_merge_lists_images_in_the_image_name_order(tmp_path):
-    a = tmp_path / "a.matches"
-    b = tmp_path / "b.matches"
-    write_matches(a, _pairwise(["f_10000.jpg", "f_9999.jpg"], [(0, 1)]))
-    write_matches(b, _pairwise(["f_1018.jpg", "f_9999.jpg"], [(0, 1)]))
+    """The workspace the inputs name is `tmp_path`, so on Windows it is on
+    the same drive as the output, which `--merge` needs to write the
+    output's relative path to it."""
+    (tmp_path / "matches").mkdir()
+    a = tmp_path / "matches" / "a.matches"
+    b = tmp_path / "matches" / "b.matches"
+    write_matches(a, _pairwise(tmp_path, ["f_10000.jpg", "f_9999.jpg"], [(0, 1)]))
+    write_matches(b, _pairwise(tmp_path, ["f_1018.jpg", "f_9999.jpg"], [(0, 1)]))
     out = tmp_path / "merged.matches"
     result = CliRunner().invoke(
         main, ["match", "--merge", str(a), str(b), "--output", str(out)]
@@ -151,6 +155,7 @@ def test_merge_lists_images_in_the_image_name_order(tmp_path):
         ("f_1018.jpg", "f_9999.jpg"),
         ("f_9999.jpg", "f_10000.jpg"),
     }
+    assert merged["metadata"]["workspace"]["relative_path"] == "."
 
 
 def _synthetic_db(path: Path, frames: list[list[str]]) -> None:
