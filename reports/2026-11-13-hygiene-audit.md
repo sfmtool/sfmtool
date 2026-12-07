@@ -360,6 +360,8 @@ Not flagged, read in full on 2026-11-13: `oriented_patch.rs` and `view_tile.rs` 
 - Effort: medium.
 - Risk: low — the Python and viewer call sites pass progress through.
 
+> _Status (2026-12-07): **Partially done** — #1386 gave `depth_layers` a `&Progress`, which `find.rs` passes, and passes the query's `progress` to each bench track's `upgrade_sightings`. Still open: the four sources `nearby_points`, `nearby_cluster_tracks`, `guided_matches` and `constellation_seeds` take no `&Progress` (`run_source` in `find.rs`), `constellation_seeds` calls `search_descriptors` with `Progress::none()`, and the `bench.find_nearby_tracks` binding passes `Progress::none()`. Checked on branch `fix-1207-06-track-at-pixel-progress`, which changes none of these._
+
 **Sort depth-layer members with `total_cmp`**
 - Location: `find.rs:871-876`.
 - Problem: the only `partial_cmp(..).unwrap_or(Ordering::Equal)` sort in `bench/`; the other 24 sorts there use `total_cmp`. A NaN `distance_px` makes the order depend on the input order.
