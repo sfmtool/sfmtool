@@ -712,9 +712,7 @@ class TestGrownPlaneNormal:
         # In entry order: each phase follows the phase it is inside, and
         # starts no earlier.
         for k, phase in enumerate(phases[1:], start=1):
-            parent = next(
-                p for p in reversed(phases[:k]) if p.depth + 1 == phase.depth
-            )
+            parent = next(p for p in reversed(phases[:k]) if p.depth + 1 == phase.depth)
             assert parent.start_s <= phase.start_s
         seq = report["estimate"]
         assert names.count("grown plane view") == len(seq["trace"])

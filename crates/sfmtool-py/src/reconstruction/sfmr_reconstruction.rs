@@ -319,10 +319,12 @@ impl PySfmrReconstruction {
     /// phase ``image readings`` when they are gathered, with a count of
     /// ``image`` that climbs toward the image count, and the phase
     /// ``keypoints`` when a ``sift_files`` reconstruction's inline keypoints
-    /// are read from its ``.sift`` files; cancelling it stops the save before
-    /// anything is written. Ctrl+C, or an exception ``on_event`` raises,
-    /// stops it at the next event reported from the calling thread and is
-    /// raised from it.
+    /// are read from its ``.sift`` files; cancelling it while those are read
+    /// stops the save, and nothing is written. Ctrl+C, or an exception
+    /// ``on_event`` raises, is answered at the next event reported from the
+    /// calling thread, as a phase is entered or left, and raised from the
+    /// save: one during the gather, whose images are read on the rayon pool,
+    /// is answered when the gather ends.
     ///
     /// Raises:
     ///     InterruptedError: ``progress`` was cancelled.
