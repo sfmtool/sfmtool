@@ -65,10 +65,9 @@ use crate::reconstruction::PatchSurfaceHeights;
 /// How to sample a photograph's pyramid when rendering a patch tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Sampler {
-    /// Plain bilinear from the full-resolution level: the cheapest tap, and
-    /// within ~1° of anisotropic on fronto-parallel pinhole views — but it
-    /// aliases on compressive warps (e.g. cross-scale views with one camera
-    /// much closer), which corrupts the score surface the refiners descend.
+    /// Plain bilinear from the full-resolution level: the cheapest tap, but
+    /// it aliases on compressive warps (e.g. cross-scale views with one camera
+    /// much closer).
     Bilinear,
     /// Single bilinear sample from the pyramid level nearest the warp's local
     /// compression (`round(log2(sigma_major))` per pixel, from the Jacobian
@@ -80,12 +79,10 @@ pub enum Sampler {
     /// Anisotropic sampling over the pyramid — the patch warp's Jacobian SVD picks
     /// the level from the minor axis and walks up to [`MAX_ANISOTROPY`] samples
     /// along the major axis, de-aliasing oblique / grazing views and keeping
-    /// the detail along their less compressed axis. With the AVX2 kernel a
-    /// patch tile costs 0.65 to 1.55 times what a `BilinearMip` one does, the
-    /// most on views compressed 10 times or more along one axis; the scalar path,
-    /// on a CPU without AVX2, 1.8 to 4 times as much, and the value+gradient
-    /// render the sub-pixel refiner reads, which is scalar everywhere, 2.8 to
-    /// 7 times. What the sampler rule picks for a view it moves.
+    /// the detail along their less compressed axis. Its cost against
+    /// `BilinearMip`, with and without the AVX2 kernel, is in
+    /// `specs/core/camera/image-warping.md` § "Cost, and the AVX2 kernel".
+    /// What the sampler rule picks for a view it moves.
     Anisotropic,
 }
 
@@ -151,20 +148,11 @@ pub fn bilinear_mip_level(sigma_major: f64) -> u32 {
 /// `l` the level [`bilinear_mip_level`] picks from `σ_major`.
 ///
 /// `singular_values` is `[σ_major, σ_minor]` of the patch grid's Jacobian, in
-/// photograph px per grid px. A minor axis that magnifies the photograph
-/// (`σ_minor < 1`) can only lose detail down to one photograph pixel, hence the
-/// floor at 1. `NaN` where either value is not a number, and infinite where
-/// `σ_major` is infinite and `σ_minor` is not.
-///
-/// `l` is not clamped to a pyramid's depth. Past `σ_major = 2^(K − 0.5)`, with
-/// `K` the top level of the pyramid a kernel reads, `BilinearMip` reads level
-/// `K`, so its loss along the minor axis is `2^K / max(σ_minor, 1)`, less than
-/// `L`, and it aliases along the major axis instead, by `σ_major / 2^K`. The
-/// rule reads `L` unclamped for two reasons. The anisotropic sampler is the
-/// better of the two there as well, since its samples along the major axis
-/// reduce that aliasing. And the depth differs between callers (the command
-/// line builds every level, SfM Explorer six), while the rule must choose the
-/// same sampler for the same observation in every kernel and caller.
+/// photograph px per grid px; `σ_minor` is floored at 1. `NaN` where either
+/// value is not a number, and infinite where `σ_major` is infinite and
+/// `σ_minor` is not. `l` is not clamped to a pyramid's depth; why, and why the
+/// floor: `specs/core/camera/image-warping.md` § "The footprint, and what
+/// `BilinearMip` loses".
 pub fn minor_axis_loss(singular_values: [f64; 2]) -> f64 {
     let [major, minor] = singular_values;
     if major.is_nan() || minor.is_nan() {
@@ -182,14 +170,8 @@ pub fn minor_axis_loss(singular_values: [f64; 2]) -> f64 {
 ///
 /// `singular_values` is `[σ_major, σ_minor]` of the patch grid's Jacobian at
 /// the tile's centre ([`patch_grid_jacobian`], [`singular_values_2x2`]), in
-/// photograph px per grid px.
-///
-/// - Below `σ_major = √2`, `BilinearMip` reads level 0 for both axes, so a
-///   view whose lower zoom is above about 0.71× loses nothing to it.
-/// - `L` is how much coarser the minor axis is read than it needs. It is above
-///   1 on a view facing the patch whenever `σ` is just under a level boundary
-///   (up to √2), so `threshold` should be above √2 to keep those views on
-///   `BilinearMip`.
+/// photograph px per grid px. Why the rule has these two tests:
+/// `specs/core/camera/image-warping.md` § "The rule".
 ///
 /// A value that is not a number (no Jacobian, a degenerate one) keeps
 /// `BilinearMip`.
@@ -325,14 +307,10 @@ impl SamplerChoice {
     /// frame it renders (an orthonormal one, a wider one, one shifted by a
     /// search) does not change that choice.
     ///
-    /// Each kernel passes the keypoint it starts from: the stored bitmap's render, the gates and
-    /// view selection's track views the stored keypoint, the bench and the
-    /// localizer the seed of the round, the sub-pixel refiner the seed the
-    /// localizer handed it, and view selection's candidates, which have no
-    /// keypoint, `None`. Moving the keypoint by a few pixels changes the
-    /// Jacobian by a small fraction, so two of these can choose differently
-    /// only for a view whose `L` lies that close to `a`, or whose `σ_major`
-    /// lies that close to a level boundary `2^(l + 0.5)`, where `L` doubles.
+    /// Each kernel passes the keypoint it starts from, so two kernels can
+    /// choose differently for one observation only near the rule's
+    /// boundaries: `specs/core/camera/image-warping.md` § "Choosing the
+    /// sampler per view", "Which keypoint".
     ///
     /// A render through a measured patch surface chooses with
     /// [`Self::for_observation_on_surface`] instead, so its choice is read

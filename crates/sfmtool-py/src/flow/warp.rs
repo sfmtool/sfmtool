@@ -339,7 +339,7 @@ impl PyWarpMap {
 
     /// Apply the warp map with anisotropic filtering.
     ///
-    /// Builds a Gaussian pyramid and takes multiple samples along the
+    /// Builds a box-filtered pyramid and takes multiple samples along the
     /// major axis of compression to reduce aliasing. Call this instead
     /// of remap_bilinear when undistorting fisheye images.
     ///
@@ -365,7 +365,8 @@ impl PyWarpMap {
     }
 }
 
-/// A Gaussian image pyramid for repeated anisotropic resampling.
+/// An image pyramid, each level a 2x2 box-filtered downsample of the one
+/// below, for repeated anisotropic resampling.
 ///
 /// Build it once from a source image, then resample many warp maps through it
 /// with :meth:`remap_aniso`. This avoids rebuilding the pyramid (an
@@ -384,7 +385,7 @@ pub struct PyImagePyramid {
 
 #[pymethods]
 impl PyImagePyramid {
-    /// Build a Gaussian pyramid from an image.
+    /// Build a pyramid from an image, down to about one pixel on its short side.
     ///
     /// Args:
     ///     image: Input image as HxWxC or HxW numpy uint8 array.

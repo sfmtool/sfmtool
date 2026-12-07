@@ -606,10 +606,12 @@ impl CameraModel {
     ///
     /// Returns `None` if the ray falls outside the model's valid domain:
     /// for perspective models, when the ray is not in front of the camera
-    /// (`rz >= 0`); for the polynomial fisheye family, only when the
-    /// distortion polynomial's representable range is exceeded.
-    /// [`CameraModel::EquidistantFisheye`] and
-    /// [`CameraModel::Equirectangular`] have no invalid domain and always
+    /// (`rz >= 0`) or its image-plane point lies past the distortion's
+    /// principal monotonic branch, where the forward map folds; for the
+    /// polynomial fisheye family and a live [`CameraModel::SfmtoolFisheye`]
+    /// spline, only where `θ_d` falls to zero or below at a positive `θ`.
+    /// [`CameraModel::EquidistantFisheye`], the two thin-prism fisheye models
+    /// and [`CameraModel::Equirectangular`] have no invalid domain and always
     /// return `Some`.
     pub fn distort_ray(&self, ray: [f64; 3]) -> Option<(f64, f64)> {
         // Canonical → optical frame: (rx, ry, rz) ← S · ray. Every branch
