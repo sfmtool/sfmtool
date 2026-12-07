@@ -183,7 +183,7 @@ def _run_matching(
 
         matches_data = read_colmap_db_matches(str(db_path), include_tvg=True)
 
-    # The Rust reader sorts images lexicographically from the DB.
+    # The Rust reader puts the images from the DB in the image name order.
     # Re-derive image_names, sift_paths, and image_paths in that order.
     rust_image_names = matches_data["image_names"]
     name_to_sift = {name: sp for name, sp in zip(image_names, sift_paths)}
