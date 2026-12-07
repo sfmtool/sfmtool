@@ -237,11 +237,13 @@ def embed_patches_command(
     """
     from .._embed_patches import embed_patches
     from .._photograph_cache_report import photograph_cache_lines
+    from .._progress import _StageEcho
     from .._sfmtool.patches import DEFAULT_ANISOTROPIC_THRESHOLD
     from .._sfmtool.reconstruction import SfmrReconstruction
     from .._workspace import require_version_2_workspace
     from ..patches import ImagePyramidSet
     from ..photographs import PhotographCache
+    from ..progress import Progress
     from ..xform._arg_parser import auto_output_path
 
     input_path = check_sfmr_path(input_path, "Input path")
@@ -306,7 +308,9 @@ def embed_patches_command(
             max_zncc_self_similarity_radius=max_zncc_self_similarity_radius,
             localize_search_strategy=localize_search_strategy,
             sampler=sampler,
-            progress=click.echo,
+            # Each stage's start and time taken, the round lines, and every
+            # 5 s how far the stage's kernel has got.
+            progress=Progress(on_event=_StageEcho(click.echo)),
         )
         for line in photograph_cache_lines(
             cache,

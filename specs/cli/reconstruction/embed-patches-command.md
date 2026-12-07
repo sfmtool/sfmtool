@@ -122,8 +122,8 @@ input track reshaped (expanded by vetting, trimmed by drops), not copied through
   refuses (fewer than two observations, among others) keep their frames. Only
   the turned frames are carried on: the reference, the bitmap, the colour and
   the readings the output stores are chosen and written by the later steps, as
-  below. With a `progress` sink each round prints how many normals it turned
-  and their mean agreement. The photometric normal search's options
+  below. Each round's normal step notes how many normals it turned and their
+  mean agreement, which the command prints after the step's time. The photometric normal search's options
   (`--obliquity-weight-power`, `--fronto-prior-weight`, `--refine-max-views`)
   are not options of this command. The grown plane was compared with the
   photometric search it replaced on the seoul_bull and kerry_park ground
@@ -336,13 +336,20 @@ which drives the Rust patch kernels through the `sfmtool._sfmtool` bindings.
   plus the `image_file_hashes_from_sift` / `image_file_hashes_from_images`
   identity-hash helpers (available standalone; the orchestration itself sources
   hashes from the embedded recon, not these).
-- `src/sfmtool/_progress.py` — the `_timed_step` and `_poll_count` progress
-  helpers the orchestration wraps each Rust pass in: `_poll_count` hands each
-  pass's binding a `sfmtool.progress.Progress` and prints, every 5 s, the
-  newest count it has collected (`patches` for view selection, the localizer
-  and the sub-pixel refinement, `points` for the normal refinement) as
-  `    50/280 patches (17%)`. Each of those bindings runs on a thread of its
-  own, so Ctrl-C stops the run within about 50 ms.
+- `src/sfmtool/_progress.py` — `_StageEcho`, the `on_event` handler of the
+  `sfmtool.progress.Progress` the command passes `embed_patches`
+  ([python-progress.md](../../python-progress.md)). `embed_patches` runs each
+  stage in a phase of that `Progress`, named as the command prints it
+  (`round 1/2: selecting views (280 pts)`), passes the phase to the stage's
+  binding, and reports each round's summary, its grazing drop and the
+  self-similarity cull as info messages. The handler prints a stage's name
+  and `...` as it starts, `    ...done (1.2s)` and its note when it ends,
+  each message, and, every 5 s while the stage runs, the newest count of the
+  first unit the stage's binding counts (`patches` for view selection, the
+  localizer and the sub-pixel refinement, `points` for the normal
+  refinement) as `    50/280 patches (17%)`. With an `on_event` handler each
+  of those bindings runs on a thread of its own, so Ctrl-C stops the run
+  within about 50 ms.
 
 ## Non-goals
 

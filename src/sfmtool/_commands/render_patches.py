@@ -158,8 +158,14 @@ def render_patches_command(
         click.echo(f"  Images: {recon.image_count}")
         click.echo(f"  3D points: {recon.point_count}")
 
-        def _progress(name: str, n: int, path: Path) -> None:
-            click.echo(f"  {name}: {n} patches -> {path.name}")
+        from ..progress import Event, Progress
+
+        def echo_image(event: Event) -> None:
+            """Print each image as its file is written: the phase
+            ``render_patches`` opens for it, with its note."""
+            match event:
+                case Event.Leave(phase=name, depth=0, note=str(note)):
+                    click.echo(f"  {name}: {note}")
 
         results = render_patches(
             recon,
@@ -174,7 +180,7 @@ def render_patches_command(
             upscale=upscale,
             backface_cull=backface_cull,
             image_filter=image_filter or None,
-            progress=_progress,
+            progress=Progress(on_event=echo_image),
         )
     except PatchRenderError as e:
         raise click.UsageError(str(e))
