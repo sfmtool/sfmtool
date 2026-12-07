@@ -43,6 +43,15 @@ the dock clears `hovered_point` (`dock.rs:1228`) and the row disappears as the
 pointer reaches it. Either the row keeps the hover it shows while the pointer
 is over it, or the row goes.
 
+> _Status (2026-12-07): **Done** — the row is gone. Keeping it could not
+> work under G6: the tree clears the point hover as the pointer enters the
+> panel, before the pointer reaches the row, and keeping a hover the tree does
+> not produce would break G6. The Points group now shows only the `selected:`
+> row, `SceneGraphResponse` no longer carries a point hover (the dock clears
+> it while the tree has the pointer), `scene-graph.md` says why there is no
+> hover row, and `track-table.md` no longer says the Scene tree sets the point
+> hover, branch `fix-1207-02-hovered-row-click`._
+
 ### 2. A hover does not clear the image hover it does not produce
 
 G6: the panel under the pointer sets the hover it produces and clears the
