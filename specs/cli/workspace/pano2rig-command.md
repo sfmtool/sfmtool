@@ -27,7 +27,10 @@ sfm pano2rig <INPUT_DIR> --output <OUTPUT_DIR> [OPTIONS...]
 ## Output Structure
 
 Each face gets its own subdirectory, and the faces of one panorama share a frame
-index — the panorama's position in sorted order — so they pair up into rig frames:
+index — the panorama's position in the
+[image name order](../../formats/archive-io-crate.md#image-name-order) of the
+file names, so `pano_10000.jpg` follows `pano_9999.jpg` — so they pair up into
+rig frames:
 
 ```
 output_dir/

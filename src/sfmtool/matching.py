@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Descriptor matching, sweep matching (one-way, mutual and polar),
-track-cluster matching and cluster covisibility: `match_image_pair`,
+track-cluster matching, cluster covisibility and the image pairs of
+sequential matching: `match_image_pair`, `sequential_image_pairs`,
 `background_floor_clusters`, `clusters_to_pair_matches`,
 `ClusterCovisibility` and the functions beside them.
 

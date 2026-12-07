@@ -158,11 +158,7 @@ def _run_matching(
         if matching_method == "exhaustive":
             pycolmap.match_exhaustive(db_path)
         elif matching_method == "sequential":
-            pairing_options = pycolmap.SequentialPairingOptions(
-                overlap=sequential_overlap,
-                quadratic_overlap=True,
-            )
-            pycolmap.match_sequential(db_path, pairing_options=pairing_options)
+            _match_sequential(db_path, Path(tmpdir), sequential_overlap)
         elif matching_method == "flow":
             _run_flow_matching(
                 image_paths,
@@ -419,6 +415,62 @@ def _generate_output_path(
     filename = "-".join(parts) + stem_suffix + ".matches"
 
     return base_dir / filename
+
+
+def _match_sequential(db_path: Path, work_dir: Path, overlap: int) -> None:
+    """Match the sequential image pairs of the database at `db_path`, with
+    the frames in the image name order, and verify them.
+
+    The pairs are `sequential_image_pairs` of the database's frames, a rig
+    frame holding one image per sensor and every other image its own frame,
+    with quadratic overlap: the pairs COLMAP's sequential matcher makes, over
+    the image name order rather than its plain name order, which pairs
+    `frame_10000.jpg` beside `frame_1018.jpg`. COLMAP matches and verifies
+    them from a pair list written to `work_dir`, with its default options.
+
+    COLMAP reads that list as two names to a line separated by a space, and
+    skips a line whose names it does not hold, so while it runs each image
+    is named by its ID, and its own name is put back after.
+    """
+    import pycolmap
+
+    from ..matching import sequential_image_pairs
+
+    with pycolmap.Database.open(db_path) as db:
+        images = db.read_all_images()
+
+    names = [img.name for img in images]
+    # Each image's frame, an image of no frame being its own; the frames in
+    # the order of their first image in the image name order.
+    invalid_frame_id = 0xFFFFFFFF
+    frames: dict[object, list[int]] = {}
+    for i in image_name_order(names):
+        frame_id = images[i].frame_id
+        key = ("image", i) if frame_id == invalid_frame_id else ("frame", frame_id)
+        frames.setdefault(key, []).append(i)
+
+    pairs = sequential_image_pairs(
+        list(frames.values()), overlap=overlap, quadratic_overlap=True
+    )
+    id_names = [f"image-{img.image_id}" for img in images]
+    pairs_path = work_dir / "sequential_pairs.txt"
+    with open(pairs_path, "w", encoding="utf-8") as f:
+        for a, b in pairs:
+            f.write(f"{id_names[a]} {id_names[b]}\n")
+
+    def name_images(new_names):
+        with pycolmap.Database.open(db_path) as db:
+            for image, name in zip(images, new_names):
+                image.name = name
+                db.update_image(image)
+
+    name_images(id_names)
+    try:
+        pairing_options = pycolmap.ImportedPairingOptions()
+        pairing_options.match_list_path = str(pairs_path)
+        pycolmap.match_image_pairs(db_path, pairing_options=pairing_options)
+    finally:
+        name_images(names)
 
 
 def _run_flow_matching(

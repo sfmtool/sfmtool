@@ -153,7 +153,7 @@ two-view geometries.
 `--exhaustive`, `--sequential`, `--flow` and `--derive-pairs` verify their
 matches with COLMAP's two-view geometry estimation, run with the default
 `pycolmap.TwoViewGeometryOptions()`. `--exhaustive` and `--sequential` get it
-from `pycolmap.match_exhaustive` / `pycolmap.match_sequential`; `--flow` and
+from `pycolmap.match_exhaustive` / `pycolmap.match_image_pairs`; `--flow` and
 `--derive-pairs` write their candidate matches into the database and call
 `pycolmap.verify_matches` on the matched pairs. sfmtool sets none of the
 verification options, so the models (fundamental, essential and homography
@@ -198,6 +198,33 @@ to that model and the refit camera is used in its place, with one report line pe
 error naming the camera when the fit is refused, exactly as
 [solve-command.md § Camera Intrinsics](../reconstruction/solve-command.md#camera-intrinsics)
 describes.
+
+## Sequential Matching
+
+`--sequential` matches each image with its neighbours in the
+[image name order](../../formats/archive-io-crate.md#image-name-order), so a
+video's frames are matched along their sequence even when their numbers
+outgrow their zero padding. The pairs are `sequential_image_pairs`
+([sequential.rs](../../../crates/sfmtool-core/src/features/feature_match/sequential.rs))
+over the frames of the database: a rig frame of a multi-sensor `.camrig` is
+one frame holding its images, and every other image is a frame of its own,
+the frames in the order of their first image. Every two images of one frame
+are a pair, and every image of a frame pairs with every image of the frames
+`1, 2, 4, …, 2^(N-1)` places after it, for `--sequential-overlap N`. COLMAP
+matches and verifies those pairs (`pycolmap.match_image_pairs`, from a pair
+list), with its default matching and verification options.
+
+These are the pairs COLMAP's own sequential matcher makes with
+`quadratic_overlap` and rig images expanded. sfmtool does not call that
+matcher because it orders images by plain name order, which pairs
+`frame_10000.jpg` beside `frame_1018.jpg`; on names whose plain order is the
+image name order the two give the same pairs, which
+[test_match_image_name_order.py](../../../tests/matching/test_match_image_name_order.py)
+checks against COLMAP's matcher. COLMAP reads the pair list one pair per line,
+the two names separated by a space, and skips a line naming an image it does
+not hold, so while it matches, each image in the database is named by its ID
+(`image-<id>`) and its own name is put back afterwards: a name holding a space
+is matched like any other.
 
 ## Cluster Matching
 

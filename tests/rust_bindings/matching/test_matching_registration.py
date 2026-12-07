@@ -28,6 +28,8 @@ _EXPECTED = (
     # image.rs
     "match_image_pair",
     "match_image_pairs_batch",
+    # sequential.rs
+    "sequential_image_pairs",
     # sweep.rs
     "match_one_way_sweep",
     "match_one_way_sweep_geometric",

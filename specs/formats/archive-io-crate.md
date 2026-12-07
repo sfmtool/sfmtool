@@ -275,7 +275,9 @@ The **image name order** is the order of every list of image names that sfmtool
 sorts by name and then indexes: the images of a reconstruction read from a
 COLMAP binary model or a `pycolmap.Reconstruction`, the images of a `.matches`
 file read from a COLMAP database, written by `sfm match --cluster` or by
-`sfm match --merge`, and the sequence `sfm match --flow` runs along. It keeps a
+`sfm match --merge`, the sequence `sfm match --flow` runs along, the
+neighbours `sfm match --sequential` pairs, and the frame numbers `sfm pano2rig`
+gives panoramas. It keeps a
 video's frames in sequence when their numbers outgrow the zero padding of their
 names, which plain name order does not: `frame_9999.jpg`, `frame_10000.jpg`
 and `frame_10166.jpg` come in that order, where plain order puts

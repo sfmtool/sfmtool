@@ -131,14 +131,18 @@ def default_face_size(pano_width: int) -> int:
 def find_panorama_images(input_dir: Path) -> list[Path]:
     """Find panorama images in a directory.
 
-    Looks for common image extensions and returns them sorted by name.
+    Looks for common image extensions and returns them in the image name
+    order of their file names (`sfmtool.workspace.image_name_order`), so
+    panoramas numbered past their zero padding keep their sequence and the
+    frame numbers `convert_panoramas` gives them follow it.
     """
+    from ..workspace import image_name_order
+
     extensions = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"}
-    images = []
-    for p in sorted(input_dir.iterdir()):
-        if p.is_file() and p.suffix.lower() in extensions:
-            images.append(p)
-    return images
+    images = [
+        p for p in input_dir.iterdir() if p.is_file() and p.suffix.lower() in extensions
+    ]
+    return [images[i] for i in image_name_order([p.name for p in images])]
 
 
 def convert_panoramas(

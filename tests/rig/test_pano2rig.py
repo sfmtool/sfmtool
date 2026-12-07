@@ -143,6 +143,21 @@ class TestFindPanoramaImages:
         assert images[0].name == "pano_01.jpg"
         assert images[1].name == "pano_02.png"
 
+    def test_numbers_past_their_padding_keep_their_sequence(self, tmp_path):
+        """Panoramas are in the image name order, so `pano_10000.jpg` comes
+        after `pano_9999.jpg` and gets the later frame number; plain name
+        order would put it before `pano_1018.jpg`."""
+        names = ["pano_10000.jpg", "pano_1018.jpg", "pano_9999.jpg", "cover.jpg"]
+        for name in names:
+            (tmp_path / name).write_bytes(b"fake")
+        images = find_panorama_images(tmp_path)
+        assert [p.name for p in images] == [
+            "cover.jpg",
+            "pano_1018.jpg",
+            "pano_9999.jpg",
+            "pano_10000.jpg",
+        ]
+
     def test_empty_dir(self, tmp_path):
         images = find_panorama_images(tmp_path)
         assert len(images) == 0
