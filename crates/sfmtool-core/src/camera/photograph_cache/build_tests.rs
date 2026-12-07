@@ -1073,3 +1073,49 @@ fn a_cancelled_build_mipmaps_makes_nothing() {
     assert_eq!(cache.stats().mipmaps_made, 0);
     assert!(ws.mipmap_files().is_empty());
 }
+
+/// `get_many`'s counts of `images` and its values `mipmaps_made` arrive in
+/// order whichever worker answers first: a sink that holds an earlier one
+/// longer than a later one, as a slow sink on a busy machine might, still
+/// records each in order, since each is counted and reported under a lock.
+/// Four photographs whose mipmaps are missing, made in one group on four
+/// workers.
+#[test]
+fn get_many_reports_its_counts_and_mipmaps_made_in_order() {
+    let ws = Workspace::new();
+    let paths: Vec<PathBuf> = (0..4)
+        .map(|i| ws.photograph(&format!("{i}.jpg"), &readable_jpeg()))
+        .collect();
+    let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    let counts = Mutex::new(Vec::new());
+    let made = Mutex::new(Vec::new());
+    // The first of each waits longest before it is recorded, so one reported
+    // beside it without the lock would be recorded first.
+    let wait = |n: u64| std::thread::sleep(Duration::from_millis(10 * (4 - n.min(4))));
+    let sink = |event: Event<'_>| match event {
+        Event::Count { done, .. } => {
+            wait(done);
+            counts.lock().unwrap().push(done);
+        }
+        Event::Value {
+            name: "mipmaps_made",
+            value,
+        } => {
+            wait(value as u64);
+            made.lock().unwrap().push(value as u64);
+        }
+        _ => {}
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap();
+    let cache = cache_of(GIB);
+    let (found, tally) = pool
+        .install(|| cache.get_many(&refs, &Progress::to(&sink)))
+        .unwrap();
+    assert!(found.iter().all(Option::is_some));
+    assert_eq!(tally.mipmaps_made, 4);
+    assert_eq!(counts.into_inner().unwrap(), [1, 2, 3, 4]);
+    assert_eq!(made.into_inner().unwrap(), [1, 2, 3, 4]);
+}

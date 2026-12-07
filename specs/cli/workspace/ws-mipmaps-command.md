@@ -352,7 +352,9 @@ is, so the check lists exactly what a prune of the same paths would delete.
 [check/tests.rs](../../../crates/sfmtool-core/src/camera/mipmap/check/tests.rs)
 checks a current, a missing, a stale and an in-core photograph and a deleted one in
 one call, writing nothing; a mipmap made at another quality as missing and a
-workspace without the object as in core; and a cancelled check.
+workspace without the object as in core; a cancelled check; and the counts
+of `images` arriving in order from four workers through a sink that holds an
+earlier count longer than a later one.
 [prune/tests.rs](../../../crates/sfmtool-core/src/camera/mipmap/prune/tests.rs)
 builds a workspace holding every kind of orphan (a deleted photograph's
 files, a changed photograph's, another quality, a level past the coarsest, a

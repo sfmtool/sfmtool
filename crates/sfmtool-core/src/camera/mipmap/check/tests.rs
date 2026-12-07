@@ -5,6 +5,7 @@
 //! workspace whose `mipmap_options` sets a threshold of 64, with tiles of 32.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use super::*;
 use crate::camera::image::ImageU8;
@@ -109,4 +110,38 @@ fn a_cancelled_check_answers_cancelled() {
         check_mipmaps(&[photograph.as_path()], TILE, &progress),
         Err(Cancelled)
     ));
+}
+
+/// The `images` counts arrive in order whichever worker checks a photograph
+/// first: a sink that holds an earlier count longer than a later one, as a
+/// slow sink on a busy machine might, still records them in order, since the
+/// check counts and reports under one lock. Eight small photographs, read no
+/// further than their headers, on four workers.
+#[test]
+fn the_counts_of_images_arrive_in_order_from_parallel_workers() {
+    let ws = TestWorkspace::new(Some(95));
+    let png = encode_png(&synthetic_rgb(60, 40));
+    let paths: Vec<PathBuf> = (0..8)
+        .map(|i| ws.write(&format!("images/{i}.png"), &png))
+        .collect();
+    let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: crate::progress::Event<'_>| {
+        if let crate::progress::Event::Count { done, .. } = event {
+            // The first counts wait longest before they are recorded, so a
+            // count reported beside one of them without the lock would be
+            // recorded first.
+            std::thread::sleep(std::time::Duration::from_millis(5 * (8 - done)));
+            counts.lock().unwrap().push(done);
+        }
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap();
+    let report = pool
+        .install(|| check_mipmaps(&paths, TILE, &Progress::to(&sink)))
+        .unwrap();
+    assert_eq!(report.in_core.len(), 8);
+    assert_eq!(counts.into_inner().unwrap(), (1..=8).collect::<Vec<u64>>());
 }

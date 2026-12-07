@@ -708,7 +708,8 @@ on the grown plane normal's synthetic textured plane seen from six views out to
 - **A point with one observation** is refused with `TooFewObservations` and
   comes back as it was.
 - **The run's stages** are `refine normals` and `write back`, and the count
-  reaches every point; **cancel** before the loop and part way through returns
+  reaches every point, arriving in order from three workers through a sink
+  that holds an earlier count longer than a later one; **cancel** before the loop and part way through returns
   `Cancelled` and leaves the input untouched.
 - **One thread and the default pool** give the same value.
 - **The refusals**: `sift_files`, no frames, no posed image, too few views, an

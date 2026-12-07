@@ -586,3 +586,59 @@ fn a_measured_point_whose_reference_does_not_see_its_centre_keeps_its_colour() {
     );
     assert_eq!(set.points[p].color, had);
 }
+
+/// The `patches` counts arrive in order whichever worker finishes a patch
+/// first: a sink that holds an earlier count longer than a later one, as a
+/// slow sink on a busy machine might, still records them in order, since the
+/// read reports through `PatchCounter`, which reports under its lock. Eight
+/// patches of the ground truth, read without bitmaps, on four workers.
+#[test]
+fn the_counts_of_patches_arrive_in_order_from_parallel_workers() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+        "../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v01.sfmr",
+    );
+    let recon = SfmrReconstruction::load(&path, &Progress::none()).unwrap();
+    let photographs = Photographs::of(&recon);
+    let views: Vec<Option<ProjectedImage<'_>>> =
+        photographs.views().into_iter().map(Some).collect();
+    let whole = PatchCloud::from_stored_patch_frames(&recon)
+        .unwrap()
+        .unwrap();
+    let cloud = PatchCloud {
+        patches: whole.patches[..8].to_vec(),
+        point_indexes: whole.point_indexes[..8].to_vec(),
+    };
+    let counts = std::sync::Mutex::new(Vec::new());
+    let sink = |event: crate::progress::Event<'_>| {
+        if let crate::progress::Event::Count { done, .. } = event {
+            // The first counts wait longest before they are recorded, so a
+            // count reported beside one of them without the lock would be
+            // recorded first.
+            std::thread::sleep(std::time::Duration::from_millis(5 * (8 - done)));
+            counts.lock().unwrap().push(done);
+        }
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap();
+    pool.install(|| {
+        read_cloud_observations(
+            &cloud,
+            &recon,
+            &views,
+            test_pool(),
+            R,
+            SamplerChoice::per_view(),
+            None,
+            &Progress::to(&sink),
+        )
+    })
+    .unwrap();
+    let counts = counts.into_inner().unwrap();
+    assert!(
+        counts.windows(2).all(|w| w[0] < w[1]),
+        "counts out of order: {counts:?}"
+    );
+    assert_eq!(counts.last(), Some(&8));
+}
