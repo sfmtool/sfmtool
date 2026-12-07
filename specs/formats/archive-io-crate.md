@@ -277,12 +277,11 @@ COLMAP binary model or a `pycolmap.Reconstruction`, the images of a `.matches`
 file read from a COLMAP database, written by `sfm match --cluster` or by
 `sfm match --merge`, the sequence `sfm match --flow` runs along, the
 neighbours `sfm match --sequential` pairs, and the frame numbers `sfm pano2rig`
-gives panoramas. It keeps a
-video's frames in sequence when their numbers outgrow the zero padding of their
-names, which plain name order does not: `frame_9999.jpg`, `frame_10000.jpg`
-and `frame_10166.jpg` come in that order, where plain order puts
-`frame_10000.jpg` and `frame_10166.jpg` before `frame_1018.jpg` and
-`frame_9999.jpg`.
+gives panoramas. It keeps a video's frames in sequence when their numbers
+outgrow the zero padding of their names, which plain name order does not:
+`frame_9999.jpg`, `frame_10000.jpg` and `frame_10166.jpg` come in that order,
+where plain order puts `frame_10000.jpg` and `frame_10166.jpg` before
+`frame_1018.jpg` and `frame_9999.jpg`.
 
 `compare_image_names` compares two names and `image_name_order` returns the
 indexes of a list of names in the order, as `argsort` does. A name splits into
