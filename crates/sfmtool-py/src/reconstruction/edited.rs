@@ -793,7 +793,7 @@ impl PyEditedReconstruction {
     ///         below this says nothing (default 1.0): a feature that projects
     ///         to a fraction of a pixel is a collapsed measurement.
     ///     min_observations: Surviving observations a point needs to be kept
-    ///         (default 2).
+    ///         (default 2, and at least 1).
     ///
     /// Returns:
     ///     ``(EditedReconstruction, report)``. The report carries ``changed``,

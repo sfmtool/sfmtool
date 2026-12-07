@@ -43,7 +43,7 @@ def test_the_keys_reach_the_step():
         ("ratio", "expected key=value"),
         ("ratio=lots", "Invalid value for --prune-covered-observations key 'ratio'"),
         ("ratio=2,ratio=3", "Duplicate --prune-covered-observations key 'ratio'"),
-        ("min_observations=-1", "min_observations must be >= 0, got -1"),
+        ("min_observations=-1", "min_observations must not be negative, got -1"),
     ],
 )
 def test_a_bad_value_is_a_usage_error(value, message):
@@ -98,8 +98,22 @@ def test_the_command_writes_what_the_binding_gives(
     )
 
 
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (
+            "footprint_fraction=0",
+            "the footprint fraction must be finite and above zero, and 0 is not",
+        ),
+        (
+            "min_observations=0",
+            "the minimum observations a point keeps must be at least 1, and 0 "
+            "would keep points with no observation",
+        ),
+    ],
+)
 def test_a_refused_value_fails_with_the_operations_message(
-    seoul_bull_ground_truth_sfmr, tmp_path
+    seoul_bull_ground_truth_sfmr, tmp_path, value, message
 ):
     out_path = tmp_path / "pruned.sfmr"
     result = CliRunner().invoke(
@@ -109,11 +123,11 @@ def test_a_refused_value_fails_with_the_operations_message(
             str(seoul_bull_ground_truth_sfmr),
             str(out_path),
             "--prune-covered-observations",
-            "footprint_fraction=0",
+            value,
         ],
     )
     assert result.exit_code != 0
-    assert "the footprint fraction must be finite and above zero" in result.output
+    assert f"Error: {message}" in result.output
     assert not out_path.exists()
 
 

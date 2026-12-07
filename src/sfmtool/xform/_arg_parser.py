@@ -629,7 +629,8 @@ def parse_prune_covered_params(param: str) -> PruneCoveredObservationsTransform:
 
     An empty string takes the binding's defaults. A negative
     ``min_observations``, which the binding's unsigned count could not take,
-    is a usage error here, naming the value.
+    is a usage error here, naming the value; a minimum of 0 reaches the
+    operation, which refuses it.
     """
     kwargs = _parse_kv_params(
         param, "--prune-covered-observations", _PRUNE_COVERED_KEYS
@@ -637,7 +638,7 @@ def parse_prune_covered_params(param: str) -> PruneCoveredObservationsTransform:
     least = kwargs.get("min_observations")
     if least is not None and least < 0:
         raise click.UsageError(
-            f"--prune-covered-observations min_observations must be >= 0, got {least}"
+            f"--prune-covered-observations min_observations must not be negative, got {least}"
         )
     return PruneCoveredObservationsTransform(**kwargs)
 

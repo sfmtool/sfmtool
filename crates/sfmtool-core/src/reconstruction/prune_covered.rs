@@ -52,7 +52,8 @@ pub struct PruneCoveredOptions {
     /// feature that projects to a fraction of a pixel is a collapsed
     /// measurement rather than finer evidence.
     pub min_fine_radius_px: f64,
-    /// How many surviving observations a point needs to be kept.
+    /// How many surviving observations a point needs to be kept. At least 1:
+    /// a point kept with none is not a point a reconstruction can hold.
     pub min_observations: usize,
 }
 
@@ -80,6 +81,9 @@ pub enum PruneCoveredError {
     NoPosedImages,
     /// The footprint fraction is not a usable multiple of the projected radius.
     BadFootprintFraction(f64),
+    /// The minimum a point keeps is 0, which would keep points with no
+    /// observation.
+    ZeroMinObservations,
     /// The rule refused the rows built for it.
     Rule(CoveredByFinerError),
     /// The caller asked the prune to stop, and it did, so there is no value to
@@ -106,6 +110,11 @@ impl std::fmt::Display for PruneCoveredError {
             Self::BadFootprintFraction(fraction) => write!(
                 f,
                 "the footprint fraction must be finite and above zero, and {fraction} is not"
+            ),
+            Self::ZeroMinObservations => write!(
+                f,
+                "the minimum observations a point keeps must be at least 1, and 0 would keep \
+                 points with no observation"
             ),
             Self::Rule(e) => write!(f, "{e}"),
             Self::Cancelled => write!(
@@ -269,6 +278,9 @@ pub fn prune_covered_observations(
         return Err(PruneCoveredError::BadFootprintFraction(
             options.footprint_fraction,
         ));
+    }
+    if options.min_observations == 0 {
+        return Err(PruneCoveredError::ZeroMinObservations);
     }
     // Measuring the footprints is one projection per observation and the write
     // is one pass over every column; the rule between them is the enumeration,

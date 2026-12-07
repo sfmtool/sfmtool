@@ -28,7 +28,7 @@ The value is optional; with none the step takes every default.
 | `footprint_fraction` | `0.5` | The share of an observation's projected patch radius within which another observation counts as covered by it. Finite and above 0. |
 | `ratio` | `2.0` | How many times finer the covering observation's projected radius must be. |
 | `min_fine_radius_px` | `1.0` | A covering observation whose projected radius is below this, in pixels, covers nothing: a patch that projects to a fraction of a pixel is a collapsed measurement. |
-| `min_observations` | `2` | The fewest observations a point keeps and stays; a point left with fewer is dropped with its observations. At least 0. |
+| `min_observations` | `2` | The fewest observations a point keeps and stays; a point left with fewer is dropped with its observations. At least 1. |
 
 The projected radius is read off the point's patch frame, so the step needs
 patch frames. Run it on an `embedded_patches` reconstruction, or after
@@ -42,12 +42,13 @@ value there
 
 A key other than the four, a malformed token, a repeated key, a value that does
 not parse and a negative `min_observations` are usage errors before the
-reconstruction is loaded. A value the operation refuses, such as a
-`footprint_fraction` of 0, fails when the step runs, with the operation's
-message:
+reconstruction is loaded. A value the operation refuses, a `footprint_fraction`
+that is not finite and above 0 or a `min_observations` of 0, fails when the
+step runs, with the operation's message, and writes nothing:
 
 ```
 Error: the footprint fraction must be finite and above zero, and 0 is not
+Error: the minimum observations a point keeps must be at least 1, and 0 would keep points with no observation
 ```
 
 A point the reconstruction ranges or holds keeps every observation, and still
@@ -91,6 +92,7 @@ non-zero. A prune that retires nothing writes the reconstruction unchanged.
 [tests/xform/test_prune_covered_observations.py](../../../../tests/xform/test_prune_covered_observations.py)
 checks that every key reaches the step and that a bare option takes the
 defaults, that each bad value is a usage error, that the command writes the
-reconstruction the binding gives for the same options, that a refused value
-fails with the operation's message and writes nothing, and that a
+reconstruction the binding gives for the same options, that a refused
+`footprint_fraction` and a `min_observations` of 0 each fail with the
+operation's message and write nothing, and that a
 reconstruction without patch frames is refused.
