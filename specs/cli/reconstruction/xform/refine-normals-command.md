@@ -220,11 +220,13 @@ machine.
 
 ## Progress and Ctrl-C
 
-While the run goes, `_poll_progress` (in
+While the run goes, `_poll_count` (in
 [_progress.py](../../../../src/sfmtool/_progress.py), the poller
-`sfm embed-patches` uses) reads the `ProgressCounter` the transform hands the
-binding every 5 s and prints how many of the points it has counted, those at
-infinity included, in that helper's words:
+`sfm embed-patches` uses for its normal refinement) reads the newest count of
+`points` the `sfmtool.progress.Progress` the transform hands the binding has
+collected every 5 s and prints how many of the points it has counted, those
+at infinity included, in the words of `_poll_progress`, the poller of the
+other rounds:
 
 ```
     50/280 patches (17%)

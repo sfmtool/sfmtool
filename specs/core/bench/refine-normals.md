@@ -634,10 +634,12 @@ finished
 a run cancelled otherwise raises `InterruptedError`. So Ctrl-C stops
 `sfm xform --refine-normals`, the rounds of `sfm embed-patches` and the
 refinement of `inspect --strips` and `compare --strips`.
-`progress`, an `sfmtool.ProgressCounter`, is set from the `refine normals`
-stage's count, so it climbs to that stage's `n` (§ "Stages and progress"):
-the points listed, each counted once, or every point, those at infinity
-included.
+`progress`, a `sfmtool.progress.Progress`, receives the run's events: the
+`refine normals` stage's count of `points` climbs, never backwards, to that
+stage's `n` (§ "Stages and progress"): the points listed, each counted once,
+or every point, those at infinity included. The run goes through
+`progress::run` with `Watch::Polled`, so the handlers run every 50 ms with or
+without a `Progress`.
 
 `method` names the step: `"grown_plane"` (the default), `"pairwise_flow"` or
 `"masked_plane"`, the `kind` each step's report gives its estimate. With
@@ -706,7 +708,8 @@ on the grown plane normal's synthetic textured plane seen from six views out to
 - **A point with one observation** is refused with `TooFewObservations` and
   comes back as it was.
 - **The run's stages** are `refine normals` and `write back`, and the count
-  reaches every point; **cancel** before the loop and part way through returns
+  reaches every point, arriving in order from three workers through a sink
+  that holds an earlier count longer than a later one; **cancel** before the loop and part way through returns
   `Cancelled` and leaves the input untouched.
 - **One thread and the default pool** give the same value.
 - **The refusals**: `sift_files`, no frames, no posed image, too few views, an

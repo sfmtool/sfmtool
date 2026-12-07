@@ -13,7 +13,7 @@ removes no point and moves no centre and no keypoint. See
 
 import math
 
-from .._progress import _poll_progress
+from .._progress import _poll_count
 from .._sfmtool.bench import REFINE_NORMALS_METHODS
 from .._sfmtool.reconstruction import SfmrReconstruction
 
@@ -61,13 +61,13 @@ class RefineNormalsTransform:
             f"  Refining the normals of {recon.point_count} points "
             f"across {recon.image_count} images..."
         )
-        # The run echoes its count every few seconds, and Ctrl-C stops it: the
-        # binding runs Python's signal handlers while it waits, and raises
-        # their KeyboardInterrupt.
+        # The run echoes its count of points every few seconds, and Ctrl-C
+        # stops it: the binding runs Python's signal handlers while it waits,
+        # and raises their KeyboardInterrupt.
         try:
-            with _poll_progress(print, recon.point_count) as counter:
+            with _poll_count(print, recon.point_count, unit="points") as progress:
                 out, report = refine_normals(
-                    recon, images, method=self.method, progress=counter
+                    recon, images, method=self.method, progress=progress
                 )
         except ValueError as e:
             raise ValueError(f"--refine-normals: {e}") from e

@@ -3,7 +3,7 @@
 
 """`sfmtool.reconstruction.DemoScene`: the scene the binding renders is the
 Rust one, its workspace is one the CLI reads, its calls count through a
-`ProgressCounter`, and its errors raise the exceptions the binding states.
+`sfmtool.progress.Progress`, and its errors raise the exceptions the binding states.
 The scene itself is tested in Rust
 (`crates/sfmtool-core/src/reconstruction/data/demo_scene/tests.rs`).
 """
@@ -13,8 +13,8 @@ import pytest
 import xxhash
 from click.testing import CliRunner
 
-from sfmtool import ProgressCounter
 from sfmtool.cli import main
+from sfmtool.progress import Progress
 from sfmtool.reconstruction import DemoScene, SfmrReconstruction
 
 # The XXH128 of each JPEG of the default scene, for the JPEG encoder's AVX2
@@ -42,37 +42,37 @@ _DEFAULT_OBSERVATION_COUNT = 1712
 
 
 @pytest.fixture(scope="module")
-def scene_and_render_counter():
-    """The default scene, rendered once for the module, and the counter its
+def scene_and_render_progress():
+    """The default scene, rendered once for the module, and the progress its
     render reported to."""
-    counter = ProgressCounter()
-    return DemoScene.render(progress=counter), counter
+    progress = Progress()
+    return DemoScene.render(progress=progress), progress
 
 
 @pytest.fixture(scope="module")
-def scene(scene_and_render_counter):
-    return scene_and_render_counter[0]
+def scene(scene_and_render_progress):
+    return scene_and_render_progress[0]
 
 
 @pytest.fixture(scope="module")
-def recon_and_counter(scene):
+def recon_and_progress(scene):
     """The default scene's reconstruction, built once for the module, and the
-    counter its build reported to."""
-    counter = ProgressCounter()
-    return scene.reconstruction(progress=counter), counter
+    progress its build reported to."""
+    progress = Progress()
+    return scene.reconstruction(progress=progress), progress
 
 
 @pytest.fixture(scope="module")
 def written(scene, tmp_path_factory):
     """The default scene's workspace, written once for the module, with the
-    returned `.sfmr` path and the counter the write reported to."""
+    returned `.sfmr` path and the progress the write reported to."""
     directory = tmp_path_factory.mktemp("demo_scene") / "workspace"
-    counter = ProgressCounter()
-    path = scene.write_workspace(directory, progress=counter)
-    return directory, path, counter
+    progress = Progress()
+    path = scene.write_workspace(directory, progress=progress)
+    return directory, path, progress
 
 
-def test_the_binding_renders_the_rust_scene(scene, recon_and_counter):
+def test_the_binding_renders_the_rust_scene(scene, recon_and_progress):
     """The JPEGs are the Rust scene's bytes for one of the encoder's two
     paths, and the value keeps the points and observations the Rust tests
     fix."""
@@ -80,7 +80,7 @@ def test_the_binding_renders_the_rust_scene(scene, recon_and_counter):
     assert hashes in (_JPEG_XXH128_AVX2, _JPEG_XXH128_SCALAR)
     assert scene.image_names == [f"images/demo_{i}.jpg" for i in range(5)]
 
-    recon, _ = recon_and_counter
+    recon, _ = recon_and_progress
     assert isinstance(recon, SfmrReconstruction)
     assert recon.point_count == _DEFAULT_POINT_COUNT
     assert recon.observation_count == _DEFAULT_OBSERVATION_COUNT
@@ -180,17 +180,26 @@ def test_write_workspace_writes_a_workspace_sfm_inspect_reads(written):
     assert recon.point_count == _DEFAULT_POINT_COUNT
 
 
-def test_each_call_counts_its_last_phase_through_the_progress_counter(
-    scene_and_render_counter, recon_and_counter, written
+def _last_count(progress):
+    count = progress.collected().count()
+    return count.done, count.total, count.unit
+
+
+def test_each_call_counts_its_last_phase_through_its_progress(
+    scene_and_render_progress, recon_and_progress, written
 ):
-    """The counter ends at its call's last phase's count: the five images
+    """The newest count of each call is its last phase's: the five images
     encoded, the 513 bitmaps rendered, and the seven files written."""
-    _, render_counter = scene_and_render_counter
-    assert render_counter.value == 5
-    _, counter = recon_and_counter
-    assert counter.value == _DEFAULT_POINT_COUNT
-    _, _, write_counter = written
-    assert write_counter.value == 7
+    _, render_progress = scene_and_render_progress
+    assert _last_count(render_progress) == (5, 5, "images")
+    _, progress = recon_and_progress
+    assert _last_count(progress) == (
+        _DEFAULT_POINT_COUNT,
+        _DEFAULT_POINT_COUNT,
+        "patches",
+    )
+    _, _, write_progress = written
+    assert _last_count(write_progress) == (7, 7, "files")
 
 
 @pytest.mark.parametrize(

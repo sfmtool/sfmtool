@@ -19,7 +19,7 @@ use sfmtool_core::patch::surface_render::{
 
 use super::sfmr_reconstruction::PySfmrReconstruction;
 use crate::helpers::read_only;
-use crate::ProgressCounter;
+use crate::progress::{run, PyProgress, Watch};
 
 /// The Python exception for `e`.
 fn to_py_err(e: PatchSurfaceRenderError) -> PyErr {
@@ -64,8 +64,9 @@ impl PySfmrReconstruction {
     ///         whose alpha is 0 is then a hole the ray passes through.
     ///     both_sides: Count a hit from below the surface as well as from
     ///         above.
-    ///     progress: A ``ProgressCounter``, set to the count of patches
-    ///         marched. The GIL is released while the render runs.
+    ///     progress: A ``sfmtool.progress.Progress`` the render reports
+    ///         through: the count of ``patches`` marched. Cancelling it stops
+    ///         the render. The GIL is released while the render runs.
     ///
     /// Returns:
     ///     A dict of read-only arrays: ``surface_points`` (int64, the points
@@ -82,8 +83,10 @@ impl PySfmrReconstruction {
     ///     ValueError: an empty canvas, a scale that is not finite and above
     ///         0, ``color`` with no stored bitmaps, or inconsistent patch
     ///         frame columns.
-    ///     The exception a signal handler raised while the call ran
-    ///     (``KeyboardInterrupt`` for Ctrl+C), which stops it.
+    ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+    ///     or ``progress``'s ``on_event`` raised while the call ran, which
+    ///     stops it.
+    ///     InterruptedError: ``progress`` was cancelled.
     // A Python docstring, not Rust prose (see drop_image_adjustments.rs).
     #[allow(rustdoc::invalid_rust_codeblocks)]
     #[pyo3(signature = (
@@ -108,7 +111,7 @@ impl PySfmrReconstruction {
         patch_scale: f64,
         color: bool,
         both_sides: bool,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let options = PatchSurfaceRenderOptions {
             width,
@@ -119,7 +122,7 @@ impl PySfmrReconstruction {
             both_sides,
         };
         let recon = self.inner();
-        let render = crate::signals::run_with_progress(py, progress, |progress| {
+        let render = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
             core_render(recon, image_index, &options, progress)
         })?
         .map_err(to_py_err)?;

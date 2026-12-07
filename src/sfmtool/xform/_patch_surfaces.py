@@ -16,7 +16,7 @@ their flat squares from the workspace's photographs. Both are
 See ``specs/cli/reconstruction/xform/xform-command.md``.
 """
 
-from .._progress import _poll_progress
+from .._progress import _poll_count
 from .._sfmtool.reconstruction import SfmrReconstruction
 
 
@@ -29,8 +29,8 @@ class ToPatchSurfacesTransform:
     """
 
     def apply(self, recon: SfmrReconstruction) -> SfmrReconstruction:
-        with _poll_progress(print, recon.point_count) as counter:
-            out = recon.to_patch_surfaces(progress=counter)
+        with _poll_count(print, recon.point_count) as progress:
+            out = recon.to_patch_surfaces(progress=progress)
         print(
             f"  Converted to patch surfaces: {out.point_count} points unmeasured, "
             f"{out.patch_surface_resolution}x{out.patch_surface_resolution} texels"
@@ -69,8 +69,8 @@ class DropPatchSurfacesTransform:
             from ..patches import ImagePyramidSet
 
             images = ImagePyramidSet.read(recon, cache=cache)
-        with _poll_progress(print, measured) as counter:
-            out, how = recon.drop_patch_surfaces(images, progress=counter)
+        with _poll_count(print, measured) as progress:
+            out, how = recon.drop_patch_surfaces(images, progress=progress)
         line = (
             f"  Dropped the patch surfaces of {recon.point_count} points, "
             f"discarding {measured} measured surfaces"

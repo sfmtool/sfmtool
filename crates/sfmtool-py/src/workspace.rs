@@ -26,6 +26,7 @@ use sfmtool_core::workspace::{
 };
 
 use crate::helpers::py_to_serde;
+use crate::progress::{run, PyProgress, Watch};
 use crate::sift::image_readings::PyImageToGray;
 use crate::{ProgressCounter, PyRangeExpr};
 
@@ -742,8 +743,10 @@ fn enable_mipmap_options_py(
 ///     path: a directory or file in the tree's root workspace.
 ///     dry_run: find the files and decide what to do with each, and write
 ///         nothing; the report then gives what the run would do.
-///     progress: a ``ProgressCounter`` set to the count of the phase that is
-///         running: the folders walked, then the files rewritten.
+///     progress: a ``sfmtool.progress.Progress`` the upgrade reports
+///         through: the phases ``find files``, counting each ``folder``
+///         walked, ``plan``, and ``rewrite files``, counting each ``file``.
+///         Cancelling it stops the run.
 ///
 /// Returns:
 ///     A dict: ``workspace_dir``, the tree's root; ``workspaces``, the root
@@ -760,34 +763,27 @@ fn enable_mipmap_options_py(
 ///         written in each case.
 ///     FileNotFoundError: when no workspace is found at or above ``path``.
 ///     OSError: when a directory of the tree cannot be listed.
-///     The exception a signal handler raised while the run went
-///     (``KeyboardInterrupt`` for Ctrl+C), which stops it.
-///     InterruptedError: when the run was cancelled otherwise.
+///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C) or
+///     ``progress``'s ``on_event`` raised while the run went, which stops it.
+///     InterruptedError: when ``progress`` was cancelled.
 #[pyfunction(name = "upgrade_workspace")]
 #[pyo3(signature = (path, *, dry_run=false, progress=None))]
 fn upgrade_workspace_py(
     py: Python<'_>,
     path: PathBuf,
     dry_run: bool,
-    progress: Option<ProgressCounter>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<Py<PyAny>> {
     use sfmtool_core::workspace::{
         upgrade_workspace, UpgradeWorkspaceError, UpgradeWorkspaceOptions,
     };
     let options = UpgradeWorkspaceOptions { dry_run };
-    let counter = progress.as_ref().map(ProgressCounter::handle);
-    let watch = crate::signals::SignalWatch::new();
-    let sink = |event: Event<'_>| {
-        if let (Event::Count { done, .. }, Some(counter)) = (event, &counter) {
-            counter.store(done as usize, Ordering::Relaxed);
-        }
-        watch.check();
-    };
-    let result = py.detach(|| {
-        let progress = Progress::to(&sink).cancelled_by(watch.cancel_flag());
-        upgrade_workspace(&path, &options, &progress)
-    });
-    match watch.finish(result)? {
+    // The upgrade reports from the thread it runs on, at each folder walked
+    // and each file rewritten, so its events run the signal handlers.
+    let result = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        upgrade_workspace(&path, &options, progress)
+    })?;
+    match result {
         Ok(report) => {
             let dict = crate::helpers::serde_to_py(py, &report)?;
             dict.bind(py)

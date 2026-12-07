@@ -258,7 +258,7 @@ Its methods call the Rust ones and hold no logic of their own
 wrappers"), with the GIL released while they run.
 
 ```python
-from sfmtool import ProgressCounter
+from sfmtool.progress import Progress
 from sfmtool.reconstruction import DemoScene
 
 scene = DemoScene.render(
@@ -285,13 +285,13 @@ options are keyword arguments, as the other bindings' settings are. The
 photographs are read-only views of the scene's own pixels, whose base is the
 `DemoScene`, so a read copies nothing and an array keeps its scene alive;
 the class is frozen and has no method that changes the scene.
-`progress`, an optional `ProgressCounter`, is set to the count of the phase
-that is running, as `upgrade_workspace`'s is: rows rendered and then images
+`progress`, an optional `sfmtool.progress.Progress`, receives each phase and
+its count, as `upgrade_workspace`'s does: rows rendered and then images
 encoded for `render`, points sampled and then bitmaps rendered for
 `reconstruction`, and those followed by files written for `write_workspace`;
 [STANDARDS.md](../STANDARDS.md) § "Long-running functions take a Progress"
-asks a binding of a long call to take one. At the end of a call it holds its
-last phase's count: 5 images, the point count (one bitmap per point), or 7
+asks a binding of a long call to take one. At the end of a call its newest
+count is its last phase's: 5 images, the point count (one bitmap per point), or 7
 files (five JPEGs, the marker and the `.sfmr`). An option out of range, a
 `point_count` of 0 or given with a spacing, or a `dir` that is not a
 directory, holds files or lies inside a workspace raises `ValueError` with the
@@ -300,9 +300,10 @@ field's type, raises `OverflowError` from the argument's conversion; a
 failed encode or decode, or a failed write of a photograph, a directory,
 the marker or the `.sfmr`, raises `OSError` (the subclass for its
 `io::ErrorKind` for a directory or the marker). Python's
-signal handlers run while a call goes, as in `upgrade_workspace`: Ctrl+C
-cancels the call's `Progress` and raises `KeyboardInterrupt`, and a cancel by
-other means raises `InterruptedError`.
+signal handlers run while a call goes, as in `upgrade_workspace`, at each
+event reported from the calling thread (`Watch::AtEvents`): Ctrl+C cancels the
+call and raises `KeyboardInterrupt`, and a cancelled `Progress` raises
+`InterruptedError`.
 
 **Cost in a test session.** Rendering and building the value take well under a
 second ([Cost](#cost)): through the binding, on the 32-thread x86-64 Windows
@@ -310,8 +311,8 @@ machine, `render` takes about 0.1 s, `reconstruction` 0.1 to 0.2 s and
 `write_workspace` about 0.15 s. A fixture that renders once and writes one
 workspace costs less than one solve of seoul_bull. The binding's tests share
 one render, one value and one written workspace through module-scoped
-fixtures, since they assert on the `ProgressCounter` each of their calls
-reports to. The other test modules share one render and one written
+fixtures, since they assert on the `Progress` each of their calls reports
+to. The other test modules share one render and one written
 workspace per pytest worker through the session-scoped fixtures
 `demo_scene` and `demo_workspace_once` in
 [tests/conftest.py](../../tests/conftest.py), read-only, and `demo_workspace`,
@@ -1176,7 +1177,7 @@ Each step is one change on its own branch, with its tests.
    [test_reconstruction_patches_registration.py](../../tests/rust_bindings/reconstruction/test_reconstruction_patches_registration.py),
    the `reconstruction` submodule's registration test. Tests: the binding's value
    equals the Rust one's on the same options; `write_workspace` writes a
-   workspace that `sfm inspect` reads; `ProgressCounter` climbs; each error
+   workspace that `sfm inspect` reads; each call counts through its `Progress`; each error
    raises the stated exception.
 
    *Built.* The binding is

@@ -15,12 +15,12 @@ import cv2
 import numpy as np
 import pytest
 
-from sfmtool import ProgressCounter
 from sfmtool.fileio import read_image_rgb
 from sfmtool.geometry import CameraIntrinsics
 from sfmtool.matching import refine_cluster_patches
 from sfmtool.patches import CameraViews, ImagePyramidSet
 from sfmtool.photographs import PhotographCache
+from sfmtool.progress import Progress
 from sfmtool.reconstruction import SfmrReconstruction
 from tests.conftest import SEOUL_BULL_GROUND_TRUTH
 
@@ -72,12 +72,14 @@ def _cluster():
 
 def test_a_list_of_paths_is_read_in_order_as_the_kernel_reads_the_arrays(tmp_path):
     a, b = _two_photographs(tmp_path)
-    counter = ProgressCounter()
+    progress = Progress()
 
-    pyramids = ImagePyramidSet.read([a, str(b)], progress=counter)
+    pyramids = ImagePyramidSet.read([a, str(b)], progress=progress)
 
     assert len(pyramids) == 2
-    assert counter.value == 0
+    # Both answered, neither made a mipmap.
+    assert progress.collected().count().done == 2
+    assert "mipmaps_made" not in progress.collected().values()
     from_set = refine_cluster_patches(pyramids, *_cluster())
     from_arrays = refine_cluster_patches(
         [read_image_rgb(a), read_image_rgb(b)], *_cluster()
@@ -155,15 +157,16 @@ def test_a_cache_passed_to_two_reads_decodes_and_makes_each_photograph_once(
     big = _write(tmp_path / "big.png", _texture(300, 200, 0.0))
     small = _write(tmp_path / "small.png", _texture(60, 40, 1.0))
     cache = PhotographCache()
-    counter = ProgressCounter()
+    progress = Progress()
 
-    ImagePyramidSet.read([big, small], cache=cache, progress=counter)
+    ImagePyramidSet.read([big, small], cache=cache, progress=progress)
     first = cache.stats()
-    again = ProgressCounter()
+    again = Progress()
     ImagePyramidSet.read([big, small], cache=cache, progress=again)
     second = cache.stats()
 
-    assert (counter.value, again.value) == (1, 0)
+    assert progress.collected().values()["mipmaps_made"] == 1
+    assert "mipmaps_made" not in again.collected().values()
     assert (first["mipmaps_made"], first["decodes"]) == (1, 1)
     assert (second["mipmaps_made"], second["decodes"]) == (1, 1)
     assert second["misses"] == first["misses"]

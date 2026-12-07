@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from sfmtool.fileio import read_sfmr
+from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from tests.conftest import mixed_patch_surface, points_with_a_patch_surface
 
@@ -499,8 +500,14 @@ class TestConversion:
         recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
         assert recon.patch_surface_status is None
         assert recon.patch_bitmap_resolution is None
-        out = recon.to_patch_surfaces()
+        events = []
+        out = recon.to_patch_surfaces(progress=Progress(on_event=events.append))
         assert recon.patch_surface_status is None, "the input is unchanged"
+        # Its two phases, the first counting every point, in order.
+        entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+        assert entered == ["patch frames", "rows"]
+        done = [e.done for e in events if isinstance(e, Event.Count)]
+        assert done == sorted(set(done)) and done[-1] == recon.point_count
         # No stored bitmaps, so the render's default resolution.
         assert out.patch_surface_resolution == 24
         np.testing.assert_array_equal(

@@ -272,9 +272,11 @@ The command is `mipmaps` in
 paths and calls the bindings of
 [`sfmtool.photographs`](../../python-bindings.md#photographs):
 `PhotographCache.build_mipmaps` for a build, `check_mipmaps` and a dry run of
-`prune_mipmaps` for a check, and `prune_mipmaps` for a prune, each with a
-`ProgressCounter`, and prints their reports through `build_lines`,
-`check_lines` and `prune_lines`. `--enable` calls
+`prune_mipmaps` for a check, and `prune_mipmaps` for a prune, the build, the
+check and the prune each with a `sfmtool.progress.Progress` from which a
+thread prints, every 10 s when it has changed, the mipmaps made (the value
+`mipmaps_made`) or the photographs checked or files judged (the newest
+count), and prints their reports through `build_lines`, `check_lines` and `prune_lines`. `--enable` calls
 [`sfmtool.workspace.enable_mipmap_options`](../../python-bindings.md#workspace)
 on the root `find_workspace_for_path` finds, with the values given, and prints
 the object it returns. The work is in Rust, in
@@ -350,7 +352,9 @@ is, so the check lists exactly what a prune of the same paths would delete.
 [check/tests.rs](../../../crates/sfmtool-core/src/camera/mipmap/check/tests.rs)
 checks a current, a missing, a stale and an in-core photograph and a deleted one in
 one call, writing nothing; a mipmap made at another quality as missing and a
-workspace without the object as in core; and a cancelled check.
+workspace without the object as in core; a cancelled check; and the counts
+of `images` arriving in order from four workers through a sink that holds an
+earlier count longer than a later one.
 [prune/tests.rs](../../../crates/sfmtool-core/src/camera/mipmap/prune/tests.rs)
 builds a workspace holding every kind of orphan (a deleted photograph's
 files, a changed photograph's, another quality, a level past the coarsest, a

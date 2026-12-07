@@ -35,7 +35,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime};
 
@@ -1379,6 +1379,36 @@ impl PhotographCache {
         matches!(&data.made, Some(Ok(layout)) if data.tiles.len() == tile_count(layout))
     }
 
+    /// Whether a read of `path` would be answered from what the cache holds
+    /// without making a mipmap, decoding the photograph whole or waiting on
+    /// another caller doing either: its slot is in the map and not being
+    /// made, and it reads its mipmap from files on disk, or keeps every tile
+    /// of its in-core decode. Reads no file, not even the photograph's
+    /// stamp, and waits on nothing but the cache's and the slot's locks.
+    ///
+    /// The answer is the slot's state at the moment of asking: another
+    /// caller can start a decode or a build just after, and a file changed
+    /// since the slot was made is found changed only by the read, which then
+    /// makes it again. A binding asks it to choose whether a read runs on a
+    /// thread of its own, which answers Ctrl+C while the read waits or
+    /// builds, or on the calling thread, which costs nothing more for a read
+    /// the cache answers at once.
+    pub fn reads_without_waiting(&self, path: &Path) -> bool {
+        let Some(slot) = self.mapped(path) else {
+            return false;
+        };
+        let data = slot.lock();
+        if data.making {
+            return false;
+        }
+        match (&data.tier, &data.made) {
+            // A mipmap held in memory is made again for a level evicted.
+            (Tier::Files(files), _) => !files.in_memory,
+            (Tier::InCore, Some(Ok(layout))) => data.tiles.len() == tile_count(layout),
+            _ => false,
+        }
+    }
+
     /// `get` for every path, the misses decoded in parallel on the rayon
     /// pool. Returns one entry per path, in order, and the tally the caller's
     /// phase note reports.
@@ -1411,7 +1441,8 @@ impl PhotographCache {
     ///
     /// Counts `images` through `progress` as each path is answered, reports
     /// the value `mipmaps_made`, the mipmaps this call has made so far, as
-    /// each of its builds finishes, and polls `progress` for cancellation
+    /// each of its builds finishes, each reported under a lock so the counts
+    /// and the values arrive in order whichever worker reports, and polls `progress` for cancellation
     /// before each path and as [`Self::get`] polls it. It opens no phase of
     /// its own: the caller names the phase (the viewer's is `decode images`)
     /// and writes its note from the tally, and may add [`Self::stats`] to
@@ -1456,10 +1487,13 @@ impl PhotographCache {
         progress: &Progress<'_>,
     ) -> Result<Vec<Answer>, Cancelled> {
         let total = paths.len();
-        let answered = AtomicUsize::new(0);
+        // Counted and reported under one lock, so the counts arrive in order
+        // whichever worker answers first.
+        let answered = Mutex::new(0usize);
         let counted = || {
-            let n = answered.fetch_add(1, Ordering::Relaxed) + 1;
-            progress.count(n as u64, Some(total as u64), "images");
+            let mut n = answered.lock().unwrap_or_else(|e| e.into_inner());
+            *n += 1;
+            progress.count(*n as u64, Some(total as u64), "images");
         };
         let looked: Vec<Looked> = paths
             .par_iter()
@@ -1486,7 +1520,8 @@ impl PhotographCache {
                 }
             }
         }
-        let made_count = AtomicUsize::new(0);
+        // Counted and reported under one lock, as the answers are.
+        let made_count = Mutex::new(0usize);
         // The misses in groups, each reserved as it is decided. The group's
         // bytes per decode are its largest photograph's, so the count never
         // holds less than the group's decodes.
@@ -1507,8 +1542,9 @@ impl PhotographCache {
                     }
                     let found = self.get_found(paths[i], progress, share, Make::Quietly);
                     if let (Ok(_), Found::Made) = &found {
-                        let made = made_count.fetch_add(1, Ordering::Relaxed) + 1;
-                        progress.value("mipmaps_made", made as f64);
+                        let mut made = made_count.lock().unwrap_or_else(|e| e.into_inner());
+                        *made += 1;
+                        progress.value("mipmaps_made", *made as f64);
                     }
                     counted();
                     (i, Some(found))

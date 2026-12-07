@@ -6,10 +6,6 @@
 //! or the pairwise-flow or masked-plane normal, and *Commit* of each point,
 //! written back as one new value.
 
-use std::sync::atomic::Ordering;
-use std::sync::mpsc;
-use std::time::Duration;
-
 use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
@@ -20,15 +16,14 @@ use sfmtool_core::bench::{
     RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep,
 };
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::progress::{Event, Progress};
 
 use super::normal::GrownPlaneKeywords;
 use super::pairwise_flow_normal::PairwiseFlowKeywords;
 use super::{refused, views_of};
 use crate::helpers::kernel_err;
 use crate::patches::views::{resolve_pyramids, PosedViews};
-use crate::signals::SignalWatch;
-use crate::{ProgressCounter, PySfmrReconstruction};
+use crate::progress::{run, PyProgress, Watch};
+use crate::PySfmrReconstruction;
 
 /// The `method` that runs the grown-plane normal, the default.
 const GROWN_PLANE: &str = "grown_plane";
@@ -97,12 +92,15 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// per-cell state. The pairwise-flow normal costs seconds of one thread per
 /// point, the masked-plane normal a few tenths of a second, against tens of
 /// milliseconds for the grown plane. ``progress``, a
-/// :class:`~sfmtool.ProgressCounter`, climbs while the run goes toward the
-/// number of points asked for: those listed, each counted once, or every
-/// point, those at infinity included. The points are refined in parallel with
-/// the GIL released, while the calling thread takes the GIL every 50 ms to
-/// run Python's signal handlers; one that raises (``KeyboardInterrupt`` for
-/// Ctrl+C) stops the run, and its exception is raised.
+/// :class:`sfmtool.progress.Progress`, receives the phases ``refine normals``
+/// and ``write back``, a count of ``points`` in the first that climbs, never
+/// backwards, toward the number of points asked for (those listed, each
+/// counted once, or every point, those at infinity included), and an info
+/// message with the run's totals; cancelling it stops the run. The points are
+/// refined in parallel with the GIL released, while the calling thread takes
+/// the GIL every 50 ms to run Python's signal handlers and deliver the events;
+/// a handler that raises (``KeyboardInterrupt`` for Ctrl+C), or an
+/// ``on_event`` that raises, stops the run, and its exception is raised.
 ///
 /// Returns ``(SfmrReconstruction, report)``. The report carries the counts
 /// ``read`` (every point but those at infinity and those not asked for),
@@ -159,8 +157,8 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 /// ``sift_files`` reconstruction, one with no patch frames or no posed image,
 /// an unknown ``method``, a keyword the chosen step does not take, a setting
 /// the step does not take, or an index in ``point_indexes`` past the last
-/// point. Raises the exception a signal handler raised while the run went,
-/// or ``InterruptedError`` where the run was cancelled otherwise.
+/// point. Raises the exception a signal handler or ``on_event`` raised while
+/// the run went, or ``InterruptedError`` where ``progress`` was cancelled.
 #[pyfunction]
 #[pyo3(signature = (
     recon,
@@ -303,7 +301,7 @@ fn refine_normals(
     max_cache_bytes: Option<usize>,
     sigma_px: Option<f64>,
     depth_likelihood_ratio_threshold: Option<f64>,
-    progress: Option<ProgressCounter>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PySfmrReconstruction, Py<PyDict>)> {
     let grown_plane = GrownPlaneKeywords {
         resolution,
@@ -423,47 +421,15 @@ fn refine_normals(
     let posed = PosedViews::from_reconstruction(recon.inner());
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);
-    // The run's only count is its points, reported from parallel workers, so
-    // the counter keeps the largest seen.
-    let counter = progress.as_ref().map(|p| p.handle());
-    let sink = |event: Event<'_>| {
-        if let (Event::Count { done, .. }, Some(counter)) = (event, &counter) {
-            counter.fetch_max(done as usize, Ordering::Relaxed);
-        }
-    };
     // The points are refined on the rayon pool, whose workers cannot run
     // Python's signal handlers, so the run goes on a thread of its own while
-    // the calling thread waits for it, taking the GIL every `PATIENCE` to run
-    // them, as `pick_images` does from its own waits. One that raises stops
-    // the run, and its exception is raised in place of the run's result.
-    const PATIENCE: Duration = Duration::from_millis(50);
-    let watch = SignalWatch::new();
+    // the calling thread runs them every 50 ms.
     let recon = recon.inner();
-    let result = py.detach(|| {
-        std::thread::scope(|scope| {
-            let (sender, receiver) = mpsc::channel();
-            let (sink, cancel, views, options) = (&sink, watch.cancel_flag(), &views, &options);
-            let run = scope.spawn(move || {
-                let progress = Progress::to(sink).cancelled_by(cancel);
-                let pool = RegionPool::for_kernel_call();
-                let result = core_refine_normals(recon, views, &pool, options, &progress);
-                // The calling thread receives until this arrives, so the send succeeds.
-                let _ = sender.send(result);
-            });
-            loop {
-                match receiver.recv_timeout(PATIENCE) {
-                    Ok(result) => return result,
-                    Err(mpsc::RecvTimeoutError::Timeout) => watch.check(),
-                    // The run's thread ended without sending: it panicked.
-                    Err(mpsc::RecvTimeoutError::Disconnected) => match run.join() {
-                        Err(panic) => std::panic::resume_unwind(panic),
-                        Ok(()) => unreachable!("the run sends its result before it ends"),
-                    },
-                }
-            }
-        })
-    });
-    let (next, report) = watch.finish(result)?.map_err(|e| match e {
+    let result = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        let pool = RegionPool::for_kernel_call();
+        core_refine_normals(recon, &views, &pool, &options, progress)
+    })?;
+    let (next, report) = result.map_err(|e| match e {
         RefineNormalsError::Cancelled => PyInterruptedError::new_err(e.to_string()),
         other => kernel_err(other),
     })?;

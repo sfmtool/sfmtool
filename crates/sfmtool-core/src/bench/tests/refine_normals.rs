@@ -424,6 +424,45 @@ fn the_run_reports_its_points_and_stops_when_cancelled() {
     );
 }
 
+/// The counts arrive in order, whichever worker finishes a point first: a
+/// sink that holds an earlier count longer than a later one, as a slow sink
+/// on a busy machine might, still records them in order, since the run
+/// reports each count under the lock that keeps the last one reported.
+#[test]
+fn the_counts_of_points_arrive_in_order_from_parallel_workers() {
+    let scene = plane_scene();
+    let recon = tilted_value(&scene, &three_points(), 25.0);
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, .. } = event {
+            // The first count waits longest before it is recorded, so a count
+            // reported beside it without the lock would be recorded first.
+            std::thread::sleep(std::time::Duration::from_millis(40 * (3 - done)));
+            counts.lock().unwrap().push(done);
+        }
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(3)
+        .build()
+        .expect("a pool");
+    pool.install(|| {
+        refine_normals(
+            &recon,
+            &scene.views(),
+            &RegionPool::for_kernel_call(),
+            &RefineNormalsOptions::default(),
+            &Progress::to(&sink),
+        )
+    })
+    .expect("the run refines");
+    let counts = counts.into_inner().unwrap();
+    assert!(
+        counts.windows(2).all(|w| w[0] < w[1]),
+        "counts out of order: {counts:?}"
+    );
+    assert_eq!(counts.last(), Some(&3));
+}
+
 #[test]
 fn one_thread_and_the_default_pool_give_the_same_value() {
     let scene = plane_scene();

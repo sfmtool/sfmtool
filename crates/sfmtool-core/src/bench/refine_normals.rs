@@ -21,7 +21,7 @@
 //! square the other steps leave in place of a measured surface.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rayon::prelude::*;
 
@@ -742,8 +742,10 @@ impl From<RefitPointsError> for RefineNormalsError {
 /// at the end, at their points' indexes. Each step is called with a
 /// [`Progress`] that carries the run's cancel flag and reports nothing.
 ///
-/// `progress` names the stages (`refine normals`, which counts the points,
-/// and `write back`) and is how the run is asked to stop. The flag is read in
+/// `progress` names the stages (`refine normals`, which counts the points
+/// about every hundredth of the way, the counts never decreasing whichever
+/// worker reaches a step first, and `write back`) and is how the run is asked
+/// to stop. The flag is read in
 /// front of each stage and of each point's step, and by the step itself; a
 /// cancelled run returns [`RefineNormalsError::Cancelled`] and writes
 /// nothing.
@@ -827,6 +829,9 @@ pub(super) fn refine_normals_in(
         let mut phase = p_refine.phase("refine normals");
         let step = (total / 100).max(1);
         let done = AtomicUsize::new(0);
+        // The last count reported, held while reporting, as `PatchCounter`
+        // holds its own, so two workers' counts cannot arrive out of order.
+        let reported = Mutex::new(0);
         let refined: Option<Vec<_>> = order
             .positions()
             .par_iter()
@@ -853,7 +858,13 @@ pub(super) fn refine_normals_in(
                 )?;
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
                 if n.is_multiple_of(step) || n == total {
-                    phase.count(n as u64, Some(total as u64), "points");
+                    // A worker that reached a step after another worker
+                    // reached a later one reports nothing.
+                    let mut reported = reported.lock().unwrap_or_else(|e| e.into_inner());
+                    if n > *reported {
+                        *reported = n;
+                        phase.count(n as u64, Some(total as u64), "points");
+                    }
                 }
                 Some(answer)
             })

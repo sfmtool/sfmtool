@@ -328,8 +328,12 @@ thread would take the GIL from inside a rayon region once per report, so the
 binding's sink never calls Python: it queues each event, and the thread that
 made the call delivers them.
 
-`sfmtool.analysis.pick_images` takes one. Every other binding writes its
-own sink. A binding that takes `progress=` keeps one number from the events in a `ProgressCounter`, a
+`sfmtool.analysis.pick_images`, `refine_normals`, the photograph cache's
+reads and builds, `check_mipmaps`, `prune_mipmaps`, `ImagePyramidSet.read`,
+`upgrade_workspace`, `DemoScene`'s three methods, `read_texel_agreement`,
+`render_patch_surfaces`, `to_patch_surfaces` and `drop_patch_surfaces` take
+one. Every other binding writes its own sink. A binding that takes a
+`ProgressCounter` as `progress=` keeps one number from the events in it, a
 count or a value of its choosing, and drops the rest; the three bench bindings
 that take `record_phases=True` return the phases in their report after the
 call; three raise their warning messages as `UserWarning` after the call; the

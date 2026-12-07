@@ -23,7 +23,7 @@ use super::sfmr_reconstruction::PySfmrReconstruction;
 use crate::helpers::read_only;
 use crate::patches::args::parse_sampler;
 use crate::patches::views::{resolve_pyramids, PosedViews};
-use crate::ProgressCounter;
+use crate::progress::{run, PyProgress, Watch};
 
 /// The Python exception for `e`.
 fn to_py_err(e: TexelAgreementError) -> PyErr {
@@ -85,8 +85,9 @@ impl PySfmrReconstruction {
     ///         far the diagnostic search reaches either side, in
     ///         half-extents.
     ///     step_half_extents: The search's step, in half-extents.
-    ///     progress: A ``ProgressCounter``, set to the count of points read.
-    ///         The GIL is released while the reading runs.
+    ///     progress: A ``sfmtool.progress.Progress`` the reading reports
+    ///         through: the count of ``patches`` read. Cancelling it stops
+    ///         the reading. The GIL is released while the reading runs.
     ///
     /// Returns:
     ///     A dict of read-only arrays: ``points`` (int64, the points read,
@@ -106,8 +107,10 @@ impl PySfmrReconstruction {
     ///         patch surface or no inline keypoints, or images that do not
     ///         match the cameras.
     ///     RuntimeError: a photograph could not be read.
-    ///     The exception a signal handler raised while the call ran
-    ///     (``KeyboardInterrupt`` for Ctrl+C), which stops it.
+    ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+    ///     or ``progress``'s ``on_event`` raised while the call ran, which
+    ///     stops it.
+    ///     InterruptedError: ``progress`` was cancelled.
     // A Python docstring, not Rust prose (see drop_image_adjustments.rs).
     #[allow(rustdoc::invalid_rust_codeblocks)]
     #[pyo3(signature = (
@@ -130,7 +133,7 @@ impl PySfmrReconstruction {
         sampler: &str,
         search_half_extents: Option<f64>,
         step_half_extents: f64,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let options = TexelAgreementOptions {
             window_radius,
@@ -155,7 +158,7 @@ impl PySfmrReconstruction {
                 })
             })
             .collect();
-        let read = crate::signals::run_with_progress(py, progress, |progress| {
+        let read = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
             read_reconstruction_texel_agreement(
                 recon,
                 &views,

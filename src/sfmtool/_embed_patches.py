@@ -29,7 +29,7 @@ from sfmtool._patch_compaction import (
     with_observation_readings,
 )
 from sfmtool._pose_math import recon_camera_centers
-from sfmtool._progress import _poll_progress, _timed_step
+from sfmtool._progress import _poll_count, _poll_progress, _timed_step
 from sfmtool._sfmtool.bench import refine_normals
 from sfmtool._sfmtool.reconstruction import SfmrReconstruction
 from sfmtool._sfmtool.patches import ImagePyramidSet, PatchCloud
@@ -299,10 +299,10 @@ def _grown_plane_normals(
     """
     with (
         _timed_step(log, f"  {label}: refining normals ({recon.point_count} pts)..."),
-        _poll_progress(log, recon.point_count) as counter,
+        _poll_count(log, recon.point_count, unit="points") as progress,
     ):
         refined, report = refine_normals(
-            recon, pyramids, resolution=resolution, progress=counter
+            recon, pyramids, resolution=resolution, progress=progress
         )
     if log:
         agreement = report["mean_agreement"]

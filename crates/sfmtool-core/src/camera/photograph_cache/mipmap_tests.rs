@@ -553,3 +553,42 @@ fn a_panel_s_decode_reads_nothing_in_core_and_leaves_the_photograph_building() {
         }
     }
 }
+
+/// The cache answers that a read waits on nothing only once the photograph's
+/// slot reads its mipmap's files or keeps every tile of its in-core decode,
+/// and not while its mipmap is being made or its decode runs, when a read
+/// would wait; nor for a mipmap held in memory, whose evicted levels a read
+/// makes again; a cache of budget 0 keeps no slot, so every read of it decodes
+/// or reads files again.
+#[test]
+fn a_read_waits_on_nothing_only_once_its_slot_holds_the_photograph() {
+    let ws = Workspace::new();
+    let out_of_core = ws.photograph("a.jpg", &readable_jpeg());
+    let in_core = super::tests::write_png(&ws.dir.path().join("images"), "small.png", 48, 32);
+    let during = Arc::new(Mutex::new(Vec::new()));
+    let mut cache = cache_of(GIB);
+    let seen = Arc::clone(&during);
+    cache.set_slot_hook(Box::new(move |cache, event, path| {
+        if event == SlotEvent::DecodeStarted {
+            seen.lock().unwrap().push(cache.reads_without_waiting(path));
+        }
+    }));
+    for path in [&out_of_core, &in_core] {
+        assert!(!cache.reads_without_waiting(path), "{path:?} before");
+        cache.get(path, &Progress::none()).unwrap();
+        assert!(cache.reads_without_waiting(path), "{path:?} after");
+    }
+    assert_eq!(*during.lock().unwrap(), [false, false], "while made");
+
+    // A mipmap whose files could not be written is held in memory, and a
+    // level evicted from it is made again by the read.
+    let blocked = Workspace::new();
+    let held = blocked.photograph("a.jpg", &readable_jpeg());
+    std::fs::write(blocked.dir.path().join(MIPMAP_DIR_NAME), b"not a directory").unwrap();
+    cache.get(&held, &Progress::none()).unwrap();
+    assert!(!cache.reads_without_waiting(&held), "held in memory");
+
+    let unkept = cache_of(0);
+    unkept.get(&in_core, &Progress::none()).unwrap();
+    assert!(!unkept.reads_without_waiting(&in_core));
+}

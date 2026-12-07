@@ -211,8 +211,10 @@ exits with status 1 after printing it.
 
 The command is `upgrade` in
 [`_commands/ws.py`](../../../src/sfmtool/_commands/ws.py), which calls the
-binding `sfmtool.workspace.upgrade_workspace` with a `ProgressCounter` and
-prints the report it returns through `report_lines`. The work is one Rust
+binding `sfmtool.workspace.upgrade_workspace` with a
+`sfmtool.progress.Progress`, from which a thread prints the newest count every
+10 s when it has changed, and prints the report it returns through
+`report_lines`. The work is one Rust
 function,
 [`sfmtool_core::workspace::upgrade_workspace`](../../../crates/sfmtool-core/src/workspace/upgrade.rs),
 which plans and writes in one call:
@@ -260,10 +262,12 @@ The binding,
 [`sfmtool.workspace.upgrade_workspace(path, *, dry_run=False, progress=None)`](../../../crates/sfmtool-py/src/workspace.rs),
 returns the report as a dict, with `nothing_to_do` added as a key, and raises
 `FileNotFoundError` for no workspace, `OSError` for a directory that cannot be
-listed, the exception a signal handler raised while it ran
-(`KeyboardInterrupt` for Ctrl+C), `InterruptedError` for a run cancelled
-otherwise, and `ValueError` for a workspace file it refuses. The
-`ProgressCounter` holds the count of the phase that is running.
+listed, the exception a signal handler or the `Progress`'s `on_event` raised
+while it ran (`KeyboardInterrupt` for Ctrl+C), `InterruptedError` for a
+cancelled `Progress`, and `ValueError` for a workspace file it refuses. The
+`Progress` receives the phases `find files`, counting each `folder` listed,
+`plan` and `rewrite files`, counting each `file`. The run goes on the calling
+thread (`Watch::AtEvents`) and runs the signal handlers at each event.
 
 The `.sfmr` rewrite is in Rust, `SfmrReconstruction::load` then `save`, which
 checks what the format reader leaves to it and gathers any image readings and

@@ -10,16 +10,19 @@ that reports counts out of order is fixed in Rust; `Event` is a pyo3 complex
 enum; the pilot vote's live message and the end report's pilot line both
 stay; detail is set by whoever builds the `Progress`; a cancelled `Progress`
 is not reused; a short call runs on the calling thread; and event names take
-the event's lifetime rather than living for the process. The design is
-otherwise not decided, and one question is open at the end. Steps 1 to 3 of
-the [steps](#steps) are built: event names take the event's lifetime
+the event's lifetime rather than living for the process; and the photograph
+reads run on the calling thread when the cache answers them from what it
+holds. The design is otherwise not decided. Steps 1
+to 4 of the [steps](#steps) are built: event names take the event's lifetime
 ([§ "Names that live as long as the event"](#names-that-live-as-long-as-the-event)),
 and the type itself, `sfmtool.progress`, is described in the standing spec
 [python-progress.md](../python-progress.md), with the choices made while
 building it in [§ "Decided while building the type"](#decided-while-building-the-type);
-and `pick_images` takes it, with the choices made while building that in
-[§ "Decided while building `pick_images`"](#decided-while-building-pick_images).
-Steps 4 to 6 move the other bindings onto it.
+`pick_images` takes it, with the choices made while building that in
+[§ "Decided while building `pick_images`"](#decided-while-building-pick_images);
+and so do the bindings that already ran Ctrl+C, with the choices made while
+building them in [§ "Decided while building step 4"](#decided-while-building-step-4).
+Steps 5 and 6 move the other bindings onto it.
 Amends
 [python-progress.md](../python-progress.md),
 [gui/operation-progress.md § "Through the Python bindings"](../gui/operation-progress.md#through-the-python-bindings),
@@ -89,7 +92,7 @@ phase dicts in their report under `phases`. The phases are read after the
 call, never during it.
 
 **Signal handling** is done three ways, all through `SignalWatch`
-([`crates/sfmtool-py/src/signals.rs`](../../crates/sfmtool-py/src/signals.rs)):
+(`crates/sfmtool-py/src/signals.rs`, removed in step 4):
 
 - From the sink, on every event: `pick_images`, `upgrade_workspace`, and
   `signals::run_with_progress`, which `DemoScene`'s three methods,
@@ -379,9 +382,12 @@ bindings move onto it, in steps 3 to 6 (§ "Steps").
 runs: when the `Progress` has a handler, or when the binding passes
 `Watch::Polled`. These are the bindings that will pass `Watch::Polled`, the
 ones that answer Ctrl+C within 50 ms today, through `refine_normals`' loop or
-`run_watched` (`refine_normals`; `PhotographCache.read_level`, `read_tile`,
-`read_region` and `build_mipmaps`; `check_mipmaps`, `prune_mipmaps`;
-`ImagePyramidSet.read`), and the patch kernels that gain Ctrl+C in step 5
+`run_watched` (`refine_normals`; `PhotographCache.build_mipmaps`;
+`check_mipmaps`, `prune_mipmaps`; `ImagePyramidSet.read`), but for the
+photograph reads `read_level`, `read_tile` and `read_region`, which run on the
+calling thread when the cache answers them from what it holds and pass
+`Watch::Polled` otherwise (§ "Decided while building step 4", 1), and the
+patch kernels that gain Ctrl+C in step 5
 (`refine_cluster_patches`, `localize_keypoints`,
 `validate_member_coherence`, `refine_keypoints`, `render_bitmaps`,
 `read_observations`, `select_views`). Their work runs on the rayon pool, so
@@ -402,8 +408,8 @@ which none of them does today.
 
 A call that runs on the calling thread and is given a handler later, by a
 caller that passes a `Progress` with `on_event`, pays for the thread; that
-caller asked for live delivery. What the thread costs is in § "Open
-questions".
+caller asked for live delivery. What the thread costs, about 70 µs, is in
+[python-progress.md § "Cost"](../python-progress.md#cost).
 
 ### What `sfmtool-progress` gains
 
@@ -587,7 +593,8 @@ Each step is one pull request, and each leaves the tree consistent.
 4. **The bindings that already run Ctrl+C**, one PR: `refine_normals`, whose
    core loop orders its counts as `PatchCounter` does, the photograph cache,
    `upgrade_workspace` and the `run_with_progress` users. `SignalWatch`,
-   `run_with_progress` and `run_watched` go.
+   `run_with_progress` and `run_watched` go. *Built*, as
+   [§ "Decided while building step 4"](#decided-while-building-step-4) says.
 5. **The patch kernels and their core `done` parameters**, one PR:
    `refine_cluster_patches`, `localize_keypoints`, `validate_member_coherence`,
    `refine_keypoints`, `render_bitmaps`, `read_observations`, `select_views`,
@@ -598,43 +605,93 @@ Each step is one pull request, and each leaves the tree consistent.
    `ProgressCounter` and `PhaseRecord` themselves, and the standing specs
    rewritten as § "What the standing specs say after" says.
 
-## Open questions
+## Decided while building step 4
 
-1. **The photograph reads.** `PhotographCache.read_level`, `read_tile` and
-   `read_region` run on a thread of their own today, through `run_watched`,
-   because a read can make a missing mipmap on the rayon pool; a read of a
-   tile already in memory is among the shortest calls in the list. Should
-   they keep the thread, and with it Ctrl+C within 50 ms during a mipmap
-   build, or run on the calling thread and answer Ctrl+C only at events from
-   it?
+Step 4 chose, where the draft was silent, did not fit the code or left a
+question open, what is closest to "Python does what Rust does":
 
-   Step 2 measured what the thread costs, on the development machine
-   (Windows 11, release build, four runs of
-   `test_the_time_run_adds_to_a_call_that_returns_at_once` with nothing else
-   running): a call that returns at once takes the same time through `run` on
-   the calling thread as without `run` (0.2 to 0.3 µs per call, within the
-   measurement's noise), and 69 to 74 µs through `run` on a scoped thread,
-   with or without a handler; that is the cost of starting the thread. Through
-   the queue a no-op handler receives about 13 million events a second,
-   against about 38 million recorded by the collector alone and 600 million
-   through a Rust sink that does nothing
-   (`test_event_throughput_through_the_queue`, events reported from one rayon
-   worker), so the queue is not what limits a handler. Under load from another
-   build the same tests read 240 µs for the thread and a third of these rates,
-   so the figures are this machine's, at rest.
+1. **A photograph read runs on the calling thread when the cache answers
+   it from what it holds** (the open question, decided by the maintainer:
+   the calling thread by default, and the middle option where that answers
+   Ctrl+C too slowly). Before each `PhotographCache.read_level`, `read_tile`
+   or `read_region`, the binding asks
+   `PhotographCache::reads_without_waiting`: whether the photograph's slot is
+   in the map, not being made, and reads its mipmap from files on disk or
+   keeps every tile of its in-core decode. It reads no file, not even the
+   photograph's stamp, and takes only the cache's and the slot's locks. Such
+   a read passes `Watch::AtEvents` and starts no thread without an
+   `on_event` handler. Any other read passes `Watch::Polled`.
 
-   For scale, today's reads of an in-core photograph already in the cache
-   (`seoul_bull_sculpture_01.jpg`, 270 × 480), each through `run_watched`'s
-   thread, take 110 to 145 µs per call at rest: `read_level` of its smallest
-   level 110 µs, of the full level 137 to 145 µs, `read_tile` 138 to 140 µs and
-   a 32 × 32 `read_region` 114 µs. The thread is about two thirds of the
-   smallest read and half of the largest, so on the calling thread a cached
-   read would take roughly 40 to 70 µs. A caller reading a thousand cached
-   tiles one call at a time pays about 70 ms for the threads. That leans
-   towards the calling thread for a read that makes nothing, but the cost is
-   Ctrl+C answered only at events from the calling thread while a missing
-   mipmap is made on the pool, which may be minutes for a large photograph.
-   One shape that keeps both is for the binding to ask the cache first
-   whether the read needs a mipmap made, and to pass `Watch::Polled` only
-   then; it needs a cache method that answers without making anything. The
-   choice is the maintainer's.
+   The calling thread alone was too slow for one case. A read that waits
+   while another thread of the process makes the same mipmap in the same
+   cache reports nothing while it waits, so under `Watch::AtEvents` no signal
+   handler ran and it answered Ctrl+C only once that build ended: the audit
+   measured 1.10 and 1.25 s after SIGINT with an 8000 × 6000 PNG, against
+   about 0.1 s through `run_watched`'s thread, and the wait grows with the
+   build, to tens of seconds for a large photograph. Under `Watch::Polled` the
+   same script answered 0.04 and 0.11 s after SIGINT, while the other build
+   ran on to 2.8 and 3.9 s. A read that makes the mipmap itself stops at the
+   end of the stage it is in on either path, since the build checks for
+   cancellation only just after each stage's event; measured with a
+   12000 × 9000 JPEG that cannot be read by region, the longest stretch
+   between two checks was the 0.97 s encode of the full-resolution `-mip0`,
+   and SIGINT was answered in 0.1 to 0.4 s on either path. A stage grows with
+   the photograph, so one of 65535 px a side can go tens of seconds between
+   checks.
+
+   The answer is the slot's state when asked, and the read can find another
+   state. When another thread starts a build or decode of the same
+   photograph just after, the read waits for it on the calling thread and
+   answers Ctrl+C once it ends: the worst case is the wait this decision
+   removes, never a hang or a wrong result, since `Watch` chooses only the
+   thread the read runs on. When the slot was evicted or the file changed
+   since, the read decodes or builds on the calling thread, reporting a
+   build's stages from it, or, in core, reporting nothing until it returns.
+
+   The check costs about 0.3 µs (317 ns in a release build, a throwaway
+   loop over a held slot, not a test). A cached read of that 12000 × 9000
+   photograph's level 6 took 51 µs on the calling thread with the check,
+   against 48 µs without it (both noisy at a few µs, measured in separate
+   sessions), where step 2 measured 110 to 145 µs for cached reads through
+   `run_watched`'s thread.
+2. **`Watch` per binding.** `Watch::Polled` for `refine_normals`,
+   `build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
+   `ImagePyramidSet.read`, as § "Which calls run on a thread of their own"
+   lists; `prune_mipmaps` runs on the calling thread in core, but walks the
+   mipmap directories before its first count, reporting nothing, so it keeps
+   its thread. `Watch::AtEvents` for `upgrade_workspace`, `DemoScene`'s three
+   methods, `read_texel_agreement`, `render_patch_surfaces`,
+   `to_patch_surfaces` and `drop_patch_surfaces`, as that section says. Of
+   these, `read_texel_agreement`, `render_patch_surfaces`,
+   `drop_patch_surfaces` and `DemoScene.render` do their work on the rayon
+   pool, whose events run no handler, so a Ctrl+C during that work is answered
+   at the next event from the calling thread or when the call returns, as it
+   was under `run_with_progress`; giving them `Watch::Polled` would make them
+   answer within 50 ms, and is left to a later change.
+3. **Other kernels that reported counts out of order** are fixed in Rust, as
+   § "Counts reported out of order" decided for `refine_normals`: three more
+   that these bindings reach reported from rayon workers with no ordering.
+   `check_mipmaps` and `PhotographCache::get_many` (behind `build_mipmaps` and
+   `ImagePyramidSet.read`) count and report under one lock, the latter its
+   value `mipmaps_made` too; `read_cloud_observations` (behind
+   `drop_patch_surfaces` and `refine_normals`' write-back) reports through
+   `PatchCounter`. `refine_normals` holds its last count reported under a
+   lock while reporting, as `PatchCounter` does, rather than reusing
+   `PatchCounter`, whose unit is `patches` and which carries the `done`
+   counter step 5 removes.
+4. **The command line reads `collected()` from a thread**, the poller it
+   already had, rather than an `on_event` handler, since that keeps each line's
+   words and rate as they were and starts no thread for a binding that runs on
+   the calling thread. `sfm ws upgrade` and `sfm ws mipmaps` print, every 10 s
+   when it has changed, the newest count's `done`, or for a build the value
+   `mipmaps_made`, which the build's `images` counts would otherwise hide.
+   `sfm xform --refine-normals`, `--to-patch-surfaces` and
+   `--drop-patch-surfaces`, and `sfm embed-patches`' normal refinement, use
+   `_poll_count`, which prints `_poll_progress`' line every 5 s from the
+   newest count, of the unit `points` for `refine_normals`, so its write-back
+   counts of `patches` do not replace it. `_poll_progress` stays for the
+   kernels of step 5.
+5. **Errors.** A binding that raised `InterruptedError` for a run cancelled by
+   its own flag now raises it for a cancelled `Progress`; the exception of a
+   signal or `on_event` handler is raised as before, whatever the call
+   returned.

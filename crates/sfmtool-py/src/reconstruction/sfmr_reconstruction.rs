@@ -1605,24 +1605,31 @@ impl PySfmrReconstruction {
     /// bitmaps' resolution, or at :attr:`default_bitmap_resolution` without
     /// stored bitmaps. In this mode ``sfmtool.bench.refine_normals`` with
     /// ``method="masked_plane"`` stores each surface it measures.
-    /// ``progress``, a :class:`~sfmtool.ProgressCounter`, climbs toward the
-    /// point count; the call runs with the GIL released, and Ctrl+C stops it.
+    /// ``progress``, a :class:`sfmtool.progress.Progress`, receives the phases
+    /// ``patch frames``, with a count of ``points`` that climbs toward the
+    /// point count, and ``rows``; cancelling it stops the call. The call runs
+    /// with the GIL released, and Ctrl+C, or an exception ``on_event``
+    /// raises, stops it and is raised from it.
     ///
     /// Raises:
     ///     ValueError: The reconstruction has no patch frames (embed its
     ///         patches first, with :meth:`to_embedded_patches`), or already
     ///         holds patch surfaces.
-    ///     InterruptedError: The call was stopped.
+    ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (*, progress = None))]
     fn to_patch_surfaces(
         &self,
         py: Python<'_>,
-        progress: Option<crate::ProgressCounter>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
     ) -> PyResult<Self> {
+        use crate::progress::{run, Watch};
+
         let recon = &self.inner;
-        let inner =
-            crate::signals::run_with_progress(py, progress, |p| recon.to_patch_surfaces(p))?
-                .map_err(reconstruction_err)?;
+        // The conversion reports from the thread it runs on.
+        let inner = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+            recon.to_patch_surfaces(p)
+        })?
+        .map_err(reconstruction_err)?;
         Ok(Self::new(inner))
     }
 
@@ -1638,9 +1645,10 @@ impl PySfmrReconstruction {
     /// on its flat square; without them the patch bitmap column is dropped,
     /// the reference observations kept, and those points' readings cleared to
     /// nothing measured. Every other point keeps its rows. ``progress``, a
-    /// :class:`~sfmtool.ProgressCounter`, climbs toward the count of points
-    /// rendered again; the call runs with the GIL released, and Ctrl+C stops
-    /// it.
+    /// :class:`sfmtool.progress.Progress`, receives a count of ``patches``
+    /// that climbs toward the count of points rendered again; cancelling it
+    /// stops the call. The call runs with the GIL released, and Ctrl+C, or
+    /// an exception ``on_event`` raises, stops it and is raised from it.
     ///
     /// Returns ``(SfmrReconstruction, how)``, ``how`` being
     /// ``"nothing_else"`` where no point was measured or the reconstruction
@@ -1650,14 +1658,15 @@ impl PySfmrReconstruction {
     /// Raises:
     ///     ValueError: The reconstruction holds no patch surfaces.
     ///     OSError: A photograph could not be read.
-    ///     InterruptedError: The call was stopped.
+    ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (images = None, *, progress = None))]
     fn drop_patch_surfaces(
         &self,
         py: Python<'_>,
         images: Option<&Bound<'_, PyAny>>,
-        progress: Option<crate::ProgressCounter>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
     ) -> PyResult<(Self, &'static str)> {
+        use crate::progress::{run, Watch};
         use sfmtool_core::camera::sampler::RegionPool;
         use sfmtool_core::reconstruction::DroppedSurfaces;
 
@@ -1669,7 +1678,7 @@ impl PySfmrReconstruction {
             .as_ref()
             .map(|pyramids| crate::bench::views_of(&posed, pyramids));
         let recon = &self.inner;
-        let (inner, how) = crate::signals::run_with_progress(py, progress, |p| {
+        let (inner, how) = run(py, progress.as_deref(), Watch::AtEvents, |p| {
             recon.drop_patch_surfaces(views.as_deref(), &RegionPool::for_kernel_call(), p)
         })?
         .map_err(reconstruction_err)?;
