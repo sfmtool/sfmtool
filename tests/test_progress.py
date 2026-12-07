@@ -8,7 +8,6 @@ from __future__ import annotations
 import threading
 
 from sfmtool._progress import _poll_count, _progress_poll_loop
-from sfmtool import ProgressCounter
 from sfmtool.progress import Progress
 
 
@@ -36,13 +35,6 @@ def test_progress_poll_loop_skips_zero_and_complete():
     suppressed, so the poller never prints a redundant 0%/100% line."""
     assert _run_poll_once(0, 1000) == []
     assert _run_poll_once(1000, 1000) == []
-
-
-def test_progress_counter_starts_at_zero_and_resets():
-    counter = ProgressCounter()
-    assert counter.value == 0
-    counter.reset()
-    assert counter.value == 0
 
 
 def test_poll_count_uninstrumented_when_no_log_or_trivial_total():

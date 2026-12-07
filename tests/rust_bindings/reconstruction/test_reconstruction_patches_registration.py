@@ -108,14 +108,13 @@ def test_submodule_public_names():
 
 def test_root_surface_is_deliberate_and_minimal():
     """The `_sfmtool` root registers only its deliberate root-level names:
-    `build_profile`, `ProgressCounter` and `THUMBNAIL_SIZE`, which the package
+    `build_profile` and `THUMBNAIL_SIZE`, which the package
     root re-exports, and `run_explorer`, the viewer entry point that `sfm
     explorer` calls, and `_build_git_describe` and `_machine_facts`, which
     `sfm version` reads, none of which the package root re-exports. Every
     other binding is registered on a submodule, and the package root does not
     re-export it flat."""
     assert callable(_sfmtool.build_profile)
-    assert isinstance(_sfmtool.ProgressCounter, type)
     assert isinstance(_sfmtool.THUMBNAIL_SIZE, int)
     assert callable(_sfmtool.run_explorer)
     assert not hasattr(sfmtool, "run_explorer")
@@ -125,7 +124,7 @@ def test_root_surface_is_deliberate_and_minimal():
     assert callable(_sfmtool._machine_facts)
     assert not hasattr(sfmtool, "_machine_facts")
     assert not hasattr(sfmtool, "machine_facts")
-    for name in ("ProgressCounter", "build_profile", "THUMBNAIL_SIZE"):
+    for name in ("build_profile", "THUMBNAIL_SIZE"):
         assert getattr(sfmtool, name) is getattr(_sfmtool, name), name
     for stale in (
         "SfmrReconstruction",

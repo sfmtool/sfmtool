@@ -96,6 +96,13 @@ impl PhotographFailure for sfmtool_core::bench::normal::NormalError {
             _ => None,
         }
     }
+
+    fn cancelled(&self) -> bool {
+        matches!(
+            self,
+            Self::Cancelled | Self::Photograph(PhotographReadError::Cancelled)
+        )
+    }
 }
 
 impl PhotographFailure for sfmtool_core::bench::StageError {

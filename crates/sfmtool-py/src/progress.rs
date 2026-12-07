@@ -33,7 +33,7 @@ mod run;
 
 use collected::{Kept, PyCollected, PyCount, PyLoggedPhase, PyStageCount};
 use event::{parse_level, PyEvent};
-pub(crate) use run::{run, Watch};
+pub(crate) use run::{cancelled_err, run, Watch};
 
 /// Take a lock, poisoned or not: what it guards is a reading of an
 /// operation's progress, which a panic part-way through one event leaves

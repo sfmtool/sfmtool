@@ -1,10 +1,14 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import ctypes
+import functools
 import json
 import shutil
+import signal
 import subprocess
 import sys
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -48,6 +52,47 @@ SFMTOOL_VERSION_1_WORKSPACE = {
     },
     "feature_prefix_dir": "features/sift-sfmtool-3dcd2b2f8c892d12c3ffe28cedce19c9",
 }
+
+
+class _Token:
+    """An object that can be weakly referenced."""
+
+
+def ctrl_c_as_called(name: str, call: Callable[[], object]) -> list[str]:
+    """Run ``call`` with a SIGINT set pending just as the C function or
+    method called ``name`` is entered, and return how that call ended, as the
+    profile hook saw it: ``["c_exception"]`` when the binding raised the
+    signal handler's ``KeyboardInterrupt`` itself, ``["c_return"]`` when it
+    returned and the handler ran only after it.
+
+    The SIGINT is set from C (``PyErr_SetInterruptEx``) by the weakref
+    callback of a token dropped in the hook, so no Python code runs between
+    it and the call: its handler first runs at the binding's first check of
+    the signals. ``call`` raises ``KeyboardInterrupt`` either way, and the
+    test fails when it does not."""
+    set_interrupt = ctypes.pythonapi.PyErr_SetInterruptEx
+    set_interrupt.argtypes = [ctypes.c_int, ctypes.py_object]
+    set_interrupt.restype = ctypes.c_int
+    rearm = functools.partial(set_interrupt, signal.SIGINT)
+    ended: list[str] = []
+
+    def profile(frame, event, arg):
+        if getattr(arg, "__name__", None) != name:
+            return
+        if event in ("c_return", "c_exception"):
+            ended.append(event)
+        elif event == "c_call":
+            token = _Token()
+            ref = weakref.ref(token, rearm)  # noqa: F841
+            del token
+
+    sys.setprofile(profile)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            call()
+    finally:
+        sys.setprofile(None)
+    return ended
 
 
 def relabel_camrig(path: Path, version: int) -> None:

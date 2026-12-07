@@ -313,8 +313,19 @@ impl PySfmrReconstruction {
     /// The reconstruction itself is not changed. When an image has none of
     /// the three, nothing is written and ``ValueError`` names each such image
     /// with the paths tried. Gathering them reads a ``.sift`` file or decodes a
-    /// photograph per image, with the GIL released; ``progress``, an optional
-    /// :class:`ProgressCounter`, counts the images gathered so far.
+    /// photograph per image, with the GIL released.
+    ///
+    /// ``progress``, a :class:`sfmtool.progress.Progress`, receives the
+    /// phase ``image readings`` when they are gathered, with a count of
+    /// ``image`` that climbs toward the image count, and the phase
+    /// ``keypoints`` when a ``sift_files`` reconstruction's inline keypoints
+    /// are read from its ``.sift`` files; cancelling it stops the save before
+    /// anything is written. Ctrl+C, or an exception ``on_event`` raises,
+    /// stops it at the next event reported from the calling thread and is
+    /// raised from it.
+    ///
+    /// Raises:
+    ///     InterruptedError: ``progress`` was cancelled.
     // Every argument is one Python keyword of the save's surface, so they are a
     // list rather than a struct: a `SaveOptions` here would be a type the caller
     // cannot name.
@@ -329,8 +340,10 @@ impl PySfmrReconstruction {
         tool_options: Option<&Bound<'_, PyDict>>,
         minimal: bool,
         workspace_path: Option<&str>,
-        progress: Option<crate::py_progress::ProgressCounter>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
     ) -> PyResult<()> {
+        use crate::progress::{run, Watch};
+
         // The workspace path is one of the fields the stamp writes, so a save
         // that states it and names no operation would drop it silently.
         if workspace_path.is_some() && operation.is_none() {
@@ -379,20 +392,13 @@ impl PySfmrReconstruction {
             }
         }
 
-        // The images the readings gather counts, from parallel workers, so the
-        // counter keeps the largest seen.
-        let counter = progress.as_ref().map(|p| p.handle());
-        let sink = |event: sfmtool_core::progress::Event<'_>| {
-            if let (sfmtool_core::progress::Event::Count { done, .. }, Some(counter)) =
-                (event, &counter)
-            {
-                counter.fetch_max(done as usize, std::sync::atomic::Ordering::Relaxed);
-            }
-        };
+        // The save enters its phases from the calling thread; the readings
+        // it gathers count from the rayon pool.
         let inner = &self.inner;
-        let record = py
-            .detach(|| inner.save(&path, &Progress::to(&sink)))
-            .map_err(crate::format_errors::write_err)?;
+        let record = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+            inner.save(&path, p)
+        })?
+        .map_err(crate::format_errors::write_err)?;
         // The value is untouched by the save; the in-memory metadata echoes the
         // write record so a caller reading it back sees what the file carries.
         self.inner.metadata.timestamp = record.timestamp;
@@ -751,30 +757,34 @@ impl PySfmrReconstruction {
     /// the reconstruction records, reading only the file's metadata. An image
     /// whose ``.sift`` file is missing or unreadable, or is not the extraction
     /// :attr:`sift_content_hashes` records, gets ``None``; that is not an
-    /// error. No photograph is read. ``progress``, an optional
-    /// :class:`ProgressCounter`, counts the ``.sift`` files read so far, with
-    /// the GIL released.
+    /// error. No photograph is read. The ``.sift`` files are read with the
+    /// GIL released.
+    ///
+    /// ``progress``, a :class:`sfmtool.progress.Progress`, receives the
+    /// phase ``read image file hashes`` when ``.sift`` files are read, with a
+    /// count of ``image`` that climbs toward the image count; cancelling it
+    /// stops the call. Ctrl+C, or an exception ``on_event`` raises, stops it
+    /// at the next image and is raised from it.
     ///
     /// :func:`sfmtool.analysis.pair_images` pairs two reconstructions' images
     /// by these hashes.
+    ///
+    /// Raises:
+    ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (progress=None))]
     fn find_image_file_hashes<'py>(
         &self,
         py: Python<'py>,
-        progress: Option<crate::py_progress::ProgressCounter>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
     ) -> PyResult<Bound<'py, PyList>> {
-        let counter = progress.as_ref().map(|p| p.handle());
-        let sink = |event: sfmtool_core::progress::Event<'_>| {
-            if let (sfmtool_core::progress::Event::Count { done, .. }, Some(counter)) =
-                (event, &counter)
-            {
-                counter.fetch_max(done as usize, std::sync::atomic::Ordering::Relaxed);
-            }
-        };
+        use crate::progress::{cancelled_err, run, Watch};
+
+        // The `.sift` files are read one after another on the calling thread.
         let inner = &self.inner;
-        let hashes = py
-            .detach(|| inner.find_image_file_hashes(&Progress::to(&sink)))
-            .map_err(|e| pyo3::exceptions::PyInterruptedError::new_err(e.to_string()))?;
+        let hashes = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+            inner.find_image_file_hashes(p)
+        })?
+        .map_err(cancelled_err)?;
         PyList::new(
             py,
             hashes
