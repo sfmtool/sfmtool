@@ -9,7 +9,9 @@ the plane fitted to the optical flow between pairs of the point's views
 with `method=masked_plane` to its masked-plane normal, the grown-plane normal
 followed by the plane fitted to only the parts of a square three patch
 half-extents wide that lie on it
-([masked-plane-normal.md](../../../core/bench/masked-plane-normal.md)). It is
+([masked-plane-normal.md](../../../core/bench/masked-plane-normal.md)); a
+point that already holds a measured patch surface skips the grown-plane normal
+and continues from its own frame, whatever produced that surface. It is
 the viewer's *Refine All Normals ▸ Grown Plane*, *▸ Pairwise Flow* or *▸ Masked
 Plane* run from
 the command line, through `sfmtool.bench.refine_normals`

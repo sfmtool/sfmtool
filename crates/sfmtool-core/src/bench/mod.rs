@@ -121,9 +121,9 @@ pub use normal::{
     GrownPlaneOutcome, GrownPlanePair, GrownPlanePartner, GrownPlanePick, GrownPlanePrecision,
     GrownPlaneRefusal, GrownPlaneSequence, GrownPlaneTiltStart, GrownPlaneTry,
     GrownPlaneTryOutcome, GrownPlaneView, MaskedPlaneCellClass, MaskedPlaneFit,
-    MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneShares, MaskedPlaneStart,
-    MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart, NormalError, NormalEstimate,
-    NormalReport, PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions,
+    MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneShares, MaskedPlaneSkipReason,
+    MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart, NormalError,
+    NormalEstimate, NormalReport, PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions,
     PairwiseFlowOutcome, PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound,
     PairwiseFlowRounds, PieceLayout, BENCH_MIN_CELL_ZNCC, MASKED_PLANE_NORMAL,
 };

@@ -57,8 +57,8 @@ pub use grown_plane::{
 };
 pub use masked_plane::{
     masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneFit, MaskedPlaneNormalOptions,
-    MaskedPlaneOutcome, MaskedPlaneShares, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface,
-    MaskedPlaneWarmStart, MASKED_PLANE_NORMAL,
+    MaskedPlaneOutcome, MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart,
+    MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart, MASKED_PLANE_NORMAL,
 };
 pub use pairwise_flow::{
     pairwise_flow_normal, PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions,

@@ -725,7 +725,9 @@ Normals ▸ Pairwise Flow* does; it costs seconds of one thread per point agains
 tens of milliseconds for the grown plane. `method=masked_plane` turns it to
 its masked-plane normal, the grown-plane normal followed by the plane fitted to
 only the parts of a square three patch half-extents wide that lie on it, as
-*Refine All Normals ▸ Masked Plane* does, a few tenths of a second per point.
+*Refine All Normals ▸ Masked Plane* does, a few tenths of a second per point;
+a point that already holds a measured patch surface skips the grown-plane
+normal and continues from its own frame, whatever produced that surface.
 It reads the workspace's photographs
 (§ "Photographs"), so those must still be present where the reconstruction was
 created. A turned point gets a new normal,

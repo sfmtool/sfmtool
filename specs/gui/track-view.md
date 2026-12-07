@@ -1029,7 +1029,7 @@ member cells connected to the centre, round by round, turning the patch to
 where the rounds end. It reads no keypoint and moves no sighting. Its version is
 `Masked-plane normal of <label>`, and its Action Log row adds the step's own
 report: what the Grown Plane stage did (or that it was skipped for the per-cell
-state given), how the masked fit ended and after how
+state given or for the measured patch surface), how the masked fit ended and after how
 many rounds, *from the per-cell state given* when it started from one, its σ
 along its weakest and strongest directions, the member cells, the mask's share
 of the patch and the share of it off the plane, and the masked fit's own turn;
@@ -1084,7 +1084,16 @@ or the normal, or an Undo or Redo to a version where the patch stands elsewhere,
 unused, and the press starts afresh. A Redo back onto the step's own version
 finds the frame again and uses the state. Closing or replacing the
 reconstruction forgets its states. The state is not part of any version and is
-not saved.
+not saved. On a node with patch surfaces, a press on a track that carries a
+measured surface stated in the patch's own frame skips the Grown Plane stage
+with no state, whatever produced the surface: after *Fit*, which keeps the
+surface in the patch's frame, and on a point whose turn by hand was committed
+and that is put on the bench again, the masked fit starts from the patch's
+frame and reads the cells afresh. A turn or a slide out of the patch's square
+on the bench, not yet committed, leaves the surface stated against the frame
+before it, and the press runs the Grown Plane stage
+([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
+§ "Why it is shaped this way").
 
 All five entries run on a worker like *Fit*, push one version, and grey
 with `normal_preconditions`' sentence at the cluster stage, at infinity, and

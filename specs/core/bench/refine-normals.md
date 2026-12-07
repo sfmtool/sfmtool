@@ -242,7 +242,14 @@ default options
 with the options it carries, the grown-plane normal and then the masked fit
 over a square three patch half-extents wide. Each point starts with no
 per-cell state: `MaskedPlaneNormalOptions::warm_start` is not read, since a
-state belongs to one patch and no point's step reads another's. Its cost per
+state belongs to one patch and no point's step reads another's. A point that
+holds a measured patch surface, which the reconstruction states in the
+point's own frame, skips the grown-plane stage and starts the masked fit from
+that frame, whatever produced the surface (a masked fit, a committed hand
+turn, or a carry through another edit)
+([`masked-plane-normal.md`](masked-plane-normal.md) § "Why it is shaped this
+way"): a second run over the value, after `refit_points` or none, continues
+from the first one's answers rather than starting each point afresh. Its cost per
 point is several times the grown plane's and about a tenth of the
 pairwise-flow normal's
 ([`masked-plane-normal.md`](masked-plane-normal.md) § "Implementation

@@ -13,8 +13,8 @@ use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::bench::{
     masked_plane_normal as core_masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneFit,
-    MaskedPlaneNormalOptions, MaskedPlaneShares, MaskedPlaneStart, MaskedPlaneState,
-    MaskedPlaneSurface, MaskedPlaneWarmStart,
+    MaskedPlaneNormalOptions, MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart,
+    MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::progress::{Event, Progress};
@@ -116,7 +116,13 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
         None => None,
     };
     d.set_item("grown_plane", grown)?;
-    d.set_item("grown_plane_skipped", fit.grown_plane_skipped)?;
+    d.set_item(
+        "grown_plane_skipped",
+        fit.grown_plane_skipped.map(|reason| match reason {
+            MaskedPlaneSkipReason::PerCellState => "per_cell_state",
+            MaskedPlaneSkipReason::MeasuredSurface => "measured_surface",
+        }),
+    )?;
     d.set_item(
         "start_normal",
         PyArray1::from_vec(py, fit.start_normal.to_vec()),
@@ -204,7 +210,11 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// round's), or ``None``. A state the step can use also skips the Grown Plane
 /// stage under ``start="grown_plane"``: it belongs to the placement it was
 /// left at, which is a masked fit's answer, so pass it only for the track the
-/// call that returned it gave back. Settings outside what the step takes are
+/// call that returned it gave back. The stage is skipped too, with no state,
+/// on a track that carries a measured patch surface stated in its own frame
+/// (the patch's normal, its centre within the patch's own square), whatever
+/// produced the surface: the masked fit continues from that frame, so a
+/// committed hand turn is kept rather than searched away. Settings outside what the step takes are
 /// refused before the photographs are decoded. ``images`` and the last four
 /// keywords are :func:`fit`'s, and set the reading the step ends with.
 ///
@@ -212,8 +222,9 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// :func:`grid_plane_normal`. Here ``estimate`` has ``kind``
 /// ``"masked_plane"`` and carries ``start``, ``grown_plane`` (the Grown
 /// Plane stage's estimate dict, as :func:`grown_plane_normal` reports it, or
-/// ``None``), ``grown_plane_skipped`` (the stage was skipped for the state
-/// given), ``start_normal`` (where the masked fit started), ``reference``
+/// ``None``), ``grown_plane_skipped`` (why the stage was skipped,
+/// ``"per_cell_state"`` or ``"measured_surface"``, or ``None`` where it was
+/// not), ``start_normal`` (where the masked fit started), ``reference``
 /// and ``views`` (observations), ``side``, ``spacing`` and
 /// ``cells_per_side``, ``outcome`` (``"converged"``,
 /// ``"converged_reversal"``, ``"converged_read_back"``, ``"max_rounds"``,
