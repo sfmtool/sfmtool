@@ -18,7 +18,8 @@
 
 use std::sync::Arc;
 
-use image::{ImageEncoder, ImageFormat};
+use image::ImageFormat;
+use sfmtool_core::camera::image::{ImageU8, DEFAULT_JPEG_QUALITY};
 use winit::window::Window;
 
 use super::{
@@ -709,15 +710,12 @@ fn encode(
         }
     }
 
+    // Encoded by sfmtool's one image writer, as a PNG file it writes would be.
     let (width, height) = (rgba.width(), rgba.height());
-    let mut bytes = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut std::io::Cursor::new(&mut bytes))
-        .write_image(
-            rgba.as_raw(),
-            width,
-            height,
-            image::ExtendedColorType::Rgba8,
-        )
+    let mut picture = ImageU8::from_channels(width, height, 4);
+    picture.data_mut().copy_from_slice(rgba.as_raw());
+    let bytes = picture
+        .encode(ImageFormat::Png, DEFAULT_JPEG_QUALITY)
         .map_err(|e| ToolError::new(format!("The screenshot could not be encoded: {e}")))?;
     debug_assert_eq!(image::guess_format(&bytes).ok(), Some(ImageFormat::Png));
 

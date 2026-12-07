@@ -24,11 +24,11 @@ use sfmtool_core::camera::image::{ImageU8, DEFAULT_JPEG_QUALITY};
 /// Decodes only the format header — JPEG `SOF`, PNG `IHDR`, and so on — never
 /// the pixel data, so it stays cheap on large images. The dimensions are the
 /// ones stored in the file; EXIF orientation is not applied. The contents, not
-/// the extension, choose the decoder, as in `read_image_rgb`.
+/// the extension, choose the decoder, as in `read_image_rgb`. The errors are
+/// `read_image_rgb`'s.
 #[pyfunction]
 pub fn image_dimensions(path: PathBuf) -> PyResult<(u32, u32)> {
-    sfmtool_core::camera::image::image_dimensions(&path)
-        .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))
+    sfmtool_core::camera::image::image_dimensions(&path).map_err(|e| read_error(&path, e))
 }
 
 /// Whether the image file at `path` stores an alpha channel, from its header

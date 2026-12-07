@@ -95,6 +95,16 @@ fn a_page_encodes_as_a_jpeg_of_its_size() {
         (decoded.width() as usize, decoded.height() as usize),
         layout.page_dims(0)
     );
+    // A quality outside 1 to 100 is refused, not clamped.
+    for quality in [0, 101] {
+        assert!(
+            matches!(
+                pages[0].to_jpeg(quality),
+                Err(image::ImageError::Parameter(_))
+            ),
+            "quality {quality}"
+        );
+    }
 }
 
 fn image_looking_down_minus_z() -> crate::SfmrImage {

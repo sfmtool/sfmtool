@@ -19,26 +19,17 @@ half = "2"
 # Photograph decoding (display thumbnails, display patch bitmaps) and the JPEG
 # atlas pages and PNG coverage pages `web_export` writes.
 image = "0.25"
-# JPEG encoding for `ImageU8::write`: with 4:2:0 chroma subsampling a JPEG
-# matches the size of OpenCV's at the same quality, and one thread writes it at
-# about half OpenCV's speed; the `image` crate's own encoder (4:4:4 only) writes
-# files 14% larger at a quarter of OpenCV's speed. Licensed
+# JPEG encoding for `ImageU8::write`, at 4:2:0 as libjpeg writes it. Licensed
 # "(MIT OR Apache-2.0) AND IJG"; the IJG credit is in THIRD-PARTY-NOTICES.md.
+# Why this crate rather than the `image` crate's encoder:
+# specs/core/camera/reading-and-writing-images.md.
 jpeg-encoder = { version = "0.7.1", features = ["simd"] }
-# JPEG decoding for `ImageU8::read_rgb` / `read_rgba`. The `image` crate's JPEG
-# decoder, zune-jpeg 0.5.15, returns wrong pixels without an error for a
-# baseline JPEG that stores each component in a scan of its own; this crate
-# decodes those as OpenCV does, at the same speed. A JPEG that ends before its
-# end-of-image marker is still decoded by zune-jpeg, since this crate does not
-# fill the missing part with grey as libjpeg does, unless it has a scan of
-# fewer components than its frame (see `decode_jpeg`). It is in maintenance mode:
-# its README says image-rs is moving to zune-jpeg, and its last release is
-# 0.3.2 (2025-06). Switch back to the `image` crate's decoder once a stable
-# zune-jpeg release passes `read_decodes_a_jpeg_with_one_scan_per_component`.
-# Default features off, so it does not use rayon (the photograph cache decodes
-# inside a `OnceLock` and must not); it is still not single-threaded, since for
-# an image wider than 128 px it starts one OS thread per colour component. The
-# `rayon` feature measured 3% faster on one image.
+# JPEG decoding for `ImageU8::read_rgb` / `read_rgba`, in place of the `image`
+# crate's zune-jpeg, until a stable zune-jpeg release passes
+# `read_decodes_a_jpeg_with_one_scan_per_component`. Default features off, so
+# it does not use rayon. The reasons for both are in
+# specs/core/camera/reading-and-writing-images.md § "Which decoder reads a
+# JPEG".
 jpeg-decoder = { version = "0.3.2", default-features = false }
 nalgebra = "0.35"
 ndarray = "0.17"
