@@ -3,6 +3,9 @@
 
 """Tests for the sfm align CLI command and multi-alignment logic."""
 
+import re
+import shutil
+
 import numpy as np
 import pytest
 from click.testing import CliRunner
@@ -23,7 +26,9 @@ from sfmtool.xform import (
     apply_transforms,
 )
 
-from .conftest import SEOUL_BULL_GROUND_TRUTH
+from .conftest import SEOUL_BULL_DIR, SEOUL_BULL_GROUND_TRUTH
+
+BULL_V02 = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
 
 
 def _apply_transforms_to_file(input_path, output_path, transforms):
@@ -219,19 +224,26 @@ def _moved(recon):
     return apply_transforms(recon, [SimilarityTransform(transform)])
 
 
-def _facing_away(recon):
-    """``recon`` with every camera turned half a turn about its own vertical
-    axis, its centre kept."""
-    turn = np.diag([-1.0, 1.0, -1.0])
+def _disturbed(recon, degrees, seed):
+    """``recon`` with every camera turned by ``degrees`` about a random axis and
+    moved by 2 % of the cameras' spread, its points and keypoints kept."""
+    rng = np.random.default_rng(seed)
+    centres = _camera_centers(recon)
+    spread = float(
+        np.median(np.linalg.norm(centres - np.median(centres, axis=0), axis=1))
+    )
     quaternions, translations = [], []
-    for q, t in zip(recon.quaternions_wxyz, recon.translations):
-        rotation = RotQuaternion.from_wxyz_array(q)
-        centre = rotation.camera_center(t)
-        turned = turn @ rotation.to_rotation_matrix()
-        quaternions.append(
-            np.asarray(RotQuaternion.from_rotation_matrix(turned).to_wxyz_array())
+    for q, centre in zip(recon.quaternions_wxyz, centres):
+        turn = RotQuaternion.from_axis_angle(rng.normal(size=3), np.radians(degrees))
+        rotation = (
+            turn.to_rotation_matrix()
+            @ RotQuaternion.from_wxyz_array(q).to_rotation_matrix()
         )
-        translations.append(-turned @ centre)
+        moved = centre + rng.normal(size=3) * 0.02 * spread / np.sqrt(3.0)
+        quaternions.append(
+            np.asarray(RotQuaternion.from_rotation_matrix(rotation).to_wxyz_array())
+        )
+        translations.append(-rotation @ moved)
     return recon.clone_with_changes(
         quaternions_wxyz=np.array(quaternions), translations=np.array(translations)
     )
@@ -493,35 +505,41 @@ class TestAlignCLI:
             [seoul_bull_sfmr_only.name, "moved.sfmr"]
         )
 
-    def test_a_point_fit_prints_its_warnings_and_still_aligns(
-        self, seoul_bull_sfmr_only, tmp_path
-    ):
-        # Every camera of the input faces away from where it faced. Its own
-        # tracks still triangulate where the reference's are, through the
-        # reference's cameras, so it aligns; most of the reference's tracks
-        # land behind its cameras, and the fit says so.
-        reference = SfmrReconstruction.load(seoul_bull_sfmr_only)
-        flipped = seoul_bull_sfmr_only.parent / "flipped.sfmr"
-        _facing_away(_moved(reference)).save(flipped, operation="align_test")
+    def test_a_point_fit_prints_its_warnings_and_still_aligns(self, tmp_path):
+        # The checked-in ground truth, and a copy with every camera turned 2°
+        # about a random axis and moved by 2 % of the camera spread, its points
+        # and keypoints kept, as an unconverged solve's are. The tracks
+        # triangulated through the turned cameras do not meet where the
+        # stored points are, so well under the 85 % bar of the correspondences
+        # fit (61 % when this was written); the fit still aligns. Both files
+        # are fixed data, so the share differs between platforms only by
+        # rounding.
+        shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", tmp_path)
+        reference = tmp_path / BULL_V02.name
+        shutil.copy(BULL_V02, reference)
+        disturbed = tmp_path / "disturbed.sfmr"
+        _disturbed(SfmrReconstruction.load(reference), degrees=2.0, seed=11).save(
+            disturbed, operation="align_test"
+        )
 
         result = CliRunner().invoke(
             main,
-            [
-                "align",
-                str(seoul_bull_sfmr_only),
-                str(flipped),
-                "-o",
-                str(tmp_path / "aligned"),
-            ],
+            ["align", str(reference), str(disturbed), "-o", str(tmp_path / "out")],
         )
 
         assert result.exit_code == 0, result.output
         assert "Successfully aligned: 1/1" in result.output
-        assert (
-            "WARNING: only 29% of the tracks triangulated in front of the other "
-            "reconstruction's cameras (warning below 90%)"
-        ) in result.output
-        assert "WARNING: only 52% of the point correspondences fit" in result.output
+        found = re.search(
+            r"WARNING: only (\d+)% of the point correspondences fit the transform "
+            r"\(warning below 85%\): part of one reconstruction may be placed "
+            r"wrongly or its poses may not have converged",
+            result.output,
+        )
+        assert found, result.output
+        assert int(found.group(1)) < 75, found.group(0)
+        assert re.search(
+            r"Weighted RMS: \d+\.\d+, normalised RMS: \d+\.\d+", result.output
+        ), result.output
 
     @pytest.mark.parametrize(
         ("method", "target"),
