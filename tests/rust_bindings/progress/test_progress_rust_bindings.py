@@ -217,10 +217,33 @@ def test_one_collected_holds_one_moment_while_a_call_runs():
     moment: the call reports `count(i, n)`, its fraction `i / n` and then
     `value("i", i)`, so in any one moment the value and the fraction trail
     the count by at most one. Read live, the value would run ahead of a count
-    read before it."""
+    read before it.
+
+    How many readings fall inside one call depends on how the threads are
+    scheduled: on a loaded machine the call can end after one or two. So the
+    call is repeated, each time with a new `Progress`, until at least three
+    readings have been taken during calls, and every reading is checked."""
     n = 300_000
-    progress = Progress()
     wrong = []
+    during = 0
+    for _ in range(20):
+        progress = Progress()
+        during += _read_while_counting(progress, n, wrong)
+        final = progress.collected()
+        assert isinstance(final.count(), Count) and final.count().done == n
+        assert final.values() == {"i": float(n)}
+        if during >= 3:
+            break
+
+    assert wrong == []
+    assert during >= 3, f"only {during} readings were taken during 20 calls"
+
+
+def _read_while_counting(progress, n, wrong):
+    """Run one call that counts to `n` under `progress` on the rayon pool
+    while a thread reads `progress.collected()`; append every reading that
+    is not one moment to `wrong`, and return how many readings fell inside
+    the call."""
     during = 0
     running = threading.Event()
     stop = threading.Event()
@@ -263,12 +286,7 @@ def test_one_collected_holds_one_moment_while_a_call_runs():
     finally:
         stop.set()
         _join(reader)
-
-    assert wrong == []
-    assert during >= 3, f"only {during} readings were taken during the call"
-    final = progress.collected()
-    assert isinstance(final.count(), Count) and final.count().done == n
-    assert final.values() == {"i": float(n)}
+    return during
 
 
 # -- Nesting, detail and the phase log ----------------------------------------
