@@ -62,8 +62,9 @@ def ctrl_c_as_called(name: str, call: Callable[[], object]) -> list[str]:
     """Run ``call`` with a SIGINT set pending just as the C function or
     method called ``name`` is entered, and return how that call ended, as the
     profile hook saw it: ``["c_exception"]`` when the binding raised the
-    signal handler's ``KeyboardInterrupt`` itself, ``["c_return"]`` when it
-    returned and the handler ran only after it.
+    signal handler's ``KeyboardInterrupt`` itself, and ``[]`` when it
+    returned without running the handler, which then runs as the hook is
+    entered for the return and raises from there.
 
     The SIGINT is set from C (``PyErr_SetInterruptEx``) by the weakref
     callback of a token dropped in the hook, so no Python code runs between
@@ -71,6 +72,9 @@ def ctrl_c_as_called(name: str, call: Callable[[], object]) -> list[str]:
     the signals. ``call`` raises ``KeyboardInterrupt`` either way, and the
     test fails when it does not."""
     set_interrupt = ctypes.pythonapi.PyErr_SetInterruptEx
+    # The weakref passes itself to its callback, so the C function is called
+    # with a second argument, which it ignores: the 64-bit calling conventions
+    # pass both in registers.
     set_interrupt.argtypes = [ctypes.c_int, ctypes.py_object]
     set_interrupt.restype = ctypes.c_int
     rearm = functools.partial(set_interrupt, signal.SIGINT)
