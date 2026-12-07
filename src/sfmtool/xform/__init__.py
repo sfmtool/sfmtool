@@ -40,6 +40,7 @@ from ._point_filters import (
     RemoveNarrowTracksFilter,
     RemoveShortTracksFilter,
 )
+from ._prune_covered_observations import PruneCoveredObservationsTransform
 from ._refine_keypoints import RefineKeypointsTransform
 from ._refine_normals import RefineNormalsTransform
 from ._rotate import RotateTransform
@@ -74,6 +75,7 @@ __all__ = [
     "ExcludeGlobFilter",
     "SelectByDistributionFilter",
     "SelectPointsFilter",
+    "PruneCoveredObservationsTransform",
     "BundleAdjustTransform",
     "DropImageAdjustmentsTransform",
     "LocalizeKeypointsTransform",

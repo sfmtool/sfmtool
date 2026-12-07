@@ -195,6 +195,24 @@ scored again.
 See [select-points-command.md](select-points-command.md) for the keys, the
 output and the relation to `--include-by-distribution`.
 
+#### `--prune-covered-observations [footprint_fraction=F][,ratio=R][,min_fine_radius_px=P][,min_observations=N]`
+
+Retires every observation that a finer observation of another point covers in
+the same image, and drops the points left with fewer than `min_observations`
+(default 2). Nothing moves and nothing is added. It reads each observation's
+size off the point's patch frame, so it needs patch frames: run it on an
+`embedded_patches` reconstruction or after `--to-embedded-patches`. The
+defaults are those of `EditedReconstruction.prune_covered_observations` and of
+the viewer's edit of the same name.
+
+```bash
+--prune-covered-observations
+--to-embedded-patches --prune-covered-observations footprint_fraction=0.333
+```
+
+See [prune-covered-observations-command.md](prune-covered-observations-command.md)
+for the keys and the output.
+
 #### `--remove-isolated <factor>,<value_spec>`
 
 Removes 3D points whose nearest neighbor distance exceeds `factor * reference_value`.
