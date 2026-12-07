@@ -60,7 +60,10 @@ the reference's under `points` than under `cameras`, and the near structure clos
 | `--confidence` | float (0–1) | 0.7 | Confidence threshold for image matches. Used only by `--method cameras`; accepted but ignored for `--method points` (not rejected). |
 
 `--method points` takes no option: its weights and its robust fit choose no threshold a person
-could tune.
+could tune. `--method cameras` refuses an input whose camera poses fit a scale that is zero or
+negative, which happens when part of a reconstruction is placed wrongly: under the averaged
+camera rotation its cameras run against the reference's, and no similarity maps one set onto
+the other.
 
 ## Multi-Reconstruction Alignment
 
@@ -118,7 +121,8 @@ likewise rejected.
 ## Failed Alignments and the Exit Code
 
 An input can fail to align because the alignment refuses its data (no point correspondence,
-correspondences on one line, no camera match above `--confidence`), because a
+correspondences on one line, no camera match above `--confidence`, camera poses that fit a
+scale that is not positive), because a
 file the alignment reads cannot be read (a missing or damaged `.sift` file), because it shares
 no images with the reference or any other input, or because it shares images only with inputs
 that could not be aligned. After the summary, the command prints one line per such input to

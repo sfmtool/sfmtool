@@ -23,7 +23,10 @@ Camera-based alignment in `sfm align --method cameras` does **not** use this
 module. It estimates the similarity from matched camera poses in Python
 (`align/core.py::estimate_similarity_with_orientations`, weighted quaternion
 averaging per Markley et al., then a least-squares scale and translation of
-the camera centres under that rotation). That is a *second*
+the camera centres under that rotation), and refuses with
+`NonPositiveScaleError`, a `ValueError`, when the scale it fits is zero or
+negative: under the averaged rotation the cameras of one reconstruction run
+against those of the other, which no similarity can map. That is a *second*
 implementation of reconstruction-level alignment, parallel to
 `reconstructions.rs` below and answering the same question differently;
 retargeting `sfm align` at the shared Rust one is open work.

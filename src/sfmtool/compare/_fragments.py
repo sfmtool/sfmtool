@@ -20,7 +20,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..align.core import ImageMatch, estimate_similarity_with_orientations
+from ..align.core import (
+    ImageMatch,
+    NonPositiveScaleError,
+    estimate_similarity_with_orientations,
+)
 from .._sfmtool.geometry import Se3Transform
 
 
@@ -181,11 +185,12 @@ def _candidate_pairs(
 
 
 def _fit_pair(matches: list[ImageMatch], a: int, b: int) -> Se3Transform | None:
-    """Similarity candidate from two posed cameras (rotation + center distance)."""
-    transform = estimate_similarity_with_orientations([matches[a], matches[b]])
-    if transform.scale <= 0:
+    """Similarity candidate from two posed cameras (rotation + center distance);
+    None when the two fit no positive scale."""
+    try:
+        return estimate_similarity_with_orientations([matches[a], matches[b]])
+    except NonPositiveScaleError:
         return None
-    return transform
 
 
 def _largest_consensus(
@@ -227,10 +232,11 @@ def _largest_consensus(
 
     # Refit on the consensus set and re-collect inliers until stable.
     for _ in range(10):
-        transform = estimate_similarity_with_orientations(
-            [matches[i] for i in best_inliers]
-        )
-        if transform.scale <= 0:
+        try:
+            transform = estimate_similarity_with_orientations(
+                [matches[i] for i in best_inliers]
+            )
+        except NonPositiveScaleError:
             break
         pos_pct, rot_deg = poses.errors(transform, indices, scene_scale)
         inliers = indices[(pos_pct < pos_threshold_pct) & (rot_deg < rot_threshold_deg)]

@@ -73,11 +73,24 @@ class AlignmentResult:
         self.confidence = max(0.0, 1.0 - self.total_rms_error / 0.1)
 
 
+class NonPositiveScaleError(ValueError):
+    """The camera poses fit a scale that is zero or negative.
+
+    The averaged rotation turns the source's camera centres so that they run
+    against the target's, as when the two sets of cameras are not arranged
+    alike, and no similarity maps one set onto the other.
+    """
+
+
 def estimate_similarity_with_orientations(
     matches: list[ImageMatch],
     weights: np.ndarray | None = None,
 ) -> Se3Transform:
     """Estimate similarity transform using both camera positions AND orientations.
+
+    The rotation is the weighted average of the matches' relative rotations,
+    and the scale and translation are then the least-squares fit of the
+    camera centres under it.
 
     Args:
         matches: List of matched cameras with positions and orientations
@@ -85,6 +98,9 @@ def estimate_similarity_with_orientations(
 
     Returns:
         Se3Transform representing the estimated similarity transform
+
+    Raises:
+        NonPositiveScaleError: when the fitted scale is zero or negative.
     """
     n = len(matches)
     if n < 1:
@@ -143,6 +159,13 @@ def estimate_similarity_with_orientations(
         scale = 1.0
     else:
         scale = numerator / denominator
+    if not scale > 0:
+        raise NonPositiveScaleError(
+            f"the camera poses fit a scale of {scale:.3g}, which is not positive: "
+            "under the averaged camera rotation the cameras of one reconstruction "
+            "run against those of the other, so no similarity maps one onto the "
+            "other"
+        )
 
     translation = target_centroid - scale * source_rotated_centroid
     rotation_quat = RotQuaternion.from_rotation_matrix(rotation_matrix)

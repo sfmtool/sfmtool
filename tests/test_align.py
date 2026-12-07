@@ -823,3 +823,58 @@ class TestPointAlignmentTargetWithNoCorrespondence:
             by_points.estimate_alignment_from_points(
                 truth, [(truth, pairs), (truth, [(0, 99)])]
             )
+
+
+# ---------------------------------------------------------------------------
+# The camera-pose fit refuses a scale that is not positive
+# ---------------------------------------------------------------------------
+
+
+class TestCameraPoseScale:
+    """`estimate_similarity_with_orientations` refuses a fit whose scale is
+    zero or negative, as a pair with a wrongly placed part can give."""
+
+    @staticmethod
+    def _matches(sign):
+        from sfmtool.align.core import ImageMatch
+
+        rng = np.random.default_rng(3)
+        centres = rng.normal(size=(6, 3))
+        orientation = RotQuaternion.from_axis_angle([0.0, 0.0, 1.0], 0.3)
+        return [
+            ImageMatch(
+                image_name=f"{i}.jpg",
+                source_index=i,
+                target_index=i,
+                source_quat=orientation,
+                source_camera_center=c,
+                target_quat=orientation,
+                target_camera_center=sign * 2.0 * c,
+            )
+            for i, c in enumerate(centres)
+        ]
+
+    def test_cameras_arranged_alike_fit_their_scale(self):
+        from sfmtool.align.core import estimate_similarity_with_orientations
+
+        transform = estimate_similarity_with_orientations(self._matches(1.0))
+        assert transform.scale == pytest.approx(2.0)
+
+    def test_cameras_that_run_against_each_other_are_refused(self):
+        from sfmtool.align.core import (
+            NonPositiveScaleError,
+            estimate_similarity_with_orientations,
+        )
+
+        # The same orientations, but every target centre on the far side of
+        # the origin: under the identity rotation the fitted scale is -2.
+        with pytest.raises(NonPositiveScaleError, match=r"scale of -2, which is not"):
+            estimate_similarity_with_orientations(self._matches(-1.0))
+
+    def test_the_pairwise_alignment_raises_it_as_a_value_error(self):
+        # `sfm align --method cameras` reports a ValueError as an input that
+        # could not be aligned (`_ALIGNMENT_ERRORS`).
+        from sfmtool.align.core import estimate_pairwise_alignment
+
+        with pytest.raises(ValueError, match="not positive"):
+            estimate_pairwise_alignment(self._matches(-1.0))
