@@ -1,8 +1,8 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The `<dataset>_solve_v01.sfmr` files in `test-data/images/`: each is the
-pipeline's own solve of its dataset, frozen as a starting point with its
+"""The `<dataset>_colmap_<i|g>_solve_subset_v01.sfmr` files in `test-data/images/`:
+each is the pipeline's own solve of its dataset, frozen as a starting point with its
 defects, cut down by the agreed steps only, and opens in place beside the
 dataset's ground truth."""
 
@@ -14,21 +14,44 @@ from sfmtool.reconstruction import SfmrReconstruction
 
 IMAGES_DIR = Path(__file__).parent.parent / "test-data" / "images"
 
-# dataset, ground truth it was aligned to, images, points, observations, the
-# --select-points count
+# dataset, the file's name, the ground truth it was aligned to, images, points
+# (the --select-points count) and observations
 SOLVES = [
-    ("seoul_bull_sculpture", "seoul_bull_sculpture_ground_truth_v02", 17, 600, 1778),
-    ("seattle_backyard", "seattle_backyard_ground_truth_v01", 26, 900, 3700),
-    ("dino_dog_toy", "dino_dog_toy_ground_truth_v01", 85, 6500, 29500),
+    (
+        "seoul_bull_sculpture",
+        "seoul_bull_sculpture_colmap_i_solve_subset_v01",
+        "seoul_bull_sculpture_ground_truth_v02",
+        17,
+        600,
+        1778,
+    ),
+    (
+        "seattle_backyard",
+        "seattle_backyard_colmap_g_solve_subset_v01",
+        "seattle_backyard_ground_truth_v01",
+        26,
+        900,
+        3700,
+    ),
+    (
+        "dino_dog_toy",
+        "dino_dog_toy_colmap_i_solve_subset_v01",
+        "dino_dog_toy_ground_truth_v01",
+        85,
+        6500,
+        29500,
+    ),
 ]
 
 
-@pytest.mark.parametrize("dataset, ground_truth, images, points, observations", SOLVES)
+@pytest.mark.parametrize(
+    "dataset, name, ground_truth, images, points, observations", SOLVES
+)
 def test_solve_file_loads_in_place_with_its_counts(
-    dataset, ground_truth, images, points, observations
+    dataset, name, ground_truth, images, points, observations
 ):
     directory = IMAGES_DIR / dataset
-    recon = SfmrReconstruction.load(directory / f"{dataset}_solve_v01.sfmr")
+    recon = SfmrReconstruction.load(directory / f"{name}.sfmr")
     gt = SfmrReconstruction.load(directory / f"{ground_truth}.sfmr")
 
     assert recon.image_count == images

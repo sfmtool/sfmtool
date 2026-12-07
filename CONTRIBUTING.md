@@ -113,21 +113,30 @@ Three of them also carry the pipeline's own solve of the same images,
 **frozen as a fixed starting point** for pipelines to work from. They are not
 an attempt at a good result: each keeps the solve's defects, such as two-view
 tracks with a narrow baseline and points off the surface, and no cleanup step
-is applied to it.
+is applied to it. Each file is named for the solver and mode that made it:
+`colmap_i` is `sfm solve --incremental` and `colmap_g` is `sfm solve --global`,
+COLMAP's incremental and global mappers, both run through pycolmap. `subset`
+says the file keeps part of the solve's points.
 
-- `seoul_bull_sculpture/seoul_bull_sculpture_solve_v01.sfmr`: all 17 images,
-  600 points and 1778 observations (55 KB), from an incremental solve.
-- `dino_dog_toy/dino_dog_toy_solve_v01.sfmr`: all 85 images, 6500 points and
-  29500 observations (576 KB), from an incremental solve.
-- `seattle_backyard/seattle_backyard_solve_v01.sfmr`: all 26 images, 900
-  points and 3700 observations (88 KB), from a global solve.
+- `seoul_bull_sculpture/seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr`:
+  all 17 images, 600 points and 1778 observations (55 KB).
+- `dino_dog_toy/dino_dog_toy_colmap_i_solve_subset_v01.sfmr`: all 85 images,
+  6500 points and 29500 observations (576 KB).
+- `seattle_backyard/seattle_backyard_colmap_g_solve_subset_v01.sfmr`: all 26
+  images, 900 points and 3700 observations (88 KB).
 
 Each was solved in a copy of its directory, with the same
 `.sfm-workspace.json`, by the pipeline its `scripts/init_dataset_*.sh` writes,
 and then written with
 
 ```bash
-sfm xform SOLVE.sfmr DATASET_solve_v01.sfmr   --camera-model SFMTOOL_PINHOLE   --align-to GROUND_TRUTH.sfmr   --to-embedded-patches   --prune-covered-observations   --select-points COUNT,min_per_image=0,order=random,seed=0   --minimal wspath=.
+sfm xform SOLVE.sfmr OUTPUT.sfmr \
+  --camera-model SFMTOOL_PINHOLE \
+  --align-to GROUND_TRUTH.sfmr \
+  --to-embedded-patches \
+  --prune-covered-observations \
+  --select-points COUNT,min_per_image=0,order=random,seed=0 \
+  --minimal wspath=.
 ```
 
 with `seoul_bull_sculpture_ground_truth_v02.sfmr`,
@@ -192,9 +201,9 @@ pixi run gui -- test-data/images/kerry_park/kerry_park_ground_truth_v01.sfmr
 pixi run gui -- test-data/images/kerry_park/kerry_park_ground_truth_v02.sfmr
 pixi run gui -- test-data/images/dino_dog_toy/dino_dog_toy_ground_truth_v01.sfmr
 pixi run gui -- test-data/images/seattle_backyard/seattle_backyard_ground_truth_v01.sfmr
-pixi run gui -- test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_solve_v01.sfmr
-pixi run gui -- test-data/images/dino_dog_toy/dino_dog_toy_solve_v01.sfmr
-pixi run gui -- test-data/images/seattle_backyard/seattle_backyard_solve_v01.sfmr
+pixi run gui -- test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr
+pixi run gui -- test-data/images/dino_dog_toy/dino_dog_toy_colmap_i_solve_subset_v01.sfmr
+pixi run gui -- test-data/images/seattle_backyard/seattle_backyard_colmap_g_solve_subset_v01.sfmr
 ```
 
 They are minimal files with embedded patches and need no `.sift` files. The

@@ -281,15 +281,20 @@ empty-handed". Name the thing and say what it does.
   caps SIFT at 2000 features, as `scripts/init_dataset_seattle_backyard.sh`
   does, so its `feature_prefix_dir` differs from those of the other three.
   Beside its ground truths, each of `seoul_bull_sculpture`, `dino_dog_toy`
-  and `seattle_backyard` holds `<dataset>_solve_v01.sfmr`, the pipeline's
-  own solve of the same images, **frozen as a fixed starting point** for
-  pipelines to work from. It is not an attempt at a good result: it keeps the
-  solve's defects, such as two-view tracks with a narrow baseline and points
-  off the surface, and no cleanup step is applied to it. Each was solved in a
+  and `seattle_backyard` holds a solve file,
+  `seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr`,
+  `dino_dog_toy_colmap_i_solve_subset_v01.sfmr` and
+  `seattle_backyard_colmap_g_solve_subset_v01.sfmr`: the pipeline's own solve
+  of the same images, **frozen as a fixed starting point** for pipelines to
+  work from. It is not an attempt at a good result: it keeps the solve's
+  defects, such as two-view tracks with a narrow baseline and points off the
+  surface, and no cleanup step is applied to it. The name gives the solver
+  and mode, `colmap_i` for `sfm solve --incremental` and `colmap_g` for `sfm
+  solve --global`, COLMAP's incremental and global mappers through pycolmap,
+  and `subset` says it keeps part of the solve's points. Each was solved in a
   copy of the directory with the same marker, by the dataset's
   `scripts/init_dataset_*.sh` pipeline (`sfm sift --extract`, `sfm match
-  --cluster`, `sfm match --derive-pairs`, then `sfm solve --seed 42`,
-  incremental for seoul_bull and dino and global for seattle_backyard), and
+  --cluster`, `sfm match --derive-pairs`, then `sfm solve --seed 42`), and
   written by `sfm xform SOLVE OUT --camera-model SFMTOOL_PINHOLE --align-to
   GT.sfmr --to-embedded-patches --prune-covered-observations --select-points
   COUNT,min_per_image=0,order=random,seed=0 --minimal wspath=.`, with
