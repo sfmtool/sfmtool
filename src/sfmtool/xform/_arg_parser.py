@@ -59,6 +59,7 @@ from . import (
     ScaleToMedianMeasurementTransform,
     ScaleTransform,
     SelectByDistributionFilter,
+    SelectPointsFilter,
     SwitchCameraModelTransform,
     ToEmbeddedPatchesTransform,
     ToPatchSurfacesTransform,
@@ -566,6 +567,51 @@ def _parse_include_by_distribution(param: str, _max_features: int | None):
     return SelectByDistributionFilter(count, verbose=verbose)
 
 
+# The --select-points keys after COUNT, each with its caster.
+_SELECT_POINTS_KEYS: dict[str, Callable[[str], object]] = {
+    "per_image": int,
+    "min_per_image": int,
+    "order": str,
+    "seed": int,
+}
+
+# The orders --select-points offers: the binding's "rank" needs a number per
+# point, which a command line has no way to give.
+_SELECT_POINTS_ORDERS = ("random", "spread")
+
+
+def _parse_select_points(param: str, _max_features: int | None):
+    """Parse ``COUNT[,per_image=N][,min_per_image=M][,order=O][,seed=S]``."""
+    count_text, _, rest = param.partition(",")
+    try:
+        count = int(count_text)
+    except ValueError:
+        raise click.UsageError(
+            f"Invalid --select-points parameter '{param}': COUNT "
+            f"'{count_text.strip()}' is not an integer"
+        )
+    kwargs = _parse_kv_params(rest, "--select-points", _SELECT_POINTS_KEYS)
+    # The binding takes unsigned counts, so a negative one would fail only
+    # once the reconstruction is loaded; say so here, naming the value.
+    for name, value, least in (
+        ("COUNT", count, 1),
+        ("per_image", kwargs.get("per_image"), 1),
+        ("min_per_image", kwargs.get("min_per_image"), 0),
+        ("seed", kwargs.get("seed"), 0),
+    ):
+        if value is not None and value < least:
+            raise click.UsageError(
+                f"--select-points {name} must be >= {least}, got {value}"
+            )
+    order = kwargs.get("order", "random")
+    if order not in _SELECT_POINTS_ORDERS:
+        raise click.UsageError(
+            f"Invalid value for --select-points key 'order': '{order}' is not "
+            "random or spread"
+        )
+    return SelectPointsFilter(count, **kwargs)
+
+
 def _parse_find_points_at_infinity(param: str, max_features: int | None):
     parts = param.split(",")
     if not 1 <= len(parts) <= 4:
@@ -735,6 +781,7 @@ _TRANSFORM_OPTIONS: dict[str, tuple[str, Callable[[str, int | None], object]]] =
     "--include-glob": ("required", lambda p, _: IncludeGlobFilter(p)),
     "--exclude-glob": ("required", lambda p, _: ExcludeGlobFilter(p)),
     "--include-by-distribution": ("required", _parse_include_by_distribution),
+    "--select-points": ("required", _parse_select_points),
     "--camera-model": ("required", lambda p, _: parse_camera_model_params(p)),
     "--drop-image-adjustments": (
         "required",

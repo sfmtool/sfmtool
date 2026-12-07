@@ -1,0 +1,215 @@
+# Copyright The SfM Tool Authors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Tests for `SfmrReconstruction.select_point_subset` and
+`SfmrReconstruction.filter_observations_by_mask` on the seoul_bull ground
+truth: the caps and the floor, the three orders, the image restriction, the
+errors, and the subset value saving and loading. See
+``specs/core/reconstruction/point-subset.md``."""
+
+import shutil
+
+import numpy as np
+import pytest
+
+from sfmtool.progress import Event, Progress
+from sfmtool.reconstruction import SfmrReconstruction
+from tests.conftest import SEOUL_BULL_DIR
+
+GROUND_TRUTH_V02 = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
+
+
+@pytest.fixture(scope="module")
+def recon():
+    return SfmrReconstruction.load(GROUND_TRUTH_V02)
+
+
+def _per_image(recon, keep_observation):
+    return np.bincount(
+        recon.track_image_indexes[keep_observation], minlength=recon.image_count
+    )
+
+
+def _kept_track_lengths(recon, subset):
+    rows = recon.track_point_indexes[subset["keep_observation"]]
+    return np.bincount(rows, minlength=recon.point_count)[subset["keep_point"]]
+
+
+def test_the_caps_and_the_floor_hold(recon):
+    subset = recon.select_point_subset(
+        100, max_observations_per_image=40, min_observations_per_image=25
+    )
+    keep_point = subset["keep_point"]
+    keep_observation = subset["keep_observation"]
+    assert keep_point.dtype == np.bool_ and keep_point.shape == (recon.point_count,)
+    assert keep_observation.shape == (recon.observation_count,)
+    assert subset["points_eligible"] == int(np.sum(recon.observation_counts >= 2))
+    assert int(keep_point.sum()) == subset["points_kept"]
+    assert int(keep_observation.sum()) == subset["observations_kept"]
+    assert subset["points_kept"] - subset["points_kept_for_coverage"] <= 100
+    per_image = _per_image(recon, keep_observation)
+    assert per_image.max() <= 40
+    assert per_image.min() >= 25
+    assert len(subset["images_below_minimum"]) == 0
+    # Every kept row belongs to a kept point, and every kept point keeps two.
+    assert keep_point[recon.track_point_indexes[keep_observation]].all()
+    assert _kept_track_lengths(recon, subset).min() >= 2
+
+
+def test_a_rank_takes_the_lowest_first(recon):
+    errors = recon.rms_reprojection_errors.astype(np.float64)
+    subset = recon.select_point_subset(
+        100, order="rank", rank=errors, min_observations_per_image=0
+    )
+    kept = errors[subset["keep_point"]]
+    dropped = errors[~subset["keep_point"] & (recon.observation_counts >= 2)]
+    assert subset["points_kept"] == 100
+    assert kept.max() <= dropped.min()
+
+
+def test_a_random_subset_keeps_the_error_distribution(recon):
+    errors = recon.rms_reprojection_errors
+    subset = recon.select_point_subset(
+        100, order="random", seed=4, min_observations_per_image=0
+    )
+    # Each point's place in the sorted errors, from 0 to 1: a subset that
+    # does not prefer either end has a mean place near 0.5 (the standard
+    # deviation of the mean of 100 of these 275 is about 0.023), and one that
+    # took the 100 lowest errors would sit near 0.18.
+    place = np.argsort(np.argsort(errors, kind="stable"), kind="stable") / (
+        len(errors) - 1
+    )
+    mean = place[subset["keep_point"]].mean()
+    assert abs(mean - 0.5) < 0.08, mean
+
+
+def test_the_seed_and_the_order_decide_the_subset(recon):
+    a = recon.select_point_subset(100, order="spread", seed=1)
+    b = recon.select_point_subset(100, order="spread", seed=1)
+    c = recon.select_point_subset(100, order="spread", seed=2)
+    d = recon.select_point_subset(100, order="random", seed=1)
+    np.testing.assert_array_equal(a["keep_point"], b["keep_point"])
+    assert not np.array_equal(a["keep_point"], c["keep_point"])
+    assert not np.array_equal(a["keep_point"], d["keep_point"])
+
+
+def test_the_images_restrict_the_selection(recon):
+    images = np.zeros(recon.image_count, dtype=bool)
+    images[:5] = True
+    subset = recon.select_point_subset(60, images=images)
+    kept_images = recon.track_image_indexes[subset["keep_observation"]]
+    assert kept_images.max() < 5
+    # Only the window's own images can fall below the floor.
+    assert all(i < 5 for i in subset["images_below_minimum"])
+
+
+def test_the_filter_builds_a_value_that_saves(recon, tmp_path):
+    subset = recon.select_point_subset(
+        150, max_observations_per_image=30, min_observations_per_image=20
+    )
+    smaller = recon.filter_observations_by_mask(
+        subset["keep_point"], subset["keep_observation"]
+    )
+    assert smaller.point_count == subset["points_kept"]
+    assert smaller.observation_count == subset["observations_kept"]
+    np.testing.assert_array_equal(
+        smaller.positions_xyzw, recon.positions_xyzw[subset["keep_point"]]
+    )
+    np.testing.assert_array_equal(
+        smaller.keypoints_xy, recon.keypoints_xy[subset["keep_observation"]]
+    )
+    # A point that kept every observation keeps its stored error; one that
+    # lost some is scored again over the rest.
+    full = (
+        np.bincount(
+            recon.track_point_indexes[subset["keep_observation"]],
+            minlength=recon.point_count,
+        )
+        == recon.observation_counts
+    )[subset["keep_point"]]
+    assert full.any() and (~full).any()
+    np.testing.assert_array_equal(
+        smaller.rms_reprojection_errors[full],
+        recon.rms_reprojection_errors[subset["keep_point"]][full],
+    )
+    assert not np.array_equal(
+        smaller.rms_reprojection_errors[~full],
+        recon.rms_reprojection_errors[subset["keep_point"]][~full],
+    )
+    # Beside a copy of the workspace marker, which a load resolves.
+    shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", tmp_path)
+    path = tmp_path / "subset.sfmr"
+    smaller.save(path)
+    loaded = SfmrReconstruction.load(path)
+    assert loaded.point_count == smaller.point_count
+    assert loaded.observation_count == smaller.observation_count
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"order": "best"}, 'unknown order "best"'),
+        ({"order": "rank"}, 'order="rank" needs a rank'),
+        ({"rank": np.zeros(3)}, 'read only with order="rank"'),
+        ({"order": "rank", "rank": np.zeros(3)}, "the rank has 3 entries"),
+        ({"max_observations_per_image": 10}, "above the cap of 10"),
+        ({"min_track_length": 0}, "minimum track length is zero"),
+        ({"images": np.ones(2, dtype=bool)}, "image flags have 2 entries"),
+    ],
+)
+def test_bad_arguments_raise_value_error(recon, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        recon.select_point_subset(10, **kwargs)
+
+
+def test_a_zero_cap_raises_value_error(recon):
+    with pytest.raises(ValueError, match="the point cap is zero"):
+        recon.select_point_subset(0)
+
+
+def test_a_kept_point_with_no_observations_raises_value_error(recon):
+    keep_observation = np.ones(recon.observation_count, dtype=bool)
+    keep_observation[recon.track_point_indexes == 3] = False
+    with pytest.raises(
+        ValueError,
+        match="point 3 is kept with none of its observations, and a "
+        "reconstruction holds no point without an observation",
+    ):
+        recon.filter_observations_by_mask(
+            np.ones(recon.point_count, dtype=bool), keep_observation
+        )
+
+
+def test_masks_of_the_wrong_length_raise_value_error(recon):
+    keep_observation = np.ones(recon.observation_count, dtype=bool)
+    with pytest.raises(ValueError, match="keep_point has 3 entries"):
+        recon.filter_observations_by_mask(np.ones(3, dtype=bool), keep_observation)
+
+
+def test_a_progress_receives_the_phases_of_both_calls(recon):
+    events = []
+    subset = recon.select_point_subset(50, progress=Progress(on_event=events.append))
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered == ["Find eligible points", "Order points", "Select points"]
+    assert any(isinstance(e, Event.Count) for e in events)
+    events.clear()
+    recon.filter_observations_by_mask(
+        subset["keep_point"],
+        subset["keep_observation"],
+        progress=Progress(on_event=events.append),
+    )
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered == ["Take out rows", "Score points again"]
+
+
+def test_a_cancelled_progress_raises_interrupted_error(recon):
+    progress = Progress()
+    progress.cancel()
+    with pytest.raises(InterruptedError):
+        recon.select_point_subset(50, progress=progress)
+    keep_point = np.ones(recon.point_count, dtype=bool)
+    keep_observation = np.ones(recon.observation_count, dtype=bool)
+    with pytest.raises(InterruptedError):
+        recon.filter_observations_by_mask(
+            keep_point, keep_observation, progress=progress
+        )

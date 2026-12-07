@@ -75,6 +75,14 @@ def test_measurement_endpoint_methods_are_on_the_reconstruction():
         assert not hasattr(reconstruction, name), name
 
 
+def test_point_subset_methods_are_on_the_reconstruction():
+    """Selecting a point subset and building the value its masks describe are
+    methods of `SfmrReconstruction`, not functions of the submodule."""
+    for name in ("select_point_subset", "filter_observations_by_mask"):
+        assert callable(getattr(reconstruction.SfmrReconstruction, name, None)), name
+        assert not hasattr(reconstruction, name), name
+
+
 def test_patches_bindings_registered():
     """Every expected class and function is present on `_sfmtool.patches`."""
     missing = [n for n in _PATCHES_CLASSES if not hasattr(patches, n)]

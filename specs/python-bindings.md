@@ -442,7 +442,8 @@ says, with or without a `Progress`:
   ([pick-images.md](core/analysis/pick-images.md)), `upgrade_workspace`,
   `DemoScene.render`, `reconstruction` and `write_workspace`,
   `SfmrReconstruction.read_texel_agreement`, `render_patch_surfaces`,
-  `to_patch_surfaces` and `drop_patch_surfaces`, and a read of the
+  `to_patch_surfaces`, `drop_patch_surfaces`, `select_point_subset` and
+  `filter_observations_by_mask`, and a read of the
   photograph cache that it answers from the tiles or mipmap files it holds
   ([python-progress.md § "How a binding takes it"](python-progress.md#how-a-binding-takes-it)).
   `read_texel_agreement`, `render_patch_surfaces` and `drop_patch_surfaces`
@@ -575,6 +576,7 @@ Paths in the *Source* column are relative to
 | [reconstruction/triangulate_points.rs](../crates/sfmtool-py/src/reconstruction/triangulate_points.rs) | `triangulate_points`, `VERDICT_CODES` | [triangulation-rules.md](core/reconstruction/triangulation-rules.md) |
 | [reconstruction/demo_scene.rs](../crates/sfmtool-py/src/reconstruction/demo_scene.rs) | `DemoScene` | [demo-scene.md](drafts/demo-scene.md) § "Python binding" |
 | [reconstruction/range_expr.rs](../crates/sfmtool-py/src/reconstruction/range_expr.rs) | `RangeExpr` | none (its grammar is used in [inspect-command.md](cli/reconstruction/inspect-command.md) and [to-colmap-bin-command.md](cli/colmap-interop/to-colmap-bin-command.md)) |
+| [reconstruction/point_subset.rs](../crates/sfmtool-py/src/reconstruction/point_subset.rs) | `SfmrReconstruction.select_point_subset`, `SfmrReconstruction.filter_observations_by_mask` | [point-subset.md](core/reconstruction/point-subset.md) |
 | [reconstruction/read_texel_agreement.rs](../crates/sfmtool-py/src/reconstruction/read_texel_agreement.rs) | `SfmrReconstruction.read_texel_agreement` | [texel-agreement-reading.md](core/patch/texel-agreement-reading.md) |
 | [reconstruction/render_patch_surfaces.rs](../crates/sfmtool-py/src/reconstruction/render_patch_surfaces.rs) | `SfmrReconstruction.render_patch_surfaces` | [patch-cloud.md § Rendering measured surfaces into a photograph](core/patch/patch-cloud.md#rendering-measured-surfaces-into-a-photograph) |
 

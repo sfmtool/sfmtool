@@ -20,8 +20,9 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `read_region` and `build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
 `ImagePyramidSet.read`, `upgrade_workspace`, `DemoScene.render`,
 `reconstruction` and `write_workspace`, and `SfmrReconstruction`'s
-`read_texel_agreement`, `render_patch_surfaces`, `to_patch_surfaces` and
-`drop_patch_surfaces`; § "How a binding takes it" says which run on a thread
+`read_texel_agreement`, `render_patch_surfaces`, `to_patch_surfaces`,
+`drop_patch_surfaces`, `select_point_subset` and
+`filter_observations_by_mask`; § "How a binding takes it" says which run on a thread
 of their own. Moving the bindings that take a `ProgressCounter`,
 `record_phases=True` or nothing onto it is proposed in
 [drafts/python-progress-amendment.md](drafts/python-progress-amendment.md).

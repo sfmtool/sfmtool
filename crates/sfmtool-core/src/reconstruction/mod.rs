@@ -22,6 +22,7 @@ pub mod move_camera;
 pub mod outermost_keypoint;
 mod patch_surfaces;
 pub mod point_correspondence;
+pub mod point_subset;
 pub mod prune_covered;
 pub mod repeat_observations;
 pub mod switch_camera_model;
@@ -39,6 +40,11 @@ pub use move_camera::{move_camera, MoveCameraError, MoveCameraReport, Reprojecti
 pub use prune_covered::{
     prune_covered_observations, PruneCoveredBand, PruneCoveredError, PruneCoveredOptions,
     PruneCoveredReport,
+};
+
+pub use point_subset::{
+    PointOrder, PointSubset, PointSubsetError, PointSubsetOptions, PointSubsetReport,
+    DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
 };
 
 pub use repeat_observations::RepeatObservationsReport;

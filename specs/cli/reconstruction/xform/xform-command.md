@@ -175,6 +175,26 @@ See [select-by-distribution-command.md](select-by-distribution-command.md) for t
 specification — the farthest-point coverage loop, angular thinning of observers, the incremental
 algorithm, and parameters.
 
+#### `--select-points <COUNT>[,per_image=N][,min_per_image=M][,order=random|spread][,seed=S]`
+
+Keeps at most `COUNT` points and their observations, taken in a seeded random
+order (the default, which favours no point for its error or track) or a spread
+order, with an optional cap on each image's observations and a floor (default
+20) that an image left with fewer is topped up to. The top-up favours long
+tracks, so where it takes a large share of a small subset the subset's track
+lengths and errors move away from the whole's, and the step warns;
+`min_per_image=0` turns it off where the distribution matters. Every image
+is kept and nothing moves; a point that lost an observation has its error
+scored again.
+
+```bash
+--select-points 5000
+--select-points 5000,per_image=300,order=spread,seed=1
+```
+
+See [select-points-command.md](select-points-command.md) for the keys, the
+output and the relation to `--include-by-distribution`.
+
 #### `--remove-isolated <factor>,<value_spec>`
 
 Removes 3D points whose nearest neighbor distance exceeds `factor * reference_value`.
@@ -1266,8 +1286,9 @@ path as `workspace.relative_path` and measures nothing
 
 ### Rust primitives behind the operations
 
-Most operations bottom out in one of three editing primitives on
-`SfmrReconstruction` in `crates/sfmtool-core/src/reconstruction/edit.rs`, each of
+Most operations bottom out in one of four editing primitives on
+`SfmrReconstruction`, the first three in `crates/sfmtool-core/src/reconstruction/edit.rs`
+and the fourth in `crates/sfmtool-core/src/reconstruction/point_subset.rs`, each of
 which returns a new reconstruction:
 
 | Primitive | Used by | Semantics |
@@ -1275,6 +1296,7 @@ which returns a new reconstruction:
 | `apply_se3_transform` | `--rotate`, `--translate`, `--scale`, `--scale-to-median-measurement`, `--align-to`, `--align-to-input` (invoked as `Se3Transform @ recon` from Python) | Applies a similarity to points and camera poses. Finite points get the full rotation+translation+scale; points at infinity and per-point normals are directions, so only the rotation acts (renormalized). Rig sensor translations are scaled; per-point patch `(u, v)` half-vectors rotate and scale with their point (rotation-only at infinity); patch bitmaps are pose-invariant and pass through unchanged. Per-image depth statistics scale with the transform's scale (the four observed lengths and the histogram bounds, six multiplications per image), and the histogram counts are carried, which is exact: equal buckets between scaled bounds hold every scaled depth in the bucket it was in. They are not re-derived, because the re-derivation also overwrites every per-point normal. The metadata block, `world_space_unit` included, passes through. The viewer's `Bake Transform` is this same call ([bake-transform.md](../../../gui/edits/bake-transform.md)). |
 | `subset_by_image_indices` | `--include-range`, `--exclude-range`, `--include-glob`, `--exclude-glob`, `--include-by-distribution` (via `xform/_filter_by_image_range.py`); also `sfm to-colmap-bin --range`, `sfm to-nerfstudio --range`, and `sfm panorama` source subsetting | Keeps the listed images (in order), drops observations of removed images, sorts each point's kept observations by their new image index (so a reordered list keeps the tracks sorted by point then image, each per-observation column and reference observation moving with its observation), and prunes rig frames with no surviving image (remapping frame indices). With `drop_orphaned_points=true` (the xform filters' mode), points with zero remaining observations are removed and point IDs remapped contiguously. Works for both `sift_files` and `embedded_patches` reconstructions: the per-observation feature index or inline keypoint is filtered with the tracks. |
 | `filter_points_by_mask` | `--remove-isolated`, `--remove-short-tracks`, `--remove-narrow-tracks`, `--remove-large-features` (`xform/_point_filters.py`), `--filter-by-reprojection-error`, `--filter-by-zncc-self-similarity-radius`, `--filter-by-patch-size` | Keeps points where the boolean mask is true, filters their observations, and remaps point IDs contiguously. Images, cameras, and rig data are unchanged. Works for both `sift_files` and `embedded_patches` (inline keypoints are filtered in lockstep); per-point patch rows follow their point. |
+| `filter_observations_by_mask` | `--select-points` (`xform/_select_points.py`), with the masks `select_point_subset` returns | Keeps the points one mask marks and the observations the other marks, an observation of a dropped point going with it, and remaps point IDs contiguously. Every per-point and per-observation column moves with its point or observation; images, cameras and rig data are unchanged. A point that lost an observation has its RMS reprojection error scored again, from the inline keypoints or else the `.sift` files, and the depth statistics are recomputed. |
 
 ## Usage Examples
 

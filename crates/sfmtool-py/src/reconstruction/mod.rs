@@ -19,6 +19,7 @@ pub mod drop_image_adjustments;
 pub mod edited;
 pub mod measurement_endpoint;
 pub mod measurement_scale;
+pub mod point_subset;
 pub mod range_expr;
 pub mod read_texel_agreement;
 pub mod render_patch_surfaces;
