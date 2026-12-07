@@ -745,4 +745,3 @@ closest to "Python does what Rust does":
    (`patches` or `clusters`), so its line is `_poll_progress`' line every
    5 s. The count it reads moves about every hundredth of the batch, where
    `done` moved at every patch.
-
