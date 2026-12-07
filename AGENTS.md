@@ -282,25 +282,34 @@ empty-handed". Name the thing and say what it does.
   does, so its `feature_prefix_dir` differs from those of the other three.
   Beside its ground truths, each of `seoul_bull_sculpture`, `dino_dog_toy`
   and `seattle_backyard` holds `<dataset>_solve_v01.sfmr`, the pipeline's
-  own solve of the same images, **deliberately uncorrected**, so that an
-  evaluation also sees a reconstruction that has not converged to the truth.
-  Each was solved in a copy of the directory with the same marker, by the
-  dataset's `scripts/init_dataset_*.sh` pipeline (`sfm sift --extract`,
-  `sfm match --cluster`, `sfm match --derive-pairs`, then `sfm solve
-  --seed 42`, incremental for seoul_bull and dino and global for
-  seattle_backyard), and written by `sfm xform SOLVE OUT --select-points
-  COUNT,min_per_image=0,order=random,seed=0 --to-embedded-patches --minimal
-  wspath=.`, which keeps a random subset of its points with all their
-  observations, the SIFT detections as keypoints and the mean viewing
-  direction as normals. They are minimal and open in place like the ground
-  truths, but are in the solve's own scale and axes rather than metres, with
-  a `SIMPLE_RADIAL` camera. seoul_bull's keeps 600 of 1326 points (55 KB),
-  dino's 6500 of 18418 (586 KB) and seattle_backyard's 850 of 3271 (86 KB).
-  Aligned to the ground truth (seoul_bull's `_v02`) by a similarity
-  transform, their camera centres are off by a median of 66 mm, 7 mm and
-  37 mm, and their median reprojection error is 0.32, 0.97 and 0.26 px,
-  where that of the ground truths is 0.10, 0.11 and 0.06 px. kerry_park has
-  no solve file.
+  own solve of the same images, **frozen as a fixed starting point** for
+  pipelines to work from. It is not an attempt at a good result: it keeps the
+  solve's defects, such as two-view tracks with a narrow baseline and points
+  off the surface, and no cleanup step is applied to it. Each was solved in a
+  copy of the directory with the same marker, by the dataset's
+  `scripts/init_dataset_*.sh` pipeline (`sfm sift --extract`, `sfm match
+  --cluster`, `sfm match --derive-pairs`, then `sfm solve --seed 42`,
+  incremental for seoul_bull and dino and global for seattle_backyard), and
+  written by `sfm xform SOLVE OUT --camera-model SFMTOOL_PINHOLE --align-to
+  GT.sfmr --to-embedded-patches --prune-covered-observations --select-points
+  COUNT,min_per_image=0,order=random,seed=0 --minimal wspath=.`, with
+  seoul_bull's `_v02` as its GT. No step refines a point, pose, lens or
+  normal: `--camera-model` fits an `SFMTOOL_PINHOLE` camera, with no per-image
+  adjustment, to the solve's `SIMPLE_RADIAL` one and recomputes only the
+  stored errors; `--align-to` applies one similarity found from matching 3D
+  points (the points method), so the files are in the GT's frame and metres,
+  though they record no `world_space_unit`; `--to-embedded-patches` sets each
+  normal to the mean viewing direction and keeps the SIFT detections as
+  keypoints; `--prune-covered-observations` and `--select-points` only
+  remove observations and points; and `--minimal` drops the thumbnails. The
+  files hold no patch surface. seoul_bull's keeps 600 points (55 KB), dino's
+  6500 (576 KB) and seattle_backyard's 900 (88 KB). Read as they stand
+  against the GT, their camera centres are off by a median of 0.97 m, 6 mm
+  and 55 mm: seoul_bull's points alignment rests on 37 point pairs and makes
+  it a third too large. Their median reprojection
+  error is 0.31, 0.98 and 0.23 px, where that of the GTs is 0.10, 0.11 and
+  0.06 px. kerry_park has no solve file. `CONTRIBUTING.md` § "Test data"
+  gives each file's numbers and why the steps run in this order.
   The `_v01` suffix versions the reconstruction the file holds (its
   cameras, poses, points, tracks and patch frames), so a file name always
   means the same reconstruction: a correction of any of those, such as one

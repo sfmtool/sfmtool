@@ -110,33 +110,67 @@ All four datasets also carry reference reconstructions, in metres:
   corner of the scene, so it is less certain than the dino file's.
 
 Three of them also carry the pipeline's own solve of the same images,
-**deliberately uncorrected**, so that an evaluation also sees a reconstruction
-that has not converged to the truth. Each is in the solve's own scale and axes,
-not in metres, with a `SIMPLE_RADIAL` camera, and keeps a random subset of the
-solve's points with all their observations:
+**frozen as a fixed starting point** for pipelines to work from. They are not
+an attempt at a good result: each keeps the solve's defects, such as two-view
+tracks with a narrow baseline and points off the surface, and no cleanup step
+is applied to it.
 
-- `seoul_bull_sculpture/seoul_bull_sculpture_solve_v01.sfmr` — all 17 images,
-  600 of the solve's 1326 points (55 KB); incremental solve.
-- `dino_dog_toy/dino_dog_toy_solve_v01.sfmr` — all 85 images, 6500 of 18418
-  points (586 KB); incremental solve.
-- `seattle_backyard/seattle_backyard_solve_v01.sfmr` — all 26 images, 850 of
-  3271 points (86 KB); global solve.
+- `seoul_bull_sculpture/seoul_bull_sculpture_solve_v01.sfmr`: all 17 images,
+  600 points and 1778 observations (55 KB), from an incremental solve.
+- `dino_dog_toy/dino_dog_toy_solve_v01.sfmr`: all 85 images, 6500 points and
+  29500 observations (576 KB), from an incremental solve.
+- `seattle_backyard/seattle_backyard_solve_v01.sfmr`: all 26 images, 900
+  points and 3700 observations (88 KB), from a global solve.
 
 Each was solved in a copy of its directory, with the same
 `.sfm-workspace.json`, by the pipeline its `scripts/init_dataset_*.sh` writes,
 and then written with
 
 ```bash
-sfm xform SOLVE.sfmr DATASET_solve_v01.sfmr \
-  --select-points COUNT,min_per_image=0,order=random,seed=0 \
-  --to-embedded-patches --minimal wspath=.
+sfm xform SOLVE.sfmr DATASET_solve_v01.sfmr   --camera-model SFMTOOL_PINHOLE   --align-to GROUND_TRUTH.sfmr   --to-embedded-patches   --prune-covered-observations   --select-points COUNT,min_per_image=0,order=random,seed=0   --minimal wspath=.
 ```
 
-which keeps the SIFT detections as keypoints and the mean viewing direction as
-normals. Aligned to the ground truth (seoul_bull's `_v02`) by a similarity
-transform, their camera centres are off by a median of 66 mm, 7 mm and 37 mm,
-and their median reprojection error is 0.32, 0.97 and 0.26 px, where that of
-the ground truths is 0.10, 0.11 and 0.06 px. `kerry_park` has no solve file.
+with `seoul_bull_sculpture_ground_truth_v02.sfmr`,
+`dino_dog_toy_ground_truth_v01.sfmr` and
+`seattle_backyard_ground_truth_v01.sfmr` as the ground truths, and 600, 6500
+and 900 as the counts. No step refines a point, a pose, the lens or a normal,
+and the files hold no patch surface:
+
+- `--camera-model SFMTOOL_PINHOLE` replaces the solve's `SIMPLE_RADIAL` camera
+  with an `SFMTOOL_PINHOLE` one fitted to it over the observed angles, with a
+  fit rms below 0.001 px. It moves no pose, point or keypoint and recomputes
+  only the stored point errors. Unlike the ground truths of seoul_bull
+  (`_v02`), dino and seattle_backyard, the files have no per-image camera
+  adjustments.
+- `--align-to` applies one similarity transform to the points, poses and
+  normals, found from matching 3D points (the points method of `sfm align`),
+  so the files are in their ground truth's frame and metres. It runs no bundle
+  adjustment and no triangulation. The files record no `world_space_unit`.
+- `--to-embedded-patches` gives each point a patch frame whose normal is the
+  mean viewing direction, and keeps the SIFT detections as keypoints.
+- `--prune-covered-observations` retires the observations that finer ones of
+  other points cover in the same image, and drops the points left with fewer
+  than two. It retired 789 of 4009 observations and dropped 232 of 1326 points
+  on seoul_bull, 10122 of 85844 and 1695 of 18418 on dino, and 2840 of 14356
+  and 499 of 3271 on seattle_backyard.
+- `--select-points` keeps a random subset of the points left, with all their
+  observations.
+- `--minimal` drops the thumbnails and the machine-local metadata.
+
+The camera switch runs first so that it fits the lens over every observation.
+The alignment runs next, on the whole solve, where the most points match the
+ground truth's: after the subset, seattle_backyard matches 5, below the 10 the
+points method needs. The steps after it move nothing and do not depend on
+the frame, so they keep the same points and observations as they would with
+the alignment last.
+
+Read as they stand against the ground truth, with no further fit, their camera
+centres are off by a median of 0.97 m (seoul_bull), 6 mm (dino) and 55 mm
+(seattle_backyard). seoul_bull's points alignment rests on 37 point pairs and
+makes it a third too large; the similarity fitted to its camera poses instead
+leaves a median of 66 mm. Their median reprojection error is 0.31, 0.98 and
+0.23 px, where that of the ground truths is 0.10, 0.11 and 0.06 px.
+`kerry_park` has no solve file.
 
 The `_v01` suffix is a version, so a file name always means the same content:
 a later correction, such as one found with SfM Explorer, goes into a new

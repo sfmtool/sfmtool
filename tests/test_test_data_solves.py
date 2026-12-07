@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """The `<dataset>_solve_v01.sfmr` files in `test-data/images/`: each is the
-pipeline's own uncorrected solve of its dataset, pruned to a random subset of
-its points, and opens in place beside the dataset's ground truth."""
+pipeline's own solve of its dataset, frozen as a starting point with its
+defects, cut down by the agreed steps only, and opens in place beside the
+dataset's ground truth."""
 
 from pathlib import Path
 
@@ -13,41 +14,18 @@ from sfmtool.reconstruction import SfmrReconstruction
 
 IMAGES_DIR = Path(__file__).parent.parent / "test-data" / "images"
 
-# dataset, ground truth it sits beside, images, points, observations, the
-# --select-points line that pruned it
+# dataset, ground truth it was aligned to, images, points, observations, the
+# --select-points count
 SOLVES = [
-    (
-        "seoul_bull_sculpture",
-        "seoul_bull_sculpture_ground_truth_v02",
-        17,
-        600,
-        1815,
-        "Select 600 points in random order (seed 0), at least 0 per image",
-    ),
-    (
-        "seattle_backyard",
-        "seattle_backyard_ground_truth_v01",
-        26,
-        850,
-        3724,
-        "Select 850 points in random order (seed 0), at least 0 per image",
-    ),
-    (
-        "dino_dog_toy",
-        "dino_dog_toy_ground_truth_v01",
-        85,
-        6500,
-        30707,
-        "Select 6500 points in random order (seed 0), at least 0 per image",
-    ),
+    ("seoul_bull_sculpture", "seoul_bull_sculpture_ground_truth_v02", 17, 600, 1778),
+    ("seattle_backyard", "seattle_backyard_ground_truth_v01", 26, 900, 3700),
+    ("dino_dog_toy", "dino_dog_toy_ground_truth_v01", 85, 6500, 29500),
 ]
 
 
-@pytest.mark.parametrize(
-    "dataset, ground_truth, images, points, observations, selection", SOLVES
-)
+@pytest.mark.parametrize("dataset, ground_truth, images, points, observations", SOLVES)
 def test_solve_file_loads_in_place_with_its_counts(
-    dataset, ground_truth, images, points, observations, selection
+    dataset, ground_truth, images, points, observations
 ):
     directory = IMAGES_DIR / dataset
     recon = SfmrReconstruction.load(directory / f"{dataset}_solve_v01.sfmr")
@@ -57,10 +35,14 @@ def test_solve_file_loads_in_place_with_its_counts(
     assert recon.point_count == points
     assert recon.observation_count == observations
 
-    # A minimal embedded_patches file that needs no .sift file.
+    # A minimal embedded_patches file that needs no .sift file, with one
+    # SFMTOOL_PINHOLE camera, no per-image adjustment and no patch surface.
     assert recon.feature_source == "embedded_patches"
     assert recon.thumbnails_y_x_rgb is None
     assert recon.patch_bitmaps is None
+    assert [camera.model for camera in recon.cameras] == ["SFMTOOL_PINHOLE"]
+    assert recon.focal_adjustments is None
+    assert recon.patch_surface_status is None
     metadata = recon.metadata()
     assert metadata["workspace"]["absolute_path"] == ""
     assert metadata["workspace"]["relative_path"] == "."
@@ -73,5 +55,14 @@ def test_solve_file_loads_in_place_with_its_counts(
     assert recon.image_names == gt.image_names
     assert recon.find_image_file_hashes() == gt.find_image_file_hashes()
 
-    # It is pruned by --select-points with no per-image top-up, not corrected.
-    assert selection in metadata["tool_options"]["transforms"]
+    # Only the agreed steps, in this order, made it from the solve.
+    assert metadata["tool_options"]["transforms"] == [
+        "Switch camera model to SFMTOOL_PINHOLE",
+        f"Align to {ground_truth}.sfmr",
+        "To embedded_patches (normal=mean_viewing, extent=feature_size, "
+        "no photometric adaptation)",
+        "Prune covered observations",
+        f"Select {points} points in random order (seed 0), at least 0 per image",
+        "Minimal (drop patch bitmaps and thumbnails; minimal metadata; "
+        "workspace path '.')",
+    ]
