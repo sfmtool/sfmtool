@@ -16,9 +16,11 @@ or [`_global_sfm.py`](../../../src/sfmtool/_global_sfm.py) (`--global`). Both
 prepare the COLMAP database through
 [`_solve_setup.py`](../../../src/sfmtool/_solve_setup.py), which calls
 [`colmap/db_setup.py`](../../../src/sfmtool/colmap/db_setup.py) to extract
-features if needed, set up cameras and rigs, and run matching or load the
-`.matches` file. Both write their output through `_save_reconstructions` in
-`_incremental_sfm.py`, which applies the rules in
+features if needed, set up cameras and rigs (`_setup_db_with_camrigs` in
+[`colmap/db_builders.py`](../../../src/sfmtool/colmap/db_builders.py) when a
+`.camrig` is used), and run matching or load the `.matches` file. Both write
+their output through `_save_reconstructions` in `_incremental_sfm.py`, which
+applies the rules in
 [Outputs and Multiple Models](#outputs-and-multiple-models).
 
 Both record `tool` `colmap` and `tool_version` the pycolmap version in the
@@ -62,9 +64,9 @@ Exactly one is required:
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `--seed / -s` | int | | Random seed for reproducibility |
-| `--output / -o` | path | auto | Output `.sfmr` file path (default: timestamped in `sfmr/`) |
-| `--colmap-dir` | path | auto | Directory for COLMAP database and intermediates |
-| `--sfmr-dir` | path | `sfmr/` | Directory for `.sfmr` output files |
+| `--output / -o` | path | auto | Output `.sfmr` file path of the largest model; without it each model gets a generated name, of the date and a counter, in the `--sfmr-dir` directory (see [Outputs and Multiple Models](#outputs-and-multiple-models)) |
+| `--colmap-dir` | path | temporary | Directory for the COLMAP database and intermediates. Without it they go in a temporary directory that is deleted when the command ends. With `--seq-overlap`, each window uses a `solve_NNN/` subdirectory of it (`solve_001/`, …), or a temporary directory of its own when it is not given |
+| `--sfmr-dir` | path | `<workspace>/sfmr` | Directory for generated `.sfmr` names, `sfmr/` in the workspace's directory when not given; unused with `--output` |
 | `--seq-overlap` | string | | Sequential overlap mode: `WINDOW,OVERLAP` (e.g., `100,20`) |
 | `--refine-rig / --no-refine-rig` | bool | `true` | Refine sensor-from-rig poses in bundle adjustment |
 | `--flow-match` | flag | | Use optical flow matching instead of exhaustive |
@@ -74,6 +76,13 @@ Exactly one is required:
 | `--camera-model` | choice | auto | Camera model to start from: it replaces the model EXIF inference picks, and refits to this model the camera a `.camrig` or `camera_config.json` supplies (see [Camera Intrinsics](#camera-intrinsics)); one of the 11 supported COLMAP model names (`PINHOLE`, `SIMPLE_PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`, `RAD_TAN_THIN_PRISM_FISHEYE`). The same vocabulary is accepted by `match` and `camrig create`. |
 | `--range / -r` | string | | Range expression for file numbers, from the input directories or the images of a `.matches` file; or the name of a named image list, optionally with a slice (`'NAME[:30]'`), whose images are used in place of image paths, or, with a `.matches` file, which keeps only the file's images that are among the list's images; one name with one range keeps the list's members whose frame number is in the range |
 | `--detect-infinity / --no-detect-infinity` | bool | `true` | Reclassify points whose depth the solve could not pin down as points at infinity (`w = 0`). See [sfmr file format §7](../../formats/sfmr-file-format.md). |
+| `--help / -h` | flag | | Print the command's help and exit |
+
+`--flow-preset` and `--flow-skip` apply only to `--flow-match`; given without
+it, either is a `UsageError`, as in `sfm match`. `--flow-match` itself cannot
+be combined with a `.matches` input
+([From a `.matches` file](#from-a-matches-file)) or with `--seq-overlap`
+([Sequential overlap mode](#sequential-overlap-mode)).
 
 ## Input Modes
 
@@ -104,7 +113,8 @@ filters the file's images instead
 ### From a `.matches` file
 
 When a single `.matches` file is provided, pre-computed matches are loaded directly into the
-COLMAP database, skipping feature extraction and matching.
+COLMAP database, skipping feature extraction and matching, so `--flow-match` with a
+`.matches` file is a `UsageError`.
 
 The file's feature indexes are rows of the `.sift` files it was matched on, in
 the feature folder its own `workspace.contents.feature_prefix_dir` names, so
@@ -175,9 +185,9 @@ directory and then file name, the first five and a count of the rest; `-r`
 leaves such images out.
 
 `--seq-overlap` cannot be combined with `--output` (each window writes its own
-automatically-named output) or with a `.matches` input file (the windows drive
-their own feature matching). Each window matches its images exhaustively;
-`--flow-match` is not applied to the windows.
+automatically-named output), with a `.matches` input file (the windows drive
+their own feature matching) or with `--flow-match` (each window matches its
+images exhaustively). Each combination is a `UsageError`.
 
 ## Outputs and Multiple Models
 
@@ -185,23 +195,31 @@ The mapper can return more than one reconstruction (it splits a model whenever
 it cannot register every image into a single one). `sfm solve` writes one
 `.sfmr` per surviving model:
 
-- **Degenerate models are skipped.** A model the mapper abandoned with zero
-  3-D points is dropped with a warning rather than aborting the run — a single
-  junk fragment must never discard the good models that share the output loop.
-  Only when *no* model survives does the command raise
-  `No 3D points found in reconstruction.`. A split is also a hint the run may be
-  worth re-seeding, so it is surfaced loudly rather than swallowed silently.
-- **The largest surviving model is primary.** Surviving models are ordered by
-  registered image count (ties broken by observation count), and that ordering
-  — not the mapper's internal model index — decides output naming: with an
-  explicit `--output`, the largest model takes that exact path and the rest get
-  `{stem}-{N}{suffix}` siblings; without it, each model is auto-named from the
-  images it actually contains, as `<YYYYMMDD>-<NN>-solve-<descriptor>.sfmr`
-  with the length-bounded image descriptor that
-  [`sfm match`](../image-feature/match-command.md#the-generated-default-name)
-  names its output with, which treats each directory of images as its own
-  sequence and ends with the image count when there are several. This keeps a small fragment that happened to land
-  at a lower model index from claiming the requested output name.
+- **Models with no points are skipped.** A model the mapper abandoned with no
+  3D points is not saved, and the command prints a warning for each one, since
+  a split can mean the run is worth re-seeding. A model with no points does not
+  stop the other models from being saved. When no model is left, the command
+  fails with `No 3D points found in reconstruction.`. When the mapper returns
+  no model at all, it fails with `Incremental mapping failed.` (`-i`) or
+  `Global mapping failed or produced no reconstructions.` (`-g`).
+- **The largest model is primary.** The models left are ordered by
+  registered image count (ties broken by observation count), and that ordering,
+  not the mapper's internal model index, decides output naming. This keeps a
+  small fragment that happened to land at a lower model index from claiming
+  the requested output name.
+  - With `--output`, the largest model takes that exact path, and the model
+    at rank `N` (1 for the second largest, 2 for the third, …) takes
+    `{stem}-{N}{suffix}` in the same directory, where `{suffix}` is the
+    path's suffix, or `.sfmr` when it has none.
+  - Without it, each model is named from the images it contains, as
+    `<YYYYMMDD>-<NN>-solve-<descriptor>.sfmr` in the `--sfmr-dir` directory.
+    `YYYYMMDD` is the local date, and `NN` is one more than the largest
+    counter of that date's `.sfmr` names in the directory, starting at `00`
+    and written with at least two digits. `descriptor` is the length-bounded
+    image descriptor that
+    [`sfm match`](../image-feature/match-command.md#the-generated-default-name)
+    names its output with, which treats each directory of images as its own
+    sequence and ends with the image count when there are several.
 - **Each point is seen once per image.** A model is converted to `.sfmr`
   through the COLMAP import, which drops a track's observations beyond one per
   image, keeping the one with the lowest reprojection error, and prints
@@ -327,9 +345,7 @@ counts, as in `camera_config.json (4) and EXIF inference (8)`.
   `--refine-rig / --no-refine-rig` controls whether the `sensor_from_rig` poses
   are refined during bundle adjustment.
 
-The rig frames and the frames of single images go into one COLMAP database
-(`_setup_db_with_camrigs` in
-[`colmap/db_builders.py`](../../../src/sfmtool/colmap/db_builders.py)), the
+The rig frames and the frames of single images go into one COLMAP database, the
 rigs first and then the single images, and are solved together. When a
 multi-sensor `.camrig` is used, the `.sfmr` holds its rig, and a one-sensor rig
 for each camera of the single images, whose frames each hold one image.

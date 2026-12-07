@@ -22,6 +22,13 @@ from ._range_options import (
 
 _IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
 
+# Options that only have an effect with --flow-match; without it the command
+# refuses them rather than ignoring them.
+_FLOW_OPTIONS = (
+    ("flow_preset", "--flow-preset"),
+    ("flow_wide_baseline_skip", "--flow-skip"),
+)
+
 
 @click.command("solve")
 @timed_command
@@ -203,6 +210,23 @@ def solve(
             "Sequential overlap mode only supports automatic filename generation."
         )
 
+    if seq_overlap and flow_match:
+        raise click.UsageError(
+            "--flow-match cannot be used with --seq-overlap. "
+            "Each window matches its images exhaustively."
+        )
+
+    if not flow_match:
+        ctx = click.get_current_context()
+        stray = [
+            flag
+            for attr, flag in _FLOW_OPTIONS
+            if ctx.get_parameter_source(attr) == click.core.ParameterSource.COMMANDLINE
+        ]
+        if stray:
+            verb = "only applies" if len(stray) == 1 else "only apply"
+            raise click.UsageError(f"{', '.join(stray)} {verb} to --flow-match.")
+
     if colmap_dir:
         colmap_dir = Path(colmap_dir)
 
@@ -224,10 +248,8 @@ def solve(
         if flow_match:
             raise click.UsageError("--flow-match cannot be used with a .matches file.")
 
-        # The COLMAP mapper reads its correspondence graph from the database's
-        # two-view geometry table, so a clusters-bearing file — which by
-        # format never carries two-view geometries — would hand it an empty
-        # graph and register nothing. Say so instead of solving into silence.
+        # The mapper needs two-view geometries, which a clusters-bearing file
+        # never holds (solve-command.md § "From a `.matches` file").
         from .._sfmtool.fileio import read_matches_metadata
 
         try:

@@ -115,12 +115,11 @@ def _save_reconstructions(
 ) -> Path:
     """Convert and save the mapper's reconstructions, returning the primary one.
 
-    Degenerate models the mapper abandons (0 three-D points) are skipped with a
-    warning rather than aborting the whole solve; only if *no* model survives is
-    a `RuntimeError` raised. Surviving models are saved largest-first (by
-    registered image count, then observations), so the real reconstruction —
-    not a junk 2-image fragment that happened to land at a lower model index —
-    claims the explicit `--output` slot and is returned as the primary.
+    Models with no 3D points are skipped with a warning, and a `RuntimeError`
+    is raised when none is left. The rest are saved largest first (by
+    registered image count, then observation count); the first saved takes
+    `explicit_output` and is returned. See
+    specs/cli/reconstruction/solve-command.md § "Outputs and Multiple Models".
 
     `features` is the feature definition the solve's `.sift` files come from
     (`SolveInputs.features`); each reconstruction records it and reads its
