@@ -14,6 +14,7 @@ the ``Progress`` it yields has collected.
 
 from __future__ import annotations
 
+import sys
 import threading
 from contextlib import contextmanager
 from typing import Any
@@ -106,8 +107,11 @@ class _StageEcho:
       replace it.
 
     Events deeper than the top, the phases and messages of the kernels a
-    stage calls, print nothing. A stage that ends by an exception still
-    prints its done line, since its phase still reports its end."""
+    stage calls, print nothing. A stage that ends by an exception prints no
+    done line and no note, since it did not finish. Its phase still reports
+    its end, from the ``with`` block's exit while that exception is raised,
+    so the handler tells such an end by the exception being handled
+    (``sys.exception()``) differing from the one at the stage's start."""
 
     def __init__(self, log: Any, *, interval: float = 5.0):
         self._log = log
@@ -116,14 +120,18 @@ class _StageEcho:
         self._poller: threading.Thread | None = None
         self._unit: str | None = None
         self._count: tuple[int, int] | None = None
+        self._raising_at_start: BaseException | None = None
 
     def __call__(self, event: Event) -> None:
         match event:
             case Event.Enter(phase=name, depth=0):
                 self._log(f"  {name}...")
+                self._raising_at_start = sys.exception()
                 self._start()
             case Event.Leave(depth=0, took_s=took, note=note):
                 self._end()
+                if sys.exception() is not self._raising_at_start:
+                    return
                 self._log(f"    ...done ({took:.1f}s)")
                 if note is not None:
                     self._log(f"  {note}")

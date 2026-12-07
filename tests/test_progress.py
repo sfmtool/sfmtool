@@ -161,3 +161,24 @@ def test_stage_echo_waits_an_interval_before_its_first_count_line():
     assert lines[0] == "  stage..."
     assert len(lines) == 2 and lines[1].startswith("    ...done (")
     assert echo._poller is None
+
+
+def test_stage_echo_prints_no_done_line_for_a_stage_that_raised():
+    """A stage ended by an exception prints neither a done line nor its
+    note, and its poller stops; a stage run while an earlier exception is
+    being handled, which finishes, prints both."""
+    lines: list[str] = []
+    echo = _StageEcho(lines.append, interval=3600)
+    progress = Progress(on_event=echo)
+    try:
+        with progress.phase("failing stage") as stage:
+            stage.note("a note")
+            raise ValueError("the stage failed")
+    except ValueError:
+        assert lines == ["  failing stage..."]
+        assert echo._poller is None
+        with progress.phase("stage in an except block") as stage:
+            stage.note("its note")
+    assert lines[1] == "  stage in an except block..."
+    assert lines[2].startswith("    ...done (")
+    assert lines[3:] == ["  its note"]

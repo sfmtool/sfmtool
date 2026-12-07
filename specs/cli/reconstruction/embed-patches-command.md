@@ -343,7 +343,8 @@ which drives the Rust patch kernels through the `sfmtool._sfmtool` bindings.
   (`round 1/2: selecting views (280 pts)`), passes the phase to the stage's
   binding, and reports each round's summary, its grazing drop and the
   self-similarity cull as info messages. The handler prints a stage's name
-  and `...` as it starts, `    ...done (1.2s)` and its note when it ends,
+  and `...` as it starts, `    ...done (1.2s)` and its note when it ends (nothing when it ends by an
+  exception),
   each message, and, every 5 s while the stage runs, the newest count of the
   first unit the stage's binding counts (`patches` for view selection, the
   localizer and the sub-pixel refinement, `points` for the normal

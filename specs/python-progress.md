@@ -337,8 +337,11 @@ The command that calls one builds the `Progress` and prints from its
 it prints each top-level phase's name as it starts, its time and note as it
 ends and each top-level message, and from a thread of its own, every 5 s while
 a stage runs, the newest count of the first unit the stage counts. A stage
-that ends by an exception prints its time too, since its phase reports its
-end. A command that calls one binding and prints its count on a timer reads
+that ends by an exception prints no time and no note, since it did not
+finish: its phase still reports its `Leave`, from the `with` block's exit
+while the exception is raised, so the handler tells that end by the
+exception being handled (`sys.exception()`) differing from the one at the
+stage's start. A command that calls one binding and prints its count on a timer reads
 `progress.collected()` from a thread instead (`_poll_count` in the same
 module), which starts no thread for a binding that runs on the calling thread.
 
