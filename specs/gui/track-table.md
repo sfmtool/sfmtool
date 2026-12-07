@@ -716,11 +716,12 @@ the job still read the cache only for the version at the cursor.
 - **Hovering a row** sets `hovered_point`, as the Scene tree and Image Detail
   hovers do, so the 3D viewer and Image Browser highlight it. The hover text
   names the point's portable id, `pt3d_<hash>_<index>`. While the pointer is over
-  the rows the panel owns the hover: it sets the hovered point and clears the
-  hovered image, which it does not produce, and over no row it clears both.
-  Elsewhere it writes neither, so a hover set by another panel is left alone,
-  and one left where no panel owns the pointer is cleared after the dock has
-  drawn ([cross-panel-hover.md](cross-panel-hover.md)). A row
+  the rows the panel owns the hover, and over no row it clears it; leaving the
+  rows leaves it to the panel the pointer moves to, or to the dock, which
+  clears it when no panel owns it ([cross-panel-hover.md](cross-panel-hover.md)),
+  so a hover set by another panel is left alone. Owning the hover, the panel
+  sets the hovered point and clears the hovered image, which it does not
+  produce. A row
   another panel hovers is drawn with the hover fill, its text in the strong
   colour so it keeps its contrast over the lighter fill.
 
