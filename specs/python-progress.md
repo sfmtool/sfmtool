@@ -19,11 +19,14 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `sfmtool.bench.refine_normals`, `PhotographCache.read_level`, `read_tile`,
 `read_region` and `build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
 `ImagePyramidSet.read`, `upgrade_workspace`, `DemoScene.render`,
-`reconstruction` and `write_workspace`, and `SfmrReconstruction`'s
+`reconstruction` and `write_workspace`, `SfmrReconstruction`'s
 `read_texel_agreement`, `render_patch_surfaces`, `to_patch_surfaces`,
 `drop_patch_surfaces`, `select_point_subset` and
-`filter_observations_by_mask`; § "How a binding takes it" says which run on a thread
-of their own. Moving the bindings that take a `ProgressCounter`,
+`filter_observations_by_mask`, `sfmtool.matching.refine_cluster_patches`, and
+`PatchCloud`'s `select_views`, `localize_keypoints`, `refine_keypoints`,
+`validate_member_coherence`, `render_bitmaps` and `read_observations`;
+§ "How a binding takes it" says which run on a thread of their own. Moving
+the bindings that take a `ProgressCounter`,
 `record_phases=True` or nothing onto it is proposed in
 [drafts/python-progress-amendment.md](drafts/python-progress-amendment.md).
 
@@ -323,8 +326,11 @@ signal check is the binding's rather than a report. A panic on the call's
 thread is resumed on the calling thread.
 
 The bindings that pass `Watch::Polled` are `refine_normals`,
-`PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
-`ImagePyramidSet.read`: their work runs on the rayon pool, or, for
+`PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
+`ImagePyramidSet.read`, `refine_cluster_patches`, and `PatchCloud`'s
+`select_views`, `localize_keypoints`, `refine_keypoints`,
+`validate_member_coherence`, `render_bitmaps` and `read_observations`: their
+work runs on the rayon pool, or, for
 `prune_mipmaps`, walks directories for long stretches with nothing to report,
 so with `Watch::AtEvents` Ctrl+C would wait for them. The photograph cache's
 reads `read_level`, `read_tile` and `read_region` choose per call. A read the

@@ -49,6 +49,7 @@ pub fn refine_patch_cloud_keypoints(
     patch_views: &[Vec<u32>],
     patch_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
     references: Option<&[Option<usize>]>,  // parallel to the cloud
+    surfaces: Option<&(dyn Fn(usize) -> Vec<Option<BitmapSurface>> + Sync)>, // per patch
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
 ) -> Result<Vec<KeypointRefinement>, PhotographReadError>;
@@ -82,8 +83,11 @@ pub fn refine_view_against_reference(
   entry is `None` the refinement is the flat one, and
   `refine_patch_keypoints` is that refinement reporting to no `progress`
   ([Through a measured patch surface](#through-a-measured-patch-surface)).
-  `refine_patch_cloud_keypoints`, whose one caller is candidate spawning (new
-  points, which have no surface), renders the flat square.
+  `refine_patch_cloud_keypoints` takes a function of the patch's position in
+  the cloud that builds that patch's list as the patch is refined, as the
+  localizer's batch does, so a whole cloud's surfaces are never held at once;
+  `None` renders every patch through the flat square, as candidate spawning
+  does (new points have no surface).
   `refine_view_against_reference` takes the target's surface as an argument
   of its own, and the reference's with its template (below).
 
@@ -144,8 +148,11 @@ pub fn refine_view_against_reference(
 - **The batch form is parallel over points** (rayon). Its `Progress` receives a
   `patches` count, is polled for cancellation before each patch (a cancelled
   batch returns `PhotographReadError::Cancelled`), and, when detailed, times
-  each sampler's renders in its own detail phase. The PyO3 binding inlines its
-  own parallel loop so it can build each point's seed slice lazily.
+  each sampler's renders in its own detail phase. The count is of `patches`,
+  about every hundredth of the way, in order whichever worker finishes first.
+  The PyO3 binding `PatchCloud.refine_keypoints` calls it, with each point's
+  seeds and the surface function, and reads the count from the
+  `sfmtool.progress.Progress` it is given.
 - **Every read goes through the region pool the caller made.** Each view is
   read through one `ViewRegions`, which its render-once tile, every direct
   render the solve falls back to, its tile again about a reached keypoint, the

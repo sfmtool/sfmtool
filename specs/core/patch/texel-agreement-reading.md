@@ -80,8 +80,7 @@ pub fn read_reconstruction_texel_agreement(
     points: Option<&[usize]>,
     pool: &RegionPool,
     options: &TexelAgreementOptions,
-    patches_done: Option<&AtomicUsize>,
-    progress: &Progress<'_>,
+    progress: &Progress<'_>,      // counts `patches`; polled for cancellation
 ) -> Result<ReconstructionTexelAgreement, TexelAgreementError>;
 ```
 
@@ -132,7 +131,7 @@ use sfmtool_core::progress::Progress;
 
 let read = read_reconstruction_texel_agreement(
     &recon, &views, Some(&[3, 45]), &RegionPool::for_kernel_call(),
-    &TexelAgreementOptions::default(), None, &Progress::none(),
+    &TexelAgreementOptions::default(), &Progress::none(),
 )?;
 for (point, reading) in &read.readings {
     let r = reading.resolution;

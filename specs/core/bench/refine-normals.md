@@ -534,7 +534,10 @@ flag and reports nothing (`Progress::silenced`): a step opens phases, and
 per-point phases from a parallel loop are what the refit keeps out of its
 report for the reason
 [`refit-points.md`](refit-points.md) § "Stages and progress" gives. The
-loop's phase reports the count and the fraction from an atomic counter. With
+loop's phase reports the count and the fraction through `PatchCounter`, the
+counter the patch batches share, about every hundredth of the way and at the
+last point, under a lock so that the counts arrive in order whichever worker
+finishes first. With
 a list of points, `n` is the number of points on it, each counted once, and a
 point not on it is not counted.
 

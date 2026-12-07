@@ -198,12 +198,13 @@ the cluster half the five phases take 1, 32, 4, 24 and 3 sixty-fourths. On the
 17-image seoul_bull capture the build is 1.1 s, 0.09 s of it the index, 0.58 s
 the self-join and clustering and 0.36 s the refinement. The self-join counts the
 descriptors it has answered, the metadata read and the decode count images,
-and the refinement counts clusters, a batch of 256 at a time.
+and the refinement counts the clusters it has refined, about every hundredth
+of them, as the core kernel reports them
+([cluster-patch-refinement.md](../core/patch/cluster-patch-refinement.md)).
 
 **Every phase but the write stops.** The self-join reads the flag in front of
 every query, the metadata read and the decode in front of every image, and the
-refinement between batches; each cluster's refinement is self-contained, so
-the batches change the schedule and not the answers. A build that stops or
+refinement in front of every cluster and at every read of a photograph. A build that stops or
 fails in its cluster half after writing its index still hands the index back,
 so the node opens the file that is now on disk; the Action Log row says the
 build was cancelled after it wrote the index, or that it built the index and

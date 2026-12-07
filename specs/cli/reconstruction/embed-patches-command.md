@@ -336,8 +336,13 @@ which drives the Rust patch kernels through the `sfmtool._sfmtool` bindings.
   plus the `image_file_hashes_from_sift` / `image_file_hashes_from_images`
   identity-hash helpers (available standalone; the orchestration itself sources
   hashes from the embedded recon, not these).
-- `src/sfmtool/_progress.py` — the `_timed_step`, `_poll_progress` and `_poll_count` progress
-  helpers the orchestration wraps each Rust pass in.
+- `src/sfmtool/_progress.py` — the `_timed_step` and `_poll_count` progress
+  helpers the orchestration wraps each Rust pass in: `_poll_count` hands each
+  pass's binding a `sfmtool.progress.Progress` and prints, every 5 s, the
+  newest count it has collected (`patches` for view selection, the localizer
+  and the sub-pixel refinement, `points` for the normal refinement) as
+  `    50/280 patches (17%)`. Each of those bindings runs on a thread of its
+  own, so Ctrl-C stops the run within about 50 ms.
 
 ## Non-goals
 

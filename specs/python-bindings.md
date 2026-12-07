@@ -35,7 +35,7 @@ three:
 |------|------------|------|
 | `build_profile()` | `"debug"` or `"release"`, the Cargo profile the extension was built with; benchmarks refuse a debug build | none |
 | `THUMBNAIL_SIZE` | the thumbnail edge length both on-disk formats store, which the Python SIFT extractors resize to | [sift-file-format.md](formats/sift-file-format.md), [sfmr-file-format.md](formats/sfmr-file-format.md) |
-| `ProgressCounter` ([source](../crates/sfmtool-py/src/py_progress.rs)) | a thread-safe counter a long GIL-releasing kernel increments and Python polls from another thread | none (used in [cluster-patches-command.md](cli/image-feature/cluster-patches-command.md)) |
+| `ProgressCounter` ([source](../crates/sfmtool-py/src/py_progress.rs)) | a thread-safe counter a long GIL-releasing kernel increments and Python polls from another thread: `SfmrReconstruction.save`, `find_image_file_hashes` and `NamedImageLists.resolve` take one | none ([sfmr-file-format.md](formats/sfmr-file-format.md), [named-image-lists.md](workspace/named-image-lists.md)) |
 
 A binding that hands a step's phases back to Python runs the step with a
 detailed `Progress` whose sink is a `PhaseRecord`
@@ -432,7 +432,13 @@ says, with or without a `Progress`:
   ([refine-normals.md](core/bench/refine-normals.md)),
   `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
   `ImagePyramidSet.read` ([photographs.rs](../crates/sfmtool-py/src/photographs.rs)),
-  and a read of the photograph cache, `read_level`, `read_tile` or
+  the patch kernels `sfmtool.matching.refine_cluster_patches`
+  ([cluster-patch-refinement.md](core/patch/cluster-patch-refinement.md)) and
+  `PatchCloud.select_views`, `localize_keypoints`, `refine_keypoints`,
+  `validate_member_coherence`, `render_bitmaps` and `read_observations`,
+  each of which counts what it has finished (`clusters` or `patches`) about
+  every hundredth of the way and checks for cancellation before each cluster
+  or patch, and a read of the photograph cache, `read_level`, `read_tile` or
   `read_region`, that the cache cannot answer from what it holds: one that
   may make a mipmap, decode the photograph whole, or wait while another
   thread does either in the same cache.
@@ -587,7 +593,7 @@ Paths in the *Source* column are relative to
 | [patches/oriented_patch.rs](../crates/sfmtool-py/src/patches/oriented_patch.rs), [cloud.rs](../crates/sfmtool-py/src/patches/cloud.rs), [views.rs](../crates/sfmtool-py/src/patches/views.rs), [render_bitmaps.rs](../crates/sfmtool-py/src/patches/render_bitmaps.rs) | `OrientedPatch`, `PatchCloud`, `CameraViews`, `ImagePyramidSet` and `ImagePyramidSet.read(recon_or_paths, workspace_dir=None, cache=None, progress=None)`, which reads a reconstruction's photographs or a list of paths through a `PhotographCache` (`get_photographs` in [photographs.rs](../crates/sfmtool-py/src/photographs.rs), over `PhotographCache::get_many`), holding no pixel, a `CameraViews` raising `TypeError`, `PatchCloud.render_bitmaps` | [patch-cloud.md](core/patch/patch-cloud.md) |
 | [patches/view_tile.rs](../crates/sfmtool-py/src/patches/view_tile.rs) | `OrientedPatch.render_view_tile`: one view's `R×R` tile with its coverage, clipped share, viewing angle and tilt direction, flat or, with `surface=`, through a measured patch's surface (`render_observation_tile`) | [reference-view.md](core/patch/reference-view.md) |
 | [patches/bitmap_surface.rs](../crates/sfmtool-py/src/patches/bitmap_surface.rs) | `BitmapSurface`, with `of_observation`, `of_new_observation`, `resolution`, `heights`, `visible` and `shows_samples` | [patch-cloud.md § Through a patch surface](core/patch/patch-cloud.md#through-a-patch-surface) |
-| [patches/select_views.rs](../crates/sfmtool-py/src/patches/select_views.rs) | `PatchCloud.select_views` | [patch-view-selection.md](core/patch/patch-view-selection.md) |
+| [patches/select_views.rs](../crates/sfmtool-py/src/patches/select_views.rs) | `PatchCloud.select_views`; it, `localize_keypoints`, `refine_keypoints`, `validate_member_coherence`, `render_bitmaps` and `read_observations` each take `progress=None`, a `sfmtool.progress.Progress` receiving the count of `patches` done (§ "Signal handlers during a run") | [patch-view-selection.md](core/patch/patch-view-selection.md) |
 | [patches/localize_keypoints.rs](../crates/sfmtool-py/src/patches/localize_keypoints.rs) | `PatchCloud.localize_keypoints` | [patch-keypoint-localization.md](core/patch/patch-keypoint-localization.md) |
 | [patches/refine_keypoints.rs](../crates/sfmtool-py/src/patches/refine_keypoints.rs) | `PatchCloud.refine_keypoints` | [keypoint-subpixel-refinement.md](core/patch/keypoint-subpixel-refinement.md) |
 | [patches/member_coherence.rs](../crates/sfmtool-py/src/patches/member_coherence.rs) | `PatchCloud.validate_member_coherence` | [member-coherence-validation.md](core/patch/member-coherence-validation.md) |
@@ -623,8 +629,7 @@ Paths in the *Source* column are relative to
 |--------|---------|------|
 | [matching/descriptor.rs](../crates/sfmtool-py/src/matching/descriptor.rs), [image.rs](../crates/sfmtool-py/src/matching/image.rs), [sweep.rs](../crates/sfmtool-py/src/matching/sweep.rs) | `descriptor_distance`, `find_best_descriptor_match`, `match_candidates_by_descriptor`, `match_image_pair`, `match_image_pairs_batch`, the `*_sweep*` and `polar_mutual_best_match*` functions | [descriptor-matching.md](core/features/descriptor-matching.md) |
 | [matching/sequential.rs](../crates/sfmtool-py/src/matching/sequential.rs) | `sequential_image_pairs`: the image pairs `sfm match --sequential` matches, over frames in sequence order | [match-command.md](cli/image-feature/match-command.md#sequential-matching) |
-| [matching/cluster.rs](../crates/sfmtool-py/src/matching/cluster.rs) | `background_floor_clusters`, `background_floor_clusters_kdf`, `clusters_to_pair_matches`, `refine_cluster_patches`, whose `images` is a list of arrays or an `ImagePyramidSet` | [track-cluster-matching.md](core/features/track-cluster-matching.md), [cluster-patch-refinement.md](core/patch/cluster-patch-refinement.md) |
-| [matching/covisibility.rs](../crates/sfmtool-py/src/matching/covisibility.rs) | `ClusterCovisibility`, `SeedImageGroup`, `ClusterCovisibilitySeedImageGroups` | [cluster-covisibility.md](core/features/cluster-covisibility.md), [covisibility-selection.md](core/features/covisibility-selection.md) |
+| [matching/cluster.rs](../crates/sfmtool-py/src/matching/cluster.rs) | `background_floor_clusters`, `background_floor_clusters_kdf`, `clusters_to_pair_matches`, `refine_cluster_patches`, whose `images` is a list of arrays or an `ImagePyramidSet`, and whose `progress=None`, a `sfmtool.progress.Progress`, receives the count of `clusters` refined (§ "Signal handlers during a run") | [track-cluster-matching.md](core/features/track-cluster-matching.md), [cluster-patch-refinement.md](core/patch/cluster-patch-refinement.md) || [matching/covisibility.rs](../crates/sfmtool-py/src/matching/covisibility.rs) | `ClusterCovisibility`, `SeedImageGroup`, `ClusterCovisibilitySeedImageGroups` | [cluster-covisibility.md](core/features/cluster-covisibility.md), [covisibility-selection.md](core/features/covisibility-selection.md) |
 
 ### `analysis`
 
