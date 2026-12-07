@@ -93,6 +93,16 @@ check the lock; `Viewer3D::zoom_to_fit_points` (`viewer_3d/mod.rs:1397-1418`)
 does not, so a double-click on a reconstruction or camera row may move a held
 camera. Read from the code.
 
+> _Status (2026-12-07): **Done** — confirmed: a double-click on the held
+> camera's own reconstruction row or on a camera row, the row menu's `Zoom to
+> Fit`, and `Z` with no camera selected all framed through
+> `zoom_to_fit_points` and carried the held camera off while leaving the lock
+> set. `zoom_to_fit_points` now refuses while a camera is held and returns
+> whether it framed; the Scene panel and `Z` say so in the status line. Test
+> `zoom_to_fit_moves_nothing_while_a_camera_is_held`; specs
+> `interaction-rules.md` G4, `edits/move-camera.md`, `camera-views.md` and
+> `viewport-navigation.md` updated, branch `fix-1207-01-zoom-to-fit-lock`._
+
 ### 9. Selecting another node's image does not end a held camera
 
 `edits/move-camera.md:77-78` says selecting another node ends the lock. A click

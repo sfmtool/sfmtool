@@ -291,9 +291,9 @@ details.
 | Esc | Cancel Camera Move | While a camera is in hand: put the viewport back on the stored pose, and push nothing |
 
 `M`, `Enter` and `Esc` are the [Move Camera](edits/move-camera.md) edit's; the
-last two do nothing when no camera is in hand. While one is, `Home` and
-`Shift+Home` are refused with a status line, and nothing else in the table above
-leaves camera view: the viewport *is* the camera, so what would have moved the
+last two do nothing when no camera is in hand. While one is, `Home`,
+`Shift+Home` and the framing `Z` does with no camera selected are refused with a
+status line, and nothing else in the table above leaves camera view: the viewport *is* the camera, so what would have moved the
 view moves the pose.
 
 ## Default Behavior

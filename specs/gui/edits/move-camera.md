@@ -68,6 +68,7 @@ view".
 | Scroll, Ctrl-drag, right-drag, pinch (zoom) | viewport FOV only; the pose is untouched |
 | Alt+Ctrl scroll (target push/pull) | the target distance only |
 | Home / Shift+Home | refused, with a status line |
+| Zoom to Fit (`Z` with no camera selected, a double-click on a reconstruction or camera row, the row menu's `Zoom to Fit`) | refused, with a status line |
 | `,` / `.` | commit, then switch camera |
 
 **Leave the lock.** `M` again, `Enter`, or `Edit > Commit Camera Move` commits:

@@ -675,3 +675,36 @@ fn framing_keeping_orientation_moves_nothing_while_a_camera_is_held() {
     assert_eq!(viewer.camera.camera.orientation, orientation);
     assert!(viewer.camera_lock.is_some(), "the held camera was let go");
 }
+
+/// Zoom to Fit moves nothing while a camera is held for Move Camera (rule
+/// G4): a double-click on a reconstruction or camera row, the row menu's
+/// `Zoom to Fit` and `Z` all frame through `zoom_to_fit_points`, and a fit
+/// would carry the held camera off to wherever the framing puts it.
+#[test]
+fn zoom_to_fit_moves_nothing_while_a_camera_is_held() {
+    let (mut state, mut viewer, _id) = plain();
+    let points = crate::scene::FitPoints::of(&state.scene[0]);
+    assert!(!points.is_empty(), "the demo node has points to frame");
+    enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    let position = viewer.camera.camera.position;
+    let orientation = viewer.camera.camera.orientation;
+
+    assert!(!viewer.zoom_to_fit_points(&points, 4.0 / 3.0, 0.0));
+    assert!(
+        viewer.transition_end().is_none(),
+        "a transition was started"
+    );
+    assert!(viewer.camera_view.is_some(), "the fit left camera view");
+    assert_eq!(viewer.camera.camera.position, position);
+    assert_eq!(viewer.camera.camera.orientation, orientation);
+    assert!(viewer.camera_lock.is_some(), "the held camera was let go");
+
+    // The same fit, with the lock let go, does move the viewport, so the
+    // refusal above is the lock's and not an empty or degenerate fit.
+    cancel(&mut viewer, &mut state);
+    assert!(viewer.zoom_to_fit_points(&points, 4.0 / 3.0, 0.0));
+    assert!(
+        viewer.transition_end().is_some(),
+        "no transition was started"
+    );
+}

@@ -1706,14 +1706,20 @@ impl TabContext<'_> {
     ///
     /// `what` is the Action Log text, recorded only when the framing actually
     /// happened: before the viewport has been laid out once there is no aspect
-    /// ratio to fit against, and nothing moved.
+    /// ratio to fit against, and nothing moved. While a camera is held for
+    /// Move Camera nothing moves either (G4), and the log says why.
     fn zoom_to_fit(&mut self, ui: &egui::Ui, points: &crate::scene::FitPoints, what: String) {
         if let Some(aspect) = self.viewer_3d.panel_aspect() {
             let current_time = ui.input(|i| i.time);
-            self.viewer_3d
-                .zoom_to_fit_points(points, aspect, current_time);
-            if !points.is_empty() {
+            if self
+                .viewer_3d
+                .zoom_to_fit_points(points, aspect, current_time)
+            {
                 self.state.action_log.record(Kind::View, what);
+            } else if self.viewer_3d.camera_lock.is_some() {
+                self.state
+                    .action_log
+                    .fail(Kind::View, crate::viewer_3d::FIT_LOCK_REFUSAL);
             }
         }
     }
