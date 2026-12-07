@@ -62,8 +62,7 @@ Scene (root, implicit)
 │   │   └── …
 │   ├── Points (1,204,551 · 12 at ∞)  ← fixed group node
 │   │     Style [Dots|Squares|Patches]  ← the point style selector, only with patch data
-│   │   ├── ▸ selected: pt3d_a1b2c3_88231   ← selection/hover rows only
-│   │   └── ▸ hovered:  pt3d_a1b2c3_10442
+│   │   └── ▸ selected: pt3d_a1b2c3_88231   ← the selection row only
 │   ├── Measurements (4)           ← the stored measurements, when there are any
 │   │   └── Distance #0  ear to ear  12 cm  → 11.94 cm  −0.5%
 │   ├── Bench Points (2)           ← the bench's track-stage items, when it has any
@@ -725,9 +724,9 @@ node with patch data the line `Style [Dots|Squares|Patches]`
   lit, a click on another choosing it (see "Point style"). The line's items sit
   3 px apart rather than at the panel's usual spacing, so the three buttons fit
   the panel's default width whole. It is drawn directly under the
-  row whether or not the group is expanded, so when it is, the selection and
-  hover rows come after it: the selector is a control of the row, not a row of
-  the selection list. The group is built from `CollapsingState`'s toggle button
+  row whether or not the group is expanded, so when it is, the selection row
+  comes after it: the selector is a control of the row, not a row of the
+  selection list. The group is built from `CollapsingState`'s toggle button
   and `show_body_indented` rather than `show_header(..).body(..)`, which leaves
   no place between the header and the body. The selector has its own line
   because the word `Points`, the `∞` toggle and the buttons do not fit one
@@ -739,12 +738,16 @@ node with patch data the line `Style [Dots|Squares|Patches]`
   rather than letters, as the reconstruction row's counts do: the `· N at ∞`
   part first, since the toggle already shows there are such points, then the
   point count, and the word `Points` always stays whole.
-- Expands to **selection and hover rows only**, not a full listing:
-  - `selected: pt3d_<hash>_<index>` — the same copyable ID Track View
-    shows; click re-selects (useful after selecting elsewhere), and the
-    row doubles as where selection is *visible* in the tree.
-  - `hovered: pt3d_<hash>_<index>` — transient, present only while a point of
-    this recon is hovered.
+- Expands to **the selection row only**, not a full listing:
+  `selected: pt3d_<hash>_<index>`, the same copyable ID Track View shows,
+  while a point of this recon is selected, and `No point selected` otherwise.
+  A click on the row re-selects the point (useful after selecting elsewhere),
+  and the row doubles as where selection is *visible* in the tree.
+
+  There is no row for the hovered point. The point hover comes from another
+  panel, and under [G6](interaction-rules.md) the tree clears it as the
+  pointer enters the tree, so a `hovered:` row would disappear before the
+  pointer reached it and could never be clicked.
 
   A full per-point listing is deliberately out: millions of rows are not
   navigable, and beyond ~16.7M row-pixels egui's `f32` scroll coordinates lose
@@ -912,7 +915,6 @@ pub struct SceneGraphResponse {
     pub select_point: Option<PointRef>,
     pub request_camera_view: Option<ImageRef>,
     pub hovered_image: Option<ImageRef>,
-    pub hovered_point: Option<PointRef>,
     pub has_pointer: bool,
     pub select_recon: Option<ReconId>,
     pub align_node: Option<(ReconId, ReconId, AlignOptions)>, // source, target
@@ -986,7 +988,9 @@ mouse or a touchpad.
 
 `has_pointer` ownership of hover state follows
 [cross-panel-hover.md](cross-panel-hover.md) unchanged: when the
-pointer is over the Scene panel, it owns both hover fields.
+pointer is over the Scene panel, it owns both hover fields. It produces only
+`hovered_image`, from an image row, so while it has the pointer `dock.rs`
+clears `hovered_point`.
 
 `dock.rs` applies the response coarsest-first — `select_recon`, then
 `select_camera`, then `select_image` / `select_point` — so a finer selection

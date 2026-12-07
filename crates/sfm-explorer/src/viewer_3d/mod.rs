@@ -65,6 +65,12 @@ const PAN_ONLY_FRACTION: f64 = 2.0 / 3.0;
 /// inside before panning to it.
 const TURN_INTO_FRACTION: f64 = 0.5;
 
+/// The status line of a Zoom to Fit refused because a camera is held for Move
+/// Camera ([`Viewer3D::zoom_to_fit_points`]), in the words `Home`'s refusal
+/// uses.
+pub(crate) const FIT_LOCK_REFUSAL: &str =
+    "Zoom to Fit is refused while a camera is being moved; M or Enter commits, Esc cancels.";
+
 /// Where a transition ends: position, orientation, orbit distance, and the
 /// image it enters camera view through ([`Viewer3D::transition_end`]).
 #[cfg(test)]
@@ -1820,27 +1826,34 @@ impl Viewer3D {
     /// Points at infinity are framed by direction rather than by position
     /// (`ViewportCamera::compute_fit`), and a panorama's turn is levelled when
     /// Maintain Z-up is on.
+    ///
+    /// Returns whether a transition was started: not for no points or no
+    /// usable aspect ratio, and not while a camera is in hand, for the reason
+    /// [`Self::move_target_to`] gives; the caller then says so with
+    /// [`FIT_LOCK_REFUSAL`].
     pub(crate) fn zoom_to_fit_points(
         &mut self,
         points: &crate::scene::FitPoints,
         aspect: f64,
         current_time: f64,
-    ) {
-        if points.is_empty() || aspect <= 0.0 || aspect.is_nan() {
-            return;
+    ) -> bool {
+        if self.camera_lock.is_some() || points.is_empty() || aspect <= 0.0 || aspect.is_nan() {
+            return false;
         }
-        if let Some(end) = self.camera.compute_fit(points, aspect, self.maintain_z_up) {
-            self.start_transition(
-                end.position,
-                end.orientation,
-                end.target_distance,
-                self.camera.fov,
-                end.world_up,
-                None,
-                false,
-                current_time,
-            );
-        }
+        let Some(end) = self.camera.compute_fit(points, aspect, self.maintain_z_up) else {
+            return false;
+        };
+        self.start_transition(
+            end.position,
+            end.orientation,
+            end.target_distance,
+            self.camera.fov,
+            end.world_up,
+            None,
+            false,
+            current_time,
+        );
+        true
     }
 
     /// The aspect ratio of the viewport as last laid out, or `None` before the

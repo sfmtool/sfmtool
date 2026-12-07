@@ -805,10 +805,10 @@ impl Viewer3D {
                     // drawn rather than on its native coordinates.
                     let aspect = rect.width() as f64 / rect.height() as f64;
                     let points = crate::scene::FitPoints::of(node);
-                    let framed = !points.is_empty() && aspect > 0.0 && !aspect.is_nan();
-                    self.zoom_to_fit_points(&points, aspect, current_time);
-                    if framed {
+                    if self.zoom_to_fit_points(&points, aspect, current_time) {
                         log.record(Kind::View, format!("Framed {}", node.label));
+                    } else if self.camera_lock.is_some() {
+                        log.fail(Kind::View, super::FIT_LOCK_REFUSAL);
                     }
                 }
             }

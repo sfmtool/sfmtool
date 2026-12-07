@@ -713,9 +713,9 @@ the job still read the cache only for the version at the cursor.
   view, near the middle, if it is among the matched rows. It does not change the
   bounds to make a filtered-out point appear. A click in the table does not
   scroll it.
-- **Hovering a row** sets `hovered_point`, as the Scene tree and Image Detail
-  hovers do, so the 3D viewer and Image Browser highlight it. The hover text
-  names the point's portable id, `pt3d_<hash>_<index>`. While the pointer is over
+- **Hovering a row** sets `hovered_point`, as Image Detail's hover does, so
+  the 3D viewer and Image Browser highlight it. The hover text names the
+  point's portable id, `pt3d_<hash>_<index>`. While the pointer is over
   the rows the panel owns the hover, and over no row it clears it; leaving the
   rows leaves it to the panel the pointer moves to, or to the dock, which
   clears it when no panel owns it ([cross-panel-hover.md](cross-panel-hover.md)),
