@@ -513,7 +513,7 @@ of gates (the `without_any` fallback no longer exists in the code).
   (update spec)
 - **"bearing" means two things** (discussion-grade). GLOSSARY (§ "retriangulate"
   and the point-or-bearing rows) uses *bearing* for a point at infinity;
-  `core/geometry/absolute-pose.md` uses it 19 times for an observed ray
+  `core/geometry/absolute-pose.md` uses it 21 times for an observed ray
   direction. Settle the word in GLOSSARY and follow it in the spec.
 
 ### Specs read by the 2026-10-09 and earlier audits

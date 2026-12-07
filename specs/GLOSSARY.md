@@ -437,7 +437,7 @@ Python keep their own names and are not covered here.
 `MemberCoherenceParams`, `ViewSelectParams`, `SelfSimilarityParams`,
 `SpawnParams`), and two in `Config` (`GeometricFilterConfig`, `RelaxConfig`).
 New types follow the entry; renaming those is a planned clean break, recorded
-in `reports/2026-09-23-hygiene-audit.md`. Renaming `ConstellationParams` has to
+in `reports/2026-11-13-hygiene-audit.md`. Renaming `ConstellationParams` has to
 pick a name other than `ConstellationOptions`, which the bench's track-at-pixel
 member already holds. `TwoViewGeometryConfig` is not a settings struct: it keeps
 COLMAP's name for a pair's geometry type.
