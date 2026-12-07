@@ -261,7 +261,12 @@ empty-handed". Name the thing and say what it does.
   `seoul_bull_sculpture_ground_truth_v02.sfmr`, a newer version of the same
   17 images, also minimal and in metres: an `SFMTOOL_PINHOLE` camera with a
   radial B-spline and per-image focal, principal-point, B-spline and
-  rolling-shutter adjustments, and refined normals. `kerry_park` likewise holds
+  rolling-shutter adjustments, and refined normals. The two differ in scale by
+  about 12.5%: the widest camera baseline, between images 01 and 17, is
+  5.13 m in v01 and 5.77 m in v02. v02's is the more likely to be right, but
+  neither is a precise metric reference, since both scales come from GPS
+  distances to the bull and to farther objects rather than from measurements
+  on the bull itself. `kerry_park` likewise holds
   `kerry_park_ground_truth_v01.sfmr`, all 48 images with the rig, in metres
   with X east and Y north from eight GPS fixes, and its own marker. Beside it
   is `kerry_park_ground_truth_v02.sfmr`, a newer version of the same 48 images

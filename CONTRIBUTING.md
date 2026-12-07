@@ -94,7 +94,12 @@ All four datasets also carry reference reconstructions, in metres:
   images; the scale comes from three GPS fixes.
 - `seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v02.sfmr` — a newer
   version of the same 17 images, with an `SFMTOOL_PINHOLE` camera, per-image
-  camera adjustments and refined normals.
+  camera adjustments and refined normals. Its scale is about 12.5% larger
+  than v01's: the widest camera baseline, between images 01 and 17, is 5.77 m
+  against v01's 5.13 m. v02's scale is the more likely to be right, but
+  neither file is a precise metric reference, since both scales come from GPS
+  distances to the bull and to farther objects rather than from measurements
+  on the bull itself.
 - `kerry_park/kerry_park_ground_truth_v01.sfmr` — all 48 images, with the
   rig; the scale and orientation come from eight GPS fixes (X east, Y north).
 - `kerry_park/kerry_park_ground_truth_v02.sfmr` — a newer version of the same
