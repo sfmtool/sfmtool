@@ -59,7 +59,7 @@ impl std::fmt::Display for ImageU8Error {
                 len,
             } => write!(
                 f,
-                "a {width} x {height} image of {channels} channels holds                  {width} * {height} * {channels} bytes, but {len} were given"
+                "a {width} x {height} image of {channels} channels holds {width} * {height} * {channels} bytes, but {len} were given"
             ),
         }
     }

@@ -192,7 +192,7 @@ impl std::fmt::Display for WarpMapError {
         match self {
             Self::DataLength { width, height, len } => write!(
                 f,
-                "a {width} x {height} warp map holds 2 * {width} * {height} values,                  but {len} were given"
+                "a {width} x {height} warp map holds 2 * {width} * {height} values, but {len} were given"
             ),
         }
     }
