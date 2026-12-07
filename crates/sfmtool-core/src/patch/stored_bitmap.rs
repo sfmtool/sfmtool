@@ -37,7 +37,6 @@
 //! runs against the bitmap as rendered.
 
 use std::borrow::BorrowMut;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rayon::prelude::*;
 
@@ -737,10 +736,10 @@ type RenderedRow = (Vec<u8>, i32);
 /// left with no bitmap, because it has fewer than two views to hand or the rule
 /// finds no eligible view, gets a zero row and `-1`. The photographs are read
 /// through `pool`, the region pool the caller made for this call, with one
-/// [`ViewRegions`] per view of the patch being rendered. `done`, when given,
-/// is bumped once per patch, and `progress` receives
-/// a `patches` count about every hundredth of the way through and is polled
-/// for cancellation before each patch.
+/// [`ViewRegions`] per view of the patch being rendered. `progress` receives a
+/// `patches` count about every hundredth of the way through, the counts never
+/// decreasing whichever worker reaches a step first, and is polled for
+/// cancellation before each patch.
 ///
 /// # Errors
 ///
@@ -758,7 +757,6 @@ pub fn render_patch_cloud_bitmaps(
     pool: &RegionPool,
     params: &KeypointSubpixelParams,
     unreferenced: UnreferencedPoints,
-    done: Option<&AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<PatchBitmapColumn, CloudRenderError> {
     let order = BulkPointOrder::of_points(&recon.point_set, &cloud.point_indexes);
@@ -769,7 +767,6 @@ pub fn render_patch_cloud_bitmaps(
         pool,
         params,
         unreferenced,
-        done,
         &order,
         progress,
     )
@@ -786,7 +783,6 @@ pub(crate) fn render_patch_cloud_bitmaps_in(
     pool: &RegionPool,
     params: &KeypointSubpixelParams,
     unreferenced: UnreferencedPoints,
-    done: Option<&AtomicUsize>,
     order: &BulkPointOrder,
     progress: &Progress<'_>,
 ) -> Result<PatchBitmapColumn, CloudRenderError> {
@@ -805,9 +801,7 @@ pub(crate) fn render_patch_cloud_bitmaps_in(
             (present.len() - 1) as u32
         }));
     }
-    let total = cloud.patches.len();
-    let step = (total / 100).max(1);
-    let rendered_so_far = AtomicUsize::new(0);
+    let counter = super::PatchCounter::new(cloud.patches.len(), "patches", progress);
     let rendered: Vec<Result<(usize, Option<RenderedRow>), PhotographReadError>> = order
         .positions()
         .par_iter()
@@ -885,13 +879,7 @@ pub(crate) fn render_patch_cloud_bitmaps_in(
                     .map(|b| (b.rgba, within[b.reference] as i32))
                 }
             };
-            if let Some(counter) = done {
-                counter.fetch_add(1, Ordering::Relaxed);
-            }
-            let n = rendered_so_far.fetch_add(1, Ordering::Relaxed) + 1;
-            if n.is_multiple_of(step) || n == total {
-                progress.count(n as u64, Some(total as u64), "patches");
-            }
+            counter.finished();
             Ok((p, bitmap))
         })
         .collect();

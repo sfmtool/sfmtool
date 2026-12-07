@@ -354,7 +354,6 @@ pub fn spawn_candidate_tracks(
         None,
         None,
         &localize_params,
-        None,
         &progress.silenced(),
     )
     .map_err(SpawnError::Photograph)?;
@@ -404,6 +403,7 @@ pub fn spawn_candidate_tracks(
             &refine_sets,
             Some(&seeds),
             Some(&references),
+            None,
             &refine_params,
             &progress.silenced(),
         )

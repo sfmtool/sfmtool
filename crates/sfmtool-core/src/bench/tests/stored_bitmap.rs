@@ -110,7 +110,6 @@ fn bytes_off_a_render_through(
         crate::camera::sampler::test_pool(),
         &params,
         UnreferencedPoints::Skip,
-        None,
         &Progress::none(),
     )
     .expect("not cancelled");

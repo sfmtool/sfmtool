@@ -165,7 +165,6 @@ impl PySfmrReconstruction {
                 points.as_deref(),
                 &RegionPool::for_kernel_call(),
                 &options,
-                None,
                 progress,
             )
         })?

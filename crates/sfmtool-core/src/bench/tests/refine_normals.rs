@@ -1427,7 +1427,6 @@ fn dropping_measured_surfaces_renders_and_reads_their_points_on_the_flat_square(
             ..Default::default()
         },
         UnreferencedPoints::Skip,
-        None,
         &Progress::none(),
     )
     .expect("rendered");
@@ -1440,7 +1439,6 @@ fn dropping_measured_surfaces_renders_and_reads_their_points_on_the_flat_square(
         &pool,
         options.resolution as usize,
         sampler,
-        None,
         &Progress::none(),
     )
     .expect("read");
@@ -1587,7 +1585,6 @@ fn each_turned_bitmap_is_the_render_of_the_frame_the_value_stores() {
         crate::camera::sampler::test_pool(),
         &params,
         UnreferencedPoints::Pick,
-        None,
         &Progress::none(),
     )
     .expect("not cancelled");
@@ -1653,7 +1650,6 @@ fn fresh_render_and_read(
             ..Default::default()
         },
         UnreferencedPoints::Skip,
-        None,
         &Progress::none(),
     )
     .expect("rendered");
@@ -1666,7 +1662,6 @@ fn fresh_render_and_read(
         &pool,
         options.resolution as usize,
         sampler,
-        None,
         &Progress::none(),
     )
     .expect("read");

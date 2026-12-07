@@ -13,7 +13,7 @@ is not reused; a short call runs on the calling thread; and event names take
 the event's lifetime rather than living for the process; and the photograph
 reads run on the calling thread when the cache answers them from what it
 holds. The design is otherwise not decided. Steps 1
-to 4 of the [steps](#steps) are built: event names take the event's lifetime
+to 5 of the [steps](#steps) are built: event names take the event's lifetime
 ([§ "Names that live as long as the event"](#names-that-live-as-long-as-the-event)),
 and the type itself, `sfmtool.progress`, is described in the standing spec
 [python-progress.md](../python-progress.md), with the choices made while
@@ -21,8 +21,11 @@ building it in [§ "Decided while building the type"](#decided-while-building-th
 `pick_images` takes it, with the choices made while building that in
 [§ "Decided while building `pick_images`"](#decided-while-building-pick_images);
 and so do the bindings that already ran Ctrl+C, with the choices made while
-building them in [§ "Decided while building step 4"](#decided-while-building-step-4).
-Steps 5 and 6 move the other bindings onto it.
+building them in [§ "Decided while building step 4"](#decided-while-building-step-4),
+and the patch kernels, whose core functions lost their `done` counters, with
+the choices made while building them in
+[§ "Decided while building step 5"](#decided-while-building-step-5).
+Step 6 moves the other bindings onto it.
 Amends
 [python-progress.md](../python-progress.md),
 [gui/operation-progress.md § "Through the Python bindings"](../gui/operation-progress.md#through-the-python-bindings),
@@ -598,7 +601,8 @@ Each step is one pull request, and each leaves the tree consistent.
 5. **The patch kernels and their core `done` parameters**, one PR:
    `refine_cluster_patches`, `localize_keypoints`, `validate_member_coherence`,
    `refine_keypoints`, `render_bitmaps`, `read_observations`, `select_views`,
-   and `PatchCounter`'s atomic. `_poll_progress` goes.
+   and `PatchCounter`'s atomic. `_poll_progress` goes. *Built*, as
+   [§ "Decided while building step 5"](#decided-while-building-step-5) says.
 6. **The rest and the removals**: `save`, `find_image_file_hashes`,
    `NamedImageLists.resolve`, the three `record_phases` bindings, the Python
    pipeline functions with a print-function `progress`, then
@@ -695,3 +699,49 @@ question open, what is closest to "Python does what Rust does":
    its own flag now raises it for a cancelled `Progress`; the exception of a
    signal or `on_event` handler is raised as before, whatever the call
    returned.
+
+## Decided while building step 5
+
+Step 5 chose, where the draft was silent or did not fit the code, what is
+closest to "Python does what Rust does":
+
+1. **`PatchCounter` keeps its count and its ordering lock, and takes a
+   unit.** The atomic the draft removes is the caller's `done`; the counter's
+   own count of finished items stays, since it decides when a step is
+   reached, and so does the lock it reports under. With the caller's counter
+   gone and a unit given, `refine_normals` counts its `points` through it
+   rather than through the copy of its ordering step 4 wrote
+   (§ "Decided while building step 4", 3).
+2. **The cluster refinement counts `clusters`.** It reported nothing through
+   its `Progress` and counted only into `done`, so it now reports through a
+   `PatchCounter` of `clusters` and checks for cancellation before each
+   cluster as well as at each read. The viewer's index-files build gave the
+   kernel 256 clusters at a time only to read the flag and report a count of
+   its own (`cluster`) between batches; it now makes one call under its
+   `refine patches` phase, whose count is the kernel's, about every
+   hundredth of the clusters. `sfm cluster-patches` prints that count in the
+   line `_poll_progress` printed, `1200/4420 patches (27%)`.
+3. **The stored-bitmap render counts in order.** `render_patch_cloud_bitmaps`
+   reported its `patches` counts from rayon workers with no lock; it reports
+   through `PatchCounter`, as § "Counts reported out of order" requires.
+4. **`refine_keypoints` calls the core batch.** The binding ran its own
+   parallel loop over `refine_patch_keypoints_reporting` so that it could
+   build each point's seeds lazily and pass each point's surfaces.
+   `refine_patch_cloud_keypoints` gains the localizer's per-patch surface
+   function, and the binding builds every point's seeds before the call, as
+   the localizer's binding does: one `Option<[f64; 2]>` per view, which is
+   small beside the work. The count, the cancellation check and the
+   profiling bracket are the core function's.
+5. **A cancelled kernel raises `InterruptedError`.** The bindings map a
+   kernel's error through `kernel_err`, which raised `ValueError` for any
+   error that is not a failed read; it raises `InterruptedError` for a
+   cancelled one, of `PhotographReadError` or `CloudRenderError`.
+6. **`Watch::Polled` for all seven**, as § "Which calls run on a thread of
+   their own" lists. `read_texel_agreement`, whose core function also lost
+   its counter here, keeps `Watch::AtEvents`
+   (§ "Decided while building step 4", 2).
+7. **The command line keeps its words and rate.** `sfm embed-patches` and
+   `sfm cluster-patches` pass `_poll_count` the unit their kernel counts
+   (`patches` or `clusters`), so its line is `_poll_progress`' line every
+   5 s. The count it reads moves about every hundredth of the batch, where
+   `done` moved at every patch.

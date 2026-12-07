@@ -478,7 +478,6 @@ fn the_thumbnails_readings_and_bitmaps_are_those_of_the_written_files_decoded_ag
             ..KeypointSubpixelParams::default()
         },
         UnreferencedPoints::Skip,
-        None,
         &Progress::none(),
     )
     .unwrap();

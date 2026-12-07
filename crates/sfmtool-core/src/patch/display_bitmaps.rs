@@ -181,7 +181,6 @@ pub fn render_patch_bitmap_column(
         pool,
         &params,
         UnreferencedPoints::Pick,
-        None,
         &phase,
     )
     .map_err(|e| match e {

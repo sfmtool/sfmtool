@@ -172,8 +172,10 @@ consumer reads the cells.
    reference selection by largest SIFT scale, Gaussian-windowed-ZNCC shift →
    similarity → affine Nelder-Mead cascade seeded from the SIFT affine
    shapes, vetting by ZNCC, shift and the two gates at the refined shape, one
-   kept member per image), with a `ProgressCounter`
-   poller reporting per-cluster progress. With `--piecewise` the call passes
+   kept member per image), passing it a `sfmtool.progress.Progress` whose
+   newest count of `clusters` a poller prints every 5 s as
+   `    1200/4420 patches (27%)`; the refinement runs on a thread of its own,
+   so Ctrl-C stops it within about 50 ms. With `--piecewise` the call passes
    `piecewise=True` and leaves the piecewise settings at the kernel's
    defaults, and the kernel follows the cascade with the piecewise
    refinement of every kept member: starting at the member's cascade shape,

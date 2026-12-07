@@ -225,8 +225,8 @@ While the run goes, `_poll_count` (in
 `sfm embed-patches` uses for its normal refinement) reads the newest count of
 `points` the `sfmtool.progress.Progress` the transform hands the binding has
 collected every 5 s and prints how many of the points it has counted, those
-at infinity included, in the words of `_poll_progress`, the poller of the
-other rounds:
+at infinity included, in the words `_poll_count` prints for the other
+rounds' counts of `patches`:
 
 ```
     50/280 patches (17%)

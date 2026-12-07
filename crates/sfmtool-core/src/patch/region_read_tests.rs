@@ -236,7 +236,6 @@ impl Clusters {
             &self.images,
             &self.features,
             params,
-            None,
             &Progress::none(),
         )
     }
@@ -390,7 +389,6 @@ fn the_view_selection_is_the_same_on_every_read_path() {
             &tracks,
             Some(&keypoints),
             &params,
-            None,
             &Progress::none(),
         )
         .expect("photographs in memory read");
@@ -466,7 +464,6 @@ fn a_read_of_pixels_a_photograph_lacks_fails_the_call() {
             &tracks,
             Some(&keypoints),
             &ViewSelectParams::default(),
-            None,
             &Progress::none(),
         )
         .expect_err("the image cannot be read");
@@ -510,7 +507,6 @@ fn the_stored_bitmaps_are_the_same_on_every_read_path() {
                 pool,
                 &KeypointSubpixelParams::default(),
                 UnreferencedPoints::Pick,
-                None,
                 &Progress::none(),
             )
             .expect("photographs in memory read");
@@ -556,7 +552,6 @@ fn the_stored_bitmaps_in_the_point_order_are_those_by_index() {
             pool,
             &KeypointSubpixelParams::default(),
             UnreferencedPoints::Pick,
-            None,
             order,
             &Progress::none(),
         )
@@ -577,7 +572,6 @@ fn the_stored_bitmaps_in_the_point_order_are_those_by_index() {
         &pool,
         &KeypointSubpixelParams::default(),
         UnreferencedPoints::Skip,
-        None,
         &Progress::none(),
     )
     .expect("photographs in memory read");
@@ -608,7 +602,6 @@ fn member_coherence_is_the_same_on_every_read_path() {
             &tracks,
             Some(&keypoints),
             &MemberCoherenceParams::default(),
-            None,
             &Progress::none(),
         )
         .expect("photographs in memory read");
@@ -634,7 +627,6 @@ fn the_observation_readings_are_the_same_on_every_read_path() {
             pool,
             24,
             SamplerChoice::default(),
-            None,
             &Progress::none(),
         )
         .expect("photographs in memory read");
@@ -669,7 +661,6 @@ fn the_keypoint_kernels_are_the_same_on_every_read_path() {
             None,
             None,
             &KeypointLocalizeParams::default(),
-            None,
             &Progress::none(),
         )
         .expect("photographs in memory read");
@@ -679,6 +670,7 @@ fn the_keypoint_kernels_are_the_same_on_every_read_path() {
             pool,
             &tracks,
             Some(&keypoints),
+            None,
             None,
             &KeypointSubpixelParams {
                 render_bitmaps: true,
@@ -753,7 +745,6 @@ fn a_read_of_pixels_a_photograph_lacks_fails_each_reference_view_kernel() {
             &pool,
             &KeypointSubpixelParams::default(),
             UnreferencedPoints::Pick,
-            None,
             &Progress::none(),
         )
         .expect_err("the image cannot be read");
@@ -768,7 +759,6 @@ fn a_read_of_pixels_a_photograph_lacks_fails_each_reference_view_kernel() {
             &pool,
             24,
             SamplerChoice::default(),
-            None,
             &Progress::none(),
         )
         .expect_err("the image cannot be read");
@@ -783,7 +773,6 @@ fn a_read_of_pixels_a_photograph_lacks_fails_each_reference_view_kernel() {
             &tracks,
             Some(&keypoints),
             &MemberCoherenceParams::default(),
-            None,
             &Progress::none(),
         )
         .expect_err("the image cannot be read");
@@ -797,7 +786,6 @@ fn a_read_of_pixels_a_photograph_lacks_fails_each_reference_view_kernel() {
             None,
             None,
             &KeypointLocalizeParams::default(),
-            None,
             &Progress::none(),
         )
         .expect_err("the image cannot be read");
@@ -808,6 +796,7 @@ fn a_read_of_pixels_a_photograph_lacks_fails_each_reference_view_kernel() {
             &pool,
             &tracks,
             Some(&keypoints),
+            None,
             None,
             &KeypointSubpixelParams::default(),
             &Progress::none(),

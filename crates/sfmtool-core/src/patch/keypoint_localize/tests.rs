@@ -662,7 +662,6 @@ fn batch_matches_per_patch() {
         None,
         None,
         &params(),
-        None,
         &crate::progress::Progress::none(),
     )
     .expect("Progress::none never cancels");
@@ -696,7 +695,6 @@ fn batch_matches_per_patch() {
         Some(&references),
         None,
         &params(),
-        None,
         &crate::progress::Progress::none(),
     )
     .expect("Progress::none never cancels");
@@ -1046,7 +1044,6 @@ fn batch_mixed_seeds_match_the_single_patch_call() {
         None,
         None,
         &params(),
-        None,
         &crate::progress::Progress::none(),
     )
     .expect("Progress::none never cancels");
@@ -3404,7 +3401,6 @@ fn a_cancelled_progress_stops_the_localization() {
         None,
         None,
         &params(),
-        None,
         &progress,
     );
     assert!(stopped.is_err());

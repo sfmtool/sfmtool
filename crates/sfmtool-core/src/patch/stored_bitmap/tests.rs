@@ -604,7 +604,6 @@ fn a_cloud_render_refuses_input_that_disagrees_with_the_reconstruction() {
             crate::camera::sampler::test_pool(),
             &KeypointSubpixelParams::default(),
             UnreferencedPoints::Pick,
-            None,
             &Progress::none(),
         )
         .map(|_| ());
@@ -615,7 +614,6 @@ fn a_cloud_render_refuses_input_that_disagrees_with_the_reconstruction() {
             crate::camera::sampler::test_pool(),
             24,
             SamplerChoice::default(),
-            None,
             &Progress::none(),
         )
         .map(|_| ());

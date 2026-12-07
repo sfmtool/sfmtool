@@ -219,7 +219,6 @@ fn run_through_cache(
                     &pool,
                     &KeypointSubpixelParams::default(),
                     UnreferencedPoints::Pick,
-                    None,
                     &Progress::none(),
                 )
                 .expect("the render completes");

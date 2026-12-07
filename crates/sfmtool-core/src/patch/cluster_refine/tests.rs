@@ -67,7 +67,6 @@ fn refine_sources(
     member_images: &[u32],
     member_features: &[u32],
     params: &ClusterRefineParams,
-    done: Option<&AtomicUsize>,
 ) -> ClusterRefineResult {
     refine_cluster_patches(
         sources,
@@ -77,7 +76,6 @@ fn refine_sources(
         member_images,
         member_features,
         params,
-        done,
         &Progress::none(),
     )
     .expect("photographs in memory read")
@@ -94,7 +92,6 @@ fn refine_sources_with_elongation_limit(
     member_features: &[u32],
     params: &ClusterRefineParams,
     max_elongation: f64,
-    done: Option<&AtomicUsize>,
 ) -> ClusterRefineResult {
     refine_cluster_patches_with_elongation_limit(
         sources,
@@ -105,7 +102,6 @@ fn refine_sources_with_elongation_limit(
         member_features,
         params,
         max_elongation,
-        done,
         &Progress::none(),
     )
     .expect("photographs in memory read")
@@ -278,7 +274,6 @@ fn run_recovery_case_limited(
         &[0, 0],
         &params,
         max_elongation,
-        None,
     );
 
     // Reference selection is by scale, so either member can be the
@@ -448,7 +443,6 @@ fn gate_low_zncc_rejects_flat_member() {
         &[0, 1],
         &[0, 0],
         &params,
-        None,
     );
     // Equal scales tie-break to the lowest global member index.
     assert_eq!(result.reference_members[0], 0);
@@ -479,7 +473,6 @@ fn gate_unlocalizable_member_excluded() {
         &[0, 1],
         &[0, 0],
         &params,
-        None,
     );
     assert_eq!(result.member_status[1], MemberStatus::RejectedUnlocalizable);
     assert!(result.member_zncc[1].is_nan());
@@ -511,7 +504,6 @@ fn gate_unlocalizable_member_cannot_be_reference() {
         &[0, 1, 2],
         &[0, 0, 0],
         &params,
-        None,
     );
     assert_eq!(result.member_status[0], MemberStatus::RejectedUnlocalizable);
     // Equal scales among the survivors tie-break to the lowest member index.
@@ -544,7 +536,6 @@ fn gate_scores_border_member_with_clamped_sampling() {
         &[0, 1],
         &[0, 0],
         &params,
-        None,
     );
     assert_eq!(result.member_status[1], MemberStatus::RejectedUnlocalizable);
     // A textured border member passes the gate and proceeds to the seed
@@ -557,7 +548,6 @@ fn gate_scores_border_member_with_clamped_sampling() {
         &[0, 1],
         &[0, 0],
         &params,
-        None,
     );
     assert_eq!(result.member_status[1], MemberStatus::NotEvaluated);
 }
@@ -688,7 +678,6 @@ fn the_member_gate_refuses_flat_and_edge_members_at_the_default() {
             &[0, 1, 2, 3],
             &[0, 0, 0, 0],
             params,
-            None,
         )
     };
     let result = run(&ClusterRefineParams::default());
@@ -770,7 +759,6 @@ fn gate_shift_rejects_drifted_seed() {
         &[0, 1],
         &[0, 0],
         &params,
-        None,
     );
     assert_eq!(result.member_status[1], MemberStatus::RejectedShift);
     assert!(
@@ -815,7 +803,6 @@ fn shift_gate_reads_the_member_s_refined_scale() {
             &[0, 1],
             &[0, 0],
             &params,
-            None,
         );
         assert_eq!(result.member_status[1], want, "scale {scale}");
         let shift = result.member_shift_px[1] as f64;
@@ -872,7 +859,6 @@ fn gate_out_of_frame_member_not_evaluated() {
         &[0, 1],
         &[0, 0],
         &params,
-        None,
     );
     assert_eq!(result.member_status[1], MemberStatus::NotEvaluated);
     assert!(result.member_zncc[1].is_nan());
@@ -896,7 +882,6 @@ fn gate_all_references_out_of_frame_is_unrefinable() {
         &[0, 1],
         &[0, 0],
         &params,
-        None,
     );
     assert_eq!(result.reference_members[0], REFERENCE_UNREFINABLE);
     assert_eq!(result.member_status[0], MemberStatus::NotEvaluated);
@@ -920,7 +905,6 @@ fn gate_degenerate_cluster_not_evaluated() {
         &[0, 1],
         &[0, 0],
         &params,
-        None,
     );
     assert_eq!(result.reference_members[0], REFERENCE_UNREFINABLE);
     assert_eq!(result.member_status[0], MemberStatus::NotEvaluated);
@@ -950,7 +934,6 @@ fn one_kept_member_per_image() {
         &[0, 0, 1, 1],
         &[0, 1, 0, 1],
         &params,
-        None,
     );
     assert_eq!(result.reference_members[0], 0);
     assert_eq!(result.member_status[0], MemberStatus::Reference);
@@ -1217,7 +1200,6 @@ fn run_pair(f: fn(f64, f64) -> f64, params: &ClusterRefineParams) -> ClusterRefi
         &[0, 1],
         &[0, 0],
         params,
-        None,
     )
 }
 
@@ -1310,7 +1292,6 @@ fn run_defocused_member(params: &ClusterRefineParams) -> (ClusterRefineResult, I
         &[0, 1],
         &[0, 0],
         params,
-        None,
     );
     (result, member_again)
 }
@@ -1413,7 +1394,6 @@ fn run_turned_member_limited(
         &[0, 0],
         &params,
         max_elongation,
-        None,
     );
     assert_eq!(result.reference_members[0], 0);
     let rec = result.member_affine_shapes.index_axis(ndarray::Axis(0), 1);
@@ -1836,7 +1816,6 @@ fn run_elongated_members(members: &[(Mat2, Mat2)]) -> ClusterRefineResult {
         &(0..n).collect::<Vec<_>>(),
         &vec![0; n as usize],
         &elongation_params(),
-        None,
     )
 }
 
@@ -1969,7 +1948,6 @@ fn cascade_across_levels(
         &[0, 1],
         &[0, 0],
         &params,
-        None,
         &Progress::none(),
     )
 }
@@ -2001,4 +1979,52 @@ fn a_tile_read_that_fails_in_the_cascade_fails_the_call() {
         matches!(error, PhotographReadError::NeedsTiles { .. }),
         "{error}"
     );
+}
+
+/// The refinement reports a `clusters` count to its `Progress` as clusters
+/// finish, in order whichever worker finishes first, ending at the cluster
+/// count: a sink that holds an earlier count longer than a later one still
+/// records them in order. Eight clusters of two flat members each, which the
+/// member gate turns away without registering, on four workers.
+#[test]
+fn the_counts_of_clusters_arrive_in_order_from_parallel_workers() {
+    let img = make_image(64, 64, |_, _| 127.0);
+    let a = [[2.5, 0.0], [0.0, 2.5]];
+    let rows: Vec<([f64; 2], Mat2)> = (0..8).map(|i| ([12.0 + 5.0 * i as f64, 32.0], a)).collect();
+    let feats = [ImageFeatures::new(&rows), ImageFeatures::new(&rows)];
+    let pyramids = [photograph(&img), photograph(&img)];
+    let starts: Vec<u32> = (0..=8).map(|c| 2 * c).collect();
+    let member_images: Vec<u32> = (0..16).map(|k| k % 2).collect();
+    let member_features: Vec<u32> = (0..16).map(|k| k / 2).collect();
+    let counts = std::sync::Mutex::new(Vec::new());
+    let sink = |event: crate::progress::Event<'_>| {
+        if let crate::progress::Event::Count { done, total, unit } = event {
+            assert_eq!((total, unit), (Some(8), "clusters"));
+            std::thread::sleep(std::time::Duration::from_millis(5 * (8 - done)));
+            counts.lock().unwrap().push(done);
+        }
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap();
+    pool.install(|| {
+        refine_cluster_patches(
+            &pyramids,
+            &RegionPool::for_kernel_call(),
+            &geometry(&feats),
+            &starts,
+            &member_images,
+            &member_features,
+            &ClusterRefineParams::default(),
+            &Progress::to(&sink),
+        )
+    })
+    .expect("photographs in memory read");
+    let counts = counts.into_inner().unwrap();
+    assert!(
+        counts.windows(2).all(|w| w[0] < w[1]),
+        "counts out of order: {counts:?}"
+    );
+    assert_eq!(counts.last(), Some(&8));
 }

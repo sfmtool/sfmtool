@@ -68,7 +68,7 @@ retriangulation between its own three, and the index-files build, in its index
 half, between the images it reads, as each leaf of the forest is placed, and
 between batches of the blocks it writes, and in its cluster-patches half in
 front of every query of the self-join, between the photographs it decodes and
-between batches of the clusters it refines ([index-files.md](index-files.md)).
+in front of every cluster it refines ([index-files.md](index-files.md)).
 The `.sift` build polls it before each image starts and again before its
 extraction and its write. Find points polls it between blocks of points as it
 computes the columns.

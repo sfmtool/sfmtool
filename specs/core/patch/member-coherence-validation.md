@@ -696,7 +696,7 @@ pub fn validate_member_coherence(
 pub fn validate_patch_cloud_member_coherence(
     cloud: &PatchCloud, views: &[ProjectedImage<'_>], pool: &RegionPool,
     patch_views: &[Vec<u32>], patch_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
-    params: &MemberCoherenceParams, done: Option<&AtomicUsize>, progress: &Progress<'_>,
+    params: &MemberCoherenceParams, progress: &Progress<'_>, // counts `patches`
 ) -> Result<Vec<MemberCoherence>, PhotographReadError>;
 
 // In `patch`, shared with the other batch drivers: each patch's track views

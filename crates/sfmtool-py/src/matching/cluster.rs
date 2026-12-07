@@ -23,11 +23,10 @@ use sfmtool_core::patch::cluster_refine::{
     warp_consistency_residuals, ClusterRefineParams, FeatureGeometry, LoopStop, PiecewiseParams,
     MAX_PATCH_ELONGATION,
 };
-use sfmtool_core::progress::Progress;
 
 use crate::patches::args::parse_patch_window;
 use crate::patches::views::{build_photographs_from_image_list, PyImagePyramidSet, PyramidSet};
-use crate::py_progress::ProgressCounter;
+use crate::progress::{run, PyProgress, Watch};
 use crate::spatial::kdforest::{extract_u8_2d, resolve_forest_params};
 
 /// Extract a 1-D `uint32` array, with a clear error if the dtype is wrong.
@@ -464,7 +463,13 @@ pub fn clusters_to_pair_matches(
 ///         left as None takes the Rust default of ``PiecewiseParams``, the
 ///         value given above; the settings are ignored without
 ///         ``piecewise``.
-///     progress: Optional ProgressCounter, bumped once per finished cluster.
+///     progress: A ``sfmtool.progress.Progress`` the refinement reports
+///         through: the count of ``clusters`` refined, about every hundredth
+///         of the way. Cancelling it stops the refinement with
+///         ``InterruptedError``. The refinement runs with the GIL released on
+///         a thread of its own, so Ctrl+C stops it within about 50 ms,
+///         raising the signal handler's exception (``KeyboardInterrupt``),
+///         with or without a ``progress``.
 ///
 /// Returns:
 ///     A dict mapping 1:1 onto the ``cluster_patches/`` section:
@@ -566,7 +571,7 @@ pub fn refine_cluster_patches<'py>(
     min_cell_curvature: Option<f32>,
     update_tolerance_px: Option<f32>,
     max_iterations: Option<u8>,
-    progress: Option<ProgressCounter>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     // A set is used as it is; a list of arrays is cut into tiled photographs
     // below, once the cheaper checks have passed.
@@ -673,40 +678,43 @@ pub fn refine_cluster_patches<'py>(
         })?),
     };
 
-    let progress_handle = progress.as_ref().map(|p| p.handle());
-    let (result, consistency) = py.detach(|| -> PyResult<_> {
-        let features: Vec<FeatureGeometry<'_>> = pos_data
-            .iter()
-            .zip(&aff_data)
-            .map(|((p, pn), (a, an))| FeatureGeometry {
-                positions_xy: ArrayView2::from_shape((*pn, 2), p.as_ref())
-                    .expect("contiguous positions"),
-                affine_shapes: ArrayView3::from_shape((*an, 2, 2), a.as_ref())
-                    .expect("contiguous affine shapes"),
-            })
-            .collect();
-        let result = core_refine_cluster_patches(
-            sources.as_slice(),
-            &RegionPool::for_kernel_call(),
-            &features,
-            &starts,
-            &m_images,
-            &m_features,
-            &params,
-            progress_handle.as_deref(),
-            &Progress::none(),
-        )
-        .map_err(crate::helpers::kernel_err)?;
-        let consistency = warp_consistency_residuals(
-            &starts,
-            &m_images,
-            &result.member_status,
-            &result.reference_members,
-            result.member_affine_shapes.view(),
-            n_images,
-        );
-        Ok((result, consistency))
-    })?;
+    let (result, consistency) = run(
+        py,
+        progress.as_deref(),
+        Watch::Polled,
+        |progress| -> Result<_, sfmtool_core::camera::PhotographReadError> {
+            let features: Vec<FeatureGeometry<'_>> = pos_data
+                .iter()
+                .zip(&aff_data)
+                .map(|((p, pn), (a, an))| FeatureGeometry {
+                    positions_xy: ArrayView2::from_shape((*pn, 2), p.as_ref())
+                        .expect("contiguous positions"),
+                    affine_shapes: ArrayView3::from_shape((*an, 2, 2), a.as_ref())
+                        .expect("contiguous affine shapes"),
+                })
+                .collect();
+            let result = core_refine_cluster_patches(
+                sources.as_slice(),
+                &RegionPool::for_kernel_call(),
+                &features,
+                &starts,
+                &m_images,
+                &m_features,
+                &params,
+                progress,
+            )?;
+            let consistency = warp_consistency_residuals(
+                &starts,
+                &m_images,
+                &result.member_status,
+                &result.reference_members,
+                result.member_affine_shapes.view(),
+                n_images,
+            );
+            Ok((result, consistency))
+        },
+    )?
+    .map_err(crate::helpers::kernel_err)?;
 
     let dict = PyDict::new(py);
     dict.set_item(

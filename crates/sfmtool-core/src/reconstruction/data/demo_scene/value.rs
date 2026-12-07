@@ -402,7 +402,6 @@ impl DemoScene {
             &RegionPool::for_kernel_call(),
             &params,
             UnreferencedPoints::Pick,
-            None,
             progress,
         )
         .map_err(|e| match e {

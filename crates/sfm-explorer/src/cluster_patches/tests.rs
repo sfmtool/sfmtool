@@ -354,7 +354,6 @@ fn assert_the_file_holds_what_the_two_cli_steps_make(dir: &Path) {
         clusters.member_images.as_slice().unwrap(),
         clusters.member_features.as_slice().unwrap(),
         &refine_params,
-        None,
         &Progress::none(),
     )
     .expect("photographs in memory read");

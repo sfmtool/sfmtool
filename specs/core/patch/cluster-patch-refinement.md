@@ -129,8 +129,7 @@ pub fn refine_cluster_patches(
     member_images: &[u32],              // (M,)
     member_features: &[u32],            // (M,)
     params: &ClusterRefineParams,
-    done: Option<&AtomicUsize>,         // one tick per finished cluster
-    progress: &Progress<'_>,            // polled for cancellation by the reads
+    progress: &Progress<'_>,            // counts `clusters`; polled for cancellation
 ) -> Result<ClusterRefineResult, PhotographReadError>;
 
 /// The same kernel over borrowed photographs, for a caller that holds each
@@ -143,7 +142,6 @@ pub fn refine_cluster_patches_borrowed(
     member_images: &[u32],
     member_features: &[u32],
     params: &ClusterRefineParams,
-    done: Option<&AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<ClusterRefineResult, PhotographReadError>;
 
@@ -225,10 +223,18 @@ an error; the one error is a read of a photograph that failed, the first one's
 `PhotographReadError`, returned in place of the result, which a photograph
 made in memory gives only for pixels it does not hold. The failures that
 remain are caller bugs (non-parallel inputs, malformed CSR), which assert.
-`done` counts finished clusters for a caller that shows them, the Python
-binding's progress counter; `progress` is the caller's `Progress`, which every
-read takes as the render entry points do, polled for cancellation by a read
-that decodes a photograph, and through which nothing is reported.
+`progress` is the caller's `Progress`: the refinement reports a `clusters`
+count to it about every hundredth of the way through and at the last
+cluster, under a lock so that the counts arrive in order whichever worker
+finishes first (`PatchCounter` in `patch`), polls it for cancellation before
+each cluster, and hands it to every read, as the render entry points take it.
+A cancelled refinement returns `PhotographReadError::Cancelled` rather than
+the clusters it finished. A caller that shows the count reads it from the
+`Progress`; there is no second counter beside it
+([STANDARDS.md § One interface, no progress variants](../../STANDARDS.md#one-interface-no-progress-variants)).
+The Python binding `refine_cluster_patches` takes a `sfmtool.progress.Progress`
+and runs on a thread of its own, so Ctrl+C stops it within about 50 ms
+([python-bindings.md § Signal handlers during a run](../../python-bindings.md#signal-handlers-during-a-run)).
 `warp_consistency_residuals` stands apart from the result because it is a fit
 over a whole refined cluster set, and a caller that only wants warps should not
 pay for it. The member-grid sampler and the radius are public so the bench
@@ -267,7 +273,6 @@ let out = refine_cluster_patches(
     &[0u32, 1, 2, 0, 3],     // member images
     &[17u32, 42, 8, 91, 5],  // member features
     &ClusterRefineParams::default(),
-    None,
     &Progress::none(),
 )?;
 
@@ -367,7 +372,7 @@ let params = ClusterRefineParams {
 let pool = RegionPool::for_kernel_call();
 let out =
     refine_cluster_patches(
-        &photographs, &pool, &features, &starts, &images, &feats, &params, None,
+        &photographs, &pool, &features, &starts, &images, &feats, &params,
         &Progress::none(),
     )?;
 if let Some(cells) = &out.cells[1] {

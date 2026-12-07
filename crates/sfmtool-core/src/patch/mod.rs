@@ -43,44 +43,38 @@ use std::sync::Mutex;
 
 use crate::progress::Progress;
 
-/// How a batch over a patch cloud reports the patches it has finished: a bump
-/// of the caller's `done` counter per patch, for a poller on another thread,
-/// and a `patches` count to `progress` about every hundredth of the way
-/// through. The counts reported never decrease, whichever thread reaches a
-/// step first.
+/// How a parallel batch reports the items it has finished: a count of `unit`
+/// to `progress` about every hundredth of the way through, and at the last
+/// item. The counts reported never decrease, whichever thread reaches a step
+/// first, so a collector that keeps the latest count reads the batch's
+/// progress.
 pub(crate) struct PatchCounter<'a, 'p> {
     total: usize,
     step: usize,
+    unit: &'static str,
     finished: AtomicUsize,
     /// The last count reported to `progress`, held while reporting so two
     /// threads' reports cannot arrive out of order.
     reported: Mutex<usize>,
-    done: Option<&'a AtomicUsize>,
     progress: &'a Progress<'p>,
 }
 
 impl<'a, 'p> PatchCounter<'a, 'p> {
-    /// A counter for a batch of `total` patches.
-    pub(crate) fn new(
-        total: usize,
-        done: Option<&'a AtomicUsize>,
-        progress: &'a Progress<'p>,
-    ) -> Self {
+    /// A counter for a batch of `total` items, reported in `unit`: `patches`
+    /// for a batch over a patch cloud.
+    pub(crate) fn new(total: usize, unit: &'static str, progress: &'a Progress<'p>) -> Self {
         Self {
             total,
             step: (total / 100).max(1),
+            unit,
             finished: AtomicUsize::new(0),
             reported: Mutex::new(0),
-            done,
             progress,
         }
     }
 
-    /// One more patch is finished.
+    /// One more item is finished.
     pub(crate) fn finished(&self) {
-        if let Some(done) = self.done {
-            done.fetch_add(1, Ordering::Relaxed);
-        }
         let n = self.finished.fetch_add(1, Ordering::Relaxed) + 1;
         if n.is_multiple_of(self.step) || n == self.total {
             // A thread that reached a step after another thread reached a
@@ -89,7 +83,7 @@ impl<'a, 'p> PatchCounter<'a, 'p> {
             if n > *reported {
                 *reported = n;
                 self.progress
-                    .count(n as u64, Some(self.total as u64), "patches");
+                    .count(n as u64, Some(self.total as u64), self.unit);
             }
         }
     }

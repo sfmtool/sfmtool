@@ -15,7 +15,6 @@
 //! surface.
 
 use std::fmt;
-use std::sync::atomic::AtomicUsize;
 
 use nalgebra::{Matrix3, Point3, Vector3};
 use rayon::prelude::*;
@@ -257,7 +256,7 @@ pub fn render_patch_surfaces(
     let (whole, boxed): (Vec<usize>, Vec<usize>) = (0..patches.len())
         .filter(|&i| boxes[i].is_some())
         .partition(|&i| boxes[i] == Some(canvas));
-    let counter = PatchCounter::new(patches.len(), None::<&AtomicUsize>, progress);
+    let counter = PatchCounter::new(patches.len(), "patches", progress);
     // A patch whose box is off the canvas or does not project is done.
     for _ in boxes.iter().filter(|b| b.is_none()) {
         counter.finished();

@@ -656,7 +656,6 @@ fn the_bench_commits_the_surface_refine_normals_stores() {
             ..Default::default()
         },
         crate::patch::stored_bitmap::UnreferencedPoints::Skip,
-        None,
         &Progress::none(),
     )
     .expect("rendered");
@@ -1463,7 +1462,6 @@ fn the_evaluation_the_bench_and_the_writers_pick_through_the_measured_surface() 
             ..Default::default()
         },
         UnreferencedPoints::Pick,
-        None,
         &Progress::none(),
     )
     .expect("rendered");
@@ -1624,7 +1622,6 @@ fn a_step_that_measures_no_surface_leaves_the_flat_square() {
                 ..Default::default()
             },
             crate::patch::stored_bitmap::UnreferencedPoints::Skip,
-            None,
             &none,
         )
         .expect("rendered");
@@ -1860,7 +1857,6 @@ fn the_bench_and_the_batch_localize_through_the_same_surfaces() {
         Some(&[Some(0)]),
         Some(&of_batch),
         &params,
-        None,
         &Progress::none(),
     )
     .expect("the batch reads")

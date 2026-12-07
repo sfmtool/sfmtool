@@ -1024,6 +1024,7 @@ fn batch_matches_per_patch() {
         &patch_views,
         None,
         None,
+        None,
         &params(),
         &crate::progress::Progress::none(),
     )
@@ -1055,6 +1056,7 @@ fn batch_matches_per_patch() {
         &patch_views,
         None,
         Some(&references),
+        None,
         &params(),
         &crate::progress::Progress::none(),
     )

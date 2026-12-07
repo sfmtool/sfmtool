@@ -197,7 +197,6 @@ pub fn select_patch_cloud_views(
     track_views: &[Vec<u32>],
     track_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
     params: &ViewSelectParams,
-    done: Option<&AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<Vec<ViewSelection>, PhotographReadError>;
 ```
@@ -231,10 +230,10 @@ error.
 There is one entry point rather than a reporting one beside a plain one,
 because two would be two places for the gates to drift apart. A caller with no
 one watching passes `Progress::none()`, which reports nothing and never
-cancels. `select_patch_cloud_views` takes a `Progress` of its own, beside the
-`done` counter a Python poller reads: it counts `patches`, polls for
-cancellation before each patch (a cancelled batch returns
-`PhotographReadError::Cancelled`), and
+cancels. `select_patch_cloud_views` takes a `Progress` of its own: it counts
+`patches` about every hundredth of the way, in order whichever worker
+finishes first, polls for cancellation before each patch (a cancelled batch
+returns `PhotographReadError::Cancelled`), and
 hands each patch's body that `Progress` only for the detail phases that time
 its renders under each sampler. Each patch's own phases and view counts go to
 nothing, since dozens of rayon threads writing them into one bar would

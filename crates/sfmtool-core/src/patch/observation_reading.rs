@@ -14,7 +14,6 @@
 //! `specs/formats/sfmr-file-format.md` § "Observation readings".
 
 use std::f64::consts::PI;
-use std::sync::atomic::AtomicUsize;
 
 use rayon::prelude::*;
 
@@ -197,8 +196,7 @@ pub fn read_view_tile(
 /// tile is the flat one.
 /// The photographs are read through `pool`, the region pool the caller made
 /// for this call, one [`ViewRegions`] for each tile.
-/// `patches_done`, when given, is bumped once per patch read, and `progress`
-/// receives a `patches` count about every hundredth of the way through,
+/// `progress` receives a `patches` count about every hundredth of the way through,
 /// the counts never decreasing whichever worker reaches a step first.
 ///
 /// # Errors
@@ -217,7 +215,6 @@ pub fn read_cloud_observations(
     pool: &RegionPool,
     resolution: usize,
     sampler: SamplerChoice,
-    patches_done: Option<&AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<ObservationReadings, CloudRenderError> {
     let keypoints = check_cloud_render(cloud, recon, views.len())?;
@@ -226,7 +223,7 @@ pub fn read_cloud_observations(
     let bitmaps = set.patch_bitmaps_y_x_rgba.as_deref();
     let references = set.reference_observations.as_deref();
     let window = MemberCoherenceParams::default().window;
-    let counter = super::PatchCounter::new(cloud.patches.len(), patches_done, progress);
+    let counter = super::PatchCounter::new(cloud.patches.len(), "patches", progress);
     type Rows = Vec<Option<ObservationReading>>;
     let read: Vec<Result<(usize, Rows), PhotographReadError>> = cloud
         .patches
@@ -434,7 +431,6 @@ pub(crate) fn render_and_read_again(
             pool,
             &params,
             UnreferencedPoints::Skip,
-            None,
             progress,
         )
         .map_err(photograph)?;
@@ -484,7 +480,6 @@ pub(crate) fn render_and_read_again(
             pool,
             options.resolution as usize,
             sampler,
-            None,
             progress,
         )
         .map_err(photograph)?;

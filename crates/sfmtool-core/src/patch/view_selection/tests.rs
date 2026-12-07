@@ -492,7 +492,6 @@ fn batch_matches_per_patch() {
         &track_views,
         None,
         &params(),
-        None,
         &crate::progress::Progress::none(),
     )
     .expect("Progress::none never cancels");
@@ -1572,7 +1571,6 @@ fn batch_with_all_none_keypoints_matches_unanchored() {
         &track_views,
         Some(&kps),
         &params(),
-        None,
         &crate::progress::Progress::none(),
     )
     .expect("Progress::none never cancels");
@@ -1583,7 +1581,6 @@ fn batch_with_all_none_keypoints_matches_unanchored() {
         &track_views,
         None,
         &params(),
-        None,
         &crate::progress::Progress::none(),
     )
     .expect("Progress::none never cancels");

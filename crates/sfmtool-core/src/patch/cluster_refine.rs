@@ -47,7 +47,6 @@ mod tests;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ndarray::{Array2, Array3};
 use rayon::prelude::*;
@@ -1489,10 +1488,11 @@ fn member_zncc_at(
 /// [`warp_consistency_residuals`], which does exactly that).
 /// Parallel over clusters (rayon); results are deterministic
 /// under any thread schedule (each cluster's work is self-contained and the
-/// scatter preserves cluster order). `done` is bumped once per finished
-/// cluster, and every read polls `progress` for cancellation, as the render
-/// entry points of [`sampler`](crate::camera::sampler) do; nothing is
-/// reported through it.
+/// scatter preserves cluster order). `progress` receives a `clusters` count
+/// about every hundredth of the way through, the counts never decreasing
+/// whichever worker reaches a step first, and is polled for cancellation
+/// before each cluster and by every read, as the render entry points of
+/// [`sampler`](crate::camera::sampler) poll it.
 ///
 /// The kernel does no I/O and reads no `.sift` file -- the caller supplies the
 /// photographs and feature geometry, one [`FeatureGeometry`] per photograph. A
@@ -1505,8 +1505,10 @@ fn member_zncc_at(
 ///
 /// # Errors
 ///
-/// The [`PhotographReadError`] of the first read of a photograph that failed;
-/// a photograph made in memory fails only for pixels it does not hold.
+/// [`PhotographReadError::Cancelled`] when `progress` was cancelled before
+/// every cluster was refined; otherwise the [`PhotographReadError`] of the
+/// first read of a photograph that failed; a photograph made in memory fails
+/// only for pixels it does not hold.
 ///
 /// # Panics
 ///
@@ -1526,7 +1528,6 @@ pub fn refine_cluster_patches(
     member_images: &[u32],
     member_features: &[u32],
     params: &ClusterRefineParams,
-    done: Option<&AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<ClusterRefineResult, PhotographReadError> {
     let borrowed: Vec<&TiledPhotograph> = sources.iter().collect();
@@ -1538,7 +1539,6 @@ pub fn refine_cluster_patches(
         member_images,
         member_features,
         params,
-        done,
         progress,
     )
 }
@@ -1562,7 +1562,6 @@ pub fn refine_cluster_patches_borrowed(
     member_images: &[u32],
     member_features: &[u32],
     params: &ClusterRefineParams,
-    done: Option<&AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<ClusterRefineResult, PhotographReadError> {
     refine_cluster_patches_with_elongation_limit(
@@ -1574,7 +1573,6 @@ pub fn refine_cluster_patches_borrowed(
         member_features,
         params,
         MAX_PATCH_ELONGATION,
-        done,
         progress,
     )
 }
@@ -1594,7 +1592,6 @@ fn refine_cluster_patches_with_elongation_limit(
     member_features: &[u32],
     params: &ClusterRefineParams,
     max_elongation: f64,
-    done: Option<&AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<ClusterRefineResult, PhotographReadError> {
     assert_eq!(
@@ -1631,9 +1628,13 @@ fn refine_cluster_patches_with_elongation_limit(
         prof::reset();
     }
     let wall_start = std::time::Instant::now();
+    let counter = super::PatchCounter::new(c_count, "clusters", progress);
     let outcomes: Vec<ClusterOutcome> = (0..c_count)
         .into_par_iter()
         .map(|c| {
+            if progress.is_cancelled() {
+                return Err(PhotographReadError::Cancelled);
+            }
             let out = prof::TOTAL.time(|| {
                 refine_cluster(
                     cluster_starts[c] as usize,
@@ -1651,9 +1652,7 @@ fn refine_cluster_patches_with_elongation_limit(
                     progress,
                 )
             })?;
-            if let Some(p) = done {
-                p.fetch_add(1, Ordering::Relaxed);
-            }
+            counter.finished();
             Ok(out)
         })
         .collect::<Result<_, PhotographReadError>>()?;

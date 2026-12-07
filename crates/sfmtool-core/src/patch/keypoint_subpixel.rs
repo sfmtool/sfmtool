@@ -1287,28 +1287,26 @@ pub fn refine_view_against_reference(
     Ok(project(target_view, &center, patch.w).map(|(x, y)| ([x, y], state.score)))
 }
 
-/// Batch [`refine_patch_keypoints`] over a [`PatchCloud`], parallel across patches
-/// (rayon). `patch_views[i]` lists, for patch `i`, the views to refine.
-/// `patch_keypoints`, when given, is parallel to `patch_views` (one seed per
-/// view); `None` seeds every view at the point's projection. `references`,
-/// when given, is parallel to the cloud: per patch, the position in its patch views
-/// of its reference observation, or `None` to have the reference-view rule pick
-/// one. Results are returned in cloud order.
-///
-/// Note: the PyO3 binding for `PatchCloud.refine_keypoints` does NOT call this
-/// wrapper — it inlines its own `par_iter` so it can build per-patch seed slices
-/// **lazily** (most patches typically have no caller-provided seed, and the
-/// recon-default path picks per-view from a shared `(pid, image_index)` map).
-/// Building the full-cloud `Vec<Vec<Option<[f64;2]>>>` up front would force an
-/// allocation the binding can avoid. This entry stays as the cloud-level API
-/// for Rust callers that already have a parallel-to-cloud seed slice in hand.
+/// Batch [`refine_patch_keypoints_reporting`] over a [`PatchCloud`], parallel
+/// across patches (rayon). `patch_views[i]` lists, for patch `i`, the views to
+/// refine. `patch_keypoints`, when given, is parallel to `patch_views` (one
+/// seed per view); `None` seeds every view at the point's projection.
+/// `references`, when given, is parallel to the cloud: per patch, the
+/// position in its patch views of its reference observation, or `None` to
+/// have the reference-view rule pick one. `surfaces`, when given, is called
+/// once per patch, with the patch's position in the cloud, as that patch is
+/// refined, and gives one entry per patch view: the patch's measured surface
+/// as that observation sees it, or `None` for the flat square, as the
+/// localizer's batch takes it; a view past the end of the list it gives is
+/// rendered through the flat square. Results are returned in cloud order.
 ///
 /// The photographs are read through `pool`, the region pool the caller made
 /// for this call, with one [`ViewRegions`] per view of the patch being
 /// refined, dropped when the patch is done. `progress` receives a `patches`
-/// count about every hundredth of the way through, is polled for cancellation
-/// before each patch, and, when detailed, times the renders of each sampler in
-/// its own detail phase.
+/// count about every hundredth of the way through, the counts never
+/// decreasing whichever worker reaches a step first, is polled for
+/// cancellation before each patch, and, when detailed, times the renders of
+/// each sampler in its own detail phase.
 ///
 /// # Errors
 ///
@@ -1328,6 +1326,7 @@ pub fn refine_patch_cloud_keypoints(
     patch_views: &[Vec<u32>],
     patch_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
     references: Option<&[Option<usize>]>,
+    surfaces: Option<&(dyn Fn(usize) -> Vec<Option<BitmapSurface>> + Sync)>,
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
 ) -> Result<Vec<KeypointRefinement>, PhotographReadError> {
@@ -1352,7 +1351,7 @@ pub fn refine_patch_cloud_keypoints(
     }
     prof::reset();
     let wall_start = std::time::Instant::now();
-    let counter = PatchCounter::new(cloud.len(), None, progress);
+    let counter = PatchCounter::new(cloud.len(), "patches", progress);
     let out: Vec<Option<Result<KeypointRefinement, PhotographReadError>>> = cloud
         .patches
         .par_iter()
@@ -1362,6 +1361,7 @@ pub fn refine_patch_cloud_keypoints(
                 return None;
             }
             let seeds = patch_keypoints.map(|s| s[i].as_slice());
+            let patch_surfaces = surfaces.map(|surfaces| surfaces(i)).unwrap_or_default();
             let out = refine_patch_keypoints_reporting(
                 patch,
                 views,
@@ -1369,7 +1369,7 @@ pub fn refine_patch_cloud_keypoints(
                 &patch_views[i],
                 seeds,
                 references.and_then(|r| r[i]),
-                |_| None,
+                |k| patch_surfaces.get(k).and_then(Option::as_ref),
                 params,
                 progress,
             );

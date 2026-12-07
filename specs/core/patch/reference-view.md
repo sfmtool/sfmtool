@@ -168,8 +168,9 @@ pub enum UnreferencedPoints { Pick, Skip } // what a point at -1 gets
 pub fn render_patch_cloud_bitmaps(cloud: &PatchCloud, recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>], pool: &RegionPool,
     params: &KeypointSubpixelParams, unreferenced: UnreferencedPoints,
-    done: Option<&AtomicUsize>,
     progress: &Progress<'_>) -> Result<PatchBitmapColumn, CloudRenderError>;
+// counts `patches` in order about every hundredth of the way; polled for
+// cancellation before each patch
 // Cancelled, a read that failed, or, before rendering anything: no inline
 // keypoints, a patch with no point index or one out of range, or not one view
 // per image

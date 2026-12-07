@@ -74,7 +74,6 @@ pub fn localize_patch_cloud_keypoints(
     references: Option<&[Option<usize>]>,  // parallel to the cloud
     surfaces: Option<&(dyn Fn(usize) -> Vec<Option<BitmapSurface>> + Sync)>, // per patch
     params: &KeypointLocalizeParams,
-    done: Option<&AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<Vec<KeypointLocalization>, PhotographReadError>;
 
@@ -127,10 +126,12 @@ pub fn view_cache_bytes(params: &KeypointLocalizeParams, channels: usize) -> usi
   `PhotographReadError` itself from `localize_patch_keypoints`, and the first
   patch's that failed from the batch, which returns
   `PhotographReadError::Cancelled` for a cancelled batch.
-- **The batch form is parallel over points** (rayon) and takes a `done` counter
-  for a Python poller and a `Progress` that counts `patches`, is polled for
-  cancellation before each patch and between a patch's views, and, when
-  detailed, times each sampler's renders in its own detail phase.
+- **The batch form is parallel over points** (rayon) and takes a `Progress`
+  that counts `patches` about every hundredth of the way, in order whichever
+  worker finishes first, is polled for cancellation before each patch and
+  between a patch's views, and, when detailed, times each sampler's renders
+  in its own detail phase. A caller that shows the count, such as the Python
+  binding's caller, reads it from the `Progress`.
 
 The kernel is bound as `PatchCloud.localize_keypoints` and called per point by
 the pipeline in [_embed_patches.py](../../../src/sfmtool/_embed_patches.py).

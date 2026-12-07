@@ -15,6 +15,9 @@ use crate::camera::sampler::RegionPool;
 use crate::camera::{CameraIntrinsics, CameraModel, PhotographReadError, TiledPhotograph};
 use crate::geometry::RigidTransform;
 use crate::patch::cloud::OrientedPatch;
+use crate::patch::cluster_refine::{
+    refine_cluster_patches_borrowed, ClusterRefineParams, FeatureGeometry,
+};
 use crate::patch::keypoint_localize::{localize_patch_cloud_keypoints, KeypointLocalizeParams};
 use crate::patch::keypoint_subpixel::{refine_patch_cloud_keypoints, KeypointSubpixelParams};
 use crate::patch::member_coherence::{
@@ -123,13 +126,11 @@ fn a_batch_cancelled_before_it_starts_does_no_work() {
     let patch_views: Vec<Vec<u32>> = vec![vec![0, 1, 2]; cloud.len()];
     let cancel = AtomicBool::new(true);
 
-    let check = |name: &str, run: &dyn Fn(&Progress<'_>, &AtomicUsize) -> bool| {
+    let check = |name: &str, run: &dyn Fn(&Progress<'_>) -> bool| {
         let reported = Reported::default();
         let sink = reported.sink();
         let progress = Progress::to(&sink).detailed(true).cancelled_by(&cancel);
-        let done = AtomicUsize::new(0);
-        assert!(run(&progress, &done), "{name} did not return Cancelled");
-        assert_eq!(done.load(Ordering::Relaxed), 0, "{name} finished a patch");
+        assert!(run(&progress), "{name} did not return Cancelled");
         assert_eq!(reported.counts.load(Ordering::Relaxed), 0, "{name} counted");
         assert_eq!(
             reported.renders.load(Ordering::Relaxed),
@@ -138,7 +139,7 @@ fn a_batch_cancelled_before_it_starts_does_no_work() {
         );
     };
 
-    check("view selection", &|progress, done| {
+    check("view selection", &|progress| {
         let params = ViewSelectParams {
             resolution: R,
             ..ViewSelectParams::default()
@@ -151,13 +152,12 @@ fn a_batch_cancelled_before_it_starts_does_no_work() {
                 &patch_views,
                 None,
                 &params,
-                Some(done),
                 progress,
             ),
             Err(PhotographReadError::Cancelled)
         )
     });
-    check("the localizer", &|progress, done| {
+    check("the localizer", &|progress| {
         let params = KeypointLocalizeParams {
             resolution: R,
             ..KeypointLocalizeParams::default()
@@ -171,12 +171,11 @@ fn a_batch_cancelled_before_it_starts_does_no_work() {
             None,
             None,
             &params,
-            Some(done),
             progress,
         )
         .is_err()
     });
-    check("the sub-pixel refiner", &|progress, _| {
+    check("the sub-pixel refiner", &|progress| {
         let params = KeypointSubpixelParams {
             resolution: R,
             ..KeypointSubpixelParams::default()
@@ -188,12 +187,13 @@ fn a_batch_cancelled_before_it_starts_does_no_work() {
             &patch_views,
             None,
             None,
+            None,
             &params,
             progress,
         )
         .is_err()
     });
-    check("member coherence", &|progress, done| {
+    check("member coherence", &|progress| {
         let params = MemberCoherenceParams {
             resolution: R,
             ..MemberCoherenceParams::default()
@@ -205,10 +205,49 @@ fn a_batch_cancelled_before_it_starts_does_no_work() {
             &patch_views,
             None,
             &params,
-            Some(done),
             progress,
         )
         .is_err()
+    });
+
+    // 40 clusters of one feature in each of the three photographs.
+    let positions =
+        ndarray::Array2::from_shape_fn(
+            (40, 2),
+            |(i, c)| {
+                if c == 0 {
+                    40.0 + 6.0 * i as f32
+                } else {
+                    120.0
+                }
+            },
+        );
+    let shapes =
+        ndarray::Array3::from_shape_fn((40, 2, 2), |(_, r, c)| if r == c { 2.0 } else { 0.0 });
+    let features: Vec<FeatureGeometry<'_>> = (0..3)
+        .map(|_| FeatureGeometry {
+            positions_xy: positions.view(),
+            affine_shapes: shapes.view(),
+        })
+        .collect();
+    let starts: Vec<u32> = (0..=40).map(|c| 3 * c).collect();
+    let member_images: Vec<u32> = (0..120).map(|k| k % 3).collect();
+    let member_features: Vec<u32> = (0..120).map(|k| k / 3).collect();
+    let sources = [&source, &source, &source];
+    check("cluster refinement", &|progress| {
+        matches!(
+            refine_cluster_patches_borrowed(
+                &sources,
+                crate::camera::sampler::test_pool(),
+                &features,
+                &starts,
+                &member_images,
+                &member_features,
+                &ClusterRefineParams::default(),
+                progress,
+            ),
+            Err(PhotographReadError::Cancelled)
+        )
     });
 
     // The stored bitmaps are read from a reconstruction's tracks and keypoints.
@@ -220,7 +259,7 @@ fn a_batch_cancelled_before_it_starts_does_no_work() {
         .unwrap()
         .expect("the ground truth has frames");
     let none: Vec<Option<ProjectedImage<'_>>> = vec![None; recon.image_count()];
-    check("the stored bitmaps", &|progress, done| {
+    check("the stored bitmaps", &|progress| {
         matches!(
             render_patch_cloud_bitmaps(
                 &stored,
@@ -229,7 +268,6 @@ fn a_batch_cancelled_before_it_starts_does_no_work() {
                 crate::camera::sampler::test_pool(),
                 &KeypointSubpixelParams::default(),
                 UnreferencedPoints::Pick,
-                Some(done),
                 progress
             ),
             Err(CloudRenderError::Cancelled)

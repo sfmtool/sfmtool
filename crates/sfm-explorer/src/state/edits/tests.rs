@@ -2326,7 +2326,6 @@ fn assert_converting_and_refining_give_the_xform_steps_values(dir: &std::path::P
         &RegionPool::for_kernel_call(),
         &KeypointSubpixelParams::default(),
         UnreferencedPoints::Pick,
-        None,
         &Progress::none(),
     )
     .unwrap();

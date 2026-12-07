@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import threading
 
-from sfmtool._progress import _poll_count, _poll_progress, _progress_poll_loop
+from sfmtool._progress import _poll_count, _progress_poll_loop
 from sfmtool import ProgressCounter
 from sfmtool.progress import Progress
 
@@ -38,26 +38,6 @@ def test_progress_poll_loop_skips_zero_and_complete():
     assert _run_poll_once(1000, 1000) == []
 
 
-def test_poll_progress_uninstrumented_when_no_log_or_trivial_total():
-    """``_poll_progress`` yields ``None`` (so the caller passes
-    ``progress=None``) when there is no log sink or no work to report."""
-    with _poll_progress(None, 100) as counter:
-        assert counter is None
-    with _poll_progress(lambda _s: None, 0) as counter:
-        assert counter is None
-
-
-def test_poll_progress_yields_counter_and_emits_nothing_for_fast_body():
-    """With a log sink and real work, ``_poll_progress`` yields a live
-    ``ProgressCounter``; a body that finishes before the poll interval logs
-    nothing (fast passes stay quiet)."""
-    lines: list[str] = []
-    with _poll_progress(lines.append, 100, interval=3600) as counter:
-        assert isinstance(counter, ProgressCounter)
-        assert counter.value == 0
-    assert lines == []
-
-
 def test_progress_counter_starts_at_zero_and_resets():
     counter = ProgressCounter()
     assert counter.value == 0
@@ -72,6 +52,18 @@ def test_poll_count_uninstrumented_when_no_log_or_trivial_total():
         assert progress is None
     with _poll_count(lambda _s: None, 0) as progress:
         assert progress is None
+
+
+def test_poll_count_yields_a_progress_and_emits_nothing_for_fast_body():
+    """With a log sink and real work, ``_poll_count`` yields a ``Progress``
+    with nothing counted yet; a body that finishes before the poll interval
+    logs nothing (fast passes stay quiet)."""
+    lines: list[str] = []
+    with _poll_count(lines.append, 100, interval=3600) as progress:
+        assert isinstance(progress, Progress)
+        assert progress.collected().count() is None
+        progress.count(50, 100, "patches")
+    assert lines == []
 
 
 class _Lines:
@@ -95,7 +87,7 @@ class _Lines:
 
 
 def test_poll_count_echoes_the_newest_count_of_its_unit():
-    """The poller echoes, in ``_poll_progress``' words, the newest count the
+    """The poller echoes, as ``done/total patches (percent%)``, the newest count the
     ``Progress`` it yields has collected, and with ``unit`` keeps the last
     count of that unit while something else is counted."""
     log = _Lines()

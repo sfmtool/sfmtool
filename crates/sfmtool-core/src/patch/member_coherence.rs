@@ -550,8 +550,7 @@ pub fn validate_member_coherence(
 /// [`ViewRegions`](crate::camera::sampler::ViewRegions) per member of the
 /// patch being validated, dropped when the patch is done.
 ///
-/// `done`, when given, is bumped once per patch, for a caller polling progress
-/// from another thread. `progress` receives a `patches` count about every
+/// `progress` receives a `patches` count about every
 /// hundredth of the way through, is polled for cancellation before each patch,
 /// and, when detailed, times the members' renders under each sampler in its own
 /// detail phase.
@@ -574,7 +573,6 @@ pub fn validate_patch_cloud_member_coherence(
     patch_views: &[Vec<u32>],
     patch_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
     params: &MemberCoherenceParams,
-    done: Option<&std::sync::atomic::AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<Vec<MemberCoherence>, PhotographReadError> {
     assert_eq!(
@@ -589,7 +587,7 @@ pub fn validate_patch_cloud_member_coherence(
             "patch_keypoints must be parallel to patch_views"
         );
     }
-    let counter = PatchCounter::new(cloud.len(), done, progress);
+    let counter = PatchCounter::new(cloud.len(), "patches", progress);
     let out: Vec<Option<Result<MemberCoherence, PhotographReadError>>> = cloud
         .patches
         .par_iter()
