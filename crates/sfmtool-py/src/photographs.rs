@@ -258,7 +258,7 @@ impl PyPhotographCache {
     ) -> PyResult<Bound<'py, PyArray3<u8>>> {
         let level = index("level", level)? as usize;
         let cache = &self.inner;
-        self.read(py, progress.as_deref(), |progress| {
+        self.read(py, &path, progress.as_deref(), |progress| {
             cache.read_level(&path, level, progress)
         })
     }
@@ -301,7 +301,7 @@ impl PyPhotographCache {
             row: index("row", row)?,
         };
         let cache = &self.inner;
-        self.read(py, progress.as_deref(), |progress| {
+        self.read(py, &path, progress.as_deref(), |progress| {
             cache.read_tile(&path, key, progress)
         })
     }
@@ -316,7 +316,11 @@ impl PyPhotographCache {
     /// past them reduced from the coarsest. An out-of-core photograph whose
     /// mipmap is missing or stale has it made first, and a read of a current
     /// mipmap decodes only the tiles the rectangle covers. The GIL is
-    /// released while it runs, and the read runs on the calling thread.
+    /// released while it runs. A read the cache answers from the tiles or
+    /// mipmap files it holds runs on the calling thread; any other, which
+    /// may make a mipmap, decode the photograph or wait while another caller
+    /// does, runs on a thread of its own while the calling thread runs the
+    /// signal handlers every 50 ms.
     ///
     /// Args:
     ///     path: The photograph's path.
@@ -345,7 +349,8 @@ impl PyPhotographCache {
     ///         during the read, naming it.
     ///     KeyboardInterrupt: for Ctrl+C, which stops a mipmap build at the
     ///         end of the stage it is in (the decode, one level reduced or one
-    ///         level encoded), and is raised when the read returns; or the
+    ///         level encoded) and a wait on another caller's build within
+    ///         about 0.1 s, and is raised when the read returns; or the
     ///         exception ``progress``'s ``on_event`` raised.
     ///     InterruptedError: when ``progress`` was cancelled.
     #[allow(clippy::too_many_arguments)]
@@ -369,7 +374,7 @@ impl PyPhotographCache {
             y1: index("y1", y1)?,
         };
         let cache = &self.inner;
-        self.read(py, progress.as_deref(), |progress| {
+        self.read(py, &path, progress.as_deref(), |progress| {
             cache.read_region(&path, level, rect, progress)
         })
     }
@@ -461,23 +466,32 @@ impl PyPhotographCache {
 }
 
 impl PyPhotographCache {
-    /// Run the read `read` through [`run`] on the calling thread, and hand
-    /// its pixels to Python as a read-only `(H, W, 3)` array.
+    /// Run the read `read` of the photograph at `path` through [`run`], and
+    /// hand its pixels to Python as a read-only `(H, W, 3)` array.
     ///
-    /// A read of a mipmap already current, or of an in-core photograph, makes
-    /// nothing and is among the shortest calls a binding makes, so it does
-    /// not pay for a thread of its own. A read that makes a mipmap reports
-    /// the build's phases and counts from the calling thread, and the build
-    /// checks for cancellation only just after each of them, so the signal
-    /// handlers run at those events stop it as soon as a handler polled
-    /// every 50 ms would.
+    /// A read the cache answers from what it holds
+    /// ([`PhotographCache::reads_without_waiting`]) runs on the calling
+    /// thread, since it is among the shortest calls a binding makes and a
+    /// thread would cost it more than the read. Any other read may make a
+    /// mipmap, decode the photograph whole, or wait while another caller does
+    /// either, reporting nothing while it waits, so it runs on a thread of its
+    /// own (`Watch::Polled`) and the calling thread runs the signal handlers
+    /// every 50 ms. Another caller can start a build just after the cache was
+    /// asked; the read then waits on the calling thread and answers Ctrl+C
+    /// once that build ends.
     fn read<'py>(
         &self,
         py: Python<'py>,
+        path: &Path,
         progress: Option<&PyProgress>,
         read: impl FnOnce(&Progress<'_>) -> Result<ImageU8, TileError> + Send,
     ) -> PyResult<Bound<'py, PyArray3<u8>>> {
-        let image = run(py, progress, Watch::AtEvents, read)?.map_err(tile_err)?;
+        let watch = if self.inner.reads_without_waiting(path) {
+            Watch::AtEvents
+        } else {
+            Watch::Polled
+        };
+        let image = run(py, progress, watch, read)?.map_err(tile_err)?;
         let shape = (
             image.height() as usize,
             image.width() as usize,

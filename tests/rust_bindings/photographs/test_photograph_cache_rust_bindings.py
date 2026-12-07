@@ -196,3 +196,67 @@ def test_reads_refuse_what_the_photograph_does_not_have(tmp_path):
         cache.layout(photo)
     with pytest.raises(RuntimeError, match="out_of_core_long_side"):
         cache.read_tile(photo, 0, 0, 0)
+
+
+class _Interrupted(Exception):
+    """What the test's SIGINT handler raises in place of KeyboardInterrupt."""
+
+
+def test_a_read_waiting_on_another_thread_s_build_answers_ctrl_c_before_it_ends(
+    tmp_path,
+):
+    """A read of a photograph whose mipmap another thread is making in the
+    same cache waits for that build, reporting nothing; it runs on a thread of
+    its own, so SIGINT raised while it waits is answered before the build
+    ends, rather than once it ends.
+
+    The photograph is noise, 3000 x 2000 px, so its build takes a few tenths
+    of a second, and the other thread's build is cancelled once the waiting
+    read has answered. The handler is the test's own, so a late signal
+    cannot stop the test session; every thread is joined with a timeout."""
+    import signal
+    import threading
+    import time
+
+    ws = _mipmap_workspace(tmp_path)
+    rng = np.random.default_rng(1)
+    path = ws / "noise.png"
+    cv2.imwrite(str(path), rng.integers(0, 256, (2000, 3000, 3), dtype=np.uint8))
+    cache = PhotographCache()
+    builder = Progress()
+    built_at = []
+
+    def build():
+        try:
+            cache.read_level(path, 3, progress=builder)
+        except InterruptedError:
+            pass
+        built_at.append(time.perf_counter())
+
+    def handler(signum, frame):
+        raise _Interrupted
+
+    other = threading.Thread(target=build)
+    previous = signal.signal(signal.SIGINT, handler)
+    try:
+        other.start()
+        # The other read has reserved its build once the cache counts it.
+        deadline = time.perf_counter() + 10
+        while cache.stats()["build_reserved_bytes"] == 0:
+            assert time.perf_counter() < deadline, "the build never started"
+            time.sleep(0.001)
+        timer = threading.Timer(0.05, signal.raise_signal, args=(signal.SIGINT,))
+        timer.start()
+        with pytest.raises(_Interrupted):
+            cache.read_level(path, 3)
+        answered_at = time.perf_counter()
+        builder.cancel()
+        timer.join(10)
+        other.join(10)
+        assert not other.is_alive()
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    # Answered while the build still ran: the build stopped only when it was
+    # cancelled after the answer, at the end of the stage it was in.
+    [ended] = built_at
+    assert answered_at < ended

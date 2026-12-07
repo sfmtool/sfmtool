@@ -11,7 +11,8 @@ enum; the pilot vote's live message and the end report's pilot line both
 stay; detail is set by whoever builds the `Progress`; a cancelled `Progress`
 is not reused; a short call runs on the calling thread; and event names take
 the event's lifetime rather than living for the process; and the photograph
-reads run on the calling thread. The design is otherwise not decided. Steps 1
+reads run on the calling thread when the cache answers them from what it
+holds. The design is otherwise not decided. Steps 1
 to 4 of the [steps](#steps) are built: event names take the event's lifetime
 ([§ "Names that live as long as the event"](#names-that-live-as-long-as-the-event)),
 and the type itself, `sfmtool.progress`, is described in the standing spec
@@ -384,7 +385,9 @@ ones that answer Ctrl+C within 50 ms today, through `refine_normals`' loop or
 `run_watched` (`refine_normals`; `PhotographCache.build_mipmaps`;
 `check_mipmaps`, `prune_mipmaps`; `ImagePyramidSet.read`), but for the
 photograph reads `read_level`, `read_tile` and `read_region`, which run on the
-calling thread (§ "Decided while building step 4", 1), and the patch kernels that gain Ctrl+C in step 5
+calling thread when the cache answers them from what it holds and pass
+`Watch::Polled` otherwise (§ "Decided while building step 4", 1), and the
+patch kernels that gain Ctrl+C in step 5
 (`refine_cluster_patches`, `localize_keypoints`,
 `validate_member_coherence`, `refine_keypoints`, `render_bitmaps`,
 `read_observations`, `select_views`). Their work runs on the rayon pool, so
@@ -607,42 +610,50 @@ Each step is one pull request, and each leaves the tree consistent.
 Step 4 chose, where the draft was silent, did not fit the code or left a
 question open, what is closest to "Python does what Rust does":
 
-1. **The photograph reads run on the calling thread** (the open question,
-   decided by the maintainer). `PhotographCache.read_level`, `read_tile` and
-   `read_region` pass `Watch::AtEvents`, so a read with no `on_event` handler
-   starts no thread; one with a handler gets one, as every binding does. A read
-   that makes a missing or stale mipmap makes it on the calling thread
-   (`PhotographCache::build` uses no rayon) and reports from it the phases
-   `decode`, `reduce` and `encode`, a count of `levels` after each level
-   reduced and each level encoded, and the values `coarsest_published` and
-   `mipmaps_made`. `build_mipmaps` in `mipmap/build.rs` checks for
-   cancellation only just after the `Leave` of `decode` and after each of those
-   counts, so the signal handlers, run at those events, set the flag just
-   before the check that reads it, and the build stops at the end of the stage
-   it is in, where a handler run every 50 ms from a thread of its own would
-   also stop it. Measured on the development machine (Windows 11, release
-   build, a throwaway script, not a test) with a 12000 × 9000 JPEG that cannot
-   be read by region, in a workspace whose threshold is 1024 px, a
-   `read_level` of level 3 that made the mipmap took 2.1 s: the decode 0.43 s,
-   the five reduced levels 0.25 s, and the six levels encoded 1.38 s, the
-   last of them, the full-resolution `-mip0`, 0.97 s, the longest stretch
-   between two events and so between two checks either way. SIGINT raised
-   0.1, 0.5 and 1.0 s into the read was answered 0.31, 0.10 and 0.21 s later
-   on the calling thread, and 0.38, 0.22 and 0.11 s later with an `on_event`
-   handler, which runs the read on a thread of its own and the signal
-   handlers every 50 ms: the same stage ends in both. A stage grows with the
-   photograph, so one of 65535 px a side, the largest the cache reads, can go
-   tens of seconds between checks, on either path. The middle option the
-   maintainer offered, a check for whether the read will make a mipmap and
-   `Watch::Polled` only then, would answer no sooner, since the flag a 50 ms
-   poll sets is read only at those same checks, so it is not built. A cached
-   read of that photograph's level 6 took 48 µs on the calling thread, where
-   step 2 measured 110 to 145 µs for cached reads through `run_watched`'s
-   thread. What does answer later than it did
-   on `run_watched`'s thread is a read that waits while another thread of the
-   process makes the same mipmap in the same cache (it polls the flag every
-   50 ms but reports nothing, so it answers once that build ends), and an
-   in-core read, which reports nothing and answers when it returns.
+1. **A photograph read runs on the calling thread when the cache answers
+   it from what it holds** (the open question, decided by the maintainer:
+   the calling thread by default, and the middle option where that answers
+   Ctrl+C too slowly). Before each `PhotographCache.read_level`, `read_tile`
+   or `read_region`, the binding asks
+   `PhotographCache::reads_without_waiting`: whether the photograph's slot is
+   in the map, not being made, and reads its mipmap from files on disk or
+   keeps every tile of its in-core decode. It reads no file, not even the
+   photograph's stamp, and takes only the cache's and the slot's locks. Such
+   a read passes `Watch::AtEvents` and starts no thread without an
+   `on_event` handler. Any other read passes `Watch::Polled`.
+
+   The calling thread alone was too slow for one case. A read that waits
+   while another thread of the process makes the same mipmap in the same
+   cache reports nothing while it waits, so under `Watch::AtEvents` no signal
+   handler ran and it answered Ctrl+C only once that build ended: the audit
+   measured 1.10 and 1.25 s after SIGINT with an 8000 × 6000 PNG, against
+   about 0.1 s through `run_watched`'s thread, and the wait grows with the
+   build, to tens of seconds for a large photograph. Under `Watch::Polled` the
+   same script answered 0.04 and 0.11 s after SIGINT, while the other build
+   ran on to 2.8 and 3.9 s. A read that makes the mipmap itself stops at the
+   end of the stage it is in on either path, since the build checks for
+   cancellation only just after each stage's event; measured with a
+   12000 × 9000 JPEG that cannot be read by region, the longest stretch
+   between two checks was the 0.97 s encode of the full-resolution `-mip0`,
+   and SIGINT was answered in 0.1 to 0.4 s on either path. A stage grows with
+   the photograph, so one of 65535 px a side can go tens of seconds between
+   checks.
+
+   The answer is the slot's state when asked, and the read can find another
+   state. When another thread starts a build or decode of the same
+   photograph just after, the read waits for it on the calling thread and
+   answers Ctrl+C once it ends: the worst case is the wait this decision
+   removes, never a hang or a wrong result, since `Watch` chooses only the
+   thread the read runs on. When the slot was evicted or the file changed
+   since, the read decodes or builds on the calling thread, reporting a
+   build's stages from it, or, in core, reporting nothing until it returns.
+
+   The check costs about 0.3 µs (317 ns in a release build, a throwaway
+   loop over a held slot, not a test). A cached read of that 12000 × 9000
+   photograph's level 6 took 51 µs on the calling thread with the check,
+   against 48 µs without it (both noisy at a few µs, measured in separate
+   sessions), where step 2 measured 110 to 145 µs for cached reads through
+   `run_watched`'s thread.
 2. **`Watch` per binding.** `Watch::Polled` for `refine_normals`,
    `build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
    `ImagePyramidSet.read`, as § "Which calls run on a thread of their own"

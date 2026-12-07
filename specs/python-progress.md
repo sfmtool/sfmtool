@@ -325,25 +325,21 @@ The bindings that pass `Watch::Polled` are `refine_normals`,
 `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
 `ImagePyramidSet.read`: their work runs on the rayon pool, or, for
 `prune_mipmaps`, walks directories for long stretches with nothing to report,
-so with `Watch::AtEvents` Ctrl+C would wait for them. Every other binding
-passes `Watch::AtEvents`. Among them, the photograph cache's reads
-`read_level`, `read_tile` and `read_region` run on the calling thread, since
-a read of a mipmap already current or of an in-core photograph is among the
-shortest calls a binding makes. A read that makes a missing or stale mipmap
-does it on the calling thread too, and reports the build's phases `decode`,
-`reduce` and `encode` from it, with a count of `levels` after each level
-reduced and each level encoded. The build checks for cancellation only just
-after each of those events, so its handlers, run at those events, stop it at
-the end of the stage it is in, where a check every 50 ms would also stop it:
-the decode of the whole original, one level reduced or one level encoded. A
-stage grows with the photograph: for a 12000 × 9000 JPEG on the development
-machine the longest was the full-resolution level's encode, 0.97 s, and a
-SIGINT during the build was answered in 0.1 to 0.4 s on either path
-([drafts/python-progress-amendment.md § "Decided while building step 4"](drafts/python-progress-amendment.md#decided-while-building-step-4)). What
-answers later than it would on a thread of its own is a read that waits while
-another thread of the process makes the same mipmap in the same cache, which
-reports nothing while it waits and so answers once that build ends, and an
-in-core read, which reports nothing and answers when it returns.
+so with `Watch::AtEvents` Ctrl+C would wait for them. The photograph cache's
+reads `read_level`, `read_tile` and `read_region` choose per call. A read the
+cache answers from what it holds, its photograph's slot not being made and
+reading its mipmap from files on disk or keeping every tile of its in-core
+decode (`PhotographCache::reads_without_waiting`, which reads no file),
+passes `Watch::AtEvents` and runs on the calling thread, since it is among the
+shortest calls a binding makes and a thread would cost it more than the read.
+Any other read may make a mipmap, decode the photograph whole or wait while
+another thread of the process does either in the same cache, reporting
+nothing while it waits, so it passes `Watch::Polled`, and a Ctrl+C during the
+wait is answered within about 50 ms. The answer is the slot's state when
+asked: when another thread starts a build of the same photograph just after,
+the read waits for it on the calling thread and answers Ctrl+C once that
+build ends, which is the worst case. Every other binding passes
+`Watch::AtEvents`.
 
 The sink never calls Python, and takes the GIL only for that signal check: it
 records each event in the collector and, when there is a handler, appends an
@@ -390,8 +386,8 @@ not limit a handler that does any work. `run` adds nothing measurable to a call
 that returns at once on the calling thread, and about 70 µs when it starts a
 scoped thread, which is what a call given a handler, or passed
 `Watch::Polled`, pays: about two thirds of a read of a small photograph
-already cached, which is why the photograph cache's reads run on the calling
-thread
+already cached, which is why the photograph cache's reads that wait on
+nothing run on the calling thread
 ([drafts/python-progress-amendment.md § "Decided while building step 4"](drafts/python-progress-amendment.md#decided-while-building-step-4)).
 
 ## Testing

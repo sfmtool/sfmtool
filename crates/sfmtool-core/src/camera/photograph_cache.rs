@@ -1379,6 +1379,36 @@ impl PhotographCache {
         matches!(&data.made, Some(Ok(layout)) if data.tiles.len() == tile_count(layout))
     }
 
+    /// Whether a read of `path` would be answered from what the cache holds
+    /// without making a mipmap, decoding the photograph whole or waiting on
+    /// another caller doing either: its slot is in the map and not being
+    /// made, and it reads its mipmap from files on disk, or keeps every tile
+    /// of its in-core decode. Reads no file, not even the photograph's
+    /// stamp, and waits on nothing but the cache's and the slot's locks.
+    ///
+    /// The answer is the slot's state at the moment of asking: another
+    /// caller can start a decode or a build just after, and a file changed
+    /// since the slot was made is found changed only by the read, which then
+    /// makes it again. A binding asks it to choose whether a read runs on a
+    /// thread of its own, which answers Ctrl+C while the read waits or
+    /// builds, or on the calling thread, which costs nothing more for a read
+    /// the cache answers at once.
+    pub fn reads_without_waiting(&self, path: &Path) -> bool {
+        let Some(slot) = self.mapped(path) else {
+            return false;
+        };
+        let data = slot.lock();
+        if data.making {
+            return false;
+        }
+        match (&data.tier, &data.made) {
+            // A mipmap held in memory is made again for a level evicted.
+            (Tier::Files(files), _) => !files.in_memory,
+            (Tier::InCore, Some(Ok(layout))) => data.tiles.len() == tile_count(layout),
+            _ => false,
+        }
+    }
+
     /// `get` for every path, the misses decoded in parallel on the rayon
     /// pool. Returns one entry per path, in order, and the tally the caller's
     /// phase note reports.

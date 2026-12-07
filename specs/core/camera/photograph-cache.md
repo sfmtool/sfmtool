@@ -137,6 +137,15 @@ impl PhotographCache {
     /// for the eviction order.
     pub fn keeps_every_tile(&self, path: &Path) -> bool;
 
+    /// Whether a read of `path` would be answered from what the cache holds,
+    /// without making a mipmap, decoding the photograph whole or waiting on
+    /// another caller doing either: its slot is in the map and not being
+    /// made, and reads its mipmap from files on disk or keeps every tile of
+    /// its in-core decode. Reads no file, not even the photograph's stamp;
+    /// the answer is the slot's state when asked. The Python reads ask it to
+    /// choose whether a read runs on a thread of its own.
+    pub fn reads_without_waiting(&self, path: &Path) -> bool;
+
     /// `get` for every path, the misses decoded in parallel on the rayon
     /// pool. One entry per path, in order, and a tally. Counts `images`
     /// through `progress`, in order whichever worker answers, and polls it for cancellation before each path and
@@ -1409,7 +1418,10 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   record or missing its level-1 file after its first tiles were answered
   decoding nothing in core: answering `Changed` and leaving the photograph
   `Building` (under a budget of 0, reading the rebuilt files as they are),
-  and making no mipmap.
+  and making no mipmap; and `reads_without_waiting` false before a `get`
+  and while its build or decode runs, true once the slot reads the mipmap's
+  files or keeps the in-core decode's every tile, and false under a budget
+  of 0.
 - [photograph_cache/build_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/build_tests.rs),
   on the same synthetic photographs: `get_tile`, `get_level` and
   `view_region_pyramid` of a photograph with no mipmap answering `Changed`
@@ -1448,7 +1460,10 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   kept through a panel's header read and tile ask meanwhile, the
   value `COARSEST_PUBLISHED` reported once through `get_many`'s `Progress`,
   and the photograph `Known` with no coarsest level once the build ends,
-  with a budget and with a budget of 0.
+  with a budget and with a budget of 0. `get_many`'s counts of `images` and
+  values `mipmaps_made` arriving in order from four workers making four
+  mipmaps, through a sink that holds an earlier one longer than a later
+  one.
   The `get_many` tests, on smaller 96 x 64
   photographs where they make many mipmaps: a `get_many` over 20
   photographs with no mipmap making them in groups that never pass a build
