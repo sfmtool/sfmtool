@@ -72,7 +72,7 @@ when the vote finishes, and the command prints it then.
 Verified against the tree at `8b3ab5e2`.
 
 **`ProgressCounter`**
-([`crates/sfmtool-py/src/py_progress.rs`](../../crates/sfmtool-py/src/py_progress.rs))
+(`crates/sfmtool-py/src/py_progress.rs`, removed in step 6)
 is an `Arc<AtomicUsize>` with a `value` getter and `reset()`. It is
 registered at the root of `sfmtool._sfmtool`, and `sfmtool/__init__.py`
 re-exports it as one of the package root's three names. A binding that takes
@@ -91,7 +91,7 @@ is why `_poll_progress` in
 `total` argument and always prints the unit "patches".
 
 **`PhaseRecord`**
-([`crates/sfmtool-py/src/phase_record.rs`](../../crates/sfmtool-py/src/phase_record.rs))
+(`crates/sfmtool-py/src/phase_record.rs`, removed in step 6)
 wraps `sfmtool_progress::PhaseLog`. Three bench bindings,
 `grown_plane_normal` ([`bench/normal.rs`](../../crates/sfmtool-py/src/bench/normal.rs)),
 `pairwise_flow_normal` and `masked_plane_normal`, take `record_phases=True`,
