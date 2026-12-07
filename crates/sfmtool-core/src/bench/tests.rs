@@ -3033,7 +3033,7 @@ fn a_track_from_a_point_fits_to_the_kernels_own_numbers() {
         );
         map.compute_svd();
         let rendered =
-            crate::camera::remap::remap_bilinear_mip(scene.pyramid(image as usize), &map);
+            crate::camera::remap::remap_bilinear_mip(scene.pyramid(image as usize), &map).unwrap();
         let colour = (rendered.channels() as usize).min(3);
         let mut planes = Vec::with_capacity(colour * resolution * resolution);
         for c in 0..colour {

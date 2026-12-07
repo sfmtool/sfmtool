@@ -1275,9 +1275,9 @@ fn affine_aniso_sampling_matches_the_per_pixel_path() {
             data.push((a[0] * col + a[1] * row + a[2]) as f32);
             data.push((a[3] * col + a[4] * row + a[5]) as f32);
         }
-        let mut warp = WarpMap::new(resolution as u32, resolution as u32, data);
+        let mut warp = WarpMap::new(resolution as u32, resolution as u32, data).unwrap();
         warp.compute_svd();
-        let exact = remap_aniso_with_pyramid(&pyr, &warp, MAX_ANISOTROPY);
+        let exact = remap_aniso_with_pyramid(&pyr, &warp, MAX_ANISOTROPY).unwrap();
         let mut fast = vec![0f32; pixels.len()];
         sample_support_affine_aniso(&pyr, map, &pixels, resolution, &mut fast);
 

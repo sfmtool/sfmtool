@@ -172,19 +172,50 @@ pub struct WarpMapSvd {
     pub source_major_dir: Vec<f32>,
 }
 
+/// Why [`WarpMap::new`] refused its data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WarpMapError {
+    /// `data` does not hold one `(x, y)` pair per pixel of a `width` x
+    /// `height` map.
+    DataLength {
+        /// The map's width, in px.
+        width: u32,
+        /// The map's height, in px.
+        height: u32,
+        /// How many values `data` holds.
+        len: usize,
+    },
+}
+
+impl std::fmt::Display for WarpMapError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::DataLength { width, height, len } => write!(
+                f,
+                "a {width} x {height} warp map holds 2 * {width} * {height} values,                  but {len} were given"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for WarpMapError {}
+
 impl WarpMap {
-    /// Create a warp map from raw data.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `data.len() != 2 * width * height`.
-    pub fn new(width: u32, height: u32, data: Vec<f32>) -> Self {
-        assert_eq!(
-            data.len(),
-            2 * width as usize * height as usize,
-            "WarpMap data length must be 2 * width * height"
-        );
-        Self {
+    /// Create a warp map from raw data: interleaved `(x, y)` source
+    /// coordinates, row-major. [`WarpMapError::DataLength`] unless `data`
+    /// holds `2 * width * height` values.
+    pub fn new(width: u32, height: u32, data: Vec<f32>) -> Result<Self, WarpMapError> {
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(2));
+        if expected != Some(data.len()) {
+            return Err(WarpMapError::DataLength {
+                width,
+                height,
+                len: data.len(),
+            });
+        }
+        Ok(Self {
             width,
             height,
             data,
@@ -192,7 +223,7 @@ impl WarpMap {
             jacobians: None,
             x_period: None,
             off_surface: None,
-        }
+        })
     }
 
     /// Build a warp map that maps every pixel in `dst_camera` to its

@@ -13,7 +13,7 @@ fn identity_warp_map(width: u32, height: u32) -> WarpMap {
             data[idx + 1] = row as f32 + 0.5;
         }
     }
-    WarpMap::new(width, height, data)
+    WarpMap::new(width, height, data).unwrap()
 }
 
 /// Helper: create a warp map that applies a translation (dx, dy).
@@ -26,7 +26,7 @@ fn translation_warp_map(width: u32, height: u32, dx: f32, dy: f32) -> WarpMap {
             data[idx + 1] = row as f32 + 0.5 + dy;
         }
     }
-    WarpMap::new(width, height, data)
+    WarpMap::new(width, height, data).unwrap()
 }
 
 // -----------------------------------------------------------------------
@@ -226,7 +226,7 @@ fn test_remap_bilinear_nan_gives_black() {
 
     // Warp map with NaN entries.
     let data = vec![f32::NAN, f32::NAN, 1.5, 0.5, 0.5, 1.5, f32::NAN, f32::NAN];
-    let map = WarpMap::new(2, 2, data);
+    let map = WarpMap::new(2, 2, data).unwrap();
 
     let result = remap_bilinear(&src, &map);
 
@@ -271,7 +271,7 @@ fn test_remap_aniso_isotropic_matches_bilinear() {
     map.compute_svd();
 
     let bilinear_result = remap_bilinear(&src, &map);
-    let aniso_result = remap_aniso(&src, &map, 16);
+    let aniso_result = remap_aniso(&src, &map, 16).unwrap();
 
     assert_eq!(bilinear_result.width(), aniso_result.width());
     assert_eq!(bilinear_result.height(), aniso_result.height());
@@ -289,11 +289,57 @@ fn test_remap_aniso_isotropic_matches_bilinear() {
 }
 
 #[test]
-#[should_panic(expected = "requires WarpMap SVD")]
-fn test_remap_aniso_panics_without_svd() {
+fn every_remap_that_reads_the_svd_refuses_a_map_without_it() {
     let src = ImageU8::from_channels(4, 4, 1);
+    let pyr = ImageU8Pyramid::build(&src, 2);
     let map = identity_warp_map(4, 4);
-    remap_aniso(&src, &map, 16);
+    let mut out = ImageF32WithGrad::empty();
+    assert_eq!(remap_aniso(&src, &map, 16).err(), Some(RemapError::NoSvd));
+    assert_eq!(
+        remap_aniso_with_pyramid(&pyr, &map, 16).err(),
+        Some(RemapError::NoSvd)
+    );
+    assert_eq!(
+        remap_aniso_with_grad(&pyr, &map, 16).err(),
+        Some(RemapError::NoSvd)
+    );
+    assert_eq!(
+        remap_aniso_with_grad_into(&pyr, &map, 16, &mut out),
+        Err(RemapError::NoSvd)
+    );
+    assert_eq!(
+        remap_bilinear_mip(&pyr, &map).err(),
+        Some(RemapError::NoSvd)
+    );
+    assert_eq!(
+        remap_bilinear_mip_with_grad(&pyr, &map).err(),
+        Some(RemapError::NoSvd)
+    );
+    assert_eq!(
+        remap_bilinear_mip_with_grad_into(&pyr, &map, &mut out),
+        Err(RemapError::NoSvd)
+    );
+}
+
+#[test]
+fn an_anisotropy_cap_of_zero_is_refused() {
+    // A compressive map, whose pixels would take more than one sample along
+    // the major axis, so a cap of 0 has samples to cap.
+    let src = ImageU8::from_channels(32, 32, 1);
+    let pyr = ImageU8Pyramid::build(&src, 3);
+    let mut map = scaled_warp_map(8, 8, 4.0, 1.0);
+    map.compute_svd();
+    let mut out = ImageF32WithGrad::empty();
+    let zero = Some(RemapError::ZeroMaxAnisotropy);
+    assert_eq!(remap_aniso(&src, &map, 0).err(), zero);
+    assert_eq!(remap_aniso_with_pyramid(&pyr, &map, 0).err(), zero);
+    assert_eq!(remap_aniso_with_grad(&pyr, &map, 0).err(), zero);
+    assert_eq!(
+        remap_aniso_with_grad_into(&pyr, &map, 0, &mut out).err(),
+        zero
+    );
+    // A cap of 1 is the smallest allowed.
+    assert!(remap_aniso_with_pyramid(&pyr, &map, 1).is_ok());
 }
 
 // -----------------------------------------------------------------------
@@ -412,8 +458,8 @@ fn remap_aniso_with_grad_value_matches_remap_aniso_with_pyramid() {
     let pyr = ImageU8Pyramid::build(&img, 4);
     let mut map = identity_warp_map(20, 20);
     map.compute_svd();
-    let v_only = remap_aniso_with_pyramid(&pyr, &map, 16);
-    let vg = remap_aniso_with_grad(&pyr, &map, 16);
+    let v_only = remap_aniso_with_pyramid(&pyr, &map, 16).unwrap();
+    let vg = remap_aniso_with_grad(&pyr, &map, 16).unwrap();
     for row in 0..20u32 {
         for col in 0..20u32 {
             let want = v_only.get_pixel(col, row, 0) as f32;
@@ -436,7 +482,7 @@ fn remap_aniso_with_grad_matches_finite_difference_within_lod_cell() {
     let mut map = identity_warp_map(20, 20);
     map.compute_svd();
 
-    let vg_aniso = remap_aniso_with_grad(&pyr, &map, 16);
+    let vg_aniso = remap_aniso_with_grad(&pyr, &map, 16).unwrap();
     let vg_bi = remap_bilinear_with_grad(&img, &map);
     let (ax, ay) = (vg_aniso.grad_x(), vg_aniso.grad_y());
     let (bx, by) = (vg_bi.grad_x(), vg_bi.grad_y());
@@ -458,15 +504,6 @@ fn remap_aniso_with_grad_matches_finite_difference_within_lod_cell() {
     }
 }
 
-#[test]
-#[should_panic(expected = "requires WarpMap SVD")]
-fn remap_aniso_with_grad_panics_without_svd() {
-    let img = ImageU8::from_channels(4, 4, 1);
-    let pyr = ImageU8Pyramid::build(&img, 2);
-    let map = identity_warp_map(4, 4);
-    remap_aniso_with_grad(&pyr, &map, 16);
-}
-
 /// Build a uniformly-compressive warp: each dest pixel `(col, row)` maps to
 /// source `(scale_x * (col + 0.5), scale_y * (row + 0.5))`. The local Jacobian
 /// is diagonal `[[scale_x, 0], [0, scale_y]]`, so the SVD gives
@@ -483,7 +520,7 @@ fn scaled_warp_map(width: u32, height: u32, scale_x: f32, scale_y: f32) -> WarpM
             data[idx + 1] = scale_y * (row as f32 + 0.5);
         }
     }
-    WarpMap::new(width, height, data)
+    WarpMap::new(width, height, data).unwrap()
 }
 
 /// Build a 256×256 single-channel source image with a smoothly varying intensity
@@ -542,7 +579,7 @@ fn assert_compressive_aniso_gradient_matches_fd(
          n={n}, wanted ≥ {min_n} (sigma_major/sigma_minor={ratio})"
     );
 
-    let vg_analytic = remap_aniso_with_grad(&pyr, &map, 16);
+    let vg_analytic = remap_aniso_with_grad(&pyr, &map, 16).unwrap();
 
     let h: f32 = 0.5; // source-pixel step; small enough vs. the smooth texture
     let h_dest_x = h / scale_x; // dest step that = h in source x
@@ -557,7 +594,7 @@ fn assert_compressive_aniso_gradient_matches_fd(
                 data[idx + 1] = sy * (row as f32 + 0.5 + dy);
             }
         }
-        WarpMap::new(w, h, data)
+        WarpMap::new(w, h, data).unwrap()
     }
     let mut map_xp = shifted_scaled_warp_map(w_dst, w_dst, scale_x, scale_y, h_dest_x, 0.0);
     let mut map_xm = shifted_scaled_warp_map(w_dst, w_dst, scale_x, scale_y, -h_dest_x, 0.0);
@@ -566,10 +603,10 @@ fn assert_compressive_aniso_gradient_matches_fd(
     for m in [&mut map_xp, &mut map_xm, &mut map_yp, &mut map_ym] {
         m.compute_svd();
     }
-    let v_xp = remap_aniso_with_pyramid(&pyr, &map_xp, 16);
-    let v_xm = remap_aniso_with_pyramid(&pyr, &map_xm, 16);
-    let v_yp = remap_aniso_with_pyramid(&pyr, &map_yp, 16);
-    let v_ym = remap_aniso_with_pyramid(&pyr, &map_ym, 16);
+    let v_xp = remap_aniso_with_pyramid(&pyr, &map_xp, 16).unwrap();
+    let v_xm = remap_aniso_with_pyramid(&pyr, &map_xm, 16).unwrap();
+    let v_yp = remap_aniso_with_pyramid(&pyr, &map_yp, 16).unwrap();
+    let v_ym = remap_aniso_with_pyramid(&pyr, &map_ym, 16).unwrap();
 
     // Compare at the interior — skip the 2-pixel boundary band where the warp's
     // own Jacobian uses one-sided differences (and where FD on the value path
@@ -649,7 +686,7 @@ fn remap_bilinear_mip_matches_bilinear_when_uncompressed() {
     let mut ident = identity_warp_map(20, 20);
     ident.compute_svd();
     assert_eq!(
-        remap_bilinear_mip(&pyr, &ident).data(),
+        remap_bilinear_mip(&pyr, &ident).unwrap().data(),
         remap_bilinear(&img, &ident).data(),
         "identity warp must be bit-exact with remap_bilinear"
     );
@@ -657,7 +694,7 @@ fn remap_bilinear_mip_matches_bilinear_when_uncompressed() {
     let mut mild = scaled_warp_map(20, 20, 1.3, 1.3);
     mild.compute_svd();
     assert_eq!(
-        remap_bilinear_mip(&pyr, &mild).data(),
+        remap_bilinear_mip(&pyr, &mild).unwrap().data(),
         remap_bilinear(&img, &mild).data(),
         "sub-sqrt(2) compression must still select level 0 (bit-exact)"
     );
@@ -680,7 +717,7 @@ fn remap_bilinear_mip_selects_level_from_compression() {
         // exactly there).
         let mut map = offset_scaled_warp_map(w_dst, w_dst, scale, 0.7, 0.7);
         map.compute_svd();
-        let out = remap_bilinear_mip(&pyr, &map);
+        let out = remap_bilinear_mip(&pyr, &map).unwrap();
         let lvl_scale = (1u32 << level) as f32;
         let mut differs_from_level0 = false;
         for row in 0..w_dst {
@@ -716,7 +753,7 @@ fn remap_bilinear_mip_clamps_to_last_level() {
     let pyr = ImageU8Pyramid::build(&img, 3);
     let mut map = scaled_warp_map(4, 4, 16.0, 16.0);
     map.compute_svd();
-    let out = remap_bilinear_mip(&pyr, &map);
+    let out = remap_bilinear_mip(&pyr, &map).unwrap();
     let last = pyr.num_levels() - 1;
     let lvl_scale = (1u32 << last) as f32;
     for row in 0..4u32 {
@@ -735,9 +772,9 @@ fn remap_bilinear_mip_nan_gives_black() {
     let pyr = ImageU8Pyramid::build(&img, 3);
     // Warp map with NaN entries (same layout as the remap_bilinear NaN test).
     let data = vec![f32::NAN, f32::NAN, 1.5, 0.5, 0.5, 1.5, f32::NAN, f32::NAN];
-    let mut map = WarpMap::new(2, 2, data);
+    let mut map = WarpMap::new(2, 2, data).unwrap();
     map.compute_svd();
-    let result = remap_bilinear_mip(&pyr, &map);
+    let result = remap_bilinear_mip(&pyr, &map).unwrap();
     assert_eq!(result.get_pixel(0, 0, 0), 0);
     assert_eq!(result.get_pixel(1, 1, 0), 0);
     // Valid pixels sample normally (identity-scale here, so level 0).
@@ -749,24 +786,6 @@ fn remap_bilinear_mip_nan_gives_black() {
         result.get_pixel(0, 1, 0),
         (sample_bilinear_u8(pyr.level(0), 0.5, 1.5, 0) + 0.5).clamp(0.0, 255.0) as u8
     );
-}
-
-#[test]
-#[should_panic(expected = "requires WarpMap SVD")]
-fn remap_bilinear_mip_panics_without_svd() {
-    let img = ImageU8::from_channels(4, 4, 1);
-    let pyr = ImageU8Pyramid::build(&img, 2);
-    let map = identity_warp_map(4, 4);
-    remap_bilinear_mip(&pyr, &map);
-}
-
-#[test]
-#[should_panic(expected = "requires WarpMap SVD")]
-fn remap_bilinear_mip_with_grad_panics_without_svd() {
-    let img = ImageU8::from_channels(4, 4, 1);
-    let pyr = ImageU8Pyramid::build(&img, 2);
-    let map = identity_warp_map(4, 4);
-    remap_bilinear_mip_with_grad(&pyr, &map);
 }
 
 /// A uniformly `scale`-compressing warp with a constant sub-pixel source offset
@@ -785,7 +804,7 @@ fn offset_scaled_warp_map(width: u32, height: u32, scale: f32, ox: f32, oy: f32)
             data[idx + 1] = scale * (row as f32 + 0.5) + oy;
         }
     }
-    WarpMap::new(width, height, data)
+    WarpMap::new(width, height, data).unwrap()
 }
 
 #[test]
@@ -798,8 +817,8 @@ fn remap_bilinear_mip_with_grad_value_matches_value_only() {
         let w_dst = 20u32;
         let mut map = offset_scaled_warp_map(w_dst, w_dst, scale, 0.3, 0.37);
         map.compute_svd();
-        let v_only = remap_bilinear_mip(&pyr, &map);
-        let vg = remap_bilinear_mip_with_grad(&pyr, &map);
+        let v_only = remap_bilinear_mip(&pyr, &map).unwrap();
+        let vg = remap_bilinear_mip_with_grad(&pyr, &map).unwrap();
         for row in 0..w_dst {
             for col in 0..w_dst {
                 let want = v_only.get_pixel(col, row, 0) as f32;
@@ -841,11 +860,11 @@ fn remap_bilinear_mip_with_grad_matches_finite_difference_in_full_res_coords() {
             "fixture not compressive enough: sigma_major={smaj}"
         );
 
-        let vg = remap_bilinear_mip_with_grad(&pyr, &map);
-        let v_xp = remap_bilinear_mip_with_grad(&pyr, &mk(0.3 + h, 0.37));
-        let v_xm = remap_bilinear_mip_with_grad(&pyr, &mk(0.3 - h, 0.37));
-        let v_yp = remap_bilinear_mip_with_grad(&pyr, &mk(0.3, 0.37 + h));
-        let v_ym = remap_bilinear_mip_with_grad(&pyr, &mk(0.3, 0.37 - h));
+        let vg = remap_bilinear_mip_with_grad(&pyr, &map).unwrap();
+        let v_xp = remap_bilinear_mip_with_grad(&pyr, &mk(0.3 + h, 0.37)).unwrap();
+        let v_xm = remap_bilinear_mip_with_grad(&pyr, &mk(0.3 - h, 0.37)).unwrap();
+        let v_yp = remap_bilinear_mip_with_grad(&pyr, &mk(0.3, 0.37 + h)).unwrap();
+        let v_ym = remap_bilinear_mip_with_grad(&pyr, &mk(0.3, 0.37 - h)).unwrap();
 
         let mut max_grad_mag = 0.0f32;
         for row in 2..w_dst - 2 {
@@ -1084,7 +1103,7 @@ fn aniso_test_maps() -> Vec<WarpMap> {
                 }
             }
         }
-        let mut map = WarpMap::new(w, h, data);
+        let mut map = WarpMap::new(w, h, data).unwrap();
         map.compute_svd();
         map
     };
@@ -1135,7 +1154,7 @@ fn aniso_renders_more_than_four_channels() {
     let pyramid = ImageU8Pyramid::build(&textured_image(160, 120, 6), 8);
     for (m, map) in aniso_test_maps().iter().enumerate() {
         let want = aniso_per_channel_reference(&pyramid, map, 16);
-        let got = remap_aniso_with_pyramid(&pyramid, map, 16);
+        let got = remap_aniso_with_pyramid(&pyramid, map, 16).unwrap();
         assert_eq!(got.data(), want.data(), "map {m}");
     }
 }
@@ -1233,7 +1252,7 @@ fn affine_warp_map(size: u32, j: [[f32; 2]; 2], centre: [f32; 2]) -> WarpMap {
             data.push(centre[1] + j[1][0] * c + j[1][1] * r);
         }
     }
-    let mut map = WarpMap::new(size, size, data);
+    let mut map = WarpMap::new(size, size, data).unwrap();
     map.compute_svd();
     map
 }
@@ -1310,7 +1329,7 @@ fn aniso_walks_along_the_image_axis_the_map_compresses() {
             assert!(blur <= WALK_BLUR_BOUND, "map {k}, AVX2: {blur}");
         }
 
-        let with_grad = remap_aniso_with_grad(&pyramid, &map, 16);
+        let with_grad = remap_aniso_with_grad(&pyramid, &map, 16).unwrap();
         let blur = max_walk_blur(&with_grad.value, &bilinear);
         assert!(blur <= WALK_BLUR_BOUND, "map {k}, value+gradient: {blur}");
     }
@@ -1359,8 +1378,8 @@ fn aniso_tile_is_unchanged_when_photograph_and_map_turn_together() {
                 "{major}x{minor}, simd {simd}: differ by {max_d}"
             );
         }
-        let want = remap_aniso_with_grad(&pyr, &map, 16);
-        let got = remap_aniso_with_grad(&pyr_turned, &map_turned, 16);
+        let want = remap_aniso_with_grad(&pyr, &map, 16).unwrap();
+        let got = remap_aniso_with_grad(&pyr_turned, &map_turned, 16).unwrap();
         let max_d = got
             .value
             .iter()

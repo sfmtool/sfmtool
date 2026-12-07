@@ -215,12 +215,15 @@ fn a_view_shrunk_64_times_reads_level_6() {
             data.push(64.0 * row as f32 + 16.0);
         }
     }
-    let mut map = WarpMap::new(side, side, data);
+    let mut map = WarpMap::new(side, side, data).unwrap();
     map.compute_svd();
 
     for (name, out) in [
-        ("BilinearMip", remap_bilinear_mip(pyramid, &map)),
-        ("Anisotropic", remap_aniso_with_pyramid(pyramid, &map, 16)),
+        ("BilinearMip", remap_bilinear_mip(pyramid, &map).unwrap()),
+        (
+            "Anisotropic",
+            remap_aniso_with_pyramid(pyramid, &map, 16).unwrap(),
+        ),
     ] {
         for row in 0..side {
             for col in 0..side {

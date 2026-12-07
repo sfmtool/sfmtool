@@ -1819,9 +1819,9 @@ fn coarse_grid_jacobian_degradation() {
             let mut ed = vec![0f32; 2 * (r * r) as usize];
             cam.ray_to_pixel_grid(o, cs, rs, r, r, &mut cd); // coarse (fisheye)
             cam.ray_to_pixel_grid_exact(o, cs, rs, r, r, &mut ed); // exact ground truth
-            let mut cw = WarpMap::new(r, r, cd.clone());
+            let mut cw = WarpMap::new(r, r, cd.clone()).unwrap();
             cw.compute_svd();
-            let mut ew = WarpMap::new(r, r, ed.clone());
+            let mut ew = WarpMap::new(r, r, ed.clone()).unwrap();
             ew.compute_svd();
             for row in 1..r - 1 {
                 for col in 1..r - 1 {

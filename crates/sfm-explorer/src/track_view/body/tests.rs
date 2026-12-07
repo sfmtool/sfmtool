@@ -5606,7 +5606,7 @@ fn a_tile_reads_the_mip_level_its_warp_shrinks_the_photograph_to() {
     }
     let want = opaque(&remap_bilinear(
         src.level(2),
-        &WarpMap::new(w, h, at_level_2),
+        &WarpMap::new(w, h, at_level_2).unwrap(),
     ));
     let tile = super::patch::patch_color_image(
         &near,

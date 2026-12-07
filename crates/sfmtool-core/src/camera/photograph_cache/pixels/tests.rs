@@ -74,7 +74,7 @@ fn rendered(photograph: &TiledPhotograph, level: usize) -> ImageU8 {
             data.extend([scale * (c as f32 + 0.5), scale * (r as f32 + 0.5)]);
         }
     }
-    let mut map = WarpMap::new(w + 1, h + 1, data);
+    let mut map = WarpMap::new(w + 1, h + 1, data).unwrap();
     let sampler = if level == 0 {
         Sampler::Bilinear
     } else {

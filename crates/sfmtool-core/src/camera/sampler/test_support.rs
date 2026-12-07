@@ -68,7 +68,7 @@ pub(crate) fn affine_map(size: u32, a: [f32; 6], nan_every: u32) -> WarpMap {
             }
         }
     }
-    WarpMap::new(size, size, data)
+    WarpMap::new(size, size, data).unwrap()
 }
 
 /// A map stretched `stretch` times along the diagonal and shrunk `shrink`
@@ -142,5 +142,5 @@ pub(crate) fn copy(map: &WarpMap) -> WarpMap {
             data.extend([x, y]);
         }
     }
-    WarpMap::new(map.width(), map.height(), data)
+    WarpMap::new(map.width(), map.height(), data).unwrap()
 }
