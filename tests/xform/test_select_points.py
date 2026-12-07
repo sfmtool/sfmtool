@@ -35,6 +35,11 @@ def test_the_keys_reach_the_step():
         ("5,order=rank", "'rank' is not random or spread"),
         ("5,colour=1", "Unknown --select-points key 'colour'"),
         ("5,per_image=lots", "Invalid value for --select-points key 'per_image'"),
+        ("0", "COUNT must be >= 1, got 0"),
+        ("-5", "COUNT must be >= 1, got -5"),
+        ("5,per_image=0", "per_image must be >= 1, got 0"),
+        ("5,min_per_image=-1", "min_per_image must be >= 0, got -1"),
+        ("5,seed=-1", "seed must be >= 0, got -1"),
     ],
 )
 def test_a_bad_value_is_a_usage_error(value, message):
@@ -71,7 +76,9 @@ def test_the_command_writes_the_subset(seoul_bull_ground_truth_sfmr, tmp_path):
     assert per_image.max() <= 80 and per_image.min() >= 25
 
 
-def test_a_zero_count_fails_naming_the_cap(seoul_bull_ground_truth_sfmr, tmp_path):
+def test_a_floor_above_the_cap_fails_naming_both(
+    seoul_bull_ground_truth_sfmr, tmp_path
+):
     out_path = tmp_path / "subset.sfmr"
     result = CliRunner().invoke(
         main,
@@ -80,9 +87,24 @@ def test_a_zero_count_fails_naming_the_cap(seoul_bull_ground_truth_sfmr, tmp_pat
             str(seoul_bull_ground_truth_sfmr),
             str(out_path),
             "--select-points",
-            "0",
+            "50,per_image=10,min_per_image=30",
         ],
     )
     assert result.exit_code != 0
-    assert "the point cap is zero" in result.output
+    assert "the minimum of 30 observations per image is above the cap of 10" in (
+        result.output
+    )
     assert not out_path.exists()
+
+
+def test_a_large_top_up_share_warns(seoul_bull_ground_truth_sfmr, capsys):
+    """A cap of 30 on the 17-image seoul_bull ground truth leaves most of the
+    kept points to the per-image top-up; with no floor there is no top-up and
+    no warning."""
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    SelectPointsFilter(30).apply(recon)
+    assert "were taken to give images their minimum observations" in (
+        capsys.readouterr().out
+    )
+    SelectPointsFilter(30, min_per_image=0).apply(recon)
+    assert "Warning" not in capsys.readouterr().out

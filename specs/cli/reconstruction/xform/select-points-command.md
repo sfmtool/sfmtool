@@ -3,10 +3,13 @@
 `sfm xform --select-points COUNT` keeps at most COUNT of a reconstruction's
 points, with their observations, and drops the rest, so that a large solve can
 be cut down to a file small enough to commit or share. It takes the points in a
-seeded random order by default, which keeps the subset's distribution of
-reprojection error and track length the same as the whole's, so a cut-down
-solve shows its errors as they are. It can also cap each image's observations
-and top up an image left with too few. It keeps every image and moves nothing.
+seeded random order by default, in which no point is favoured for its error or
+its track. It can also cap each image's observations, and it tops up an image
+left with fewer than 20 by default. Those top-up points lean toward long
+tracks, so when they are a large share of the subset its track lengths and
+reprojection errors move away from the whole's; with `min_per_image=0` there is
+no top-up and a random subset keeps the whole's distribution, so a cut-down
+solve shows its errors as they are. It keeps every image and moves nothing.
 The selection is the core operation in
 [core/reconstruction/point-subset.md](../../../core/reconstruction/point-subset.md).
 
@@ -20,15 +23,29 @@ sfm xform <input.sfmr> [<output.sfmr>] --select-points COUNT[,per_image=N][,min_
 - `per_image=N`: the most observations kept in one image. No cap by default.
 - `min_per_image=M`: the fewest observations an image is left with where it
   has that many; an image under it after the main pass takes further points it
-  observes, even past `COUNT`. Default 20.
+  observes, even past `COUNT`. Default 20; `0` turns the top-up off. The
+  top-up takes the points an image observes, so a point seen in many images
+  is a candidate of many images and is taken more often than its place in the
+  order would give it: the top-up favours long tracks, and with them errors
+  that may be higher or lower than the whole's, depending on the scene. When
+  it takes 5% or more of the kept points the step warns. Pass
+  `min_per_image=0` when the subset's distribution matters more than each
+  image's coverage.
 - `order=random|spread`: the order points are taken in. `random` (the default)
   is a random order, in which every point is equally likely at every place, so
-  the subset keeps the distribution of every per-point quantity in
-  expectation. `spread` takes one point from each part of the space the points
+  the points the main pass takes keep the distribution of every per-point
+  quantity in expectation. `spread` takes one point from each part of the space the points
   occupy before a second from any part, coarse to fine, which keeps sparse
   regions in a small subset but gives them a larger share than they hold.
 - `seed=S`: the seed of either order. Default 0. The same input, options and
   seed give the same subset on every run and platform.
+
+`COUNT` and `per_image` are at least 1 and `min_per_image` and `seed` at least
+0; any other value is a usage error before the reconstruction is loaded:
+
+```
+Error: --select-points COUNT must be >= 1, got -5
+```
 
 A point is kept only with at least two of its observations; a point that
 cannot keep two within the per-image cap is passed over. Points at infinity are
@@ -46,15 +63,15 @@ the `--select-points` Click option in
 ([sfmtool-py reconstruction/point_subset.rs](../../../../crates/sfmtool-py/src/reconstruction/point_subset.rs)),
 and prints the counts; it chooses nothing itself.
 
-A `COUNT` or value that is not an integer, a key other than the four above and
-an order other than `random` and `spread` are usage errors before the
-reconstruction is loaded. The binding's third order, a caller's rank, needs one
-number per point, which a command line cannot give. A `COUNT` or `per_image` of
-zero, and a `min_per_image` above `per_image`, fail when the step runs, with the
-binding's message:
+A `COUNT` or value that is not an integer or is below its least value, a key
+other than the four above and an order other than `random` and `spread` are
+usage errors before the reconstruction is loaded. The binding's third order, a
+caller's rank, needs one number per point, which a command line cannot give. A
+`min_per_image` above `per_image` fails when the step runs, with the binding's
+message:
 
 ```
-Error: the point cap is zero, which would keep nothing
+Error: the minimum of 30 observations per image is above the cap of 10
 ```
 
 ```bash
@@ -77,6 +94,16 @@ with perturbed poses (85 images, 1243 points) and `--select-points
 ```
   [1/1] Select 300 points in random order (seed 0), at most 60 observations per image
   Kept 321 of 1243 eligible points (21 for image coverage, 0 of 1 at infinity) and 4500 of 23432 observations
+```
+
+When the top-up takes 5% or more of the kept points, the step warns. On the
+`dino_dog_toy` ground truth with `--select-points 124`, where the top-up takes
+39% of the kept points:
+
+```
+  [1/1] Select 124 points in random order (seed 0)
+  Kept 202 of 1243 eligible points (78 for image coverage, 0 of 0 at infinity) and 4366 of 23432 observations
+  Warning: 78 of the 202 kept points (39%) were taken to give images their minimum observations. Those points lean toward long tracks, which shifts the subset's track lengths and reprojection errors away from the whole's; pass min_per_image=0 where the distribution matters.
 ```
 
 When images have fewer observations of eligible points than `min_per_image`
@@ -115,6 +142,7 @@ pose moves. See
 
 [tests/xform/test_select_points.py](../../../../tests/xform/test_select_points.py)
 checks that every key reaches the step and the defaults hold, that each bad
-value is a usage error, that the command writes the subset the binding
-describes with the caps and the floor held, and that a zero `COUNT` fails with
-the binding's message and writes nothing.
+value, a value below its least value included, is a usage error, that the
+command writes the subset the binding describes with the caps and the floor
+held, that a floor above the cap fails with the binding's message and writes
+nothing, and that a large top-up share warns and no floor does not.

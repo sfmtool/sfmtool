@@ -136,7 +136,7 @@ renderer. These are a third kind of thing called `progress`.
 
 ### The bindings that take a `ProgressCounter`
 
-27 entry points in 15 files under `crates/sfmtool-py/src/` take
+29 entry points in 16 files under `crates/sfmtool-py/src/` take
 `progress: Option<ProgressCounter>`:
 
 | File | Entry points | Kept today | Ctrl+C |
@@ -152,6 +152,7 @@ renderer. These are a third kind of thing called `progress`.
 | `patches/views.rs` | `ImagePyramidSet.read` | `mipmaps_made` | 50 ms loop |
 | `photographs.rs` | `PhotographCache.read_level`, `read_tile`, `read_region`, `build_mipmaps`; `check_mipmaps`, `prune_mipmaps` | `mipmaps_made`, or the latest `Count` | 50 ms loop |
 | `reconstruction/demo_scene.rs` | `DemoScene.render`, `reconstruction`, `write_workspace` | latest `Count` | per event |
+| `reconstruction/point_subset.rs` | `SfmrReconstruction.select_point_subset`, `filter_observations_by_mask` | latest `Count` of the first; the second reports none | per event for the first, none for the second |
 | `reconstruction/read_texel_agreement.rs` | `read_texel_agreement` | latest `Count` | per event |
 | `reconstruction/render_patch_surfaces.rs` | `render_patch_surfaces` | latest `Count` | per event |
 | `reconstruction/sfmr_reconstruction.rs` | `SfmrReconstruction.save`, `find_image_file_hashes`, `to_patch_surfaces`, `drop_patch_surfaces` | latest or largest `Count` | per event for the last two, none for the first two |
@@ -501,7 +502,7 @@ parameters and `PatchCounter`'s atomic, `_poll_progress`, `echo_frames_read`
 and `ws.py`'s `_echo_progress` are gone, and every binding in the table above
 takes a `Progress`.
 
-- **The 27 entry points in 15 files** change `progress: Option<ProgressCounter>`
+- **The 29 entry points in 16 files** change `progress: Option<ProgressCounter>`
   to `Option<PyRef<PyProgress>>` and run through `progress::run`.
 - **The eight core functions** with a `done` parameter lose it, and
   `PatchCounter` reports only to the `Progress`. Their six bindings that pass

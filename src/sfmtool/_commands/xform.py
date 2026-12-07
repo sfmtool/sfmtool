@@ -331,7 +331,9 @@ from ..xform._arg_parser import (
         "Keep at most COUNT points and their observations, taken in a seeded "
         "random or spread order: COUNT[,per_image=N,min_per_image=M,"
         "order=random|spread,seed=S] (e.g., '5000' or "
-        "'5000,per_image=300,order=spread')"
+        "'5000,per_image=300,order=spread'). The per-image top-up (default "
+        "20) favours long tracks; min_per_image=0 keeps the whole's "
+        "distribution"
     ),
 )
 @click.option(

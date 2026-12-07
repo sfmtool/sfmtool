@@ -591,6 +591,18 @@ def _parse_select_points(param: str, _max_features: int | None):
             f"'{count_text.strip()}' is not an integer"
         )
     kwargs = _parse_kv_params(rest, "--select-points", _SELECT_POINTS_KEYS)
+    # The binding takes unsigned counts, so a negative one would fail only
+    # once the reconstruction is loaded; say so here, naming the value.
+    for name, value, least in (
+        ("COUNT", count, 1),
+        ("per_image", kwargs.get("per_image"), 1),
+        ("min_per_image", kwargs.get("min_per_image"), 0),
+        ("seed", kwargs.get("seed"), 0),
+    ):
+        if value is not None and value < least:
+            raise click.UsageError(
+                f"--select-points {name} must be >= {least}, got {value}"
+            )
     order = kwargs.get("order", "random")
     if order not in _SELECT_POINTS_ORDERS:
         raise click.UsageError(

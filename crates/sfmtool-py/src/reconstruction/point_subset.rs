@@ -62,10 +62,14 @@ impl PySfmrReconstruction {
     ///     max_observations_per_image: The most observations kept in one
     ///         image, or ``None``.
     ///     min_observations_per_image: The floor each selected image is
-    ///         topped up to where it has the observations.
+    ///         topped up to where it has the observations. The top-up takes
+    ///         the points an image observes, so it favours long tracks, and
+    ///         where it takes a large share of the kept points the subset's
+    ///         track lengths and errors move away from the whole's; pass ``0``
+    ///         where that distribution matters.
     ///     min_track_length: The fewest observations a kept point keeps.
-    ///     order: ``"random"`` (a seeded random order, which keeps the
-    ///         distribution of every per-point quantity in expectation),
+    ///     order: ``"random"`` (a seeded random order, whose main pass keeps
+    ///         the distribution of every per-point quantity in expectation),
     ///         ``"spread"`` (coarse to fine over the space the points occupy,
     ///         seeded) or ``"rank"`` (``rank`` ascending, ties by index).
     ///     seed: The seed of ``"random"`` and ``"spread"``.
@@ -183,8 +187,8 @@ impl PySfmrReconstruction {
     /// observation has its RMS reprojection error scored again over the
     /// observations it keeps (from the inline keypoints, or else from the
     /// ``.sift`` files of its images), and the depth statistics are computed
-    /// again. ``progress`` is a :class:`~sfmtool.ProgressCounter`; Ctrl+C
-    /// stops the call.
+    /// again. ``progress`` is a :class:`~sfmtool.ProgressCounter`, which this
+    /// call reports no count to; it runs with the GIL released.
     ///
     /// Raises:
     ///     ValueError: A mask has the wrong length or is not contiguous.

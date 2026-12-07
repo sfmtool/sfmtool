@@ -12,6 +12,15 @@ Implements ``sfm xform --select-points COUNT[,KEY=VALUE...]``. See
 from .._sfmtool.reconstruction import SfmrReconstruction
 
 
+# The share of the kept points the per-image top-up may take before the step
+# warns that the subset's distribution has moved. Over 40 seeds of random
+# subsets of the test-data ground truths, the kept points' mean place in the
+# sorted errors (0.50 unbiased) was 0.53 to 0.55, or 0.49 on seattle_backyard,
+# at a top-up share of about a third, 0.496 to 0.512 at 6 to 8 percent, and
+# 0.500 at 2 percent.
+_COVERAGE_WARNING_SHARE = 0.05
+
+
 class SelectPointsFilter:
     """Keep at most ``count`` points, taken in a random or spread order.
 
@@ -53,6 +62,17 @@ class SelectPointsFilter:
             f"{subset['observations_kept']} of {recon.observation_count} "
             "observations"
         )
+        kept = subset["points_kept"]
+        for_coverage = subset["points_kept_for_coverage"]
+        if kept and for_coverage >= _COVERAGE_WARNING_SHARE * kept:
+            print(
+                f"  Warning: {for_coverage} of the {kept} kept points "
+                f"({100 * for_coverage / kept:.0f}%) were taken to give images "
+                "their minimum observations. Those points lean toward long "
+                "tracks, which shifts the subset's track lengths and "
+                "reprojection errors away from the whole's; pass "
+                "min_per_image=0 where the distribution matters."
+            )
         below = subset["images_below_minimum"]
         if len(below):
             names = recon.image_names
