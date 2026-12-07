@@ -227,7 +227,7 @@ fn a_view_shrunk_64_times_reads_level_6() {
     ] {
         for row in 0..side {
             for col in 0..side {
-                let value = out.get_pixel(col, row, 0);
+                let value = out.get_pixel(col, row, 0).unwrap();
                 assert!(
                     (127..=128).contains(&value),
                     "{name} ({col}, {row}) read {value}, not level 6's grey"
@@ -378,8 +378,8 @@ fn a_photograph_whose_tiles_were_evicted_is_decoded_again_when_read() {
     let level = held.whole_level(0).unwrap();
     assert_eq!(cache.stats().decodes, 3);
     assert_eq!(level.width(), 8);
-    assert_eq!(level.get_pixel(3, 5, 0), 3);
-    assert_eq!(level.get_pixel(3, 5, 1), 5);
+    assert_eq!(level.get_pixel(3, 5, 0).unwrap(), 3);
+    assert_eq!(level.get_pixel(3, 5, 1).unwrap(), 5);
 }
 
 #[test]
@@ -648,7 +648,10 @@ fn a_cancelled_maker_empties_its_slot_and_a_waiter_decodes_in_its_place() {
         .recv_timeout(HANG)
         .expect("the waiter never took the decode over")
         .unwrap();
-    assert_eq!(pyramid.whole_level(0).unwrap().get_pixel(3, 2, 0), 3);
+    assert_eq!(
+        pyramid.whole_level(0).unwrap().get_pixel(3, 2, 0).unwrap(),
+        3
+    );
     assert_eq!(held.decodes.load(Ordering::SeqCst), 2);
     let stats = held.cache.stats();
     assert_eq!((stats.misses, stats.hits, stats.tiles), (2, 0, 3));
@@ -889,7 +892,7 @@ fn an_inserted_image_is_what_get_answers() {
     // No file at this path: the entry stands in for one.
     let absent = dir.path().join("absent.png");
     let cache = PhotographCache::new(with_budget(GIB));
-    let image = || ImageU8::new(8, 4, 3, (0..96).collect());
+    let image = || ImageU8::new(8, 4, 3, (0..96).collect()).unwrap();
     cache.insert(&absent, image());
     let got = cache.get(&absent, &Progress::none()).unwrap();
     assert_eq!(got.whole_level(0).unwrap().data(), image().data());
@@ -900,7 +903,7 @@ fn an_inserted_image_is_what_get_answers() {
     assert_eq!((stats.hits, stats.misses), (1, 0));
 
     // A second insert replaces the first and is charged once.
-    let other = || ImageU8::new(4, 4, 3, vec![5; 48]);
+    let other = || ImageU8::new(4, 4, 3, vec![5; 48]).unwrap();
     cache.insert(&absent, other());
     assert_eq!(
         cache.peek(&absent).unwrap().whole_level(0).unwrap().data(),

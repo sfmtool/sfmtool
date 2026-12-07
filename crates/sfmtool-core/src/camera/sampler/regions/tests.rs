@@ -32,12 +32,12 @@ fn held(pyramid: &ImageU8Pyramid, regions: &LevelRegions) -> ImageU8Pyramid {
                 for y in r.y0..r.y1 {
                     for x in r.x0..r.x1 {
                         for c in 0..img.channels() {
-                            data.push(img.get_pixel(x, y, c));
+                            data.push(img.get_pixel(x, y, c).unwrap());
                         }
                     }
                 }
                 PyramidLevel {
-                    image: ImageU8::new(r.width(), r.height(), img.channels(), data),
+                    image: ImageU8::new(r.width(), r.height(), img.channels(), data).unwrap(),
                     origin: [r.x0, r.y0],
                     full_size: [img.width(), img.height()],
                 }

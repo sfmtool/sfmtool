@@ -276,7 +276,8 @@ impl MipLevelFile {
                 }
             }
         }
-        Ok(ImageU8::new(self.record.width, self.record.height, 3, data))
+        Ok(ImageU8::new(self.record.width, self.record.height, 3, data)
+            .expect("the data holds one byte per channel of every pixel"))
     }
 
     /// Pixels `x0..x1` by `y0..y1` of the level as RGB, decoded from only

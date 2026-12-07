@@ -70,7 +70,9 @@ pub(in crate::patch::keypoint_subpixel) fn render_core(
                 return Ok(false);
             }
             for c in 0..channels {
-                out[c * n + k] = img.get_pixel(col, row, c as u32) as f32;
+                out[c * n + k] = img
+                    .get_pixel(col, row, c as u32)
+                    .expect("the pixel is inside the tile") as f32;
             }
         }
         Ok(true)
@@ -879,7 +881,9 @@ pub(in crate::patch) fn render_core_on_surface(
     for (k, &p) in support.pixels.iter().enumerate() {
         let (col, row) = ((p % r) as u32, (p / r) as u32);
         for c in 0..channels {
-            out[c * n + k] = img.get_pixel(col, row, c as u32) as f32;
+            out[c * n + k] = img
+                .get_pixel(col, row, c as u32)
+                .expect("the pixel is inside the tile") as f32;
         }
     }
     Ok(true)

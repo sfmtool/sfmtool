@@ -68,7 +68,7 @@ fn render_plane_view(center: [f64; 3], tex: fn(f64, f64) -> f64) -> ImageU8 {
             data.push(tex(x, y).clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 1, data)
+    ImageU8::new(IMG_W, IMG_H, 1, data).unwrap()
 }
 
 /// Direction-only texture for a point at infinity (function of the ray direction
@@ -95,7 +95,7 @@ fn render_infinity_view(tex: fn(f64, f64) -> f64) -> ImageU8 {
             data.push(tex(dx, dy).clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 1, data)
+    ImageU8::new(IMG_W, IMG_H, 1, data).unwrap()
 }
 
 struct Scene {
@@ -271,7 +271,7 @@ fn render_plane_view_rgb(center: [f64; 3], texs: [ChannelTex; 3]) -> ImageU8 {
             }
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 3, data)
+    ImageU8::new(IMG_W, IMG_H, 3, data).unwrap()
 }
 
 struct RgbScene {
@@ -1346,7 +1346,7 @@ fn affine_aniso_walks_along_the_image_axis_the_map_compresses() {
                 data.push((128.0 + 100.0 * (std::f64::consts::TAU * d / 12.0).sin()).round() as u8);
             }
         }
-        let img = ImageU8::new(size, size, 1, data);
+        let img = ImageU8::new(size, size, 1, data).unwrap();
         let pyr = ImageU8Pyramid::build(&img, 6);
         let map = AffineCoreMap { a };
         let mut fast = vec![0f32; pixels.len()];
@@ -1824,7 +1824,10 @@ fn culled_views_as_placeholders_select_identically() {
         "test setup: the views the cull drops"
     );
 
-    let placeholder = in_memory(ImageU8Pyramid::build(&ImageU8::new(1, 1, 1, vec![0]), 5));
+    let placeholder = in_memory(ImageU8Pyramid::build(
+        &ImageU8::new(1, 1, 1, vec![0]).unwrap(),
+        5,
+    ));
     let culled: Vec<ProjectedImage<'_>> = views
         .iter()
         .zip(&kept)

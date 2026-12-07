@@ -312,7 +312,7 @@ fn with_options(options: DemoSceneOptions) -> DemoScene {
     let copy = |images: &[ImageU8]| -> Vec<ImageU8> {
         images
             .iter()
-            .map(|i| ImageU8::new(i.width(), i.height(), i.channels(), i.data().to_vec()))
+            .map(|i| ImageU8::new(i.width(), i.height(), i.channels(), i.data().to_vec()).unwrap())
             .collect()
     };
     DemoScene {

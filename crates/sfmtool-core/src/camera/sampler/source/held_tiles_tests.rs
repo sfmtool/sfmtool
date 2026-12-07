@@ -249,7 +249,7 @@ fn from_tiles_refuses_tiles_the_layout_does_not_have_or_place() {
             key,
             origin: own.origin,
             size: own.size,
-            pixels: ImageU8::new(p.width(), p.height(), p.channels(), p.data().to_vec()),
+            pixels: ImageU8::new(p.width(), p.height(), p.channels(), p.data().to_vec()).unwrap(),
         };
         f(&mut moved);
         Arc::new(moved)
@@ -268,13 +268,13 @@ fn from_tiles_refuses_tiles_the_layout_does_not_have_or_place() {
     );
     assert!(
         refused(vec![moved(
-            &|t| t.pixels = ImageU8::new(3, 3, 3, vec![0; 27])
+            &|t| t.pixels = ImageU8::new(3, 3, 3, vec![0; 27]).unwrap()
         )]),
         "pixels of another size"
     );
     let grey = moved(&|t| {
         let [w, h] = [t.pixels.width(), t.pixels.height()];
-        t.pixels = ImageU8::new(w, h, 1, vec![0; (w * h) as usize]);
+        t.pixels = ImageU8::new(w, h, 1, vec![0; (w * h) as usize]).unwrap();
     });
     assert!(
         refused(vec![tile(key), grey]),

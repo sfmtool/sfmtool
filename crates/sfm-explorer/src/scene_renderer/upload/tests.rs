@@ -1694,7 +1694,7 @@ fn recon_with_real_bg_image(tag: &str) -> (SfmrReconstruction, tempfile::TempDir
 fn pyramid_of(width: u32, height: u32) -> Arc<ImageU8Pyramid> {
     let data = (0..width * height * 3).map(|i| (i % 251) as u8).collect();
     Arc::new(ImageU8Pyramid::from_image(
-        ImageU8::new(width, height, 3, data),
+        ImageU8::new(width, height, 3, data).unwrap(),
         ImageU8Pyramid::full_levels(width, height),
     ))
 }
@@ -1763,12 +1763,15 @@ fn bg_frame(
     let level = |_: &Arc<PyramidLayout>, l: usize| match &answer {
         Answer::Held(pyramid) => {
             let level = pyramid.level(l);
-            DisplayLevel::Ready(Arc::new(ImageU8::new(
-                level.width(),
-                level.height(),
-                level.channels(),
-                level.data().to_vec(),
-            )))
+            DisplayLevel::Ready(Arc::new(
+                ImageU8::new(
+                    level.width(),
+                    level.height(),
+                    level.channels(),
+                    level.data().to_vec(),
+                )
+                .unwrap(),
+            ))
         }
         Answer::LevelLoading(_) => DisplayLevel::Loading,
         Answer::LevelUnreadable(_) => DisplayLevel::Unreadable,

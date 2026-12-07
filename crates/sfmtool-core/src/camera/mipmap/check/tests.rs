@@ -35,7 +35,7 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 fn other_rgb() -> ImageU8 {
     let image = synthetic_rgb(300, 200);
     let data = image.data().iter().map(|v| v ^ 0x55).collect();
-    ImageU8::new(300, 200, 3, data)
+    ImageU8::new(300, 200, 3, data).unwrap()
 }
 
 /// Each photograph is reported in the one list its files put it in, and

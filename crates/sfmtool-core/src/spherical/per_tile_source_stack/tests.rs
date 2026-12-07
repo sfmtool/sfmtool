@@ -75,7 +75,7 @@ fn render_synthetic(intrinsics: &CameraIntrinsics, r_src_from_world: &RotQuatern
             data[base + 2] = (bl * 255.0).round() as u8;
         }
     }
-    ImageU8::new(w, h, 3, data)
+    ImageU8::new(w, h, 3, data).unwrap()
 }
 
 // ── Validation ──────────────────────────────────────────────────────────
@@ -503,7 +503,7 @@ fn pyramid_constant_color_propagates() {
     let w = 64u32;
     let cam = pinhole_camera(w, w, 90.0);
     // Constant-grey image.
-    let img = ImageU8::new(w, w, 3, vec![137u8; (w * w * 3) as usize]);
+    let img = ImageU8::new(w, w, 3, vec![137u8; (w * w * 3) as usize]).unwrap();
     let sources = vec![(cam, RotQuaternion::identity(), img)];
     let stack = PerSphericalTileSourceStack::<u8>::build_rotation_only(
         &rig,
@@ -784,7 +784,7 @@ fn f32_constant_color_means_are_exact() {
     let rig = make_pow2_rig(20, 256, 8);
     let w = 64u32;
     let cam = pinhole_camera(w, w, 90.0);
-    let img = ImageU8::new(w, w, 3, vec![137u8; (w * w * 3) as usize]);
+    let img = ImageU8::new(w, w, 3, vec![137u8; (w * w * 3) as usize]).unwrap();
     let sources = vec![(cam, RotQuaternion::identity(), img)];
     let stack = PerSphericalTileSourceStack::<f32>::build_rotation_only(
         &rig,
@@ -935,7 +935,7 @@ fn constant_color_sources() -> (SphericalTileRig, SourceList, [[f32; 3]; 3]) {
             for _ in 0..(w * w) {
                 buf.extend_from_slice(c);
             }
-            let img = ImageU8::new(w, w, 3, buf);
+            let img = ImageU8::new(w, w, 3, buf).unwrap();
             // Three slightly-different rotations so all three see the same
             // central tile area but lay out distinctly.
             let q = RotQuaternion::from_axis_angle(Vector3::new(0.0, 1.0, 0.0), (i as f64) * 0.05)
@@ -1068,7 +1068,7 @@ fn primary_consensus_atlas_trailing_slots_are_nan() {
     let rig = make_pow2_rig(18, 256, 4);
     let w = 64u32;
     let cam = pinhole_camera(w, w, 90.0);
-    let img = ImageU8::new(w, w, 3, vec![137u8; (w * w * 3) as usize]);
+    let img = ImageU8::new(w, w, 3, vec![137u8; (w * w * 3) as usize]).unwrap();
     let sources = vec![(cam, RotQuaternion::identity(), img)];
     let stack = PerSphericalTileSourceStack::<f32>::build_rotation_only(
         &rig,

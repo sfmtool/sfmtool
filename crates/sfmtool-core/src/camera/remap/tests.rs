@@ -36,7 +36,7 @@ fn translation_warp_map(width: u32, height: u32, dx: f32, dy: f32) -> WarpMap {
 #[test]
 fn test_sample_bilinear_at_pixel_center() {
     let data = vec![100, 200, 50, 150];
-    let img = ImageU8::new(2, 2, 1, data);
+    let img = ImageU8::new(2, 2, 1, data).unwrap();
 
     // Pixel center of (0,0) is at (0.5, 0.5).
     let val = sample_bilinear_u8(&img, 0.5, 0.5, 0);
@@ -54,7 +54,7 @@ fn test_sample_bilinear_at_pixel_center() {
 #[test]
 fn test_sample_bilinear_interpolated() {
     let data = vec![0, 100, 0, 100];
-    let img = ImageU8::new(2, 2, 1, data);
+    let img = ImageU8::new(2, 2, 1, data).unwrap();
 
     // Midpoint between pixel (0,0) and (1,0): x=1.0, y=0.5
     let val = sample_bilinear_u8(&img, 1.0, 0.5, 0);
@@ -64,7 +64,7 @@ fn test_sample_bilinear_interpolated() {
 #[test]
 fn test_sample_bilinear_four_pixel_average() {
     let data = vec![0, 100, 200, 60];
-    let img = ImageU8::new(2, 2, 1, data);
+    let img = ImageU8::new(2, 2, 1, data).unwrap();
 
     // Center of four pixels: (1.0, 1.0) -> average = (0+100+200+60)/4 = 90
     let val = sample_bilinear_u8(&img, 1.0, 1.0, 0);
@@ -82,7 +82,7 @@ fn sample_bilinear_u8_all_matches_per_channel() {
         let n = (w * h * channels) as usize;
         // Deterministic pseudo-random-ish byte pattern.
         let data: Vec<u8> = (0..n).map(|i| ((i * 37 + 11) % 256) as u8).collect();
-        let img = ImageU8::new(w, h, channels, data);
+        let img = ImageU8::new(w, h, channels, data).unwrap();
 
         for &y in &[-1.3f32, 0.0, 0.5, 1.7, 2.5, 3.9, 5.2] {
             for &x in &[-0.7f32, 0.0, 0.5, 1.25, 2.5, 4.5, 6.1] {
@@ -111,7 +111,7 @@ fn sample_bilinear_with_grad_u8_all_matches_per_channel() {
         let h = 4u32;
         let n = (w * h * channels) as usize;
         let data: Vec<u8> = (0..n).map(|i| ((i * 37 + 11) % 256) as u8).collect();
-        let img = ImageU8::new(w, h, channels, data);
+        let img = ImageU8::new(w, h, channels, data).unwrap();
 
         for &y in &[-1.3f32, 0.0, 0.5, 1.7, 2.5, 3.9, 5.2] {
             for &x in &[-0.7f32, 0.0, 0.5, 1.25, 2.5, 4.5, 6.1] {
@@ -159,7 +159,7 @@ fn sample_bilinear_with_grad_u8_all_matches_per_channel() {
 fn test_remap_bilinear_identity_preserves_image() {
     // 4x4 single-channel image with gradient values.
     let data: Vec<u8> = (0..16).map(|i| (i * 16) as u8).collect();
-    let src = ImageU8::new(4, 4, 1, data.clone());
+    let src = ImageU8::new(4, 4, 1, data.clone()).unwrap();
     let map = identity_warp_map(4, 4);
 
     let result = remap_bilinear(&src, &map);
@@ -180,7 +180,7 @@ fn test_remap_bilinear_identity_rgb() {
         data.push((i * 20) as u8); // G
         data.push((i * 30) as u8); // B
     }
-    let src = ImageU8::new(3, 3, 3, data.clone());
+    let src = ImageU8::new(3, 3, 3, data.clone()).unwrap();
     let map = identity_warp_map(3, 3);
 
     let result = remap_bilinear(&src, &map);
@@ -203,7 +203,7 @@ fn test_remap_bilinear_with_translation() {
             0, 50, 100, 150,
             0, 50, 100, 150,
         ];
-    let src = ImageU8::new(4, 4, 1, data);
+    let src = ImageU8::new(4, 4, 1, data).unwrap();
 
     // Shift by +1 pixel in x: each output pixel samples from (col+1.5)
     // in source, i.e. one pixel to the right.
@@ -211,18 +211,18 @@ fn test_remap_bilinear_with_translation() {
     let result = remap_bilinear(&src, &map);
 
     // Output col 0 should get source col 1 value (50).
-    assert_eq!(result.get_pixel(0, 0, 0), 50);
+    assert_eq!(result.get_pixel(0, 0, 0).unwrap(), 50);
     // Output col 1 should get source col 2 value (100).
-    assert_eq!(result.get_pixel(1, 0, 0), 100);
+    assert_eq!(result.get_pixel(1, 0, 0).unwrap(), 100);
     // Output col 2 should get source col 3 value (150).
-    assert_eq!(result.get_pixel(2, 0, 0), 150);
+    assert_eq!(result.get_pixel(2, 0, 0).unwrap(), 150);
     // Output col 3 is clamped to source col 3 (150).
-    assert_eq!(result.get_pixel(3, 0, 0), 150);
+    assert_eq!(result.get_pixel(3, 0, 0).unwrap(), 150);
 }
 
 #[test]
 fn test_remap_bilinear_nan_gives_black() {
-    let src = ImageU8::new(2, 2, 1, vec![100, 100, 100, 100]);
+    let src = ImageU8::new(2, 2, 1, vec![100, 100, 100, 100]).unwrap();
 
     // Warp map with NaN entries.
     let data = vec![f32::NAN, f32::NAN, 1.5, 0.5, 0.5, 1.5, f32::NAN, f32::NAN];
@@ -231,11 +231,11 @@ fn test_remap_bilinear_nan_gives_black() {
     let result = remap_bilinear(&src, &map);
 
     // NaN pixels should be black (0).
-    assert_eq!(result.get_pixel(0, 0, 0), 0);
-    assert_eq!(result.get_pixel(1, 1, 0), 0);
+    assert_eq!(result.get_pixel(0, 0, 0).unwrap(), 0);
+    assert_eq!(result.get_pixel(1, 1, 0).unwrap(), 0);
     // Valid pixels should be 100.
-    assert_eq!(result.get_pixel(1, 0, 0), 100);
-    assert_eq!(result.get_pixel(0, 1, 0), 100);
+    assert_eq!(result.get_pixel(1, 0, 0).unwrap(), 100);
+    assert_eq!(result.get_pixel(0, 1, 0).unwrap(), 100);
 }
 
 #[test]
@@ -246,7 +246,7 @@ fn test_remap_bilinear_multichannel_rgb() {
             255, 0, 0,      0, 255, 0,
             0, 0, 255,    128, 128, 128,
         ];
-    let src = ImageU8::new(2, 2, 3, data.clone());
+    let src = ImageU8::new(2, 2, 3, data.clone()).unwrap();
     let map = identity_warp_map(2, 2);
 
     let result = remap_bilinear(&src, &map);
@@ -266,7 +266,7 @@ fn test_remap_aniso_isotropic_matches_bilinear() {
     // (sigma_major=1, sigma_minor=1), remap_aniso should produce the
     // same result as remap_bilinear.
     let data: Vec<u8> = (0..16).map(|i| (i * 16) as u8).collect();
-    let src = ImageU8::new(4, 4, 1, data);
+    let src = ImageU8::new(4, 4, 1, data).unwrap();
     let mut map = identity_warp_map(4, 4);
     map.compute_svd();
 
@@ -363,7 +363,7 @@ fn smooth_test_image() -> ImageU8 {
             data.push(v.clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8::new(w, h, 1, data)
+    ImageU8::new(w, h, 1, data).unwrap()
 }
 
 #[test]
@@ -439,8 +439,8 @@ fn remap_bilinear_with_grad_value_matches_remap_bilinear() {
     let vg = remap_bilinear_with_grad(&img, &map);
     for row in 0..20u32 {
         for col in 0..20u32 {
-            let want = v_only.get_pixel(col, row, 0) as f32;
-            let (got, _, _) = vg.get_pixel_with_grad(col, row, 0);
+            let want = v_only.get_pixel(col, row, 0).unwrap() as f32;
+            let (got, _, _) = vg.get_pixel_with_grad(col, row, 0).unwrap();
             assert!(
                 (want - got.round()).abs() < 1.0,
                 "value mismatch at ({col}, {row}): u8={want}, f32={got}"
@@ -462,8 +462,8 @@ fn remap_aniso_with_grad_value_matches_remap_aniso_with_pyramid() {
     let vg = remap_aniso_with_grad(&pyr, &map, 16).unwrap();
     for row in 0..20u32 {
         for col in 0..20u32 {
-            let want = v_only.get_pixel(col, row, 0) as f32;
-            let (got, _, _) = vg.get_pixel_with_grad(col, row, 0);
+            let want = v_only.get_pixel(col, row, 0).unwrap() as f32;
+            let (got, _, _) = vg.get_pixel_with_grad(col, row, 0).unwrap();
             assert!(
                 (want - got.round()).abs() < 1.0,
                 "value mismatch at ({col}, {row}): u8={want}, f32={got}"
@@ -539,7 +539,7 @@ fn smooth_compressive_test_pyramid() -> ImageU8Pyramid {
             data.push(v.clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8Pyramid::build(&ImageU8::new(w_src, w_src, 1, data), 5)
+    ImageU8Pyramid::build(&ImageU8::new(w_src, w_src, 1, data).unwrap(), 5)
 }
 
 /// Drive [`remap_aniso_with_grad`] over a per-axis-scaled compressive warp and
@@ -616,11 +616,11 @@ fn assert_compressive_aniso_gradient_matches_fd(
     let mut max_grad_mag = 0.0f32;
     for row in 4..w_dst - 4 {
         for col in 4..w_dst - 4 {
-            let (_, gx, gy) = vg_analytic.get_pixel_with_grad(col, row, 0);
-            let vxp = v_xp.get_pixel(col, row, 0) as f32;
-            let vxm = v_xm.get_pixel(col, row, 0) as f32;
-            let vyp = v_yp.get_pixel(col, row, 0) as f32;
-            let vym = v_ym.get_pixel(col, row, 0) as f32;
+            let (_, gx, gy) = vg_analytic.get_pixel_with_grad(col, row, 0).unwrap();
+            let vxp = v_xp.get_pixel(col, row, 0).unwrap() as f32;
+            let vxm = v_xm.get_pixel(col, row, 0).unwrap() as f32;
+            let vyp = v_yp.get_pixel(col, row, 0).unwrap() as f32;
+            let vym = v_ym.get_pixel(col, row, 0).unwrap() as f32;
             let gx_fd = (vxp - vxm) / (2.0 * h);
             let gy_fd = (vyp - vym) / (2.0 * h);
             max_dx_err = max_dx_err.max((gx - gx_fd).abs());
@@ -672,7 +672,7 @@ fn noisy_test_image(w: u32, h: u32) -> ImageU8 {
     let data: Vec<u8> = (0..(w as usize * h as usize))
         .map(|i| ((i * 37 + 11) % 256) as u8)
         .collect();
-    ImageU8::new(w, h, 1, data)
+    ImageU8::new(w, h, 1, data).unwrap()
 }
 
 #[test]
@@ -726,7 +726,7 @@ fn remap_bilinear_mip_selects_level_from_compression() {
                 let val = sample_bilinear_u8(pyr.level(level), sx / lvl_scale, sy / lvl_scale, 0);
                 let want = (val + 0.5).clamp(0.0, 255.0) as u8;
                 assert_eq!(
-                    out.get_pixel(col, row, 0),
+                    out.get_pixel(col, row, 0).unwrap(),
                     want,
                     "scale {scale}: ({col}, {row}) should sample level {level}"
                 );
@@ -761,7 +761,7 @@ fn remap_bilinear_mip_clamps_to_last_level() {
             let (sx, sy) = map.get(col, row);
             let val = sample_bilinear_u8(pyr.level(last), sx / lvl_scale, sy / lvl_scale, 0);
             let want = (val + 0.5).clamp(0.0, 255.0) as u8;
-            assert_eq!(out.get_pixel(col, row, 0), want, "({col}, {row})");
+            assert_eq!(out.get_pixel(col, row, 0).unwrap(), want, "({col}, {row})");
         }
     }
 }
@@ -775,15 +775,15 @@ fn remap_bilinear_mip_nan_gives_black() {
     let mut map = WarpMap::new(2, 2, data).unwrap();
     map.compute_svd();
     let result = remap_bilinear_mip(&pyr, &map).unwrap();
-    assert_eq!(result.get_pixel(0, 0, 0), 0);
-    assert_eq!(result.get_pixel(1, 1, 0), 0);
+    assert_eq!(result.get_pixel(0, 0, 0).unwrap(), 0);
+    assert_eq!(result.get_pixel(1, 1, 0).unwrap(), 0);
     // Valid pixels sample normally (identity-scale here, so level 0).
     assert_eq!(
-        result.get_pixel(1, 0, 0),
+        result.get_pixel(1, 0, 0).unwrap(),
         (sample_bilinear_u8(pyr.level(0), 1.5, 0.5, 0) + 0.5).clamp(0.0, 255.0) as u8
     );
     assert_eq!(
-        result.get_pixel(0, 1, 0),
+        result.get_pixel(0, 1, 0).unwrap(),
         (sample_bilinear_u8(pyr.level(0), 0.5, 1.5, 0) + 0.5).clamp(0.0, 255.0) as u8
     );
 }
@@ -821,8 +821,8 @@ fn remap_bilinear_mip_with_grad_value_matches_value_only() {
         let vg = remap_bilinear_mip_with_grad(&pyr, &map).unwrap();
         for row in 0..w_dst {
             for col in 0..w_dst {
-                let want = v_only.get_pixel(col, row, 0) as f32;
-                let (got, _, _) = vg.get_pixel_with_grad(col, row, 0);
+                let want = v_only.get_pixel(col, row, 0).unwrap() as f32;
+                let (got, _, _) = vg.get_pixel_with_grad(col, row, 0).unwrap();
                 assert!(
                     (want - got.round()).abs() < 1.0,
                     "scale {scale}: value mismatch at ({col}, {row}): u8={want}, f32={got}"
@@ -869,12 +869,12 @@ fn remap_bilinear_mip_with_grad_matches_finite_difference_in_full_res_coords() {
         let mut max_grad_mag = 0.0f32;
         for row in 2..w_dst - 2 {
             for col in 2..w_dst - 2 {
-                let (_, gx, gy) = vg.get_pixel_with_grad(col, row, 0);
-                let gx_fd = (v_xp.get_pixel_with_grad(col, row, 0).0
-                    - v_xm.get_pixel_with_grad(col, row, 0).0)
+                let (_, gx, gy) = vg.get_pixel_with_grad(col, row, 0).unwrap();
+                let gx_fd = (v_xp.get_pixel_with_grad(col, row, 0).unwrap().0
+                    - v_xm.get_pixel_with_grad(col, row, 0).unwrap().0)
                     / (2.0 * h);
-                let gy_fd = (v_yp.get_pixel_with_grad(col, row, 0).0
-                    - v_ym.get_pixel_with_grad(col, row, 0).0)
+                let gy_fd = (v_yp.get_pixel_with_grad(col, row, 0).unwrap().0
+                    - v_ym.get_pixel_with_grad(col, row, 0).unwrap().0)
                     / (2.0 * h);
                 max_grad_mag = max_grad_mag.max(gx.abs().max(gy.abs()));
                 assert!(
@@ -945,7 +945,7 @@ fn textured_src(w: u32, h: u32, channels: u32) -> ImageU8 {
             }
         }
     }
-    ImageU8::new(w, h, channels, data)
+    ImageU8::new(w, h, channels, data).unwrap()
 }
 
 #[test]
@@ -1062,7 +1062,7 @@ fn aniso_per_channel_reference(pyramid: &ImageU8Pyramid, map: &WarpMap, max_anis
             }
         }
     }
-    ImageU8::new(w, h, c, data)
+    ImageU8::new(w, h, c, data).unwrap()
 }
 
 /// A textured `w × h` image of `channels` channels.
@@ -1076,7 +1076,7 @@ fn textured_image(w: u32, h: u32, channels: u32) -> ImageU8 {
             }
         }
     }
-    ImageU8::new(w, h, channels, data)
+    ImageU8::new(w, h, channels, data).unwrap()
 }
 
 /// Warp maps that exercise every branch of the anisotropic walk: a map that
@@ -1270,7 +1270,7 @@ fn stripes_along(size: u32, along: [f32; 2], period: f32) -> ImageU8 {
             data.push(v.round() as u8);
         }
     }
-    ImageU8::new(size, size, 1, data)
+    ImageU8::new(size, size, 1, data).unwrap()
 }
 
 /// Maps compressed along a turned image axis, `(major, theta, phi)` with
@@ -1354,7 +1354,7 @@ fn aniso_tile_is_unchanged_when_photograph_and_map_turn_together() {
             turned[to..to + 3].copy_from_slice(&src.data()[from..from + 3]);
         }
     }
-    let turned = ImageU8::new(w, w, 3, turned);
+    let turned = ImageU8::new(w, w, 3, turned).unwrap();
     let pyr = ImageU8Pyramid::build(&src, 6);
     let pyr_turned = ImageU8Pyramid::build(&turned, 6);
     for (major, minor) in [(5.0f32, 1.0f32), (6.0, 1.5), (9.0, 2.5)] {

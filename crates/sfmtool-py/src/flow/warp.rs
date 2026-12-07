@@ -455,13 +455,13 @@ pub(crate) fn extract_image_u8(obj: &Bound<'_, pyo3::types::PyAny>) -> PyResult<
             )));
         }
         let data: Vec<u8> = to_contiguous!(arr).into_owned();
-        return Ok(ImageU8::new(w, h, c, data));
+        return ImageU8::new(w, h, c, data).map_err(|e| PyValueError::new_err(e.to_string()));
     }
     if let Ok(arr) = obj.extract::<numpy::PyReadonlyArray2<'_, u8>>() {
         let shape = arr.shape();
         let (h, w) = (shape[0] as u32, shape[1] as u32);
         let data: Vec<u8> = to_contiguous!(arr).into_owned();
-        return Ok(ImageU8::new(w, h, 1, data));
+        return ImageU8::new(w, h, 1, data).map_err(|e| PyValueError::new_err(e.to_string()));
     }
     Err(pyo3::exceptions::PyTypeError::new_err(
         "image must be a 2D (HxW) or 3D (HxWxC) numpy uint8 array",

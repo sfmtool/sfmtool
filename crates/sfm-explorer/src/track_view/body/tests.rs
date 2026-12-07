@@ -32,12 +32,15 @@ const VIEWPORT: egui::Vec2 = egui::vec2(1400.0, 900.0);
 /// from, which holds every tile of that pyramid.
 fn tiled(src: &Arc<ImageU8Pyramid>) -> TiledPhotograph {
     let level0 = src.level(0);
-    TiledPhotograph::from_image(ImageU8::new(
-        level0.width(),
-        level0.height(),
-        level0.channels(),
-        level0.data().to_vec(),
-    ))
+    TiledPhotograph::from_image(
+        ImageU8::new(
+            level0.width(),
+            level0.height(),
+            level0.channels(),
+            level0.data().to_vec(),
+        )
+        .unwrap(),
+    )
 }
 
 /// A region pool the size of a panel's.
@@ -72,7 +75,7 @@ fn cache_photographs(state: &mut AppState, id: ReconId) {
                 ((p % w) % 9 * 14 + (p / w) % 7 * 18) as u8
             })
             .collect();
-        state.insert_photograph(id, image, ImageU8::new(w, h, 3, data));
+        state.insert_photograph(id, image, ImageU8::new(w, h, 3, data).unwrap());
     }
 }
 
@@ -4610,7 +4613,9 @@ fn a_crop_holds_the_whole_outline_with_a_pixel_to_spare() {
             for (c, &value) in texel.iter().take(3).enumerate() {
                 assert_eq!(
                     value,
-                    src.level(0).get_pixel(x as u32, y as u32, c as u32),
+                    src.level(0)
+                        .get_pixel(x as u32, y as u32, c as u32)
+                        .unwrap(),
                     "{stage}: a crop texel is not the photograph's pixel"
                 );
             }
@@ -5545,7 +5550,7 @@ fn textured_pyramid() -> Arc<sfmtool_core::camera::image::ImageU8Pyramid> {
             [v, 255 - v, ((x / 3 + y / 5) % 2 * 200) as u8]
         })
         .collect();
-    let src = ImageU8::new(w, h, 3, data);
+    let src = ImageU8::new(w, h, 3, data).unwrap();
     Arc::new(ImageU8Pyramid::build(
         &src,
         ImageU8Pyramid::full_levels(w, h),

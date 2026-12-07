@@ -249,6 +249,7 @@ fn tile_rows(map: &WarpMap, channels: usize, mut fill_row: impl FnMut(u32, &mut 
     }
     count_call(map);
     ImageU8::new(map.width(), map.height(), channels as u32, data)
+        .expect("the data holds one byte per channel of every pixel")
 }
 
 /// [`render_tile`](super::render_tile) of `source`: the tile of `map` rendered with `sampler`.
@@ -665,7 +666,8 @@ pub fn read_source_rect<'p>(
     window.finish()?;
     pool.count_tiled();
     Ok(SourceRect {
-        image: ImageU8::new(rect.width(), rect.height(), source.channels(), data),
+        image: ImageU8::new(rect.width(), rect.height(), source.channels(), data)
+            .expect("the data holds one byte per channel of every pixel"),
         _reservation: None,
     })
 }

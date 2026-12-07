@@ -3040,7 +3040,9 @@ fn a_track_from_a_point_fits_to_the_kernels_own_numbers() {
             for row in 0..resolution {
                 for col in 0..resolution {
                     planes.push(f32::from(
-                        rendered.get_pixel(col as u32, row as u32, c as u32),
+                        rendered
+                            .get_pixel(col as u32, row as u32, c as u32)
+                            .unwrap(),
                     ));
                 }
             }

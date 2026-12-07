@@ -507,7 +507,7 @@ fn the_sampler_gradient_is_the_derivative_of_its_value_at_the_edge() {
             ]
         })
         .collect();
-    let image = ImageU8::new(w, h, 2, data);
+    let image = ImageU8::new(w, h, 2, data).unwrap();
     let source = crate::camera::TiledPhotograph::cut(
         &crate::camera::image::ImageU8Pyramid::build(&image, 2),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
@@ -598,13 +598,17 @@ fn the_sobel_read_is_a_bilinear_read_of_the_sobel_images() {
             ]
         })
         .collect();
-    let image = ImageU8::new(w, h, 2, data);
+    let image = ImageU8::new(w, h, 2, data).unwrap();
     let pixel = |x: i32, y: i32, c: u32| {
-        f32::from(image.get_pixel(
-            x.clamp(0, w as i32 - 1) as u32,
-            y.clamp(0, h as i32 - 1) as u32,
-            c,
-        ))
+        f32::from(
+            image
+                .get_pixel(
+                    x.clamp(0, w as i32 - 1) as u32,
+                    y.clamp(0, h as i32 - 1) as u32,
+                    c,
+                )
+                .unwrap(),
+        )
     };
     let sobel_image = |x: i32, y: i32, c: u32| {
         let s = [0.25f32, 0.5, 0.25];

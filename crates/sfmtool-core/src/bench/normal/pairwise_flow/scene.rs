@@ -168,7 +168,8 @@ impl Scene {
                     data.push(value.round().clamp(0.0, 255.0) as u8);
                 }
             }
-            let image = ImageU8::new(IMAGE_SIDE, IMAGE_SIDE, 1, data);
+            let image = ImageU8::new(IMAGE_SIDE, IMAGE_SIDE, 1, data)
+                .expect("the data holds one byte per channel of every pixel");
             sources.push(TiledPhotograph::cut(
                 &ImageU8Pyramid::build(&image, 4),
                 crate::camera::PHOTOGRAPH_TILE_SIZE,

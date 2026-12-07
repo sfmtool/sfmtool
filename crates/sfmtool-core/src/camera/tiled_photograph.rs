@@ -318,6 +318,7 @@ fn downsample_tiles(
         }
     }
     ImageU8::new(out_w, out_h, channels, data)
+        .expect("the data holds one byte per channel of every pixel")
 }
 
 impl TiledPhotograph {
@@ -634,6 +635,7 @@ impl TiledPhotograph {
             }
         }
         ImageU8::new(rect.width(), rect.height(), self.channels, data)
+            .expect("the data holds one byte per channel of every pixel")
     }
 }
 
@@ -678,6 +680,7 @@ fn copy_clamped(held: HeldLevel<'_>, full: (u32, u32), start: [i64; 2], size: [u
         }
     }
     ImageU8::new(size[0], size[1], img.channels(), data)
+        .expect("the data holds one byte per channel of every pixel")
 }
 
 /// The photograph tile `key` of `layout`, with its border, from `region`, a

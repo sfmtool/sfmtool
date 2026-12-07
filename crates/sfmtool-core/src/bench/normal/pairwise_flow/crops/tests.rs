@@ -48,7 +48,7 @@ impl Facing {
             cameras: focals.iter().map(|&f| pinhole(f)).collect(),
             poses: vec![pose; focals.len()],
             source: TiledPhotograph::cut(
-                &ImageU8Pyramid::build(&ImageU8::new(8, 8, 1, vec![128; 64]), 1),
+                &ImageU8Pyramid::build(&ImageU8::new(8, 8, 1, vec![128; 64]).unwrap(), 1),
                 crate::camera::PHOTOGRAPH_TILE_SIZE,
             ),
         }
@@ -121,7 +121,7 @@ fn the_crop_cap_coarsens_the_grid_and_keeps_the_extent() {
 fn views_too_oblique_or_at_the_point_are_left_out() {
     let camera = pinhole(100.0);
     let source = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&ImageU8::new(8, 8, 1, vec![128; 64]), 1),
+        &ImageU8Pyramid::build(&ImageU8::new(8, 8, 1, vec![128; 64]).unwrap(), 1),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     );
     let at = |deg: f64| {

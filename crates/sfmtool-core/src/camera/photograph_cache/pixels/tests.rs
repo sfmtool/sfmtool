@@ -93,7 +93,7 @@ fn rendered(photograph: &TiledPhotograph, level: usize) -> ImageU8 {
         x1: w,
         y1: h,
     };
-    ImageU8::new(w, h, render.channels(), crop(&render, rect))
+    ImageU8::new(w, h, render.channels(), crop(&render, rect)).unwrap()
 }
 
 /// The pixels `rect` of `image`.

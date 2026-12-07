@@ -2262,12 +2262,15 @@ impl AppState {
     ) -> Option<sfmtool_core::camera::image::ImageU8> {
         let pyramid = self.cached_pyramid(id, index)?;
         let level = pyramid.level(0);
-        Some(sfmtool_core::camera::image::ImageU8::new(
-            level.width(),
-            level.height(),
-            level.channels(),
-            level.data().to_vec(),
-        ))
+        Some(
+            sfmtool_core::camera::image::ImageU8::new(
+                level.width(),
+                level.height(),
+                level.channels(),
+                level.data().to_vec(),
+            )
+            .expect("the data holds one byte per channel of every pixel"),
+        )
     }
 
     /// The whole pyramid of the photograph the cache holds for image `index`
@@ -2285,7 +2288,8 @@ impl AppState {
                     .ok()?;
                 let (w, h) = (image.width(), image.height());
                 Some(Some(PyramidLevel {
-                    image: ImageU8::new(w, h, image.channels(), image.data().to_vec()),
+                    image: ImageU8::new(w, h, image.channels(), image.data().to_vec())
+                        .expect("the data holds one byte per channel of every pixel"),
                     origin: [0, 0],
                     full_size: [w, h],
                 }))

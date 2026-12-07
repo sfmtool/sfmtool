@@ -289,6 +289,7 @@ pub(crate) fn remap_bilinear_held(src: &HeldLevel<'_>, map: &WarpMap) -> ImageU8
     });
     count_call(map);
     ImageU8::new(map.width(), map.height(), c, data)
+        .expect("the data holds one byte per channel of every pixel")
 }
 
 /// The `SFMTOOL_PROFILE` counters of one remap call.
@@ -378,7 +379,8 @@ pub fn remap_bilinear_mip(pyramid: &ImageU8Pyramid, map: &WarpMap) -> Result<Ima
         bilinear_mip_row(pyramid, map, row, row_data);
     });
     count_call(map);
-    Ok(ImageU8::new(map.width(), map.height(), c, data))
+    Ok(ImageU8::new(map.width(), map.height(), c, data)
+        .expect("the data holds one byte per channel of every pixel"))
 }
 
 /// One output row of [`remap_bilinear_mip`] from any pyramid, into

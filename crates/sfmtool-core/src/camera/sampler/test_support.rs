@@ -51,7 +51,7 @@ impl Lcg {
 pub(crate) fn photograph(width: u32, height: u32) -> ImageU8 {
     let mut rng = Lcg(7);
     let data = (0..width * height * 3).map(|_| rng.next() as u8).collect();
-    ImageU8::new(width, height, 3, data)
+    ImageU8::new(width, height, 3, data).unwrap()
 }
 
 /// A `size` x `size` map through the affine `a` (map pixel centre to source

@@ -75,7 +75,7 @@ fn render_view(center: [f64; 3]) -> ImageU8 {
             }
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 3, data)
+    ImageU8::new(IMG_W, IMG_H, 3, data).unwrap()
 }
 
 fn cam_pose(center: [f64; 3]) -> RigidTransform {

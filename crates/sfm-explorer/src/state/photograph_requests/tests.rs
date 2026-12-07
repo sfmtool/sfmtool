@@ -965,7 +965,7 @@ fn a_photograph_keeps_at_most_max_kept_tiles_answered_tiles() {
                 key: key(col),
                 origin: [col, 0],
                 size: [1, 1],
-                pixels: ImageU8::new(3, 3, 3, vec![0; 27]),
+                pixels: ImageU8::new(3, 3, 3, vec![0; 27]).unwrap(),
             };
             (key(col), Arc::new(tile))
         })

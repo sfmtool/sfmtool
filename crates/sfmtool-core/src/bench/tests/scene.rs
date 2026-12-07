@@ -90,7 +90,7 @@ fn render_plane_view(center: [f64; 3], depth: f64) -> ImageU8 {
             data.push(texture(x, y, depth).clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 1, data)
+    ImageU8::new(IMG_W, IMG_H, 1, data).unwrap()
 }
 
 /// The pose of a camera at `center` looking at `target`: its `-z` axis
@@ -181,7 +181,7 @@ impl Scene {
                     data.push(v.clamp(0.0, 255.0).round() as u8);
                 }
             }
-            ImageU8::new(IMG_W, IMG_H, 1, data)
+            ImageU8::new(IMG_W, IMG_H, 1, data).unwrap()
         };
         let (pyramids, sources) = centers.iter().map(|&c| in_memory(&render(c))).unzip();
         Self {
@@ -221,7 +221,7 @@ impl Scene {
                         data.push(v.clamp(0.0, 255.0).round() as u8);
                     }
                 }
-                let image = ImageU8::new(camera.width, camera.height, 1, data);
+                let image = ImageU8::new(camera.width, camera.height, 1, data).unwrap();
                 in_memory(&image)
             })
             .unzip();

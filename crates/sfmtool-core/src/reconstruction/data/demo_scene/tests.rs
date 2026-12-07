@@ -105,7 +105,7 @@ fn uniform_pixel(image: usize, col: u32, row: u32) -> Option<(Option<Surface>, [
 }
 
 fn pixel(image: &ImageU8, col: u32, row: u32) -> [u8; 3] {
-    [0, 1, 2].map(|c| image.get_pixel(col, row, c))
+    [0, 1, 2].map(|c| image.get_pixel(col, row, c).unwrap())
 }
 
 /// The BT.709 luma of an RGB colour on `[0, 255]`, through the kernels'

@@ -465,7 +465,7 @@ fn render_plane_view(center: [f64; 3], tex: fn(f64, f64) -> f64) -> ImageU8 {
             data.push(tex(x, y).clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 1, data)
+    ImageU8::new(IMG_W, IMG_H, 1, data).unwrap()
 }
 
 struct Scene {
@@ -1596,7 +1596,7 @@ fn blurred_image(image: &ImageU8, sigma: f64) -> ImageU8 {
             out[y * w + x] = v.round().clamp(0.0, 255.0) as u8;
         }
     }
-    ImageU8::new(image.width(), image.height(), 1, out)
+    ImageU8::new(image.width(), image.height(), 1, out).unwrap()
 }
 
 /// Four members of one surface, the last photographed out of focus: blur
