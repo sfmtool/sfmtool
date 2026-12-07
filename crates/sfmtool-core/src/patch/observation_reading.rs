@@ -14,7 +14,7 @@
 //! `specs/formats/sfmr-file-format.md` § "Observation readings".
 
 use std::f64::consts::PI;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 
 use rayon::prelude::*;
 
@@ -198,7 +198,8 @@ pub fn read_view_tile(
 /// The photographs are read through `pool`, the region pool the caller made
 /// for this call, one [`ViewRegions`] for each tile.
 /// `patches_done`, when given, is bumped once per patch read, and `progress`
-/// receives a `patches` count about every hundredth of the way through.
+/// receives a `patches` count about every hundredth of the way through,
+/// the counts never decreasing whichever worker reaches a step first.
 ///
 /// # Errors
 ///
@@ -225,9 +226,7 @@ pub fn read_cloud_observations(
     let bitmaps = set.patch_bitmaps_y_x_rgba.as_deref();
     let references = set.reference_observations.as_deref();
     let window = MemberCoherenceParams::default().window;
-    let total = cloud.patches.len();
-    let step = (total / 100).max(1);
-    let done = AtomicUsize::new(0);
+    let counter = super::PatchCounter::new(cloud.patches.len(), patches_done, progress);
     type Rows = Vec<Option<ObservationReading>>;
     let read: Vec<Result<(usize, Rows), PhotographReadError>> = cloud
         .patches
@@ -274,13 +273,7 @@ pub fn read_cloud_observations(
                     )))
                 })
                 .collect();
-            if let Some(counter) = patches_done {
-                counter.fetch_add(1, Ordering::Relaxed);
-            }
-            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if n.is_multiple_of(step) || n == total {
-                progress.count(n as u64, Some(total as u64), "patches");
-            }
+            counter.finished();
             Some(rows.map(|rows| (p, rows)))
         })
         .collect();

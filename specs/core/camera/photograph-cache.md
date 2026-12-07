@@ -139,14 +139,14 @@ impl PhotographCache {
 
     /// `get` for every path, the misses decoded in parallel on the rayon
     /// pool. One entry per path, in order, and a tally. Counts `images`
-    /// through `progress` and polls it for cancellation before each path and
+    /// through `progress`, in order whichever worker answers, and polls it for cancellation before each path and
     /// as `get` does. The answers hold no tile, so the call holds no pyramid.
     /// It resolves each path's layout first, reading an out-of-core
     /// photograph whose mipmap is current from its files with nothing
     /// reserved, and makes the misses, whole decodes and missing or stale
     /// mipmaps, in groups sized by the build budget, passing on a build's
     /// messages through `progress` but not its phases, and reporting the
-    /// value `mipmaps_made` as each build finishes.
+    /// value `mipmaps_made` as each build finishes, also in order.
     pub fn get_many(
         &self,
         paths: &[&Path],

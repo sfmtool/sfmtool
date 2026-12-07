@@ -6,7 +6,7 @@
 //! `sfm ws mipmaps --check` reports for the photographs under its paths.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 use rayon::prelude::*;
 
@@ -55,8 +55,8 @@ enum Found {
 /// **current** or **stale** by [`check_mipmap`], which reads each stored
 /// level's file and hashes the original only when its length matches a
 /// record and its modification time does not. The photographs are checked
-/// on the rayon pool, `progress` counting them as `images` and asked between
-/// them whether to stop.
+/// on the rayon pool, `progress` counting them as `images`, in order whichever
+/// worker checked one, and asked between them whether to stop.
 ///
 /// # Errors
 ///
@@ -82,7 +82,9 @@ pub fn check_mipmaps(
     progress: &Progress<'_>,
 ) -> Result<MipmapCheckReport, Cancelled> {
     let total = photographs.len() as u64;
-    let done = AtomicU64::new(0);
+    // Counted and reported under one lock, so the counts arrive in order
+    // whichever worker finishes first.
+    let done = Mutex::new(0u64);
     let found: Vec<Option<Found>> = photographs
         .par_iter()
         .map(|path| {
@@ -90,11 +92,9 @@ pub fn check_mipmaps(
                 return None;
             }
             let found = check_one(path, tile_size);
-            progress.count(
-                done.fetch_add(1, Ordering::Relaxed) + 1,
-                Some(total),
-                "images",
-            );
+            let mut done = done.lock().unwrap_or_else(|e| e.into_inner());
+            *done += 1;
+            progress.count(*done, Some(total), "images");
             Some(found)
         })
         .collect();
