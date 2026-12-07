@@ -210,17 +210,39 @@ def test_a_read_waiting_on_another_thread_s_build_answers_ctrl_c_before_it_ends(
     its own, so SIGINT raised while it waits is answered before the build
     ends, rather than once it ends.
 
-    The photograph is noise, 3000 x 2000 px, so its build takes a few tenths
-    of a second, and the other thread's build is cancelled once the waiting
-    read has answered. The handler is the test's own, so a late signal
-    cannot stop the test session; every thread is joined with a timeout."""
+    Each trial reads a new noise photograph, 3000 x 2000 px, whose build takes
+    a few tenths of a second, and cancels the other thread's build once the
+    waiting read has answered. A build checks for cancellation only between
+    its stages, so on a fast machine it can finish its last stage before the
+    cancel arrives even though the read answered in time; the trial is then
+    repeated, up to five times, until one build is cancelled. A read that
+    answered only once the build ended could never leave a build to cancel.
+    In every trial the read answers before the build ends. The handler is the
+    test's own, so a late signal cannot stop the test session; every thread
+    is joined with a timeout."""
+    ws = _mipmap_workspace(tmp_path)
+    outcomes = []
+    for trial in range(5):
+        how, answered_at, ended = _answer_while_another_builds(ws, trial)
+        assert answered_at < ended, f"trial {trial} answered after the build"
+        outcomes.append(how)
+        if how == "cancelled":
+            break
+    assert "cancelled" in outcomes, f"no build was cancelled: {outcomes}"
+
+
+def _answer_while_another_builds(ws, trial):
+    """Read a new noise photograph's level 3 on one thread, and the same
+    level from this thread while that build runs, with SIGINT raised 20 ms
+    into the wait. Return how the other build ended ("built" or
+    "cancelled"), when this thread's read answered and when the build
+    ended."""
     import signal
     import threading
     import time
 
-    ws = _mipmap_workspace(tmp_path)
-    rng = np.random.default_rng(1)
-    path = ws / "noise.png"
+    rng = np.random.default_rng(trial + 1)
+    path = ws / f"noise_{trial}.png"
     cv2.imwrite(str(path), rng.integers(0, 256, (2000, 3000, 3), dtype=np.uint8))
     cache = PhotographCache()
     builder = Progress()
@@ -245,7 +267,7 @@ def test_a_read_waiting_on_another_thread_s_build_answers_ctrl_c_before_it_ends(
         while cache.stats()["build_reserved_bytes"] == 0:
             assert time.perf_counter() < deadline, "the build never started"
             time.sleep(0.001)
-        timer = threading.Timer(0.05, signal.raise_signal, args=(signal.SIGINT,))
+        timer = threading.Timer(0.02, signal.raise_signal, args=(signal.SIGINT,))
         timer.start()
         with pytest.raises(_Interrupted):
             cache.read_level(path, 3)
@@ -256,9 +278,5 @@ def test_a_read_waiting_on_another_thread_s_build_answers_ctrl_c_before_it_ends(
         assert not other.is_alive()
     finally:
         signal.signal(signal.SIGINT, previous)
-    # Answered while the build still ran: the build stopped only when it was
-    # cancelled after the answer, at the end of the stage it was in. A read
-    # that answered once the build ended would leave the build finished.
     [(how, ended)] = built_at
-    assert how == "cancelled"
-    assert answered_at < ended
+    return how, answered_at, ended
