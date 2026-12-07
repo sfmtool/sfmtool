@@ -79,8 +79,16 @@ const CAUCHY_K: f64 = 2.3849;
 pub const INLIER_SPREADS: f64 = 3.0;
 
 /// Smallest ratio of the second to the largest principal spread of a point set
-/// that counts as not collinear.
+/// that counts as not collinear, whatever the places' uncertainties.
 const COLLINEAR_TOLERANCE: f64 = 1e-9;
+
+/// A side's `n` places count as on one line when their RMS distance `d` from
+/// their best-fitting line, times `√n`, is under this many times their median
+/// 1-σ length `σ`. The rotation about the line is fixed by the places' spread
+/// across it, to within about `σ / (d·√n)` radians, so the bar refuses a set
+/// that fixes it no better than a third of a radian. Fifty places on a line
+/// 100 long and 0.005 wide, with σ 0.01, fix it to within about a radian.
+pub const COLLINEAR_SIGMAS: f64 = 3.0;
 
 /// One place in the source's frame and the same place in the target's, each
 /// with a 1-σ length in its own frame's units.
@@ -132,8 +140,9 @@ pub enum RobustFitError {
     /// A correspondence's place or 1-σ length is not finite, or a 1-σ length
     /// is not positive.
     NotFinite { index: usize },
-    /// The places of one side lie on a line, which leaves the rotation about
-    /// it free.
+    /// The places of one side lie on a line, or so close to one, against
+    /// their uncertainty, that the rotation about it is fixed only by noise
+    /// ([`COLLINEAR_SIGMAS`]).
     Collinear { count: usize },
     /// Every sample of three was collinear or fitted no positive scale.
     NoSample { count: usize },
@@ -154,8 +163,8 @@ impl std::fmt::Display for RobustFitError {
             ),
             Self::Collinear { count } => write!(
                 f,
-                "the {count} point correspondences lie on one line, which leaves the \
-                 rotation about it free"
+                "the {count} point correspondences lie on one line, or within a few of \
+                 their own uncertainties of one, which leaves the rotation about it free"
             ),
             Self::NoSample { count } => write!(
                 f,
@@ -219,7 +228,14 @@ pub fn fit_robust_similarity(
     }
     let sources: Vec<Point3<f64>> = correspondences.iter().map(|c| c.source).collect();
     let targets: Vec<Point3<f64>> = correspondences.iter().map(|c| c.target).collect();
-    if is_collinear(&sources) || is_collinear(&targets) {
+    let mut source_sigmas: Vec<f64> = correspondences.iter().map(|c| c.source_sigma).collect();
+    let mut target_sigmas: Vec<f64> = correspondences.iter().map(|c| c.target_sigma).collect();
+    let near_line = |places: &[Point3<f64>], sigmas: &mut [f64]| {
+        is_collinear(places)
+            || off_line_rms(places) * (places.len() as f64).sqrt()
+                < COLLINEAR_SIGMAS * median_in_place(sigmas)
+    };
+    if near_line(&sources, &mut source_sigmas) || near_line(&targets, &mut target_sigmas) {
         return Err(RobustFitError::Collinear { count });
     }
 
@@ -264,6 +280,24 @@ fn is_collinear(points: &[Point3<f64>]) -> bool {
     let mut spreads: Vec<f64> = scatter.symmetric_eigenvalues().iter().copied().collect();
     spreads.sort_by(|a, b| b.total_cmp(a));
     !(spreads[0] > 0.0 && spreads[1] > COLLINEAR_TOLERANCE * spreads[0])
+}
+
+/// The RMS distance of the points from their best-fitting line: the square
+/// root of the scatter across the principal direction, per point.
+fn off_line_rms(points: &[Point3<f64>]) -> f64 {
+    let n = points.len() as f64;
+    let mean = points
+        .iter()
+        .fold(Vector3::zeros(), |acc, p| acc + p.coords)
+        / n;
+    let mut scatter = nalgebra::Matrix3::<f64>::zeros();
+    for p in points {
+        let d = p.coords - mean;
+        scatter += d * d.transpose();
+    }
+    let mut spreads: Vec<f64> = scatter.symmetric_eigenvalues().iter().copied().collect();
+    spreads.sort_by(|a, b| b.total_cmp(a));
+    ((spreads[1] + spreads[2]).max(0.0) / n).sqrt()
 }
 
 /// A sort key from the bits of a correspondence's two places that is the same
@@ -319,8 +353,10 @@ fn best_sample_fit(
             .iter()
             .map(|i| correspondences[i])
             .collect();
-        let places: Vec<Point3<f64>> = sample.iter().map(|c| c.source).collect();
-        if is_collinear(&places) {
+        // Both sides, so that a sample skipped one way is skipped the other.
+        let sources: Vec<Point3<f64>> = sample.iter().map(|c| c.source).collect();
+        let targets: Vec<Point3<f64>> = sample.iter().map(|c| c.target).collect();
+        if is_collinear(&sources) || is_collinear(&targets) {
             continue;
         }
         let (source, target) = flat(&sample);

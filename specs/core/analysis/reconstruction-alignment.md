@@ -351,6 +351,14 @@ side. A pixel no square holds, or one the resolver refuses, gives nothing; one
 that resolves to a point at infinity gives nothing. This needs patch frames on
 the other side: a reconstruction without them (a `sift_files` reconstruction
 usually) places no such track, and `one_image_without_patch_frames` says so.
+The resolver reads a reconstruction through an `EditedReconstruction`, which
+holds it behind an `Arc`, so `cross_triangulate` copies the other
+reconstruction once for each direction that has such a track to place and
+patch frames to place it on, and not otherwise. The copy shares the patch
+bitmaps, the largest column; the whole fit of the `dino_dog_toy` halves that
+share one image, copies included, takes 19 ms. Taking the reconstructions as
+`Arc`s would save the copy, at the cost of the binding, which holds its
+reconstruction by value, copying it instead.
 
 The place's 1-σ length is its depth uncertainty along the ray, from the
 patch's placement:
@@ -359,8 +367,11 @@ patch's placement:
 σ = σ_q · (1 + w·ρ²) / |n · d|
 ```
 
-`σ_q` is the chosen point's own σ, the uncertainty of where its patch plane
-lies along its normal. `ρ = max(|s|, |t|)` is the texel's distance from the
+`σ_q` is the chosen point's own σ: its 1-σ length along its least-constrained
+direction, usually its depth along its own rays. It stands in for the
+uncertainty of where the patch plane lies along its normal, which nothing
+measures per point; the two agree where the point is seen roughly along its
+normal, and `σ_q` is the larger elsewhere. `ρ = max(|s|, |t|)` is the texel's distance from the
 patch centre in half-sizes, and `w` the resolver's `offset_weight` (times its
 `placeholder_normal_factor` where the point's normal is a placeholder): a patch
 is a plane fitted to the surface about its centre, and an error in its normal
@@ -376,8 +387,9 @@ correspondence comes from tracks seen in that image, placed on the other's
 patches in both directions. A similarity is then fixed by the one camera's
 rays, which place each correspondence across the line of sight, and the
 patches' depths along them, which fix the scale; it is well posed when the
-places on each side do not lie on one line, as for any set of correspondences,
-and the fit refuses otherwise (below).
+places on each side do not lie on one line, nor within a few of their own
+uncertainties of one, as for any set of correspondences, and the fit refuses
+otherwise (below).
 
 **The two signals.** `residual_ratio` is, over the two directions, the larger
 of a direction's median RMS angle divided by the larger of the two
@@ -430,7 +442,8 @@ its residual in units of its expected spread. The fit has two stages.
 
 1. **Least median of squares.** `LMEDS_SAMPLES` (500) samples of three
    correspondences, drawn with a fixed seed, are each fitted exactly (uniform
-   weights, symmetric scale); a sample whose source places lie on one line, or
+   weights, symmetric scale); a sample whose places lie on one line, on
+   either side, so that a sample skipped one way is skipped the other, or
    that fits no positive scale, is skipped. The fit whose median `e` over every
    correspondence is smallest is kept. The median needs no threshold. With an
    inlier share `ε` the chance that no sample is all inliers is
@@ -469,9 +482,21 @@ of the source onto the target, to rounding.
 
 `RobustFitError` refuses fewer than three correspondences (`TooFew`), a place
 or σ that is not finite or a σ that is not positive (`NotFinite`), places on
-either side whose second principal spread is under `10⁻⁹` of the largest, on
-one line, which leaves the rotation about it free (`Collinear`), and a set in
+either side that lie on one line (`Collinear`), and a set in
 which every sample lies on a line (`NoSample`). Each sentence names the reason.
+
+A side's `n` places count as on one line when their second principal spread
+is under `10⁻⁹` of the largest, or when their RMS distance `d` from their
+best-fitting line satisfies `d·√n < COLLINEAR_SIGMAS · σ` (3 times their
+median σ). An exact line leaves the rotation about it free. Near one, the
+places' spread across it fixes that rotation to within about `σ / (d·√n)`
+radians, and the bar refuses a set that fixes it no better than a third of a
+radian. Fifty places on a line 100 long and 0.005 wide, with σ 0.01, fix it
+to within about a radian. The factor is a judgement. Counting `√n` matters for the places a
+track seen in one shared image gives: their σ is their depth uncertainty along
+one ray, often large, while their lateral placement is precise, and the 31
+correspondences of the bull's one-image pair pass while their raw spread is
+within 3σ of a line.
 
 ## Warnings on a point fit
 
@@ -621,8 +646,13 @@ correspondences of a known similarity: exact correspondences fitted exactly
 and all inliers; a third of wrong correspondences rejected; the weights
 holding the scale to within 2 % where the same correspondences with one σ for
 all are more than 10 % off (an object before a background whose warp grows
-with distance); the fit of the swapped correspondences being the inverse; a
-rigid fit; three correspondences being enough; and each refusal.
+with distance); the fit of the swapped correspondences being the inverse; the
+fit of the swapped correspondences in eight other orders being the inverse too,
+on a set fitted equally well by two transforms, where the least-median stage's
+start decides which one the fit lands on; residuals within one pixel of noise
+never being called outliers, however tightly the rest fit; a line 0.005 wide
+with σ 0.01 refused as collinear and the same line 2 wide fitted; a rigid fit;
+three correspondences being enough; and each refusal.
 
 `analysis/alignment/cross_triangulation/tests.rs` covers each correspondence
 pairing a point with its own place in the other frame, with σ in proportion to

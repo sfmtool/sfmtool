@@ -71,7 +71,10 @@ sfm densify <INPUT.sfmr> <OUTPUT.sfmr> [OPTIONS...]
 4. **Bundle adjust** — Refine the combined reconstruction.
 5. **Filter** — Remove points failing reprojection error, track length, triangulation angle,
    or isolation criteria.
-6. **Align** — Align the result back to the original coordinate frame.
+6. **Align** — Align the result back to the original coordinate frame, from the
+   two reconstructions' camera poses. When those poses fit a scale that is zero or
+   negative, the camera-pose fit refuses it, and `sfm densify` stops with that
+   reason as a one-line error rather than writing a mirrored result.
 
 Step 2 matches each image through its own intrinsics. Steps 3 to 5 run through
 pycolmap, which has no per-image intrinsics: the reconstruction would reach it as

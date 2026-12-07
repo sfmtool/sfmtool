@@ -183,7 +183,8 @@ impl std::fmt::Display for AlignWarning {
             Self::InlierShare { share } => write!(
                 f,
                 "only {:.0}% of the point correspondences fit the transform (warning \
-                 below {:.0}%), so it may describe only part of the reconstruction",
+                 below {:.0}%): part of one reconstruction may be placed wrongly or its \
+                 poses may not have converged, and the transform may describe only the rest",
                 share * 100.0,
                 INLIER_SHARE_WARNING * 100.0
             ),

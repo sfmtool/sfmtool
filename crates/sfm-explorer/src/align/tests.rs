@@ -83,7 +83,8 @@ fn a_point_fit_with_a_warning_says_so_after_the_pairing() {
             "Aligned broken → gt: 660/837 points, weighted RMS 0.410, normalised RMS 2.60; ",
             "images paired: 48 by file hash, ",
             "0 by name; warning: only 79% of the point correspondences fit the transform ",
-            "(warning below 85%), so it may describe only part of the reconstruction"
+            "(warning below 85%): part of one reconstruction may be placed wrongly or its poses ",
+            "may not have converged, and the transform may describe only the rest"
         )
     );
 }

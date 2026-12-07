@@ -1408,8 +1408,9 @@ differ by more than a similarity, as `; warning: <sentence>`:
 `Aligned bull_v02_disturbed → seoul_bull_sculpture_ground_truth_v02: 323/530
 points, weighted RMS 0.016, normalised RMS 0.89; images paired: 17 by file
 hash, 0 by name; warning: only 61% of the point correspondences fit the
-transform (warning below 85%), so it may describe only part of the
-reconstruction`. On
+transform (warning below 85%): part of one reconstruction may be placed
+wrongly or its poses may not have converged, and the transform may describe
+only the rest`. On
 failure (no shared images, too few correspondences, keypoints that cannot be
 read, correspondences on one line) the
 transform is left untouched and the reason recorded as a **failed** entry:

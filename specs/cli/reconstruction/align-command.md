@@ -101,8 +101,8 @@ A point fit can succeed with **warnings**, each printed in yellow as a
 rays by more than 5 times what each reconstruction's own tracks do; fewer than 90 % of the
 tracks triangulated in front of the other's cameras; or fewer than 85 % of the correspondences
 fit the transform. Each says the two reconstructions may differ by more than a similarity,
-as a solve with a wrongly placed part does, so the transform may describe only part of the
-input. A warning does not stop the alignment
+as a solve with a wrongly placed part does, or one whose poses have not converged, so the
+transform may describe only part of the input. A warning does not stop the alignment
 ([reconstruction-alignment.md](../../core/analysis/reconstruction-alignment.md#warnings-on-a-point-fit)).
 
 Under "Analyzing connectivity", after each input's line of neighbours and the

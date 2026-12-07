@@ -220,7 +220,8 @@ impl std::fmt::Display for CrossTriangulationError {
                 target_images,
             } => write!(
                 f,
-                "the image pair ({s}, {t}) names an image past the end: the source has                  {source_images} images and the target {target_images}"
+                "the image pair ({s}, {t}) names an image past the end: the source has \
+                 {source_images} images and the target {target_images}"
             ),
             Self::Cancelled => write!(f, "cancelled"),
         }
@@ -678,8 +679,10 @@ fn triangulated_correspondences(
 ///
 /// The place is the resolver's position: the texel the keypoint's ray meets,
 /// on the resolved point's own patch. Its 1-σ length is the depth uncertainty
-/// along the ray: the resolved point's own uncertainty `σ_q`, the
-/// uncertainty of where its patch plane lies, grown by the resolver's offset
+/// along the ray: the resolved point's own uncertainty `σ_q`, its 1-σ length
+/// along its least-constrained direction (usually its depth along its own
+/// rays), standing in for the uncertainty of where its patch plane lies,
+/// which nothing measures per point, grown by the resolver's offset
 /// factor `1 + w·ρ²` for a texel `ρ = max(|s|, |t|)` half-sizes from the patch
 /// centre (`w` the resolver's `offset_weight`, times its
 /// `placeholder_normal_factor` for a placeholder normal), since a tilt of the

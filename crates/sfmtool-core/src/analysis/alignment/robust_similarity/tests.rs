@@ -220,8 +220,8 @@ fn three_correspondences_that_are_not_on_a_line_are_enough() {
     let c: Vec<_> = c
         .into_iter()
         .map(|c| WeightedCorrespondence {
-            source_sigma: 1.0,
-            target_sigma: 1.0,
+            source_sigma: 0.01,
+            target_sigma: 0.02,
             ..c
         })
         .collect();
@@ -263,4 +263,149 @@ fn a_correspondence_that_is_not_finite_is_refused() {
         fit_robust_similarity(&c, true).unwrap_err(),
         RobustFitError::NotFinite { index: 6 }
     );
+}
+
+/// Two transforms each fitted by a different 40 % of the correspondences, and
+/// a fifth fitted by both: points on the axis the two transforms differ by a
+/// turn about. The second 40 % is the first turned about that axis, the same
+/// source places with their targets and noise turned, so the two transforms
+/// leave the same residuals and neither fits better. Under either, 60 % of the
+/// correspondences fit to their noise, so the least-median stage starts from
+/// whichever of the two its best-scoring sample happens to fit, which depends
+/// on the samples it draws, and the reweighting keeps it there: the other 40 %
+/// lie far outside the spread.
+fn two_basins(rng: &mut StdRng) -> Vec<WeightedCorrespondence> {
+    let first = truth();
+    let turn = RotQuaternion::from_axis_angle(Vector3::new(0.0, 0.0, 1.0), 0.6).unwrap();
+    // `compose` applies its receiver first: `first`, then the turn.
+    let second = first.compose(&Se3Transform::new(turn.clone(), Vector3::zeros(), 1.0));
+    let sigma = 0.01;
+    let correspondence = |a: Point3<f64>, b: Point3<f64>| WeightedCorrespondence {
+        source: a,
+        target: b,
+        source_sigma: sigma,
+        target_sigma: sigma,
+    };
+    let mut c = Vec::new();
+    for _ in 0..40 {
+        let a = place(rng, 1.0);
+        let n = noise(rng, 0.2 * sigma);
+        c.push(correspondence(a, first.apply_to_point(&a) + n));
+        c.push(correspondence(
+            a,
+            second.apply_to_point(&a) + turn.rotate_vector(&n),
+        ));
+    }
+    let to_axis = first.inverse().unwrap();
+    for _ in 0..20 {
+        let a = to_axis.apply_to_point(&Point3::new(0.0, 0.0, rng.random_range(-2.0..2.0)));
+        c.push(correspondence(
+            a,
+            first.apply_to_point(&a) + noise(rng, 0.2 * sigma),
+        ));
+    }
+    c
+}
+
+#[test]
+fn the_fit_does_not_depend_on_the_order_of_the_correspondences() {
+    let mut rng = StdRng::seed_from_u64(11);
+    let c = two_basins(&mut rng);
+    let reference = fit_robust_similarity(&c, true).expect("a fit").transform;
+
+    for seed in 0..8u64 {
+        // The swapped correspondences in another order: their fit must be the
+        // inverse of the reference, and so in the same basin.
+        let mut shuffled: Vec<WeightedCorrespondence> =
+            c.iter().map(WeightedCorrespondence::swapped).collect();
+        let mut order = StdRng::seed_from_u64(100 + seed);
+        for i in (1..shuffled.len()).rev() {
+            shuffled.swap(i, order.random_range(0..=i));
+        }
+        let back = fit_robust_similarity(&shuffled, true)
+            .expect("a fit")
+            .transform;
+        let worst = probes()
+            .iter()
+            .map(|p| (back.apply_to_point(&reference.apply_to_point(p)) - p).norm())
+            .fold(0.0, f64::max);
+        assert!(
+            worst < 1e-9,
+            "order {seed}: B→A after A→B moves a point by {worst}"
+        );
+    }
+}
+
+#[test]
+fn residuals_within_one_pixel_of_noise_are_never_outliers() {
+    // Most correspondences fit to a hundredth of their spread; a tenth are off
+    // by half of it, which one pixel of noise explains. Without the floor on
+    // the spread, the bar would be three times 1.48 hundredths, and those
+    // would be called outliers.
+    let t = truth();
+    let mut rng = StdRng::seed_from_u64(12);
+    let c: Vec<_> = (0..100)
+        .map(|k| {
+            let a = place(&mut rng, 1.0);
+            let off = if k % 10 == 0 { 0.5 } else { 0.01 };
+            let sigma = 0.01;
+            let spread = (t.scale * sigma).hypot(sigma);
+            WeightedCorrespondence {
+                source: a,
+                target: t.apply_to_point(&a) + Vector3::new(off * spread, 0.0, 0.0),
+                source_sigma: sigma,
+                target_sigma: sigma,
+            }
+        })
+        .collect();
+
+    let fit = fit_robust_similarity(&c, true).expect("a fit");
+
+    assert!(fit.residual_spread < 0.1, "spread {}", fit.residual_spread);
+    let outliers = fit.inliers.iter().filter(|&&i| !i).count();
+    assert_eq!(outliers, 0, "{outliers} correspondences called outliers");
+}
+
+#[test]
+fn a_line_only_a_few_uncertainties_wide_is_refused() {
+    // A line 100 long and 0.005 wide, each of its 50 places uncertain by
+    // 0.01: the spread across the line fixes the rotation about it to within
+    // about a radian. Its second principal spread is 2.5·10⁻⁹ of its first,
+    // above the tolerance that catches an exact line.
+    let t = truth();
+    let mut rng = StdRng::seed_from_u64(13);
+    let near_line: Vec<_> = (0..50)
+        .map(|_| {
+            let a = Point3::new(
+                rng.random_range(-50.0..50.0),
+                rng.random_range(-2.5e-3..2.5e-3),
+                rng.random_range(-2.5e-3..2.5e-3),
+            );
+            WeightedCorrespondence {
+                source: a,
+                target: t.apply_to_point(&a),
+                source_sigma: 0.01,
+                target_sigma: 0.02,
+            }
+        })
+        .collect();
+    assert_eq!(
+        fit_robust_similarity(&near_line, true).unwrap_err(),
+        RobustFitError::Collinear { count: 50 }
+    );
+
+    // The same line 2 wide is well beyond its places' uncertainty, and fits.
+    let wide: Vec<_> = near_line
+        .iter()
+        .map(|c| {
+            let a = Point3::new(c.source.x, c.source.y * 400.0, c.source.z * 400.0);
+            WeightedCorrespondence {
+                source: a,
+                target: t.apply_to_point(&a),
+                ..*c
+            }
+        })
+        .collect();
+    let fit = fit_robust_similarity(&wide, true).expect("a fit");
+    assert!(worst_landing(&fit.transform, &probes()) < 1e-6);
 }
