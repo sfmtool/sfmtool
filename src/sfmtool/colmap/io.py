@@ -11,7 +11,7 @@ from .._workspace import recorded_feature_type
 from ..camera.cameras import pycolmap_camera_to_intrinsics
 from ..sift.file import get_sift_path_from_recon
 from ..fileio import SiftFile
-from ..workspace import find_workspace_for_path
+from ..workspace import find_workspace_for_path, image_name_order
 
 
 def _get_feature_prefix_dir(workspace_config: dict) -> str:
@@ -613,7 +613,8 @@ def pycolmap_to_rust_sfmr(
 
     Each COLMAP camera becomes one camera, and no image gets an intrinsic
     adjustment: a COLMAP reconstruction with one camera per image reads as one
-    camera per image.
+    camera per image. The images are in the image name order
+    (`sfmtool.workspace.image_name_order`), whatever their COLMAP IDs.
     """
     image_dir = Path(image_dir).absolute()
 
@@ -634,8 +635,11 @@ def pycolmap_to_rust_sfmr(
     ]
     camera_id_to_index = {cam_id: idx for idx, cam_id in enumerate(sorted_camera_ids)}
 
-    # Prepare images (sorted by name)
-    sorted_image_ids = sorted(images.keys(), key=lambda id: images[id].name)
+    # Prepare images, in the image name order.
+    image_ids = list(images.keys())
+    sorted_image_ids = [
+        image_ids[i] for i in image_name_order([images[id].name for id in image_ids])
+    ]
     image_id_to_index = {img_id: idx for idx, img_id in enumerate(sorted_image_ids)}
 
     raw_image_names = []

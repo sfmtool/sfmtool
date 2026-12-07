@@ -34,7 +34,9 @@ excluding ZIP headers. GB below means decimal bytes / 10^9; MiB means bytes / 2^
 
 Assume tree-local descriptor storage, four trees, leaf_size 16, all descriptors
 included, and original feature IDs
-assigned by lexicographically sorted image filename then original SIFT row.
+assigned by image, in the
+[image name order](../../formats/archive-io-crate.md#image-name-order), then
+original SIFT row.
 The current median builder halves each node's feature count, so these shape
 calculations do not require knowing the chosen split axes or building the trees.
 Each tree has 1,048,576 leaves (9 or 10 features each), and 2,097,151 total nodes.

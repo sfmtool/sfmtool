@@ -678,7 +678,7 @@ def _name_key(rel: str) -> tuple[str, str, str] | None:
     file name before and after the file number, which are what
     `collect_sequences` groups a sequence of single images by; `None` for a
     name with no file number."""
-    from .._filenames import file_number_span
+    from ..workspace import file_number_span
 
     folder, _slash, name = rel.rpartition("/")
     span = file_number_span(name)
@@ -701,7 +701,7 @@ def _sequence_run(
     matches every one. When no frame field writes every number, the run
     gets the reason it has no `.camrig`.
     """
-    from .._filenames import file_number_span
+    from ..workspace import file_number_span
     from .._pick_images import _escape, _names, frame_field
 
     folder, before, after = _name_key(Path(sequence.images[0][0]).as_posix())

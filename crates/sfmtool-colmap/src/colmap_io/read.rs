@@ -44,8 +44,9 @@ fn capped_capacity(count: u64, file_len: u64, min_record_bytes: u64) -> usize {
 /// and `frames.bin` if present.
 ///
 /// All COLMAP IDs are remapped to 0-based indices: camera IDs become sequential
-/// camera indexes, image IDs become name-sorted image indexes, and images are
-/// returned sorted by name. Rig sensor IDs and frame data IDs are remapped
+/// camera indexes, images are returned in the image name order
+/// ([`sfmtool_archive_io::compare_image_names`]), and each image ID becomes the
+/// image's index in that order. Rig sensor IDs and frame data IDs are remapped
 /// accordingly.
 ///
 /// Only camera sensors are supported. Non-camera sensors (e.g. IMU) are silently
@@ -56,9 +57,9 @@ pub fn read_colmap_binary(dir: &Path) -> Result<ColmapReconstruction, ColmapIoEr
     let (positions, colors, errors, tracks, point3d_id_map) =
         read_points3d_bin(&dir.join("points3D.bin"))?;
 
-    // Sort images by name for consistent ordering
-    let mut sorted_indices: Vec<usize> = (0..raw_images.len()).collect();
-    sorted_indices.sort_by(|&a, &b| raw_images[a].name.cmp(&raw_images[b].name));
+    // Put the images in the image name order, whatever their COLMAP IDs.
+    let names: Vec<&str> = raw_images.iter().map(|img| img.name.as_str()).collect();
+    let sorted_indices = sfmtool_archive_io::image_name_order(&names);
     let num_images = sorted_indices.len();
     let mut image_names = Vec::with_capacity(num_images);
     let mut camera_indexes = Vec::with_capacity(num_images);

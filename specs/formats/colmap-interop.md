@@ -74,10 +74,12 @@ COLMAP numbers cameras, images and 3D points with IDs that start at 1 and need
 not be contiguous. sfmtool uses 0-based indexes into arrays.
 
 - **Reading a binary model.** Cameras are indexed in file order. Images are
-  sorted by name and indexed in that order, whatever their COLMAP IDs. 3D points
-  are indexed in file order, and each keypoint's point reference and each track
-  entry are remapped to those indexes. A track entry that names an image not in
-  `images.bin` is dropped. Rig sensor IDs and frame data IDs are remapped to
+  put in the [image name order](archive-io-crate.md#image-name-order) and
+  indexed in that order, whatever their COLMAP IDs, so frames whose numbers
+  outgrow their zero padding (`frame_9999.jpg`, `frame_10000.jpg`) keep their
+  sequence. 3D points are indexed in file order, and each keypoint's point
+  reference and each track entry are remapped to those indexes. A track entry
+  that names an image not in `images.bin` is dropped. Rig sensor IDs and frame data IDs are remapped to
   camera and image indexes the same way.
 - **Writing a binary model.** Camera, image and point IDs are the index plus 1;
   feature indexes inside a track stay 0-based, as COLMAP stores them. Rigs and
@@ -89,9 +91,9 @@ not be contiguous. sfmtool uses 0-based indexes into arrays.
   (so they are also index plus 1 in a fresh database). An image pair is stored
   under COLMAP's pair ID, `(2³¹ − 1) · smaller_id + larger_id`; the writer
   refuses image IDs that are not positive or are not below `2³¹ − 1`. The reader
-  sorts images by name, decodes each pair ID, and returns pairs sorted by
-  `(index_i, index_j)` with `index_i < index_j`, swapping the two feature
-  columns when it has to swap the images.
+  puts images in the image name order whatever their IDs, decodes each pair ID,
+  and returns pairs sorted by `(index_i, index_j)` with `index_i < index_j`,
+  swapping the two feature columns when it has to swap the images.
 
 ## Camera models
 

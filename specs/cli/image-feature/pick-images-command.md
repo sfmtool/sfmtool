@@ -179,8 +179,8 @@ In order, it:
 
 The command groups the input files into **sequences**: the files of one folder
 whose names are the same apart from the file number `number_from_filename`
-reads ([`_filenames.py`](../../../src/sfmtool/_filenames.py)), the number `-r`
-selects a file by. `walk1/frame_0001.jpg` to `walk1/frame_6120.jpg` are one
+reads ([`sfmtool.workspace`](../../../crates/sfmtool-py/src/workspace.rs)),
+the number `-r` selects a file by. `walk1/frame_0001.jpg` to `walk1/frame_6120.jpg` are one
 sequence; `walk1/a_0001.jpg` beside `walk1/b_0001.jpg` are two, and so are
 `x_0001.jpg` and `x_0002.JPG`. Each sequence is ordered by file number, and the
 sequences by their first pattern ([Writing the list](#writing-the-list)). The

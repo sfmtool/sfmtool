@@ -385,7 +385,9 @@ index and the entry.
 
 Only images that participate in at least one match pair need to be listed. Image ordering
 defines the index space used by `image_pairs/image_index_pairs`. The ordering is not
-required to be sorted, but lexicographic ordering by name is recommended.
+required to be sorted, and a reader accepts any order. Every `.matches` file `sfm match`
+writes lists its images in the [image name order](archive-io-crate.md#image-name-order),
+which compares the numbers in file names by value, and other writers should do the same.
 
 #### `images/feature_tool_hashes.{N}.uint128.zst`
 

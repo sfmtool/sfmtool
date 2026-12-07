@@ -3,6 +3,8 @@
 
 """Tests for COLMAP interop CLI commands."""
 
+import shutil
+
 import numpy as np
 import pytest
 from click.testing import CliRunner
@@ -556,3 +558,78 @@ class TestColmapImportRepeatObservations:
         np.testing.assert_allclose(
             recon.rms_reprojection_errors, clean.rms_reprojection_errors
         )
+
+
+# =============================================================================
+# COLMAP import puts images in the image name order
+# =============================================================================
+
+
+def test_pycolmap_import_lists_images_in_the_image_name_order(
+    tmp_path, seoul_bull_workspace
+):
+    """The model's images are renamed to frames whose numbers outgrow their
+    zero padding, in an order that is neither their COLMAP IDs' nor plain
+    name order, and the import lists them in the image name order, each with
+    the pose it has under its real name."""
+    import pycolmap
+
+    import sfmtool.colmap.io as colmap_io
+    from sfmtool import load_workspace_config
+    from sfmtool.colmap.io import build_metadata, save_colmap_binary
+    from sfmtool.reconstruction import SfmrReconstruction
+
+    model_dir = tmp_path / "colmap_model"
+    save_colmap_binary(SfmrReconstruction.load(seoul_bull_workspace), model_dir)
+    model = pycolmap.Reconstruction(str(model_dir))
+    workspace_dir = seoul_bull_workspace.parent
+    metadata = build_metadata(
+        workspace_dir=workspace_dir,
+        output_path=workspace_dir / "imported.sfmr",
+        workspace_config=load_workspace_config(workspace_dir),
+        operation="import",
+        tool_name="glomap",
+        image_count=model.num_reg_images(),
+        point_count=len(model.points3D),
+        observation_count=sum(len(p.track.elements) for p in model.points3D.values()),
+        camera_count=len(model.cameras),
+    )
+
+    def import_model():
+        return colmap_io.pycolmap_to_rust_sfmr(
+            model, workspace_dir / "test_17_image", metadata, classify_infinity=False
+        )
+
+    clean = import_model()
+    clean_index = {name: i for i, name in enumerate(clean.image_names)}
+
+    numbers = [10001, 9999, 1018, 10000, 7, 99998, 100000, 12]
+    numbers += [20000 + k for k in range(len(model.images) - len(numbers))]
+    real_name = {}
+    for image_id, number in zip(sorted(model.images), numbers):
+        image = model.images[image_id]
+        directory, _, _ = image.name.rpartition("/")
+        new = f"{directory}/f_{number}.jpg" if directory else f"f_{number}.jpg"
+        real_name[new] = image.name
+        image.name = new
+
+    # The renamed images and their `.sift` files, copied beside the real ones.
+    image_dir = workspace_dir / "test_17_image"
+    for new, old in real_name.items():
+        new_file = new.rpartition("/")[2]
+        old_file = old.rpartition("/")[2]
+        shutil.copy(image_dir / old_file, image_dir / new_file)
+        for sift in image_dir.glob(f"features/*/{old_file}.sift"):
+            shutil.copy(sift, sift.with_name(f"{new_file}.sift"))
+
+    recon = import_model()
+
+    names = list(recon.image_names)
+    assert [int(n.rpartition("/")[2][2:-4]) for n in names] == sorted(numbers)
+    assert names != sorted(names)
+    quaternions = np.asarray(recon.quaternions_wxyz)
+    translations = np.asarray(recon.translations)
+    for i, name in enumerate(names):
+        j = clean_index[real_name[name]]
+        np.testing.assert_array_equal(quaternions[i], clean.quaternions_wxyz[j])
+        np.testing.assert_array_equal(translations[i], clean.translations[j])

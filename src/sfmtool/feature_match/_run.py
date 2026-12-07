@@ -20,6 +20,7 @@ import click
 import numpy as np
 
 from .._sfmr_naming import _generate_image_descriptor
+from ..workspace import image_name_order
 from ._db_populate import (
     _compute_descriptor_distances,
     _fill_sift_hashes,
@@ -81,11 +82,10 @@ def _run_matching(
         image_names.append(rel)
 
     if matching_method == "cluster":
-        # Sort images lexicographically by workspace-relative name so the
-        # cluster corpus order matches the order every `.matches` reader uses,
-        # and image indices stay comparable with any pairwise file derived
-        # from this one.
-        order = sorted(range(len(image_names)), key=lambda i: image_names[i])
+        # Put the images in the image name order, the order of the images of
+        # every `.matches` file `sfm match` writes, so image indices stay
+        # comparable with any pairwise file derived from this one.
+        order = image_name_order(image_names)
         image_names = [image_names[i] for i in order]
         image_paths = [image_paths[i] for i in order]
         sift_paths = [sift_paths[i] for i in order]
@@ -158,11 +158,7 @@ def _run_matching(
         if matching_method == "exhaustive":
             pycolmap.match_exhaustive(db_path)
         elif matching_method == "sequential":
-            pairing_options = pycolmap.SequentialPairingOptions(
-                overlap=sequential_overlap,
-                quadratic_overlap=True,
-            )
-            pycolmap.match_sequential(db_path, pairing_options=pairing_options)
+            _match_sequential(db_path, Path(tmpdir), sequential_overlap)
         elif matching_method == "flow":
             _run_flow_matching(
                 image_paths,
@@ -183,7 +179,7 @@ def _run_matching(
 
         matches_data = read_colmap_db_matches(str(db_path), include_tvg=True)
 
-    # The Rust reader sorts images lexicographically from the DB.
+    # The Rust reader puts the images from the DB in the image name order.
     # Re-derive image_names, sift_paths, and image_paths in that order.
     rust_image_names = matches_data["image_names"]
     name_to_sift = {name: sp for name, sp in zip(image_names, sift_paths)}
@@ -421,6 +417,62 @@ def _generate_output_path(
     return base_dir / filename
 
 
+def _match_sequential(db_path: Path, work_dir: Path, overlap: int) -> None:
+    """Match the sequential image pairs of the database at `db_path`, with
+    the frames in the image name order, and verify them.
+
+    The pairs are `sequential_image_pairs` of the database's frames, a rig
+    frame holding one image per sensor and every other image its own frame,
+    with quadratic overlap: the pairs COLMAP's sequential matcher makes, over
+    the image name order rather than its plain name order, which pairs
+    `frame_10000.jpg` beside `frame_1018.jpg`. COLMAP matches and verifies
+    them from a pair list written to `work_dir`, with its default options.
+
+    COLMAP reads that list as two names to a line separated by a space, and
+    skips a line whose names it does not hold, so while it runs each image
+    is named by its ID, and its own name is put back after.
+    """
+    import pycolmap
+
+    from ..matching import sequential_image_pairs
+
+    with pycolmap.Database.open(db_path) as db:
+        images = db.read_all_images()
+
+    names = [img.name for img in images]
+    # Each image's frame, an image of no frame being its own; the frames in
+    # the order of their first image in the image name order.
+    invalid_frame_id = 0xFFFFFFFF
+    frames: dict[object, list[int]] = {}
+    for i in image_name_order(names):
+        frame_id = images[i].frame_id
+        key = ("image", i) if frame_id == invalid_frame_id else ("frame", frame_id)
+        frames.setdefault(key, []).append(i)
+
+    pairs = sequential_image_pairs(
+        list(frames.values()), overlap=overlap, quadratic_overlap=True
+    )
+    id_names = [f"image-{img.image_id}" for img in images]
+    pairs_path = work_dir / "sequential_pairs.txt"
+    with open(pairs_path, "w", encoding="utf-8") as f:
+        for a, b in pairs:
+            f.write(f"{id_names[a]} {id_names[b]}\n")
+
+    def name_images(new_names):
+        with pycolmap.Database.open(db_path) as db:
+            for image, name in zip(images, new_names):
+                image.name = name
+                db.update_image(image)
+
+    name_images(id_names)
+    try:
+        pairing_options = pycolmap.ImportedPairingOptions()
+        pairing_options.match_list_path = str(pairs_path)
+        pycolmap.match_image_pairs(db_path, pairing_options=pairing_options)
+    finally:
+        name_images(names)
+
+
 def _run_flow_matching(
     image_paths: list[Path],
     sift_paths: list[Path],
@@ -437,8 +489,10 @@ def _run_flow_matching(
     correspondences via advection + descriptor filtering, writes matches
     to the database, and runs geometric verification via pycolmap.
 
-    The sequence is ordered by workspace-relative path (lexicographic), not by
-    the order of `image_paths`, which follows the directory listing.
+    The sequence is in the image name order of the workspace-relative names
+    (`sfmtool.workspace.image_name_order`), so frames keep their sequence when
+    their numbers outgrow their zero padding, and not in the order of
+    `image_paths`, which follows the directory listing.
     """
     import pycolmap
 
@@ -447,7 +501,7 @@ def _run_flow_matching(
     image_names = [
         os.path.relpath(p, workspace_dir).replace("\\", "/") for p in image_paths
     ]
-    order = sorted(range(len(image_paths)), key=lambda i: image_names[i])
+    order = image_name_order(image_names)
     image_paths = [image_paths[i] for i in order]
     sift_paths = [sift_paths[i] for i in order]
 

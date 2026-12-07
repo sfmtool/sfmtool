@@ -12,7 +12,9 @@
 //! this crate owns only the container primitives they share, and the
 //! `workspace` metadata object with the rule a reader finds that workspace by
 //! ([`resolve_workspace_dir`]), and the rule an image name obeys
-//! ([`validate_image_name`]), which the formats that store image names share.
+//! ([`validate_image_name`]), which the formats that store image names share,
+//! with the image name order ([`compare_image_names`]) that every list of
+//! image names sorted by name is in.
 //!
 //! See `specs/formats/archive-container.md` for the container contract and
 //! `specs/formats/archive-io-crate.md` for this crate's interface.
@@ -36,7 +38,10 @@ use zip::{ZipArchive, ZipWriter};
 mod image_name;
 mod workspace;
 
-pub use image_name::{validate_image_name, validate_image_names};
+pub use image_name::{
+    compare_image_names, file_number_span, image_name_order, validate_image_name,
+    validate_image_names,
+};
 pub use workspace::{find_workspace_for_path, resolve_workspace_dir, WORKSPACE_MARKER};
 
 /// Workspace contents configuration embedded in archive metadata.

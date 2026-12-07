@@ -35,8 +35,10 @@ struct PairMatches {
 /// Read matches and two-view geometries from a COLMAP database.
 ///
 /// Reads the `images`, `cameras` and `keypoints` tables to establish the
-/// image list, each image's dimensions (its camera's `width` and `height`) and
-/// the feature counts, then reads the `matches` table for candidate matches
+/// image list, in the image name order
+/// ([`sfmtool_archive_io::compare_image_names`]) whatever the database IDs,
+/// each image's dimensions (its camera's `width` and `height`) and the
+/// feature counts, then reads the `matches` table for candidate matches
 /// and optionally the `two_view_geometries` table. An image whose camera the
 /// `cameras` table does not hold, or holds with a width or height outside
 /// `u32`, is an error.
@@ -54,18 +56,23 @@ pub fn read_colmap_db_matches(
 ) -> Result<MatchesData, ColmapDbError> {
     let conn = Connection::open(db_path)?;
 
-    // Read images, sorted by name (lexicographic, matching .matches spec
-    // recommendation), with their cameras' dimensions.
+    // Read images with their cameras' dimensions, then put them in the image
+    // name order, the order a `.matches` file lists its images in.
     let mut img_stmt = conn.prepare(
         "SELECT images.image_id, images.name, cameras.width, cameras.height FROM images \
-         LEFT JOIN cameras ON images.camera_id = cameras.camera_id ORDER BY images.name",
+         LEFT JOIN cameras ON images.camera_id = cameras.camera_id ORDER BY images.image_id",
     )?;
     type ImageRow = (i64, String, Option<i64>, Option<i64>);
-    let image_rows: Vec<ImageRow> = img_stmt
+    let read_rows: Vec<ImageRow> = img_stmt
         .query_map([], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
+    let names: Vec<&str> = read_rows.iter().map(|row| row.1.as_str()).collect();
+    let image_rows: Vec<ImageRow> = sfmtool_archive_io::image_name_order(&names)
+        .into_iter()
+        .map(|i| read_rows[i].clone())
+        .collect();
 
     let image_count = image_rows.len();
     let image_names: Vec<String> = image_rows

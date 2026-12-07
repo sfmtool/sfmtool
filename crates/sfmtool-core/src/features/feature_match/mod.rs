@@ -4,12 +4,14 @@
 //! Feature matching algorithms.
 //!
 //! This module provides descriptor distance computation, best-match
-//! search, and sort-and-sweep matching for SIFT features.
+//! search, and sort-and-sweep matching for SIFT features, and the image
+//! pairs sequential matching matches ([`sequential_image_pairs`]).
 
 pub mod descriptor;
 mod gather;
 pub mod geometric_filter;
 pub mod polar;
+pub mod sequential;
 pub mod sweep;
 mod window;
 
@@ -24,6 +26,7 @@ pub use geometric_filter::{
     two_stage_geometric_filter, CameraParams, GeometricFilterConfig, StereoPairGeometry,
 };
 pub use polar::{polar_mutual_best_match, polar_mutual_best_match_geometric};
+pub use sequential::{sequential_image_pairs, SequentialPairsOptions};
 pub use sweep::{
     match_one_way_sweep, match_one_way_sweep_geometric, mutual_best_match_sweep,
     mutual_best_match_sweep_geometric,

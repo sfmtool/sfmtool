@@ -4981,6 +4981,7 @@ dependencies = [
  "ndarray",
  "rusqlite",
  "serde_json",
+ "sfmtool-archive-io",
  "sfmtool-matches-format",
  "sfmtool-sfmr-format",
  "tempfile",

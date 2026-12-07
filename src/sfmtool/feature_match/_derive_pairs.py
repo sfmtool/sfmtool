@@ -89,8 +89,8 @@ def _run_derive_pairs(
         click.echo("Reading matches from database...")
         matches_data = read_colmap_db_matches(str(db_path), include_tvg=True)
 
-    # The Rust reader sorts images lexicographically from the DB; resolve the
-    # per-image files in that order so every array stays parallel.
+    # The Rust reader puts the images from the DB in the image name order;
+    # resolve the per-image files in that order so every array stays parallel.
     image_names = list(matches_data["image_names"])
     ws_contents = dict(source_meta["workspace"].get("contents", {}))
     image_paths, sift_paths = resolve_image_and_sift_paths(

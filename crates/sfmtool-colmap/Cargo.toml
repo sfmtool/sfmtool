@@ -10,6 +10,7 @@ license = "Apache-2.0"
 description = "COLMAP format interoperability for sfmr reconstructions"
 
 [dependencies]
+sfmtool-archive-io = { path = "../sfmtool-archive-io" }
 sfmtool-sfmr-format = { path = "../sfmtool-sfmr-format" }
 sfmtool-matches-format = { path = "../sfmtool-matches-format" }
 ndarray = "0.17"

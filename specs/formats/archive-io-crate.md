@@ -34,8 +34,11 @@ one JSON text rather than an archive and uses `validate_image_name`,
 calls `format_hash` so it spells a digest the way the files do, and both
 `sfmtool-core` and `sfm-explorer` call `parse_hash_bytes` to compare a `.sift`
 file's recorded digests with the 16-byte digest columns of a `.sfmr` or `.kdf`
-file. There are no
-Python bindings: Python reaches these bytes through each format's own binding.
+file. `sfmtool-colmap` uses the [image name order](#image-name-order), and
+`sfmtool-core` re-exports it and `find_workspace_for_path` from
+`sfmtool_core::workspace`, which is how the `sfmtool.workspace` bindings reach
+them. There are no other Python bindings: Python reaches these bytes through
+each format's own binding.
 
 The zstd level is passed in by each format's writer: `write_sift`,
 `write_matches` and `write_camrig` take it as an argument, `.sfmr` carries it on
@@ -66,6 +69,12 @@ pub fn find_workspace_for_path(path: &Path) -> Option<PathBuf>;  // the upward s
 // and the first refused name of a list with its index.
 pub fn validate_image_name(name: &str) -> Result<(), String>;
 pub fn validate_image_names<S: AsRef<str>>(names: &[S]) -> Result<(), String>;
+
+// The image name order (src/image_name.rs): the byte range of a file name's
+// number, two names compared, and the indexes of a list in the order.
+pub fn file_number_span(file_name: &str) -> Option<Range<usize>>;
+pub fn compare_image_names(a: &str, b: &str) -> Ordering;
+pub fn image_name_order<S: AsRef<str>>(names: &[S]) -> Vec<usize>;
 
 // Whole-file content identity: push section digests in format-defined order.
 pub struct SectionDigests { /* streaming XXH128 hasher */ }
@@ -260,6 +269,62 @@ builds and nearly every one a caller does, and copy only the others, so a
 standard-layout write costs nothing extra. They are here because the `.sift`,
 `.sfmr`, `.matches` and `.camrig` writers all need them.
 
+### Image name order
+
+The **image name order** is the order of every list of image names that sfmtool
+sorts by name and then indexes: the images of a reconstruction read from a
+COLMAP binary model or a `pycolmap.Reconstruction`, the images of a `.matches`
+file read from a COLMAP database, written by `sfm match --cluster` or by
+`sfm match --merge`, the sequence `sfm match --flow` runs along, the
+neighbours `sfm match --sequential` pairs, and the frame numbers `sfm pano2rig`
+gives panoramas. It keeps a video's frames in sequence when their numbers
+outgrow the zero padding of their names, which plain name order does not:
+`frame_9999.jpg`, `frame_10000.jpg` and `frame_10166.jpg` come in that order,
+where plain order puts `frame_10000.jpg` and `frame_10166.jpg` before
+`frame_1018.jpg` and `frame_9999.jpg`.
+
+`compare_image_names` compares two names and `image_name_order` returns the
+indexes of a list of names in the order, as `argsort` does. A name splits into
+three parts at its **file number**, the digits `file_number_span` finds in its
+last `/`-separated component: the **prefix** before the number, the directories
+included, the number, and the **suffix** after it. Names compare by prefix, then
+by the number's value, then by suffix, and the names those leave equal, such as
+`f_01.jpg` and `f_1.jpg`, by the whole name. A name with no file number is its
+own prefix, with no number and an empty suffix. Text compares by Unicode code
+point, which is the byte order of UTF-8 and the order of Python's `str`
+comparison. So:
+
+- the images of one directory stay together, the directories in their plain
+  order, since the prefix holds the directory;
+- names without a number keep their plain order among themselves;
+- a name with no number comes before every numbered name whose prefix equals it
+  (`f_` before `f_1.jpg`);
+- the order is total and deterministic, since the last part compared is the
+  whole name: two names compare equal only when they are the same name.
+
+The order compares whole keys, never plain order for some pairs and number
+order for others: a comparison that mixed them would not be transitive
+(`f_9.jpg` before `f_10.jpg` by number, `f_10.jpg` before `f_5x.jpg` and
+`f_5x.jpg` before `f_9.jpg` by plain order).
+
+**The file number** is the ASCII digits at the end of the name's stem, either in
+parentheses or directly before the end of the stem; parenthesized digits take
+precedence, so `file123(456).jpg` has the number `456`. The stem is the name up
+to its last `.`, or the whole name when it has no `.` or holds only dots before
+its last one (`.hidden`), as Python's `PurePath.stem` takes it. A stem that
+ends in `)` has a number only when it ends in `(`, digits and `)`, and a stem
+that ends in anything else but a digit has none. It is the number every
+command that selects images by number reads, through the `sfmtool.workspace`
+bindings `number_from_filename` and `file_number_span`, so the order and `-r`
+agree on which digits are a file's number.
+
+No reader checks that a file's image names are in this order, and no format
+requires it: a file lists its images in whatever order its writer chose, and a
+file written in plain name order reads as it did. The order is here, beside the
+image-name rule, because the two COLMAP readers in `sfmtool-colmap` need
+it and that crate depends on no crate above this one; `sfmtool-core`
+re-exports it for the bindings.
+
 ### Reading a whole archive
 
 A read that consumes most of a file goes through `DecodedEntries` instead of
@@ -431,7 +496,12 @@ gives the image-name rule names it must accept (spaces, non-ASCII characters, a
 deep path, colons after the start, components such as `...` and `x.`) and each
 form it must refuse, with a fragment of the reason each refusal must give, and
 pins the whole error `validate_image_names` gives for the first refused name of
-a list.
+a list. The same file gives `file_number_span` each kind of name the file
+number rule reads a number from or refuses one for, sorts frames past their
+zero padding, names in several directories and names without numbers with
+`image_name_order`, and checks that `compare_image_names` is antisymmetric,
+equal only for the same name and transitive over a set that mixes numbered
+and unnumbered names, `f_5x.jpg` among them.
 
 Two properties get dedicated tests because everything above rests on them:
 `write_binary_entry_hashed` must produce the same digest as hashing the two

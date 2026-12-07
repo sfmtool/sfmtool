@@ -327,7 +327,7 @@ def _plant_break_at_10_11(recon, rotate_deg=90.0):
     points; a solve that put them in inconsistent places does not tie them
     together, so the shared points are removed too.
     """
-    from sfmtool._filenames import number_from_filename
+    from sfmtool.workspace import number_from_filename
     from sfmtool.geometry import RotQuaternion, Se3Transform
 
     names = recon.image_names

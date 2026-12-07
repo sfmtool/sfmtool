@@ -40,7 +40,8 @@ from typing import TYPE_CHECKING
 
 import click
 
-from .._filenames import has_extension, number_from_filename
+from .._filenames import has_extension
+from ..workspace import number_from_filename
 
 if TYPE_CHECKING:
     from .._sfmtool.workspace import NamedImageLists, NamedImageListSlice

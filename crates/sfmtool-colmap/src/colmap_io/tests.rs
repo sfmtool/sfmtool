@@ -131,16 +131,17 @@ fn test_round_trip() {
 }
 
 #[test]
-fn test_unsorted_image_names() {
-    // Write images in non-alphabetical order (C, A, B) and verify
-    // that read sorts them to (A, B, C) with tracks remapped correctly.
+fn images_are_read_in_the_image_name_order() {
+    // Write images C, A, B, frames whose numbers outgrow their zero padding,
+    // and check that read puts them in the image name order A, B, C, with
+    // tracks remapped. Plain name order would leave them C, A, B.
     let cameras = vec![make_pinhole_camera(640, 480, 500.0, 500.0, 320.0, 240.0)];
 
     // Written in order C, A, B
     let image_names = vec![
-        "img_C.jpg".to_string(),
-        "img_A.jpg".to_string(),
-        "img_B.jpg".to_string(),
+        "f_10000.jpg".to_string(),
+        "f_1018.jpg".to_string(),
+        "f_9999.jpg".to_string(),
     ];
     let camera_indexes = vec![0u32, 0, 0];
     let quaternions_wxyz = vec![
@@ -191,7 +192,7 @@ fn test_unsorted_image_names() {
     // After sorting: A=0, B=1, C=2
     assert_eq!(
         recon.image_names,
-        vec!["img_A.jpg", "img_B.jpg", "img_C.jpg"]
+        vec!["f_1018.jpg", "f_9999.jpg", "f_10000.jpg"]
     );
 
     // Verify poses are remapped: A had quat [0.9,...], B had [0.8,...], C had [1.0,...]
