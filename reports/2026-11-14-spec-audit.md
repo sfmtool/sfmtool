@@ -39,8 +39,10 @@ nothing (`image-warping.md`, "pose derivation stays in the Python wrapper").
 Corpus-wide there are 84 standing specs with a `Non-goals` heading and 16 with
 deferral language ("not yet implemented", "future work", "deferred", …).
 
-`reports/2026-10-09-spec-audit.md` stays: it holds the only readings of the
-specs this run skipped. Its open format findings are re-measured below.
+`reports/2026-10-09-spec-audit.md` was retired on 2026-12-07. Its open format
+findings are re-measured below; its other open findings that still hold, and
+the list of specs it and the earlier audits read, are in
+[§ "Carried from the 2026-10-09 audit"](#carried-from-the-2026-10-09-audit).
 
 ## Mechanical findings
 
@@ -452,6 +454,133 @@ command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
 **What it does:** Holds the static web viewer (`index.html`, `web-export.js`) and its Python code in `__init__.py`.
 **Why it matters:** user-facing through `sfm web-export`. It is specified by `web-export-command.md`, but its package shape fits none of the four STANDARDS.md shapes (see the STANDARDS section).
 **Recommendation:** acceptable as specced; settle the shape question.
+
+## Carried from the 2026-10-09 audit
+
+`reports/2026-10-09-spec-audit.md` (checked at `13c1578e`, #892) was retired on
+2026-12-07: its substantive findings were resolved, the ones left were mostly
+mannered prose, work-order residue, third copies and API-block omissions, and
+the code had moved a long way since (#1082 deleted the photometric normal
+search, `.sfmr` versions 1–15 are no longer read). Each item below was checked
+again against `main` at `f37d87ec` (#1493) and still holds. Its open `.sfmr`
+format findings (the library API names in § `reference_observations`, the
+command lists, "the sampler rule") are already tracked in check 6 above and
+Top priority 2, and the `PiecewiseParams` → `PiecewiseOptions` and
+`CellPlaneParams` → `CellPlaneOptions` renames in
+`reports/2026-11-13-hygiene-audit.md` § "Convert the remaining `mod.rs` files
+and rename the settings structs", so neither is repeated here.
+
+Dropped because they no longer hold: the GLOSSARY count of legacy settings
+structs (it now says 25 `*Params` and 2 `*Config`, which matches the 27 public
+ones in `sfmtool-core` besides `CameraParams`), and the "661 tracks" figure in
+`reference-view.md`, which the spec now labels as measured on the previous rule
+of gates (the `without_any` fallback no longer exists in the code).
+
+- **`inlier_fraction_of` is written twice, beside a public third copy.**
+  `crates/sfmtool-core/src/geometry/pose_verification.rs:175` and
+  `geometry/reconstruction_growth.rs:212` each define the same private
+  function (fraction of observations within `INLIER_PX` under `(r, t)`), and
+  `geometry/reprojection.rs:100` has the public `inlier_fraction` over a
+  residual array. Make one `pub(crate)` helper beside
+  `reprojection::inlier_fraction` and have both modules call it. (update code)
+- **The descriptor-matching bindings name the geometric filter's settings two
+  ways.** `match_image_pair` and `match_image_pairs_batch`
+  (`crates/sfmtool-py/src/matching/image.rs:34–35`, `:174–175`) take
+  `max_angle_difference`, `min_triangulation_angle`,
+  `geometric_size_ratio_min` / `_max`, default `None`, and apply the filter
+  only when all four are given; the `_geometric` sweep bindings
+  (`matching/sweep.rs:159`, `:352`, `:430`) take `max_angle_diff`,
+  `min_tri_angle`, `size_ratio_min` / `_max` with numeric defaults.
+  `descriptor-matching.md` gives only the long names. Align the keywords (a
+  public Python rename) or document both. (needs decision)
+- **`sfm undistort` never passes `progress_callback`.**
+  `undistort_reconstruction_images` takes it (`src/sfmtool/_undistort_images.py:242`,
+  called at `:351` and `:531`), but `_commands/undistort.py:109` does not pass
+  one and no other caller does. Either the command reports progress through it
+  or the parameter goes. (update code)
+- **A stray `tracks/reference_observations` entry is not reported.** With the
+  patch frame off, the reader (`crates/sfmtool-sfmr-format/src/read.rs:1110`)
+  and the verifier (`verify.rs:1282–1293`) skip the entry, so a file that has
+  one anyway passes, with the entry outside every hash. `.matches` reports
+  stray entries. Decide whether `.sfmr` should, and say so in
+  `sfmr-file-format.md`. (needs decision)
+- **The array-layout rule for bindings is in no spec.** That every NumPy
+  buffer is read through `to_contiguous!` or `.as_standard_layout()`, because a
+  Fortran-order or negative-stride array is otherwise read transposed or
+  panics, is stated only in the doc comment on the macro
+  (`crates/sfmtool-py/src/lib.rs:57–103`). Add a section to
+  `python-bindings.md` and cut the comment to the contract and a link.
+  (update spec)
+- **"bearing" means two things** (discussion-grade). GLOSSARY (§ "retriangulate"
+  and the point-or-bearing rows) uses *bearing* for a point at infinity;
+  `core/geometry/absolute-pose.md` uses it 19 times for an observed ray
+  direction. Settle the word in GLOSSARY and follow it in the spec.
+
+### Specs read by the 2026-10-09 and earlier audits
+
+Each spec those audits read and that still exists is kept as a heading so the
+`audit-specs` sampler still counts it as audited.
+
+### specs/cli/colmap-interop/from-colmap-bin-command.md
+### specs/cli/colmap-interop/to-colmap-bin-command.md
+### specs/cli/image-feature/match-command.md
+### specs/cli/image-feature/sift-command.md
+### specs/cli/image-processing/flow-command.md
+### specs/cli/image-processing/undistort-command.md
+### specs/cli/reconstruction/inspect-command.md
+### specs/cli/reconstruction/motion-command.md
+### specs/cli/reconstruction/xform/localize-keypoints-command.md
+### specs/cli/reconstruction/xform/refine-normals-command.md
+### specs/core/analysis/cluster-census.md
+### specs/core/bench/editable-track.md
+### specs/core/bench/nearby-tracks.md
+### specs/core/camera/epipolar-curves.md
+### specs/core/camera/ray-grid-projection.md
+### specs/core/camera/refit-camera-intrinsics.md
+### specs/core/camera/sfmtool-pinhole-kernels.md
+### specs/core/features/cluster-covisibility.md
+### specs/core/features/cluster-selection.md
+### specs/core/features/covisibility-selection.md
+### specs/core/features/descriptor-matching.md
+### specs/core/features/flow-based-matching.md
+### specs/core/features/gpu-optical-flow.md
+### specs/core/features/kdf-constellation-query.md
+### specs/core/features/kdf-layout-measurements.md
+### specs/core/features/lazy-kdforest-query.md
+### specs/core/features/optical-flow.md
+### specs/core/features/randomized-kdtree-forest.md
+### specs/core/features/sift.md
+### specs/core/features/track-cluster-matching.md
+### specs/core/geometry/absolute-pose.md
+### specs/core/geometry/affine-factorization.md
+### specs/core/geometry/baseline-direction.md
+### specs/core/geometry/bundle-adjustment.md
+### specs/core/geometry/estimate-intrinsics.md
+### specs/core/geometry/focal-vote.md
+### specs/core/geometry/pose-verification.md
+### specs/core/geometry/relative-pose.md
+### specs/core/geometry/reprojection-residuals.md
+### specs/core/geometry/rotation-init.md
+### specs/core/geometry/rotation-locked-resection.md
+### specs/core/patch/blur-matched-zncc.md
+### specs/core/patch/candidate-track-spawning.md
+### specs/core/patch/cell-plane-normals.md
+### specs/core/patch/cluster-patch-refinement.md
+### specs/core/patch/reference-view.md
+### specs/core/patch/zncc-self-similarity-radius.md
+### specs/formats/archive-container.md
+### specs/formats/camrig-file-format.md
+### specs/formats/kdf-file-format.md
+### specs/formats/matches-file-format.md
+### specs/formats/sfmr-file-format.md
+### specs/formats/sfmtool-camera-models.md
+### specs/formats/sift-file-format.md
+### specs/gui/camera-intrinsics.md
+### specs/gui/mcp-server.md
+### specs/gui/panel-layout.md
+### specs/gui/track-view.md
+### specs/gui/viewport-navigation.md
+### specs/python-bindings.md
 
 ## Top priorities
 
