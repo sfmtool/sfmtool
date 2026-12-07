@@ -13,9 +13,11 @@ the binding follows is that Python does what Rust does: each Python method is
 the Rust method of the same name, and what the binding keeps is what the
 viewer's collector keeps.
 
-No binding takes one yet. Moving the bindings that take a `ProgressCounter`,
-`record_phases=True` or nothing onto it is proposed in
-[drafts/python-progress-amendment.md](drafts/python-progress-amendment.md).
+One binding takes one so far: `sfmtool.analysis.pick_images`
+([core/analysis/pick-images.md § Python bindings](core/analysis/pick-images.md#python-bindings)),
+with `Watch::AtEvents` (§ "How a binding takes it"). Moving the bindings that
+take a `ProgressCounter`, `record_phases=True` or nothing onto it is proposed
+in [drafts/python-progress-amendment.md](drafts/python-progress-amendment.md).
 
 ## Python interface
 

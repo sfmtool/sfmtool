@@ -10,7 +10,6 @@
 //! ``specs/core/analysis/pick-images.md``).
 
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 
 use numpy::ndarray::Ix2;
 use numpy::PyUntypedArrayMethods;
@@ -28,7 +27,6 @@ use sfmtool_core::analysis::pick_images::{
 };
 use sfmtool_core::features::kdforest::KdForestParams;
 use sfmtool_core::features::sift::{BuildSiftFilesError, BuildSiftFilesOptions};
-use sfmtool_core::progress::{Event, Progress};
 use sfmtool_sift_format::{
     read_sift_metadata, read_sift_positions_descriptors, SiftMetadata, DESCRIPTOR_DIM,
 };
@@ -38,10 +36,9 @@ use crate::fileio::sift::PySiftFile;
 use crate::format_errors::{fault_to_py, read_err, Direction, FormatError};
 use crate::geometry::PyCameraIntrinsics;
 use crate::helpers::{serde_to_py, value_err};
+use crate::progress::{PyProgress, Watch};
 use crate::sift::extract::{feature_options_error, feature_options_from_dict};
-use crate::signals::SignalWatch;
 use crate::spatial::kdforest::{extract_u8_2d, resolve_forest_params};
-use crate::ProgressCounter;
 
 /// One frame's features, with the KD-forest over its descriptors built once,
 /// so that a frame matched with several others is indexed once.
@@ -549,7 +546,13 @@ impl PyCaptureSequence {
 ///         ``match_frame_pair``.
 ///     preset, num_trees, leaf_size, max_leaf_checks: Each frame's forest,
 ///         as for ``FrameFeatures``.
-///     progress: A ``ProgressCounter``, set to the number of frames read.
+///     progress: A ``sfmtool.progress.Progress`` the walk reports through:
+///         the phase ``walk``, inside it a phase ``pilot vote`` for each
+///         pilot, which ends with an info message naming the sequence and
+///         saying what the vote found, the count of ``frames`` read after
+///         each wait, and the values ``pairs_matched`` and
+///         ``source_frames_ended``. Cancelling it stops the walk and its
+///         workers.
 ///
 /// Returns:
 ///     The report as a dict of plain values, which ``json.dump`` writes as
@@ -570,15 +573,16 @@ impl PyCaptureSequence {
 ///     ``None``.
 ///
 /// Raises:
-///     The exception a signal handler raised while the walk ran
-///     (``KeyboardInterrupt`` for Ctrl+C), which stops it and its workers.
+///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C) or
+///     ``progress``'s ``on_event`` raised while the walk ran, which stops it
+///     and its workers.
 ///     FileNotFoundError: without feature options, a ``.sift`` file the walk
 ///         is about to read does not exist.
 ///     OSError: a ``.sift`` file that cannot be read, as
 ///         ``sfmtool.fileio.read_sift`` raises it, a folder the ``.sift``
 ///         files go in that cannot be listed, or an image that cannot be
 ///         read or a ``.sift`` file that cannot be written while extracting.
-///     InterruptedError: the walk was cancelled otherwise.
+///     InterruptedError: ``progress`` was cancelled.
 ///     ValueError: an option out of range, invalid or version 1 feature
 ///         options, one of ``feature_options`` and ``feature_prefix_dir``
 ///         without the other, a malformed sequence, a ``sift_path`` that is
@@ -587,7 +591,7 @@ impl PyCaptureSequence {
 ///         size.
 ///
 /// The GIL is released while the walk runs, and taken for each check for a
-/// signal.
+/// signal and, with an ``on_event`` handler, to deliver the events.
 #[allow(rustdoc::invalid_rust_codeblocks)]
 #[pyfunction]
 #[pyo3(signature = (sequences, *, feature_options=None, feature_prefix_dir=None,
@@ -614,7 +618,7 @@ pub fn pick_images<'py>(
     num_trees: Option<usize>,
     leaf_size: Option<usize>,
     max_leaf_checks: Option<usize>,
-    progress: Option<ProgressCounter>,
+    progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Py<PyAny>> {
     let defaults = PickImagesOptions::default();
     let pair = FramePairOptions::default();
@@ -661,31 +665,16 @@ pub fn pick_images<'py>(
     };
     let sequences: Vec<CaptureSequence> = sequences.iter().map(|s| s.get().inner.clone()).collect();
 
-    // Every event, among them each pair matched and every 50 ms of a wait on
-    // the workers, takes the GIL to run Python's signal handlers. One that
-    // raises stops the walk, and its exception is raised in place of the
-    // walk's result.
-    let counter = progress.as_ref().map(ProgressCounter::handle);
-    let watch = SignalWatch::new();
-    let sink = |event: Event<'_>| {
-        if let (
-            Event::Count {
-                done,
-                unit: "frames",
-                ..
-            },
-            Some(counter),
-        ) = (event, &counter)
-        {
-            counter.store(done as usize, Ordering::Relaxed);
-        }
-        watch.check();
-    };
-    let result = py.detach(|| {
-        let progress = Progress::to(&sink).cancelled_by(watch.cancel_flag());
-        core_pick_images(&sequences, &mut *source, &options, &progress)
+    // The walk reports from the thread it runs on, at each wait, each pair
+    // matched and every 50 ms of a wait on the workers, whose own work
+    // reports nothing to it; so with no `on_event`, when it runs on the
+    // calling thread, its events can run Python's signal handlers. A handler
+    // that raises stops the walk and its workers, and its exception is raised
+    // whatever the walk returned.
+    let result = crate::progress::run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_pick_images(&sequences, &mut *source, &options, progress)
     });
-    match watch.finish(result)? {
+    match result? {
         Ok(report) => serde_to_py(py, &report),
         Err(e) => Err(match e {
             PickImagesError::Cancelled => PyInterruptedError::new_err(e.to_string()),

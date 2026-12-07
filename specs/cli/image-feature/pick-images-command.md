@@ -340,10 +340,23 @@ A frame whose `.sift` file was written in the run counts as **extracted** in
 the report and the JSON file, and one read from a file already up to date as
 **reused**: with the `sfmtool` tool from the report's `frames_extracted`, and
 with another tool from whether the file's modification time changed in the
-extraction made first. Every 10 seconds of the walk the command prints how many
-frames have been read so far, from the `ProgressCounter`
-([py_progress.rs](../../../crates/sfmtool-py/src/py_progress.rs)) that
-`pick_images` sets to the number of frames read. Ctrl+C stops the run and its
+extraction made first.
+
+**While the walk runs.** The command passes `pick_images` a
+`sfmtool.progress.Progress` ([python-progress.md](../../python-progress.md))
+whose `on_event` handler, `walk_event_echo` in
+[`_pick_images.py`](../../../src/sfmtool/_pick_images.py), prints what the
+walk reports as it arrives, on standard output, as the rest of the report is
+printed. It prints each message as it arrives, indented by two spaces, a
+warning after `warning: `; the walk's one message is each pilot vote's,
+which says what the vote found as it finishes
+([Cameras](#cameras)). At the first event 10 seconds after the walk starts,
+and at the first after each further 10 seconds, it prints how many frames
+have been read so far, from the walk's counts of `frames`; the walk reports
+an event after each wait and each pair it matches, and every 50 ms while it
+waits on the extraction workers, so the line comes about every 10 seconds.
+It ignores the rest: the phases `walk` and `pilot vote` and the values
+`pairs_matched` and `source_frames_ended`. Ctrl+C stops the run and its
 workers, as
 [core/analysis/pick-images.md § Python bindings](../../core/analysis/pick-images.md#python-bindings)
 describes.
@@ -569,6 +582,7 @@ Given 1 path(s), 6120 image file(s) in 1 sequence:
     Local density term camera: a pilot focal vote on its first 30 chosen frames, as no .camrig covers its frames
 Result will be saved to named image list 'walk1'
 
+  pilot vote on frames/walk1_%04d.jpg: pinhole camera, focal 1222.3 px, pool spread 0.124, from 30 frames; the local density term measures with it
   ... 675 frames read so far
   ... 1367 frames read so far
 Walk: target step 10% (band 7-13%), match floor 600
@@ -610,10 +624,16 @@ none, `as no .camrig covers its frames` or `as /captures/a.camrig covers only
     Local density term camera: the camera of /captures/kp/rig/kp.camrig, sensor cam_a/%04d.jpg
 ```
 
-The camera line says what the walk will try. Whether it used the camera, and
-the focal the pilot vote found, are in the term's line after the walk, the
-only place the vote's result is printed: while the walk runs, the binding
-reports only the count of frames read.
+The camera line says what the walk will try. A sequence that runs a pilot
+vote gets a line when the vote finishes, while the walk goes on, before the
+lines of frames read that come after it: the message the walk reports, naming
+the sequence by its pattern and giving the vote's camera model, focal, pool
+spread and frames voted on, and whether the local density term measures with
+the camera, or why not
+([core/analysis/pick-images.md § The pilot vote](../../core/analysis/pick-images.md#the-pilot-vote)).
+With several sequences each pilot's line names its own. Whether the walk used
+the camera, and the focal the pilot vote found, are also in the term's line
+after the walk, worded by the command from the report.
 
 The result's line, unindented after the sequences since it is the command's
 output and not a setting of the workspace, reads `Result will be saved to
@@ -889,14 +909,18 @@ or not a number, refused naming the option; a run with no `.camrig` on the
 pan, whose pilot vote reaches no consensus, and whose term is off saying so;
 seattle_backyard's photographs with no `.camrig`, in a workspace that keeps
 1600 features a frame, more than the 1500 the vote takes of each, whose pilot
-vote's pinhole camera the walk measures with, reported in the term's line, the
-pilot's line and the JSON, with nothing new in the workspace but `.sift` files,
+vote's pinhole camera the walk measures with, reported in the message printed
+while the walk runs, before the walk's section, the term's line, the pilot's
+line and the JSON, with nothing new in the workspace but `.sift` files,
 the list and the report, and with `--max-density-gain 1` on three of them no pilot;
 the seoul_bull photographs, whose pilot vote's pool spread is above 0.35; two
-photographs, too few for a vote; a `.camrig` rig covering some of the input
+photographs, too few for a vote, each with its message printed once before
+the walk's section, as is the pan's vote with no consensus in the JSON report
+test; a `.camrig` rig covering some of the input
 files, walked as its rig sequence beside an ordinary sequence of the others,
 the starting status naming the pilot vote for the ordinary sequence, the
 `.camrig`'s camera for the rig and then the list the result will be saved to,
+one pilot message, naming the ordinary sequence,
 a list `resolve_camrig_for_solve` takes as the rig at its chosen frames beside
 the other chosen images; two `.camrig` rigs, each its own sequence; a match
 floor too large for the binding, refused naming the option, and one below 1,
@@ -944,8 +968,11 @@ and the report's walk section: its heading, the frames chosen and read, the swap
 at the next frame among them, a run of the motion table whose steps
 match nothing, the local density term's line, on and for each reason it is
 off, and its table of steps, a step not measured among them, and the pilot
-vote's text for a fisheye verdict, confirmed and not, and the time
-breakdown's lines: their labels, indents and seconds in one column, an SDR
+vote's text for a fisheye verdict, confirmed and not; the walk's events
+printed as they arrive, each message at once and a warning marked as one,
+and the frames read at the first event after each 10 seconds, from the
+counts of `frames` alone, once after a quiet stretch of several intervals;
+and the time breakdown's lines: their labels, indents and seconds in one column, an SDR
 and an HDR video, the binding call's rest, the lines on other threads, and
 with another tool and no pilot vote no video, pilot or other-threads line.
 

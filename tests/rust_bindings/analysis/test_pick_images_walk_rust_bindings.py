@@ -11,6 +11,7 @@ import functools
 import json
 import shutil
 import signal
+import sys
 import threading
 import time
 import weakref
@@ -19,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sfmtool import ProgressCounter, init_workspace, load_workspace_config
+from sfmtool import init_workspace, load_workspace_config
 from sfmtool.analysis import (
     CaptureFrame,
     CaptureImage,
@@ -29,6 +30,7 @@ from sfmtool.analysis import (
 from sfmtool.fileio import read_sift, write_sift
 from ...conftest import rewrite_sift_as_version_1
 from sfmtool.geometry import CameraIntrinsics
+from sfmtool.progress import Event, Progress
 from sfmtool.sift import build_sift_files
 
 WIDTH, HEIGHT, FOCAL = 640, 480, 500.0
@@ -124,10 +126,20 @@ def _read(report: dict) -> list[int]:
     return [f["id"]["frame"] for f in report["frames"]]
 
 
+def _frames_read(progress: Progress) -> int:
+    """How many frames the walk under `progress` has read so far: the newest
+    count, since the walk reports counts of frames alone."""
+    count = progress.collected().count()
+    if count is None:
+        return 0
+    assert count.unit == "frames"
+    return count.done
+
+
 def test_a_steady_video_is_walked_from_files_that_exist(steady: _Capture):
     capture = steady
-    counter = ProgressCounter()
-    report = pick_images([capture.sequence], progress=counter, pilot_vote=False)
+    progress = Progress()
+    report = pick_images([capture.sequence], progress=progress, pilot_vote=False)
     walk = report["sequences"][0]
     chosen = walk["chosen"]
     assert chosen[0] == 0 and chosen[-1] == 149
@@ -156,7 +168,10 @@ def test_a_steady_video_is_walked_from_files_that_exist(steady: _Capture):
     assert walk["swaps"] == [] and walk["pilot_vote"] is None
     read = _read(report)
     assert len(set(read)) == len(read) == walk["frames_read"] < 150
-    assert counter.value == len(read)
+    # The walk reports the frames read, inside its phase `walk`; with the
+    # pilot off it opens no other.
+    assert _frames_read(progress) == len(read)
+    assert [p.name for p in progress.collected().phases()] == ["walk"]
     # Nothing was extracted: the files were there.
     assert report["frames_extracted"] == [False] * len(read)
     assert report["frames_extracted_unread"] == 0
@@ -280,26 +295,130 @@ def test_the_source_options_are_checked(tmp_path: Path):
     assert not capture.folder.exists()
 
 
-def test_a_signal_while_the_walk_runs_stops_it(steady: _Capture):
+@pytest.mark.parametrize(
+    "on_event", [None, lambda event: None], ids=["no-handler", "handler"]
+)
+def test_a_signal_while_the_walk_runs_stops_it(steady: _Capture, on_event):
     """Ctrl+C while the walk matches, with the GIL released, raises
-    ``KeyboardInterrupt`` from the walk."""
+    ``KeyboardInterrupt`` from the walk: under a ``Progress`` with no handler,
+    where the walk runs on the calling thread and runs the signal handlers at
+    its events, and under one with a handler, where it runs on a thread of its
+    own and the calling thread runs them while it waits."""
     capture = steady
-    counter = ProgressCounter()
+    progress = Progress(on_event=on_event)
 
     def interrupt():
         # The walk's 150 frames take far longer to read and match than
         # reading the first frame does.
         deadline = time.monotonic() + 60
-        while counter.value == 0 and time.monotonic() < deadline:
+        while _frames_read(progress) == 0 and time.monotonic() < deadline:
             time.sleep(0.001)
         _thread.interrupt_main()
 
     thread = threading.Thread(target=interrupt)
     thread.start()
     with pytest.raises(KeyboardInterrupt):
-        pick_images([capture.sequence], progress=counter)
+        pick_images([capture.sequence], progress=progress)
     thread.join()
-    assert 0 < counter.value < 150
+    assert 0 < _frames_read(progress) < 150
+
+
+def test_a_signal_while_the_walk_runs_with_no_progress_stops_it(steady: _Capture):
+    """Ctrl+C while the walk runs with no ``Progress`` raises
+    ``KeyboardInterrupt`` from the walk, whose events run the signal handlers.
+    The SIGINT is set pending from C as the profile hook returns into the
+    call of ``pick_images``, as in the test below, so its handler first runs
+    at the walk's first event; the hook sees the call end with an exception
+    rather than return."""
+    set_interrupt = ctypes.pythonapi.PyErr_SetInterruptEx
+    set_interrupt.argtypes = [ctypes.c_int, ctypes.py_object]
+    set_interrupt.restype = ctypes.c_int
+    rearm = functools.partial(set_interrupt, signal.SIGINT)
+    ended = []
+
+    def profile(frame, event, arg):
+        if getattr(arg, "__name__", None) != "pick_images":
+            return
+        if event in ("c_return", "c_exception"):
+            ended.append(event)
+        elif event == "c_call":
+            token = _Token()
+            ref = weakref.ref(token, rearm)  # noqa: F841
+            del token
+
+    sys.setprofile(profile)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            pick_images([steady.sequence])
+    finally:
+        sys.setprofile(None)
+    assert ended == ["c_exception"]
+
+
+def test_cancelling_the_progress_stops_the_walk(steady: _Capture):
+    """``Progress.cancel()`` from ``on_event`` stops the walk, which raises
+    ``InterruptedError``."""
+    progress = None
+
+    def on_event(event):
+        if isinstance(event, Event.Count):
+            progress.cancel()
+
+    progress = Progress(on_event=on_event)
+    with pytest.raises(InterruptedError):
+        pick_images([steady.sequence], progress=progress, pilot_vote=False)
+    assert 0 < _frames_read(progress) < 150
+
+
+def test_the_pilot_vote_is_a_phase_that_ends_with_its_message(steady: _Capture):
+    """The walk's events reach ``on_event`` on the calling thread as it runs: a
+    pilot opens the phase ``pilot vote`` inside ``walk`` and ends it with an
+    info message naming the sequence, which arrives before the walk ends; the
+    phase log keeps the message under the phase. A sequence given a camera
+    runs no pilot."""
+    short = CaptureSequence(["f_%d.jpg"], steady.sequence.frames[:8])
+    events = []
+    threads = set()
+
+    def on_event(event):
+        threads.add(threading.get_ident())
+        events.append(event)
+
+    progress = Progress(on_event=on_event)
+    report = pick_images([short], progress=progress)
+    assert report["sequences"][0]["pilot_vote"] is not None
+    assert threads == {threading.get_ident()}
+    said = [
+        (type(e).__name__, getattr(e, "phase", None), getattr(e, "text", None))
+        for e in events
+        if isinstance(e, (Event.Enter, Event.Leave, Event.Message))
+    ]
+    (message,) = [text for kind, _, text in said if kind == "Message"]
+    assert message.startswith("pilot vote on f_%d.jpg: ")
+    assert said == [
+        ("Enter", "walk", None),
+        ("Enter", "pilot vote", None),
+        ("Message", None, message),
+        ("Leave", "pilot vote", None),
+        ("Leave", "walk", None),
+    ]
+    (info,) = [e for e in events if isinstance(e, Event.Message)]
+    assert (info.level, info.depth) == ("info", 2)
+    # The frames read are counted as the walk goes, the last count all of
+    # them.
+    counts = [e.done for e in events if isinstance(e, Event.Count)]
+    assert counts == sorted(counts) and counts[-1] == len(report["frames"])
+    phases = progress.collected().phases()
+    assert [(p.name, p.depth) for p in phases] == [("walk", 0), ("pilot vote", 1)]
+    assert phases[1].messages == [("info", message)]
+
+    given = CaptureSequence(
+        ["f_%d.jpg"], steady.sequence.frames[:8], camera=_camera(1.0)
+    )
+    quiet = Progress()
+    pick_images([given], progress=quiet)
+    assert [p.name for p in quiet.collected().phases()] == ["walk"]
+    assert all(not p.messages for p in quiet.collected().phases())
 
 
 class _Interrupted(Exception):
@@ -318,7 +437,7 @@ def test_a_handler_raising_after_the_walk_s_last_check_is_raised(tmp_path: Path)
     progress event runs its handler, until the handler sees that count and
     raises."""
     capture = _Capture(tmp_path / "frames", frames=1).write_all()
-    counter = ProgressCounter()
+    progress = Progress()
     raised = 0
     stopped = False
 
@@ -336,7 +455,7 @@ def test_a_handler_raising_after_the_walk_s_last_check_is_raised(tmp_path: Path)
         nonlocal raised
         if stopped:
             return
-        if counter.value == 1:
+        if _frames_read(progress) == 1:
             raised += 1
             raise _Interrupted
         token = _Token()
@@ -347,7 +466,7 @@ def test_a_handler_raising_after_the_walk_s_last_check_is_raised(tmp_path: Path)
     try:
         signal.raise_signal(signal.SIGINT)
         with pytest.raises(_Interrupted):
-            pick_images([capture.sequence], progress=counter)
+            pick_images([capture.sequence], progress=progress)
     finally:
         # Run a SIGINT still pending, which now does nothing, before the
         # previous handler comes back.
@@ -356,7 +475,7 @@ def test_a_handler_raising_after_the_walk_s_last_check_is_raised(tmp_path: Path)
         signal.signal(signal.SIGINT, previous)
     # Raised once, inside the walk, after the frame was read.
     assert raised == 1
-    assert counter.value == 1
+    assert _frames_read(progress) == 1
 
 
 def test_errors_map_to_python_exceptions(tmp_path: Path):
