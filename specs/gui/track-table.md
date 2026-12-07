@@ -717,7 +717,11 @@ the job still read the cache only for the version at the cursor.
   the 3D viewer and Image Browser highlight it. The hover text names the
   point's portable id, `pt3d_<hash>_<index>`. While the pointer is over
   the rows the panel owns the hover, and over no row it clears it; leaving the
-  rows clears it once, so a hover set by another panel is left alone. A row
+  rows leaves it to the panel the pointer moves to, or to the dock, which
+  clears it when no panel owns it ([cross-panel-hover.md](cross-panel-hover.md)),
+  so a hover set by another panel is left alone. Owning the hover, the panel
+  sets the hovered point and clears the hovered image, which it does not
+  produce. A row
   another panel hovers is drawn with the hover fill, its text in the strong
   colour so it keeps its contrast over the lighter fill.
 
@@ -975,8 +979,8 @@ with one point at infinity:
   person's edit after it is published in turn, and a `columns` set that leaves
   out a defect count stops it showing itself;
 - a click on a row selects its point; hovering a row hovers its point and
-  leaving clears it once; a selection made elsewhere scrolls its row into
-  view, and a new sort scrolls back to the top;
+  clears the hovered image, and leaving clears it; a selection made elsewhere
+  scrolls its row into view, and a new sort scrolls back to the top;
 - after an edit the old rows, count and headings stay on show marked
   *Updating…*, a bound set meanwhile waits, and the new rows and count replace
   them when the job lands; an out-of-date row, a deleted point's or a

@@ -606,13 +606,20 @@ pub(crate) struct AppState {
     /// **newer** than the call, and this counts them.
     pub(crate) image_detail_view_serial: u64,
 
-    /// Transient hover state: image under cursor (from GPU pick or browser).
-    /// Updated every frame; cleared when pointer leaves the source panel.
+    /// Transient hover state: the image under the pointer, in whichever panel
+    /// has it. Written by [`Self::own_hover`], and cleared by
+    /// [`Self::forget_unowned_hover`] once the pointer is in no panel that
+    /// produces a hover.
     pub(crate) hovered_image: Option<ImageRef>,
 
-    /// Transient hover state: 3D point under cursor (from GPU pick or detail).
-    /// Updated every frame; cleared when pointer leaves the source panel.
+    /// Transient hover state: the 3D point under the pointer, written and
+    /// cleared as [`Self::hovered_image`] is.
     pub(crate) hovered_point: Option<PointRef>,
+
+    /// Whether a panel has owned the hover in this frame's dock pass
+    /// ([`Self::own_hover`], [`Self::keep_hover`]). Read and reset by
+    /// [`Self::forget_unowned_hover`] after the dock's panels have drawn.
+    hover_owned: bool,
 
     /// Feature overlay display settings (shared across images).
     pub(crate) feature_display: FeatureDisplaySettings,
@@ -1122,6 +1129,7 @@ impl AppState {
             image_detail_view_serial: 0,
             hovered_image: None,
             hovered_point: None,
+            hover_owned: false,
             feature_display: FeatureDisplaySettings::default(),
             intrinsics_display: IntrinsicsDisplaySettings::default(),
             show_points: true,
@@ -2058,15 +2066,35 @@ impl AppState {
         self.selected_point?.index_in(recon)
     }
 
-    /// Forget the hovered image and point when egui has no pointer: it left
-    /// the window, or an agent's `hover` with `leave: true` took it out.
+    /// Set both hover fields from the panel that has the pointer: the hover it
+    /// produces, and `None` for the one it does not (G6 of
+    /// `specs/gui/interaction-rules.md`). Every panel that produces a hover
+    /// writes the fields through this, and only while it has the pointer.
+    pub(crate) fn own_hover(&mut self, image: Option<ImageRef>, point: Option<PointRef>) {
+        self.hovered_image = image;
+        self.hovered_point = point;
+        self.hover_owned = true;
+    }
+
+    /// Own the hover without writing it: the 3D view, while the pointer is
+    /// over its viewport, whose GPU pick read-back writes the two fields after
+    /// the dock pass.
+    pub(crate) fn keep_hover(&mut self) {
+        self.hover_owned = true;
+    }
+
+    /// Forget the hovered image and point when no panel owned the hover in
+    /// this frame's dock pass, and start the next pass unowned.
     ///
-    /// Each panel writes the two fields only while it has the pointer, so with
-    /// the pointer nowhere no panel would clear them, and the highlight of
-    /// whatever was last under it would stay in every panel that draws one.
-    /// Called after the dock's panels have drawn, once a frame.
-    pub(crate) fn forget_hover_without_pointer(&mut self, ctx: &egui::Context) {
-        if !ctx.input(|input| input.pointer.has_pointer()) {
+    /// Each panel that produces a hover writes the two fields only while it
+    /// has the pointer, so with the pointer in a panel that produces none
+    /// (Edit History, Action Log, Background Tasks), on the 3D view's HUD, on a
+    /// tab bar, or off the window (where egui has no pointer, as after an
+    /// agent's `hover` with `leave: true`), no panel would clear them, and the
+    /// highlight of whatever was last under it would stay in every panel that
+    /// draws one. Called after the dock's panels have drawn, once a frame.
+    pub(crate) fn forget_unowned_hover(&mut self) {
+        if !std::mem::take(&mut self.hover_owned) {
             self.hovered_image = None;
             self.hovered_point = None;
         }

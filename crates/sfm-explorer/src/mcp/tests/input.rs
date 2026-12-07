@@ -229,6 +229,12 @@ impl TabViewer for Tabs<'_> {
                     });
                 self.list.rect = output.inner_rect;
                 self.list.offset = output.state.offset;
+                // Unlike the viewer's Background Tasks panel, this one owns the
+                // hover while it has the pointer and leaves what a test wrote,
+                // as the 3D view does with what its read-back wrote.
+                if ui.rect_contains_pointer(ui.max_rect()) {
+                    self.state.keep_hover();
+                }
             }
             other => {
                 ui.label(format!("{} body", other.title()));
@@ -333,7 +339,7 @@ impl Harness {
                     },
                 );
                 state.dock = dock;
-                state.forget_hover_without_pointer(ui.ctx());
+                state.forget_unowned_hover();
             });
         });
         output.textures_delta.clear();
@@ -560,11 +566,12 @@ fn a_right_click_on_a_scene_row_opens_its_context_menu_and_a_hover_opens_align_t
 #[test]
 fn hover_with_leave_takes_the_pointer_out_of_the_window_and_clears_the_hover() {
     let mut harness = Harness::new();
-    // Over the Background Tasks panel, which writes neither hover field, with
-    // a point and an image hovered as the 3D view's read-back leaves them.
+    // Over the harness's Background Tasks panel, which owns the hover without
+    // writing it, with a point and an image hovered as the 3D view's
+    // read-back leaves them.
     harness.ok(
         "hover",
-        json!({ "panel_name": "background_tasks", "at_px": [5, 5] }),
+        json!({ "panel_name": "background_tasks", "at_px": [20, 60] }),
     );
     let demo = harness.state.scene[0].id;
     harness.state.hovered_point = Some(crate::scene::PointRef::new(demo, 3));

@@ -1182,20 +1182,26 @@ fn ctrl_click(
     run_frame_headless(ctx, raw, |ui| panel.show(ui, state));
 }
 
-/// Hovering a row hovers its point, and leaving the rows clears it once.
+/// Hovering a row owns the hover: it hovers the row's point and clears the
+/// image hover it does not produce. Leaving the rows owns it no longer, so the
+/// dock forgets it after the frame.
 #[test]
 fn hovering_a_row_hovers_its_point_and_leaving_clears_it() {
     let (mut state, id) = state();
     let (ctx, mut panel) = shown(&mut state);
     let &(point, rect) = panel.drawn().iter().find(|(p, _)| *p == 4).unwrap();
+    state.hovered_image = Some(crate::scene::ImageRef::new(id, 0));
     let mut raw = input(1200.0);
     raw.events = vec![egui::Event::PointerMoved(rect.center())];
     run_frame_headless(&ctx, raw, |ui| panel.show(ui, &mut state));
+    state.forget_unowned_hover();
     assert_eq!(state.hovered_point, Some(PointRef { recon: id, point }));
+    assert_eq!(state.hovered_image, None);
 
     let mut raw = input(1200.0);
     raw.events = vec![egui::Event::PointerGone];
     run_frame_headless(&ctx, raw, |ui| panel.show(ui, &mut state));
+    state.forget_unowned_hover();
     assert_eq!(state.hovered_point, None);
 
     // Another panel's hover is left alone once the pointer is away.

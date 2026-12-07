@@ -62,10 +62,14 @@ only while `hover_pixel` is set (`app.rs:1254`), so leaving it may leave a
 frustum or thumbnail highlighted until the pointer leaves the window.
 `cross-panel-hover.md` says leaving a panel clears both. Read from the code.
 
+> _Status (2026-12-07): **Done** — every part held. Each panel that produces a hover now writes both fields through `AppState::own_hover` while it has the pointer (the Track Table now clears the image hover, and so does Track View's Edited mode, which also left it), the 3D view owns the hover through `AppState::keep_hover` while `hover_pixel` is set, and after the dock has drawn `AppState::forget_unowned_hover` (which replaces `forget_hover_without_pointer`) clears both when no panel owned the hover, which covers Edit History, Action Log, Background Tasks, the 3D view's HUD, the tab bars and the pointer off the window. Tests check the three panels with no hover, Track View's and the Track Table's ownership; `cross-panel-hover.md`, `track-table.md`, `mcp-server.md` and `interaction-rules.md` describe it, branch `fix-1207-03-hover-clearing`._
+
 ### 3. `cross-panel-hover.md`'s table of hover sources is out of date
 
 It omits the Scene tree, Track View and the Track Table. `track-table.md:683`
 says the Scene tree sets the point hover, which it does not (finding 1).
+
+> _Status (2026-12-07): **Done** — the table now lists the Scene tree (an image row's image, no point), Track View (an observation row's image), the Track Table (a live row's point) and the Measurement View (an endpoint block's image), and names the panels that produce no hover, branch `fix-1207-03-hover-clearing`. The `track-table.md` sentence is corrected by PR #1489 (branch `fix-1207-02-hovered-row-click`), not here._
 
 ### 4. Image Detail's click on a feature has no spec
 

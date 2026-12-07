@@ -201,6 +201,11 @@ rule stays one code path (G8):
   `ImageDetail::what_to_show`, which keeps the previous photograph while the
   selected one loads, and the hover-only sense `ImageDetail::show` gives the
   panel meanwhile (G13).
+- [state.rs](../../crates/sfm-explorer/src/state.rs): `AppState::own_hover`,
+  through which the panel that has the pointer sets the hover it produces and
+  clears the other, and `AppState::forget_unowned_hover`, which clears both
+  after a frame in which no panel owned the hover (G6);
+  [cross-panel-hover.md](cross-panel-hover.md) describes them.
 - [pointer_label.rs](../../crates/sfm-explorer/src/pointer_label.rs):
   `place_beside_pointer`, where a label painted beside the pointer goes (G6),
   called by `measurement_marks::draw_hover_text` and Image Detail's
