@@ -1420,7 +1420,8 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   `Building` (under a budget of 0, reading the rebuilt files as they are),
   and making no mipmap; and `reads_without_waiting` false before a `get`
   and while its build or decode runs, true once the slot reads the mipmap's
-  files or keeps the in-core decode's every tile, and false under a budget
+  files or keeps the in-core decode's every tile, false for a mipmap held
+  in memory because its directory is blocked, and false under a budget
   of 0.
 - [photograph_cache/build_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/build_tests.rs),
   on the same synthetic photographs: `get_tile`, `get_level` and

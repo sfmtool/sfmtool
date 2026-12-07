@@ -557,7 +557,8 @@ fn a_panel_s_decode_reads_nothing_in_core_and_leaves_the_photograph_building() {
 /// The cache answers that a read waits on nothing only once the photograph's
 /// slot reads its mipmap's files or keeps every tile of its in-core decode,
 /// and not while its mipmap is being made or its decode runs, when a read
-/// would wait; a cache of budget 0 keeps no slot, so every read of it decodes
+/// would wait; nor for a mipmap held in memory, whose evicted levels a read
+/// makes again; a cache of budget 0 keeps no slot, so every read of it decodes
 /// or reads files again.
 #[test]
 fn a_read_waits_on_nothing_only_once_its_slot_holds_the_photograph() {
@@ -578,6 +579,14 @@ fn a_read_waits_on_nothing_only_once_its_slot_holds_the_photograph() {
         assert!(cache.reads_without_waiting(path), "{path:?} after");
     }
     assert_eq!(*during.lock().unwrap(), [false, false], "while made");
+
+    // A mipmap whose files could not be written is held in memory, and a
+    // level evicted from it is made again by the read.
+    let blocked = Workspace::new();
+    let held = blocked.photograph("a.jpg", &readable_jpeg());
+    std::fs::write(blocked.dir.path().join(MIPMAP_DIR_NAME), b"not a directory").unwrap();
+    cache.get(&held, &Progress::none()).unwrap();
+    assert!(!cache.reads_without_waiting(&held), "held in memory");
 
     let unkept = cache_of(0);
     unkept.get(&in_core, &Progress::none()).unwrap();
