@@ -105,7 +105,8 @@ let smaller = recon.filter_observations_by_mask(
 (`RankLength`) or holding a NaN (`RankNotANumber`), image flags of the wrong
 length (`ImagesLength`), a cap of zero (`ZeroCap`), a minimum track length of
 zero (`ZeroMinTrackLength`), a per-image floor above the per-image cap
-(`MinimumAboveCap`), a mask of the wrong length (`MaskLength`), a `.sift` read
+(`MinimumAboveCap`), a mask of the wrong length (`MaskLength`), masks that keep a point with none
+of its observations (`PointWithoutObservations`), a `.sift` read
 that failed while scoring points again (`Reconstruction`), and a cancelled call
 (`Cancelled`). The binding raises `InterruptedError` for the last, `OSError`
 for a failed read and `ValueError` for the rest.
@@ -166,10 +167,18 @@ no more observations of eligible points to give; it is listed in
 
 The coverage pass leans toward long tracks: a point seen in many images is a
 candidate of many starved images, so it is more likely to be taken than a point
-of the same place in the order with a short track. A random subset whose points
-are mostly taken by the main pass keeps the whole's track lengths; one whose
-cap is small against the images' floors, so that the coverage pass takes a
-large share of it, has longer tracks than the whole.
+of the same place in the order with a short track. Track length goes with
+reprojection error, in a direction that depends on the scene, so the error
+distribution moves too. Over 40 seeds of random subsets of the `test-data`
+ground truths, at a cap where the coverage pass took about a third of the kept
+points, the kept points' mean place in the sorted errors (0.50 for no bias)
+was 0.547 on `dino_dog_toy`, 0.532 on `kerry_park` and 0.488 on
+`seattle_backyard`, and their mean track length 21.1 against 18.9 on
+`dino_dog_toy` and 10.8 against 9.3 on `kerry_park`; with
+`min_observations_per_image` at 0 every case was at 0.50 and the whole's
+track length. A caller that needs the whole's distribution, such as a fixture
+cut from a solve, sets the floor to 0, or sets the cap high enough that the
+coverage pass takes little: at a share of 2% the shift was gone.
 
 The default floor of 20 observations comes from the pose: six degrees of
 freedom and two equations per observation make three points the minimum, and
@@ -234,8 +243,15 @@ of a dropped point goes with its point. It works for both feature sources.
   A point that kept every observation keeps its stored error.
 - The depth statistics and histograms are computed again over the kept
   observations; no normal is filled in by that.
-- A kept point whose observations are all dropped is kept with none. The
-  selection never produces one; a caller that builds its own masks decides.
+- Every kept point keeps at least one observation, since a `.sfmr` holds no
+  point without one. Masks that keep a point and drop all its observations
+  are refused with `PointSubsetError::PointWithoutObservations`, naming the
+  point. Dropping such a point quietly was the alternative; it is refused
+  instead because the caller's `keep_point` says the point stays, and a value
+  numbered differently from what the caller asked would mislead it. The
+  selection's own masks never do this.
+- Masks that keep no point give a value with no points, whose depth
+  statistics hold one empty entry per image; it saves like any other.
 
 ## Cost
 
@@ -260,5 +276,6 @@ spread subset of four points reaches four clusters a random one does not, that
 points at infinity are counted and interleaved in proportion, the helpers of the
 spread order, every error, cancellation, and that the filter carries keypoints
 with their rows, rescores the points that lost an observation and recomputes the
-depth statistics. The binding is tested in
+depth statistics, that it refuses a kept point left with no observation, and that
+an empty selection's value saves. The binding is tested in
 [test_point_subset_rust_bindings.py](../../../tests/rust_bindings/reconstruction/test_point_subset_rust_bindings.py).

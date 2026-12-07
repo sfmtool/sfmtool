@@ -174,6 +174,13 @@ pub enum PointSubsetError {
         /// Its length.
         got: usize,
     },
+    /// [`SfmrReconstruction::filter_observations_by_mask`] was asked to keep
+    /// a point and none of its observations, which a reconstruction cannot
+    /// hold.
+    PointWithoutObservations {
+        /// The point, by its index in the input.
+        point: usize,
+    },
     /// Scoring the kept points again failed.
     Reconstruction(ReconstructionError),
     /// The caller asked the call to stop, and it did.
@@ -213,6 +220,10 @@ impl std::fmt::Display for PointSubsetError {
                 expected,
                 got,
             } => write!(f, "{mask} has {got} entries and needs {expected}"),
+            Self::PointWithoutObservations { point } => write!(
+                f,
+                "point {point} is kept with none of its observations, and a reconstruction                  holds no point without an observation"
+            ),
             Self::Reconstruction(e) => write!(f, "{e}"),
             Self::Cancelled => write!(
                 f,
@@ -472,12 +483,21 @@ impl SfmrReconstruction {
     /// error scored again over the observations it keeps, from the inline
     /// keypoints or, without them, from the `.sift` files of the images it is
     /// seen in. The depth statistics are computed again over the kept
-    /// observations. A kept point whose observations are all dropped is kept
-    /// with none, as the caller asked.
+    /// observations.
+    ///
+    /// Every kept point must keep at least one observation: a `.sfmr` holds
+    /// no point without one, so masks that keep a point and drop all its
+    /// observations are refused, naming the point, rather than the point
+    /// being dropped behind the caller's back, which would renumber the
+    /// points differently from what the caller's `keep_point` says. The
+    /// masks [`Self::select_point_subset`] returns never do this. Masks that
+    /// keep no point at all give a value with no points, which saves.
     ///
     /// # Errors
     ///
     /// [`PointSubsetError::MaskLength`] for a mask of the wrong length,
+    /// [`PointSubsetError::PointWithoutObservations`] for a kept point whose
+    /// observations are all dropped,
     /// [`PointSubsetError::Reconstruction`] when a `.sift` file cannot be
     /// read, and [`PointSubsetError::Cancelled`].
     pub fn filter_observations_by_mask(
@@ -500,6 +520,15 @@ impl SfmrReconstruction {
                 expected: set.tracks.len(),
                 got: keep_observation.len(),
             });
+        }
+        let mut kept_rows = vec![0usize; set.points.len()];
+        for (row, observation) in set.tracks.iter().enumerate() {
+            if keep_observation[row] {
+                kept_rows[observation.point_index as usize] += 1;
+            }
+        }
+        if let Some(point) = (0..set.points.len()).find(|&p| keep_point[p] && kept_rows[p] == 0) {
+            return Err(PointSubsetError::PointWithoutObservations { point });
         }
         progress.check_cancel()?;
         let (mut out, lost) = self.select_rows(keep_observation, keep_point);

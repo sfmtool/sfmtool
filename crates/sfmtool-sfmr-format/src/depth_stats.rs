@@ -270,13 +270,27 @@ pub fn compute_depth_statistics(
         )));
     }
 
-    // Handle empty reconstructions
+    // No images or no points: each image, if any, observes nothing, so it
+    // gets an entry with a zero count and no depths. The format requires one
+    // entry per image whatever the point count.
     if num_images == 0 || num_points == 0 {
+        let nothing_observed = ImageDepthStats {
+            histogram_min_z: None,
+            histogram_max_z: None,
+            observed: ObservedDepthStats {
+                count: 0,
+                infinity_count: 0,
+                min_z: None,
+                max_z: None,
+                median_z: None,
+                mean_z: None,
+            },
+        };
         return Ok(DepthStatsResult {
             mean_viewing_normals_xyz: Array2::zeros((num_points, 3)),
             depth_statistics: DepthStatistics {
                 num_histogram_buckets: NUM_HISTOGRAM_BUCKETS,
-                images: Vec::new(),
+                images: vec![nothing_observed; num_images],
             },
             observed_depth_histogram_counts: Array2::zeros((num_images, num_buckets)),
         });

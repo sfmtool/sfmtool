@@ -673,3 +673,55 @@ fn the_filter_refuses_masks_of_the_wrong_length() {
         })
     ));
 }
+
+#[test]
+fn the_filter_refuses_a_kept_point_with_no_observations() {
+    let recon = scene(&ring(3));
+    let mut keep_observation = vec![true; recon.point_set.tracks.len()];
+    for (row, observation) in recon.point_set.tracks.iter().enumerate() {
+        if observation.point_index == 1 {
+            keep_observation[row] = false;
+        }
+    }
+    let error = recon
+        .filter_observations_by_mask(&[true; 3], &keep_observation, &Progress::none())
+        .err();
+    assert!(matches!(
+        error,
+        Some(PointSubsetError::PointWithoutObservations { point: 1 })
+    ));
+    // Dropping the point with its rows is accepted.
+    let out = recon
+        .filter_observations_by_mask(&[true, false, true], &keep_observation, &Progress::none())
+        .ok()
+        .unwrap();
+    assert_eq!(out.point_count(), 2);
+}
+
+#[test]
+fn an_empty_selection_saves() {
+    // Every image outside the selection: nothing is eligible, and the value
+    // the masks describe has no points and still saves and loads.
+    let recon = scene(&ring(20));
+    let options = PointSubsetOptions {
+        images: Some(vec![false; IMAGES]),
+        ..PointSubsetOptions::default()
+    };
+    let subset = select(&recon, &PointOrder::Random { seed: 0 }, &options);
+    assert_eq!(subset.report.points_kept, 0);
+    assert_eq!(subset.report.images_below_minimum.len(), 0);
+    let out = recon
+        .filter_observations_by_mask(
+            &subset.keep_point,
+            &subset.keep_observation,
+            &Progress::none(),
+        )
+        .ok()
+        .unwrap();
+    assert_eq!(out.point_count(), 0);
+    assert_eq!(out.image_set.depth_statistics.images.len(), IMAGES);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("empty.sfmr");
+    out.save(&path, &Progress::none()).ok().unwrap();
+    assert!(path.exists());
+}

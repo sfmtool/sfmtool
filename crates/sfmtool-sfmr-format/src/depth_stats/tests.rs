@@ -19,6 +19,25 @@ fn test_empty_reconstruction() {
 }
 
 #[test]
+fn images_with_no_points_each_get_an_empty_entry() {
+    let mut q = Array2::<f64>::zeros((3, 4));
+    q.column_mut(0).fill(1.0);
+    let t = Array2::<f64>::zeros((3, 3));
+    let p = Array2::<f64>::zeros((0, 4));
+    let ii = Array1::<u32>::zeros(0);
+    let pi = Array1::<u32>::zeros(0);
+
+    let result = compute_depth_statistics(&q, &t, &p, &ii, &pi).unwrap();
+    assert_eq!(result.depth_statistics.images.len(), 3);
+    for image in &result.depth_statistics.images {
+        assert_eq!(image.observed.count, 0);
+        assert_eq!(image.observed.median_z, None);
+        assert_eq!(image.histogram_min_z, None);
+    }
+    assert_eq!(result.observed_depth_histogram_counts.shape(), &[3, 128]);
+}
+
+#[test]
 fn test_single_camera_single_point() {
     // Camera at origin looking along −Z (identity rotation, zero
     // translation; canonical convention).
