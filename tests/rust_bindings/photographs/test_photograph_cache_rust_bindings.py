@@ -229,9 +229,9 @@ def test_a_read_waiting_on_another_thread_s_build_answers_ctrl_c_before_it_ends(
     def build():
         try:
             cache.read_level(path, 3, progress=builder)
+            built_at.append(("built", time.perf_counter()))
         except InterruptedError:
-            pass
-        built_at.append(time.perf_counter())
+            built_at.append(("cancelled", time.perf_counter()))
 
     def handler(signum, frame):
         raise _Interrupted
@@ -257,6 +257,8 @@ def test_a_read_waiting_on_another_thread_s_build_answers_ctrl_c_before_it_ends(
     finally:
         signal.signal(signal.SIGINT, previous)
     # Answered while the build still ran: the build stopped only when it was
-    # cancelled after the answer, at the end of the stage it was in.
-    [ended] = built_at
+    # cancelled after the answer, at the end of the stage it was in. A read
+    # that answered once the build ended would leave the build finished.
+    [(how, ended)] = built_at
+    assert how == "cancelled"
     assert answered_at < ended
