@@ -1,13 +1,23 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The rule an image name obeys.
+//! The rule an image name obeys, and the order image names are sorted in.
 //!
 //! `.sfmr`, `.matches` and `.kdf` each store the images they cover as a list of
 //! paths relative to the workspace directory, and a reader joins each one to
 //! the workspace it resolves. The rule is here once so that every format
 //! refuses the same names, on write and on read, and a name one format accepts
 //! is one the others accept.
+//!
+//! The image name order ([`compare_image_names`], [`image_name_order`]) is the
+//! order every code path that sorts image names by name puts them in. It
+//! compares file numbers by value, so a video's frames keep their sequence
+//! when the numbers outgrow their zero padding: `frame_9999.jpg` comes before
+//! `frame_10000.jpg`. It reads a name's file number by [`file_number_span`],
+//! the rule the commands that select images by number use.
+
+use std::cmp::Ordering;
+use std::ops::Range;
 
 /// Check that `name` is an image name: a path relative to the workspace
 /// directory that names a file inside it, written the same way on every
@@ -99,6 +109,141 @@ pub fn validate_image_names<S: AsRef<str>>(names: &[S]) -> Result<(), String> {
         })?;
     }
     Ok(())
+}
+
+/// The byte range, in `file_name`, of the digits that are the file's number,
+/// or `None` for a file with no number.
+///
+/// The number of a file is the ASCII digits at the end of its stem, either in
+/// parentheses or directly before the end; parenthesized digits take
+/// precedence, so `file123(456).jpg` has the number `456`. The stem is the
+/// name up to its last `.`, or the whole name when it has no `.` or holds only
+/// dots before its last one (`.hidden`, `..x`), as Python's `PurePath.stem`
+/// takes it. A stem that ends in `)` has a number only when it ends in `(`,
+/// one or more digits and `)` (`file().jpg` and `file(abc).jpg` have none),
+/// and a stem that ends in anything else but a digit has none (`file1a.jpg`).
+///
+/// `file_name` is a file's name without its directory; an image name's file
+/// name is its last `/`-separated component.
+///
+/// # Example
+///
+/// ```
+/// use sfmtool_archive_io::file_number_span;
+/// assert_eq!(file_number_span("frame_0012.jpg"), Some(6..10));
+/// assert_eq!(file_number_span("Conch (12).jpg"), Some(7..9));
+/// assert_eq!(file_number_span("archive.123.tar.gz"), None);
+/// ```
+pub fn file_number_span(file_name: &str) -> Option<Range<usize>> {
+    let stem = match file_name.rfind('.') {
+        Some(dot) if file_name[..dot].bytes().any(|b| b != b'.') => &file_name[..dot],
+        _ => file_name,
+    };
+    // Where the digits that end `text` start, when it ends in a digit.
+    let digits_start = |text: &str| {
+        let start = text.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        (start < text.len()).then_some(start)
+    };
+    match stem.strip_suffix(')') {
+        Some(inner) => {
+            let start = digits_start(inner)?;
+            inner[..start].ends_with('(').then_some(start..inner.len())
+        }
+        None => digits_start(stem).map(|start| start..stem.len()),
+    }
+}
+
+/// The parts of an image name the image name order compares, in the order it
+/// compares them.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct ImageNameKey<'a> {
+    /// Everything before the file number, the directories included; the whole
+    /// name for a name with no file number.
+    prefix: &'a str,
+    /// The file number as its digit count and digits without leading zeros,
+    /// so that comparing the pairs compares the numbers' values whatever their
+    /// length; `None`, which sorts first, for a name with no file number.
+    number: Option<(usize, &'a str)>,
+    /// Everything after the file number; empty for a name with no file number.
+    suffix: &'a str,
+    /// The whole name, which orders the names the parts above leave equal
+    /// (`f_01.jpg` and `f_1.jpg`), so that the order is total.
+    name: &'a str,
+}
+
+impl<'a> ImageNameKey<'a> {
+    fn of(name: &'a str) -> Self {
+        let file_start = name.rfind('/').map_or(0, |slash| slash + 1);
+        match file_number_span(&name[file_start..]) {
+            Some(span) => {
+                let (start, end) = (file_start + span.start, file_start + span.end);
+                let digits = name[start..end].trim_start_matches('0');
+                ImageNameKey {
+                    prefix: &name[..start],
+                    number: Some((digits.len(), digits)),
+                    suffix: &name[end..],
+                    name,
+                }
+            }
+            None => ImageNameKey {
+                prefix: name,
+                number: None,
+                suffix: "",
+                name,
+            },
+        }
+    }
+}
+
+/// Compare two image names in the **image name order**.
+///
+/// A name splits into its prefix, the text before its file number (the
+/// number [`file_number_span`] finds in its last `/`-separated component, its
+/// file name), the number, and its suffix, the text after the number. Names
+/// compare by prefix, then by the number's value, then by suffix, and names
+/// those leave equal (`f_01.jpg` and `f_1.jpg`) by the whole name. A name with
+/// no file number is its own prefix, with no number and an empty suffix: such
+/// names keep their plain order among themselves, and one sorts before every
+/// numbered name whose prefix it equals (`f_` before `f_1`). Text compares by
+/// Unicode code point, which is the byte order of UTF-8 and the order of
+/// Python's `str` comparison.
+///
+/// The order is total and deterministic: two names compare equal only when
+/// they are the same name. The prefix holds the directories, so the images of
+/// one directory stay together, the directories in their plain order.
+///
+/// # Example
+///
+/// ```
+/// use std::cmp::Ordering;
+/// use sfmtool_archive_io::compare_image_names;
+/// assert_eq!(compare_image_names("f_9999.jpg", "f_10000.jpg"), Ordering::Less);
+/// assert_eq!(compare_image_names("a/f_2.jpg", "b/f_1.jpg"), Ordering::Less);
+/// assert_eq!(compare_image_names("f_01.jpg", "f_1.jpg"), Ordering::Less);
+/// ```
+pub fn compare_image_names(a: &str, b: &str) -> Ordering {
+    ImageNameKey::of(a).cmp(&ImageNameKey::of(b))
+}
+
+/// The indexes of `names` in the image name order ([`compare_image_names`]):
+/// `names[order[0]]` is the first name in that order. Equal names keep their
+/// input order.
+///
+/// # Example
+///
+/// ```
+/// use sfmtool_archive_io::image_name_order;
+/// let names = ["f_10000.jpg", "f_1018.jpg", "f_9999.jpg"];
+/// assert_eq!(image_name_order(&names), vec![1, 2, 0]);
+/// ```
+pub fn image_name_order<S: AsRef<str>>(names: &[S]) -> Vec<usize> {
+    let keys: Vec<ImageNameKey<'_>> = names
+        .iter()
+        .map(|name| ImageNameKey::of(name.as_ref()))
+        .collect();
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    order.sort_by(|&a, &b| keys[a].cmp(&keys[b]));
+    order
 }
 
 #[cfg(test)]

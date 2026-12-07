@@ -223,7 +223,7 @@ def _make_discontinuous_recon(sfmr_path, *, translate=None, rotate_deg=None):
         raise ValueError("must specify translate or rotate_deg")
 
     # Apply to images whose number is >= 11
-    from sfmtool._filenames import number_from_filename
+    from sfmtool.workspace import number_from_filename
 
     for i in range(recon.image_count):
         num = number_from_filename(image_names[i])

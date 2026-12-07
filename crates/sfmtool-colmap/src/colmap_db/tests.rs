@@ -1406,3 +1406,63 @@ fn test_write_multi_sensor_rig() {
 
     drop(conn);
 }
+
+/// The reader lists the images in the image name order, whatever their
+/// database IDs, so frames whose numbers outgrow their zero padding keep
+/// their sequence, and remaps each pair and its feature columns to it.
+/// Plain name order would list `f_10000.jpg` first.
+#[test]
+fn images_are_read_in_the_image_name_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db_path = tmp.path().join("test.db");
+
+    let (cameras, _, camera_indexes, mut keypoints, mut descriptors) = make_feature_data();
+    let image_names: Vec<String> = ["f_10000.jpg", "f_9999.jpg", "f_1018.jpg"]
+        .map(String::from)
+        .to_vec();
+    for (i, count) in [4usize, 3, 2].into_iter().enumerate() {
+        keypoints[i].truncate(count);
+        descriptors[i].truncate(count * 128);
+    }
+    let feature_data = ColmapDbFeatureData {
+        cameras: &cameras,
+        image_names: &image_names,
+        camera_indexes: &camera_indexes,
+        keypoints_per_image: &keypoints,
+        descriptors_per_image: &descriptors,
+        descriptor_dim: 128,
+        pose_priors: None,
+        rigs: None,
+        frames: None,
+    };
+    let id_map = write_colmap_db_features(&db_path, &feature_data).unwrap();
+
+    // One pair, `f_10000.jpg` (written first) with `f_9999.jpg`.
+    let mut matches_data = make_matches_data();
+    matches_data.image_names = image_names.clone();
+    matches_data.feature_counts = Array1::from_vec(vec![4, 3, 2]);
+    matches_data.image_pairs = Some(sfmtool_matches_format::PairsData {
+        image_index_pairs: Array2::from_shape_vec((1, 2), vec![0, 1]).unwrap(),
+        match_counts: Array1::from_vec(vec![2]),
+        match_feature_indexes: Array2::from_shape_vec((2, 2), vec![3, 0, 1, 2]).unwrap(),
+        match_descriptor_distances: Array1::from_vec(vec![10.0, 20.0]),
+    });
+    write_colmap_db_matches(&db_path, &matches_data, &id_map).unwrap();
+
+    let loaded = read_colmap_db_matches(&db_path, false).unwrap();
+    assert_eq!(
+        loaded.image_names,
+        vec!["f_1018.jpg", "f_9999.jpg", "f_10000.jpg"]
+    );
+    assert_eq!(loaded.feature_counts, Array1::from_vec(vec![2, 3, 4]));
+    let pairs = loaded.image_pairs.as_ref().unwrap();
+    assert_eq!(
+        pairs.image_index_pairs,
+        Array2::from_shape_vec((1, 2), vec![1, 2]).unwrap()
+    );
+    // `f_9999.jpg` is now the pair's first image, so its features come first.
+    assert_eq!(
+        pairs.match_feature_indexes,
+        Array2::from_shape_vec((2, 2), vec![0, 3, 2, 1]).unwrap()
+    );
+}

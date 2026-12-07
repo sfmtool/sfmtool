@@ -92,7 +92,7 @@ def motion(
         sfm motion -r walk1_sharp
     """
     from ..motion.image_sequence import analyze_image_sequence
-    from .._filenames import number_from_filename
+    from ..workspace import number_from_filename
 
     selection = parse_image_selection(range_expr)
     range_expr = selection.range_expr

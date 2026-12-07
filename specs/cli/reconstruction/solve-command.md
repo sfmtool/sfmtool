@@ -207,6 +207,13 @@ it cannot register every image into a single one). `sfm solve` writes one
   image, keeping the one with the lowest reprojection error, and prints
   `Dropped N repeat observation(s) from M point(s)` when it drops any. See
   [drop-repeat-observations.md](../../core/reconstruction/drop-repeat-observations.md).
+- **Images are in the image name order.** The COLMAP import lists a model's
+  images in the
+  [image name order](../../formats/archive-io-crate.md#image-name-order),
+  whatever order they were solved in, so a video's frames stay in sequence
+  when their numbers outgrow their zero padding (`frame_9999.jpg` before
+  `frame_10000.jpg`), and SfM Explorer's image strip, which draws the images
+  in their stored order, shows them in that sequence.
 
 ## Rig Support
 

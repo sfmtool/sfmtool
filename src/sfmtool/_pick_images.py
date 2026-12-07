@@ -28,7 +28,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ._filenames import file_number_span
+from .workspace import file_number_span
 
 
 class PickImagesInputError(Exception):

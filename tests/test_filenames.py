@@ -8,43 +8,7 @@ import pytest
 from sfmtool._filenames import (
     expand_paths,
     normalize_workspace_path,
-    number_from_filename,
 )
-
-
-@pytest.mark.parametrize(
-    "filename, expected",
-    [
-        # Original patterns (name#.ext)
-        ("file1.jpg", 1),
-        ("file123.jpg", 123),
-        ("photo_007.png", 7),
-        ("image42", 42),
-        (Path("some/dir/image99.tiff"), 99),
-        # Parenthesized patterns (name(#).ext)
-        ("file (1).jpg", 1),
-        ("Conch (1).jpg", 1),
-        ("Conch (123).jpg", 123),
-        ("photo (007).png", 7),
-        ("image (42)", 42),
-        (Path("some/dir/image (99).tiff"), 99),
-        # Precedence: parenthesized takes priority
-        ("file123(456).jpg", 456),
-        ("image1(2).png", 2),
-        # Invalid cases
-        ("file.jpg", None),
-        ("file1a.jpg", None),
-        ("123file.txt", None),
-        ("archive.123.tar.gz", None),
-        ("no_extension", None),
-        ("file().jpg", None),  # Empty parentheses
-        ("file(abc).jpg", None),  # Non-numeric in parentheses
-        ("file(1)(2).jpg", 2),  # Multiple groups: extracts last one
-        ("", None),
-    ],
-)
-def test_number_from_filename(filename, expected):
-    assert number_from_filename(filename) == expected
 
 
 def test_expand_paths(tmp_path: Path):

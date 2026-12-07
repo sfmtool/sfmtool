@@ -58,7 +58,6 @@ _LAZY_NAMES = {
     "sfmtool._filenames": (
         "expand_paths",
         "normalize_workspace_path",
-        "number_from_filename",
     ),
     "sfmtool._workspace": (
         "init_workspace",
@@ -140,7 +139,6 @@ if TYPE_CHECKING:
     from sfmtool._filenames import (  # noqa: F401
         expand_paths,
         normalize_workspace_path,
-        number_from_filename,
     )
     from sfmtool._workspace import (  # noqa: F401
         init_workspace,

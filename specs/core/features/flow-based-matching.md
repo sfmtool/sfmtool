@@ -117,9 +117,11 @@ index pairs, sorted by the first index. A sequence of fewer than two images
 returns an empty dict.
 
 `_run_flow_matching` in
-[_run.py](../../../src/sfmtool/feature_match/_run.py) calls it, writes the
-matches into the COLMAP database and runs geometric verification on the matched
-pairs. The command-line options that set the matcher's parameters are the same
+[_run.py](../../../src/sfmtool/feature_match/_run.py) calls it on the images
+in the [image name order](../../formats/archive-io-crate.md#image-name-order)
+of their workspace-relative names, so frames whose numbers outgrow their zero
+padding keep their sequence, writes the matches into the COLMAP database and
+runs geometric verification on the matched pairs. The command-line options that set the matcher's parameters are the same
 on `sfm match --flow` and `sfm solve --flow-match`:
 
 | Option | Parameter | Default |

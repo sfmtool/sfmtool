@@ -20,6 +20,7 @@ import click
 import numpy as np
 
 from .._sfmr_naming import _generate_image_descriptor
+from ..workspace import image_name_order
 from ._db_populate import (
     _compute_descriptor_distances,
     _fill_sift_hashes,
@@ -81,11 +82,10 @@ def _run_matching(
         image_names.append(rel)
 
     if matching_method == "cluster":
-        # Sort images lexicographically by workspace-relative name so the
-        # cluster corpus order matches the order every `.matches` reader uses,
-        # and image indices stay comparable with any pairwise file derived
-        # from this one.
-        order = sorted(range(len(image_names)), key=lambda i: image_names[i])
+        # Put the images in the image name order, the order of the images of
+        # every `.matches` file `sfm match` writes, so image indices stay
+        # comparable with any pairwise file derived from this one.
+        order = image_name_order(image_names)
         image_names = [image_names[i] for i in order]
         image_paths = [image_paths[i] for i in order]
         sift_paths = [sift_paths[i] for i in order]
@@ -437,8 +437,10 @@ def _run_flow_matching(
     correspondences via advection + descriptor filtering, writes matches
     to the database, and runs geometric verification via pycolmap.
 
-    The sequence is ordered by workspace-relative path (lexicographic), not by
-    the order of `image_paths`, which follows the directory listing.
+    The sequence is in the image name order of the workspace-relative names
+    (`sfmtool.workspace.image_name_order`), so frames keep their sequence when
+    their numbers outgrow their zero padding, and not in the order of
+    `image_paths`, which follows the directory listing.
     """
     import pycolmap
 
@@ -447,7 +449,7 @@ def _run_flow_matching(
     image_names = [
         os.path.relpath(p, workspace_dir).replace("\\", "/") for p in image_paths
     ]
-    order = sorted(range(len(image_paths)), key=lambda i: image_names[i])
+    order = image_name_order(image_names)
     image_paths = [image_paths[i] for i in order]
     sift_paths = [sift_paths[i] for i in order]
 

@@ -221,9 +221,10 @@ suffix; `-o` names it explicitly.
 The file feeds cluster-native consumers (`sfm cluster-patches`,
 `sfm estimate-intrinsics`, inspection) directly, and pairwise consumers derive
 pairs from it at read time via `sfmtool.feature_match.pairs_from_matches` —
-`sfm to-colmap-db` reads it unchanged. Images are listed in lexicographic
-order, which is the order every `.matches` reader uses, so indices stay
-comparable with any file derived from it.
+`sfm to-colmap-db` reads it unchanged. Images are listed in the
+[image name order](../../formats/archive-io-crate.md#image-name-order), the
+order of the images of every `.matches` file `sfm match` writes, so indices
+stay comparable with any file derived from it.
 
 **The run is deterministic.** Nothing on this path consults a COLMAP database
 or `pycolmap`; the same corpus and options produce the same backbone bit for
@@ -304,7 +305,8 @@ for combining results from different matching strategies (e.g., sequential + exh
 before running a solve.
 
 The merge process:
-- Builds a unified image list from all input files
+- Builds a unified image list from all input files, in the
+  [image name order](../../formats/archive-io-crate.md#image-name-order)
 - Validates that images with the same name have identical SIFT content hashes
 - Concatenates matches for each pair across all input files
 - Deduplicates matches with the same feature index pair (keeps lowest descriptor distance)

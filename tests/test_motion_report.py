@@ -34,7 +34,7 @@ def _make_translation_discontinuity(sfmr_path: Path, *, offset_m: float = 50.0):
     seoul_bull dataset has 17 sequentially-named images, so this plants a
     pose break between frame 10 and frame 11.
     """
-    from sfmtool._filenames import number_from_filename
+    from sfmtool.workspace import number_from_filename
     from sfmtool.reconstruction import SfmrReconstruction
     from sfmtool.geometry import RotQuaternion, Se3Transform
 

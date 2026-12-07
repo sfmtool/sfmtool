@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from sfmtool._filenames import number_from_filename
+from sfmtool.workspace import number_from_filename
 from sfmtool._pose_math import camera_centers
 from sfmtool._sfmtool.fileio import read_image_rgb
 from sfmtool._sfmtool.reconstruction import RangeExpr

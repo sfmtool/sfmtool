@@ -14,13 +14,15 @@ from pathlib import Path
 import click
 import numpy as np
 
+from ..workspace import image_name_order
+
 
 def _run_merge(paths, output_path):
     """Merge multiple .matches files into a single file.
 
-    Builds a unified image list, remaps pair indexes, concatenates matches
-    for each pair, and deduplicates by feature index pair (keeping the match
-    with the lowest descriptor distance). Two-view geometry is preserved: for
+    Builds a unified image list, in the image name order, remaps pair
+    indexes, concatenates matches for each pair, and deduplicates by feature
+    index pair (keeping the match with the lowest descriptor distance). Two-view geometry is preserved: for
     each pair the best available TVG is carried into the output, and the
     output's has_two_view_geometries reflects whether any survived.
     """
@@ -89,7 +91,8 @@ def _run_merge(paths, output_path):
                     "dims": dims,
                 }
 
-    unified_names = sorted(image_info.keys())
+    names = list(image_info.keys())
+    unified_names = [names[i] for i in image_name_order(names)]
     name_to_idx = {name: i for i, name in enumerate(unified_names)}
     image_count = len(unified_names)
     click.echo(f"  Unified image count: {image_count}")

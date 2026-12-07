@@ -762,7 +762,7 @@ def analyze_reconstruction(
     Returns:
         List of per-sequence result dicts.
     """
-    from .._filenames import number_from_filename
+    from ..workspace import number_from_filename
 
     # Imported lazily to avoid a module-level import cycle: _recon_console
     # imports the pure helper `_flag_frame` from here.

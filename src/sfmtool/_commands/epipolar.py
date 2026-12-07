@@ -10,7 +10,7 @@ import click
 from .._cli_utils import timed_command
 from ._sfmr_path import check_sfmr_path
 from ..visualization._epipolar_display import draw_epipolar_visualization
-from .._filenames import number_from_filename
+from ..workspace import number_from_filename
 from .._sfmr_naming import get_image_hint_message
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._workspace import Version1WorkspaceError, require_version_2_workspace

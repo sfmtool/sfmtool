@@ -7,7 +7,7 @@ import fnmatch
 
 import numpy as np
 
-from .._filenames import number_from_filename
+from ..workspace import number_from_filename
 from .._sfmtool.reconstruction import RangeExpr, SfmrReconstruction
 
 

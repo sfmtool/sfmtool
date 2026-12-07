@@ -10,7 +10,7 @@ import click
 import numpy as np
 
 from .._sfmtool.reconstruction import SfmrReconstruction
-from .._filenames import number_from_filename
+from ..workspace import number_from_filename
 from .._histogram_utils import create_histogram_string
 
 

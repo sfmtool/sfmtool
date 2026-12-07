@@ -14,6 +14,9 @@
 //! [`find_workspace_for_path`], the
 //! upward search for `.sfm-workspace.json`, is `sfmtool-archive-io`'s, re-exported
 //! here; reading the rest of that file is the caller's (see `specs/workspace/workspace.md`).
+//! [`file_number_span`], the rule a workspace image file's number is read by,
+//! and the image name order ([`compare_image_names`], [`image_name_order`])
+//! are `sfmtool-archive-io`'s too, re-exported here.
 //! [`upgrade`] brings a version 2 workspace's files to the current file
 //! versions: [`upgrade_workspace`].
 //! [`marker`] writes a new `sfmtool` workspace's `.sfm-workspace.json`
@@ -25,7 +28,9 @@ pub mod mipmap_options;
 pub mod named_image_lists;
 pub mod upgrade;
 
-pub use sfmtool_archive_io::find_workspace_for_path;
+pub use sfmtool_archive_io::{
+    compare_image_names, file_number_span, find_workspace_for_path, image_name_order,
+};
 
 pub use feature_options::{
     feature_prefix_dir, feature_type_for_tool, has_image_to_gray, recorded_image_to_gray,

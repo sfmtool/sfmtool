@@ -4,7 +4,8 @@
 //! Bindings for the files in a workspace root that configure the workspace as
 //! a whole (`sfmtool_core::workspace`): its named image lists and their slices,
 //! the rules of the feature options its `.sfm-workspace.json` records, the
-//! upward search that finds the workspace a path is in, the `mipmap_options`
+//! upward search that finds the workspace a path is in, the number of a
+//! numbered image file and the image name order, the `mipmap_options`
 //! a new workspace records, the reader of a workspace's `mipmap_options` and
 //! the writer that adds one to an existing workspace, and the upgrade that brings a workspace's files
 //! to the current versions.
@@ -364,6 +365,73 @@ impl PyNamedImageLists {
 #[pyfunction(name = "find_workspace_for_path")]
 fn find_workspace_for_path_py(path: PathBuf) -> Option<PathBuf> {
     sfmtool_core::workspace::find_workspace_for_path(&path)
+}
+
+/// The file name of `path`, its last component, with the digits of its file
+/// number: the span of those digits in it, counted in bytes. `None` when the
+/// path has no file name, a file name that is not UTF-8, or no number.
+fn file_name_and_number(path: &std::path::Path) -> Option<(&str, std::ops::Range<usize>)> {
+    let name = path.file_name()?.to_str()?;
+    let span = sfmtool_core::workspace::file_number_span(name)?;
+    Some((name, span))
+}
+
+/// The start and end, in the file's name, of the digits `number_from_filename`
+/// reads as its number, or `None` for a file with no number.
+///
+/// The name is the last component of `filename` (a `str` or a path), so for
+/// `"walk1/frame_0012.jpg"` this is `(6, 10)`, the span of `"0012"` in
+/// `"frame_0012.jpg"`, and for `"file (12).jpg"` it is the span of `"12"`. The
+/// span indexes the name as a Python `str`, by character.
+#[pyfunction(name = "file_number_span")]
+fn file_number_span_py(filename: PathBuf) -> Option<(usize, usize)> {
+    let (name, span) = file_name_and_number(&filename)?;
+    Some((
+        name[..span.start].chars().count(),
+        name[..span.end].chars().count(),
+    ))
+}
+
+/// The number of a numbered file, or `None` for a file with no number.
+///
+/// The number of a file is the ASCII digits at the end of its name's stem,
+/// either in parentheses or directly before the end; parenthesized digits take
+/// precedence. The name is the last component of `filename` (a `str` or a
+/// path), and the stem is the name without its last suffix, as
+/// `PurePath.stem` takes it:
+///
+/// - `"file123.jpg"` and `"file (123).jpg"` give `123`;
+/// - `"file123(456).jpg"` gives `456`;
+/// - `"file.jpg"`, `"file1a.jpg"` and `"archive.123.tar.gz"` give `None`.
+#[pyfunction(name = "number_from_filename")]
+fn number_from_filename_py<'py>(
+    py: Python<'py>,
+    filename: PathBuf,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let Some((name, span)) = file_name_and_number(&filename) else {
+        return Ok(None);
+    };
+    // Python's `int` reads a number of any length.
+    py.get_type::<pyo3::types::PyInt>()
+        .call1((&name[span],))
+        .map(Some)
+}
+
+/// The indexes of `names` in the image name order: `names[order[0]]` is the
+/// first name in that order.
+///
+/// `names` are image names, paths relative to the workspace with `/` between
+/// their components. A name splits into its prefix, the text before its file
+/// number (the number `number_from_filename` reads from its last component),
+/// the number, and its suffix, the text after the number. Names compare by
+/// prefix, then by the number's value, then by suffix, then by the whole name;
+/// a name with no number is its own prefix, with no number and an empty
+/// suffix. So `f_9999.jpg` comes before `f_10000.jpg`, each directory's
+/// images stay together, and names without numbers keep their plain order.
+/// Equal names keep their input order.
+#[pyfunction(name = "image_name_order")]
+fn image_name_order_py(names: Vec<String>) -> Vec<usize> {
+    sfmtool_core::workspace::image_name_order(&names)
 }
 
 /// Whether `name` is a valid named image list name: one or more of the ASCII
@@ -829,6 +897,9 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(feature_prefix_dir_py, m)?)?;
     m.add_function(wrap_pyfunction!(feature_type_for_tool_py, m)?)?;
     m.add_function(wrap_pyfunction!(find_workspace_for_path_py, m)?)?;
+    m.add_function(wrap_pyfunction!(file_number_span_py, m)?)?;
+    m.add_function(wrap_pyfunction!(number_from_filename_py, m)?)?;
+    m.add_function(wrap_pyfunction!(image_name_order_py, m)?)?;
     m.add_function(wrap_pyfunction!(is_named_image_list_name_py, m)?)?;
     m.add_function(wrap_pyfunction!(split_named_image_list_value_py, m)?)?;
     m.add_function(wrap_pyfunction!(tool_image_to_gray_py, m)?)?;
