@@ -29,7 +29,7 @@
 
 use std::fmt;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use rayon::prelude::*;
@@ -37,6 +37,7 @@ use sfmtool_archive_io::parse_hash_bytes;
 
 use crate::camera::image::{image_dimensions, ImageU8};
 use crate::features::sift::{image_readings_from_rgb, ImageReadings, ImageToGray};
+use crate::patch::PatchCounter;
 use crate::progress::Progress;
 use crate::workspace::recorded_image_to_gray;
 use crate::SfmrReconstruction;
@@ -216,7 +217,8 @@ impl SfmrReconstruction {
     /// `embedded_patches` one.
     ///
     /// The images are read on the rayon pool in two passes, and `progress`
-    /// counts them. The first takes every row that needs no decode, all in
+    /// counts them, about every hundredth of the way and at the last, in
+    /// order whichever worker finishes an image. The first takes every row that needs no decode, all in
     /// parallel, and reads the size of each photograph left from its header.
     /// The second decodes those photographs, at most as many at once as fit
     /// in half of physical memory at about 16 bytes per pixel of the largest
@@ -266,12 +268,10 @@ impl SfmrReconstruction {
     ) -> Result<GatheredImageReadings, ImageReadingsError> {
         let image_to_gray = self.image_to_gray_for_save();
         let own_rows = self.image_set.image_to_gray.as_ref() == Some(&image_to_gray);
-        let total = self.image_set.images.len() as u64;
-        let done = AtomicU64::new(0);
-        let counted = || {
-            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            progress.count(n, Some(total), "image");
-        };
+        // The workers count in order, so a collector that keeps the latest
+        // count reads how many images are done.
+        let counter = PatchCounter::new(self.image_set.images.len(), "image", progress);
+        let counted = || counter.finished();
         // A placeholder for an image skipped after a cancel, which the cancel
         // check after each pass discards.
         let skipped = || {
