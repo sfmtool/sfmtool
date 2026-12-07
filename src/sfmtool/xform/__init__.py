@@ -46,6 +46,7 @@ from ._rotate import RotateTransform
 from ._scale import ScaleTransform
 from ._scale_to_median_measurement import ScaleToMedianMeasurementTransform
 from ._select_by_distribution import SelectByDistributionFilter
+from ._select_points import SelectPointsFilter
 from ._similarity import SimilarityTransform
 from ._switch_camera_model import SwitchCameraModelTransform
 from ._to_embedded_patches import ToEmbeddedPatchesTransform
@@ -72,6 +73,7 @@ __all__ = [
     "IncludeGlobFilter",
     "ExcludeGlobFilter",
     "SelectByDistributionFilter",
+    "SelectPointsFilter",
     "BundleAdjustTransform",
     "DropImageAdjustmentsTransform",
     "LocalizeKeypointsTransform",

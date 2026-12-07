@@ -36,6 +36,7 @@ from sfmtool.xform._arg_parser import (
         "--include-glob",
         "--exclude-glob",
         "--include-by-distribution",
+        "--select-points",
         "--camera-model",
         "--find-points-at-infinity",
     ],

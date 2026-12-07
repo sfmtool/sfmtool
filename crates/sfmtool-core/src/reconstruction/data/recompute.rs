@@ -298,6 +298,67 @@ impl SfmrReconstruction {
         true
     }
 
+    /// Set the RMS reprojection error of each point `points[i]` marks, from
+    /// wherever its observations' pixels are: the inline `keypoints_xy`
+    /// column when the value carries one, and otherwise the `.sift` files of
+    /// the images the marked points are seen in, read only for those images.
+    /// The other points keep their errors. `points` has one entry per point.
+    ///
+    /// For an edit that removed some points' observations and knows which,
+    /// whatever the value's feature source. Scored as
+    /// [`Self::recompute_point_errors`] scores, so a point with no observation
+    /// that projects stores `0.0`.
+    ///
+    /// # Errors
+    ///
+    /// [`ReconstructionError::SiftRead`] when a `.sift` file cannot be read.
+    pub(crate) fn rescore_points(&mut self, points: &[bool]) -> Result<(), ReconstructionError> {
+        if self.rescore_points_from_inline_keypoints(points) {
+            return Ok(());
+        }
+        let mut images = vec![false; self.image_set.images.len()];
+        for observation in &self.point_set.tracks {
+            if points[observation.point_index as usize] {
+                images[observation.image_index as usize] = true;
+            }
+        }
+        let pixels = self.observation_pixels(&images)?;
+        let intrinsics = self.image_set.all_image_intrinsics();
+        let errors: Vec<(usize, f32)> = points
+            .iter()
+            .enumerate()
+            .filter(|&(_, &rescore)| rescore)
+            .map(|(p, _)| {
+                let start = self.point_set.observation_offsets[p];
+                let observations = self
+                    .observations_for_point(p)
+                    .iter()
+                    .enumerate()
+                    .map(|(k, obs)| {
+                        let row = start + k;
+                        (
+                            obs.image_index as usize,
+                            [pixels[[row, 0]] as f64, pixels[[row, 1]] as f64],
+                        )
+                    })
+                    .filter(|(_, xy)| xy[0].is_finite() && xy[1].is_finite());
+                let error = rms_reprojection_error_px(
+                    &self.image_set,
+                    &intrinsics,
+                    &self.point_set.points[p],
+                    observations,
+                );
+                (p, error)
+            })
+            .collect();
+        drop(intrinsics);
+        drop(pixels);
+        for (p, error) in errors {
+            self.point_set.points[p].rms_reprojection_error = error;
+        }
+        Ok(())
+    }
+
     /// Recompute per-point root-mean-square reprojection errors from scratch.
     ///
     /// For each image, loads feature positions from the `.sift` file and

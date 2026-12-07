@@ -325,6 +325,16 @@ from ..xform._arg_parser import (
     help="Keep COUNT strategically distributed cameras/rig frames; append ',verbose' for a per-step trace (e.g., '16' or '16,verbose')",
 )
 @click.option(
+    "--select-points",
+    multiple=True,
+    help=(
+        "Keep at most COUNT points and their observations, taken in a seeded "
+        "random or spread order: COUNT[,per_image=N,min_per_image=M,"
+        "order=random|spread,seed=S] (e.g., '5000' or "
+        "'5000,per_image=300,order=spread')"
+    ),
+)
+@click.option(
     "--camera-model",
     multiple=True,
     help=(
@@ -409,6 +419,7 @@ def xform(ctx, input_path, output_path, **kwargs):
       --filter-by-zncc-self-similarity-radius val  Remove points whose patch bitmap slides over itself > val (patch-grid px)
       --filter-by-patch-size MULT         Remove points with world-space patch size > MULT x median
       --include-by-distribution COUNT[,verbose]  Keep COUNT well-distributed cameras/rig frames
+      --select-points COUNT[,KEY=VAL...]  Keep COUNT points and their observations (per_image=, min_per_image=, order=, seed=)
 
     \b
     Points at infinity:
@@ -579,7 +590,7 @@ def xform(ctx, input_path, output_path, **kwargs):
             "--include-glob, --exclude-glob, --remove-short-tracks, --remove-narrow-tracks, "
             "--remove-large-features, --remove-isolated, --filter-by-reprojection-error, "
             "--filter-by-zncc-self-similarity-radius, --filter-by-patch-size, "
-            "--include-by-distribution, "
+            "--include-by-distribution, --select-points, "
             "--find-points-at-infinity, --classify-points-at-infinity, "
             "--camera-model, --drop-image-adjustments, --bundle-adjust, --refine-normals, --refine-keypoints, "
             "--localize-keypoints, --to-embedded-patches, --to-patch-surfaces, "
