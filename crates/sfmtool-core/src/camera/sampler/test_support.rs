@@ -51,7 +51,7 @@ impl Lcg {
 pub(crate) fn photograph(width: u32, height: u32) -> ImageU8 {
     let mut rng = Lcg(7);
     let data = (0..width * height * 3).map(|_| rng.next() as u8).collect();
-    ImageU8::new(width, height, 3, data)
+    ImageU8::new(width, height, 3, data).unwrap()
 }
 
 /// A `size` x `size` map through the affine `a` (map pixel centre to source
@@ -68,7 +68,7 @@ pub(crate) fn affine_map(size: u32, a: [f32; 6], nan_every: u32) -> WarpMap {
             }
         }
     }
-    WarpMap::new(size, size, data)
+    WarpMap::new(size, size, data).unwrap()
 }
 
 /// A map stretched `stretch` times along the diagonal and shrunk `shrink`
@@ -142,5 +142,5 @@ pub(crate) fn copy(map: &WarpMap) -> WarpMap {
             data.extend([x, y]);
         }
     }
-    WarpMap::new(map.width(), map.height(), data)
+    WarpMap::new(map.width(), map.height(), data).unwrap()
 }

@@ -60,8 +60,8 @@ fn assert_tile(pyramid: &ImageU8Pyramid, tile_size: u32, key: TileKey, tile: &Ph
             let sx = clamp(i64::from(origin[0]) + i64::from(tx) - 1, w);
             for c in 0..3 {
                 assert_eq!(
-                    pixels.get_pixel(tx, ty, c),
-                    level.get_pixel(sx, sy, c),
+                    pixels.get_pixel(tx, ty, c).unwrap(),
+                    level.get_pixel(sx, sy, c).unwrap(),
                     "{key:?} at {tx}, {ty}"
                 );
             }
@@ -160,8 +160,8 @@ fn tiles_regions_and_levels_are_the_pixels_of_the_photographs_pyramid() {
         for x in 0..17 {
             for c in 0..3 {
                 assert_eq!(
-                    held.get_pixel(x, y, c),
-                    pyramid.level(1).get_pixel(x + 3, y + 4, c)
+                    held.get_pixel(x, y, c).unwrap(),
+                    pyramid.level(1).get_pixel(x + 3, y + 4, c).unwrap()
                 );
             }
         }
@@ -354,7 +354,7 @@ fn the_layout_follows_the_photograph_held() {
 fn a_held_photographs_layout_is_kept_and_answered_again() {
     let path = std::path::PathBuf::from("/nowhere/held.png");
     let cache = cache_of(GIB, 16);
-    let pyramid = |w: u32| ImageU8::new(w, 10, 3, vec![9; (w * 10 * 3) as usize]);
+    let pyramid = |w: u32| ImageU8::new(w, 10, 3, vec![9; (w * 10 * 3) as usize]).unwrap();
     let known = |cache: &PhotographCache| match cache.layout(&path) {
         PeekedLayout::Known(layout) => layout,
         other => panic!("{other:?}"),
@@ -484,7 +484,7 @@ fn a_panel_decode_that_loses_the_slot_gives_its_reservation_back() {
                 let slot = cache.lock().map.get(&watched).map(Arc::clone).unwrap();
                 if made {
                     // Another caller's decode has kept every tile.
-                    let image = ImageU8::new(16, 16, 3, vec![9; 16 * 16 * 3]);
+                    let image = ImageU8::new(16, 16, 3, vec![9; 16 * 16 * 3]).unwrap();
                     let cut = cut_image(image, 16);
                     let mut inner = cache.lock();
                     let _ = cache.store(&mut inner, &watched, &slot, Ok(cut), Asked::Every);
@@ -751,12 +751,12 @@ fn a_tile_evicted_and_asked_for_again_decodes_the_photograph_again() {
     assert_eq!(after.decodes, before.decodes + 1);
     let pyramid = pyramid_of(&a);
     assert_eq!(
-        tile.pixels.get_pixel(1, 1, 0),
-        pyramid.level(0).get_pixel(0, 0, 0)
+        tile.pixels.get_pixel(1, 1, 0).unwrap(),
+        pyramid.level(0).get_pixel(0, 0, 0).unwrap()
     );
     assert_eq!(
-        tile.pixels.get_pixel(5, 3, 1),
-        pyramid.level(0).get_pixel(4, 2, 1)
+        tile.pixels.get_pixel(5, 3, 1).unwrap(),
+        pyramid.level(0).get_pixel(4, 2, 1).unwrap()
     );
     // The decode put every tile of `a` back, so a `get` decodes nothing.
     cache.get(&a, &Progress::none()).unwrap();

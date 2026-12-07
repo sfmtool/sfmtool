@@ -75,7 +75,7 @@ fn render_view(center: [f64; 3]) -> ImageU8 {
             }
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 3, data)
+    ImageU8::new(IMG_W, IMG_H, 3, data).unwrap()
 }
 
 fn cam_pose(center: [f64; 3]) -> RigidTransform {
@@ -127,7 +127,7 @@ fn from_patch_seq(
             data[idx + 1] = sy as f32;
         }
     }
-    WarpMap::new(r, r, data)
+    WarpMap::new(r, r, data).unwrap()
 }
 
 /// `remap_bilinear` with a plain sequential loop.
@@ -258,7 +258,9 @@ fn bench_primitives(crit: &mut Criterion) {
             b.iter(|| black_box(remap_bilinear_seq(pyramid.level(0), &map_plain)))
         });
         group.bench_function(BenchmarkId::new("remap_aniso", res), |b| {
-            b.iter(|| black_box(remap_aniso_with_pyramid(&pyramid, &map_svd, MAX_ANISOTROPY)))
+            b.iter(|| {
+                black_box(remap_aniso_with_pyramid(&pyramid, &map_svd, MAX_ANISOTROPY).unwrap())
+            })
         });
         group.bench_function(BenchmarkId::new("remap_aniso_seq", res), |b| {
             b.iter(|| black_box(remap_aniso_seq(&pyramid, &map_svd, MAX_ANISOTROPY)))

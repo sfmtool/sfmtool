@@ -181,9 +181,11 @@ impl WarpMap {
 }
 ```
 
-`remap_aniso` requires the SVD to be precomputed and returns an error (or
-panics) if called without it. This keeps the responsibility clear: the caller
-decides when to pay the SVD computation cost.
+`remap_aniso` and the other remaps that read the SVD (§ "Anisotropic
+Filtering" and § "Single-Tap Mip Sampling") require it to be precomputed, and
+return `RemapError::NoSvd` when it is not. This keeps the responsibility
+clear: the caller decides when to pay the SVD computation cost. `render_tile`
+computes it for the sampler it is given.
 
 ### Construction API
 
@@ -202,6 +204,10 @@ impl WarpMap {
         src_camera: &CameraIntrinsics,
         dst_camera: &CameraIntrinsics,
     ) -> Self;
+
+    /// A map from raw interleaved `(x, y)` source coordinates, row-major;
+    /// `WarpMapError::DataLength` unless `data` holds `2 * width * height`.
+    pub fn new(width: u32, height: u32, data: Vec<f32>) -> Result<Self, WarpMapError>;
 }
 ```
 
@@ -597,8 +603,6 @@ region — no tangential over-blur.
 ```rust
 /// Apply a warp map with anisotropic filtering.
 ///
-/// Requires `map.compute_svd()` to have been called first.
-///
 /// Builds a Gaussian pyramid of the source image. For each output pixel,
 /// reads the precomputed SVD, selects the pyramid level from the minor
 /// singular value, and takes multiple trilinearly-blended samples along
@@ -606,8 +610,19 @@ region — no tangential over-blur.
 /// the mapping is non-compressive.
 ///
 /// `max_anisotropy` caps the number of samples along the major axis (default 16).
-pub fn remap_aniso(src: &ImageU8, map: &WarpMap, max_anisotropy: u32) -> ImageU8;
+pub fn remap_aniso(src: &ImageU8, map: &WarpMap, max_anisotropy: u32)
+    -> Result<ImageU8, RemapError>;
+
+pub enum RemapError {
+    NoSvd,             // `map.compute_svd()` has not been called
+    ZeroMaxAnisotropy, // a cap of 0 allows no sample; the fewest is 1
+}
 ```
+
+`remap_aniso_with_pyramid`, which takes a prebuilt pyramid, and the
+value+gradient twins `remap_aniso_with_grad[_into]` return the same errors.
+`max_anisotropy` is a count of samples, so 0 is refused rather than read as 1:
+the Python binding raises it as `ValueError`.
 
 #### Single-Tap Mip Sampling
 
@@ -627,7 +642,8 @@ the chosen level never aliases in any direction; on anisotropic footprints it
 over-blurs the minor axis, which remains `remap_aniso`'s job. Use it where a
 warp compresses the source (e.g. cross-scale patch renders) but the multi-tap
 anisotropic cost is not warranted: aliasing stays bounded at ≈ bilinear cost.
-Like the anisotropic path it requires `map.compute_svd()` first; on a
+Like the anisotropic path it requires `map.compute_svd()` first, and returns
+`RemapError::NoSvd` without it; on a
 non-compressive map the output is bit-identical to `remap_bilinear`. The
 gradient twin returns `(∂I/∂x, ∂I/∂y)` rescaled to full-resolution source-pixel
 coords (a level-`l` bilinear gradient is per level-pixel, so it is divided by

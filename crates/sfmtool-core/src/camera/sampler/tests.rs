@@ -263,7 +263,7 @@ fn pyramid() -> ImageU8Pyramid {
             data.extend_from_slice(&[(v % 251) as u8, (v % 241) as u8, ((x + y) % 256) as u8]);
         }
     }
-    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data), 6)
+    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 6)
 }
 
 /// `render_tile` is the remap the sampler names, bit for bit, and computes
@@ -284,8 +284,10 @@ fn render_tile_is_the_named_remap() {
         reference.compute_svd();
         let want = match sampler {
             Sampler::Bilinear => remap_bilinear(pyramid.level(0), &reference),
-            Sampler::BilinearMip => remap_bilinear_mip(&pyramid, &reference),
-            Sampler::Anisotropic => remap_aniso_with_pyramid(&pyramid, &reference, MAX_ANISOTROPY),
+            Sampler::BilinearMip => remap_bilinear_mip(&pyramid, &reference).unwrap(),
+            Sampler::Anisotropic => {
+                remap_aniso_with_pyramid(&pyramid, &reference, MAX_ANISOTROPY).unwrap()
+            }
         };
         assert_eq!(tile.data(), want.data(), "{sampler:?}");
     }

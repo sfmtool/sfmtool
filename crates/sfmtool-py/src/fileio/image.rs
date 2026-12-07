@@ -289,7 +289,8 @@ fn to_image(
     // `as_slice` alone would also accept a Fortran-ordered array and hand back
     // its column-major bytes; the macro takes the slice only in row order.
     let data = to_contiguous!(array).into_owned();
-    Ok(ImageU8::new(width, height, channels as u32, data))
+    ImageU8::new(width, height, channels as u32, data)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("{function}: {e}")))
 }
 
 /// The Python exception for an image file that could not be written, naming

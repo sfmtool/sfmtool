@@ -1084,7 +1084,10 @@ impl<'a, 'v> Cells<'a, 'v> {
                 any = true;
                 let at = (row as usize * side + col as usize) * channels;
                 for c in 0..channels {
-                    samples[at + c] = f32::from(tile.get_pixel(col, row, c as u32));
+                    samples[at + c] = f32::from(
+                        tile.get_pixel(col, row, c as u32)
+                            .expect("the pixel is inside the tile"),
+                    );
                 }
             }
         }

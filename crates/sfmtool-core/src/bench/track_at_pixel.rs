@@ -819,6 +819,12 @@ pub fn build_track_at_pixel(
         ("views", Some(views.len())),
         ("keypoints", sources.sift_index.map(|s| s.keypoints.len())),
         (
+            "forest",
+            sources
+                .sift_index
+                .map(|s| s.forest.image_count().unwrap_or(0)),
+        ),
+        (
             "clusters",
             sources.clusters.map(MatchesClusters::image_count),
         ),

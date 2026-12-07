@@ -643,7 +643,8 @@ impl HeldPhotograph {
             image.height(),
             image.channels(),
             image.data().to_vec(),
-        );
+        )
+        .unwrap();
         cache.insert(&path, copy);
         Self {
             cache: std::sync::Arc::new(cache),
@@ -726,7 +727,8 @@ pub(crate) fn demo_scene_state_of(
             photograph.height(),
             photograph.channels(),
             photograph.data().to_vec(),
-        );
+        )
+        .unwrap();
         state.insert_photograph(id, index, copy);
     }
     (state, id)

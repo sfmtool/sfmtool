@@ -19,7 +19,7 @@ fn photograph(width: u32, height: u32) -> ImageU8 {
             (state >> 33) as u8
         })
         .collect();
-    ImageU8::new(width, height, 3, data)
+    ImageU8::new(width, height, 3, data).unwrap()
 }
 
 /// The tile `key` of `pyramid` cut at `ts` px, worked out pixel by pixel:
@@ -34,13 +34,13 @@ fn expected_tile(pyramid: &ImageU8Pyramid, ts: u32, key: TileKey) -> ([u32; 2], 
         let y = (i64::from(origin[1]) - 1 + j).clamp(0, i64::from(h) - 1) as u32;
         for i in 0..i64::from(size[0]) + 2 {
             let x = (i64::from(origin[0]) - 1 + i).clamp(0, i64::from(w) - 1) as u32;
-            data.extend((0..c).map(|ch| level.get_pixel(x, y, ch)));
+            data.extend((0..c).map(|ch| level.get_pixel(x, y, ch).unwrap()));
         }
     }
     (
         origin,
         size,
-        ImageU8::new(size[0] + 2, size[1] + 2, c, data),
+        ImageU8::new(size[0] + 2, size[1] + 2, c, data).unwrap(),
     )
 }
 
@@ -50,7 +50,7 @@ fn expected_region(pyramid: &ImageU8Pyramid, level: usize, rect: LevelRect) -> V
     let mut data = Vec::new();
     for y in rect.y0..rect.y1 {
         for x in rect.x0..rect.x1 {
-            data.extend((0..image.channels()).map(|ch| image.get_pixel(x, y, ch)));
+            data.extend((0..image.channels()).map(|ch| image.get_pixel(x, y, ch).unwrap()));
         }
     }
     data
@@ -178,7 +178,7 @@ fn from_image_cuts_the_tiles_of_the_whole_pyramid_level_by_level() {
         let pyramid = ImageU8Pyramid::build(&image, ImageU8Pyramid::full_levels(w, h));
         for ts in [1, 2, 7, 16] {
             let whole = TiledPhotograph::cut(&pyramid, ts);
-            let copy = ImageU8::new(w, h, 3, image.data().to_vec());
+            let copy = ImageU8::new(w, h, 3, image.data().to_vec()).unwrap();
             let cut = cut_image(copy, ts);
             assert_eq!(
                 cut.layout.levels(),

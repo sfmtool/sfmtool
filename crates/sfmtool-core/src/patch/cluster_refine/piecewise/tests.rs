@@ -62,7 +62,7 @@ fn make_image(w: u32, h: u32, f: impl Fn(f64, f64) -> f64) -> ImageU8 {
             data[(row * w + col) as usize] = v.round().clamp(0.0, 255.0) as u8;
         }
     }
-    ImageU8::new(w, h, 1, data)
+    ImageU8::new(w, h, 1, data).unwrap()
 }
 
 fn rot2(deg: f64) -> Mat2 {
@@ -1762,7 +1762,7 @@ fn a_read_that_fails_in_the_loop_fails_the_stage() {
     // The render fails: the photograph holds the 8 px tile in the corner of
     // level 0 and nothing else.
     let whole = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, vec![128; 128 * 128]), 6),
+        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, vec![128; 128 * 128]).unwrap(), 6),
         8,
     );
     let corner = whole

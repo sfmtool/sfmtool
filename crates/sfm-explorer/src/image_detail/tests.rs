@@ -116,7 +116,7 @@ fn demo_node(path: &str) -> SceneNode {
 /// A flat grey stand-in for a photograph. Only its size matters here — it is
 /// what the panel fits to the panel rect.
 fn pixels(width: u32, height: u32) -> ImageU8 {
-    ImageU8::new(width, height, 3, vec![90u8; (width * height * 3) as usize])
+    ImageU8::new(width, height, 3, vec![90u8; (width * height * 3) as usize]).unwrap()
 }
 
 /// The normalized image coordinate sitting at the panel centre — the thing the

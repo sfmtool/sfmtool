@@ -636,7 +636,7 @@ fn demo_panel_fixture() -> (
         f32::from(camera.height as u16),
     );
     // A tiny stand-in for the photograph: the panel only uploads it.
-    let image = ImageU8::new(8, 8, 3, vec![90u8; 8 * 8 * 3]);
+    let image = ImageU8::new(8, 8, 3, vec![90u8; 8 * 8 * 3]).unwrap();
     // Features spread over the frame, one per tracked keypoint index.
     let count = node.recon().point_set.image_feature_to_point[0]
         .len()
@@ -1062,7 +1062,7 @@ fn proposal_detail_frames(
     use sfmtool_core::camera::image::ImageU8;
     let ctx = egui::Context::default();
     // The camera's own size, so the view maps its pixels onto the panel.
-    let image = ImageU8::new(480, 480, 3, vec![90u8; 480 * 480 * 3]);
+    let image = ImageU8::new(480, 480, 3, vec![90u8; 480 * 480 * 3]).unwrap();
     let feature_display = crate::state::FeatureDisplaySettings {
         overlay_mode: crate::state::OverlayMode::None,
         ..Default::default()
@@ -1430,7 +1430,8 @@ fn layer_frame(node: &crate::scene::SceneNode) -> Vec<String> {
     let camera = &node.recon().image_set.cameras[0];
     let (w, h) = (camera.width, camera.height);
     let image =
-        sfmtool_core::camera::image::ImageU8::new(w, h, 3, vec![90u8; (w * h * 3) as usize]);
+        sfmtool_core::camera::image::ImageU8::new(w, h, 3, vec![90u8; (w * h * 3) as usize])
+            .unwrap();
     let mut shapes = Vec::new();
     flatten(
         &panel_frame(
@@ -1589,7 +1590,8 @@ fn the_layer_is_drawn_through_the_image_s_lens_corrections() {
         let camera = &node.recon().image_set.cameras[0];
         let (w, h) = (camera.width, camera.height);
         let image =
-            sfmtool_core::camera::image::ImageU8::new(w, h, 3, vec![90u8; (w * h * 3) as usize]);
+            sfmtool_core::camera::image::ImageU8::new(w, h, 3, vec![90u8; (w * h * 3) as usize])
+                .unwrap();
         let mut shapes = Vec::new();
         flatten(
             &panel_frame(

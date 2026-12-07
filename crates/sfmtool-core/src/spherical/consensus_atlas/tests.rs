@@ -81,7 +81,7 @@ fn synthetic_sources(n: usize) -> SourceList {
                     data[base + 2] = ((0.5 + 0.4 * world.z).clamp(0.0, 1.0) * 255.0).round() as u8;
                 }
             }
-            (cam.clone(), q, ImageU8::new(w, w, 3, data))
+            (cam.clone(), q, ImageU8::new(w, w, 3, data).unwrap())
         })
         .collect()
 }

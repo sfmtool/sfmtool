@@ -241,7 +241,8 @@ fn an_unreadable_crop_is_drawn_once_its_photograph_arrives() {
                 camera.height,
                 3,
                 vec![90; (camera.width * camera.height * 3) as usize],
-            ),
+            )
+            .unwrap(),
         );
     }
     let texts = painted(&mut panel, &ctx, &state);

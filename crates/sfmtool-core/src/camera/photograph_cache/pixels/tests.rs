@@ -74,7 +74,7 @@ fn rendered(photograph: &TiledPhotograph, level: usize) -> ImageU8 {
             data.extend([scale * (c as f32 + 0.5), scale * (r as f32 + 0.5)]);
         }
     }
-    let mut map = WarpMap::new(w + 1, h + 1, data);
+    let mut map = WarpMap::new(w + 1, h + 1, data).unwrap();
     let sampler = if level == 0 {
         Sampler::Bilinear
     } else {
@@ -93,7 +93,7 @@ fn rendered(photograph: &TiledPhotograph, level: usize) -> ImageU8 {
         x1: w,
         y1: h,
     };
-    ImageU8::new(w, h, render.channels(), crop(&render, rect))
+    ImageU8::new(w, h, render.channels(), crop(&render, rect)).unwrap()
 }
 
 /// The pixels `rect` of `image`.

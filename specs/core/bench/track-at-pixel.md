@@ -72,9 +72,10 @@ pub struct TrackAtPixelSources<'a> {
 }
 
 pub struct SiftIndexSource<'a> {
-    pub forest: &'a LazyKdForestU8,
+    pub forest: &'a LazyKdForestU8,        // its corpus over the same images, as `image_count` says
     pub keypoints: &'a [ImageKeypoints],   // one per image, in the reconstruction's order
 }
+// A forest or keypoints over another count of images is `InputMismatch`.
 
 impl MatchesClusters {
     pub fn new(matches: &MatchesData, image_names: &[&str])
@@ -114,12 +115,18 @@ pub enum TrackAtPixelError {
 }
 ```
 
-**Cancellation.** Every read, fit and search a member makes gets the flag of
-`progress`, silenced (`Progress::silenced`), and a call the cancel stops
-answers as a stage that failed. So the cascade reads the flag in front of each
-member, after each member, whatever it answered, and before it answers with a
-track: a query cancelled while a member ran answers `Cancelled`, never a track
-or a refusal made of what the member read before the stop.
+**Progress and cancellation.** The query reports one phase on `progress` per
+member it tries, named as the member (`clusters`, `transfer`, `sweep`,
+`constellation`). Every read, fit and search a member makes gets the flag of
+`progress`, silenced (`Progress::silenced`), so it reports nothing inside that
+phase, and a call the cancel stops answers as a stage that failed. So the
+cascade reads the flag in front of each member, after each member, whatever it
+answered, and before it answers with a track: a query cancelled while a member
+ran answers `Cancelled`, never a track or a refusal made of what the member
+read before the stop. Where the cascade renders a member's bitmap again (see
+"The track" below), the scoring of the rows against it gets `progress` itself,
+so it reports its own phases (`render tiles`, `walked tiles`) inside that
+member's phase.
 
 **Why these inputs.** `edited` and `views` are what every photometric bench step
 takes, so a caller that already runs `evaluate` and `fit` holds them, and
@@ -451,7 +458,7 @@ decides which side; the harness found one such query in 1277.
   pair of `(N, 2)` and `(N, 2, 2)` float32 arrays per image, `matches` a
   cluster-patches `MatchesFile`. `edited` supplies the image names the file's
   images are matched to.
-- `build_track_at_pixel(edited, images, sources, image, pixel, *, members=None, options=None)`
+- `build_track_at_pixel(edited, images, sources, image, pixel, *, members=None, options=None, progress=None)`
   takes `images` as `evaluate` does (a list of arrays or an `ImagePyramidSet`)
   and returns `(EditableTrack, report)`. The report dict carries `member`,
   `query_observation`, `refusals` (each `member`, `stage`, `reason` and
@@ -465,6 +472,11 @@ decides which side; the harness found one such query in 1277.
   `sweep` or `constellation` and the field as the Rust struct names it (for
   example `{"finish.min_in_views": 2}`); an unknown key is a `ValueError`. It
   exists so the harness can measure other parameters without a rebuild.
+  `progress`, a `sfmtool.progress.Progress`
+  ([python-progress.md](../../python-progress.md)), receives the member phases
+  the operation reports, and its cancel flag reaches every read, fit and search
+  a member makes, as "Progress and cancellation" above says. A cancelled
+  `progress` raises `InterruptedError`.
 - A refusal raises `bench.TrackAtPixelError`, a `ValueError` with `stage`,
   `reason` and `diagnostics` (`{"refusals": [...]}` when every member refused).
   A read of a photograph that fails (`TrackAtPixelError::Photograph`), which a

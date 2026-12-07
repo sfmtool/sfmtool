@@ -26,7 +26,7 @@ fn photograph(w: u32, h: u32, seed: u32) -> ImageU8 {
             [v, v.wrapping_mul(3), 255 - v]
         })
         .collect();
-    ImageU8::new(w, h, 3, data)
+    ImageU8::new(w, h, 3, data).unwrap()
 }
 
 /// Write `image` as a PNG at `workspace / name` and return its XXH128.

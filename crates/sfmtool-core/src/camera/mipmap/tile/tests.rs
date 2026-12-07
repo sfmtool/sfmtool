@@ -97,7 +97,7 @@ fn grey_of(image: &ImageU8) -> ImageU8 {
         .iter()
         .flat_map(|p| [p[1]; 3])
         .collect();
-    ImageU8::new(image.width(), image.height(), 3, data)
+    ImageU8::new(image.width(), image.height(), 3, data).unwrap()
 }
 
 /// Pixels `x0..x1` by `y0..y1` of an RGB image.

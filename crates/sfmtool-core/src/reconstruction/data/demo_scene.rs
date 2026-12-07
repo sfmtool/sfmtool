@@ -244,7 +244,10 @@ impl DemoScene {
                         Ok(())
                     },
                 )?;
-                photographs.push(ImageU8::new(width, height, 3, data));
+                photographs.push(
+                    ImageU8::new(width, height, 3, data)
+                        .expect("the data holds one byte per channel of every pixel"),
+                );
             }
             photographs
         };

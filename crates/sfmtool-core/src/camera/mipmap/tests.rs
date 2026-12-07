@@ -378,6 +378,7 @@ fn each_staleness_case_is_found_and_made_again() {
 
     // No record: a plain JPEG at the name.
     ImageU8::new(150, 100, 3, vec![128; 150 * 100 * 3])
+        .unwrap()
         .write(&mip(1), 95)
         .unwrap();
     assert_stale(check(&photograph), "no record");
@@ -719,7 +720,8 @@ fn a_grey_photograph_has_grey_mip_level_files() {
             .iter()
             .flat_map(|p| [p[1]; 3])
             .collect()
-    });
+    })
+    .unwrap();
     let photograph = ws.photograph("images/g.png", &encode_png(&grey));
     let built = build(&photograph, &options(95));
     assert!(built.files.iter().all(|f| f.record().components == 1));

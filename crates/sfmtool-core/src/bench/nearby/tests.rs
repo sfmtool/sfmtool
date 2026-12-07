@@ -61,7 +61,7 @@ fn widest_rate() -> f64 {
 
 #[test]
 fn the_blur_keeps_a_constant_image_constant_and_its_mass() {
-    let image = ImageU8::new(12, 9, 3, vec![77; 12 * 9 * 3]);
+    let image = ImageU8::new(12, 9, 3, vec![77; 12 * 9 * 3]).unwrap();
     let grey = blurred_grey(&image);
     assert!(grey.data().iter().all(|&v| (v - 77.0).abs() < 1e-3));
 
@@ -69,7 +69,7 @@ fn the_blur_keeps_a_constant_image_constant_and_its_mass() {
     // from the edges.
     let mut data = vec![0u8; 21 * 21];
     data[10 * 21 + 10] = 255;
-    let grey = blurred_grey(&ImageU8::new(21, 21, 1, data));
+    let grey = blurred_grey(&ImageU8::new(21, 21, 1, data).unwrap());
     let total: f32 = grey.data().iter().sum();
     assert!((total - 255.0).abs() < 1e-2, "{total}");
     let peak = grey.data()[10 * 21 + 10];
@@ -84,9 +84,9 @@ fn the_blur_keeps_a_constant_image_constant_and_its_mass() {
 fn the_grey_conversion_is_the_matchers_8_bit_bt601_level() {
     // 0.299 · 200 + 0.587 · 100 + 0.114 · 50 = 124.2: level 124, with or
     // without an alpha channel.
-    let grey = blurred_grey(&ImageU8::new(1, 1, 3, vec![200, 100, 50]));
+    let grey = blurred_grey(&ImageU8::new(1, 1, 3, vec![200, 100, 50]).unwrap());
     assert_eq!(grey.data()[0], 124.0);
-    let grey = blurred_grey(&ImageU8::new(1, 1, 4, vec![200, 100, 50, 7]));
+    let grey = blurred_grey(&ImageU8::new(1, 1, 4, vec![200, 100, 50, 7]).unwrap());
     assert_eq!(grey.data()[0], 124.0);
     // The blur of a single pixel is its value times the kernel's sum, one to
     // an f32 rounding, so each colour's grey is its matcher grey level.
@@ -94,7 +94,7 @@ fn the_grey_conversion_is_the_matchers_8_bit_bt601_level() {
     let matcher = crate::features::optical_flow::matcher_gray_from_rgb(256, 1, &pixels);
     for (p, v) in pixels.as_chunks::<3>().0.iter().zip(matcher.data()) {
         let level = (v * 255.0).round();
-        let one = blurred_grey(&ImageU8::new(1, 1, 3, p.to_vec()));
+        let one = blurred_grey(&ImageU8::new(1, 1, 3, p.to_vec()).unwrap());
         assert!(
             (one.data()[0] - level).abs() < 1e-3,
             "{p:?}: {}",
@@ -102,7 +102,7 @@ fn the_grey_conversion_is_the_matchers_8_bit_bt601_level() {
         );
     }
     // A grey image keeps its value.
-    let grey = blurred_grey(&ImageU8::new(1, 1, 1, vec![77]));
+    let grey = blurred_grey(&ImageU8::new(1, 1, 1, vec![77]).unwrap());
     assert_eq!(grey.data()[0], 77.0);
 }
 
@@ -229,7 +229,7 @@ fn a_patch_off_the_photograph_or_flat_is_not_read() {
     };
     let pose = RigidTransform::from_wxyz_translation([0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0]);
     let source = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, vec![90; 128 * 128]), 2),
+        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, vec![90; 128 * 128]).unwrap(), 2),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     );
     let flat = vec![

@@ -86,7 +86,7 @@ fn render_plane_view(center: [f64; 3], off: [f64; 2], tex: fn(f64, f64) -> f64) 
             data.push(tex(x - off[0], y - off[1]).clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 1, data)
+    ImageU8::new(IMG_W, IMG_H, 1, data).unwrap()
 }
 
 struct Scene {
@@ -178,7 +178,7 @@ fn render_infinity_view(off: [f64; 2]) -> ImageU8 {
             );
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 1, data)
+    ImageU8::new(IMG_W, IMG_H, 1, data).unwrap()
 }
 
 /// Patch on the plane, normal toward the cameras (-z).
@@ -272,7 +272,7 @@ fn consensus_sharpness(
                 let pix = row * r + col;
                 for c in 0..channels {
                     sum[pix * channels + c] +=
-                        img.get_pixel(col as u32, row as u32, c as u32) as f64;
+                        img.get_pixel(col as u32, row as u32, c as u32).unwrap() as f64;
                 }
             }
         }

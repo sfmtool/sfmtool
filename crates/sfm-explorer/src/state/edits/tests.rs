@@ -2830,7 +2830,7 @@ fn a_step_over_cached_photographs_takes_their_tiles_as_they_are() {
     assert!(images > 1, "the demo node has images to read");
 
     for index in 0..images {
-        let image = ImageU8::new(8, 8, 3, vec![index as u8; 8 * 8 * 3]);
+        let image = ImageU8::new(8, 8, 3, vec![index as u8; 8 * 8 * 3]).unwrap();
         let path = crate::state::photograph_path(state.scene[0].recon(), index)
             .expect("an image of the node");
         state.photographs.insert(&path, image);
@@ -2870,7 +2870,7 @@ fn the_images_a_step_does_not_read_share_one_placeholder() {
     let id = node(&state);
     let images = state.scene[0].image_count();
     assert!(images > 2, "the demo node has images to leave unused");
-    state.insert_photograph(id, 0, ImageU8::new(8, 8, 3, vec![7u8; 8 * 8 * 3]));
+    state.insert_photograph(id, 0, ImageU8::new(8, 8, 3, vec![7u8; 8 * 8 * 3]).unwrap());
 
     let sources = state.view_sources_for(id, &[0]).expect("a loaded node");
     let collector = crate::progress::Collector::new(false);
@@ -3003,7 +3003,11 @@ fn deleting_an_image_keeps_the_decoded_photographs() {
     let id = node(&state);
     let images = state.scene[0].image_count();
     for index in 0..images {
-        state.insert_photograph(id, index, ImageU8::new(4, 4, 3, vec![index as u8; 48]));
+        state.insert_photograph(
+            id,
+            index,
+            ImageU8::new(4, 4, 3, vec![index as u8; 48]).unwrap(),
+        );
     }
     let tiles = state.photographs.stats().tiles;
 

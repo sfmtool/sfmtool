@@ -59,7 +59,7 @@ fn pyramid() -> ImageU8Pyramid {
             data.extend_from_slice(&[(v % 251) as u8, (v % 241) as u8, ((x + y) % 256) as u8]);
         }
     }
-    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data), 5)
+    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 5)
 }
 
 /// `n` small squares at depth 4 facing three cameras along `x`.

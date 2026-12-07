@@ -380,7 +380,8 @@ pub fn hdr_ycbcr_to_srgb(
             }
         });
     let width = width as u32;
-    Ok(ImageU8::new(width, height, 3, data))
+    Ok(ImageU8::new(width, height, 3, data)
+        .expect("the data holds one byte per channel of every pixel"))
 }
 
 #[cfg(test)]

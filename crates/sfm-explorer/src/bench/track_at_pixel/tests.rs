@@ -82,7 +82,7 @@ fn photograph_at(center: [f64; 3], depth: f64) -> ImageU8 {
             data.push(texture(x, y, depth).clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 1, data)
+    ImageU8::new(IMG_W, IMG_H, 1, data).unwrap()
 }
 
 /// The image row of a camera at `center`: a half-turn about `x`, which puts

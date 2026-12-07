@@ -73,7 +73,7 @@ fn render_plane_view(center: [f64; 3]) -> ImageU8 {
             data.push(texture(x, y).clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 1, data)
+    ImageU8::new(IMG_W, IMG_H, 1, data).unwrap()
 }
 
 struct Scene {
