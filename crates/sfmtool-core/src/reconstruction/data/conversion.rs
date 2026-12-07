@@ -161,8 +161,9 @@ impl SfmrReconstruction {
     /// image has none of the three, nothing is written and the error names
     /// each such image ([`SfmrError::InvalidFormat`] carrying the
     /// [`ImageReadingsError`](crate::reconstruction::image_readings::ImageReadingsError)
-    /// message). A cancelled `progress` stops the gather and writes nothing,
-    /// returning [`SfmrError::Io`] of kind
+    /// message). A `progress` cancelled before the file is written, during
+    /// the gather or as it ends, stops the save and writes nothing, returning
+    /// [`SfmrError::Io`] of kind
     /// [`Interrupted`](std::io::ErrorKind::Interrupted).
     ///
     /// The file also stores every observation's pixel in
@@ -196,6 +197,14 @@ impl SfmrReconstruction {
         }
         if data.keypoints_xy.is_none() {
             data.keypoints_xy = self.keypoints_for_save(progress)?;
+        }
+        // A cancel that arrives as the gather ends, after its last check,
+        // still writes nothing.
+        if progress.check_cancel().is_err() {
+            return Err(SfmrError::Io(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "the save was cancelled before the file was written",
+            )));
         }
         sfmtool_sfmr_format::write_sfmr(path, &mut data)?;
         Ok(sfmtool_sfmr_format::WriteRecord {

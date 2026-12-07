@@ -122,7 +122,9 @@ impl PySfmrReconstruction {
             both_sides,
         };
         let recon = self.inner();
-        let render = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        // The surfaces are rendered on the rayon pool, whose events run no
+        // signal handler.
+        let render = run(py, progress.as_deref(), Watch::Polled, |progress| {
             core_render(recon, image_index, &options, progress)
         })?
         .map_err(to_py_err)?;

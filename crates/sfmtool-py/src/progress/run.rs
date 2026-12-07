@@ -39,7 +39,8 @@ pub(crate) enum Watch {
 ///
 /// The call runs on a scoped thread of its own when `progress` has a handler
 /// (`on_event`, or a tapped child's function) or `watch` is
-/// [`Watch::Polled`]. The calling thread then waits for the call's events,
+/// [`Watch::Polled`]. The calling thread runs Python's signal handlers once
+/// before starting it, and then waits for the call's events,
 /// waking when they arrive or 50 ms pass, and each time it wakes it takes the
 /// GIL once, runs Python's signal handlers, and calls the handler with every
 /// event queued, in order. Otherwise the call runs on the calling thread, and
@@ -123,6 +124,13 @@ fn on_a_thread_of_its_own<T: Send>(
     handler: Option<&Py<PyAny>>,
     call: impl FnOnce(&Progress<'_>) -> T + Send,
 ) -> PyResult<T> {
+    // A signal already pending stops the call before it starts: the loop
+    // below first runs the handlers when it wakes, by which time a short
+    // call could have finished its work, a save written its file.
+    if let Err(e) = py.check_signals() {
+        cancel.store(true, Ordering::Relaxed);
+        return Err(e);
+    }
     let queue = Queue::default();
     let sink = |event: Event<'_>| {
         if let Some((progress, _)) = at {

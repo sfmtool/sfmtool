@@ -9,6 +9,7 @@ use sfmtool_sift_format::*;
 
 use super::*;
 use crate::features::sift::concurrent_images_for;
+use crate::progress::Event;
 use crate::{ObservationSource, SfmrReconstruction};
 
 /// The BT.601 conversion rounded to 8 bits, which differs from the demo's.
@@ -365,6 +366,49 @@ fn a_cancelled_save_writes_nothing_and_says_it_was_interrupted() {
             .count(),
         0,
         "nor a temporary one"
+    );
+}
+
+#[test]
+fn a_save_cancelled_as_its_gather_ends_writes_nothing() {
+    // The flag is set when the gather's phase closes, after the gather's own
+    // last check has passed, as a Ctrl+C answered at that event sets it.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(".sfm-workspace.json"), "{}").unwrap();
+    let mut recon = without_readings(dir.path());
+    for (i, name) in names(&recon).iter().enumerate() {
+        let hash = write_sift_for(
+            dir.path(),
+            name,
+            [0; 16],
+            (&ImageToGray::default(), ImageReadings::ZERO),
+        );
+        set_sift_content_hash(&mut recon, i, hash);
+    }
+    let out = dir.path().join("out.sfmr");
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let sink = |event: Event<'_>| {
+        if let Event::Leave {
+            phase: "image readings",
+            ..
+        } = event
+        {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    };
+    let err = recon
+        .save(&out, &Progress::to(&sink).cancelled_by(&cancel))
+        .unwrap_err();
+    match err {
+        sfmtool_sfmr_format::SfmrError::Io(e) => {
+            assert_eq!(e.kind(), std::io::ErrorKind::Interrupted)
+        }
+        other => panic!("expected an interrupted I/O error, got {other}"),
+    }
+    assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(
+        !out.exists(),
+        "a save cancelled after its gather writes no file"
     );
 }
 

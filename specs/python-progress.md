@@ -318,8 +318,11 @@ short call should not pay, so `run` starts one only when the call has something
 to deliver while it runs: when the `Progress` has a handler (`on_event`, or a
 tapped child's function), or when the binding passes `Watch::Polled`, which is
 for a call whose work runs on the rayon pool, whose workers cannot run signal
-handlers. The call then runs on a scoped thread, and the calling thread waits
-on a queue `run` makes for that call (a mutex and a condition variable). It
+handlers. The calling thread first runs Python's signal handlers once, so
+that a signal already pending stops the call before it starts; a short call
+could otherwise finish its work, a save write its file, before the first wait
+ends. The call then runs on a scoped thread, and the calling thread waits on a
+queue `run` makes for that call (a mutex and a condition variable). It
 wakes when events arrive or 50 ms pass, and each time it takes the GIL once,
 runs Python's signal handlers and calls the handler with every queued event, in
 order; when the call returns it delivers what is left. Every other call runs on
@@ -334,10 +337,12 @@ thread is resumed on the calling thread.
 
 The bindings that pass `Watch::Polled` are `refine_normals`,
 `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
-`ImagePyramidSet.read`, `refine_cluster_patches`, and `PatchCloud`'s
+`ImagePyramidSet.read`, `refine_cluster_patches`, `PatchCloud`'s
 `select_views`, `localize_keypoints`, `refine_keypoints`,
-`validate_member_coherence`, `render_bitmaps` and `read_observations`: their
-work runs on the rayon pool, or, for
+`validate_member_coherence`, `render_bitmaps` and `read_observations`,
+`DemoScene.render`, `reconstruction` and `write_workspace`, and
+`SfmrReconstruction`'s `read_texel_agreement`, `render_patch_surfaces`,
+`drop_patch_surfaces` and `save`: their work runs on the rayon pool, or, for
 `prune_mipmaps`, walks directories for long stretches with nothing to report,
 so with `Watch::AtEvents` Ctrl+C would wait for them. The photograph cache's
 reads `read_level`, `read_tile` and `read_region` choose per call. A read the

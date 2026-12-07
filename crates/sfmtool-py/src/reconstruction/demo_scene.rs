@@ -35,17 +35,18 @@ fn to_py_err(e: DemoSceneError) -> PyErr {
     }
 }
 
-/// Run `call` through [`run`] with `progress`, on the calling thread unless
-/// `progress` has a handler: the scene reports its phases and counts from the
-/// thread it runs on, so its events run Python's signal handlers. The
-/// exception a signal or event handler raised is raised in place of the
-/// call's result, and the call's error as [`to_py_err`] says.
+/// Run `call` through [`run`] with `progress`, on a thread of its own while
+/// the calling thread runs Python's signal handlers every 50 ms: the scene
+/// renders its photographs and its patch bitmaps on the rayon pool, whose
+/// events run no handler. The exception a signal or event handler raised is
+/// raised in place of the call's result, and the call's error as
+/// [`to_py_err`] says.
 fn run_scene<T: Send>(
     py: Python<'_>,
     progress: Option<&PyProgress>,
     call: impl FnOnce(&Progress<'_>) -> Result<T, DemoSceneError> + Send,
 ) -> PyResult<T> {
-    run(py, progress, Watch::AtEvents, call)?.map_err(to_py_err)
+    run(py, progress, Watch::Polled, call)?.map_err(to_py_err)
 }
 
 /// The demo scene: a textured ground plane with a 1 m cube standing on it,

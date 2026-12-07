@@ -679,8 +679,9 @@ question open, what is closest to "Python does what Rust does":
    `drop_patch_surfaces` and `DemoScene.render` do their work on the rayon
    pool, whose events run no handler, so a Ctrl+C during that work is answered
    at the next event from the calling thread or when the call returns, as it
-   was under `run_with_progress`; giving them `Watch::Polled` would make them
-   answer within 50 ms, and is left to a later change.
+   was under `run_with_progress`. Step 6's second part gave them, and
+   `DemoScene.reconstruction` and `write_workspace`, `Watch::Polled`, so they
+   answer within 50 ms.
 3. **Other kernels that reported counts out of order** are fixed in Rust, as
    § "Counts reported out of order" decided for `refine_normals`: three more
    that these bindings reach reported from rayon workers with no ordering.
@@ -767,9 +768,10 @@ code, what is closest to "Python does what Rust does":
    phases on the calling thread and gathers the image readings on the rayon
    pool, so a Ctrl+C during the gather is answered when it ends, after which
    the save writes the file and raises the handler's exception; one before
-   the gather stops the save before anything is written. `Watch::Polled`
-   would answer during the gather, and is left to a later change, as it was
-   for `read_texel_agreement` (§ "Decided while building step 4", 2).
+   the gather stops the save before anything is written. Step 6's second
+   part gave `save` `Watch::Polled`, so a Ctrl+C during the gather is
+   answered within 50 ms, and the save checks for cancellation once more
+   before it writes, so a cancelled gather never writes.
 2. **The gather's counts come in order.** `gather_image_readings` counted
    its images from rayon workers with no ordering, which is why the binding
    kept the largest count; it counts through `PatchCounter` with the unit
