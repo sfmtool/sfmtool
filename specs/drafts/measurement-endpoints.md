@@ -17,7 +17,7 @@ to be settled by measuring them in the harness below, and the questions in
 
 A leave-one-out harness on the ground-truth reconstructions, which are in
 metres, in the manner of the track-at-pixel harness
-([track-at-pixel.md](track-at-pixel.md)):
+([`scripts/track_at_pixel/`](../../scripts/track_at_pixel/README.md)):
 
 1. Take a point with a patch, and one of its observations: image `i`,
    keypoint `k`.

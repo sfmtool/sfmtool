@@ -376,9 +376,10 @@ fn candidate_list(py: Python<'_>, found: &[NearbyCandidate]) -> PyResult<Py<PyLi
 /// The reconstruction's points observed near ``pixel`` in ``image``, nearest
 /// first, as candidate tracks.
 ///
-/// A point is kept when it is finite, has ``min_views`` or more observations
-/// and every observation lies within ``max_reproj_px`` of where it projects;
-/// at most ``max_points`` are kept.
+/// A point is kept when it has ``min_views`` or more observations and every
+/// observation lies within ``max_reproj_px`` of where it projects; at most
+/// ``max_points`` are kept. A point at infinity is kept too, with ``w``
+/// ``0``.
 ///
 /// Args:
 ///     edited: The reconstruction, whose deleted points are never found.

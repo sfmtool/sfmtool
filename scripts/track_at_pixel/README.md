@@ -4,9 +4,10 @@ A development harness for the core operation behind bench track editing in SfM
 Explorer: **given a reconstruction, an image and a pixel, build a high-quality
 track centred at (or very near) that pixel, or explain why none could be
 built.** Candidates are Python compositions of the bench steps and the patch
-kernels. Once one wins here, it moves into `sfmtool-core`. The operation's
-contract and its open questions are in
-[`specs/drafts/track-at-pixel.md`](../../specs/drafts/track-at-pixel.md).
+kernels. Once one wins here, it moves into `sfmtool-core`, as the cascade has:
+[`specs/core/bench/track-at-pixel.md`](../../specs/core/bench/track-at-pixel.md)
+specifies the operation as it is filed there, and
+[Open questions](#open-questions) below says what is still open about it.
 
 ## How the evaluation works
 
@@ -35,6 +36,12 @@ reconstruction:
 
 Both passes are scored against the same ground truth. `--passes full` or
 `--passes empty` runs one of them.
+
+The cluster-patches `.matches` file needs no filtering in either pass: it is
+built from the detected keypoints and the index alone, so it holds nothing of
+the reconstruction. A ground-truth reconstruction qualifies when a person has
+inspected it, and when it carries patch frames and sits beside its images and
+workspace marker.
 
 ```bash
 pixi run -e test python scripts/track_at_pixel/harness.py                       # every point
@@ -1065,3 +1072,47 @@ are good references, not exact truth: a built track can beat the GT ZNCC.
 One kernel is not bound yet: registering one bitmap directly against another.
 The `PatchCloud` kernels reach it indirectly, through a one-patch cloud built
 with `from_halfvec_arrays`.
+
+## Open questions
+
+- **Which algorithm.** The harness decides this. The cascade is the one in
+  `sfmtool-core` today. It is also the slowest where it fails, since a pixel no
+  member can serve runs all four, and porting it to Rust did not change its
+  cost, which is the bench kernels' rather than the composition's.
+- **Framing a track.** The sightings a track keeps, and where its keypoints
+  settle, depend on the patch's normal and size as much as on where the
+  sightings were first found. The cascade tilts the patch toward the
+  neighbours' distance-weighted normal
+  ([core/bench/track-at-pixel.md](../../specs/core/bench/track-at-pixel.md)
+  § "Steps"). A fit through the directions to the image-space neighbours, a
+  photometric normal search and a plane through the congealed depths of
+  subpatches tiling the patch were each tried and did not frame tracks better.
+  How to choose a normal and a size that hold the sightings is open.
+  [surface-co-solve.md](../../specs/drafts/surface-co-solve.md) proposes
+  solving depth and normal together over a small neighbourhood of fitted
+  patches around the pixel, with the cases and prototypes to measure it by.
+- **Near a depth edge.** When the neighbourhood holds two depth populations,
+  the patch has to choose one surface and be sized not to span the edge. Which
+  surface to pick, and whether to return both as two tracks, is open.
+- **An existing track at the pixel.** If the pixel is already an observation of
+  a committed point, the operation could return that point's track, build an
+  independent one, or refuse. It does not check today, and the harness, which
+  removes the point under test, does not exercise this case.
+- **Which view the sampling ratio is set in.** The views of one track see
+  the patch at different sizes, so only one of them can sample at exactly one
+  texel per pixel. Sizing so the view with the largest image of the patch is
+  at 1:1 keeps every view at or below one pixel per texel, and no view loses
+  detail to the bitmap; sizing so the smallest is at 1:1 gives the most
+  distant view a full-resolution bitmap and downsamples the rest. The median
+  view is between the two. The baseline's `size_policy` option (see
+  [Files](#files)) runs each, and a dataset whose tracks span a wide range of
+  scales is needed to tell them apart. How the surface's content should move
+  the size off the target is open as well.
+- **The index.** `search_descriptors`, and so the operation, takes the
+  file-backed forest (`LazyKdForestU8`) only. Taking the in-memory `KdForest`
+  as well needs a query trait the two share.
+- **Clusters that disagree with the index.** A `.matches` file built from a
+  different index, or before images were added, names clusters the
+  constellation query would not reproduce. Whether the operation checks the
+  two against each other, or treats the clusters as one more source of
+  proposals, is open.

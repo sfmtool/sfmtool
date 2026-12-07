@@ -66,6 +66,8 @@ helpers a command imports (`_range_options.py`, `_workspace_init_options.py`,
 |---|---|---|---|---|---|
 | `specs/cli/reconstruction/xform/xform-command.md:352` | `sfm xform --camera-model` (`xform/_arg_parser.py:438` → `RefitTarget`) | `coeffs` | `8` | `None` → keeps the camera's own count when it already has that spline model, else `DEFAULT_COEFF_COUNT = 8` (`crates/sfmtool-core/src/camera/refit_intrinsics.rs:48,88–92`) | **Code.** The same spec's prose (375–377) and `refit-camera-intrinsics.md:492` already say so; only the table cell is wrong. Behavioural: a reader expecting 8 coefficients on a 12-coefficient spline gets 12. |
 
+> _Status (2026-12-07): **Done** — the `coeffs` row of `xform-command.md`'s `--camera-model` table (now line 429) gives the camera's own count when it already has a spline of the target model, and `8` otherwise, as `RefitTarget::coeff_count_for` does, branch `fix-1207-09-small-spec-drift`._
+
 The sampled specs agreed with the code on every default the deep readers
 checked: 35 in `track-at-pixel`, 24 in `nearby-sources`, 24 in
 `pairwise-flow-normal`, the photograph-cache budget, the HDR constants, and
@@ -257,6 +259,9 @@ command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
 **Implementing code:** `crates/sfmtool-core/src/bench/nearby.rs` and `nearby/{candidate,points,clusters,guided,constellation,triangulate}.rs`; `track_at_pixel/neighbourhood.rs:30–139` (`ViewCamera`); `crates/sfmtool-py/src/bench/nearby.rs`.
 **Inconsistencies:**
   - Binding docstring `crates/sfmtool-py/src/bench/nearby.rs:379` says "A point is kept when it is finite, …", wrong since #1245 (spec 195–200, `points.rs:507–509` keep bearings). Code (doc) wrong: delete "is finite,".
+
+    > _Status (2026-12-07): **Done** — the `nearby_points` docstring no longer says "finite" and says a point at infinity is kept too, with `w` `0`, branch `fix-1207-09-small-spec-drift`._
+
   - Spec 287–290 says a wide-angle lens "sees past 90 degrees" and an unseeable point has infinite error — true only in the points source (`points.rs:551–553`); triangulation returns `None` at `depth <= 0` regardless of lens (`triangulate.rs:683–686`), as spec 277 says. Spec wrong: scope the note.
   - Spec 89 lists `NearbySource` as Points | Clusters | Guided | Constellation; code also has `FarField` (`candidate.rs:108–112`, never on a candidate). Spec incomplete.
   - Spec 276–277 omits that `triangulate_sightings` also returns `None` when a sighting's image is not in `views` (`triangulate.rs:631,651`).
@@ -278,6 +283,9 @@ command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
   - Spec 217 ("a member whose shape is degenerate … carries nothing") vs `members.rs:192–199`: only the queried image's member is tested, and a degenerate one drops the whole cluster. Say "the queried member".
   - Minor omissions (code right): normal-prior step skipped for a bearing (`finish.rs:430`); cleaning stops below 2 `in` views (`finish.rs:397`); a member with no ZNCC counts as 1 (`members.rs:225`).
   - **The draft `specs/drafts/track-at-pixel.md` is stale against both:** L52 and open question L316 (query keypoint not held / how far it may move) are settled by anchoring with `max_query_offset_px = 2.0`; L287 gives the median gate as 0.8, code uses 0.7 on the blur-matched score; L219 "nine candidates", the harness has 11; L28 says `KdForest` or `LazyKdForest`, code takes `LazyKdForestU8` only; L60–62 refusal stages differ from `RefusalStage`; L292 puts the viewer gesture and MCP tool in the future tense; L129 links the deleted `patch-normal-refinement.md`.
+
+    > _Status (2026-12-07): **Done** — the draft is retired. Its operation is the standing spec's; its harness, evaluation and candidate text was already in `scripts/track_at_pixel/README.md`, which now also carries the two facts only the draft had (the `.matches` file needs no filtering; when a ground truth qualifies) and an "Open questions" section with the questions still open, restated against the code (the query-offset and bearing questions are settled and dropped; "The index" now says the operation takes `LazyKdForestU8` only). The standing spec links that section and names its two viewer consumers; `drafts/README.md`, `surface-co-solve.md` and `measurement-endpoints.md` link the README instead of the draft, branch `fix-1207-09-small-spec-drift`._
+
 **Third copies:** `FinishOptions::min_zncc_median` doc (`track_at_pixel.rs:186–193`) repeats the sweep result ("22 more of Kerry Park's correct tracks"); `TrackAtPixelOptions::thresholds` doc (`:396–402`) and the TODO at `:422` repeat the spec's reasoning for the two bars. Shrink the Rust docs to contract + link.
 **Opening:** "A person looking at one photograph of a reconstruction can point at a spot on a surface and ask for the point there: …" Passes — reads cold and says what it is for. Only repo term is "bench"; optional gloss "…ready to be judged and committed as a new point".
 **Shape / prose:** Interface first, with "Why these inputs"/"Why the report is…" rationale and a real call — good. Residue: L37 "the Rust operation is a port of it"; L364–366 dated history ("since 2026-10-10; from 2026-10-09 it read the plain score…") — move plain-score history to the harness README. Failure 7 at L235, "where the ray grazes it … runs as far as the centroid" → "where the ray meets the plane at a cosine under 0.15, the hypothesis is the point on the ray at the centroid's distance from the camera centre."
@@ -492,3 +500,8 @@ command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
    - The `nearby_points` binding docstring still says "finite" since #1245.
    - `drafts/track-at-pixel.md` is stale on six points and should be converted
      or retired.
+
+   > _Status (2026-12-07): **Partially done** — the `coeffs` default, the
+   > `nearby_points` docstring and the retirement of `drafts/track-at-pixel.md`
+   > are done, branch `fix-1207-09-small-spec-drift`; the two `sfm solve` items
+   > are on PR #1496._
