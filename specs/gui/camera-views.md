@@ -1788,8 +1788,8 @@ otherwise drop camera view goes through one funnel,
 `Viewer3D::leave_camera_view`, which is where the lock is consulted. `Home` and
 Zoom to Fit are refused rather than carried to the camera: they move the
 viewport by a reset or a framing rather than by a hand, so neither is a move of
-the camera anybody asked for. The lock, and what
-committing it does, are [`edits/move-camera.md`](edits/move-camera.md).
+the camera anybody asked for. The lock, and what committing it does, are
+[`edits/move-camera.md`](edits/move-camera.md).
 
 **Swapped bindings in camera view:** The default (unmodified) drag/scroll/gesture
 performs **nodal pan** (free-look) instead of orbit, keeping camera view active.

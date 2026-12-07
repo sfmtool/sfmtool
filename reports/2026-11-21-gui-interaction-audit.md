@@ -100,8 +100,9 @@ camera. Read from the code.
 > set. `zoom_to_fit_points` now refuses while a camera is held and returns
 > whether it framed; the Scene panel and `Z` say so in the status line. Test
 > `zoom_to_fit_moves_nothing_while_a_camera_is_held`; specs
-> `interaction-rules.md` G4, `edits/move-camera.md`, `camera-views.md` and
-> `viewport-navigation.md` updated, branch `fix-1207-01-zoom-to-fit-lock`._
+> `interaction-rules.md` G4, `edits/move-camera.md`, `camera-views.md`,
+> `viewport-navigation.md` and `action-log.md` updated, branch
+> `fix-1207-01-zoom-to-fit-lock`._
 
 ### 9. Selecting another node's image does not end a held camera
 

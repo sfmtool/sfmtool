@@ -230,7 +230,7 @@ Texts are the exact strings, with `{…}` for the values that vary.
 | View | — | User / MCP | `Looking through {name}` / `Left camera view` |
 | View | — | User | `Levelled the horizon` / `Reset the view` |
 | View | — | User | `Moving the camera of {image} ({label})` / `Cancelled the camera move of {image} ({label})` / `{image} ({label}) was not moved`: taking a camera in hand, putting it back, and letting go without having moved it ([edits/move-camera.md](edits/move-camera.md)) |
-| View | — | User | `Home is refused while a camera is being moved; M or Enter commits, Esc cancels.` (**failed**) |
+| View | — | User | `Home is refused while a camera is being moved; M or Enter commits, Esc cancels.` / `Zoom to Fit is refused while a camera is being moved; M or Enter commits, Esc cancels.` (**failed**) |
 | View | `camera` | MCP | `Camera placed` / `Camera restored` |
 | View | `field of view` | MCP | `Field of view {fov:.1}°` |
 | Display | the control's label | User / MCP | `{Control} {on|off}` for HUD checkboxes, e.g. `Grid off`, `Target indicator on`; the same text when `set_viewer_3d_display` changes the field, one entry per field it changed, from `viewer_3d::display::Field::record` ([mcp-server.md](mcp-server.md) § "`get_viewer_3d_display` / `set_viewer_3d_display`") |

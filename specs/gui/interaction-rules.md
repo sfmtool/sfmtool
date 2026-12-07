@@ -108,9 +108,10 @@ point, including one behind the camera, first has the camera turn in place
 until it is inside the middle 1/2, and is then panned to
 (`Viewer3D::turn_and_move_target_to`). A point at infinity is turned toward
 (`Viewer3D::turn_toward_bearing`). Nothing moves while a camera is held for
-Move Camera, and neither does the framing of a set under G2
-(`Viewer3D::zoom_to_fit_points`), which says so in the status line. A double-click on a point in the 3D view itself pans only
-(`Viewer3D::move_target_to`), since that point is on screen.
+Move Camera, the framing of a set under G2 (`Viewer3D::zoom_to_fit_points`)
+included, which says so in the status line. A double-click on a point in the
+3D view itself pans only (`Viewer3D::move_target_to`), since that point is on
+screen.
 
 **G5. Image Detail reveals a pixel by panning, never zooming,** and only when
 the pixel is outside the middle 90% of the view and the view is not at fit
