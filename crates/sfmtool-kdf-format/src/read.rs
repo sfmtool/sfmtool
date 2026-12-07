@@ -506,6 +506,12 @@ impl<S: KdfScalar> KdfFile<S> {
     pub fn dim(&self) -> usize {
         self.metadata.dimension as usize
     }
+    /// Number of images whose features the corpus holds, read at open and
+    /// free to ask; every origin's `image_index` is below it. `None` for a
+    /// generic file, which records no source images.
+    pub fn image_count(&self) -> Option<usize> {
+        self.image_count
+    }
     /// Number of trees in the forest.
     pub fn tree_count(&self) -> usize {
         self.metadata.trees.len()

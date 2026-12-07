@@ -390,6 +390,11 @@ where
     pub fn image_table(&self) -> Result<Option<&KdfImageTable>, KdfError> {
         self.file.image_table()
     }
+    /// How many images the corpus's features come from
+    /// ([`KdfFile::image_count`]); `None` for a corpus with no source images.
+    pub fn image_count(&self) -> Option<usize> {
+        self.file.image_count()
+    }
     /// The file's whole-content hash, as its writer recorded it
     /// ([`KdfFile::content_xxh128`]).
     pub fn content_xxh128(&self) -> &str {

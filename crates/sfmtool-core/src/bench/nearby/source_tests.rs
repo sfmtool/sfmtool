@@ -696,3 +696,36 @@ fn the_constellation_carries_the_pixel_into_every_image_it_matches() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_forest_over_more_images_than_the_reconstruction_is_refused() {
+    // The forest indexes all four images, and the reconstruction, its views
+    // and its keypoints only the first three, so the query would match image
+    // 3, which has no camera.
+    let (_dir, forest, mut keypoints) = constellation_index(&Scene::from_centers(&FOUR, PLANE_Z));
+    keypoints.truncate(3);
+    let scene = Scene::from_centers(&FOUR[..3], PLANE_Z);
+    let views = scene.views();
+    let edited = scene_edited(&scene, ON_PLANE);
+    let index = SiftIndexSource {
+        forest: &forest,
+        keypoints: &keypoints,
+    };
+    let pixel = scene.project(0, ON_PLANE);
+    let found = constellation_seeds(
+        &edited,
+        &views,
+        &index,
+        0,
+        pixel,
+        &ConstellationSeedOptions::default(),
+    );
+    assert!(matches!(
+        found,
+        Err(NearbySourceError::InputMismatch {
+            input: "forest",
+            got: 4,
+            image_count: 3,
+        })
+    ));
+}

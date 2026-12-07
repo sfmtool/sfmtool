@@ -72,9 +72,10 @@ pub struct TrackAtPixelSources<'a> {
 }
 
 pub struct SiftIndexSource<'a> {
-    pub forest: &'a LazyKdForestU8,
+    pub forest: &'a LazyKdForestU8,        // its corpus over the same images, as `image_count` says
     pub keypoints: &'a [ImageKeypoints],   // one per image, in the reconstruction's order
 }
+// A forest or keypoints over another count of images is `InputMismatch`.
 
 impl MatchesClusters {
     pub fn new(matches: &MatchesData, image_names: &[&str])
