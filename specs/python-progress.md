@@ -33,9 +33,9 @@ binding takes no other counter or phase record: a caller reads the counts
 and the phases from the `Progress` it passed, as `grown_plane_normal`'s
 phases are read with `progress.collected().phases()` after a call given
 `Progress(detailed=True)`. Python's own pipeline functions that report
-progress, `embed_patches` and the renderer `sfm render-patches` calls, take a
-`Progress` too and report through it
-([drafts/python-progress-amendment.md § "Steps"](drafts/python-progress-amendment.md#steps), step 6).
+progress, `embed_patches` and `render_patches`, the renderer `sfm
+render-patches` calls, take a `Progress` too and report through it, as
+§ "Python's own pipeline functions" says.
 
 ## Python interface
 
@@ -151,6 +151,15 @@ for every event and `match` picks the kind by keyword or by position. The field
 names are Rust's, with `took` given in seconds as `took_s`; `level` is
 `"info"` or `"warn"`. An event is an owned copy, made once in the sink.
 
+**One `Progress`, not a counter and a phase record.** A caller that wants a
+count, the phases or a way to stop the call passes a `Progress` and reads them
+from it; `progress=None` is the Python spelling of `&Progress::none()`, so a
+binding's default is the one interface, not a second
+([STANDARDS.md § "One interface, no progress variants"](STANDARDS.md#one-interface-no-progress-variants)).
+No binding takes a counter or a `record_phases` flag beside `progress`, and
+no core function takes a `done` counter beside its `&Progress` for a binding
+to read.
+
 **`Phase` is a subclass of `Progress`**, as Rust's `Phase` derefs to one. Its
 method that closes without a `Leave` is `abandon`, the word `Phase::cancel`'s
 documentation uses, since `cancel` is `Progress.cancel()`, which sets the
@@ -203,7 +212,10 @@ it is entered or after it is left, reporting through it, passing it to a
 binding, making a child of it, `note`, `abandon` and `is_recording` raise
 `RuntimeError`; a child made inside the block keeps working after it. A phase
 is entered once: entering it again, and leaving it twice or before entering
-it, raise `RuntimeError`. A `Phase` dropped while open is abandoned.
+it, raise `RuntimeError`. A `Phase` dropped while open is abandoned, with no
+`Leave`: Python drops an object when the garbage collector gets to it, and a
+`Leave` reported then would call `on_event` at an arbitrary point, so the
+`with` block is the phase's one close that reports.
 
 ### Delivery
 
@@ -212,7 +224,8 @@ merged or dropped. The events of one binding call reach it on the thread that
 made the call, with the GIL held, never on a rayon worker, so it can print or
 call `progress.cancel()`. An event Python code reports reaches it at once, on
 the reporting thread, and an exception it raises then is raised from the
-reporting method. A tapped child's function receives that child's events the
+reporting method and does not set the cancel flag, since the code interrupted
+is the caller's own. A tapped child's function receives that child's events the
 same way.
 
 `on_event` is called from every thread that reports into the `Progress` or
@@ -252,6 +265,18 @@ phases at once a count can be given to the wrong stage, and `PhaseLog` can lose
 a phase opened concurrently at one depth. It does not keep counts by unit; a
 caller that wants the counts of one unit keeps them in `on_event`.
 
+Since the collector keeps the latest count, a call reports its counts in
+order, and a kernel that would report them out of order is put right in Rust,
+where the counts are made, rather than by a collector that guesses which count
+is current. A kernel that counts from rayon workers counts through
+`PatchCounter` (in `sfmtool_core::patch`), which reports about every hundredth
+of the way under a lock and drops a count lower than one it has reported:
+`refine_normals`' points, the patch kernels' patches, the cluster
+refinement's clusters, `read_cloud_observations`, `render_patch_cloud_bitmaps`
+and the image readings a save gathers. `check_mipmaps` and
+`PhotographCache::get_many` count, and report the value `mipmaps_made`, under
+one lock.
+
 The collector records each event as it arrives, on whatever thread reports it,
 so `collected()` is current while a call runs: a thread that echoes progress
 every few seconds takes a new `Collected` each time. A reading copies the
@@ -270,8 +295,9 @@ running under that `Progress` or a child of it stops at its next check and
 raises `InterruptedError`. `check_cancel()` raises `InterruptedError` when the
 flag is set, for a Python loop between binding calls. The flag stays set, as
 Rust's `AtomicBool` does: a binding given a cancelled `Progress`, or a child of
-one, raises `InterruptedError` without running, and a caller that wants to run
-again makes a new `Progress`.
+one, raises `InterruptedError` without running, rather than leaving the refusal
+to whether its kernel checks the flag, and a caller that wants to run again
+makes a new `Progress`.
 
 A binding call runs Python's signal handlers while it runs, with or without a
 `Progress`, a `silenced` one included, as § "How a binding takes it" says: the
@@ -281,12 +307,51 @@ raised from the binding once the call has returned, whatever the call
 returned; so is an exception `on_event` raises during the call, after which no
 more events are delivered.
 
+## Python's own pipeline functions
+
+A Python function that runs several binding calls as one operation does what
+a Rust one does. It takes `progress: Progress | None = None`, runs each stage
+in a phase of it, with a note where the stage has a result to report, and
+passes the phase to the stage's binding, so the binding's phases and counts
+nest under the stage. A remark worth keeping that belongs to no one stage is
+an info message, formatted only when `progress.wants("info")`. It reports a
+count of its own where it loops over items itself. With `progress=None` it
+reports nothing.
+
+- `embed_patches` in [`_embed_patches.py`](../src/sfmtool/_embed_patches.py)
+  ([core/patch/sift-to-patch-reconstruction.md](core/patch/sift-to-patch-reconstruction.md#implementation-notes)):
+  a phase per stage, named as `sfm embed-patches` prints it, such as
+  `round 1/2: selecting views (280 pts)`; the normal step's phase notes how
+  many normals it turned; each round's summary, its grazing drop and the
+  self-similarity cull are info messages.
+- `render_patches` in
+  [`_patch_renderer.py`](../src/sfmtool/visualization/_patch_renderer.py)
+  ([cli/visualization/render-patches-command.md § Output](cli/visualization/render-patches-command.md#output)):
+  a phase per image, named by the image and noting `<n> patches -> <file>`
+  once its file is written, the image's surface render under it, and a count
+  of the `images` rendered.
+
+The command that calls one builds the `Progress` and prints from its
+`on_event` handler. `_StageEcho` in
+[`sfmtool._progress`](../src/sfmtool/_progress.py) is `sfm embed-patches`':
+it prints each top-level phase's name as it starts, its time and note as it
+ends and each top-level message, and from a thread of its own, every 5 s while
+a stage runs, the newest count of the first unit the stage counts. A stage
+that ends by an exception prints its time too, since its phase reports its
+end. A command that calls one binding and prints its count on a timer reads
+`progress.collected()` from a thread instead (`_poll_count` in the same
+module), which starts no thread for a binding that runs on the calling thread.
+
+How a user of the command line asks for detail is an open question
+(§ "Open questions").
+
 ## Rust side
 
 ### How a binding takes it
 
 A binding declares `progress: Option<PyRef<'_, PyProgress>>`, default `None`,
-and runs its core call through `progress::run`
+as its last parameter, keyword-only where the parameters before it are, and
+runs its core call through `progress::run`
 ([run.rs](../crates/sfmtool-py/src/progress/run.rs)):
 
 ```rust
@@ -406,8 +471,32 @@ that returns at once on the calling thread, and about 70 µs when it starts a
 scoped thread, which is what a call given a handler, or passed
 `Watch::Polled`, pays: about two thirds of a read of a small photograph
 already cached, which is why the photograph cache's reads that wait on
-nothing run on the calling thread
-([drafts/python-progress-amendment.md § "Decided while building step 4"](drafts/python-progress-amendment.md#decided-while-building-step-4)).
+nothing run on the calling thread.
+
+**The photograph reads**, measured with throwaway scripts on the same
+machine. On the calling thread alone, a read that waits
+while another thread of the process makes the same mipmap in the same cache
+reports nothing while it waits, so it answered Ctrl+C only once that build
+ended: 1.10 and 1.25 s after SIGINT with an 8000 × 6000 PNG, a wait that grows
+with the build to tens of seconds for a large photograph. Under
+`Watch::Polled` the same script answered 0.04 and 0.11 s after SIGINT, while
+the other build ran on to 2.8 and 3.9 s. A read that makes the mipmap itself
+stops at the end of the stage it is in on either path, since the build checks
+for cancellation just after each stage's event: with a 12000 × 9000 JPEG that
+cannot be read by region the longest stretch between two checks was the
+0.97 s encode of the full-resolution `-mip0`, and SIGINT was answered in 0.1
+to 0.4 s on either path; a stage grows with the photograph, so one of
+65535 px a side can go tens of seconds between checks.
+`PhotographCache::reads_without_waiting` costs about 0.3 µs (317 ns in a
+release build, measured in a throwaway loop over a held slot). A cached read
+of that photograph's level 6 took 51 µs on the calling thread with the check
+and 48 µs without it, both noisy at a few µs, against 110 to 145 µs through a
+thread of its own.
+
+**A save's gather.** Under `Watch::Polled`, a SIGINT raised while a save
+gathers its image readings had its handler run 59 to 60 ms after it, in three
+runs of the test below, where the gather, decoding a 6000 × 4500 JPEG, went
+on to about 0.29 s.
 
 ## Testing
 
@@ -445,5 +534,34 @@ nothing run on the calling thread
 - Two timing tests report the event throughput and the time `run` adds to a
   call that returns at once (§ "Cost"), asserting only loose bounds.
 
+[`tests/test_sfmr_image_readings.py`](../tests/test_sfmr_image_readings.py)
+has a Ctrl+C during a save's gather answered before the gather ends, and one
+pending as the save starts answered before it reads an image, nothing written
+either way. [`tests/test_progress.py`](../tests/test_progress.py) has
+`_StageEcho`'s lines and their rate, and the tests of `embed_patches` and
+`render_patches` read the phases, notes, messages and counts they report.
+
 [`test_progress_registration.py`](../tests/rust_bindings/progress/test_progress_registration.py)
 checks what the submodule registers.
+
+## Non-goals
+
+- **The long bindings that take no `progress`.** A binding of a long
+  function that passes `Progress::none()` to its core call, such as
+  `bundle_adjust`, takes no `progress`.
+  [STANDARDS.md § "Long-running functions take a Progress"](STANDARDS.md#long-running-functions-take-a-progress)
+  asks each to take one, each in a change of its own, and the hygiene audit
+  counts them.
+- **`progress` on the warning bindings.** The three bindings that raise each
+  warning message their call emits as a `UserWarning`
+  ([gui/operation-progress.md § "Through the Python bindings"](gui/operation-progress.md#through-the-python-bindings))
+  take no `progress`: the warnings are part of what they report to their
+  caller.
+
+## Open questions
+
+- **How a user of the command line asks for detail.** No command passes
+  `detailed=True`, and `sfm pick-images` and `sfm embed-patches` print no
+  phase timings. The first command that wants them decides how they are asked
+  for; one shape that matches the viewer's single switch is a global `sfm`
+  option that each command passes into the `Progress` it builds.

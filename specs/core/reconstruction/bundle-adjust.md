@@ -662,7 +662,10 @@ end of its schedule.
 solves report over that share, each in a phase named `solve with rows` or
 `solve with columns`; the columns solve's events are held until the rows solve
 has closed its phase, so that a collector that tracks one open phase per depth
-reads each solve's phase whole, rows first. A stopped solve's phase ends at the
+reads each solve's phase whole, rows first. A held event keeps copies of its
+phase name, unit and value name (`Held` in race.rs), since an event's names are
+borrowed only for the sink call
+([gui/operation-progress.md § "The parameter"](../../gui/operation-progress.md#the-parameter)). A stopped solve's phase ends at the
 round it was stopped in and carries the note `stopped at round 2, iteration 4`.
 The solve phase says each race's two costs and the setting kept, and for a
 stopped race which solve was stopped, where, the gap and the winner's final
