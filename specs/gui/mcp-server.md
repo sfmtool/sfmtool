@@ -3513,7 +3513,7 @@ cursor leaves the window, and puts the tracked pointer that
 `platform::pointer_in_rect` reads outside the window. A second frame is drawn
 and the reply is built after it. With no pointer, the 3D Viewer draws no hover
 label (it draws one only while the pointer is over it), and
-`AppState::forget_hover_without_pointer` clears the hovered image and point,
+`AppState::forget_unowned_hover` clears the hovered image and point,
 so no panel highlights them ([cross-panel-hover.md](cross-panel-hover.md)). It
 is a form of `hover` rather than a tool of its own because it is the same act,
 moving the pointer, to a place outside the window, and its reply is hover's:

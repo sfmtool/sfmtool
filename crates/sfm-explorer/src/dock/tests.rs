@@ -242,7 +242,17 @@ fn apply_track_edit(
 fn with_tabs(
     state: &mut AppState,
     track_view: &mut TrackView,
-    apply: impl FnOnce(&mut TabContext<'_>, &egui::Ui),
+    apply: impl FnOnce(&mut TabContext<'_>, &mut egui::Ui),
+) {
+    with_tabs_in(state, track_view, egui::RawInput::default(), apply);
+}
+
+/// [`with_tabs`], in a frame given `input`.
+fn with_tabs_in(
+    state: &mut AppState,
+    track_view: &mut TrackView,
+    input: egui::RawInput,
+    apply: impl FnOnce(&mut TabContext<'_>, &mut egui::Ui),
 ) {
     let mut viewer_3d = Viewer3D::new();
     let mut scene_graph = SceneGraphPanel::new();
@@ -254,7 +264,7 @@ fn with_tabs(
     let scroll_input = platform::ScrollInput::default();
     let ctx = egui::Context::default();
     let mut apply = Some(apply);
-    crate::test_support::run_frame_headless(&ctx, egui::RawInput::default(), |ui| {
+    crate::test_support::run_frame_headless(&ctx, input, |ui| {
         let Some(apply) = apply.take() else {
             return;
         };
@@ -675,4 +685,64 @@ fn the_endpoint_fields_reach_their_step() {
     let last = state.action_log.entries().last().expect("a row");
     assert!(last.failed);
     assert_eq!(last.text, why);
+}
+
+// ── Hover ownership (G6) ─────────────────────────────────────────────────
+
+/// A frame of the whole dock with the pointer at the window's middle, then
+/// the forgetting of a hover no panel owned, as the app runs them.
+fn dock_frame_with_pointer_in_the_middle(state: &mut AppState) {
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+    let input = egui::RawInput {
+        screen_rect: Some(screen),
+        events: vec![egui::Event::PointerMoved(screen.center())],
+        ..Default::default()
+    };
+    let mut track_view = TrackView::new();
+    with_tabs_in(state, &mut track_view, input, |tabs, ui| {
+        let mut dock =
+            std::mem::replace(&mut tabs.state.dock, egui_dock::DockState::new(Vec::new()));
+        egui_dock::DockArea::new(&mut dock).show_inside(ui, tabs);
+        tabs.state.dock = dock;
+        tabs.state.forget_unowned_hover();
+    });
+}
+
+/// The panels that produce no hover clear both hover fields while the
+/// pointer is over them, so a highlight left by the panel it came from does
+/// not stay.
+#[test]
+fn a_panel_that_produces_no_hover_clears_both_hover_fields() {
+    for tab in [Tab::EditHistory, Tab::ActionLog, Tab::BackgroundTasks] {
+        let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+        state.dock = egui_dock::DockState::new(vec![tab]);
+        state.hovered_image = Some(ImageRef::new(id, 1));
+        state.hovered_point = Some(PointRef::new(id, 0));
+        dock_frame_with_pointer_in_the_middle(&mut state);
+        assert_eq!(state.hovered_image, None, "{tab:?}");
+        assert_eq!(state.hovered_point, None, "{tab:?}");
+    }
+}
+
+/// Track View's Edited mode owns the hover while it has the pointer: it sets
+/// the image it hovers and clears the point it does not produce, and the
+/// hover it owned is kept through the frame and forgotten after the next one,
+/// in which no panel owns it.
+#[test]
+fn track_view_edited_mode_owns_both_hover_fields() {
+    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    state.hovered_point = Some(PointRef::new(id, 0));
+    let mut track_view = TrackView::new();
+    let response = TrackBodyResponse {
+        has_pointer: true,
+        hovered_image: Some(1),
+        ..Default::default()
+    };
+    apply_track_edit(&mut state, &mut track_view, id, response);
+    assert_eq!(state.hovered_image, Some(ImageRef::new(id, 1)));
+    assert_eq!(state.hovered_point, None);
+    state.forget_unowned_hover();
+    assert_eq!(state.hovered_image, Some(ImageRef::new(id, 1)), "owned");
+    state.forget_unowned_hover();
+    assert_eq!(state.hovered_image, None, "kept with no owner");
 }

@@ -27,12 +27,12 @@ hovering over a thumbnail, the corresponding frustum highlights in the 3D view.
 Two fields on `AppState`:
 
 ```rust
-pub hovered_image: Option<usize>,  // Image index under cursor
-pub hovered_point: Option<usize>,  // Point3D index under cursor
+pub(crate) hovered_image: Option<ImageRef>,  // the image under the pointer
+pub(crate) hovered_point: Option<PointRef>,  // the 3D point under the pointer
 ```
 
-These are updated every frame from the panel that currently has pointer focus.
-Only one panel has pointer focus at a time, so there is no conflict.
+These are written every frame by the panel that has the pointer. Only one
+panel has the pointer at a time, so there is no conflict.
 
 Both fields are cleared in `append_node()` alongside `selected_image` and
 `selected_point` when an opened reconstruction lands.
@@ -42,30 +42,42 @@ Both fields are cleared in `append_node()` alongside `selected_image` and
 | Panel | Produces `hovered_image` | Produces `hovered_point` |
 |-------|--------------------------|--------------------------|
 | 3D Viewer | From GPU pick buffer (frustum tag) | From GPU pick buffer (point tag) |
+| Scene tree | From a camera's image row ([scene-graph.md](scene-graph.md)) | — |
 | Image Browser | From thumbnail hit-test | — |
 | Image Detail | — | From nearest-feature hit-test (8px radius) |
+| Track View | From an observation row: the row's image, in Viewed and Edited mode ([track-view.md](track-view.md)) | — |
+| Track Table | — | From a live row: the row's point ([track-table.md](track-table.md#selection-and-hover)) |
+| Measurement View | From an endpoint block: the endpoint's image ([measurement-view.md](measurement-view.md)) | — |
 | Camera Intrinsics | From a per-image histogram's bin: the image a click there selects ([camera-intrinsics.md](camera-intrinsics.md#2-parameters)) | — |
 
-When the pointer leaves a panel or moves to empty space, both hover fields
-are cleared to `None`.
+Edit History, Action Log and Background Tasks produce no hover.
 
-**Pointer off the window:** when the pointer leaves the window altogether, egui
-gets `Event::PointerGone` and has no pointer position, so no panel has the
-pointer and none would clear the fields. After the dock's panels have drawn,
-`AppState::forget_hover_without_pointer` clears both whenever egui has no
-pointer. A person's mouse moving off the window and the MCP `hover` with
-`leave: true` ([mcp-server.md](mcp-server.md#click--hover)) both end there.
+**Panel pointer ownership:** a panel that produces a hover owns it while it
+has the pointer, and writes both fields through `AppState::own_hover`: the
+one it produces, and `None` for the other, so a highlight left by the panel
+the pointer came from does not stay (G6 of
+[interaction-rules.md](interaction-rules.md)). Each panel reports a
+`has_pointer` flag in its response for this, except the Track Table, which
+owns the hover only over its live rows. The 3D Viewer owns it while the
+pointer is over its viewport (`hover_pixel` is set) through
+`AppState::keep_hover`, which writes neither field: the pick read-back after
+the egui pass writes them.
 
-**Panel pointer ownership:** Each panel reports a `has_pointer` flag in its
-response. When a panel has the pointer, it "owns" hover state and sets both
-fields (the one it produces plus clearing the other). This prevents stale
-hover from a previously-focused panel from persisting.
+**Leaving a panel:** after the dock's panels have drawn,
+`AppState::forget_unowned_hover` clears both fields when no panel owned the
+hover in that pass. So the pointer over a panel that produces no hover, over
+the 3D Viewer's HUD, over a tab bar, or off the window altogether clears both,
+and moving it into another panel hands the hover to that panel. Off the
+window, egui gets `Event::PointerGone` and has no pointer position, so no
+panel has the pointer; a person's mouse moving off the window and the MCP
+`hover` with `leave: true` ([mcp-server.md](mcp-server.md#click--hover)) both
+end there.
 
 **Frame timing:** Hover state persists across frames (NOT cleared at frame
 start). This is essential because uniform writing happens before the egui
 panel pass — the uniforms use the previous frame's hover state, which is
 set either by the readback (for 3D viewer) or by panel responses (for
-browser/detail). The readback runs after the egui pass, setting hover for
+the other panels). The readback runs after the egui pass, setting hover for
 the next frame's uniform writing.
 
 **One-frame readback delay:** The GPU pick buffer readback is one frame behind.
@@ -146,9 +158,11 @@ image's feature list is O(N) where N is the number of features (typically
 ### State Lifetime
 
 Hover state is transient but persists across frames:
-- Set every frame by the panel with pointer focus via `has_pointer` ownership
-- Cleared when a different panel takes pointer focus (each panel clears the
-  other panel's hover field when it has the pointer)
+- Set every frame by the panel that owns the hover (`AppState::own_hover`)
+- Replaced when a different panel takes the pointer (each panel clears the
+  hover field it does not produce when it has the pointer)
+- Cleared after a dock pass in which no panel owned the hover
+  (`AppState::forget_unowned_hover`)
 - Cleared when an opened reconstruction lands (`append_node()`)
 - Never persisted or saved
 - Does not affect GPU buffer uploads (frustums, points, track rays)

@@ -299,6 +299,11 @@ impl TabContext<'_> {
                 bench,
                 &mut self.state.action_log,
             );
+            // The viewport owns the hover while the pointer is over it; the
+            // pick read-back after the dock pass writes what it hovers.
+            if self.viewer_3d.hover_pixel.is_some() {
+                self.state.keep_hover();
+            }
             // A gesture over the bench figure's handles: the patch slid,
             // resized or turned, or one of its marks clicked. Applied here
             // rather than in the viewport because both halves need the state
@@ -422,6 +427,12 @@ impl TabContext<'_> {
         if response.request_goto_point {
             self.state.open_goto_point();
         }
+        if response.has_pointer {
+            // Track View owns the hover when it has the pointer, and produces
+            // no hovered point.
+            self.state
+                .own_hover(response.hovered_image.map(|i| ImageRef::new(id, i)), None);
+        }
         // Everything below acts on the focused item, which is what a bench
         // panel's gesture means when it names no item.
         let focused = self.state.focused_track_label(id).map(str::to_string);
@@ -521,9 +532,6 @@ impl TabContext<'_> {
                 None => self.state.select_image(Some(image)),
             }
         }
-        if response.has_pointer {
-            self.state.hovered_image = response.hovered_image.map(|i| ImageRef::new(id, i));
-        }
         // After the steps, because ending a held camera move needs the state
         // mutably, as it does for a Viewed-mode row. The row's observation comes
         // with it, so the view turns to show where that observation is.
@@ -613,13 +621,6 @@ impl TabContext<'_> {
             let new_selection = response
                 .selection_changed
                 .map(|sel| sel.map(|i| ImageRef::new(id, i)));
-            if response.has_pointer {
-                // Browser owns hover state when it has the pointer.
-                self.state.hovered_image = response.hovered_image.map(|i| ImageRef::new(id, i));
-                // Clear point hover from other panels since browser
-                // doesn't produce hovered_point.
-                self.state.hovered_point = None;
-            }
             let requested_view = response.request_camera_view;
             // Instant camera switch during animation playback. Logs
             // nothing: it follows the selection step that produced it,
@@ -631,6 +632,12 @@ impl TabContext<'_> {
                     self.viewer_3d
                         .switch_camera_view(ImageRef::new(id, img_idx), node);
                 }
+            }
+            if response.has_pointer {
+                // The browser owns the hover when it has the pointer, and
+                // produces no hovered point.
+                self.state
+                    .own_hover(response.hovered_image.map(|i| ImageRef::new(id, i)), None);
             }
             match new_selection {
                 Some(Some(image)) => self.state.click_image(image, None, response.click),
@@ -972,12 +979,12 @@ impl TabContext<'_> {
                 self.apply_measurement_gesture(ui, gesture);
             }
             if detail_response.has_pointer {
-                // Detail owns hover state when it has the pointer.
-                self.state.hovered_point =
-                    detail_response.hovered_point.map(|p| PointRef::new(id, p));
-                // Clear image hover from other panels since detail
-                // doesn't produce hovered_image.
-                self.state.hovered_image = None;
+                // Detail owns the hover when it has the pointer, and produces
+                // no hovered image.
+                self.state.own_hover(
+                    None,
+                    detail_response.hovered_point.map(|p| PointRef::new(id, p)),
+                );
             }
         } else {
             ui.centered_and_justified(|ui| {
@@ -1076,8 +1083,7 @@ impl TabContext<'_> {
         response: crate::measurement_view::MeasurementViewResponse,
     ) {
         if response.has_pointer {
-            self.state.hovered_image = response.hovered_image;
-            self.state.hovered_point = None;
+            self.state.own_hover(response.hovered_image, None);
         }
         if let Some(measurement) = response.select_measurement {
             self.state.click_measurement(measurement, response.click);
@@ -1297,11 +1303,10 @@ impl TabContext<'_> {
             .request_camera_view
             .map(|img_idx| (ImageRef::new(id, img_idx), response.reveal_feature));
         if response.has_pointer {
-            // Track View owns hover state when it has the pointer.
-            self.state.hovered_image = response.hovered_image.map(|i| ImageRef::new(id, i));
-            // Clear point hover from other panels, since the panel produces
+            // Track View owns the hover when it has the pointer, and produces
             // no hovered point.
-            self.state.hovered_point = None;
+            self.state
+                .own_hover(response.hovered_image.map(|i| ImageRef::new(id, i)), None);
         }
         if response.request_goto_point {
             self.state.open_goto_point();
@@ -1360,8 +1365,7 @@ impl TabContext<'_> {
                 // the one and clearing the other: a highlight left over
                 // from the panel the pointer came from would otherwise
                 // sit there for as long as the user reads a table.
-                self.state.hovered_image = response.hovered_image;
-                self.state.hovered_point = None;
+                self.state.own_hover(response.hovered_image, None);
             }
             if let Some(image) = response.select_image {
                 self.state.click_image(image, None, response.click);
@@ -1457,8 +1461,8 @@ impl TabContext<'_> {
         }
         if response.has_pointer {
             // The Scene panel owns both hover fields while it has the pointer.
-            self.state.hovered_image = response.hovered_image;
-            self.state.hovered_point = response.hovered_point;
+            self.state
+                .own_hover(response.hovered_image, response.hovered_point);
         }
         // Solo is display-only and independent of selection, so it neither
         // waits on the selection application above nor disturbs it.

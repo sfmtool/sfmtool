@@ -818,9 +818,6 @@ pub(crate) struct TrackTablePanel {
     /// The selected point as of the last frame, so that a selection made
     /// elsewhere scrolls its row into view once.
     seen_selection: Option<PointRef>,
-    /// Whether the pointer was over the rows in the last frame, so that
-    /// leaving them clears the hover once rather than every frame.
-    had_pointer: bool,
     /// The kept set last published to the 3D view, with the node and the row
     /// list's [`RowList::recomputed`] count it was built at, so it is built
     /// again only when the rows are ([`filter`]).
@@ -1035,8 +1032,10 @@ impl TrackTablePanel {
             // The panel made this selection, so it scrolls nothing into view.
             self.seen_selection = state.selected_point;
         }
+        // The table owns the hover while the pointer is over its live rows,
+        // and produces no hovered image.
         if let Some(hover) = asked.hover {
-            state.hovered_point = hover;
+            state.own_hover(None, hover);
         }
     }
 
@@ -1220,12 +1219,6 @@ impl TrackTablePanel {
             asked.requested.append(&mut rows.requested.borrow_mut());
             self.scroll = Some(shown.scroll);
             left = shown.left;
-            let over = shown.over;
-            if over {
-                self.had_pointer = true;
-            } else if std::mem::take(&mut self.had_pointer) {
-                asked.hover = Some(None);
-            }
         }
         // Out of date, the headings and the boxes stay live: an edit of them
         // changes the query, and the rows follow it once the new table lands.
@@ -1783,8 +1776,6 @@ struct RowsView<'a> {
 
 /// What drawing the rows answers.
 struct RowsShown {
-    /// Whether the pointer is over the rows.
-    over: bool,
     /// The left edge the rows were drawn from, which the headings follow.
     left: f32,
     /// The row height and the vertical scroll offset the rows were drawn at.
@@ -1927,8 +1918,9 @@ impl RowsView<'_> {
         // The hover position rather than `rect_contains_pointer`, which reads
         // the last position a pointer that has left the window had; and only
         // where no popup or window lies over the rows.
-        // Out of date, the rows do not own the hover: a pointer over them
-        // counts as over none, so leaving the live rows clears it once.
+        // Out of date, the rows do not own the hover: a pointer over them is
+        // over no panel that produces one, and the dock forgets the hover
+        // (`AppState::forget_unowned_hover`), as it does for the headings.
         let over = !self.stale
             && ui.ctx().pointer_hover_pos().is_some_and(|at| {
                 output.inner_rect.contains(at) && ui.ctx().layer_id_at(at) == Some(ui.layer_id())
@@ -1937,7 +1929,6 @@ impl RowsView<'_> {
             asked.hover = Some(output.inner);
         }
         RowsShown {
-            over,
             left: drawn_left,
             scroll: (row_height, output.state.offset.y),
             settled,
