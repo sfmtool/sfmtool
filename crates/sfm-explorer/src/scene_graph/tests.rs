@@ -1330,6 +1330,34 @@ fn the_points_group_shows_the_selected_point_id_and_never_a_listing() {
     assert_eq!(response.select_point, Some(PointRef::new(id, 7)));
 }
 
+/// A point hovered in another panel gets no row in the tree: the tree clears
+/// the point hover as the pointer enters it, so a `hovered:` row would vanish
+/// before the pointer reached it, and could never be clicked.
+#[test]
+fn the_points_group_draws_no_row_for_a_point_hovered_elsewhere() {
+    let mut state = shared_shoot(1);
+    let id = state.scene[0].id;
+    let (mut panel, ctx) = settled(&mut state);
+    set_open(&ctx, row_id(id, "points"), true);
+    state.hovered_point = Some(PointRef::new(id, 3));
+
+    let texts = painted_at_width(&mut panel, &ctx, &mut state, VIEWPORT.x);
+    assert!(
+        !texts.iter().any(|t| t.contains("hovered:")),
+        "the hovered point got a row: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t == "No point selected"),
+        "the group did not say no point is selected: {texts:?}"
+    );
+
+    state.select_point(PointRef::new(id, 7));
+    let texts = painted_at_width(&mut panel, &ctx, &mut state, VIEWPORT.x);
+    let rows: Vec<&String> = texts.iter().filter(|t| t.contains("pt3d_")).collect();
+    assert_eq!(rows.len(), 1, "expected only the selected row: {texts:?}");
+    assert!(rows[0].starts_with("selected: "), "{rows:?}");
+}
+
 #[test]
 fn hovering_an_image_row_reports_it_for_cross_panel_hover() {
     let mut state = shared_shoot(1);
@@ -2929,7 +2957,6 @@ fn hovering_a_camera_row_raises_no_cross_panel_hover() {
     );
     assert!(response.has_pointer, "the panel did not claim the pointer");
     assert_eq!(response.hovered_image, None);
-    assert_eq!(response.hovered_point, None);
 }
 
 // ── The cross-panel sibling highlight (no frame needed) ─────────────────

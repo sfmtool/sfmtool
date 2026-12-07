@@ -19,7 +19,7 @@
 //!       IMG_0001.jpg              ← virtualized, `ScrollArea::show_rows`
 //!   ▾ 👁 Points (1,204,551)      ∞
 //!       Style  Dots  Patches       ← the point style selector, only with patch data
-//!       selected: pt3d_a1b2c3_88231   ← selection / hover rows only
+//!       selected: pt3d_a1b2c3_88231   ← the selection row only
 //!   ▾   Measurements (2)       ← stored measurements, when there are any
 //!         Distance #0  12 cm  → 11.94 cm  −0.5%
 //!   ▾   Index Files  1 of 2 current
@@ -54,7 +54,7 @@
 //!
 //! ## What the panel does not do
 //!
-//! The Points group expands to the **selection and hover rows only**, never a
+//! The Points group expands to the **selected point's row only**, never a
 //! full per-point listing: millions of rows are not navigable, and past about
 //! 16.7M row-pixels egui's `f32` scroll coordinates lose integer precision, so
 //! such a list would misbehave mechanically as well as ergonomically.
@@ -167,12 +167,12 @@ pub(crate) struct SceneGraphResponse {
     pub(crate) select_point: Option<PointRef>,
     /// An image row was double-clicked — enter/switch camera view.
     pub(crate) request_camera_view: Option<ImageRef>,
-    /// Image under the pointer, for cross-panel hover.
+    /// Image under the pointer, for cross-panel hover. The tree produces no
+    /// point hover.
     pub(crate) hovered_image: Option<ImageRef>,
-    /// Point under the pointer, for cross-panel hover.
-    pub(crate) hovered_point: Option<PointRef>,
     /// Whether the pointer is inside this panel — which makes it the owner of
-    /// both hover fields for the frame.
+    /// both hover fields for the frame: it sets `hovered_image` and clears
+    /// the point hover.
     pub(crate) has_pointer: bool,
     /// A reconstruction row was clicked, or `Select` chosen from its menu.
     pub(crate) select_recon: Option<ReconId>,
@@ -457,7 +457,6 @@ impl SceneGraphPanel {
         let selected_point = state.selected_point;
         let selected_measurement = state.selected_measurement;
         let hovered_image = state.hovered_image;
-        let hovered_point = state.hovered_point;
         let focused_item = state.focused_item().copied();
         // Auto-scroll fires on a selection change from *another* panel; a click
         // inside this one lands in the response and is applied after the frame,
@@ -499,7 +498,6 @@ impl SceneGraphPanel {
                         selected_point,
                         selected_measurement,
                         hovered_image,
-                        hovered_point,
                         selection_moved,
                     };
                     show_node(ui, node, &ctx, &mut out);
@@ -654,7 +652,6 @@ struct NodeContext {
     selected_point: Option<PointRef>,
     selected_measurement: Option<MeasurementRef>,
     hovered_image: Option<ImageRef>,
-    hovered_point: Option<PointRef>,
     selection_moved: bool,
 }
 
@@ -1446,47 +1443,22 @@ fn show_points_group(
         });
     }
     state.show_body_indented(&header.response, ui, |ui| {
-        let mut any = false;
-        // Both rows are conditional, so both are salted: without that the hover
-        // row's identity would depend on whether a selection row happened to be
-        // drawn above it.
-        if let Some(point) = ctx.selected_point.filter(|p| p.recon == id) {
-            any = true;
-            let row = ui
-                .push_id("point_selected", |ui| {
-                    ui.add(egui::Button::selectable(
-                        true,
-                        format!("selected: {}", point_id(node, point.index())),
-                    ))
-                })
-                .inner;
-            if out.hit(row_id(id, "point_selected"), row).clicked() {
-                out.response.select_point = Some(point);
-                out.response.click = Click::now(ui);
-            }
-        }
-        if let Some(point) = ctx
-            .hovered_point
-            .filter(|p| p.recon == id && Some(*p) != ctx.selected_point)
-        {
-            any = true;
-            let row = ui
-                .push_id("point_hovered", |ui| {
-                    ui.add(egui::Button::selectable(
-                        false,
-                        egui::RichText::new(format!("hovered: {}", point_id(node, point.index())))
-                            .weak(),
-                    ))
-                })
-                .inner;
-            if out.hit(row_id(id, "point_hovered"), row).clicked() {
-                out.response.select_point = Some(point);
-                out.response.click = Click::now(ui);
-            }
-        }
-        if !any {
+        // No `hovered:` row beside this one: the point hover comes from
+        // another panel, and the tree clears it as the pointer enters (G6 in
+        // `interaction-rules.md`), so such a row would vanish before the
+        // pointer could reach it.
+        let Some(point) = ctx.selected_point.filter(|p| p.recon == id) else {
             // Deliberately not a listing: see the module docs.
             ui.weak("No point selected");
+            return;
+        };
+        let row = ui.add(egui::Button::selectable(
+            true,
+            format!("selected: {}", point_id(node, point.index())),
+        ));
+        if out.hit(row_id(id, "point_selected"), row).clicked() {
+            out.response.select_point = Some(point);
+            out.response.click = Click::now(ui);
         }
     });
 }

@@ -1456,9 +1456,10 @@ impl TabContext<'_> {
             self.look_through(ui, image);
         }
         if response.has_pointer {
-            // The Scene panel owns both hover fields while it has the pointer.
+            // The Scene panel owns both hover fields while it has the pointer,
+            // and produces only the image hover.
             self.state.hovered_image = response.hovered_image;
-            self.state.hovered_point = response.hovered_point;
+            self.state.hovered_point = None;
         }
         // Solo is display-only and independent of selection, so it neither
         // waits on the selection application above nor disturbs it.
