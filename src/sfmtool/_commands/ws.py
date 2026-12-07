@@ -12,7 +12,6 @@ from pathlib import Path
 import click
 
 from .._cli_utils import shown_path
-from .._sfmtool import ProgressCounter
 from .._workspace_init_options import (
     check_workspace_init_options,
     create_workspace,
@@ -166,9 +165,9 @@ def upgrade(path, dry_run):
             ".matches, .camrig and .kdf files in place, which cannot be undone."
         )
     try:
-        with _echo_progress() as counter:
+        with _echo_progress() as progress:
             report = upgrade_workspace(
-                Path(path) if path else Path("."), dry_run=dry_run, progress=counter
+                Path(path) if path else Path("."), dry_run=dry_run, progress=progress
             )
     except InterruptedError, KeyboardInterrupt:
         raise click.ClickException(
@@ -299,23 +298,23 @@ def mipmaps(
     to_do = False
     try:
         if prune:
-            with _echo_progress() as counter:
-                report = prune_mipmaps(list(paths), progress=counter)
+            with _echo_progress() as progress:
+                report = prune_mipmaps(list(paths), progress=progress)
             lines, failed = prune_lines(report)
         else:
             images = expand_paths(paths, extensions=SIFT_IMAGE_EXTENSIONS)
             if not images:
                 raise click.UsageError("There were no image files under the paths.")
             if check:
-                with _echo_progress() as counter:
-                    report = check_mipmaps(images, progress=counter)
+                with _echo_progress() as progress:
+                    report = check_mipmaps(images, progress=progress)
                     orphans = prune_mipmaps(list(paths), dry_run=True)
                 lines, failed = check_lines(report, orphans)
                 to_do = bool(report["missing"] or report["stale"] or orphans["orphans"])
             else:
-                with _echo_progress() as counter:
+                with _echo_progress(_mipmaps_made) as progress:
                     report = PhotographCache(budget_bytes=0).build_mipmaps(
-                        images, progress=counter
+                        images, progress=progress
                     )
                 lines, failed = build_lines(report)
     except InterruptedError, KeyboardInterrupt:
@@ -433,18 +432,33 @@ def prune_lines(report: dict) -> tuple[list[str], list[str]]:
     return lines, failed
 
 
+def _newest_count(collected) -> int:
+    """How far the current step has got: the newest count's ``done``, or 0
+    before any count."""
+    count = collected.count()
+    return 0 if count is None else count.done
+
+
+def _mipmaps_made(collected) -> int:
+    """The mipmaps a ``build_mipmaps`` call has made so far."""
+    return int(collected.values().get("mipmaps_made", 0))
+
+
 @contextmanager
-def _echo_progress(interval: float = 10.0):
-    """Yield a ``ProgressCounter`` for the upgrade, and while it runs echo
-    every ``interval`` seconds how far its current step has got, from a
-    thread of its own, since the upgrade runs with the GIL released."""
-    counter = ProgressCounter()
+def _echo_progress(reading=_newest_count, interval: float = 10.0):
+    """Yield a ``sfmtool.progress.Progress`` for the run, and while it runs
+    echo every ``interval`` seconds the number ``reading`` takes from what it
+    has collected, by default how far its current step has got, when it has
+    changed, from a thread of its own, since the run releases the GIL."""
+    from ..progress import Progress
+
+    progress = Progress()
     stop = threading.Event()
 
     def loop():
         last = 0
         while not stop.wait(interval):
-            value = counter.value
+            value = reading(progress.collected())
             if value != last:
                 last = value
                 click.echo(f"  ... {value} done in the current step")
@@ -452,7 +466,7 @@ def _echo_progress(interval: float = 10.0):
     thread = threading.Thread(target=loop, daemon=True)
     thread.start()
     try:
-        yield counter
+        yield progress
     finally:
         stop.set()
         thread.join()

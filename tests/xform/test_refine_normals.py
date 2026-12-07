@@ -517,26 +517,33 @@ def test_cli_refine_normals_bare_before_other_option(seoul_bull_workspace):
     )
 
 
-def test_the_run_counts_every_point_on_its_progress_counter():
-    """The transform hands the binding the counter its poller echoes, which
-    climbs to every point, the one at infinity included."""
+def test_the_run_counts_every_point_on_its_progress():
+    """The transform hands the binding the ``Progress`` its poller echoes,
+    whose count of points climbs to every point, the one at infinity
+    included."""
     recon = every_nth_point(
         SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH)), 70, keep=[86]
     )
-    counters = []
-    poll = _refine_normals._poll_progress
+    progresses = []
+    poll = _refine_normals._poll_count
 
     @contextmanager
     def _recording(log, total, **kwargs):
         assert total == recon.point_count
-        with poll(log, total, **kwargs) as counter:
-            counters.append(counter)
-            yield counter
+        assert kwargs == {"unit": "points"}
+        with poll(log, total, **kwargs) as progress:
+            progresses.append(progress)
+            yield progress
 
-    with patch.object(_refine_normals, "_poll_progress", _recording):
+    with patch.object(_refine_normals, "_poll_count", _recording):
         RefineNormalsTransform().apply(recon)
-    assert len(counters) == 1
-    assert counters[0].value == recon.point_count
+    assert len(progresses) == 1
+    count = progresses[0].collected().count()
+    assert (count.done, count.total, count.unit) == (
+        recon.point_count,
+        recon.point_count,
+        "points",
+    )
 
 
 # The points the Ctrl-C test refines: point 86 of the ground truth is at
@@ -573,7 +580,7 @@ def test_cli_ctrl_c_stops_a_pairwise_flow_run_and_writes_nothing(
     handlers only on the main thread, so the command cannot run on a thread
     the test waits for."""
     output_sfmr = tmp_path / "interrupted.sfmr"
-    poll = _refine_normals._poll_progress
+    poll = _refine_normals._poll_count
     apply = RefineNormalsTransform.apply
 
     def _apply_to_the_points(self, recon, cache=None):
@@ -583,25 +590,25 @@ def test_cli_ctrl_c_stops_a_pairwise_flow_run_and_writes_nothing(
 
     finished = threading.Event()
 
-    def _interrupt_once_counting(counter):
+    def _interrupt_once_counting(progress):
         # No time limit: the run counts point 86 as soon as it starts, and
         # the test process has its own.
         while not finished.wait(0.001):
-            if counter.value:
+            if progress.collected().count() is not None:
                 signal.raise_signal(signal.SIGINT)
                 return
 
     threads = []
-    counters = []
+    progresses = []
 
     @contextmanager
     def _interrupting(log, total, **kwargs):
-        with poll(log, total, **kwargs) as counter:
-            counters.append((counter, total))
-            thread = threading.Thread(target=_interrupt_once_counting, args=(counter,))
+        with poll(log, total, **kwargs) as progress:
+            progresses.append((progress, total))
+            thread = threading.Thread(target=_interrupt_once_counting, args=(progress,))
             threads.append(thread)
             thread.start()
-            yield counter
+            yield progress
 
     previous = signal.signal(signal.SIGINT, signal.default_int_handler)
     faulthandler.dump_traceback_later(
@@ -613,7 +620,7 @@ def test_cli_ctrl_c_stops_a_pairwise_flow_run_and_writes_nothing(
     try:
         with (
             patch.object(RefineNormalsTransform, "apply", _apply_to_the_points),
-            patch.object(_refine_normals, "_poll_progress", _interrupting),
+            patch.object(_refine_normals, "_poll_count", _interrupting),
         ):
             result = CliRunner().invoke(
                 main,
@@ -635,9 +642,9 @@ def test_cli_ctrl_c_stops_a_pairwise_flow_run_and_writes_nothing(
     assert len(threads) == 1
     # Stopped inside the binding, not after a whole run: a KeyboardInterrupt
     # raised only once the binding returned would abort the command too.
-    [(counter, total)] = counters
+    [(progress, total)] = progresses
     assert total == len(_CTRL_C_POINTS)
-    assert counter.value < total
+    assert progress.collected().count().done < total
     assert result.exit_code == 1, result.output
     assert "Aborted!" in result.output
     assert "Turned " not in result.output

@@ -13,11 +13,18 @@ the binding follows is that Python does what Rust does: each Python method is
 the Rust method of the same name, and what the binding keeps is what the
 viewer's collector keeps.
 
-One binding takes one so far: `sfmtool.analysis.pick_images`
+The bindings that take one, each as `progress: Progress | None = None`, are
+`sfmtool.analysis.pick_images`
 ([core/analysis/pick-images.md § Python bindings](core/analysis/pick-images.md#python-bindings)),
-with `Watch::AtEvents` (§ "How a binding takes it"). Moving the bindings that
-take a `ProgressCounter`, `record_phases=True` or nothing onto it is proposed
-in [drafts/python-progress-amendment.md](drafts/python-progress-amendment.md).
+`sfmtool.bench.refine_normals`, `PhotographCache.read_level`, `read_tile`,
+`read_region` and `build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
+`ImagePyramidSet.read`, `upgrade_workspace`, `DemoScene.render`,
+`reconstruction` and `write_workspace`, and `SfmrReconstruction`'s
+`read_texel_agreement`, `render_patch_surfaces`, `to_patch_surfaces` and
+`drop_patch_surfaces`; § "How a binding takes it" says which run on a thread
+of their own. Moving the bindings that take a `ProgressCounter`,
+`record_phases=True` or nothing onto it is proposed in
+[drafts/python-progress-amendment.md](drafts/python-progress-amendment.md).
 
 ## Python interface
 
@@ -314,6 +321,30 @@ nothing: the `Progress` reports nothing, as Rust's `silenced` does, but the
 signal check is the binding's rather than a report. A panic on the call's
 thread is resumed on the calling thread.
 
+The bindings that pass `Watch::Polled` are `refine_normals`,
+`PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
+`ImagePyramidSet.read`: their work runs on the rayon pool, or, for
+`prune_mipmaps`, walks directories for long stretches with nothing to report,
+so with `Watch::AtEvents` Ctrl+C would wait for them. Every other binding
+passes `Watch::AtEvents`. Among them, the photograph cache's reads
+`read_level`, `read_tile` and `read_region` run on the calling thread, since
+a read of a mipmap already current or of an in-core photograph is among the
+shortest calls a binding makes. A read that makes a missing or stale mipmap
+does it on the calling thread too, and reports the build's phases `decode`,
+`reduce` and `encode` from it, with a count of `levels` after each level
+reduced and each level encoded. The build checks for cancellation only just
+after each of those events, so its handlers, run at those events, stop it at
+the end of the stage it is in, where a check every 50 ms would also stop it:
+the decode of the whole original, one level reduced or one level encoded. A
+stage grows with the photograph: for a 12000 × 9000 JPEG on the development
+machine the longest was the full-resolution level's encode, 0.97 s, and a
+SIGINT during the build was answered in 0.1 to 0.4 s on either path
+([drafts/python-progress-amendment.md § "Decided while building step 4"](drafts/python-progress-amendment.md#decided-while-building-step-4)). What
+answers later than it would on a thread of its own is a read that waits while
+another thread of the process makes the same mipmap in the same cache, which
+reports nothing while it waits and so answers once that build ends, and an
+in-core read, which reports nothing and answers when it returns.
+
 The sink never calls Python, and takes the GIL only for that signal check: it
 records each event in the collector and, when there is a handler, appends an
 owned copy to the queue. A sink that called Python from a rayon worker would
@@ -358,10 +389,10 @@ receives about 13 million events a second from one rayon worker, against about
 not limit a handler that does any work. `run` adds nothing measurable to a call
 that returns at once on the calling thread, and about 70 µs when it starts a
 scoped thread, which is what a call given a handler, or passed
-`Watch::Polled`, pays.
-The figures are recorded with the draft's open question about the photograph
-reads, which they bear on
-([drafts/python-progress-amendment.md § "Open questions"](drafts/python-progress-amendment.md#open-questions)).
+`Watch::Polled`, pays: about two thirds of a read of a small photograph
+already cached, which is why the photograph cache's reads run on the calling
+thread
+([drafts/python-progress-amendment.md § "Decided while building step 4"](drafts/python-progress-amendment.md#decided-while-building-step-4)).
 
 ## Testing
 

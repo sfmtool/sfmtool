@@ -12,10 +12,7 @@
 //! read behind `ImagePyramidSet.read`.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
-use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use numpy::{IntoPyArray, PyArray3};
 use pyo3::exceptions::{
@@ -33,11 +30,10 @@ use sfmtool_core::camera::{
     GetError, PhotographCache, PhotographCacheOptions, PhotographLayout, TileError, TileKey,
     TiledPhotograph,
 };
-use sfmtool_core::progress::{Cancelled, Event, Progress};
+use sfmtool_core::progress::{Cancelled, Progress};
 
 use crate::helpers::read_only;
-use crate::signals::SignalWatch;
-use crate::ProgressCounter;
+use crate::progress::{run, PyProgress, Watch};
 
 /// A budget given in bytes: the default when `None`, refused when negative.
 fn budget(name: &str, value: Option<i64>, default: fn() -> u64) -> PyResult<u64> {
@@ -244,8 +240,8 @@ impl PyPhotographCache {
     /// Args:
     ///     path: The photograph's path.
     ///     level: The level, 0 at full resolution.
-    ///     progress: A ``ProgressCounter``, set to 1 when the read made the
-    ///         photograph's mipmap.
+    ///     progress: A ``sfmtool.progress.Progress``, as for
+    ///         :meth:`read_region`.
     ///
     /// Returns:
     ///     An ``(H, W, 3)`` read-only ``uint8`` array.
@@ -258,11 +254,11 @@ impl PyPhotographCache {
         py: Python<'py>,
         path: PathBuf,
         level: i64,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Bound<'py, PyArray3<u8>>> {
         let level = index("level", level)? as usize;
         let cache = &self.inner;
-        self.read(py, progress, |progress| {
+        self.read(py, progress.as_deref(), |progress| {
             cache.read_level(&path, level, progress)
         })
     }
@@ -278,8 +274,8 @@ impl PyPhotographCache {
     ///     level: The level, 0 at full resolution.
     ///     col: The tile's column.
     ///     row: The tile's row.
-    ///     progress: A ``ProgressCounter``, set to 1 when the read made the
-    ///         photograph's mipmap.
+    ///     progress: A ``sfmtool.progress.Progress``, as for
+    ///         :meth:`read_region`.
     ///
     /// Returns:
     ///     An ``(H, W, 3)`` read-only ``uint8`` array.
@@ -294,7 +290,7 @@ impl PyPhotographCache {
         level: i64,
         col: i64,
         row: i64,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Bound<'py, PyArray3<u8>>> {
         let level = index("level", level)?;
         let key = TileKey {
@@ -305,7 +301,7 @@ impl PyPhotographCache {
             row: index("row", row)?,
         };
         let cache = &self.inner;
-        self.read(py, progress, |progress| {
+        self.read(py, progress.as_deref(), |progress| {
             cache.read_tile(&path, key, progress)
         })
     }
@@ -320,15 +316,20 @@ impl PyPhotographCache {
     /// past them reduced from the coarsest. An out-of-core photograph whose
     /// mipmap is missing or stale has it made first, and a read of a current
     /// mipmap decodes only the tiles the rectangle covers. The GIL is
-    /// released while it runs.
+    /// released while it runs, and the read runs on the calling thread.
     ///
     /// Args:
     ///     path: The photograph's path.
     ///     level: The level, 0 at full resolution.
     ///     x0, y0, x1, y1: The rectangle, in the level's pixels, ``x1`` and
     ///         ``y1`` past its last column and row.
-    ///     progress: A ``ProgressCounter``, set to 1 when the read made the
-    ///         photograph's mipmap.
+    ///     progress: A ``sfmtool.progress.Progress`` the read reports
+    ///         through when it makes the photograph's mipmap: the phases
+    ///         ``decode``, ``reduce`` and ``encode``, each counting
+    ///         ``levels``, the value ``coarsest_published`` once the
+    ///         coarsest level is encoded, and the value ``mipmaps_made`` (1).
+    ///         A read that makes nothing reports nothing. Cancelling it stops
+    ///         the read.
     ///
     /// Returns:
     ///     An ``(y1 - y0, x1 - x0, 3)`` read-only ``uint8`` array in the
@@ -342,8 +343,11 @@ impl PyPhotographCache {
     ///     RuntimeError: when its workspace file holds an invalid
     ///         ``mipmap_options``, naming the key, or when a file changed
     ///         during the read, naming it.
-    ///     KeyboardInterrupt: for Ctrl+C, which stops the read within one
-    ///         stage.
+    ///     KeyboardInterrupt: for Ctrl+C, which stops a mipmap build at the
+    ///         end of the stage it is in (the decode, one level reduced or one
+    ///         level encoded), and is raised when the read returns; or the
+    ///         exception ``progress``'s ``on_event`` raised.
+    ///     InterruptedError: when ``progress`` was cancelled.
     #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (path, level, x0, y0, x1, y1, *, progress=None))]
     fn read_region<'py>(
@@ -355,7 +359,7 @@ impl PyPhotographCache {
         y0: i64,
         x1: i64,
         y1: i64,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Bound<'py, PyArray3<u8>>> {
         let level = index("level", level)? as usize;
         let rect = LevelRect {
@@ -365,7 +369,7 @@ impl PyPhotographCache {
             y1: index("y1", y1)?,
         };
         let cache = &self.inner;
-        self.read(py, progress, |progress| {
+        self.read(py, progress.as_deref(), |progress| {
             cache.read_region(&path, level, rect, progress)
         })
     }
@@ -381,8 +385,10 @@ impl PyPhotographCache {
     ///
     /// Args:
     ///     paths: The photographs' paths.
-    ///     progress: A ``ProgressCounter``, set to the number of mipmaps made
-    ///         so far.
+    ///     progress: A ``sfmtool.progress.Progress`` the builds report
+    ///         through: the count of ``images`` answered, the value
+    ///         ``mipmaps_made``, the mipmaps made so far, and the warnings of
+    ///         a build. Cancelling it stops the builds.
     ///
     /// Returns:
     ///     A dict with the keys ``made``, ``current`` and ``in_core``, lists
@@ -394,21 +400,24 @@ impl PyPhotographCache {
     ///
     /// Raises:
     ///     KeyboardInterrupt: for Ctrl+C, which stops the builds within one
-    ///         stage; the mipmaps made before it stay made.
-    ///     InterruptedError: when the run was cancelled otherwise.
+    ///         stage; the mipmaps made before it stay made. Or the exception
+    ///         ``progress``'s ``on_event`` raised.
+    ///     InterruptedError: when ``progress`` was cancelled.
     #[pyo3(signature = (paths, *, progress=None))]
     fn build_mipmaps(
         &self,
         py: Python<'_>,
         paths: Vec<PathBuf>,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Py<PyAny>> {
-        let sink = mipmaps_into(progress.as_ref());
         let cache = &self.inner;
-        let report = run_watched(py, &sink, |progress| {
+        // The builds run on the rayon pool, so the call runs on a thread of
+        // its own and the calling thread runs the signal handlers.
+        let report = run(py, progress.as_deref(), Watch::Polled, |progress| {
             let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
             cache.build_mipmaps(&paths, progress)
-        })?;
+        })?
+        .map_err(cancelled_err)?;
         let dict = PyDict::new(py);
         dict.set_item("made", report.made)?;
         dict.set_item("current", report.current)?;
@@ -452,21 +461,23 @@ impl PyPhotographCache {
 }
 
 impl PyPhotographCache {
-    /// Run the read `read` as [`run_watched`] runs it, counting the mipmaps
-    /// it made into `progress`, and hand its pixels to Python as a read-only
-    /// `(H, W, 3)` array.
+    /// Run the read `read` through [`run`] on the calling thread, and hand
+    /// its pixels to Python as a read-only `(H, W, 3)` array.
+    ///
+    /// A read of a mipmap already current, or of an in-core photograph, makes
+    /// nothing and is among the shortest calls a binding makes, so it does
+    /// not pay for a thread of its own. A read that makes a mipmap reports
+    /// the build's phases and counts from the calling thread, and the build
+    /// checks for cancellation only just after each of them, so the signal
+    /// handlers run at those events stop it as soon as a handler polled
+    /// every 50 ms would.
     fn read<'py>(
         &self,
         py: Python<'py>,
-        progress: Option<ProgressCounter>,
+        progress: Option<&PyProgress>,
         read: impl FnOnce(&Progress<'_>) -> Result<ImageU8, TileError> + Send,
     ) -> PyResult<Bound<'py, PyArray3<u8>>> {
-        let sink = mipmaps_into(progress.as_ref());
-        let read = run_watched(py, &sink, |progress| match read(progress) {
-            Err(TileError::Cancelled) => Err(Cancelled),
-            read => Ok(read),
-        })?;
-        let image = read.map_err(tile_err)?;
+        let image = run(py, progress, Watch::AtEvents, read)?.map_err(tile_err)?;
         let shape = (
             image.height() as usize,
             image.width() as usize,
@@ -478,74 +489,9 @@ impl PyPhotographCache {
     }
 }
 
-/// Run `run` with the GIL released on a thread of its own, its `Progress`
-/// reporting to `sink` and cancelled when one of Python's signal handlers
-/// raises, while the calling thread waits for it and runs the handlers every
-/// 50 ms. The work runs on the rayon pool, whose workers cannot run them, so
-/// this is what lets Ctrl+C stop it within one stage.
-///
-/// A handler's exception (`KeyboardInterrupt` for Ctrl+C) is raised in place
-/// of the result, and a run cancelled otherwise raises `InterruptedError`.
-fn run_watched<T: Send>(
-    py: Python<'_>,
-    sink: &(dyn Fn(Event<'_>) + Sync),
-    run: impl FnOnce(&Progress<'_>) -> Result<T, Cancelled> + Send,
-) -> PyResult<T> {
-    const PATIENCE: Duration = Duration::from_millis(50);
-    let watch = SignalWatch::new();
-    let result = py.detach(|| {
-        std::thread::scope(|scope| {
-            let (sender, receiver) = mpsc::channel();
-            let cancel = watch.cancel_flag();
-            let thread = scope.spawn(move || {
-                let progress = Progress::to(sink).cancelled_by(cancel);
-                // The calling thread receives until this arrives, so the
-                // send succeeds.
-                let _ = sender.send(run(&progress));
-            });
-            loop {
-                match receiver.recv_timeout(PATIENCE) {
-                    Ok(result) => return result,
-                    Err(mpsc::RecvTimeoutError::Timeout) => watch.check(),
-                    // The thread ended without sending: it panicked.
-                    Err(mpsc::RecvTimeoutError::Disconnected) => match thread.join() {
-                        Err(panic) => std::panic::resume_unwind(panic),
-                        Ok(()) => unreachable!("the run sends its result before it ends"),
-                    },
-                }
-            }
-        })
-    });
-    watch
-        .finish(result)?
-        .map_err(|e| PyInterruptedError::new_err(e.to_string()))
-}
-
-/// A `sink` that sets `counter` to the mipmaps the run reports it has made.
-fn mipmaps_into(counter: Option<&ProgressCounter>) -> impl Fn(Event<'_>) + Sync {
-    let counter = counter.map(ProgressCounter::handle);
-    move |event: Event<'_>| {
-        if let (
-            Event::Value {
-                name: "mipmaps_made",
-                value,
-            },
-            Some(counter),
-        ) = (event, &counter)
-        {
-            counter.fetch_max(value as usize, Ordering::Relaxed);
-        }
-    }
-}
-
-/// A `sink` that sets `counter` to the count the run reports.
-fn count_into(counter: Option<&ProgressCounter>) -> impl Fn(Event<'_>) + Sync {
-    let counter = counter.map(ProgressCounter::handle);
-    move |event: Event<'_>| {
-        if let (Event::Count { done, .. }, Some(counter)) = (event, &counter) {
-            counter.store(done as usize, Ordering::Relaxed);
-        }
-    }
+/// `InterruptedError` for a run that was cancelled.
+fn cancelled_err(e: Cancelled) -> PyErr {
+    PyInterruptedError::new_err(e.to_string())
 }
 
 /// A list of `(path, message)` pairs.
@@ -571,8 +517,9 @@ fn pairs<'py, M: ToString>(
 ///
 /// Args:
 ///     paths: The photographs' paths; a directory is not expanded.
-///     progress: A ``ProgressCounter``, set to the number of photographs
-///         checked so far.
+///     progress: A ``sfmtool.progress.Progress`` the check reports
+///         through: the count of ``images`` checked so far. Cancelling it
+///         stops the check.
 ///
 /// Returns:
 ///     A dict with the keys ``current``, ``missing`` and ``in_core``, lists
@@ -584,20 +531,23 @@ fn pairs<'py, M: ToString>(
 ///     naming the path. Each path is as given, in the order given.
 ///
 /// Raises:
-///     KeyboardInterrupt: for Ctrl+C, which stops the check.
-///     InterruptedError: when the run was cancelled otherwise.
+///     KeyboardInterrupt: for Ctrl+C, which stops the check; or the
+///         exception ``progress``'s ``on_event`` raised.
+///     InterruptedError: when ``progress`` was cancelled.
 #[pyfunction(name = "check_mipmaps")]
 #[pyo3(signature = (paths, *, progress=None))]
 fn check_mipmaps_py(
     py: Python<'_>,
     paths: Vec<PathBuf>,
-    progress: Option<ProgressCounter>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<Py<PyAny>> {
-    let sink = count_into(progress.as_ref());
-    let report = run_watched(py, &sink, |progress| {
+    // The check runs on the rayon pool, so the call runs on a thread of its
+    // own and the calling thread runs the signal handlers.
+    let report = run(py, progress.as_deref(), Watch::Polled, |progress| {
         let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
         check_mipmaps(&paths, PHOTOGRAPH_TILE_SIZE, progress)
-    })?;
+    })?
+    .map_err(cancelled_err)?;
     let dict = PyDict::new(py);
     dict.set_item("current", report.current)?;
     dict.set_item("missing", report.missing)?;
@@ -611,8 +561,9 @@ fn check_mipmaps_py(
 /// as the viewer reads them: each holds no pixel and reads its tiles through
 /// the cache, which decodes an in-core photograph again for a tile it has
 /// evicted, and an out-of-core photograph's mipmap is made first when it is
-/// missing or stale. `progress` is set to the mipmaps made; the GIL is
-/// released and Ctrl+C raises `KeyboardInterrupt`, as for [`run_watched`].
+/// missing or stale. The read runs through [`run`] on a thread of its own,
+/// since `get_many` reads on the rayon pool, so Ctrl+C raises
+/// `KeyboardInterrupt` within one stage of a build.
 ///
 /// A path `get_many` could not answer is asked of `get`, which answers why
 /// from the failure the cache remembered, and raises as [`get_err`] says,
@@ -621,10 +572,9 @@ pub(crate) fn get_photographs(
     py: Python<'_>,
     cache: &PhotographCache,
     paths: &[PathBuf],
-    progress: Option<&ProgressCounter>,
+    progress: Option<&PyProgress>,
 ) -> PyResult<Vec<TiledPhotograph>> {
-    let sink = mipmaps_into(progress);
-    let photographs = run_watched(py, &sink, |progress| {
+    let photographs = run(py, progress, Watch::Polled, |progress| {
         let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
         let (found, _) = cache.get_many(&paths, progress)?;
         let photographs = found
@@ -641,7 +591,8 @@ pub(crate) fn get_photographs(
             Err(GetError::Cancelled) => Err(Cancelled),
             photographs => Ok(photographs),
         }
-    })?;
+    })?
+    .map_err(cancelled_err)?;
     photographs.map_err(get_err)
 }
 
@@ -665,8 +616,9 @@ pub(crate) fn get_photographs(
 ///     paths: Photographs and directories.
 ///     dry_run: Judge every file and delete none; ``orphans`` then lists
 ///         the files a prune would delete.
-///     progress: A ``ProgressCounter``, set to the number of files judged so
-///         far.
+///     progress: A ``sfmtool.progress.Progress`` the prune reports
+///         through: the count of ``files`` judged so far. Cancelling it stops
+///         the prune.
 ///
 /// Returns:
 ///     A dict, each list sorted by path: ``orphans``, ``(path, why)`` pairs
@@ -680,25 +632,29 @@ pub(crate) fn get_photographs(
 ///
 /// Raises:
 ///     KeyboardInterrupt: for Ctrl+C, which stops the prune; the files
-///         deleted before it stay deleted.
-///     InterruptedError: when the run was cancelled otherwise.
+///         deleted before it stay deleted. Or the exception ``progress``'s
+///         ``on_event`` raised.
+///     InterruptedError: when ``progress`` was cancelled.
 #[pyfunction(name = "prune_mipmaps")]
 #[pyo3(signature = (paths, *, dry_run=false, progress=None))]
 fn prune_mipmaps_py(
     py: Python<'_>,
     paths: Vec<PathBuf>,
     dry_run: bool,
-    progress: Option<ProgressCounter>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<Py<PyAny>> {
-    let sink = count_into(progress.as_ref());
     let options = PruneMipmapsOptions {
         dry_run,
         ..PruneMipmapsOptions::default()
     };
-    let report = run_watched(py, &sink, |progress| {
+    // The prune walks the mipmap directories with no event to report for
+    // long stretches, so it runs on a thread of its own and the calling
+    // thread runs the signal handlers every 50 ms.
+    let report = run(py, progress.as_deref(), Watch::Polled, |progress| {
         let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
         prune_mipmaps(&paths, &options, progress)
-    })?;
+    })?
+    .map_err(cancelled_err)?;
     let dict = PyDict::new(py);
     dict.set_item("orphans", pairs(py, report.orphans)?)?;
     dict.set_item("kept", report.kept)?;

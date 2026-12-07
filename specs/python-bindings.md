@@ -55,8 +55,8 @@ record_phases=True)`, `pairwise_flow_normal(..., record_phases=True)` and
 A `ProgressCounter` and a `PhaseRecord` each keep part of what a call
 reports. The `progress` submodule binds the whole `Progress`, with its events
 delivered to Python while a call runs ([python-progress.md](python-progress.md));
-`sfmtool.analysis.pick_images` takes one, and moving the other bindings onto
-it, replacing both, is proposed in
+the bindings § "Signal handlers during a run" lists take one, and moving the
+other bindings onto it, replacing both, is proposed in
 [python-progress-amendment.md](drafts/python-progress-amendment.md).
 
 ## The global allocator
@@ -366,8 +366,8 @@ its flat square from `images` (one decoded image per image, or an
 `ImagePyramidSet`), or without them dropping the bitmap column and clearing
 those points' readings, and returns `(reconstruction, how)`, `how` being
 `"rendered_again"`, `"cleared"` or `"nothing_else"`. Each raises `ValueError`
-where the reconstruction is not in the mode it leaves, `InterruptedError` when
-Ctrl+C stops it, and the drop `OSError` for a photograph it cannot read
+where the reconstruction is not in the mode it leaves, `KeyboardInterrupt`
+when Ctrl+C stops it, `InterruptedError` when its `Progress` is cancelled, and the drop `OSError` for a photograph it cannot read
 ([core/reconstruction/patch-surface.md](core/reconstruction/patch-surface.md)).
 `clone_with_changes(patch_height_codes_y_x=..., patch_visibility_y_x_bits=...,
 patch_surface_status=...)` takes the three together: three arrays replace the
@@ -419,38 +419,43 @@ and `sfm embed-patches` passes it.
 ## Signal handlers during a run
 
 Some bindings run Python's signal handlers while a long run goes with the GIL
-released, so that Ctrl+C stops it. `sfmtool.analysis.pick_images`
-([pick-images.md](core/analysis/pick-images.md)) takes a
-`sfmtool.progress.Progress` and runs through `progress::run` with
-`Watch::AtEvents`, which runs the handlers as
-[python-progress.md § "Cancellation and Ctrl+C"](python-progress.md#cancellation-and-ctrlc)
-says: at each event the walk reports from the calling thread, or, when the
-`Progress` has an `on_event` handler and the walk runs on a thread of its own,
-every 50 ms from the calling thread. The others do it through a
-`SignalWatch` ([signals.rs](../crates/sfmtool-py/src/signals.rs)):
-`sfmtool.bench.refine_normals`
-([refine-normals.md](core/bench/refine-normals.md)), the photograph cache's
-reads and `build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
-`ImagePyramidSet.read` (`run_watched` in
-[photographs.rs](../crates/sfmtool-py/src/photographs.rs)),
-`upgrade_workspace`, and the bindings that call `signals::run_with_progress`.
-The run's `Progress` is cancelled by the watch's flag, and the binding calls
-the watch's `check` wherever it can take the GIL: `upgrade_workspace` and
-`run_with_progress` from each progress event, and `refine_normals` and the
-photograph cache every 50 ms from the calling thread, while the run goes on a
-thread of its own, since its work runs on the rayon pool, whose workers cannot
-run the handlers. `check` takes the GIL and runs the handlers, unless one has
-raised already. A handler that raises (`KeyboardInterrupt` for Ctrl+C) sets
-the flag, and its exception is kept.
+released, so that Ctrl+C stops it. Each takes a `sfmtool.progress.Progress`
+and runs through `progress::run`
+([run.rs](../crates/sfmtool-py/src/progress/run.rs)), which runs the handlers
+as [python-progress.md § "Cancellation and Ctrl+C"](python-progress.md#cancellation-and-ctrlc)
+says, with or without a `Progress`:
 
-A `SignalWatch` binding passes the run's result through the watch's `finish`,
-and `run` hands back its own the same way: each raises the kept exception
-whatever the result was. A handler can raise after
-the run's last check of the flag, so the run ends without being cancelled, or
-fails for another reason; the signal would be lost if its exception were
-raised only in place of a cancellation. A run cancelled without a handler
-raising raises `InterruptedError`. No other binding runs the handlers, so a
-Ctrl+C during one of them reaches Python once it returns.
+- **Every 50 ms from the calling thread** (`Watch::Polled`), while the run
+  goes on a thread of its own, for the runs whose work is on the rayon pool,
+  whose workers cannot run the handlers, or that report nothing for long
+  stretches: `sfmtool.bench.refine_normals`
+  ([refine-normals.md](core/bench/refine-normals.md)),
+  `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
+  `ImagePyramidSet.read` ([photographs.rs](../crates/sfmtool-py/src/photographs.rs)).
+- **At each event reported from the calling thread** (`Watch::AtEvents`), or
+  every 50 ms when the `Progress` has an `on_event` handler and the run goes
+  on a thread of its own: `sfmtool.analysis.pick_images`
+  ([pick-images.md](core/analysis/pick-images.md)), `upgrade_workspace`,
+  `DemoScene.render`, `reconstruction` and `write_workspace`,
+  `SfmrReconstruction.read_texel_agreement`, `render_patch_surfaces`,
+  `to_patch_surfaces` and `drop_patch_surfaces`, and the photograph cache's
+  reads `read_level`, `read_tile` and `read_region`. A read that makes a
+  mipmap reports the build's stages from the calling thread, and the build
+  checks for cancellation only just after each, so it stops where a handler
+  run every 50 ms would stop it, at the end of the stage it is in
+  ([python-progress.md § "How a binding takes it"](python-progress.md#how-a-binding-takes-it)).
+  `read_texel_agreement`, `render_patch_surfaces` and `drop_patch_surfaces`
+  read on the rayon pool, so a Ctrl+C while their workers read is answered at
+  the next event from the calling thread or when they return.
+
+A handler that raises (`KeyboardInterrupt` for Ctrl+C) sets the run's cancel
+flag, and its exception is raised once the run has returned, whatever the run
+returned. A handler can raise after the run's last check of the flag, so the
+run ends without being cancelled, or fails for another reason; the signal
+would be lost if its exception were raised only in place of a cancellation. A
+run cancelled through its `Progress` raises `InterruptedError`. No other
+binding runs the handlers, so a Ctrl+C during one of them reaches Python once
+it returns.
 
 ## Format errors
 
@@ -679,7 +684,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [photographs.rs](../crates/sfmtool-py/src/photographs.rs) | `PhotographCache`: the photograph cache, made with its byte and build budgets (`None` the core defaults, a negative one `ValueError`); `layout(path)`, a frozen `PhotographLayout` (`width`, `height`, `out_of_core`, `levels`, `level_sizes`, `stored_levels`, `region_readable`, `None` in core, and `tile_size`) through `PhotographCache::read_layout`, making no mipmap; `read_level(path, level)`, `read_tile(path, level, col, row)` and `read_region(path, level, x0, y0, x1, y1)`, each with `progress=None`, the pixels every kernel samples as read-only C-contiguous `(H, W, 3)` `uint8` arrays, through `PhotographCache::read_level`, `read_tile` and `read_region`, making a missing or stale mipmap first, a `ProgressCounter` set to the mipmaps made and Ctrl+C raising `KeyboardInterrupt`; a level, tile or rectangle the photograph does not have, an empty rectangle and a negative index raising `ValueError`, a missing file `FileNotFoundError`, an unreadable or too large one `OSError`, and an invalid `mipmap_options` or a file changed during a read `RuntimeError`, each naming the file; `build_mipmaps(paths, *, progress=None)`, which makes the mipmaps of the out-of-core photographs among `paths` through `PhotographCache::build_mipmaps`, decoding no photograph in core, and returns a dict of the paths `made`, `current` and `in_core` and the `(path, message)` pairs `failed`, a `ProgressCounter` set to the mipmaps made, and Ctrl+C stopping the builds as `KeyboardInterrupt`; and `stats()`, a dict of `entries`, `bytes`, `budget_bytes`, `hits`, `misses`, `decodes`, `build_budget_bytes`, `build_reserved_bytes` and `mipmaps_made`. `sfm sift --extract` calls `build_mipmaps` once its `.sift` files are written ([sift-command.md § Mipmaps](cli/image-feature/sift-command.md#mipmaps)). `check_mipmaps(paths, *, progress=None)`: `sfmtool_core::camera::mipmap::check_mipmaps`, a dict of the paths `current`, `missing` and `in_core` and the `(path, message)` pairs `stale` and `failed`, writing nothing; `prune_mipmaps(paths, *, dry_run=False, progress=None)`: `prune_mipmaps`, which deletes the orphan files of the mipmap directories under `paths` (none in a dry run) and returns a dict of `orphans` and `failed` (`(path, why)` pairs), `kept`, `other_files`, `links` and `outside_workspaces`; each with a `ProgressCounter` set to the photographs checked or files judged, and Ctrl+C raising `KeyboardInterrupt`. `sfm ws mipmaps` calls the three | [photograph-cache.md](core/camera/photograph-cache.md), [mipmaps.md](core/camera/mipmaps.md), [ws-mipmaps-command.md](cli/workspace/ws-mipmaps-command.md#interface) |
+| [photographs.rs](../crates/sfmtool-py/src/photographs.rs) | `PhotographCache`: the photograph cache, made with its byte and build budgets (`None` the core defaults, a negative one `ValueError`); `layout(path)`, a frozen `PhotographLayout` (`width`, `height`, `out_of_core`, `levels`, `level_sizes`, `stored_levels`, `region_readable`, `None` in core, and `tile_size`) through `PhotographCache::read_layout`, making no mipmap; `read_level(path, level)`, `read_tile(path, level, col, row)` and `read_region(path, level, x0, y0, x1, y1)`, each with `progress=None`, the pixels every kernel samples as read-only C-contiguous `(H, W, 3)` `uint8` arrays, through `PhotographCache::read_level`, `read_tile` and `read_region`, making a missing or stale mipmap first, on the calling thread, a `sfmtool.progress.Progress` receiving its build's phases `decode`, `reduce` and `encode` and the value `mipmaps_made` (1), and Ctrl+C raising `KeyboardInterrupt` (§ "Signal handlers during a run"); a level, tile or rectangle the photograph does not have, an empty rectangle and a negative index raising `ValueError`, a missing file `FileNotFoundError`, an unreadable or too large one `OSError`, and an invalid `mipmap_options` or a file changed during a read `RuntimeError`, each naming the file; `build_mipmaps(paths, *, progress=None)`, which makes the mipmaps of the out-of-core photographs among `paths` through `PhotographCache::build_mipmaps`, decoding no photograph in core, and returns a dict of the paths `made`, `current` and `in_core` and the `(path, message)` pairs `failed`, a `Progress` receiving the count of `images` answered and the value `mipmaps_made`, and Ctrl+C stopping the builds as `KeyboardInterrupt`; and `stats()`, a dict of `entries`, `bytes`, `budget_bytes`, `hits`, `misses`, `decodes`, `build_budget_bytes`, `build_reserved_bytes` and `mipmaps_made`. `sfm sift --extract` calls `build_mipmaps` once its `.sift` files are written ([sift-command.md § Mipmaps](cli/image-feature/sift-command.md#mipmaps)). `check_mipmaps(paths, *, progress=None)`: `sfmtool_core::camera::mipmap::check_mipmaps`, a dict of the paths `current`, `missing` and `in_core` and the `(path, message)` pairs `stale` and `failed`, writing nothing; `prune_mipmaps(paths, *, dry_run=False, progress=None)`: `prune_mipmaps`, which deletes the orphan files of the mipmap directories under `paths` (none in a dry run) and returns a dict of `orphans` and `failed` (`(path, why)` pairs), `kept`, `other_files`, `links` and `outside_workspaces`; each with a `Progress` receiving the count of `images` checked or `files` judged, and Ctrl+C raising `KeyboardInterrupt`. `sfm ws mipmaps` calls the three | [photograph-cache.md](core/camera/photograph-cache.md), [mipmaps.md](core/camera/mipmaps.md), [ws-mipmaps-command.md](cli/workspace/ws-mipmaps-command.md#interface) |
 
 Python gets the machinery the viewer has: the tiers, the mipmaps, the slots,
 the build budget, the tiles and the view-region pyramids are core, and only
@@ -699,7 +704,7 @@ or of `patches`, whose names are the patch kernels'.
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [progress.rs](../crates/sfmtool-py/src/progress.rs), [progress/event.rs](../crates/sfmtool-py/src/progress/event.rs), [progress/collected.rs](../crates/sfmtool-py/src/progress/collected.rs), [progress/run.rs](../crates/sfmtool-py/src/progress/run.rs) | `Progress(on_event=None, *, detailed=False)`, the binding of the whole Rust `Progress`: its reporting methods (`phase`, `detail_phase`, `message`, `set_status_message`, `count`, `set_fraction`, `value`, `wants`), its children (`split`, `split_evenly`, `silenced`, `tapped`, `forward`, `detailed`), its cancel flag (`cancel`, `is_cancelled`, `check_cancel`) and `collected()`; `Phase`, a phase as a context manager and a subclass of `Progress`, with `note`, `abandon` and `is_recording`; `Event`, a complex enum with a class per variant of Rust's `Event`; `Collected`, one reading of what the operation's collector kept, with `count()`, `counts()`, `fraction()`, `status()`, `values()` and `phases()`, and the `Count`, `StageCount` and `LoggedPhase` they return. `run` in `run.rs` is how a binding runs its core call under one; no binding does yet | [python-progress.md](python-progress.md) |
+| [progress.rs](../crates/sfmtool-py/src/progress.rs), [progress/event.rs](../crates/sfmtool-py/src/progress/event.rs), [progress/collected.rs](../crates/sfmtool-py/src/progress/collected.rs), [progress/run.rs](../crates/sfmtool-py/src/progress/run.rs) | `Progress(on_event=None, *, detailed=False)`, the binding of the whole Rust `Progress`: its reporting methods (`phase`, `detail_phase`, `message`, `set_status_message`, `count`, `set_fraction`, `value`, `wants`), its children (`split`, `split_evenly`, `silenced`, `tapped`, `forward`, `detailed`), its cancel flag (`cancel`, `is_cancelled`, `check_cancel`) and `collected()`; `Phase`, a phase as a context manager and a subclass of `Progress`, with `note`, `abandon` and `is_recording`; `Event`, a complex enum with a class per variant of Rust's `Event`; `Collected`, one reading of what the operation's collector kept, with `count()`, `counts()`, `fraction()`, `status()`, `values()` and `phases()`, and the `Count`, `StageCount` and `LoggedPhase` they return. `run` in `run.rs` is how a binding runs its core call under one; § "Signal handlers during a run" lists the bindings that take one | [python-progress.md](python-progress.md) |
 | [progress/replay.rs](../crates/sfmtool-py/src/progress/replay.rs) | `_replay(scripts, progress=None, *, on_pool=False, watch="events", noop_sink=False)`, internal test support: reports each script through `run`, as a binding's core call would | [python-progress.md](python-progress.md#test-support) |
 
 ## Keeping the index current

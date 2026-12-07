@@ -5,7 +5,7 @@
 it raises. The upgrade itself is tested in Rust
 (`crates/sfmtool-core/src/workspace/upgrade/tests.rs`); these tests check
 what the binding adds: the report as a dict, with `nothing_to_do`, the
-keyword arguments, the progress counter and the exception types.
+keyword arguments, what it reports through a `Progress` and the exception types.
 """
 
 import json
@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from sfmtool import ProgressCounter
+from sfmtool.progress import Event, Progress
 from sfmtool.workspace import upgrade_workspace
 
 from ...conftest import (
@@ -81,15 +81,22 @@ def test_run_reports_each_file_and_counts_its_progress(tmp_path):
     rig = tmp_path / "ws" / "rig.camrig"
     shutil.copy(KERRY_PARK_RIG, rig)
     before = rig.read_bytes()
-    counter = ProgressCounter()
-    report = upgrade_workspace(tmp_path / "ws", progress=counter)
+    events = []
+    progress = Progress(on_event=events.append)
+    report = upgrade_workspace(tmp_path / "ws", progress=progress)
     assert report["dry_run"] is False
     assert report["files"] == [
         {"path": str(rig), "kind": "camrig", "outcome": "already_current"}
     ]
     assert rig.read_bytes() == before
-    # The rewrite phase counted the one file it went through.
-    assert counter.value == 1
+    # Its three phases, the walk counting the folder it listed and the
+    # rewrite counting the one file it went through.
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered == ["find files", "plan", "rewrite files"]
+    counts = [(e.done, e.unit) for e in events if isinstance(e, Event.Count)]
+    assert counts == [(1, "folder"), (1, "file")]
+    count = progress.collected().count()
+    assert (count.done, count.total, count.unit) == (1, 1, "file")
     assert report["nothing_to_do"] is True
 
 

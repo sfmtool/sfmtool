@@ -336,7 +336,7 @@ which drives the Rust patch kernels through the `sfmtool._sfmtool` bindings.
   plus the `image_file_hashes_from_sift` / `image_file_hashes_from_images`
   identity-hash helpers (available standalone; the orchestration itself sources
   hashes from the embedded recon, not these).
-- `src/sfmtool/_progress.py` — the `_timed_step` / `_poll_progress` progress
+- `src/sfmtool/_progress.py` — the `_timed_step`, `_poll_progress` and `_poll_count` progress
   helpers the orchestration wraps each Rust pass in.
 
 ## Non-goals

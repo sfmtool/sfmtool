@@ -17,7 +17,8 @@ use sfmtool_core::progress::Progress;
 use sfmtool_core::reconstruction::{DemoScene, DemoSceneError, DemoSceneOptions};
 
 use crate::helpers::read_only;
-use crate::{ProgressCounter, PySfmrReconstruction};
+use crate::progress::{run, PyProgress, Watch};
+use crate::PySfmrReconstruction;
 
 /// The Python exception for `e`: `ValueError` for an option out of its range
 /// or a directory `write_workspace` refuses, `InterruptedError` for a
@@ -34,16 +35,17 @@ fn to_py_err(e: DemoSceneError) -> PyErr {
     }
 }
 
-/// Run `call` with the GIL released, its `Progress` setting `progress` to the
-/// count of the phase that is running and cancelled when a Python signal
-/// handler raises, as Ctrl+C does; that handler's exception is raised in
-/// place of the call's result.
-fn run_with_progress<T: Send>(
+/// Run `call` through [`run`] with `progress`, on the calling thread unless
+/// `progress` has a handler: the scene reports its phases and counts from the
+/// thread it runs on, so its events run Python's signal handlers. The
+/// exception a signal or event handler raised is raised in place of the
+/// call's result, and the call's error as [`to_py_err`] says.
+fn run_scene<T: Send>(
     py: Python<'_>,
-    progress: Option<ProgressCounter>,
+    progress: Option<&PyProgress>,
     call: impl FnOnce(&Progress<'_>) -> Result<T, DemoSceneError> + Send,
 ) -> PyResult<T> {
-    crate::signals::run_with_progress(py, progress, call)?.map_err(to_py_err)
+    run(py, progress, Watch::AtEvents, call)?.map_err(to_py_err)
 }
 
 /// The demo scene: a textured ground plane with a 1 m cube standing on it,
@@ -97,9 +99,10 @@ impl PyDemoScene {
     /// scaled from the defaults so that the scene keeps about that many
     /// points, and cannot be given with either spacing.
     ///
-    /// ``progress``, a ``ProgressCounter``, is set to the count of the phase
-    /// that is running: the rows rendered, then the images encoded. The GIL
-    /// is released while the scene renders.
+    /// ``progress``, a ``sfmtool.progress.Progress``, receives the render's
+    /// phases and the count of each: the rows rendered, then the images
+    /// encoded. Cancelling it stops the render. The GIL is released while the
+    /// scene renders.
     ///
     /// Raises:
     ///     ValueError: for an option out of its range, or ``point_count``
@@ -107,9 +110,10 @@ impl PyDemoScene {
     ///     OverflowError: for a negative integer, or one too large for its
     ///         option's type.
     ///     OSError: when a photograph cannot be encoded or decoded.
-    ///     The exception a signal handler raised while the call ran
-    ///     (``KeyboardInterrupt`` for Ctrl+C), which stops it.
-    ///     InterruptedError: when the call was cancelled otherwise.
+    ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+    ///     or ``progress``'s ``on_event`` raised while the call ran, which
+    ///     stops it.
+    ///     InterruptedError: when ``progress`` was cancelled.
     #[staticmethod]
     #[pyo3(signature = (
         *,
@@ -140,7 +144,7 @@ impl PyDemoScene {
         max_obliquity_deg: f64,
         seed: u64,
         point_count: Option<u32>,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Self> {
         let base = match point_count {
             Some(_) if ground_point_spacing.is_some() || face_point_spacing.is_some() => {
@@ -163,7 +167,7 @@ impl PyDemoScene {
             max_obliquity_deg,
             seed,
         };
-        let inner = run_with_progress(py, progress, |p| DemoScene::render(&options, p))?;
+        let inner = run_scene(py, progress.as_deref(), |p| DemoScene::render(&options, p))?;
         Ok(Self { inner })
     }
 
@@ -216,21 +220,23 @@ impl PyDemoScene {
     /// the patch bitmaps rendered from :attr:`photographs`, and a 1 m distance
     /// measurement along a cube edge.
     ///
-    /// ``progress``, a ``ProgressCounter``, is set to the count of the phase
-    /// that is running: the points sampled, then the bitmaps rendered. The GIL
-    /// is released while the value is built.
+    /// ``progress``, a ``sfmtool.progress.Progress``, receives the build's
+    /// phases and the count of each: the points sampled, then the bitmaps
+    /// rendered. Cancelling it stops the build. The GIL is released while the
+    /// value is built.
     ///
     /// Raises:
-    ///     The exception a signal handler raised while the call ran
-    ///     (``KeyboardInterrupt`` for Ctrl+C), which stops it.
-    ///     InterruptedError: when the call was cancelled otherwise.
+    ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+    ///     or ``progress``'s ``on_event`` raised while the call ran, which
+    ///     stops it.
+    ///     InterruptedError: when ``progress`` was cancelled.
     #[pyo3(signature = (progress=None))]
     fn reconstruction(
         &self,
         py: Python<'_>,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<PySfmrReconstruction> {
-        let recon = run_with_progress(py, progress, |p| self.inner.reconstruction(p))?;
+        let recon = run_scene(py, progress.as_deref(), |p| self.inner.reconstruction(p))?;
         Ok(PySfmrReconstruction::new(recon))
     }
 
@@ -240,9 +246,9 @@ impl PyDemoScene {
     /// :meth:`reconstruction`'s value as ``demo.sfmr`` at the workspace root.
     /// Returns the ``demo.sfmr`` path as a ``pathlib.Path``.
     ///
-    /// ``progress``, a ``ProgressCounter``, is set to the count of the phase
-    /// that is running: the points sampled, the bitmaps rendered, then the
-    /// files written. The value is built before any file is written, so a
+    /// ``progress``, a ``sfmtool.progress.Progress``, receives the call's
+    /// phases and the count of each: the points sampled, the bitmaps
+    /// rendered, then the files written. Cancelling it stops the call. The value is built before any file is written, so a
     /// call stopped while building writes nothing. The GIL is released while
     /// the call runs.
     ///
@@ -251,16 +257,19 @@ impl PyDemoScene {
     ///         inside another workspace.
     ///     OSError: when a photograph, a directory, the workspace file or the
     ///         ``.sfmr`` cannot be written.
-    ///     The exception a signal handler raised while the call ran
-    ///     (``KeyboardInterrupt`` for Ctrl+C), which stops it.
-    ///     InterruptedError: when the call was cancelled otherwise.
+    ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+    ///     or ``progress``'s ``on_event`` raised while the call ran, which
+    ///     stops it.
+    ///     InterruptedError: when ``progress`` was cancelled.
     #[pyo3(signature = (dir, progress=None))]
     fn write_workspace(
         &self,
         py: Python<'_>,
         dir: PathBuf,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<PathBuf> {
-        run_with_progress(py, progress, |p| self.inner.write_workspace(&dir, p))
+        run_scene(py, progress.as_deref(), |p| {
+            self.inner.write_workspace(&dir, p)
+        })
     }
 }

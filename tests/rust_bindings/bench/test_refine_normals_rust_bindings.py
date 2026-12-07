@@ -19,9 +19,9 @@ import time
 import numpy as np
 import pytest
 
-from sfmtool import ProgressCounter
 from sfmtool.bench import REFINE_NORMALS_METHODS, refine_normals
 from sfmtool.fileio import read_image_rgb, read_sfmr, verify_sfmr
+from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
 from tests.conftest import (
     SEOUL_BULL_DIR,
@@ -264,41 +264,58 @@ def test_a_point_the_step_refuses_names_the_refusal_and_keeps_its_columns(
     )
 
 
-def test_the_progress_counter_reaches_the_points_refined(ground_truth, images):
+def test_the_progress_receives_the_stages_and_the_points_in_order(ground_truth, images):
+    """The run reports its two stages, a count of points that climbs in
+    order to the points refined, each listed point counted once, and its
+    totals as an info message; the events reach ``on_event`` on the calling
+    thread."""
     finite = np.flatnonzero(~np.asarray(ground_truth.point_is_at_infinity))
-    counter = ProgressCounter()
+    events = []
+    progress = Progress(on_event=events.append)
     _, report = refine_normals(
-        ground_truth, images, point_indexes=finite[:20].tolist() * 2, progress=counter
+        ground_truth, images, point_indexes=finite[:20].tolist() * 2, progress=progress
     )
-    # Each listed point is counted once.
-    assert counter.value == report["read"] == 20
+    counts = [e for e in events if isinstance(e, Event.Count)]
+    assert [(c.total, c.unit) for c in counts] == [(20, "points")] * len(counts)
+    done = [c.done for c in counts]
+    assert done == sorted(set(done)), done
+    assert done[-1] == report["read"] == 20
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered == ["refine normals", "write back"]
+    [message] = [e for e in events if isinstance(e, Event.Message)]
+    assert message.level == "info"
+    assert message.text.startswith(f"{report['turned']} of 20 finite points turned")
+    count = progress.collected().count()
+    assert (count.done, count.total, count.unit) == (20, 20, "points")
 
 
 class _Interrupted(Exception):
     """What the test's SIGINT handler raises in place of KeyboardInterrupt."""
 
 
+@pytest.mark.parametrize("given", [True, False], ids=["progress", "no_progress"])
 def test_a_signal_stops_the_run_and_its_handlers_exception_is_raised(
-    ground_truth, images
+    ground_truth, images, given
 ):
     """A SIGINT raised from another thread a moment into a pairwise-flow run
-    over every point, which takes about a minute, stops it: the binding runs
-    Python's signal handlers while it waits, and raises what the handler
-    raised. The handler is the test's own, so a late signal cannot stop the
-    test session."""
+    over every point, which takes about a minute, stops it, with a
+    ``Progress`` or without one: the binding runs Python's signal handlers
+    every 50 ms while it waits, and raises what the handler raised. The
+    handler is the test's own, so a late signal cannot stop the test
+    session."""
 
     def handler(signum, frame):
         raise _Interrupted
 
     previous = signal.signal(signal.SIGINT, handler)
     timer = threading.Timer(0.3, signal.raise_signal, args=(signal.SIGINT,))
-    counter = ProgressCounter()
+    progress = Progress() if given else None
     started = time.perf_counter()
     try:
         timer.start()
         with pytest.raises(_Interrupted):
             refine_normals(
-                ground_truth, images, method="pairwise_flow", progress=counter
+                ground_truth, images, method="pairwise_flow", progress=progress
             )
         elapsed = time.perf_counter() - started
     finally:
@@ -308,7 +325,10 @@ def test_a_signal_stops_the_run_and_its_handlers_exception_is_raised(
     # Stopped within a part of one point's step per worker, long before the
     # whole run's minute, and before every point was refined.
     assert elapsed < 10.0
-    assert counter.value < ground_truth.point_count
+    if progress is not None:
+        assert progress.is_cancelled
+        count = progress.collected().count()
+        assert count is None or count.done < ground_truth.point_count
 
 
 def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():

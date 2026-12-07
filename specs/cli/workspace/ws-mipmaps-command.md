@@ -272,8 +272,10 @@ The command is `mipmaps` in
 paths and calls the bindings of
 [`sfmtool.photographs`](../../python-bindings.md#photographs):
 `PhotographCache.build_mipmaps` for a build, `check_mipmaps` and a dry run of
-`prune_mipmaps` for a check, and `prune_mipmaps` for a prune, each with a
-`ProgressCounter`, and prints their reports through `build_lines`,
+`prune_mipmaps` for a prune, the build, the check and the prune each with a
+`sfmtool.progress.Progress` from which a thread prints, every 10 s when it has
+changed, the mipmaps made (the value `mipmaps_made`) or the photographs
+checked or files judged (the newest count), and prints their reports through `build_lines`,
 `check_lines` and `prune_lines`. `--enable` calls
 [`sfmtool.workspace.enable_mipmap_options`](../../python-bindings.md#workspace)
 on the root `find_workspace_for_path` finds, with the values given, and prints

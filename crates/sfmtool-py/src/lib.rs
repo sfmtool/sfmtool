@@ -157,8 +157,6 @@ pub use patches::{
 mod py_progress;
 pub use py_progress::ProgressCounter;
 
-pub(crate) mod signals;
-
 mod phase_record;
 
 // The binding of the whole `Progress`, and `run`, through which a binding

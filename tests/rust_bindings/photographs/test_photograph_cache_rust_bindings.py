@@ -12,9 +12,9 @@ import cv2
 import numpy as np
 import pytest
 
-from sfmtool import ProgressCounter
 from sfmtool.fileio import read_image_rgb
 from sfmtool.photographs import PhotographCache
+from sfmtool.progress import Event, Progress
 
 _MIPMAP_OPTIONS = {
     "out_of_core_long_side": 64,
@@ -37,16 +37,16 @@ def test_build_mipmaps_makes_the_out_of_core_mipmaps_and_reports_each_path(tmp_p
     small = _photograph(tmp_path / "small.png", 60, 40)
     gone = tmp_path / "gone.png"
     cache = PhotographCache(budget_bytes=0)
-    counter = ProgressCounter()
+    progress = Progress()
 
-    report = cache.build_mipmaps([big, small, gone], progress=counter)
+    report = cache.build_mipmaps([big, small, gone], progress=progress)
 
     assert report["made"] == [big]
     assert report["current"] == []
     assert report["in_core"] == [small]
     [(path, message)] = report["failed"]
     assert path == gone and str(gone) in message
-    assert counter.value == 1
+    assert progress.collected().values()["mipmaps_made"] == 1
     mip1 = tmp_path / ".sfm-mipmaps" / "big.png-mip1-q95.jpg"
     assert mip1.is_file()
     stats = cache.stats()
@@ -122,18 +122,24 @@ def test_reads_are_read_only_arrays_of_the_pixels_kernels_sample(tmp_path):
     big = _photograph(ws / "big.png", 300, 200)
     small = _photograph(ws / "small.png", 60, 40)
     cache = PhotographCache()
-    counter = ProgressCounter()
+    events = []
+    progress = Progress(on_event=events.append)
 
-    level1 = cache.read_level(big, 1, progress=counter)
-    assert counter.value == 1, "the read made the mipmap"
+    level1 = cache.read_level(big, 1, progress=progress)
+    assert progress.collected().values()["mipmaps_made"] == 1, "the read made it"
+    # The build's stages, each counting levels, reported in order.
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered == ["decode", "reduce", "encode"]
+    assert any(isinstance(e, Event.Count) and e.unit == "levels" for e in events)
     assert (ws / ".sfm-mipmaps" / "big.png-mip1-q95.jpg").is_file()
     assert level1.shape == (100, 150, 3) and level1.dtype == np.uint8
     assert level1.flags.c_contiguous and not level1.flags.writeable
     with pytest.raises(ValueError):
         level1[0, 0, 0] = 1
-    counter = ProgressCounter()
-    region = cache.read_region(big, 1, 20, 7, 145, 39, progress=counter)
-    assert counter.value == 0, "nothing made again"
+    progress = Progress()
+    region = cache.read_region(big, 1, 20, 7, 145, 39, progress=progress)
+    collected = progress.collected()
+    assert collected.values() == {} and collected.count() is None, "nothing made"
     np.testing.assert_array_equal(region, level1[7:39, 20:145])
     assert not region.flags.writeable
 

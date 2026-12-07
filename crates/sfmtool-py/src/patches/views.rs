@@ -22,7 +22,8 @@ use sfmtool_core::CameraIntrinsics;
 
 use crate::flow::warp::extract_image_u8;
 use crate::photographs::{get_photographs, PyPhotographCache};
-use crate::{ProgressCounter, PySfmrReconstruction};
+use crate::progress::PyProgress;
+use crate::PySfmrReconstruction;
 
 /// Validate that image `i` (dimensions `w × h`) matches its camera's resolution.
 pub(super) fn check_image_matches_camera(
@@ -499,7 +500,10 @@ impl PyImagePyramidSet {
     ///         build budget across calls. ``None`` makes a cache of the
     ///         default budgets for this set alone, which lives as long as the
     ///         set.
-    ///     progress: A ``ProgressCounter``, set to the number of mipmaps made.
+    ///     progress: A ``sfmtool.progress.Progress`` the read reports
+    ///         through, as ``PhotographCache.build_mipmaps``' does: the count
+    ///         of ``images`` answered and the value ``mipmaps_made``.
+    ///         Cancelling it stops the read.
     ///
     /// Returns:
     ///     An :class:`ImagePyramidSet`, one photograph per path, in order.
@@ -514,7 +518,8 @@ impl PyImagePyramidSet {
     ///     RuntimeError: when a workspace file holds an invalid
     ///         ``mipmap_options``, naming the key.
     ///     KeyboardInterrupt: for Ctrl+C, which stops the read within one
-    ///         stage.
+    ///         stage; or the exception ``progress``'s ``on_event`` raised.
+    ///     InterruptedError: when ``progress`` was cancelled.
     ///
     /// A kernel that reads a tile the cache has evicted, of a photograph
     /// whose file changed since this read, raises ``RuntimeError`` naming
@@ -526,7 +531,7 @@ impl PyImagePyramidSet {
         recon_or_paths: &Bound<'_, PyAny>,
         workspace_dir: Option<PathBuf>,
         cache: Option<PyRef<'_, PyPhotographCache>>,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Self> {
         let (paths, cameras) = if recon_or_paths.cast::<PyCameraViews>().is_ok() {
             return Err(PyTypeError::new_err(
@@ -564,7 +569,7 @@ impl PyImagePyramidSet {
                 &own
             }
         };
-        let pyramids = get_photographs(py, cache, &paths, progress.as_ref())?;
+        let pyramids = get_photographs(py, cache, &paths, progress.as_deref())?;
         if let Some(cameras) = cameras {
             for (i, photograph) in pyramids.iter().enumerate() {
                 let (width, height) = photograph.layout().level_size(0);
