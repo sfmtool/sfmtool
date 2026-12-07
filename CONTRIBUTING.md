@@ -109,13 +109,45 @@ All four datasets also carry reference reconstructions, in metres:
   comes from three tape-measured distances, all on one fence panel in one
   corner of the scene, so it is less certain than the dino file's.
 
+Three of them also carry the pipeline's own solve of the same images,
+**deliberately uncorrected**, so that an evaluation also sees a reconstruction
+that has not converged to the truth. Each is in the solve's own scale and axes,
+not in metres, with a `SIMPLE_RADIAL` camera, and keeps a random subset of the
+solve's points with all their observations:
+
+- `seoul_bull_sculpture/seoul_bull_sculpture_solve_v01.sfmr` — all 17 images,
+  600 of the solve's 1326 points (55 KB); incremental solve.
+- `dino_dog_toy/dino_dog_toy_solve_v01.sfmr` — all 85 images, 6500 of 18418
+  points (586 KB); incremental solve.
+- `seattle_backyard/seattle_backyard_solve_v01.sfmr` — all 26 images, 850 of
+  3271 points (86 KB); global solve.
+
+Each was solved in a copy of its directory, with the same
+`.sfm-workspace.json`, by the pipeline its `scripts/init_dataset_*.sh` writes,
+and then written with
+
+```bash
+sfm xform SOLVE.sfmr DATASET_solve_v01.sfmr \
+  --select-points COUNT,min_per_image=0,order=random,seed=0 \
+  --to-embedded-patches --minimal wspath=.
+```
+
+which keeps the SIFT detections as keypoints and the mean viewing direction as
+normals. Aligned to the ground truth (seoul_bull's `_v02`) by a similarity
+transform, their camera centres are off by a median of 66 mm, 7 mm and 37 mm,
+and their median reprojection error is 0.32, 0.97 and 0.26 px, where that of
+the ground truths is 0.10, 0.11 and 0.06 px. `kerry_park` has no solve file.
+
 The `_v01` suffix is a version, so a file name always means the same content:
 a later correction, such as one found with SfM Explorer, goes into a new
-version (`_v02`, …) rather than overwriting an earlier one. The fixtures and
-scripts still use the `_v01` files; some Python and Rust tests of camera
-models, per-image adjustments and the viewer read seoul_bull's `_v02`, and no
-test or script uses kerry_park's `_v02`, the dino file or the seattle_backyard
-file.
+version (`_v02`, …) rather than overwriting an earlier one, and a new solve of
+a dataset is a new version of its solve file. The fixtures and scripts still
+use the ground truths' `_v01` files; some Python and Rust tests of camera
+models, per-image adjustments and the viewer read seoul_bull's `_v02`, a test
+of the grown-plane normal reads the dino ground truth,
+`tests/test_test_data_solves.py` checks that each solve file loads in place
+with its counts, and no other test or script uses kerry_park's `_v02` or the
+seattle_backyard ground truth.
 
 Each directory has a `.sfm-workspace.json`, so the file opens in place:
 
@@ -126,6 +158,9 @@ pixi run gui -- test-data/images/kerry_park/kerry_park_ground_truth_v01.sfmr
 pixi run gui -- test-data/images/kerry_park/kerry_park_ground_truth_v02.sfmr
 pixi run gui -- test-data/images/dino_dog_toy/dino_dog_toy_ground_truth_v01.sfmr
 pixi run gui -- test-data/images/seattle_backyard/seattle_backyard_ground_truth_v01.sfmr
+pixi run gui -- test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_solve_v01.sfmr
+pixi run gui -- test-data/images/dino_dog_toy/dino_dog_toy_solve_v01.sfmr
+pixi run gui -- test-data/images/seattle_backyard/seattle_backyard_solve_v01.sfmr
 ```
 
 They are minimal files with embedded patches and need no `.sift` files. The

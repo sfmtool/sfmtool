@@ -280,24 +280,49 @@ empty-handed". Name the thing and say what it does.
   in one corner of the scene, so it is less certain than dino's. Its marker
   caps SIFT at 2000 features, as `scripts/init_dataset_seattle_backyard.sh`
   does, so its `feature_prefix_dir` differs from those of the other three.
+  Beside its ground truths, each of `seoul_bull_sculpture`, `dino_dog_toy`
+  and `seattle_backyard` holds `<dataset>_solve_v01.sfmr`, the pipeline's
+  own solve of the same images, **deliberately uncorrected**, so that an
+  evaluation also sees a reconstruction that has not converged to the truth.
+  Each was solved in a copy of the directory with the same marker, by the
+  dataset's `scripts/init_dataset_*.sh` pipeline (`sfm sift --extract`,
+  `sfm match --cluster`, `sfm match --derive-pairs`, then `sfm solve
+  --seed 42`, incremental for seoul_bull and dino and global for
+  seattle_backyard), and written by `sfm xform SOLVE OUT --select-points
+  COUNT,min_per_image=0,order=random,seed=0 --to-embedded-patches --minimal
+  wspath=.`, which keeps a random subset of its points with all their
+  observations, the SIFT detections as keypoints and the mean viewing
+  direction as normals. They are minimal and open in place like the ground
+  truths, but are in the solve's own scale and axes rather than metres, with
+  a `SIMPLE_RADIAL` camera. seoul_bull's keeps 600 of 1326 points (55 KB),
+  dino's 6500 of 18418 (586 KB) and seattle_backyard's 850 of 3271 (86 KB).
+  Aligned to the ground truth (seoul_bull's `_v02`) by a similarity
+  transform, their camera centres are off by a median of 66 mm, 7 mm and
+  37 mm, and their median reprojection error is 0.32, 0.97 and 0.26 px,
+  where that of the ground truths is 0.10, 0.11 and 0.06 px. kerry_park has
+  no solve file.
   The `_v01` suffix versions the reconstruction the file holds (its
   cameras, poses, points, tracks and patch frames), so a file name always
   means the same reconstruction: a correction of any of those, such as one
   found with SfM Explorer, goes into a new version (`_v02`, …) rather than
-  overwriting an earlier one, as seoul_bull's `_v02` sits beside its `_v01`.
+  overwriting an earlier one, as seoul_bull's `_v02` sits beside its `_v01`,
+  and a solve file is never corrected, so a new solve of a dataset is a new
+  version of its solve file.
   A rewrite at the current format version that changes only how the format
   stores that reconstruction or what the format derives from it or from the
   images (a version 16 normal derived from the patch frame, the image
   readings, `float16` storage) keeps the name
   (`specs/formats/format-versions.md`). The fixtures and
-  scripts still use the `_v01` files; some Python and Rust tests of camera
-  models, per-image adjustments and the viewer read seoul_bull's `_v02`, and no
-  test or script uses kerry_park's `_v02`, the dino file or the
-  seattle_backyard file. The `seoul_bull_workspace` and `kerry_park_workspace`
-  fixtures triangulate at these poses rather than solving; only the tests of a
-  solve itself use `kerry_park_solve_once` / `kerry_park_camrig_workspace`,
-  which run COLMAP in a child process so an abort is a retried attempt rather
-  than a dead pytest worker. Don't run `sfm sift` or a solve in any of these
+  scripts still use the ground truths' `_v01` files; some Python and Rust
+  tests of camera models, per-image adjustments and the viewer read
+  seoul_bull's `_v02`, a test of the grown-plane normal reads the dino ground
+  truth, `tests/test_test_data_solves.py` checks that each solve file loads in
+  place with its counts, and no other test or script uses kerry_park's `_v02`
+  or the seattle_backyard ground truth. The `seoul_bull_workspace` and
+  `kerry_park_workspace` fixtures triangulate at these poses rather than
+  solving; only the tests of a solve itself use `kerry_park_solve_once` /
+  `kerry_park_camrig_workspace`, which run COLMAP in a child process so an
+  abort is a retried attempt rather than a dead pytest worker. Don't run `sfm sift` or a solve in any of these
   four directories: the marker would put their output in `test-data`.
 - `reports/` — dated snapshots from the audit skills (`audit-hygiene`,
   `audit-specs`, `gui-bug-bash`, `suggest-next-steps`). See "Quality reports"
