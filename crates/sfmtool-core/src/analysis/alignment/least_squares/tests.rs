@@ -289,3 +289,81 @@ fn test_trimmed_rigid_keeps_scale_one() {
     .unwrap();
     assert_relative_eq!(rigid.scale, 1.0, epsilon = 1e-12);
 }
+
+/// Noisy correspondences of a similarity, flat, `n` of them.
+fn noisy_pairs(n: usize, seed: u64) -> (Vec<f64>, Vec<f64>) {
+    use rand::rngs::StdRng;
+    use rand::{RngExt, SeedableRng};
+    let mut rng = StdRng::seed_from_u64(seed);
+    let rotation = RotQuaternion::from_axis_angle(Vector3::new(0.2, 0.9, -0.4), 1.1)
+        .unwrap()
+        .to_rotation_matrix();
+    let mut source = Vec::with_capacity(3 * n);
+    let mut target = Vec::with_capacity(3 * n);
+    for _ in 0..n {
+        let s = Vector3::new(
+            rng.random_range(-5.0..5.0),
+            rng.random_range(-5.0..5.0),
+            rng.random_range(-5.0..5.0),
+        );
+        let t = 3.0 * (rotation * s) + Vector3::new(1.0, -2.0, 0.5);
+        source.extend_from_slice(s.as_slice());
+        target.extend([
+            t.x + rng.random_range(-0.3..0.3),
+            t.y + rng.random_range(-0.3..0.3),
+            t.z + rng.random_range(-0.3..0.3),
+        ]);
+    }
+    (source, target)
+}
+
+#[test]
+fn a_weighted_fit_of_the_swapped_sets_is_the_inverse() {
+    let (source, target) = noisy_pairs(30, 7);
+    let weights: Vec<f64> = (0..30).map(|i| 1.0 + (i % 5) as f64).collect();
+
+    let forward = estimate_weighted_alignment(&source, &target, &weights, true).unwrap();
+    let backward = estimate_weighted_alignment(&target, &source, &weights, true).unwrap();
+
+    let round_trip = forward.compose(&backward);
+    for i in 0..30 {
+        let p = nalgebra::Point3::new(source[3 * i], source[3 * i + 1], source[3 * i + 2]);
+        assert_relative_eq!(round_trip.apply_to_point(&p), p, epsilon = 1e-10);
+    }
+    // Umeyama's scale is not symmetric on noisy sets: the uniform fit's
+    // two directions are not each other's inverse.
+    let uniform_forward = estimate_alignment(&source, &target, 30, AlignmentParams::default());
+    let uniform_backward = estimate_alignment(&target, &source, 30, AlignmentParams::default());
+    let product = uniform_forward.unwrap().scale * uniform_backward.unwrap().scale;
+    assert!((product - 1.0).abs() > 1e-4, "scale product {product}");
+}
+
+#[test]
+fn a_zero_weight_leaves_its_correspondence_out() {
+    let (mut source, mut target) = noisy_pairs(20, 8);
+    let without = estimate_weighted_alignment(&source, &target, &[2.0; 20], true).unwrap();
+    // A wild extra correspondence, weighted 0.
+    source.extend([100.0, -40.0, 7.0]);
+    target.extend([-3.0, 50.0, 900.0]);
+    let mut weights = vec![2.0; 20];
+    weights.push(0.0);
+    let with = estimate_weighted_alignment(&source, &target, &weights, true).unwrap();
+
+    assert_relative_eq!(with.scale, without.scale, epsilon = 1e-12);
+    assert_relative_eq!(with.translation, without.translation, epsilon = 1e-10);
+}
+
+#[test]
+fn weights_that_cannot_weight_are_refused() {
+    let (source, target) = noisy_pairs(3, 9);
+    for bad in [[1.0, -1.0, 1.0], [0.0, 0.0, 0.0], [1.0, f64::NAN, 1.0]] {
+        assert_eq!(
+            estimate_weighted_alignment(&source, &target, &bad, true).unwrap_err(),
+            AlignmentError::Weights
+        );
+    }
+    assert_eq!(
+        estimate_weighted_alignment(&source, &target, &[], true).unwrap_err(),
+        AlignmentError::NoPoints
+    );
+}

@@ -40,8 +40,9 @@ impl AppState {
     /// dirty. A source a background task holds is refused, since a version
     /// cannot be pushed onto it.
     ///
-    /// The fit runs synchronously. By-cameras is trivially small; by-points is a
-    /// bounded RANSAC over the correspondences (see [`crate::align`]).
+    /// The fit runs synchronously. By-cameras is trivially small; by-points
+    /// triangulates each node's tracks through the other's cameras and fits a
+    /// bounded number of samples and reweighting rounds (see [`crate::align`]).
     pub(crate) fn align_node(&mut self, source: ReconId, target: ReconId, options: AlignOptions) {
         if source == target {
             return;

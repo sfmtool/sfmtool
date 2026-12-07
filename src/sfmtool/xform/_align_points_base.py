@@ -43,10 +43,10 @@ class AlignToPointsTransform:
         )
         shared_images = [(int(s), int(t)) for s, t in pairing["pairs"]]
 
-        if len(shared_images) < 2:
+        if not shared_images:
             raise ValueError(
-                f"Insufficient overlap: only {len(shared_images)} common images "
-                f"(need at least 2 for point-based alignment; {pairing['summary']})"
+                "Insufficient overlap: the two reconstructions share no images "
+                f"({pairing['summary']})"
             )
 
         print(f"    Found {len(shared_images)} common images ({pairing['summary']})")
@@ -54,16 +54,15 @@ class AlignToPointsTransform:
         alignment = estimate_alignment_from_points(
             source_recon=recon,
             targets=[(target_recon, shared_images)],
-            min_points=10,
-            use_ransac=True,
-            ransac_iterations=1000,
-            ransac_percentile=95.0,
         )
 
-        print(f"    Found {alignment.n_point_correspondences} point correspondences")
-        if hasattr(alignment, "n_inliers"):
-            print(f"    RANSAC inliers: {alignment.n_inliers}")
+        print(
+            f"    Found {alignment.n_point_correspondences} point correspondences, "
+            f"{alignment.n_inliers} inliers"
+        )
         print(f"    Point RMS error: {alignment.point_rms_error:.6f}")
+        for warning in alignment.warnings:
+            print(f"    WARNING: {warning}")
         print(f"    Transform scale: {alignment.transform.scale:.6f}")
         print(f"    Transform translation: {alignment.transform.translation}")
 

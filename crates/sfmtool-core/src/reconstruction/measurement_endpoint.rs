@@ -549,6 +549,51 @@ pub fn resolve_measurement_endpoint(
     resolve_among(edited, image, pixel, options, in_image)
 }
 
+/// Resolve many endpoints of one reconstruction at once: entry `i` of the
+/// answer is [`resolve_measurement_endpoint`]'s answer for `endpoints[i]`, an
+/// image and a pixel.
+///
+/// The observations of every image are gathered in one pass over the
+/// reconstruction, and each endpoint is resolved against its own image's
+/// alone, in parallel, so many endpoints cost one pass plus a pass over each
+/// one's image rather than a pass over the reconstruction each. Alignment by
+/// points resolves a track of one reconstruction seen in only one image of
+/// the other this way ([`crate::analysis::alignment`]).
+///
+/// ```
+/// use std::sync::Arc;
+/// use sfmtool_core::reconstruction::measurement_endpoint::{
+///     resolve_measurement_endpoints, EndpointRefusal, MeasurementEndpointOptions,
+/// };
+/// use sfmtool_core::reconstruction::EditedReconstruction;
+/// use sfmtool_core::SfmrReconstruction;
+///
+/// let edited = EditedReconstruction::new(Arc::new(SfmrReconstruction::demo(10)));
+/// let answers = resolve_measurement_endpoints(
+///     &edited,
+///     &[(0, [960.0, 540.0]), (99, [0.0, 0.0])],
+///     &MeasurementEndpointOptions::default(),
+/// );
+/// assert_eq!(answers[0].as_ref().unwrap_err(), &EndpointRefusal::NoPatchFrames);
+/// assert!(matches!(answers[1], Err(EndpointRefusal::NoSuchImage { image: 99, .. })));
+/// ```
+pub fn resolve_measurement_endpoints(
+    edited: &EditedReconstruction,
+    endpoints: &[(u32, [f64; 2])],
+    options: &MeasurementEndpointOptions,
+) -> Vec<Result<EndpointResolution, EndpointRefusal>> {
+    use rayon::prelude::*;
+
+    let by_image = observations_by_image(edited, None);
+    endpoints
+        .par_iter()
+        .map(|&(image, pixel)| {
+            let in_image = by_image.get(image as usize).map_or(&[][..], Vec::as_slice);
+            resolve_among(edited, image, pixel, options, in_image)
+        })
+        .collect()
+}
+
 /// Every observation of a live point, as `(point, k)` with `k` its index in
 /// the point's track, gathered by image in one pass over the live points:
 /// entry `i` holds image `i`'s, in ascending order of point and then of `k`.

@@ -1358,35 +1358,24 @@ fit does:
   the rotation about the line joining them free.
   Note the deviation from `sfm align`'s by-cameras mode, which averages
   per-image *orientations* (`estimate_similarity_with_orientations`) as well as
-  positions. Here the fit is over camera **centres** only, per this spec — the
-  same `estimate_alignment` the point mode uses, so the two modes differ in
-  what they correspond and in nothing else.
-- **Correspondences by points**: 3D points matched through their
-  observations in shared images, yielding a much larger set. When both nodes
-  have feature indexes (`sift_files`), `find_point_correspondences` matches
-  observations by feature index. Otherwise
-  `find_point_correspondences_by_coordinate` matches them by keypoint position
-  (mutual nearest keypoint within 2 px, at least 2 supporting images, as
-  `sfm compare --by-coordinate` does), so an `embedded_patches` node aligns by
-  points too. The positions are a node's inline keypoints, or else the `.sift`
-  positions of the shared images, read from its workspace; a `sift_files` node
-  with neither inline keypoints nor its `.sift` files fails with a reason
-  saying so. Points at infinity are excluded from the fit (their stored
-  position is a bearing, not a location — the same `_finite_pair_mask` rule
-  `sfm align` applies). Fewer than 10 correspondences, before or after
-  RANSAC, is refused (`sfm align`'s `min_points`).
-- **Estimation**: `ransac_alignment` for inlier selection on point
-  correspondences, then `estimate_alignment` with trimmed refit
-  (`AlignmentParams { rounds: 3, keep_fraction: 0.8, estimate_scale }`);
-  camera-mode fits, with far fewer correspondences, use trimming alone. A
-  Rigid / Similarity choice maps to `estimate_scale`. The RANSAC threshold is
-  the 95th percentile of a preliminary all-correspondence fit's residuals, as
-  in `sfm align` — floored at 1e-9 × the target cloud's extent so an exactly
-  corresponding pair (a synthetic fixture, or a file aligned to a copy of
-  itself) is not rejected as all-outlier by `f64` rounding noise. 200 RANSAC
-  rounds rather than `sfm align`'s 1000: the loop is scalar Rust on the UI
-  thread rather than numpy, and the preliminary fit has already done most of
-  the work. Full detail in
+  positions. Here the fit is over camera **centres** only, per this spec.
+- **Correspondences by points**: each node's tracks are triangulated again
+  through the other node's cameras, through each image's own intrinsics, so
+  every finite point seen in two or more shared images is a correspondence
+  both ways; a track seen in only one shared image is placed on the other
+  node's patch squares there, as a measurement endpoint is resolved, which
+  lets two nodes that share a single image align when they have patch frames.
+  The keypoints are a node's inline keypoints, or else the positions its
+  `.sift` files give; a `sift_files` node with neither fails with a reason
+  saying so. Points at infinity give no correspondence (their stored position
+  is a bearing, not a location).
+- **Estimation**: camera-mode fits use `estimate_alignment` with trimmed
+  refit (`AlignmentParams { rounds: 3, keep_fraction: 0.8, estimate_scale }`).
+  Point-mode fits weight each correspondence by how precisely its two places
+  are triangulated, and fit a robust similarity with a scale symmetric in the
+  two nodes (least median of squares over samples of three, then reweighted
+  least squares), so aligning A to B and B to A give inverse transforms. A
+  Rigid / Similarity choice maps to `estimate_scale`. Full detail in
   [reconstruction-alignment.md](../core/analysis/reconstruction-alignment.md).
 
 Options are deliberately few (a small popup): correspondence source
@@ -1397,28 +1386,31 @@ vocabulary a bare "Cameras" — an intrinsics record — no longer says. They
 live on the panel and persist between opens, and they sit *above* the target
 list in the one `Align to ▸` submenu rather than in a popup per target — two
 radio pairs do not earn a third level of nesting. Both modes and every target
-are always enabled: the point mode matches by feature index or by keypoint
-position, and a pair it cannot match fails with the reason in the status line.
-The fit runs synchronously — by-cameras is trivially small, and by-points
-RANSAC over ~10⁵ correspondences is tens of milliseconds. Pairing the images
-reads the metadata of one `.sift` file per image of each `sift_files` node on
-that thread, about a millisecond per file (some 0.4 s for a 370-image
-reconstruction), and a keypoint-position match of a `sift_files` node without
-inline keypoints also reads one `.sift` file per shared image there. If datasets outgrow that, the fit moves
-to a background thread without UI change.
+are always enabled, and a pair the point mode cannot fit fails with the reason
+in the status line. The fit runs synchronously: by-cameras is trivially small,
+and by-points over the 85 images and about 19,000 correspondences of
+`dino_dog_toy` takes about 0.13 s in a release build. Pairing the images reads
+the metadata of one `.sift` file per image of each `sift_files` node on that
+thread, about a millisecond per file (some 0.4 s for a 370-image
+reconstruction), and a `sift_files` node without inline keypoints also reads
+its `.sift` files for the point mode's keypoints. If datasets outgrow that, the
+fit moves to a background thread without UI change.
 
 Outcome feedback is recorded in the Action Log and shown in the status line,
 with correspondence count, inliers, post-fit RMS residual and how the
 images were paired:
 `Aligned run_b → run_a: 214/243 cameras, RMS 0.031; images paired: 243 by
-file hash, 0 by name`. A point fit matched by
-keypoint position says so after the noun:
-`Aligned v02 → v01: 215/223 points by keypoint position, RMS 0.234; images
-paired: 17 by file hash, 0 by name`. Images paired by name whose files are
-known to differ are counted at the end (`, 3 of them different files`), as
-`sfm align` prints them. On
-failure (no shared images, too few correspondences, keypoint positions that
-cannot be read, degenerate geometry) the
+file hash, 0 by name`. Images paired by name whose files are known to differ
+are counted after the pairing (`, 3 of them different files`), as `sfm align`
+prints them. A point fit follows the pairing with each of its warnings, a sign
+that the two nodes differ by more than a similarity, as
+`; warning: <sentence>`:
+`Aligned broken → gt: 660/837 points, RMS 0.410; images paired: 48 by file
+hash, 0 by name; warning: only 79% of the point correspondences fit the
+transform (warning below 85%), so it may describe only part of the
+reconstruction`. On
+failure (no shared images, too few correspondences, keypoints that cannot be
+read, correspondences on one line) the
 transform is left untouched and the reason recorded as a **failed** entry:
 `Align run_b → run_a failed: <reason>`. The status line is the most recent
 non-query entry (see [action-log.md](action-log.md)), painted in the viewport

@@ -3,7 +3,7 @@
 ## Overview
 
 Aligns multiple `.sfmr` reconstructions into a common coordinate frame defined by a reference
-reconstruction. Two alignment methods are available: feature-based (points) and pose-based
+reconstruction. Two alignment methods are available: point-based (points) and pose-based
 (cameras).
 
 ## Command Syntax
@@ -19,7 +19,7 @@ are transformed to align with it.
 
 | Method | Description |
 |--------|-------------|
-| `points` (default) | Aligns via 3D points matched through their observations in shared images, with RANSAC outlier rejection |
+| `points` (default) | Aligns via 3D points: each reconstruction's tracks triangulated again through the other's cameras, fitted by a robust, uncertainty-weighted similarity |
 | `cameras` | Aligns via the camera poses of the paired images |
 
 Both methods start by pairing the images of each two reconstructions by the
@@ -31,12 +31,25 @@ so the same photographs at another resolution pair too. The rule, including a
 file held by several images, is in
 [reconstruction-alignment.md](../../core/analysis/reconstruction-alignment.md#pairing-the-images).
 
-`points` matches observations by feature index when both reconstructions are `sift_files`.
-When either is `embedded_patches`, which has no feature indexes, it matches them by keypoint
-position (2 px, at least 2 shared images per point pair): the inline keypoints of an
-`embedded_patches` side, the `.sift` positions of a `sift_files` one. The progress line names
-the matching used. See
-[point-correspondence.md](../../core/reconstruction/point-correspondence.md).
+`points` matches no keypoints. Each track of one reconstruction seen in two or more shared
+images has its keypoints read as pixels of the other's paired images and is triangulated
+through the other's cameras, with each image's own intrinsics; the track's point and that
+triangulation are one correspondence. Both reconstructions' tracks are carried this way, so
+the answer is the same whichever is aligned to which: aligning B to A gives the inverse of
+aligning A to B. A track seen in only one shared image is placed on the other
+reconstruction's patch squares there, as a measurement endpoint is resolved, so two
+reconstructions that share a single image still align when the other has patch frames (an
+`embedded_patches` reconstruction has them; a `sift_files` one usually does not, and the
+output says such tracks were not placed). Each correspondence is weighted by how precisely its
+two places are triangulated, so a loosely triangulated far background does not set the scale
+against a tightly triangulated near object, and a robust fit rejects wrong correspondences
+without a threshold to choose. See
+[reconstruction-alignment.md](../../core/analysis/reconstruction-alignment.md#correspondences-by-points-cross_triangulationrs).
+
+The two methods answer different questions when the inputs are not similar to each other, as
+an uncorrected solve and a ground truth often are not: `cameras` fits the camera centres, and
+`points` fits the well-triangulated structure. On such a pair the cameras land farther from
+the reference's under `points` than under `cameras`, and the near structure closer.
 
 ## Options
 
@@ -45,9 +58,9 @@ the matching used. See
 | `--output-dir / -o` | path | required | Output directory for aligned reconstructions |
 | `--method` | `cameras` \| `points` | `points` | Alignment method |
 | `--confidence` | float (0–1) | 0.7 | Confidence threshold for image matches. Used only by `--method cameras`; accepted but ignored for `--method points` (not rejected). |
-| `--ransac / --no-ransac` | bool | `true` | Enable RANSAC outlier rejection (points only) |
-| `--ransac-percentile` | float (0–100) | 95.0 | Percentile of distances for RANSAC threshold (points only) |
-| `--ransac-iterations` | int | 1000 | RANSAC iterations (points only) |
+
+`--method points` takes no option: its weights and its robust fit choose no threshold a person
+could tune.
 
 ## Multi-Reconstruction Alignment
 
@@ -61,16 +74,28 @@ moment, not through a shortest path.
 A reconstruction is aligned to all of its aligned neighbours at once. Every aligned neighbour
 is already in the reference frame, so correspondences with any of them relate the
 reconstruction to that frame. Each neighbour's image pairs index that neighbour's own images, so the
-correspondences are found with each neighbour separately: with `--method points`, the 3D points
-seen in the images it shares with that neighbour, matched against that neighbour's points; with
+correspondences are found with each neighbour separately: with `--method points`, the tracks of
+the reconstruction and of that neighbour cross-triangulated through the images they share; with
 `--method cameras`, the camera poses of those images against that neighbour's poses. The
 correspondences from all the neighbours are then fitted together in one estimate (for points,
-one RANSAC and least-squares fit over the union). A neighbour that yields no point
-correspondence adds none, and the alignment fails when all the neighbours together yield too
-few. The output lists each neighbour's count of point correspondences, with the reason beside
-a count of zero.
+one robust weighted fit over the union). A neighbour that yields no point correspondence adds
+none, and the alignment fails when all the neighbours together yield too few. The output lists
+each neighbour's count of point correspondences, with the reason beside a count of zero, and
+what each side's tracks gave.
 
 ## Output
+
+With `--method points`, each alignment prints, per aligned neighbour, its correspondence count
+and, for each side, how many of its tracks seen in two or more shared images were kept and how
+many seen in one shared image were placed; then the total, the inliers with their share, and
+the RMS error. A point fit can succeed with **warnings**, each printed in yellow as a
+`WARNING:` line: the tracks triangulated through the other reconstruction's cameras miss their
+rays by more than 5 times what each reconstruction's own tracks do; fewer than 90 % of the
+tracks triangulated in front of the other's cameras; or fewer than 85 % of the correspondences
+fit the transform. Each says the two reconstructions may differ by more than a similarity,
+as a solve with a wrongly placed part does, so the transform may describe only part of the
+input. A warning does not stop the alignment
+([reconstruction-alignment.md](../../core/analysis/reconstruction-alignment.md#warnings-on-a-point-fit)).
 
 Under "Analyzing connectivity", after each input's line of neighbours and the
 number of images it shares with each, one line per two inputs that pair an
@@ -92,8 +117,8 @@ likewise rejected.
 
 ## Failed Alignments and the Exit Code
 
-An input can fail to align because the alignment refuses its data (too few point
-correspondences, RANSAC left too few inliers, no camera match above `--confidence`), because a
+An input can fail to align because the alignment refuses its data (no point correspondence,
+correspondences on one line, no camera match above `--confidence`), because a
 file the alignment reads cannot be read (a missing or damaged `.sift` file), because it shares
 no images with the reference or any other input, or because it shares images only with inputs
 that could not be aligned. After the summary, the command prints one line per such input to
@@ -121,7 +146,4 @@ sfm align reference.sfmr part_a.sfmr part_b.sfmr -o aligned/
 
 # Camera-based alignment
 sfm align reference.sfmr other.sfmr -o aligned/ --method cameras --confidence 0.8
-
-# Fine-tuned RANSAC
-sfm align reference.sfmr other.sfmr -o aligned/ --ransac-percentile 90 --ransac-iterations 5000
 ```

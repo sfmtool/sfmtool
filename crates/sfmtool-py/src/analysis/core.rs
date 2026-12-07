@@ -59,7 +59,7 @@ pub fn compute_narrow_track_mask(
     Ok(arr.into_any().unbind())
 }
 
-// ── Alignment (least-squares fit + RANSAC) ─────────────────────────────────
+// ── Alignment (least-squares fit) ─────────────────────────────────────────
 
 /// Estimate the similarity-or-rigid transform aligning source points to target
 /// points by least squares over corresponded points.
@@ -106,40 +106,6 @@ pub fn estimate_alignment_py(
     .map_err(value_err)?;
 
     Ok(PySe3Transform { inner: transform })
-}
-
-/// RANSAC outlier rejection for point alignment.
-///
-/// Returns boolean mask (N,).
-#[pyfunction]
-#[pyo3(name = "ransac_alignment")]
-#[pyo3(signature = (source_points, target_points, max_iterations=1000, threshold=0.1, min_sample_size=3, seed=42))]
-pub fn ransac_alignment_py(
-    py: Python<'_>,
-    source_points: PyReadonlyArray2<f64>,
-    target_points: PyReadonlyArray2<f64>,
-    max_iterations: usize,
-    threshold: f64,
-    min_sample_size: usize,
-    seed: u64,
-) -> PyResult<Py<PyAny>> {
-    let n_points = source_points.shape()[0];
-    let src_data = to_contiguous!(source_points);
-    let tgt_data = to_contiguous!(target_points);
-
-    let mask = sfmtool_core::analysis::alignment::ransac_alignment(
-        &src_data,
-        &tgt_data,
-        n_points,
-        max_iterations,
-        threshold,
-        min_sample_size,
-        seed,
-    )
-    .map_err(value_err)?;
-
-    let arr = numpy::PyArray1::from_vec(py, mask);
-    Ok(arr.into_any().unbind())
 }
 
 // ── Point correspondence ──────────────────────────────────────────────────
@@ -404,7 +370,6 @@ pub fn merge_points_and_tracks_py(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(compute_narrow_track_mask, m)?)?;
     m.add_function(wrap_pyfunction!(estimate_alignment_py, m)?)?;
-    m.add_function(wrap_pyfunction!(ransac_alignment_py, m)?)?;
     m.add_function(wrap_pyfunction!(find_point_correspondences_py, m)?)?;
     m.add_function(wrap_pyfunction!(
         find_point_correspondences_by_coordinate_py,

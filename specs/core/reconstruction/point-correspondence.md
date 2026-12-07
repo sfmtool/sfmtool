@@ -3,9 +3,11 @@
 ## Overview
 
 Several commands need to know that point `i` in one reconstruction and point
-`j` in another are the same physical 3D point: `sfm align` fits a similarity
-transform to such pairs, `sfm merge` collapses them into one merged point,
-and `sfm compare` / `--align-to` measure against them. This module defines
+`j` in another are the same physical 3D point: `sfm merge` collapses them into
+one merged point, and `sfm compare` measures against them. (Alignment by
+points does not use these pairs: it triangulates each reconstruction's tracks
+through the other's cameras, see
+[reconstruction-alignment.md](../analysis/reconstruction-alignment.md).) This module defines
 how those pairs are found and how corresponding points and their tracks are
 merged.
 
@@ -199,15 +201,11 @@ Euclidean positions only.
 
 | Consumer | Path |
 |----------|------|
-| `sfm align --method points` | `align/by_points.py` → feature-index finder when both sides have feature indexes, keypoint-position finder otherwise → least-squares/RANSAC ([reconstruction-alignment.md](../analysis/reconstruction-alignment.md)) |
 | `sfm merge` | `merge/reconstructions.py` → grouping + the `merge_points_and_tracks` binding → PnP pose refinement |
-| `sfm xform --align-to` | `xform/_align_to.py` → `align/by_points.py`, the same finder choice as `sfm align` → similarity fit |
 | `sfm compare` | `compare/_core.py` → pairwise finder (feature-index or coordinate-based; `--by-feature-index` refuses an `embedded_patches` input) |
-| SfM Explorer `Align to ▸` (Points) | `align_reconstructions` in [reconstructions.rs](../../../crates/sfmtool-core/src/analysis/alignment/reconstructions.rs) → feature-index finder when both sides have feature indexes, keypoint-position finder otherwise ([reconstruction-alignment.md](../analysis/reconstruction-alignment.md)) |
 
-See [`specs/cli/reconstruction/align-command.md`](../../cli/reconstruction/align-command.md) and
-[`specs/cli/reconstruction/merge-command.md`](../../cli/reconstruction/merge-command.md) for the CLI
-surfaces.
+See [`specs/cli/reconstruction/merge-command.md`](../../cli/reconstruction/merge-command.md)
+for the CLI surface.
 
 ## Testing
 
@@ -222,5 +220,5 @@ one-to-one resolution and its tie orders, non-finite positions, and agreement
 with an all-pairs reference on about 1,500 observations a side.
 Python-side behavior (infinity filtering, coordinate voting through the
 binding, `sfm merge` keeping points at infinity) is covered in `tests/` via
-the align/merge/compare test modules and
+the merge and compare test modules and
 `tests/test_point_correspondence_coordinate.py`.

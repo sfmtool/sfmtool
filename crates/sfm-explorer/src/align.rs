@@ -5,8 +5,8 @@
 //! top of the shared fit.
 //!
 //! The fit itself — correspondence gathering, the trimmed least-squares
-//! estimate, the RANSAC pass over point correspondences, and the counts and RMS
-//! that describe the outcome — lives in
+//! estimate over camera centres, the robust weighted fit over cross-triangulated
+//! points, and the counts, RMS and warnings that describe the outcome — lives in
 //! [`sfmtool_core::analysis::alignment::reconstructions`], so the GUI and any
 //! other caller align two reconstructions exactly the same way. See
 //! `specs/gui/scene-graph.md`, "Node Transforms and Alignment", for the
@@ -18,28 +18,27 @@
 //! displayed frame is the caller's job (see [`crate::state::AppState::align_node`]).
 
 pub(crate) use sfmtool_core::analysis::alignment::{
-    align_reconstructions, AlignFit, AlignOptions, AlignSource, PointMatching,
+    align_reconstructions, AlignFit, AlignOptions, AlignSource,
 };
 
 /// `Aligned run_b → run_a: 214/243 cameras, RMS 0.031; images paired: 243 by
-/// file hash, 0 by name`, with ` by keypoint position` after the noun when
-/// the point mode matched by keypoint position rather than by feature index.
-/// The text after the semicolon is the pairing's own summary
-/// ([`sfmtool_core::analysis::alignment::ImagePairing::summary`]), the same
-/// text `sfm align` prints.
+/// file hash, 0 by name`. The text after the first semicolon is the pairing's
+/// own summary ([`sfmtool_core::analysis::alignment::ImagePairing::summary`]),
+/// the same text `sfm align` prints. Each warning of a point fit follows as
+/// `; warning: <sentence>`.
 pub(crate) fn success_message(source_label: &str, target_label: &str, fit: &AlignFit) -> String {
-    let matching = match fit.point_matching {
-        Some(PointMatching::KeypointPosition) => " by keypoint position",
-        Some(PointMatching::FeatureIndex) | None => "",
-    };
-    format!(
-        "Aligned {source_label} → {target_label}: {}/{} {}{matching}, RMS {:.3}; {}",
+    let mut message = format!(
+        "Aligned {source_label} → {target_label}: {}/{} {}, RMS {:.3}; {}",
         fit.inliers,
         fit.correspondences,
         fit.source.noun(),
         fit.rms,
         fit.images.summary(),
-    )
+    );
+    for warning in fit.points.iter().flat_map(|p| &p.warnings) {
+        message.push_str(&format!("; warning: {warning}"));
+    }
+    message
 }
 
 /// `Align run_b → run_a failed: <reason>`. The node's transform is left exactly

@@ -41,12 +41,8 @@ def _apply_transforms_to_file(input_path, output_path, transforms):
 
 
 class TestEstimateAlignment:
-    """Exercise the estimate_alignment wrapper and its PyO3 params.
-
-    The default (single-shot similarity) path is covered indirectly by the
-    align CLI tests; these drive the trim/rigid keyword arguments through the
-    binding to pin the ``core.py`` <-> ``core.rs`` signature.
-    """
+    """Exercise the estimate_alignment binding and its keyword arguments: the
+    single-shot similarity, the trimmed refit and the rigid fit."""
 
     @staticmethod
     def _make_similarity(n, scale, translation, seed):
@@ -58,7 +54,7 @@ class TestEstimateAlignment:
         return source, target, rot
 
     def test_default_is_single_shot_similarity(self):
-        from sfmtool.align.core import estimate_alignment
+        from sfmtool.analysis import estimate_alignment
 
         source, target, _ = self._make_similarity(12, 1.7, [2.0, -3.0, 1.0], seed=1)
         t = estimate_alignment(source, target)
@@ -66,7 +62,7 @@ class TestEstimateAlignment:
         np.testing.assert_allclose(t.apply_to_points(source), target, atol=1e-8)
 
     def test_trimming_rejects_outliers(self):
-        from sfmtool.align.core import estimate_alignment
+        from sfmtool.analysis import estimate_alignment
 
         source, target, _ = self._make_similarity(30, 1.7, [2.0, -3.0, 1.0], seed=2)
         clean = target.copy()
@@ -85,7 +81,7 @@ class TestEstimateAlignment:
         np.testing.assert_allclose(recovered[inliers], clean[inliers], atol=1e-5)
 
     def test_rigid_fit_keeps_scale_one(self):
-        from sfmtool.align.core import estimate_alignment
+        from sfmtool.analysis import estimate_alignment
 
         source = np.array(
             [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
@@ -164,8 +160,9 @@ class TestAlignReconstructionsPoints:
 
 
 class TestAlignPointsAtInfinity:
-    """Point alignment must ignore points at infinity (directions, not metric
-    locations) so they cannot corrupt the similarity fit."""
+    """Points at infinity (directions, not metric locations) give no point
+    correspondence, to the finder `sfm compare` and `sfm merge` use or to
+    alignment."""
 
     def test_correspondences_exclude_points_at_infinity(self, seoul_bull_sfmr_only):
         """find_point_correspondences drops pairs where either point is w=0."""
@@ -222,6 +219,24 @@ def _moved(recon):
     return apply_transforms(recon, [SimilarityTransform(transform)])
 
 
+def _facing_away(recon):
+    """``recon`` with every camera turned half a turn about its own vertical
+    axis, its centre kept."""
+    turn = np.diag([-1.0, 1.0, -1.0])
+    quaternions, translations = [], []
+    for q, t in zip(recon.quaternions_wxyz, recon.translations):
+        rotation = RotQuaternion.from_wxyz_array(q)
+        centre = rotation.camera_center(t)
+        turned = turn @ rotation.to_rotation_matrix()
+        quaternions.append(
+            np.asarray(RotQuaternion.from_rotation_matrix(turned).to_wxyz_array())
+        )
+        translations.append(-turned @ centre)
+    return recon.clone_with_changes(
+        quaternions_wxyz=np.array(quaternions), translations=np.array(translations)
+    )
+
+
 def _camera_centers(recon):
     return np.array(
         [
@@ -233,7 +248,8 @@ def _camera_centers(recon):
 
 class TestAlignPointsEmbeddedPatches:
     """Point alignment of ``embedded_patches`` reconstructions, which have no
-    feature indexes, matches observations by keypoint position."""
+    feature indexes: their tracks are cross-triangulated from their inline
+    keypoints."""
 
     def test_embedded_pair_recovers_known_transform(self):
         truth = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
@@ -256,9 +272,8 @@ class TestAlignPointsEmbeddedPatches:
     def test_embedded_onto_sift_files_recovers_known_transform(
         self, seoul_bull_workspace_once
     ):
-        # The embedded_patches copy carries the .sift keypoints inline, and the
-        # sift_files reference's keypoint positions are read from its .sift
-        # files, so every observation finds its counterpart.
+        # The embedded_patches copy carries the reference's keypoints inline,
+        # so each side's tracks triangulate through the other's cameras.
         reference = SfmrReconstruction.load(seoul_bull_workspace_once)
         embedded = reference.to_embedded_patches()
 
@@ -386,27 +401,6 @@ class TestAlignCLI:
         assert result.exit_code != 0
         assert ".sfmr" in result.output
 
-    def test_align_ransac_options_with_cameras_rejected(self, tmp_path):
-        ref = tmp_path / "ref.sfmr"
-        ref.touch()
-        target = tmp_path / "target.sfmr"
-        target.touch()
-        result = CliRunner().invoke(
-            main,
-            [
-                "align",
-                str(ref),
-                str(target),
-                "-o",
-                str(tmp_path / "out"),
-                "--method",
-                "cameras",
-                "--no-ransac",
-            ],
-        )
-        assert result.exit_code != 0
-        assert "RANSAC" in result.output
-
     def test_align_basename_collision_rejected(self, tmp_path):
         """Inputs sharing a basename are rejected rather than silently overwritten."""
         ref = tmp_path / "a" / "recon.sfmr"
@@ -463,29 +457,16 @@ class TestAlignCLI:
         assert "1 of 1 reconstruction could not be aligned." in result.output
         assert sorted(p.name for p in output_dir.iterdir()) == ["first.sfmr"]
 
-    def test_unreadable_sift_fails_one_input_and_keeps_the_others(
-        self, seoul_bull_sfmr_only, tmp_path
+    def test_unreadable_keypoints_fail_one_input_and_keep_the_others(
+        self, seoul_bull_sfmr_only, seoul_bull_v16_without_keypoints, tmp_path
     ):
-        # The reference is sift_files with no .sift files beside it. A moved
-        # copy of it aligns by feature index, which reads no .sift file; an
-        # embedded_patches input aligns by keypoint position, which reads the
-        # reference's .sift files, so it fails with the missing file's error.
+        # A moved copy of the reference aligns. The version 16 copy carries no
+        # inline keypoints and has no .sift files to read them from, so no
+        # track of it can be cross-triangulated: it fails with the reason, and
+        # the others are still written.
         reference = SfmrReconstruction.load(seoul_bull_sfmr_only)
-        workspace = seoul_bull_sfmr_only.parent
-        moved = workspace / "moved.sfmr"
+        moved = seoul_bull_sfmr_only.parent / "moved.sfmr"
         _moved(reference).save(moved, operation="align_test")
-        embedded = tmp_path / "embedded.sfmr"
-        truth = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
-        # The ground truth under the reference's image names, so they pair by
-        # name. The save needs each image's readings, which it would otherwise
-        # take from a photograph found by name; stand-in values serve here.
-        n = truth.image_count
-        _moved(truth).clone_with_changes(
-            image_names=reference.image_names,
-            image_to_gray={"formula": "0.2126*R + 0.7152*G + 0.0722*B"},
-            sharpness=np.ones(n, dtype=np.float32),
-            gradient_structure_tensors_xx_yy_xy=np.ones((n, 3), dtype=np.float32),
-        ).save(embedded, operation="align_test")
         output_dir = tmp_path / "aligned"
 
         result = CliRunner().invoke(
@@ -494,7 +475,7 @@ class TestAlignCLI:
                 "align",
                 str(seoul_bull_sfmr_only),
                 str(moved),
-                str(embedded),
+                str(seoul_bull_v16_without_keypoints),
                 "-o",
                 str(output_dir),
             ],
@@ -502,11 +483,45 @@ class TestAlignCLI:
 
         assert result.exit_code == 1, result.output
         assert "Successfully aligned: 1/2" in result.output
-        assert "Could not align embedded.sfmr: Missing SIFT file" in result.output
+        assert (
+            f"Could not align {seoul_bull_v16_without_keypoints.name}: the source "
+            "reconstruction has no inline keypoints, and its .sift files could not "
+            "supply them"
+        ) in result.output
         assert "1 of 2 reconstructions could not be aligned." in result.output
         assert sorted(p.name for p in output_dir.iterdir()) == sorted(
             [seoul_bull_sfmr_only.name, "moved.sfmr"]
         )
+
+    def test_a_point_fit_prints_its_warnings_and_still_aligns(
+        self, seoul_bull_sfmr_only, tmp_path
+    ):
+        # Every camera of the input faces away from where it faced. Its own
+        # tracks still triangulate where the reference's are, through the
+        # reference's cameras, so it aligns; most of the reference's tracks
+        # land behind its cameras, and the fit says so.
+        reference = SfmrReconstruction.load(seoul_bull_sfmr_only)
+        flipped = seoul_bull_sfmr_only.parent / "flipped.sfmr"
+        _facing_away(_moved(reference)).save(flipped, operation="align_test")
+
+        result = CliRunner().invoke(
+            main,
+            [
+                "align",
+                str(seoul_bull_sfmr_only),
+                str(flipped),
+                "-o",
+                str(tmp_path / "aligned"),
+            ],
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "Successfully aligned: 1/1" in result.output
+        assert (
+            "WARNING: only 29% of the tracks triangulated in front of the other "
+            "reconstruction's cameras (warning below 90%)"
+        ) in result.output
+        assert "WARNING: only 52% of the point correspondences fit" in result.output
 
     @pytest.mark.parametrize(
         ("method", "target"),
@@ -708,7 +723,7 @@ class TestAlignInputWithSeveralAlignedNeighbours:
     def truth(self, request):
         if request.param == "embedded_patches":
             return SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
-        # Its points pair by feature index, which reads no .sift file.
+        # Its keypoints are inline, so it reads no .sift file.
         return SfmrReconstruction.load(request.getfixturevalue("seoul_bull_sfmr_only"))
 
     @pytest.mark.parametrize("method", ["points", "cameras"])
@@ -718,25 +733,22 @@ class TestAlignInputWithSeveralAlignedNeighbours:
         second = _subset_moved(truth, "8,11-17", [-2, 1, 0.5], 75.0, [-4, 5, 2], 0.6)
         expected = apply_transforms(truth, [IncludeRangeFilter(RangeExpr("8,11-17"))])
 
-        # Every image pair handed to the point finders, by the names of its
-        # two images.
+        # Every target's image pairs handed to the point fit, by the names of
+        # their two images.
         named_pairs = []
-        for name in [
-            "find_point_correspondences",
-            "find_point_correspondences_by_coordinate",
-        ]:
-            original = getattr(by_points, name)
+        original = by_points.align_by_points
 
-            def recording(source, target, shared, original=original):
+        def recording(source, targets):
+            for target, shared in targets:
                 named_pairs.append(
                     sorted(
                         (source.image_names[s], target.image_names[t])
                         for s, t in shared
                     )
                 )
-                return original(source, target, shared)
+            return original(source, targets)
 
-            monkeypatch.setattr(by_points, name, recording)
+        monkeypatch.setattr(by_points, "align_by_points", recording)
 
         result = align_reconstructions(
             reference=reference, to_align=[first, second], method=method
@@ -744,13 +756,31 @@ class TestAlignInputWithSeveralAlignedNeighbours:
 
         assert result.failures == [None, None]
         aligned = result.aligned[1]
-        np.testing.assert_allclose(
-            _camera_centers(aligned), _camera_centers(expected), atol=1e-6
-        )
         finite = ~np.asarray(expected.point_is_at_infinity)
-        np.testing.assert_allclose(
-            aligned.positions[finite], expected.positions[finite], atol=1e-6
-        )
+        if method == "cameras":
+            np.testing.assert_allclose(
+                _camera_centers(aligned), _camera_centers(expected), atol=1e-6
+            )
+            np.testing.assert_allclose(
+                aligned.positions[finite], expected.positions[finite], atol=1e-6
+            )
+        else:
+            # The point fit pairs each stored point with its track triangulated
+            # through the other's cameras, and a subset's stored points were
+            # triangulated from tracks it no longer holds whole, so it lands to
+            # within millimetres on a capture two metres across, and within
+            # 0.2 % of the distance on the background tens of metres away.
+            np.testing.assert_allclose(
+                _camera_centers(aligned), _camera_centers(expected), atol=5e-3
+            )
+            off = np.linalg.norm(
+                aligned.positions[finite] - expected.positions[finite], axis=1
+            )
+            reach = np.linalg.norm(
+                expected.positions[finite] - _camera_centers(expected).mean(axis=0),
+                axis=1,
+            )
+            assert np.all(off <= 5e-3 + 2e-3 * reach), off.max()
         if method == "points":
             # The second input's pairs with the reference, then with the first
             # input, each pairing an image with the same image.
@@ -763,7 +793,7 @@ class TestAlignInputWithSeveralAlignedNeighbours:
 
 class TestPointAlignmentTargetWithNoCorrespondence:
     """A target with no point correspondence adds none and says why; any other
-    error from the finders fails the alignment."""
+    error fails the alignment."""
 
     def test_empty_target_adds_none_and_reports_why(self):
         truth = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
@@ -774,30 +804,22 @@ class TestPointAlignmentTargetWithNoCorrespondence:
         assert result.n_point_correspondences_per_target[0] == 0
         assert result.n_point_correspondences_per_target[1] > 0
         assert (
-            "No point correspondences"
-            in result.point_correspondence_errors_per_target[0]
+            result.point_correspondence_errors_per_target[0]
+            == "the two reconstructions share no posed images"
         )
         assert result.point_correspondence_errors_per_target[1] is None
         np.testing.assert_allclose(result.transform.scale, 1.0, atol=1e-9)
 
-    def test_other_finder_error_propagates(self, monkeypatch):
+    def test_no_target_with_a_correspondence_fails_with_each_reason(self):
+        truth = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
+        with pytest.raises(ValueError, match="no point correspondences: .*share no"):
+            by_points.estimate_alignment_from_points(truth, [(truth, [])])
+
+    def test_other_error_propagates(self):
         truth = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
         pairs = [(i, i) for i in range(len(truth.image_names))]
-
-        drifted_target = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
-        original = by_points.find_point_correspondences_by_coordinate
-
-        # The first target yields correspondences; the second's keypoints
-        # cannot be read.
-        def finder(source, target, shared):
-            if target is drifted_target:
-                raise ValueError("its .sift files have drifted")
-            return original(source, target, shared)
-
-        monkeypatch.setattr(
-            by_points, "find_point_correspondences_by_coordinate", finder
-        )
-        with pytest.raises(ValueError, match="drifted"):
+        # The second target's pairs name an image it does not have.
+        with pytest.raises(ValueError, match="past the end"):
             by_points.estimate_alignment_from_points(
-                truth, [(truth, pairs), (drifted_target, pairs)]
+                truth, [(truth, pairs), (truth, [(0, 99)])]
             )

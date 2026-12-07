@@ -1,9 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Reconstruction-analysis bindings: pose/track operations, least-squares +
-//! RANSAC alignment, the pairing of two reconstructions' images, point
-//! correspondence, batch triangulation and the
+//! Reconstruction-analysis bindings: pose/track operations, least-squares
+//! alignment of point sets and the alignment of reconstructions by points, the
+//! pairing of two reconstructions' images, point correspondence, batch triangulation and the
 //! point-or-bearing test, epipolar curves,
 //! image-pair graph construction, image-space observation adjacency and the
 //! surfel normals fitted over it, the patch normals a refined cluster's cell
@@ -18,6 +18,7 @@
 use pyo3::prelude::*;
 
 pub mod adjacency_surfel_normals;
+pub mod align_by_points;
 pub mod cell_plane_normals;
 pub mod cluster_census;
 pub mod cluster_radii;
@@ -43,6 +44,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     epipolar::register(m)?;
     image_pair_graph::register(m)?;
     image_pairing::register(m)?;
+    align_by_points::register(m)?;
     keypoint_reach::register(m)?;
     covered_by_finer::register(m)?;
     observation_adjacency::register(m)?;

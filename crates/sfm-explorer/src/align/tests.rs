@@ -7,7 +7,7 @@
 //! `sfmtool-core`'s `analysis::alignment::reconstructions`; what is asserted
 //! here is only how the viewer words the result.
 
-use sfmtool_core::analysis::alignment::ImagePairing;
+use sfmtool_core::analysis::alignment::{AlignWarning, ImagePairing, PointsReport};
 use sfmtool_core::Se3Transform;
 
 use super::*;
@@ -30,7 +30,7 @@ fn the_success_message_reads_the_way_the_spec_writes_it() {
         inliers: 214,
         rms: 0.0312,
         source: AlignSource::Cameras,
-        point_matching: None,
+        points: None,
         images: by_hash(243),
     };
     assert_eq!(
@@ -47,7 +47,11 @@ fn a_point_mode_fit_is_reported_in_points() {
         inliers: 9_988,
         rms: 0.0025,
         source: AlignSource::Points,
-        point_matching: Some(PointMatching::FeatureIndex),
+        points: Some(PointsReport {
+            targets: Vec::new(),
+            inlier_share: 0.959,
+            warnings: Vec::new(),
+        }),
         images: by_hash(17),
     };
     assert_eq!(
@@ -57,19 +61,27 @@ fn a_point_mode_fit_is_reported_in_points() {
 }
 
 #[test]
-fn a_fit_matched_by_keypoint_position_says_so() {
+fn a_point_fit_with_a_warning_says_so_after_the_pairing() {
     let fit = AlignFit {
         transform: Se3Transform::identity(),
-        correspondences: 223,
-        inliers: 212,
-        rms: 0.0041,
+        correspondences: 837,
+        inliers: 660,
+        rms: 0.41,
         source: AlignSource::Points,
-        point_matching: Some(PointMatching::KeypointPosition),
-        images: by_hash(17),
+        points: Some(PointsReport {
+            targets: Vec::new(),
+            inlier_share: 0.789,
+            warnings: vec![AlignWarning::InlierShare { share: 0.789 }],
+        }),
+        images: by_hash(48),
     };
     assert_eq!(
-        success_message("v02", "v01", &fit),
-        "Aligned v02 → v01: 212/223 points by keypoint position, RMS 0.004; images paired: 17 by file hash, 0 by name"
+        success_message("broken", "gt", &fit),
+        concat!(
+            "Aligned broken → gt: 660/837 points, RMS 0.410; images paired: 48 by file hash, ",
+            "0 by name; warning: only 79% of the point correspondences fit the transform ",
+            "(warning below 85%), so it may describe only part of the reconstruction"
+        )
     );
 }
 
@@ -89,7 +101,7 @@ fn the_success_message_counts_the_name_pairs_of_different_files() {
         inliers: 10,
         rms: 0.02,
         source: AlignSource::Cameras,
-        point_matching: None,
+        points: None,
         images: ImagePairing {
             pairs: (0..12).map(|i| (i, i)).collect(),
             by_file_hash: 9,

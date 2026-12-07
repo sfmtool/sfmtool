@@ -8,7 +8,7 @@ import sfmtool._sfmtool.analysis as analysis
 _EXPECTED_FUNCTIONS = (
     "compute_narrow_track_mask",
     "estimate_alignment",
-    "ransac_alignment",
+    "align_by_points",
     "find_point_correspondences",
     "find_point_correspondences_by_coordinate",
     "pair_images",
