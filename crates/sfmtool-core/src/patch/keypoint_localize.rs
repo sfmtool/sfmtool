@@ -893,8 +893,7 @@ pub fn try_localize_patch_keypoints<'s>(
 /// [`ViewRegions`] per view of the patch
 /// being localized, dropped when the patch is done.
 ///
-/// `done`, when given, is bumped once per patch, for a caller polling progress
-/// from another thread. `progress` receives a `patches` count about every
+/// `progress` receives a `patches` count about every
 /// hundredth of the way through, is polled for cancellation before each patch
 /// and between a patch's views, and, when detailed, times the renders of each
 /// sampler in its own detail phase.
@@ -920,7 +919,6 @@ pub fn localize_patch_cloud_keypoints(
     references: Option<&[Option<usize>]>,
     surfaces: Option<&(dyn Fn(usize) -> Vec<Option<BitmapSurface>> + Sync)>,
     params: &KeypointLocalizeParams,
-    done: Option<&std::sync::atomic::AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<Vec<KeypointLocalization>, PhotographReadError> {
     assert_eq!(
@@ -946,7 +944,7 @@ pub fn localize_patch_cloud_keypoints(
         prof::reset();
     }
     let wall_start = std::time::Instant::now();
-    let counter = PatchCounter::new(cloud.len(), done, progress);
+    let counter = PatchCounter::new(cloud.len(), "patches", progress);
     let out: Vec<Option<Result<KeypointLocalization, PhotographReadError>>> = cloud
         .patches
         .par_iter()

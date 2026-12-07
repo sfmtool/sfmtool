@@ -126,14 +126,19 @@ def test_refine_keypoints_reads_every_observation_again(embedded, refined):
     assert np.isnan(readings["plain_bitmap_zncc"]).all()
 
 
-def test_read_observations_advances_its_progress_counter(scene, embedded):
-    from sfmtool import ProgressCounter
+def test_read_observations_counts_its_patches_on_its_progress(scene, embedded):
+    from sfmtool.progress import Progress
 
     _, images = scene
     cloud = embedded.patches
-    counter = ProgressCounter()
-    cloud.read_observations(embedded, images, resolution=12, progress=counter)
-    assert counter.value == len(cloud)
+    progress = Progress()
+    cloud.read_observations(embedded, images, resolution=12, progress=progress)
+    count = progress.collected().count()
+    assert (count.done, count.total, count.unit) == (
+        len(cloud),
+        len(cloud),
+        "patches",
+    )
 
 
 def test_passed_readings_at_another_resolution_than_the_bitmaps_are_refused(

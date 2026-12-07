@@ -29,7 +29,7 @@ from sfmtool._patch_compaction import (
     with_observation_readings,
 )
 from sfmtool._pose_math import recon_camera_centers
-from sfmtool._progress import _poll_count, _poll_progress, _timed_step
+from sfmtool._progress import _poll_count, _timed_step
 from sfmtool._sfmtool.bench import refine_normals
 from sfmtool._sfmtool.reconstruction import SfmrReconstruction
 from sfmtool._sfmtool.patches import ImagePyramidSet, PatchCloud
@@ -636,7 +636,7 @@ def embed_patches(
     #    afterwards).
     with (
         _timed_step(log, f"  round 1/{rounds}: selecting views ({len(cloud)} pts)..."),
-        _poll_progress(log, len(cloud)) as counter,
+        _poll_count(log, len(cloud), unit="patches") as progress,
     ):
         selections = cloud.select_views(
             embedded,
@@ -649,7 +649,7 @@ def embed_patches(
             # reprojection. Candidates have no observation, so they keep the
             # projection either way.
             keypoint_anchor=keypoint_anchor,
-            progress=counter,
+            progress=progress,
         )
     patch_views: dict[int, list[int]] = {
         int(s["point_index"]): np.asarray(s["admitted"]).tolist() for s in selections
@@ -678,7 +678,7 @@ def embed_patches(
         _timed_step(
             log, f"  round 1/{rounds}: localizing keypoints ({len(cloud)} pts)..."
         ),
-        _poll_progress(log, len(cloud)) as counter,
+        _poll_count(log, len(cloud), unit="patches") as progress,
     ):
         localizations = cloud.localize_keypoints(
             embedded,
@@ -694,7 +694,7 @@ def embed_patches(
             resolution=resolution,
             search_strategy=localize_search_strategy,
             sampler=sampler,
-            progress=counter,
+            progress=progress,
         )
 
     # Drop grazing observations against the refined normal before the
@@ -731,7 +731,7 @@ def embed_patches(
         _timed_step(
             log, f"  round 1/{rounds}: sub-pixel keypoint refine ({len(cloud)} pts)..."
         ),
-        _poll_progress(log, len(cloud)) as counter,
+        _poll_count(log, len(cloud), unit="patches") as progress,
     ):
         # Round-1 bitmaps are needed for the final compaction on a
         # single-round run AND for the early self-similarity cull (below) on any
@@ -745,7 +745,7 @@ def embed_patches(
             resolution=resolution,
             sampler=sampler,
             render_bitmaps=rounds == 1 or cull_self_similar,
-            progress=counter,
+            progress=progress,
         )
     if log:
         ndeg = _mean_angle_deg(n_before, _patch_normals(cloud))
@@ -811,7 +811,7 @@ def embed_patches(
                 log,
                 f"  round {r}/{rounds}: sub-pixel keypoint refine ({len(cloud_r)} pts)...",
             ),
-            _poll_progress(log, len(cloud_r)) as counter,
+            _poll_count(log, len(cloud_r), unit="patches") as progress,
         ):
             loc_r, bitmaps, valid = _refine_subpixel(
                 cloud_r,
@@ -822,7 +822,7 @@ def embed_patches(
                 resolution=resolution,
                 sampler=sampler,
                 render_bitmaps=r == rounds,
-                progress=counter,
+                progress=progress,
             )
         if log:
             ndeg = _mean_angle_deg(n_before, _patch_normals(cloud_r))

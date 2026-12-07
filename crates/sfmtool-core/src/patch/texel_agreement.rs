@@ -23,7 +23,6 @@
 //! `f32` rounding bound, about `n · 2⁻²⁴`, is under `10⁻⁴` of the sum.
 
 use std::fmt;
-use std::sync::atomic::AtomicUsize;
 
 use rayon::prelude::*;
 
@@ -710,9 +709,8 @@ pub struct ReconstructionTexelAgreement {
 /// the observation's stored keypoint and through its visibility bits; an
 /// excluded texel is off the surface. A point asked for that is not measured,
 /// or is a point at infinity, is listed by why rather than read. Duplicates
-/// in `points` are read once. `patches_done`, when given, is bumped once per
-/// point read, and `progress` receives a `patches` count about every
-/// hundredth of the way.
+/// in `points` are read once. `progress` receives a `patches` count about
+/// every hundredth of the way.
 ///
 /// # Errors
 ///
@@ -729,7 +727,6 @@ pub fn read_reconstruction_texel_agreement(
     points: Option<&[usize]>,
     pool: &RegionPool,
     options: &TexelAgreementOptions,
-    patches_done: Option<&AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<ReconstructionTexelAgreement, TexelAgreementError> {
     options.offsets()?;
@@ -791,7 +788,7 @@ pub fn read_reconstruction_texel_agreement(
     let r = columns.resolution;
     let texels = r * r;
     let offsets_of = &set.observation_offsets;
-    let counter = PatchCounter::new(to_read.len(), patches_done, progress);
+    let counter = PatchCounter::new(to_read.len(), "patches", progress);
     let read: Vec<Result<(usize, TexelAgreement), TexelAgreementError>> = to_read
         .par_iter()
         .map(|&(p, patch)| {

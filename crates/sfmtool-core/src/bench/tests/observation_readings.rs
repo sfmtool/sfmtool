@@ -81,7 +81,6 @@ fn the_readings_are_float32_and_match_a_reading_of_the_committed_reconstruction(
         crate::camera::sampler::test_pool(),
         BITMAP_R,
         crate::camera::sampler::SamplerChoice::per_view(),
-        None,
         &Progress::none(),
     )
     .expect("not cancelled");
@@ -220,7 +219,6 @@ fn a_reading_carries_the_rows_of_a_point_it_does_not_read() {
             crate::camera::sampler::test_pool(),
             resolution,
             crate::camera::sampler::SamplerChoice::per_view(),
-            None,
             &Progress::none(),
         )
         .expect("not cancelled")

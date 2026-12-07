@@ -15,13 +15,12 @@ use sfmtool_core::patch::observation_reading::read_cloud_observations;
 use sfmtool_core::patch::stored_bitmap::{
     check_cloud_render, render_patch_cloud_bitmaps, UnreferencedPoints,
 };
-use sfmtool_core::progress::Progress;
 
 use super::args::parse_sampler;
 use super::cloud::PyPatchCloud;
 use super::views::{resolve_patch_reconstruction, resolve_pyramids};
 use crate::helpers::value_err;
-use crate::ProgressCounter;
+use crate::progress::{run, PyProgress, Watch};
 
 /// The bitmap column and the reference observation of each point.
 type BitmapsAndReferences<'py> = (Bound<'py, PyArray4<u8>>, Bound<'py, PyArray1<i32>>);
@@ -68,7 +67,13 @@ impl PyPatchCloud {
     ///         bitmaps for those points already, such as a refinement that
     ///         rendered every point's bitmap by the rule and replaces the
     ///         points that carry a reference with that reference's render.
-    ///     progress: Optional progress counter, bumped once per patch.
+    ///     progress: A ``sfmtool.progress.Progress`` the call reports through:
+    ///         the count of ``patches`` done, about every hundredth of the
+    ///         way. Cancelling it stops the call with ``InterruptedError``. The
+    ///         work runs with the GIL released on a thread of its own, so
+    ///         Ctrl+C stops it within about 50 ms, raising the signal
+    ///         handler's exception (``KeyboardInterrupt``), with or without a
+    ///         ``progress``.
     ///
     /// Returns:
     ///     ``(bitmaps, reference_observations)``: the ``(P, R, R, 4)`` uint8
@@ -98,7 +103,7 @@ impl PyPatchCloud {
         resolution: Option<u32>,
         sampler: &str,
         referenced_only: bool,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<BitmapsAndReferences<'py>> {
         if let Some(resolution) = resolution.filter(|&r| r < 2) {
             return Err(PyValueError::new_err(format!(
@@ -128,25 +133,22 @@ impl PyPatchCloud {
                 })
             })
             .collect();
-        let counter = progress.as_ref().map(|p| p.handle());
-        let column = py
-            .detach(|| {
-                render_patch_cloud_bitmaps(
-                    &self.inner,
-                    recon,
-                    &views,
-                    &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
-                    &params,
-                    if referenced_only {
-                        UnreferencedPoints::Skip
-                    } else {
-                        UnreferencedPoints::Pick
-                    },
-                    counter.as_deref(),
-                    &Progress::none(),
-                )
-            })
-            .map_err(crate::helpers::kernel_err)?;
+        let column = run(py, progress.as_deref(), Watch::Polled, |progress| {
+            render_patch_cloud_bitmaps(
+                &self.inner,
+                recon,
+                &views,
+                &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
+                &params,
+                if referenced_only {
+                    UnreferencedPoints::Skip
+                } else {
+                    UnreferencedPoints::Pick
+                },
+                progress,
+            )
+        })?
+        .map_err(crate::helpers::kernel_err)?;
         Ok((
             column.bitmaps.into_pyarray(py),
             PyArray1::from_vec(py, column.reference_observations),
@@ -181,7 +183,13 @@ impl PyPatchCloud {
     ///         :class:`ImagePyramidSet`.
     ///     resolution: The R×R grid, the bitmaps' resolution.
     ///     sampler: ``"per_view"`` (default) or one sampler for every view.
-    ///     progress: Optional progress counter, bumped once per patch.
+    ///     progress: A ``sfmtool.progress.Progress`` the call reports through:
+    ///         the count of ``patches`` done, about every hundredth of the
+    ///         way. Cancelling it stops the call with ``InterruptedError``. The
+    ///         work runs with the GIL released on a thread of its own, so
+    ///         Ctrl+C stops it within about 50 ms, raising the signal
+    ///         handler's exception (``KeyboardInterrupt``), with or without a
+    ///         ``progress``.
     ///
     /// Returns:
     ///     The readings dict ``clone_with_changes(observation_readings=...)``
@@ -196,7 +204,7 @@ impl PyPatchCloud {
         images: &Bound<'py, PyAny>,
         resolution: u32,
         sampler: &str,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
         if resolution < 3 {
             return Err(PyValueError::new_err(format!(
@@ -221,21 +229,18 @@ impl PyPatchCloud {
                 })
             })
             .collect();
-        let counter = progress.as_ref().map(|p| p.handle());
-        let readings = py
-            .detach(|| {
-                read_cloud_observations(
-                    &self.inner,
-                    recon,
-                    &views,
-                    &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
-                    resolution as usize,
-                    sampler,
-                    counter.as_deref(),
-                    &Progress::none(),
-                )
-            })
-            .map_err(crate::helpers::kernel_err)?;
+        let readings = run(py, progress.as_deref(), Watch::Polled, |progress| {
+            read_cloud_observations(
+                &self.inner,
+                recon,
+                &views,
+                &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
+                resolution as usize,
+                sampler,
+                progress,
+            )
+        })?
+        .map_err(crate::helpers::kernel_err)?;
         crate::readings::readings_to_py(py, &readings)
     }
 }

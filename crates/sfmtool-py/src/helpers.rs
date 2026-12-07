@@ -24,11 +24,20 @@ pub(crate) fn value_err(e: impl std::fmt::Display) -> PyErr {
 pub(crate) trait PhotographFailure {
     /// The read of a photograph that failed, where that is the error.
     fn photograph(&self) -> Option<&PhotographReadError>;
+
+    /// Whether the kernel stopped because its `Progress` was cancelled.
+    fn cancelled(&self) -> bool {
+        false
+    }
 }
 
 impl PhotographFailure for PhotographReadError {
     fn photograph(&self) -> Option<&PhotographReadError> {
         (*self != PhotographReadError::Cancelled).then_some(self)
+    }
+
+    fn cancelled(&self) -> bool {
+        *self == PhotographReadError::Cancelled
     }
 }
 
@@ -60,9 +69,24 @@ photograph_variant!(
     sfmtool_core::bench::track_at_pixel::TrackAtPixelError,
     sfmtool_core::patch::keypoint_localize::LocalizeError,
     sfmtool_core::patch::spawn::SpawnError,
-    sfmtool_core::patch::stored_bitmap::CloudRenderError,
     sfmtool_core::reconstruction::add_image_to_tracks::AddImageToTracksError,
 );
+
+impl PhotographFailure for sfmtool_core::patch::stored_bitmap::CloudRenderError {
+    fn photograph(&self) -> Option<&PhotographReadError> {
+        match self {
+            Self::Photograph(e) => e.photograph(),
+            _ => None,
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        matches!(
+            self,
+            Self::Cancelled | Self::Photograph(PhotographReadError::Cancelled)
+        )
+    }
+}
 
 impl PhotographFailure for sfmtool_core::bench::normal::NormalError {
     fn photograph(&self) -> Option<&PhotographReadError> {
@@ -83,11 +107,15 @@ impl PhotographFailure for sfmtool_core::bench::StageError {
     }
 }
 
-/// A kernel's error as Python raises it: a photograph that could not be read
-/// is a `RuntimeError` carrying `e`'s message, which names the photograph, or
-/// says it is one in memory and carries the read's message; any other error
-/// is the caller's input, a `ValueError` carrying its message.
+/// A kernel's error as Python raises it: a run its `Progress` cancelled is an
+/// `InterruptedError`; a photograph that could not be read is a
+/// `RuntimeError` carrying `e`'s message, which names the photograph, or says
+/// it is one in memory and carries the read's message; any other error is the
+/// caller's input, a `ValueError` carrying its message.
 pub(crate) fn kernel_err<E: std::fmt::Display + PhotographFailure>(e: E) -> PyErr {
+    if e.cancelled() {
+        return pyo3::exceptions::PyInterruptedError::new_err(e.to_string());
+    }
     match e.photograph() {
         Some(_) => pyo3::exceptions::PyRuntimeError::new_err(e.to_string()),
         None => value_err(e),

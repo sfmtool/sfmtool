@@ -1223,7 +1223,6 @@ pub(super) fn evaluate_cluster(
             &member_images,
             &member_features,
             &params,
-            None,
             progress,
         )?;
         progress_note!(phase, "{} observations", members.len());

@@ -433,15 +433,102 @@ class TestRefineClusterPatches:
         assert no_bar["regate_at_refined_shape"] is False
         assert no_bar["member_status"][1] == STATUS_KEPT
 
-    def test_progress_counter_ticks(self):
-        from sfmtool import ProgressCounter
+    def test_progress_counts_the_clusters(self):
+        from sfmtool.progress import Event, Progress
 
         images, pos, aff, starts, m_img, m_feat = _inputs()
-        counter = ProgressCounter()
-        refine_cluster_patches(
-            images, pos, aff, starts, m_img, m_feat, progress=counter
+        counts = []
+        progress = Progress(
+            on_event=lambda e: counts.append(e) if isinstance(e, Event.Count) else None
         )
-        assert counter.value == 1  # one tick per finished cluster
+        refine_cluster_patches(
+            images, pos, aff, starts, m_img, m_feat, progress=progress
+        )
+        # One cluster: one count, at the end.
+        assert [(c.done, c.total, c.unit) for c in counts] == [(1, 1, "clusters")]
+        count = progress.collected().count()
+        assert (count.done, count.total, count.unit) == (1, 1, "clusters")
+
+
+def _many_clusters(n: int):
+    """:func:`_inputs`' cluster repeated ``n`` times: ``n`` clusters, each
+    the same two members, so a run takes about ``n`` times one cluster's
+    work (60000 take 3 to 10 s on the development machine)."""
+    images, pos, aff, _, m_img, m_feat = _inputs()
+    starts = (np.arange(n + 1) * 2).astype(np.uint32)
+    return (
+        images,
+        pos,
+        aff,
+        starts,
+        np.tile(m_img, n).astype(np.uint32),
+        np.tile(m_feat, n).astype(np.uint32),
+    )
+
+
+class TestStopping:
+    N = 60000
+
+    def test_cancelling_the_progress_stops_the_refinement(self):
+        """Cancelling the ``Progress`` at its first count stops the run before
+        it has counted every cluster, and the call raises
+        ``InterruptedError``."""
+        from sfmtool.progress import Event, Progress
+
+        progress = Progress(
+            on_event=lambda e: progress.cancel() if isinstance(e, Event.Count) else None
+        )
+        with pytest.raises(InterruptedError):
+            refine_cluster_patches(*_many_clusters(self.N), progress=progress)
+        assert progress.is_cancelled
+        assert progress.collected().count().done < self.N
+
+    @pytest.mark.parametrize("given", [True, False], ids=["progress", "no_progress"])
+    def test_a_signal_stops_the_refinement_promptly(self, given):
+        """A SIGINT raised from another thread 0.2 s into a run of several seconds
+        stops it, with a ``Progress`` or without one, and the binding raises
+        what the handler raised, well under a second after the signal (about
+        0.06 s on the development machine): the calling thread runs the
+        handlers every 50 ms and each worker stops before its next cluster.
+        The handler is the test's own, so a late signal cannot stop the test
+        session."""
+        import signal
+        import threading
+        import time
+
+        from sfmtool.progress import Progress
+
+        class Interrupted(Exception):
+            pass
+
+        def handler(signum, frame):
+            raise Interrupted
+
+        sent = []
+
+        def fire():
+            sent.append(time.perf_counter())
+            signal.raise_signal(signal.SIGINT)
+
+        inputs = _many_clusters(self.N)
+        progress = Progress() if given else None
+        previous = signal.signal(signal.SIGINT, handler)
+        timer = threading.Timer(0.2, fire)
+        try:
+            timer.start()
+            with pytest.raises(Interrupted):
+                refine_cluster_patches(*inputs, progress=progress)
+            returned = time.perf_counter()
+        finally:
+            timer.cancel()
+            timer.join(timeout=10)
+            signal.signal(signal.SIGINT, previous)
+        assert not timer.is_alive()
+        assert returned - sent[0] < 1.0
+        if progress is not None:
+            assert progress.is_cancelled
+            count = progress.collected().count()
+            assert count is None or count.done < self.N
 
 
 class TestValidation:

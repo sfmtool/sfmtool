@@ -7,16 +7,19 @@ use numpy::IntoPyArray;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use rayon::prelude::*;
 
-use sfmtool_core::patch::keypoint_subpixel::KeypointSubpixelParams;
+use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_core::patch::keypoint_subpixel::{
+    refine_patch_cloud_keypoints, KeypointSubpixelParams,
+};
 use sfmtool_core::patch::normal_refine::ProjectedImage;
+use sfmtool_core::patch::stored_bitmap::BitmapSurface;
 use sfmtool_core::patch::track_views_from_reconstruction;
 
 use super::args::{parse_patch_window, parse_sampler, reference_positions};
 use super::cloud::PyPatchCloud;
 use super::views::{resolve_patch_scene, resolve_pyramids};
-use crate::ProgressCounter;
+use crate::progress::{run, PyProgress, Watch};
 
 #[pymethods]
 impl PyPatchCloud {
@@ -114,7 +117,13 @@ impl PyPatchCloud {
     ///         neither ``-1`` nor one of the scene's images, raises ``ValueError``. Pass the
     ///         ``reference_image`` that :meth:`localize_keypoints` reported so
     ///         both align to the same reference.
-    ///     progress: Optional :class:`ProgressCounter`, bumped once per patch.
+    ///     progress: A ``sfmtool.progress.Progress`` the call reports through:
+    ///         the count of ``patches`` done, about every hundredth of the
+    ///         way. Cancelling it stops the call with ``InterruptedError``. The
+    ///         work runs with the GIL released on a thread of its own, so
+    ///         Ctrl+C stops it within about 50 ms, raising the signal
+    ///         handler's exception (``KeyboardInterrupt``), with or without a
+    ///         ``progress``.
     ///
     /// Returns:
     ///     A list of per-point dicts ``{point_index, views (uint32[K]),
@@ -164,7 +173,7 @@ impl PyPatchCloud {
         patch_keypoints: Option<std::collections::HashMap<u32, Vec<[f64; 2]>>>,
         render_bitmaps: bool,
         reference_images: Option<std::collections::HashMap<i64, Option<i64>>>,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let (posed, recon_guard, n_images) = resolve_patch_scene(
             recon,
@@ -269,8 +278,7 @@ impl PyPatchCloud {
         //   3. Otherwise (a sift-files recon, no inline keypoints), the whole
         //      seed slice is `None` (= project every view).
         //
-        // The caller's explicit overrides are validated up front; recon-default
-        // seeds are built lazily in the per-patch loop.
+        // The caller's explicit overrides are validated up front.
         if let Some(seed_map) = &patch_keypoints {
             // Build a point_index -> array-position map once so every per-pid
             // lookup below is O(1); the seed map may cover every patch, in
@@ -308,8 +316,8 @@ impl PyPatchCloud {
         }
 
         // Build the (point_index, image_index) -> stored keypoint lookup once
-        // for embedded_patches recons; sift-files recons return None and the
-        // per-patch loop just falls through to the projection-seed path.
+        // for embedded_patches recons; sift-files recons return None and every
+        // view is seeded at the projection.
         // Duplicate observations of the same (point, image) all hash to the
         // same slot (last write wins, harmless).
         let stored_kp_map: Option<std::collections::HashMap<(u32, u32), [f64; 2]>> = recon_opt
@@ -342,81 +350,64 @@ impl PyPatchCloud {
                     .collect()
             });
 
-        // This binding inlines its own per-patch loop (for lazy per-point seed
-        // construction) rather than calling `refine_patch_cloud_keypoints`, so it
-        // brackets the shared remap-sampler counters itself; under
-        // `SFMTOOL_PROFILE` this reports the stage's value + GN-gradient render
-        // taps instead of leaving them unaccounted.
-        sfmtool_core::patch::keypoint_subpixel::prof::reset();
-        let subpixel_wall = std::time::Instant::now();
-        let progress_handle = progress.as_ref().map(|p| p.handle());
-        // One region pool for the call, which every patch's reads draw on.
-        let pool = sfmtool_core::camera::sampler::RegionPool::for_kernel_call();
-        let results = py.detach(|| {
-            use sfmtool_core::patch::keypoint_subpixel::refine_patch_keypoints_reporting;
-            use sfmtool_core::patch::stored_bitmap::BitmapSurface;
-            use sfmtool_core::progress::Progress;
-            self.inner
-                .patches
-                .par_iter()
-                .enumerate()
-                .map(|(i, patch)| {
-                    let pid = self.inner.point_indexes[i];
-                    let set = &sets[i];
-                    let per_view_seeds: Option<Vec<Option<[f64; 2]>>> = if let Some(user_seeds) =
-                        patch_keypoints.as_ref().and_then(|m| m.get(&pid))
-                    {
-                        Some(user_seeds.iter().map(|&kp| Some(kp)).collect())
-                    } else {
-                        stored_kp_map
-                            .as_ref()
-                            .map(|m| set.iter().map(|&img| m.get(&(pid, img)).copied()).collect())
-                    };
-                    // Each view's renders follow the point's measured surface as
-                    // that observation sees it, where the reconstruction holds
-                    // one at the refinement's resolution; a view the point has
-                    // no observation in renders the flat square.
-                    let surfaces: Vec<Option<BitmapSurface>> = match (recon_opt, &track_rows) {
-                        (Some(recon), Some(rows)) => set
+        // Each patch's seeds, one per view of its set: the caller's, else the
+        // stored keypoint of each view the point has an observation in, else
+        // `None` (the projection).
+        let seeds: Vec<Vec<Option<[f64; 2]>>> = self
+            .inner
+            .point_indexes
+            .iter()
+            .zip(&sets)
+            .map(
+                |(pid, set)| match patch_keypoints.as_ref().and_then(|m| m.get(pid)) {
+                    Some(user_seeds) => user_seeds.iter().map(|&kp| Some(kp)).collect(),
+                    None => match &stored_kp_map {
+                        Some(m) => set
                             .iter()
-                            .map(|&img| {
-                                rows.get(&(pid, img)).and_then(|&row| {
-                                    BitmapSurface::of_point(
-                                        &recon.point_set,
-                                        pid as usize,
-                                        row,
-                                        resolution as usize,
-                                    )
-                                })
-                            })
+                            .map(|&img| m.get(&(*pid, img)).copied())
                             .collect(),
-                        _ => Vec::new(),
-                    };
-                    let out = refine_patch_keypoints_reporting(
-                        patch,
-                        &views,
-                        &pool,
-                        set,
-                        per_view_seeds.as_deref(),
-                        references.as_ref().and_then(|r| r[i]),
-                        |k| surfaces.get(k).and_then(Option::as_ref),
-                        &params,
-                        &Progress::none(),
-                    );
-                    // Bump the shared work counter per patch for a Python progress poller.
-                    if let Some(c) = &progress_handle {
-                        c.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    }
-                    out
+                        None => vec![None; set.len()],
+                    },
+                },
+            )
+            .collect();
+        // Each view's renders follow the point's measured surface as that
+        // observation sees it, where the reconstruction holds one at the
+        // refinement's resolution; a view the point has no observation in
+        // renders the flat square.
+        let surfaces_of = |i: usize| -> Vec<Option<BitmapSurface>> {
+            let (Some(recon), Some(rows)) = (recon_opt, &track_rows) else {
+                return Vec::new();
+            };
+            let pid = self.inner.point_indexes[i];
+            sets[i]
+                .iter()
+                .map(|&img| {
+                    rows.get(&(pid, img)).and_then(|&row| {
+                        BitmapSurface::of_point(
+                            &recon.point_set,
+                            pid as usize,
+                            row,
+                            resolution as usize,
+                        )
+                    })
                 })
-                .collect::<Result<Vec<_>, _>>()
-        });
-        // The first read of a photograph that failed, in cloud order.
-        let results = results.map_err(crate::helpers::kernel_err)?;
-        sfmtool_core::patch::keypoint_subpixel::prof::report(
-            self.inner.patches.len(),
-            subpixel_wall.elapsed().as_secs_f64(),
-        );
+                .collect()
+        };
+        let results = run(py, progress.as_deref(), Watch::Polled, |progress| {
+            refine_patch_cloud_keypoints(
+                &self.inner,
+                &views,
+                &RegionPool::for_kernel_call(),
+                &sets,
+                Some(&seeds),
+                references.as_deref(),
+                Some(&surfaces_of),
+                &params,
+                progress,
+            )
+        })?
+        .map_err(crate::helpers::kernel_err)?;
 
         let mut out = Vec::new();
         for (res, &pid) in results.iter().zip(&self.inner.point_indexes) {

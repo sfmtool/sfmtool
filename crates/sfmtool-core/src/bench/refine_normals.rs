@@ -20,8 +20,7 @@
 //! patch surfaces, the surface the masked-plane normal measures, or the flat
 //! square the other steps leave in place of a measured surface.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use rayon::prelude::*;
 
@@ -29,6 +28,7 @@ use crate::camera::sampler::RegionPool;
 use crate::camera::PhotographReadError;
 use crate::numeric::median_in_place;
 use crate::patch::normal_refine::ProjectedImage;
+use crate::patch::PatchCounter;
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::bulk_point_order::BulkPointOrder;
 use crate::reconstruction::data::{PointSet, SfmrReconstruction};
@@ -827,11 +827,7 @@ pub(super) fn refine_normals_in(
     let resolution = recon.point_set.patch_surface().map(|s| s.resolution);
     let refined: Option<Vec<(RefinedNormal, Option<Write>)>> = {
         let mut phase = p_refine.phase("refine normals");
-        let step = (total / 100).max(1);
-        let done = AtomicUsize::new(0);
-        // The last count reported, held while reporting, as `PatchCounter`
-        // holds its own, so two workers' counts cannot arrive out of order.
-        let reported = Mutex::new(0);
+        let counter = PatchCounter::new(total, "points", &phase);
         let refined: Option<Vec<_>> = order
             .positions()
             .par_iter()
@@ -856,16 +852,7 @@ pub(super) fn refine_normals_in(
                     &options.step,
                     &step_progress,
                 )?;
-                let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                if n.is_multiple_of(step) || n == total {
-                    // A worker that reached a step after another worker
-                    // reached a later one reports nothing.
-                    let mut reported = reported.lock().unwrap_or_else(|e| e.into_inner());
-                    if n > *reported {
-                        *reported = n;
-                        phase.count(n as u64, Some(total as u64), "points");
-                    }
-                }
+                counter.finished();
                 Some(answer)
             })
             .collect();

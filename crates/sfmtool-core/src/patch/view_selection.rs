@@ -1283,8 +1283,7 @@ fn select_patch_views_impl(
 /// Every patch is read on its flat square: a [`PatchCloud`] carries no patch
 /// surface.
 ///
-/// `done`, when given, is bumped once per patch, for a caller polling progress
-/// from another thread. `progress` receives a `patches` count about every
+/// `progress` receives a `patches` count about every
 /// hundredth of the way through, is polled for cancellation before each patch,
 /// and, when detailed, times the renders of each sampler in its own detail
 /// phase. Every patch reads through `pool`, the region pool the caller made
@@ -1308,7 +1307,6 @@ pub fn select_patch_cloud_views(
     track_views: &[Vec<u32>],
     track_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
     params: &ViewSelectParams,
-    done: Option<&std::sync::atomic::AtomicUsize>,
     progress: &Progress<'_>,
 ) -> Result<Vec<ViewSelection>, PhotographReadError> {
     assert_eq!(
@@ -1327,7 +1325,7 @@ pub fn select_patch_cloud_views(
         prof::reset();
     }
     let wall_start = std::time::Instant::now();
-    let counter = PatchCounter::new(cloud.len(), done, progress);
+    let counter = PatchCounter::new(cloud.len(), "patches", progress);
     let out: Vec<Option<Result<ViewSelection, PhotographReadError>>> = cloud
         .patches
         .par_iter()

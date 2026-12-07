@@ -635,7 +635,6 @@ fn run_clusters(params: &ClusterRefineParams, starts: &[(Mat2, [f64; 2])]) -> Cl
         &member_images,
         &member_features,
         params,
-        None,
         &Progress::none(),
     )
     .expect("photographs in memory read")
@@ -1647,7 +1646,6 @@ fn run_duplicate_pair(
         &[0, 1, 1],
         &[0, 0, 1],
         params,
-        None,
         &Progress::none(),
     )
     .expect("photographs in memory read")

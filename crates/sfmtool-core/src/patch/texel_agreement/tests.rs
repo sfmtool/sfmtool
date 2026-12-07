@@ -367,7 +367,6 @@ fn a_reconstruction_lists_what_it_does_not_read() {
             points,
             &pool,
             &options,
-            None,
             &Progress::none(),
         )
     };

@@ -5,10 +5,9 @@
 
 Small, dependency-light utilities shared by the pipeline drivers (e.g.
 :mod:`sfmtool._embed_patches`, :mod:`sfmtool._cluster_patches`): a
-timed-step context manager for start/elapsed logging, and background pollers
-that echo ``done/total`` while a counted pass runs, read from a
-:class:`ProgressCounter`'s ``value`` or from the newest count a
-:class:`sfmtool.progress.Progress` has collected.
+timed-step context manager for start/elapsed logging, and a background poller
+that echoes ``done/total`` while a counted pass runs, read from the newest
+count a :class:`sfmtool.progress.Progress` has collected.
 """
 
 from __future__ import annotations
@@ -17,8 +16,6 @@ import threading
 import time
 from contextlib import contextmanager
 from typing import Any
-
-from sfmtool._sfmtool import ProgressCounter
 
 
 @contextmanager
@@ -45,8 +42,9 @@ def _progress_poll_loop(
 ) -> None:
     """Until ``stop`` is set, every ``interval`` seconds read the current work
     count via ``read()`` and echo a ``done/total`` line through ``log``. Split
-    out from :func:`_poll_progress` so the reporting logic is unit-testable with
-    an injected ``read`` (the live path reads a :class:`ProgressCounter`)."""
+    out from :func:`_poll_count` so the reporting logic is unit-testable with
+    an injected ``read`` (the live path reads a ``Progress``'s collected
+    count)."""
     while not stop.wait(interval):
         done = read()
         # `done` can momentarily read 0 before the first patches finish, and
@@ -57,41 +55,13 @@ def _progress_poll_loop(
 
 
 @contextmanager
-def _poll_progress(log: Any, total: int, *, interval: float = 5.0):
-    """Yield a :class:`ProgressCounter` and, while the body runs, echo its
-    ``value``/``total`` from a background thread every ``interval`` seconds.
-
-    The counted Rust pass runs with the GIL released (``py.detach``), so the
-    poller thread can read the shared counter and report intra-pass progress
-    that would otherwise be one opaque blocking step. Yields ``None`` (no
-    counter) when ``log`` is ``None`` or ``total`` is trivial, so the caller
-    passes ``progress=None`` and the pass runs uninstrumented."""
-    if log is None or total <= 0:
-        yield None
-        return
-    counter = ProgressCounter()
-    stop = threading.Event()
-    poller = threading.Thread(
-        target=_progress_poll_loop,
-        args=(log, lambda: counter.value, total, stop, interval),
-        daemon=True,
-    )
-    poller.start()
-    try:
-        yield counter
-    finally:
-        stop.set()
-        poller.join(timeout=interval)
-
-
-@contextmanager
 def _poll_count(
     log: Any, total: int, *, unit: str | None = None, interval: float = 5.0
 ):
     """Yield a :class:`sfmtool.progress.Progress` and, while the body runs,
     echo the newest count it has collected against ``total`` from a
-    background thread every ``interval`` seconds, in the words and at the
-    rate of :func:`_poll_progress`.
+    background thread every ``interval`` seconds, as
+    ``    done/total patches (percent%)``, whatever the unit counted.
 
     The binding the body calls runs with the GIL released, so the poller
     thread reads ``progress.collected()`` while it runs. With ``unit``, only a

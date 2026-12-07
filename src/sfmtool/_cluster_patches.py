@@ -32,7 +32,7 @@ def _run_cluster_patches(
     import numpy as np
 
     from ._photograph_cache_report import photograph_cache_lines
-    from ._progress import _poll_progress
+    from ._progress import _poll_count
     from ._sfmtool.fileio import read_matches, write_matches
     from ._sfmtool.matching import refine_cluster_patches as _refine
     from .patches import ImagePyramidSet
@@ -113,7 +113,7 @@ def _run_cluster_patches(
         affine_shapes.append(aff)
 
     click.echo(f"Refining {cluster_count} clusters...")
-    with _poll_progress(click.echo, cluster_count) as counter:
+    with _poll_count(click.echo, cluster_count, unit="clusters") as progress:
         result = _refine(
             images,
             positions,
@@ -133,7 +133,7 @@ def _run_cluster_patches(
             max_capped_cells=max_capped_cells,
             rotation_starts=rotation_starts,
             piecewise=piecewise,
-            progress=counter,
+            progress=progress,
         )
 
     statuses = result["member_status"]

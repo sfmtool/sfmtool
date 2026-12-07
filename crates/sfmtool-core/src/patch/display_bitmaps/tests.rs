@@ -234,7 +234,6 @@ fn a_missing_view_leaves_each_reference_naming_its_own_observation() {
         crate::camera::sampler::test_pool(),
         &params,
         UnreferencedPoints::Pick,
-        None,
         &Progress::none(),
     )
     .expect("not cancelled");
@@ -518,7 +517,6 @@ fn stored_references_survive_missing_views_skipped_points_and_zero_frames() {
         crate::camera::sampler::test_pool(),
         &KeypointSubpixelParams::default(),
         UnreferencedPoints::Skip,
-        None,
         &Progress::none(),
     )
     .expect("not cancelled");

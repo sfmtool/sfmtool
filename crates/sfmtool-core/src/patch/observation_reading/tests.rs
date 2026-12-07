@@ -166,7 +166,6 @@ fn read(recon: &SfmrReconstruction, photographs: &Photographs) -> ObservationRea
         test_pool(),
         R,
         SamplerChoice::per_view(),
-        None,
         &Progress::none(),
     )
     .unwrap()
@@ -400,7 +399,6 @@ fn refine_normals_stores_a_measured_point_it_turns_as_its_flat_square() {
             ..Default::default()
         },
         UnreferencedPoints::Skip,
-        None,
         &Progress::none(),
     )
     .unwrap();
@@ -590,10 +588,14 @@ fn a_measured_point_whose_reference_does_not_see_its_centre_keeps_its_colour() {
 /// The `patches` counts arrive in order whichever worker finishes a patch
 /// first: a sink that holds an earlier count longer than a later one, as a
 /// slow sink on a busy machine might, still records them in order, since the
-/// read reports through `PatchCounter`, which reports under its lock. Eight
-/// patches of the ground truth, read without bitmaps, on four workers.
+/// read and the render of the stored bitmaps report through `PatchCounter`,
+/// which reports under its lock. Eight patches of the ground truth, read
+/// without bitmaps and then rendered, on four workers.
 #[test]
 fn the_counts_of_patches_arrive_in_order_from_parallel_workers() {
+    use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
+    use crate::patch::stored_bitmap::{render_patch_cloud_bitmaps, UnreferencedPoints};
+
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
         "../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v01.sfmr",
     );
@@ -622,6 +624,14 @@ fn the_counts_of_patches_arrive_in_order_from_parallel_workers() {
         .num_threads(4)
         .build()
         .unwrap();
+    let check = |what: &str| {
+        let counts = std::mem::take(&mut *counts.lock().unwrap());
+        assert!(
+            counts.windows(2).all(|w| w[0] < w[1]),
+            "{what}: counts out of order: {counts:?}"
+        );
+        assert_eq!(counts.last(), Some(&8), "{what}");
+    };
     pool.install(|| {
         read_cloud_observations(
             &cloud,
@@ -630,15 +640,25 @@ fn the_counts_of_patches_arrive_in_order_from_parallel_workers() {
             test_pool(),
             R,
             SamplerChoice::per_view(),
-            None,
             &Progress::to(&sink),
         )
     })
     .unwrap();
-    let counts = counts.into_inner().unwrap();
-    assert!(
-        counts.windows(2).all(|w| w[0] < w[1]),
-        "counts out of order: {counts:?}"
-    );
-    assert_eq!(counts.last(), Some(&8));
+    check("the read");
+    pool.install(|| {
+        render_patch_cloud_bitmaps(
+            &cloud,
+            &recon,
+            &views,
+            test_pool(),
+            &KeypointSubpixelParams {
+                resolution: R as u32,
+                ..KeypointSubpixelParams::default()
+            },
+            UnreferencedPoints::Pick,
+            &Progress::to(&sink),
+        )
+    })
+    .unwrap();
+    check("the render");
 }

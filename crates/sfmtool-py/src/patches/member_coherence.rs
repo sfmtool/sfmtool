@@ -19,8 +19,7 @@ use sfmtool_core::patch::{track_keypoints_from_reconstruction, track_views_from_
 use super::args::{parse_matching, parse_patch_window, parse_sampler};
 use super::cloud::PyPatchCloud;
 use super::views::{resolve_patch_scene, resolve_pyramids};
-use crate::ProgressCounter;
-use sfmtool_core::progress::Progress;
+use crate::progress::{run, PyProgress, Watch};
 
 /// The `verdict` string a [`MemberVerdict`] reports as.
 fn verdict_name(v: MemberVerdict) -> &'static str {
@@ -137,6 +136,13 @@ impl PyPatchCloud {
     ///         ``"blur_matched_above_ratio"`` to blur the pair (default 1.25).
     ///     return_matrix: Also return the per-point ``zncc`` matrix (default
     ///         ``False`` — it is ``k×k`` per point).
+    ///     progress: A ``sfmtool.progress.Progress`` the call reports through:
+    ///         the count of ``patches`` done, about every hundredth of the
+    ///         way. Cancelling it stops the call with ``InterruptedError``. The
+    ///         work runs with the GIL released on a thread of its own, so
+    ///         Ctrl+C stops it within about 50 ms, raising the signal
+    ///         handler's exception (``KeyboardInterrupt``), with or without a
+    ///         ``progress``.
     ///
     /// Returns a list of per-patch dicts (in cloud order, patches excluded by
     /// ``point_indexes`` omitted): ``point_index`` (int), ``members`` (1-D uint32
@@ -209,7 +215,7 @@ impl PyPatchCloud {
         matching: &str,
         min_ellipse_ratio: f64,
         return_matrix: bool,
-        progress: Option<ProgressCounter>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let (posed, recon_guard, n_images) = resolve_patch_scene(
             recon,
@@ -303,23 +309,18 @@ impl PyPatchCloud {
             }
         }
 
-        let progress_handle = progress.as_ref().map(|p| p.handle());
-        // `Progress::none` never cancels, so an error is a photograph that
-        // could not be read.
-        let results = py
-            .detach(|| {
-                validate_patch_cloud_member_coherence(
-                    &self.inner,
-                    &views,
-                    &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
-                    &members,
-                    keypoints.as_deref(),
-                    &params,
-                    progress_handle.as_deref(),
-                    &Progress::none(),
-                )
-            })
-            .map_err(crate::helpers::kernel_err)?;
+        let results = run(py, progress.as_deref(), Watch::Polled, |progress| {
+            validate_patch_cloud_member_coherence(
+                &self.inner,
+                &views,
+                &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
+                &members,
+                keypoints.as_deref(),
+                &params,
+                progress,
+            )
+        })?
+        .map_err(crate::helpers::kernel_err)?;
 
         let mut out = Vec::new();
         for (res, &pid) in results.iter().zip(&self.inner.point_indexes) {

@@ -29,7 +29,7 @@ use sfmtool_core::features::cluster_match::{
 use sfmtool_core::features::kdforest::{KdForestParams, KdfError, LazyKdForestU8};
 use sfmtool_core::patch::cluster_refine::{
     refine_cluster_patches_borrowed, warp_consistency_residuals, ClusterRefineParams,
-    FeatureGeometry, MemberStatus, REFERENCE_UNREFINABLE,
+    FeatureGeometry, MemberStatus,
 };
 use sfmtool_core::progress::Progress;
 use sfmtool_core::{progress_note, SfmrReconstruction};
@@ -72,10 +72,6 @@ const CLUSTER_MAX_LEAF_CHECKS: usize = 128;
 /// `sfm cluster-patches --patch-size`: the full template edge in keypoint-frame
 /// units. The kernel takes half of it.
 const PATCH_SIZE: f64 = 12.0;
-/// How many clusters the refinement is given at a time. The flag is read and
-/// the count reported between two batches; each cluster's refinement is
-/// self-contained, so the batches change the schedule and not the answers.
-const REFINE_BATCH: usize = 256;
 /// The zstd level every `.matches` writer here uses.
 const ZSTD_LEVEL: i32 = 3;
 
@@ -820,18 +816,18 @@ struct Refined {
     member_zncc: Vec<f32>,
     member_shift_px: Vec<f32>,
     member_consistency_residual: Vec<f32>,
-    /// The members refused for their elongation, over every batch.
+    /// The members refused for their elongation.
     elongated_members: usize,
 }
 
-/// `sfm cluster-patches`' refinement with its defaults, a batch of clusters at
-/// a time so a cancel lands between two batches.
+/// `sfm cluster-patches`' refinement with its defaults, in one kernel call
+/// with a region pool of its own, which counts the clusters it refines in the
+/// `refine patches` phase and stops when the phase is cancelled.
 ///
 /// The kernel reads only the feature rows its members name, so each image's
 /// arrays hold the members' detections at their own rows and zeros elsewhere,
 /// which is how `sfm cluster-patches` presents them: the same values at the
-/// same rows as a `.sift` read, without opening a `.sift` file. Each batch is
-/// one kernel call, with a region pool of its own.
+/// same rows as a `.sift` read, without opening a `.sift` file.
 fn refine(
     photographs: &[Arc<TiledPhotograph>],
     facts: &[ImageFacts],
@@ -878,63 +874,31 @@ fn refine(
         ..defaults
     };
 
-    let cluster_count = starts.len() - 1;
-    let members = member_images.len();
-    let mut refined = Refined {
-        reference_members: vec![REFERENCE_UNREFINABLE; cluster_count],
-        member_status: vec![MemberStatus::NotEvaluated; members],
-        member_positions: Array2::zeros((members, 2)),
-        member_affine_shapes: Array3::zeros((members, 2, 2)),
-        member_zncc: vec![f32::NAN; members],
-        member_shift_px: vec![f32::NAN; members],
-        member_consistency_residual: Vec::new(),
-        elongated_members: 0,
-    };
     let sources: Vec<&TiledPhotograph> = photographs.iter().map(|p| &**p).collect();
-    let mut first = 0;
-    while first < cluster_count {
-        if phase.is_cancelled() {
-            return Err(Stopped::Cancelled);
-        }
-        let last = (first + REFINE_BATCH).min(cluster_count);
-        let (m0, m1) = (starts[first] as usize, starts[last] as usize);
-        let local: Vec<u32> = starts[first..=last].iter().map(|s| s - m0 as u32).collect();
-        let batch = refine_cluster_patches_borrowed(
-            &sources,
-            &RegionPool::for_kernel_call(),
-            &features,
-            &local,
-            &member_images[m0..m1],
-            &member_features[m0..m1],
-            &params,
-            None,
-            &phase,
-        )
-        .map_err(|e| match e {
-            PhotographReadError::Cancelled => Stopped::Cancelled,
-            e => Stopped::Failed(format!("Cannot refine the cluster patches: {e}")),
-        })?;
-        for (c, reference) in batch.reference_members.into_iter().enumerate() {
-            refined.reference_members[first + c] = match reference {
-                REFERENCE_UNREFINABLE => REFERENCE_UNREFINABLE,
-                local => local + m0 as u32,
-            };
-        }
-        refined.member_status[m0..m1].copy_from_slice(&batch.member_status);
-        refined.member_zncc[m0..m1].copy_from_slice(&batch.member_zncc);
-        refined.member_shift_px[m0..m1].copy_from_slice(&batch.member_shift_px);
-        refined.elongated_members += batch.elongated_members;
-        refined
-            .member_positions
-            .slice_mut(ndarray::s![m0..m1, ..])
-            .assign(&batch.member_positions);
-        refined
-            .member_affine_shapes
-            .slice_mut(ndarray::s![m0..m1, .., ..])
-            .assign(&batch.member_affine_shapes);
-        first = last;
-        phase.count(first as u64, Some(cluster_count as u64), "cluster");
-    }
+    let result = refine_cluster_patches_borrowed(
+        &sources,
+        &RegionPool::for_kernel_call(),
+        &features,
+        starts,
+        member_images,
+        member_features,
+        &params,
+        &phase,
+    )
+    .map_err(|e| match e {
+        PhotographReadError::Cancelled => Stopped::Cancelled,
+        e => Stopped::Failed(format!("Cannot refine the cluster patches: {e}")),
+    })?;
+    let mut refined = Refined {
+        reference_members: result.reference_members,
+        member_status: result.member_status,
+        member_positions: result.member_positions,
+        member_affine_shapes: result.member_affine_shapes,
+        member_zncc: result.member_zncc,
+        member_shift_px: result.member_shift_px,
+        member_consistency_residual: Vec::new(),
+        elongated_members: result.elongated_members,
+    };
     refined.member_consistency_residual = warp_consistency_residuals(
         starts,
         member_images,
