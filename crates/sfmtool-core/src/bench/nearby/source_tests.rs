@@ -696,3 +696,127 @@ fn the_constellation_carries_the_pixel_into_every_image_it_matches() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_forest_over_more_images_than_the_reconstruction_is_refused() {
+    // The forest indexes all four images, and the reconstruction, its views
+    // and its keypoints only the first three, so the query would match image
+    // 3, which has no camera.
+    let (_dir, forest, mut keypoints) = constellation_index(&Scene::from_centers(&FOUR, PLANE_Z));
+    keypoints.truncate(3);
+    let scene = Scene::from_centers(&FOUR[..3], PLANE_Z);
+    let views = scene.views();
+    let edited = scene_edited(&scene, ON_PLANE);
+    let index = SiftIndexSource {
+        forest: &forest,
+        keypoints: &keypoints,
+    };
+    let pixel = scene.project(0, ON_PLANE);
+    let found = constellation_seeds(
+        &edited,
+        &views,
+        &index,
+        0,
+        pixel,
+        &ConstellationSeedOptions::default(),
+    );
+    assert!(matches!(
+        found,
+        Err(NearbySourceError::InputMismatch {
+            input: "forest",
+            got: 4,
+            image_count: 3,
+        })
+    ));
+}
+
+/// The constellation fixture's forest over all four images, beside a scene,
+/// views and keypoints of only the first three, for the tests that the
+/// callers of the constellation refuse that forest.
+fn forest_over_four_images() -> (
+    tempfile::TempDir,
+    LazyKdForestU8,
+    Vec<ImageKeypoints>,
+    Scene,
+) {
+    let (dir, forest, mut keypoints) = constellation_index(&Scene::from_centers(&FOUR, PLANE_Z));
+    keypoints.truncate(3);
+    (
+        dir,
+        forest,
+        keypoints,
+        Scene::from_centers(&FOUR[..3], PLANE_Z),
+    )
+}
+
+#[test]
+fn finding_the_nearby_tracks_refuses_a_forest_over_more_images() {
+    let (_dir, forest, keypoints, scene) = forest_over_four_images();
+    let views = scene.views();
+    let edited = scene_edited(&scene, ON_PLANE);
+    let sources = NearbyTrackSources {
+        sift_index: Some(SiftIndexSource {
+            forest: &forest,
+            keypoints: &keypoints,
+        }),
+        ..NearbyTrackSources::default()
+    };
+    let found = find_nearby_tracks(
+        &edited,
+        &views,
+        &crate::camera::sampler::RegionPool::for_kernel_call(),
+        &sources,
+        0,
+        scene.project(0, ON_PLANE),
+        // Only the points source runs, so the refusal is the up-front check
+        // of every input given, not the constellation source's own.
+        &NearbyTrackOptions {
+            sources: vec![NearbySource::Points],
+            ..NearbyTrackOptions::default()
+        },
+        &Progress::none(),
+    );
+    assert!(matches!(
+        found,
+        Err(NearbyTracksError::InputMismatch {
+            input: "forest",
+            got: 4,
+            image_count: 3,
+        })
+    ));
+}
+
+#[test]
+fn building_the_track_at_a_pixel_refuses_a_forest_over_more_images() {
+    use crate::bench::track_at_pixel::{
+        build_track_at_pixel, TrackAtPixelError, TrackAtPixelOptions, TrackAtPixelSources,
+    };
+    let (_dir, forest, keypoints, scene) = forest_over_four_images();
+    let views = scene.views();
+    let edited = scene_edited(&scene, ON_PLANE);
+    let sources = TrackAtPixelSources {
+        sift_index: Some(SiftIndexSource {
+            forest: &forest,
+            keypoints: &keypoints,
+        }),
+        ..TrackAtPixelSources::default()
+    };
+    let built = build_track_at_pixel(
+        &edited,
+        &views,
+        &crate::camera::sampler::RegionPool::for_kernel_call(),
+        &sources,
+        0,
+        scene.project(0, ON_PLANE),
+        &TrackAtPixelOptions::default(),
+        &Progress::none(),
+    );
+    assert!(matches!(
+        built,
+        Err(TrackAtPixelError::InputMismatch {
+            input: "forest",
+            got: 4,
+            image_count: 3,
+        })
+    ));
+}

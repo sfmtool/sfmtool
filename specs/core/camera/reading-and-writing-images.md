@@ -30,6 +30,12 @@ impl ImageU8 {
     /// The bytes `write` writes, for a format named rather than by a path.
     pub fn encode(&self, format: image::ImageFormat, jpeg_quality: u8)
         -> Result<Vec<u8>, image::ImageError>;
+    /// Pixels the caller made, row-major with channels interleaved;
+    /// `ImageU8Error::DataLength` unless there are `width * height * channels`.
+    pub fn new(width: u32, height: u32, channels: u32, data: Vec<u8>)
+        -> Result<ImageU8, ImageU8Error>;
+    /// `None` past the width, height or channels.
+    pub fn get_pixel(&self, col: u32, row: u32, channel: u32) -> Option<u8>;
 }
 pub fn image_has_alpha(path: &Path) -> Result<bool, image::ImageError>; // header only
 pub fn image_dimensions(path: &Path) -> Result<(u32, u32), image::ImageError>; // header only

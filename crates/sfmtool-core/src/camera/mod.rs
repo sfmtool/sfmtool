@@ -44,4 +44,4 @@ pub use photograph_cache::{
 };
 pub use tiled_photograph::{PhotographReadError, PhotographTile, TileKey, TiledPhotograph};
 pub use viewport::Camera;
-pub use warp_map::WarpMap;
+pub use warp_map::{WarpMap, WarpMapError};

@@ -96,7 +96,7 @@ fn render(
             data.push(tex(x, y).clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8::new(IMG, IMG, 1, data)
+    ImageU8::new(IMG, IMG, 1, data).unwrap()
 }
 
 /// Every tile of `pyramid`, held as the tiled photograph a kernel reads.

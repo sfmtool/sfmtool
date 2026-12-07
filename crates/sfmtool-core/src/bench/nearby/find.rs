@@ -703,6 +703,12 @@ pub fn find_nearby_tracks(
         ("descriptors", sources.guided.map(|g| g.descriptors.len())),
         ("keypoint rays", sources.guided.map(|g| g.rays.len())),
         ("keypoints", sources.sift_index.map(|s| s.keypoints.len())),
+        (
+            "forest",
+            sources
+                .sift_index
+                .map(|s| s.forest.image_count().unwrap_or(0)),
+        ),
     ] {
         if let Some(got) = got.filter(|&got| got != image_count) {
             return Err(NearbyTracksError::InputMismatch {

@@ -147,6 +147,14 @@ constellation takes the same `SiftIndexSource` that
 same `search_descriptors` from a one-sighting cluster seeded at the pixel, so
 the two find the same images for a pixel.
 
+**Why every input is counted.** Each source checks that each
+per-image input it takes has one entry per image of the
+reconstruction, and refuses one that does not with `InputMismatch` naming it.
+For the constellation that includes the forest's corpus: the images a query
+matches are numbered by the corpus's image table, so a `.kdf` over more images
+than `views` would name images with no camera. A forest that records no source
+images counts as covering none.
+
 **Why guided matching reads the `.sift` descriptors.** Guided matching compares
 the descriptor of each keypoint near the pixel with those of the keypoints in
 every other image whose rays pass close to its own, which are spread over the

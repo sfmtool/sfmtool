@@ -690,7 +690,7 @@ impl SphericalTileRig {
             })
             .collect();
 
-        WarpMap::new(atlas_w, atlas_h, data)
+        WarpMap::new(atlas_w, atlas_h, data).expect("one (x, y) pair per pixel")
     }
 
     /// Resample an atlas image into a destination camera, blending the `k`
@@ -968,7 +968,7 @@ impl SphericalTileRig {
             })
             .collect();
 
-        WarpMap::new(dst_w, dst_h, data)
+        WarpMap::new(dst_w, dst_h, data).expect("one (x, y) pair per pixel")
     }
 }
 

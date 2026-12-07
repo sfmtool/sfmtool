@@ -1183,7 +1183,10 @@ fn level_from_tiles(
             data[to..to + span].copy_from_slice(&tile.pixels.data()[from..from + span]);
         }
     }
-    Ok(Arc::new(ImageU8::new(width, height, channels, data)))
+    Ok(Arc::new(
+        ImageU8::new(width, height, channels, data)
+            .expect("the data holds one byte per channel of every pixel"),
+    ))
 }
 
 /// Level `level` of `source`'s photograph, whose layout is `layout`, for the

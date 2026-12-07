@@ -46,7 +46,7 @@ fn make_image(w: u32, h: u32, f: impl Fn(f64, f64) -> f64) -> ImageU8 {
             data[(row * w + col) as usize] = v.round().clamp(0.0, 255.0) as u8;
         }
     }
-    ImageU8::new(w, h, 1, data)
+    ImageU8::new(w, h, 1, data).unwrap()
 }
 
 fn pyramid(img: &ImageU8) -> ImageU8Pyramid {

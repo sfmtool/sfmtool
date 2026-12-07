@@ -186,7 +186,9 @@ fn gather_stack(
         for c in 0..channels {
             let base = (vk * channels + c) * n;
             for (ki, &p) in ctx.pixels.iter().enumerate() {
-                raw[base + ki] = img.get_pixel((p % r) as u32, (p / r) as u32, c as u32) as f32;
+                raw[base + ki] = img
+                    .get_pixel((p % r) as u32, (p / r) as u32, c as u32)
+                    .expect("the pixel is inside the tile") as f32;
             }
         }
     }

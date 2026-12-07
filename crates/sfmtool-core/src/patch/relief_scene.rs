@@ -94,7 +94,7 @@ pub(in crate::patch) fn render_relief(c: [f64; 3]) -> ImageU8 {
             data.push(texture(x, y).clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8::new(IMG_W, IMG_H, 1, data)
+    ImageU8::new(IMG_W, IMG_H, 1, data).expect("the data holds one byte per channel of every pixel")
 }
 
 /// [`relief`] at the `RES × RES` texel centres, as height codes, every texel

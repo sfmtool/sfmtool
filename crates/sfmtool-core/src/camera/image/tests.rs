@@ -10,41 +10,41 @@ use super::*;
 #[test]
 fn test_image_u8_construction_and_pixel_access() {
     let data = vec![10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
-    let img = ImageU8::new(2, 2, 3, data);
+    let img = ImageU8::new(2, 2, 3, data).unwrap();
 
     assert_eq!(img.width(), 2);
     assert_eq!(img.height(), 2);
     assert_eq!(img.channels(), 3);
 
     // Top-left pixel: (10, 20, 30)
-    assert_eq!(img.get_pixel(0, 0, 0), 10);
-    assert_eq!(img.get_pixel(0, 0, 1), 20);
-    assert_eq!(img.get_pixel(0, 0, 2), 30);
+    assert_eq!(img.get_pixel(0, 0, 0).unwrap(), 10);
+    assert_eq!(img.get_pixel(0, 0, 1).unwrap(), 20);
+    assert_eq!(img.get_pixel(0, 0, 2).unwrap(), 30);
 
     // Top-right pixel: (40, 50, 60)
-    assert_eq!(img.get_pixel(1, 0, 0), 40);
-    assert_eq!(img.get_pixel(1, 0, 1), 50);
-    assert_eq!(img.get_pixel(1, 0, 2), 60);
+    assert_eq!(img.get_pixel(1, 0, 0).unwrap(), 40);
+    assert_eq!(img.get_pixel(1, 0, 1).unwrap(), 50);
+    assert_eq!(img.get_pixel(1, 0, 2).unwrap(), 60);
 
     // Bottom-left pixel: (70, 80, 90)
-    assert_eq!(img.get_pixel(0, 1, 0), 70);
-    assert_eq!(img.get_pixel(0, 1, 1), 80);
-    assert_eq!(img.get_pixel(0, 1, 2), 90);
+    assert_eq!(img.get_pixel(0, 1, 0).unwrap(), 70);
+    assert_eq!(img.get_pixel(0, 1, 1).unwrap(), 80);
+    assert_eq!(img.get_pixel(0, 1, 2).unwrap(), 90);
 
     // Bottom-right pixel: (100, 110, 120)
-    assert_eq!(img.get_pixel(1, 1, 0), 100);
-    assert_eq!(img.get_pixel(1, 1, 1), 110);
-    assert_eq!(img.get_pixel(1, 1, 2), 120);
+    assert_eq!(img.get_pixel(1, 1, 0).unwrap(), 100);
+    assert_eq!(img.get_pixel(1, 1, 1).unwrap(), 110);
+    assert_eq!(img.get_pixel(1, 1, 2).unwrap(), 120);
 }
 
 #[test]
 fn test_image_u8_single_channel() {
     let data = vec![0, 64, 128, 255];
-    let img = ImageU8::new(2, 2, 1, data);
-    assert_eq!(img.get_pixel(0, 0, 0), 0);
-    assert_eq!(img.get_pixel(1, 0, 0), 64);
-    assert_eq!(img.get_pixel(0, 1, 0), 128);
-    assert_eq!(img.get_pixel(1, 1, 0), 255);
+    let img = ImageU8::new(2, 2, 1, data).unwrap();
+    assert_eq!(img.get_pixel(0, 0, 0).unwrap(), 0);
+    assert_eq!(img.get_pixel(1, 0, 0).unwrap(), 64);
+    assert_eq!(img.get_pixel(0, 1, 0).unwrap(), 128);
+    assert_eq!(img.get_pixel(1, 1, 0).unwrap(), 255);
 }
 
 #[test]
@@ -58,16 +58,10 @@ fn test_image_u8_from_channels() {
 }
 
 #[test]
-#[should_panic(expected = "data length")]
-fn test_image_u8_wrong_data_length_panics() {
-    ImageU8::new(2, 2, 3, vec![0; 10]);
-}
-
-#[test]
 fn test_image_u8_data_mut() {
     let mut img = ImageU8::from_channels(2, 2, 1);
     img.data_mut()[0] = 42;
-    assert_eq!(img.get_pixel(0, 0, 0), 42);
+    assert_eq!(img.get_pixel(0, 0, 0).unwrap(), 42);
 }
 
 // -----------------------------------------------------------------------
@@ -84,19 +78,19 @@ fn test_downsample_2x_single_channel() {
             90, 100, 110, 120,
             130, 140, 150, 160,
         ];
-    let img = ImageU8::new(4, 4, 1, data);
+    let img = ImageU8::new(4, 4, 1, data).unwrap();
     let down = img.downsample_2x();
     assert_eq!(down.width(), 2);
     assert_eq!(down.height(), 2);
 
     // Top-left block average: (10+20+50+60)/4 = 35
-    assert_eq!(down.get_pixel(0, 0, 0), 35);
+    assert_eq!(down.get_pixel(0, 0, 0).unwrap(), 35);
     // Top-right block: (30+40+70+80)/4 = 55
-    assert_eq!(down.get_pixel(1, 0, 0), 55);
+    assert_eq!(down.get_pixel(1, 0, 0).unwrap(), 55);
     // Bottom-left block: (90+100+130+140)/4 = 115
-    assert_eq!(down.get_pixel(0, 1, 0), 115);
+    assert_eq!(down.get_pixel(0, 1, 0).unwrap(), 115);
     // Bottom-right block: (110+120+150+160)/4 = 135
-    assert_eq!(down.get_pixel(1, 1, 0), 135);
+    assert_eq!(down.get_pixel(1, 1, 0).unwrap(), 135);
 }
 
 #[test]
@@ -107,17 +101,17 @@ fn test_downsample_2x_rgb() {
             10, 20, 30,   40, 50, 60,
             70, 80, 90,  100, 110, 120,
         ];
-    let img = ImageU8::new(2, 2, 3, data);
+    let img = ImageU8::new(2, 2, 3, data).unwrap();
     let down = img.downsample_2x();
     assert_eq!(down.width(), 1);
     assert_eq!(down.height(), 1);
 
     // R: (10+40+70+100)/4 = 55
-    assert_eq!(down.get_pixel(0, 0, 0), 55);
+    assert_eq!(down.get_pixel(0, 0, 0).unwrap(), 55);
     // G: (20+50+80+110)/4 = 65
-    assert_eq!(down.get_pixel(0, 0, 1), 65);
+    assert_eq!(down.get_pixel(0, 0, 1).unwrap(), 65);
     // B: (30+60+90+120)/4 = 75
-    assert_eq!(down.get_pixel(0, 0, 2), 75);
+    assert_eq!(down.get_pixel(0, 0, 2).unwrap(), 75);
 }
 
 // -----------------------------------------------------------------------
@@ -166,9 +160,9 @@ fn test_pyramid_from_image_matches_build() {
     let data: Vec<u8> = (0..(w * h * 3))
         .map(|i| ((i * 37 + (i / 7) * 11) % 251) as u8)
         .collect();
-    let img = ImageU8::new(w, h, 3, data.clone());
+    let img = ImageU8::new(w, h, 3, data.clone()).unwrap();
     let built = ImageU8Pyramid::build(&img, 5);
-    let owned = ImageU8Pyramid::from_image(ImageU8::new(w, h, 3, data), 5);
+    let owned = ImageU8Pyramid::from_image(ImageU8::new(w, h, 3, data).unwrap(), 5);
     assert_eq!(built.num_levels(), owned.num_levels());
     for i in 0..built.num_levels() {
         assert_eq!(built.level(i).width(), owned.level(i).width());
@@ -305,7 +299,7 @@ fn gradient(width: u32, height: u32, channels: u32) -> ImageU8 {
     let data = (0..width * height * channels)
         .map(|i| ((i * 37 + i / channels * 11) % 256) as u8)
         .collect();
-    ImageU8::new(width, height, channels, data)
+    ImageU8::new(width, height, channels, data).unwrap()
 }
 
 #[test]
@@ -337,7 +331,7 @@ fn write_jpeg_is_close_and_its_quality_sets_its_size() {
     let data = (0..h)
         .flat_map(|y| (0..w).flat_map(move |x| [(x * 4) as u8, (y * 5) as u8, 128]))
         .collect();
-    let image = ImageU8::new(w, h, 3, data);
+    let image = ImageU8::new(w, h, 3, data).unwrap();
 
     let q95 = dir.path().join("q95.jpg");
     let q30 = dir.path().join("q30.JPEG");
@@ -422,9 +416,9 @@ fn write_refuses_what_it_cannot_encode_and_leaves_no_file() {
         Err(::image::ImageError::Parameter(_))
     ));
 
-    let empty = ImageU8::new(0, 4, 3, Vec::new());
-    let two_channels = ImageU8::new(2, 2, 2, vec![0; 8]);
-    let too_wide = ImageU8::new(65536, 1, 1, vec![0; 65536]);
+    let empty = ImageU8::new(0, 4, 3, Vec::new()).unwrap();
+    let two_channels = ImageU8::new(2, 2, 2, vec![0; 8]).unwrap();
+    let too_wide = ImageU8::new(65536, 1, 1, vec![0; 65536]).unwrap();
     for (image, name) in [
         (&empty, "empty.png"),
         (&two_channels, "two.png"),
@@ -495,7 +489,7 @@ fn write_jpeg_subsamples_chroma_420_and_decodes_cleanly() {
     let data = (0..h)
         .flat_map(|y| (0..w).flat_map(move |x| [200, (x * 6) as u8, (y * 10) as u8]))
         .collect();
-    let image = ImageU8::new(w, h, 3, data);
+    let image = ImageU8::new(w, h, 3, data).unwrap();
     let path = dir.path().join("rgb.jpg");
     image.write(&path, DEFAULT_JPEG_QUALITY).unwrap();
 
@@ -946,6 +940,7 @@ fn read_applies_the_decoded_size_limit_to_a_png() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("small.png");
     ImageU8::new(64, 64, 3, smooth_rgb(64, 64))
+        .unwrap()
         .write(&path, DEFAULT_JPEG_QUALITY)
         .unwrap();
     let small = std::fs::read(&path).unwrap();
@@ -1224,4 +1219,40 @@ fn header_reads_agree_with_the_reader_on_jpegs_zune_cannot_read() {
     }
     assert_eq!(image_dimensions(&lossless).unwrap(), (12, 5));
     assert_eq!(image_dimensions(&scans).unwrap(), (37, 23));
+}
+
+#[test]
+fn new_refuses_data_of_another_length() {
+    assert_eq!(
+        ImageU8::new(3, 2, 3, vec![0; 17]).err(),
+        Some(ImageU8Error::DataLength {
+            width: 3,
+            height: 2,
+            channels: 3,
+            len: 17,
+        })
+    );
+    // A dimension product past `usize` is refused, not wrapped round.
+    assert!(ImageU8::new(u32::MAX, u32::MAX, 4, Vec::new()).is_err());
+    let image = ImageU8::new(3, 2, 3, vec![0; 18]).expect("the length fits");
+    assert_eq!((image.width(), image.height(), image.channels()), (3, 2, 3));
+}
+
+#[test]
+fn get_pixel_answers_none_past_the_image() {
+    // 3 x 2, two channels: pixel (col, row) channel c holds 10 * (row * 3 + col) + c.
+    let data = (0..6u8).flat_map(|p| [10 * p, 10 * p + 1]).collect();
+    let image = ImageU8::new(3, 2, 2, data).expect("12 bytes");
+    assert_eq!(image.get_pixel(2, 1, 1), Some(51));
+    assert_eq!(image.get_pixel(0, 1, 0), Some(30));
+    // Past the width, which a plain index would read as the next row's pixel.
+    assert_eq!(image.get_pixel(3, 0, 0), None);
+    assert_eq!(image.get_pixel(0, 2, 0), None);
+    assert_eq!(image.get_pixel(0, 0, 2), None);
+
+    let mut grad = ImageF32WithGrad::empty();
+    grad.resize(3, 2, 1);
+    assert_eq!(grad.get_pixel_with_grad(2, 1, 0), Some((0.0, 0.0, 0.0)));
+    assert_eq!(grad.get_pixel_with_grad(3, 0, 0), None);
+    assert_eq!(grad.get_pixel_with_grad(0, 0, 1), None);
 }

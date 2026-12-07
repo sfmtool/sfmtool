@@ -23,12 +23,12 @@ use sfmtool_core::bench::{
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::ImageKeypoints;
-use sfmtool_core::progress::Progress;
 
 use super::{read_keypoints, views_of, PyEditableTrack};
 use crate::fileio::matches_file::PyMatchesFile;
 use crate::helpers::PhotographFailure;
 use crate::patches::views::{resolve_pyramids, PosedViews};
+use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::PyEditedReconstruction;
 use crate::spatial::kdf::PyLazyKdForest;
 
@@ -207,6 +207,13 @@ fn set_option(
 ///         ``clusters``, ``transfer``, ``sweep`` or ``constellation`` and the
 ///         field named as in the Rust options struct, e.g.
 ///         ``{"finish.min_in_views": 2}``. An unknown key is an error.
+///     progress: A :class:`sfmtool.progress.Progress` that receives one
+///         phase per member tried, named as in ``members``; the result is the
+///         same either way. Cancelling it stops the query, inside the
+///         member's reads, fits and searches too. The query runs with the GIL
+///         released, and Ctrl+C, or an exception ``on_event`` raises, stops it
+///         at the next event reported from the calling thread, at the latest
+///         as the member running ends, and is raised from it.
 ///
 /// Returns:
 ///     ``(EditableTrack, report)``. The track is evaluated and its observation
@@ -219,9 +226,12 @@ fn set_option(
 ///     TrackAtPixelError: a ``ValueError`` with ``stage``, ``reason`` and
 ///         ``diagnostics``. ``stage`` is ``"cascade"`` when every member
 ///         refused, and ``diagnostics["refusals"]`` then holds each one.
+///     InterruptedError: when ``progress`` was cancelled.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (edited, images, sources, image, pixel, *, members = None, options = None))]
+#[pyo3(signature = (
+    edited, images, sources, image, pixel, *, members = None, options = None, progress = None
+))]
 pub(super) fn build_track_at_pixel(
     py: Python<'_>,
     edited: &PyEditedReconstruction,
@@ -231,6 +241,7 @@ pub(super) fn build_track_at_pixel(
     pixel: [f64; 2],
     members: Option<Vec<String>>,
     options: Option<&Bound<'_, PyDict>>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let overrides = options;
     let mut options = TrackAtPixelOptions::default();
@@ -257,7 +268,8 @@ pub(super) fn build_track_at_pixel(
         }),
         clusters: Some(&sources.clusters),
     };
-    let result = py.detach(|| {
+    // The query reports its member phases from the calling thread.
+    let result = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
         core_build_track_at_pixel(
             &edited.inner,
             &views,
@@ -266,9 +278,9 @@ pub(super) fn build_track_at_pixel(
             image,
             pixel,
             &options,
-            &Progress::none(),
+            progress,
         )
-    });
+    })?;
     match result {
         Ok((track, report)) => {
             let d = PyDict::new(py);
@@ -289,6 +301,9 @@ pub(super) fn build_track_at_pixel(
 
 /// The Python exception for a core refusal, with its attributes set.
 fn to_py_error(py: Python<'_>, e: &CoreError) -> PyErr {
+    if matches!(e, CoreError::Cancelled) {
+        return pyo3::exceptions::PyInterruptedError::new_err(e.to_string());
+    }
     if e.photograph().is_some() {
         return pyo3::exceptions::PyRuntimeError::new_err(e.to_string());
     }

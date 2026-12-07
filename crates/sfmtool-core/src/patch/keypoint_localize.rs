@@ -449,7 +449,9 @@ fn render_context(
         for row in 0..context_res {
             for col in 0..context_res {
                 for (ch, slot) in sums.iter_mut().enumerate() {
-                    *slot += img.get_pixel(col, row, ch as u32) as f64;
+                    *slot += img
+                        .get_pixel(col, row, ch as u32)
+                        .expect("the pixel is inside the tile") as f64;
                 }
             }
         }
@@ -471,7 +473,9 @@ fn render_context(
                 all_valid &= v;
                 invalid_plane[row_off] = if v { 0.0 } else { 1.0 };
                 for ch in 0..channels {
-                    let p = img.get_pixel(col, row, ch as u32) as f32;
+                    let p = img
+                        .get_pixel(col, row, ch as u32)
+                        .expect("the pixel is inside the tile") as f32;
                     planes[ch][row_off] = p - means[ch];
                 }
             }

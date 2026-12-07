@@ -378,9 +378,14 @@ pub(crate) fn render_prepared(
     map: &WarpMap,
     sampler: Sampler,
 ) -> ImageU8 {
+    // The callers computed the SVD the sampler reads, and the cap is a
+    // constant above 0, so neither remap can refuse.
+    const PREPARED: &str = "the map was prepared for the sampler";
     match sampler {
-        Sampler::Anisotropic => remap_aniso_with_pyramid(pyramid, map, MAX_ANISOTROPY),
-        Sampler::BilinearMip => remap_bilinear_mip(pyramid, map),
+        Sampler::Anisotropic => {
+            remap_aniso_with_pyramid(pyramid, map, MAX_ANISOTROPY).expect(PREPARED)
+        }
+        Sampler::BilinearMip => remap_bilinear_mip(pyramid, map).expect(PREPARED),
         Sampler::Bilinear => remap_bilinear_held(&HeldLevel::of(pyramid, 0), map),
     }
 }
@@ -424,9 +429,16 @@ pub(crate) fn render_with_grad_prepared(
     sampler: Sampler,
     out: &mut ImageF32WithGrad,
 ) {
+    // `prepare_for_grad` computed the SVD the sampler reads, and the cap is a
+    // constant above 0, so neither remap can refuse.
+    const PREPARED: &str = "prepare_for_grad prepared the map";
     match sampler {
-        Sampler::Anisotropic => remap_aniso_with_grad_into(pyramid, map, MAX_ANISOTROPY, out),
-        Sampler::BilinearMip => remap_bilinear_mip_with_grad_into(pyramid, map, out),
+        Sampler::Anisotropic => {
+            remap_aniso_with_grad_into(pyramid, map, MAX_ANISOTROPY, out).expect(PREPARED)
+        }
+        Sampler::BilinearMip => {
+            remap_bilinear_mip_with_grad_into(pyramid, map, out).expect(PREPARED)
+        }
         Sampler::Bilinear => {
             remap_bilinear_with_grad_held_into(&HeldLevel::of(pyramid, 0), map, out)
         }

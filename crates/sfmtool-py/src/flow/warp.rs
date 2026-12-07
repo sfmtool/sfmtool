@@ -218,7 +218,8 @@ impl PyWarpMap {
             }
         }
         Ok(Self {
-            inner: WarpMap::new(w as u32, h as u32, data),
+            inner: WarpMap::new(w as u32, h as u32, data)
+                .map_err(|e| PyValueError::new_err(e.to_string()))?,
         })
     }
 
@@ -345,10 +346,14 @@ impl PyWarpMap {
     ///
     /// Args:
     ///     image: Input image as HxWxC or HxW numpy uint8 array.
-    ///     max_anisotropy: Maximum samples along the major axis (default 16).
+    ///     max_anisotropy: Maximum samples along the major axis (default 16),
+    ///         at least 1.
     ///
     /// Returns:
     ///     Warped image as numpy uint8 array.
+    ///
+    /// Raises:
+    ///     ValueError: ``max_anisotropy`` is 0.
     #[pyo3(signature = (image, max_anisotropy = 16))]
     fn remap_aniso<'py>(
         &mut self,
@@ -360,7 +365,8 @@ impl PyWarpMap {
         if !self.inner.has_svd() {
             self.inner.compute_svd();
         }
-        let result = remap_aniso(&src, &self.inner, max_anisotropy);
+        let result = remap_aniso(&src, &self.inner, max_anisotropy)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         image_u8_to_pyobject(py, &result)
     }
 }
@@ -414,10 +420,14 @@ impl PyImagePyramid {
     ///
     /// Args:
     ///     warp_map: The WarpMap to resample through.
-    ///     max_anisotropy: Maximum samples along the major axis (default 16).
+    ///     max_anisotropy: Maximum samples along the major axis (default 16),
+    ///         at least 1.
     ///
     /// Returns:
     ///     Warped image as numpy uint8 array.
+    ///
+    /// Raises:
+    ///     ValueError: ``max_anisotropy`` is 0.
     #[pyo3(signature = (warp_map, max_anisotropy = 16))]
     fn remap_aniso<'py>(
         &self,
@@ -428,7 +438,8 @@ impl PyImagePyramid {
         if !warp_map.inner.has_svd() {
             warp_map.inner.compute_svd();
         }
-        let result = remap_aniso_with_pyramid(&self.inner, &warp_map.inner, max_anisotropy);
+        let result = remap_aniso_with_pyramid(&self.inner, &warp_map.inner, max_anisotropy)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         image_u8_to_pyobject(py, &result)
     }
 }
@@ -445,13 +456,13 @@ pub(crate) fn extract_image_u8(obj: &Bound<'_, pyo3::types::PyAny>) -> PyResult<
             )));
         }
         let data: Vec<u8> = to_contiguous!(arr).into_owned();
-        return Ok(ImageU8::new(w, h, c, data));
+        return ImageU8::new(w, h, c, data).map_err(|e| PyValueError::new_err(e.to_string()));
     }
     if let Ok(arr) = obj.extract::<numpy::PyReadonlyArray2<'_, u8>>() {
         let shape = arr.shape();
         let (h, w) = (shape[0] as u32, shape[1] as u32);
         let data: Vec<u8> = to_contiguous!(arr).into_owned();
-        return Ok(ImageU8::new(w, h, 1, data));
+        return ImageU8::new(w, h, 1, data).map_err(|e| PyValueError::new_err(e.to_string()));
     }
     Err(pyo3::exceptions::PyTypeError::new_err(
         "image must be a 2D (HxW) or 3D (HxWxC) numpy uint8 array",

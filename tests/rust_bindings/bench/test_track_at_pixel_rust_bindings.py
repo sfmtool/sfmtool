@@ -16,6 +16,7 @@ import pytest
 
 from sfmtool import bench
 from sfmtool.fileio import MatchesFile
+from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import EditedReconstruction
 
 from .test_bench_rust_bindings import (  # noqa: F401 (fixtures)
@@ -77,6 +78,88 @@ def test_a_held_out_point_is_rebuilt_on_its_pixel(
         for o in track.observations
         if o["verdict"] == "in"
     )
+
+
+def test_a_progress_records_one_phase_per_member_tried(
+    embedded,  # noqa: F811
+    images,  # noqa: F811
+    sources,
+    long_track_point,  # noqa: F811
+):
+    record = EditedReconstruction(embedded).point(long_track_point)
+    image = int(record["image_indexes"][0])
+    pixel = tuple(float(v) for v in record["keypoints_xy"][0])
+    progress = Progress()
+
+    _, report = bench.build_track_at_pixel(
+        held_out(embedded, long_track_point),
+        images,
+        sources,
+        image,
+        pixel,
+        progress=progress,
+    )
+
+    # Each member refused, then the one that built the track, in the order
+    # tried, each a phase at the top of the caller's progress.
+    tried = [r["member"] for r in report["refusals"]] + [report["member"]]
+    phases = progress.collected().phases()
+    assert [p.name for p in phases if p.depth == 0] == tried
+
+
+def test_a_cancelled_progress_stops_the_query(
+    embedded,  # noqa: F811
+    images,  # noqa: F811
+    sources,
+    long_track_point,  # noqa: F811
+):
+    record = EditedReconstruction(embedded).point(long_track_point)
+    image = int(record["image_indexes"][0])
+    pixel = tuple(float(v) for v in record["keypoints_xy"][0])
+    progress = Progress()
+    progress.cancel()
+    with pytest.raises(InterruptedError):
+        bench.build_track_at_pixel(
+            held_out(embedded, long_track_point),
+            images,
+            sources,
+            image,
+            pixel,
+            progress=progress,
+        )
+    assert progress.collected().phases() == []
+
+
+def test_a_cancel_while_the_query_runs_raises_interrupted_error(
+    embedded,  # noqa: F811
+    images,  # noqa: F811
+    sources,
+    long_track_point,  # noqa: F811
+):
+    """A cancel from ``on_event`` as the first member's phase opens reaches the
+    query while it runs, which answers ``Cancelled``, raised as
+    ``InterruptedError`` rather than a ``TrackAtPixelError``."""
+    record = EditedReconstruction(embedded).point(long_track_point)
+    image = int(record["image_indexes"][0])
+    pixel = tuple(float(v) for v in record["keypoints_xy"][0])
+    progress = None
+
+    def on_event(event):
+        if isinstance(event, Event.Enter):
+            progress.cancel()
+
+    progress = Progress(on_event=on_event)
+    with pytest.raises(InterruptedError):
+        bench.build_track_at_pixel(
+            held_out(embedded, long_track_point),
+            images,
+            sources,
+            image,
+            pixel,
+            progress=progress,
+        )
+    assert progress.is_cancelled
+    assert len(progress.collected().phases()) >= 1
 
 
 def test_a_refusal_carries_its_stage_reason_and_what_was_measured(

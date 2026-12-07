@@ -115,7 +115,8 @@ fn whole_pyramid_tiles(
             level.height(),
             level.channels(),
             level.data().to_vec(),
-        );
+        )
+        .unwrap();
         src = std::sync::Arc::new(ImageU8Pyramid::from_image(copy, 1));
     }
     let site = crate::bench::observation_site(row).expect("a site");
@@ -371,7 +372,7 @@ fn cache_hashed_photographs(state: &AppState, id: ReconId) {
         let data = (0..w * h * 3)
             .map(|i: u32| (i.wrapping_add(seed).wrapping_mul(2_654_435_761) >> 13) as u8)
             .collect();
-        state.insert_photograph(id, image, ImageU8::new(w, h, 3, data));
+        state.insert_photograph(id, image, ImageU8::new(w, h, 3, data).unwrap());
     }
 }
 
