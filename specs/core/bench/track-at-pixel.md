@@ -431,8 +431,8 @@ depth through the mean focal length.
 rotation matrix and translation it caches once per view, normalizes the ray
 before `ray_to_pixel`, takes a perspective point as behind the camera when
 `−z ≤ 1e-12` rather than `z ≥ 0`, and its `project_homogeneous` returns `None`
-for a zero-length ray or a non-finite pixel. Its results were measured under those rules, so it stays
-separate.
+for a zero-length ray or a non-finite pixel. Its results were measured under
+those rules, so it stays separate.
 
 **Order is part of the behaviour.** Candidates are compared with a strict
 `score > best`, cluster members sharing an image with a strict `z > best`, and

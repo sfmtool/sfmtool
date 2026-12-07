@@ -272,8 +272,8 @@ results. `from_patch` projects its grid serially in every case.
 For fisheye undistortion, pixels near the image boundary may map to very large
 image-plane coordinates (approaching infinity at 90° incidence). `project(x, y)`
 takes canonical image-plane coordinates `x = X/(−Z)`, `y = Y/(−Z)`, and
-`|(x, y)|` is `tan(theta)` — infinite at 90° and undefined beyond. Similarly, `unproject` returns image-plane coords
-that blow up for wide-angle fisheye.
+`|(x, y)|` is `tan(theta)` — infinite at 90° and undefined beyond. Similarly,
+`unproject` returns image-plane coords that blow up for wide-angle fisheye.
 
 `pixel_to_ray` avoids this in the inverse direction: it recovers the incidence
 angle `theta` directly and builds a canonical unit ray as
@@ -1012,8 +1012,8 @@ refinement the code no longer has (1.00 and 1.02 on the gallery sculpture,
 1.03 on the badlands). The times of one batch spread by 2–42% over its five
 runs, by 30% or more for the gallery sculpture's localizer and that normal
 refinement in one run each, its fuse in the second run and the badlands'
-normal refinement under the rule. The fuse's 0.82 therefore says only that the two samplers are close
-there, since both do the same evaluations and renders per point. Run one after another on one
+normal refinement under the rule. The fuse's 0.82 therefore says only that the
+two samplers are close there, since both do the same evaluations and renders per point. Run one after another on one
 thread, view selection over the gallery sculpture takes 3.93 s and 4.11 s
 under `BilinearMip` and 4.18 s and 4.24 s under the rule (best of five, two
 runs; spread 8–21% within a run, since that thread was not held to one kind
