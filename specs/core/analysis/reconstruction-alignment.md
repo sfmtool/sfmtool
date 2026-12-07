@@ -387,9 +387,9 @@ correspondence comes from tracks seen in that image, placed on the other's
 patches in both directions. A similarity is then fixed by the one camera's
 rays, which place each correspondence across the line of sight, and the
 patches' depths along them, which fix the scale; it is well posed when the
-places on each side do not lie on one line, nor within a few of their own
-uncertainties of one, as for any set of correspondences, and the fit refuses
-otherwise (below).
+places on each side do not lie on one line, nor so close to one that their
+spread across it is only their noise, as for any set of correspondences, and
+the fit refuses otherwise (below).
 
 **The two signals.** `residual_ratio` is, over the two directions, the larger
 of a direction's median RMS angle divided by the larger of the two
@@ -486,17 +486,27 @@ either side that lie on one line (`Collinear`), and a set in
 which every sample lies on a line (`NoSample`). Each sentence names the reason.
 
 A side's `n` places count as on one line when their second principal spread
-is under `10⁻⁹` of the largest, or when their RMS distance `d` from their
-best-fitting line satisfies `d·√n < COLLINEAR_SIGMAS · σ` (3 times their
-median σ). An exact line leaves the rotation about it free. Near one, the
-places' spread across it fixes that rotation to within about `σ / (d·√n)`
-radians, and the bar refuses a set that fixes it no better than a third of a
-radian. Fifty places on a line 100 long and 0.005 wide, with σ 0.01, fix it
-to within about a radian. The factor is a judgement. Counting `√n` matters for the places a
-track seen in one shared image gives: their σ is their depth uncertainty along
-one ray, often large, while their lateral placement is precise, and the 31
-correspondences of the bull's one-image pair pass while their raw spread is
-within 3σ of a line.
+is under `10⁻⁹` of the largest, or when they do not stand out from one beyond
+their own noise. With `dᵢ` each place's distance from the places'
+best-fitting line and `σᵢ` its 1-σ length, `χ² = Σ dᵢ²/σᵢ²` is about `2n`,
+with a standard deviation of about `2√n`, when the places lie on a line and
+only their noise spreads them across it (noise in the two directions across
+the line); what they hold beyond that, `χ² − 2n`, fixes the rotation about the
+line to within about `1/√(χ² − 2n)` radians. The side is refused when
+
+```
+χ² < 2n + 2·k·√n + k²,   k = COLLINEAR_SIGMAS = 3
+```
+
+that is, unless its spread across the line exceeds pure noise by three of that
+noise's standard deviations and what remains fixes the rotation to a third of
+a radian. The factor is a judgement. The test reads each place's own σ, and
+it holds only as far as those σ describe the places' noise: a σ larger than a
+place's real noise across the line, as the depth uncertainty of a place on a
+patch is, makes the test stricter, and a σ smaller than it makes the test
+pass a line it should refuse. The correspondences of the bull's one-image
+pair, 31 of them, read `χ²` of 2,041.5 and 6,612.5 on their two sides against a
+bar of 104; full-overlap pairs read in the millions.
 
 ## Warnings on a point fit
 
@@ -651,7 +661,9 @@ fit of the swapped correspondences in eight other orders being the inverse too,
 on a set fitted equally well by two transforms, where the least-median stage's
 start decides which one the fit lands on; residuals within one pixel of noise
 never being called outliers, however tightly the rest fit; a line 0.005 wide
-with σ 0.01 refused as collinear and the same line 2 wide fitted; a rigid fit;
+with σ 0.01 refused as collinear and the same line 2 wide fitted; lines 10⁻⁵
+to 10⁻³ wide whose 20 to 200 places carry noise of their declared σ on both
+sides refused; a rigid fit;
 three correspondences being enough; and each refusal.
 
 `analysis/alignment/cross_triangulation/tests.rs` covers each correspondence

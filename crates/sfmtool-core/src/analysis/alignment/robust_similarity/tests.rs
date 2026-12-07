@@ -409,3 +409,37 @@ fn a_line_only_a_few_uncertainties_wide_is_refused() {
     let fit = fit_robust_similarity(&wide, true).expect("a fit");
     assert!(worst_landing(&fit.transform, &probes()) < 1e-6);
 }
+
+#[test]
+fn a_noisy_line_is_refused_however_many_places_it_has() {
+    // Places on a line 100 long and 10⁻⁵ to 10⁻³ wide, each coordinate on
+    // both sides moved by noise of standard deviation σ = 0.01, the σ they
+    // declare. Their spread across the line is the noise, which fixes the
+    // rotation about it at random however many places there are.
+    let t = truth();
+    let sigma = 0.01;
+    let spread = sigma * 3f64.sqrt(); // a uniform noise of standard deviation σ
+    for (count, width, seed) in [(200, 1e-3, 21), (50, 1e-4, 22), (20, 1e-5, 23)] {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let c: Vec<_> = (0..count)
+            .map(|_| {
+                let a = Point3::new(
+                    rng.random_range(-50.0..50.0),
+                    rng.random_range(-width / 2.0..width / 2.0),
+                    rng.random_range(-width / 2.0..width / 2.0),
+                );
+                WeightedCorrespondence {
+                    source: a + noise(&mut rng, spread),
+                    target: t.apply_to_point(&a) + noise(&mut rng, spread * t.scale),
+                    source_sigma: sigma,
+                    target_sigma: sigma * t.scale,
+                }
+            })
+            .collect();
+        assert_eq!(
+            fit_robust_similarity(&c, true).unwrap_err(),
+            RobustFitError::Collinear { count },
+            "{count} places on a line {width} wide"
+        );
+    }
+}

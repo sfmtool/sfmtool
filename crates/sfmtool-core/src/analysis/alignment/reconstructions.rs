@@ -143,8 +143,9 @@ pub struct AlignFit {
     pub images: ImagePairing,
 }
 
-/// A sign that the two reconstructions do not agree up to a similarity, so
-/// that a point fit, though it succeeded, may describe only part of them.
+/// A sign that the two reconstructions do not agree up to a similarity, as
+/// when part of one is placed wrongly or its poses have not converged, so that
+/// a point fit, though it succeeded, may describe only part of them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AlignWarning {
     /// The tracks triangulated through the other reconstruction's cameras miss
