@@ -230,9 +230,13 @@ def test_one_collected_holds_one_moment_while_a_call_runs():
         running.set()
         try:
             while not stop.is_set():
-                # A poller that spun would hold the collector's lock most of
-                # the time and slow the call it watches.
-                time.sleep(0.0002)
+                # Give up the GIL and the rest of the time slice between
+                # readings. A poller that spun would hold the collector's
+                # lock most of the time and slow the call it watches; one
+                # that slept for a set time would, on Windows, sleep a whole
+                # timer tick (up to about 15 ms) and could take only one
+                # reading while the call runs.
+                time.sleep(0)
                 collected = progress.collected()
                 count = collected.count()
                 if count is None:
