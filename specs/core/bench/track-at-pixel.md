@@ -236,7 +236,7 @@ the higher ZNCC wins, and a member with no ZNCC counts as `1`. A carried pixel
 must land 2 px inside the frame. Where the queried member's shape is degenerate,
 or the pixel is more than `max_offset_in_scales` of that member's scale
 `sqrt(|det S|)` from it, the cluster carries the pixel nowhere and is recorded as
-tried with that error. The patch half-width is `radius_in_scales` of the queried
+tried with the error that no kept member in another image carries it. The patch half-width is `radius_in_scales` of the queried
 member's scale, clipped to `[min_radius_px, max_radius_px]`.
 
 **Transfer** (stages `neighbourhood`, `transfer`). The observations within
@@ -260,7 +260,8 @@ nearest points give a plane: through their distance-weighted centroid, with
 their distance-weighted mean normal turned to face the camera. The pixel's ray
 meets the plane at the hypothesis; where the ray meets the plane at a cosine of
 at most 0.15, the hypothesis is the point on the ray at the centroid's distance
-from the camera centre. The hypothesis is projected into every other photograph where it lands 2 px inside the frame, faces the camera within
+from the camera centre. The hypothesis is projected into every other
+photograph where it lands 2 px inside the frame, faces the camera within
 `max_view_angle_deg`, and is not behind the reconstruction's own surface (the
 observations within 12 px of the projection do not sit, at their median depth,
 nearer than 0.93 of the hypothesis's depth). The `seed_views` most nearly face-on

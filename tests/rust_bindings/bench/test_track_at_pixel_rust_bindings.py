@@ -370,8 +370,20 @@ def test_transfer_radius_options_change_the_size_its_candidates_are_fitted_at(
     pixel = tuple(float(v) for v in record["keypoints_xy"][0])
     edited = held_out(embedded, long_track_point)
 
+    # The candidates are scored before the finish, so the finish's steps are
+    # turned off, and each candidate is fitted with no anchored refit; the
+    # patch size changes the scores either way.
+    cheap = {
+        "finish.normal_prior": False,
+        "finish.geometry_search": False,
+        "finish.clean": False,
+        "finish.anchor_refits": 0,
+    }
+
     def scores(**options):
-        d = member_stages(edited, images, sources, image, pixel, "transfer", options)
+        d = member_stages(
+            edited, images, sources, image, pixel, "transfer", {**cheap, **options}
+        )
         found = [c["score"] for c in d["tried"]]
         assert found
         return found
