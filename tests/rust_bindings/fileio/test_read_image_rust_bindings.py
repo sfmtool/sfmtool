@@ -149,7 +149,7 @@ def test_a_jpeg_with_one_scan_per_component_reads_as_opencv_reads_it(tmp_path):
 
 def test_a_missing_file_raises_file_not_found_naming_the_path(tmp_path):
     missing = tmp_path / "missing.jpg"
-    for reader in (read_image_rgb, read_image_rgba, image_has_alpha):
+    for reader in (read_image_rgb, read_image_rgba, image_has_alpha, image_dimensions):
         with pytest.raises(FileNotFoundError, match="missing.jpg"):
             reader(missing)
 
@@ -157,6 +157,6 @@ def test_a_missing_file_raises_file_not_found_naming_the_path(tmp_path):
 def test_an_undecodable_file_raises_oserror_naming_the_path(tmp_path):
     bad = tmp_path / "bad.jpg"
     bad.write_bytes(b"not a jpeg")
-    for reader in (read_image_rgb, read_image_rgba, image_has_alpha):
+    for reader in (read_image_rgb, read_image_rgba, image_has_alpha, image_dimensions):
         with pytest.raises(OSError, match="bad.jpg"):
             reader(bad)

@@ -111,6 +111,15 @@ def test_an_unknown_extension_raises_value_error(tmp_path):
     assert not path.exists()
 
 
+@pytest.mark.parametrize("name", ["image.exr", "image.hdr"])
+def test_a_floating_point_only_format_raises_value_error(tmp_path, name):
+    # OpenEXR and Radiance HDR hold only floating-point pixels, so their
+    # encoders refuse the 8-bit ones the writer has.
+    with pytest.raises(ValueError, match=name):
+        write_image_rgb(tmp_path / name, _noise((4, 4, 3)))
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_an_unwritable_path_raises_naming_it(tmp_path):
     missing = tmp_path / "no_such_dir" / "image.png"
     with pytest.raises(FileNotFoundError, match="image.png"):

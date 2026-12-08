@@ -141,15 +141,10 @@ impl ImageU8 {
     /// Decode the file at `path` with the decoder its contents name, not its
     /// extension, so a PNG saved under a `.jpg` name still reads.
     ///
-    /// A JPEG is decoded by the `jpeg-decoder` crate and every other format by
-    /// the `image` crate. The `image` crate's JPEG decoder, zune-jpeg 0.5.15,
-    /// returns wrong pixels without an error for a baseline JPEG that stores
-    /// each component in a scan of its own, which `jpeg-encoder` writes when
-    /// its optimized Huffman tables are on. A JPEG that ends before its
-    /// end-of-image marker is decoded by zune-jpeg, which fills the missing
-    /// part with grey as libjpeg does, unless it is a sequential JPEG with a
-    /// scan of fewer components than the frame, which zune-jpeg misreads; that
-    /// one stays with `jpeg-decoder` (see `decode_jpeg`).
+    /// A JPEG is decoded by `decode_jpeg` and every other format by the
+    /// `image` crate. Why a JPEG is not decoded by the `image` crate is in
+    /// `specs/core/camera/reading-and-writing-images.md` § "Which decoder
+    /// reads a JPEG".
     ///
     /// Every decoder refuses an image whose decoded buffer would exceed
     /// [`MAX_DECODED_BYTES`].
@@ -483,13 +478,27 @@ pub fn image_has_alpha(path: &std::path::Path) -> Result<bool, ::image::ImageErr
 /// The contents, not the extension, choose the decoder, as in
 /// [`ImageU8::read_rgb`], and a JPEG's header is read by the decoder that
 /// reads its pixels. The EXIF orientation is not applied.
+///
+/// A header that gives a side of 0 is refused with
+/// [`ImageError::Decoding`](::image::ImageError::Decoding), as the reader
+/// refuses it. The `image` crate reads a lossless WebP 16384 pixels wide or
+/// high, the largest WebP allows, as 0 there.
 pub fn image_dimensions(path: &std::path::Path) -> Result<(u32, u32), ::image::ImageError> {
     let reader = ::image::ImageReader::open(path)?.with_guessed_format()?;
     if reader.format() == Some(::image::ImageFormat::Jpeg) {
         let info = jpeg_header(reader.into_inner())?;
         return Ok((u32::from(info.width), u32::from(info.height)));
     }
-    reader.into_dimensions()
+    let format = reader.format();
+    let (width, height) = reader.into_dimensions()?;
+    if width == 0 || height == 0 {
+        use ::image::error::{DecodingError, ImageFormatHint};
+        return Err(::image::ImageError::Decoding(DecodingError::new(
+            format.map_or(ImageFormatHint::Unknown, ImageFormatHint::Exact),
+            format!("the header gives a {width} x {height} image, which has no pixels"),
+        )));
+    }
+    Ok((width, height))
 }
 
 /// Read a JPEG's header with the `jpeg-decoder` crate, up to its frame header.
@@ -505,39 +514,25 @@ fn jpeg_header<R: std::io::Read>(
 /// `image` crate does.
 ///
 /// The file is read into memory once (a file over [`MAX_JPEG_FILE_BYTES`] is
-/// refused) and decoded with the `jpeg-decoder` crate. That decode reads past
-/// the end of the bytes only when the file ends before its end-of-image
-/// marker: it is cut short, lacks only the marker, or has segment lengths
-/// that run past its end. Such a file is decoded again, from the same bytes,
-/// by one of two rules:
-///
-/// - A sequential (baseline or extended) JPEG with a scan that holds fewer
-///   components than the frame, such as one with one scan per component, is
-///   decoded by `jpeg-decoder` with an end-of-image marker appended. zune-jpeg
-///   misreads such a file even when it is whole. The part a cut scan did not
-///   reach decodes from zero bits, as a dark textured pattern rather than
-///   grey. A file of this kind cut before every component's scan has begun
-///   is refused (`jpeg-decoder` requires data for each component), as is one
-///   with restart markers cut part way through a scan.
-/// - Every other such file is decoded by the `image` crate's decoder
-///   (zune-jpeg), as the reader decoded every JPEG before. `jpeg-decoder`
-///   would refuse it at the end of the file, or, given an appended marker,
-///   fill the missing part with that texture and still refuse a cut file with
-///   restart markers. zune-jpeg fills it with flat grey (128), as libjpeg and
-///   so OpenCV do, and reads restart markers.
+/// refused) and decoded with the `jpeg-decoder` crate. When that decode reads
+/// past the end of the bytes, the file is decoded again from the same bytes:
+/// by `jpeg-decoder` with an end-of-image marker appended when
+/// [`jpeg_layout`] finds a sequential frame with a scan of fewer components
+/// than the frame, and by the `image` crate's decoder otherwise. The rules
+/// and the reasons for them are in
+/// `specs/core/camera/reading-and-writing-images.md` § "Which decoder reads a
+/// JPEG".
 ///
 /// A grey file decodes to grey and a colour one to RGB. A CMYK or YCCK file
 /// becomes RGB with `r = (255 - c) * (255 - k) / 255` and so on, on the
-/// inverted CMYK `jpeg-decoder` returns, which is within one grey level of
-/// OpenCV's conversion.
+/// inverted CMYK `jpeg-decoder` returns.
 ///
 /// Refused from the frame header, before any scan is decoded: a frame whose
 /// decoded buffer would exceed [`MAX_DECODED_BYTES`], and a lossless frame
 /// of a precision other than 8 bits (read from the frame header, since
 /// `jpeg-decoder` returns 2 bytes per sample for it while naming an 8-bit
-/// pixel format). `jpeg-decoder` itself refuses a DCT frame (baseline,
-/// extended or progressive) of any precision but 8, so a 12-bit JPEG is
-/// refused in colour and grey alike.
+/// pixel format). `jpeg-decoder` itself refuses a DCT frame of any precision
+/// but 8.
 fn decode_jpeg<R: std::io::Read>(reader: R) -> Result<::image::DynamicImage, ::image::ImageError> {
     use std::io::Read;
     let mut bytes = Vec::new();

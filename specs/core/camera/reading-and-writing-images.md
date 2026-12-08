@@ -12,9 +12,10 @@ the same functions through the bindings `sfmtool.fileio.read_image_rgb`,
 ignores the EXIF orientation tag, so a pixel is addressed by the row and column
 stored in the file. This page states the layout the readers return and the
 writers take, the rules for orientation, bit depth, alpha, file format and JPEG
-quality, and which code reads and writes through them. OpenCV is used to
-process pixels (resampling, colour conversion, drawing), never to read or write
-an image file.
+quality, and which code reads and writes through them. sfmtool's Python
+package, crates and scripts use OpenCV to process pixels (resampling, colour
+conversion, drawing), never to read or write an image file; the tests use it
+as a second codec ([below](#tests)).
 
 ## Interface
 
@@ -43,6 +44,7 @@ pub fn image_dimensions(path: &Path) -> Result<(u32, u32), image::ImageError>; /
 
 ```python
 from sfmtool.fileio import (
+    image_dimensions,
     image_has_alpha,
     read_image_rgb,
     read_image_rgba,
@@ -53,6 +55,7 @@ from sfmtool.fileio import (
 rgb = read_image_rgb("images/frame_0001.jpg")    # (H, W, 3) uint8, y_x_rgb
 rgba = read_image_rgba("masks/frame_0001.png")   # (H, W, 4) uint8, y_x_rgba
 keeps_alpha = image_has_alpha("masks/frame_0001.png")
+width, height = image_dimensions("images/frame_0001.jpg")
 
 write_image_rgb("out/frame_0001.jpg", rgb)                    # JPEG, quality 95
 write_image_rgb("out/frame_0001.jpg", rgb, jpeg_quality=85)
@@ -75,11 +78,13 @@ write takes one. A caller that writes back what it read picks the pair by
 
 The reader errors: a missing file raises `FileNotFoundError` and a file that
 cannot be decoded raises `OSError`; both messages name the path.
-`image_has_alpha` reads the file's header alone, beside `image_dimensions`,
-which reads its width and height the same way (core's `image_has_alpha` and
-`image_dimensions` in [image.rs](../../../crates/sfmtool-core/src/camera/image.rs)).
-Both read a JPEG's markers up to its frame header with the decoder that
-reads its pixels, so they refuse the frame headers the reader refuses. A
+`image_has_alpha` reads the file's header alone, and `image_dimensions` reads
+its width and height the same way; both raise the reader's errors (core's
+`image_has_alpha` and `image_dimensions` in
+[image.rs](../../../crates/sfmtool-core/src/camera/image.rs)). Both read a
+JPEG's markers up to its frame header with the decoder that reads its pixels,
+so they refuse the frame headers the reader refuses, and `image_dimensions`
+refuses a header that gives a side of 0, which the reader refuses too. A
 file whose frame header reads can still be refused by the reader, from a
 later segment (a damaged Huffman table, quantization table or scan header)
 or from its pixels, such as a 12-bit lossless JPEG: it has dimensions but
@@ -89,13 +94,17 @@ The writer errors, each naming the path: `TypeError` for an array that is not
 `uint8`; `ValueError` for an array of the wrong shape or with a side of 0, a
 `jpeg_quality` outside 1 to 100 (checked for every format, though only a JPEG
 uses it), an extension that names no format the encoder writes 8-bit pixels
-to, `write_image_rgba` to a JPEG, or an image the format's encoder refuses,
-such as a side over 65535 in a JPEG or over 16384 in a WebP;
+to, `write_image_rgba` to a JPEG, a side over 65535 in a JPEG, or an image
+the format's encoder refuses, such as a side over 16384 in a WebP;
 `FileNotFoundError` when the parent directory does not exist; and `OSError`
 when the file cannot be written otherwise. In Rust these are
-`ImageError::Unsupported`, `ImageError::Parameter`, `ImageError::Encoding` (the
-encoder's refusal; the image is encoded in memory, so it is never a file
-error) and `ImageError::IoError`.
+`ImageError::Unsupported` (an extension or a channel count the format cannot
+take), `ImageError::Parameter` (a quality, a channel count or a size the
+writer does not take, among them a JPEG side over 65535),
+`ImageError::Encoding` (the encoder's refusal; the image is encoded in
+memory, so it is never a file error) and `ImageError::IoError`. The binding
+raises `ValueError` for the first three, and for an `ImageError::Limits`
+should an encoder return one.
 
 ## Layout
 
@@ -130,48 +139,12 @@ since OpenCV draws a tuple in whatever channel order the array has.
   writes the alpha, and refuses a format that cannot hold one (JPEG) rather
   than drop it.
 - **Formats, reading.** The file's contents, not its extension, choose the
-  decoder, so a PNG saved under a `.jpg` name reads as a PNG. The workspace
-  `image` dependency is built with the crate's default formats, among them
-  JPEG, PNG, TIFF, BMP and WebP, and every format but JPEG is decoded with
-  it. A JPEG is decoded with the `jpeg-decoder` crate instead, because the
-  `image` crate's JPEG decoder, zune-jpeg 0.5.15, returns wrong pixels
-  without an error for a baseline JPEG that stores each component in a scan
-  of its own. `jpeg-decoder` reads those as OpenCV does, and on the
-  `test-data` photographs its values differ from OpenCV's by 0.04 to 0.08
-  grey levels on average. Called from one thread, it decodes the 85
-  `dino_dog_toy` photographs in 0.9 s, as zune-jpeg and OpenCV do; it does
-  not use rayon, but for an image wider than 128 px it starts one OS thread
-  per colour component. A CMYK or YCCK JPEG becomes RGB within one grey level
-  of OpenCV's conversion. The reader reads a JPEG into memory once (a file
-  over 8 GiB is refused, twice the largest decode the limit below allows)
-  and decodes it with `jpeg-decoder`, which reads past the end of the bytes
-  only when the file ends before its end-of-image marker: it lacks only the
-  marker, was cut part way through, or has segment lengths that run past its
-  end. A complete file, including one followed by trailing data or another
-  JPEG, never does. A file that does is decoded again, from the same bytes,
-  by one of two rules. A sequential (baseline or extended) JPEG with a scan
-  that holds fewer components than the frame, such as one with one scan per
-  component, is decoded by `jpeg-decoder` with an end-of-image marker
-  appended, since zune-jpeg misreads such a file even when it is whole. A
-  file of this kind that lacks only its marker reads within a few grey
-  levels of the complete file; in one cut part way through a scan, the part
-  the scan did not reach decodes from zero bits as a dark textured pattern
-  rather than grey. One cut before every component's scan has begun is
-  refused, since `jpeg-decoder` requires data for each component (zune-jpeg
-  returned wrong pixels for it), as is one with restart markers cut part way
-  through a scan. Every other
-  such file is read by the `image` crate's decoder, zune-jpeg, as every
-  JPEG was before, because `jpeg-decoder` does not fill missing data as
-  libjpeg does: it refuses the file at its end, or, given an appended
-  marker, fills the missing part with that texture and still refuses a cut
-  file with restart markers. zune-jpeg, like libjpeg and so OpenCV, fills
-  the missing part with flat grey (128) and reads restart markers, and a
-  file that lacks only its marker reads within a few grey levels of the
-  complete file. `jpeg-decoder` is in
-  maintenance mode (image-rs is
-  moving to zune-jpeg; its last release is 0.3.2, 2025-06), so the reader
-  goes back to the `image` crate's decoder once a stable zune-jpeg release
-  passes `read_decodes_a_jpeg_with_one_scan_per_component`. Every decoder,
+  decoder, so a PNG saved under a `.jpg` name reads as a PNG. The `image`
+  crate, `image = "0.25"` in each crate that depends on it, is built with its
+  default formats, among them JPEG, PNG, TIFF, BMP and WebP, and every format
+  but JPEG is decoded with it. A JPEG is decoded with the `jpeg-decoder`
+  crate instead, and some cut JPEGs with the `image` crate's zune-jpeg
+  ([Which decoder reads a JPEG](#which-decoder-reads-a-jpeg)). Every decoder,
   for JPEG and every other format, refuses an image whose decoded buffer
   would exceed 4 GiB (`MAX_DECODED_BYTES`), raised as `OSError` before the
   buffer is allocated. The `image` crate's own default is 512 MiB, which a
@@ -180,15 +153,16 @@ since OpenCV draws a tuple in whatever channel order the array has.
   RGB image of up to 1.4 gigapixels, while a header that names a larger
   image, such as the largest frame a JPEG can name (65535 x 65535, 12 GiB
   as RGB), is refused rather than allocated. The decoders have limits of
-  their own, each raised as `OSError`: the `image` crate refuses a WebP
-  16384 pixels wide, the largest WebP allows and one OpenCV reads. The JPEG
+  their own, each raised as `OSError`: the `image` crate refuses a lossless
+  WebP 16384 pixels wide or high, the largest WebP allows and one OpenCV
+  reads, because it reads that side from the header as 0, and
+  `image_dimensions` refuses it too. The writer writes such a file. The JPEG
   reader applies the 4 GiB limit from the frame header, before decoding any
-  scan, and there also refuses a lossless JPEG of a precision other than 8
-  bits. Of the JPEG precisions it reads
-  only 8 bits: it refuses every DCT frame (baseline, extended or
-  progressive) of any other precision, among them 12-bit colour and grey,
-  and every lossless frame of a precision other than 8. Only an 8-bit
-  lossless JPEG is read.
+  scan. Of the JPEG precisions it reads only 8 bits: it refuses every DCT
+  frame (baseline, extended or progressive) of any other precision, among
+  them 12-bit colour and grey, and every lossless frame of a precision other
+  than 8, which it refuses from the frame header. Only an 8-bit lossless
+  JPEG is read.
 - **Formats, writing.** The output path's extension, in any case, chooses the
   encoder. `.jpg` and `.jpeg` write a baseline JPEG; `.png` writes a lossless
   PNG; any other extension whose format the `image` crate encodes 8-bit pixels
@@ -238,8 +212,11 @@ since OpenCV draws a tuple in whatever channel order the array has.
   (0.210 grey levels against 0.210). One thread takes 2.1 to 2.3 s; OpenCV
   took 1.0 to 2.2 s across runs on a shared machine, so the writer runs at
   about half OpenCV's speed on one thread at worst. With the GIL released,
-  eight threads take 0.4 to 0.5 s. `jpeg-encoder` is licensed "(MIT OR Apache-2.0) AND
-  IJG", and the credit the IJG licence asks for is in
+  eight threads take 0.4 to 0.5 s. The `image` crate's own JPEG encoder,
+  which writes 4:4:4 only, writes files 14% larger at a quarter of OpenCV's
+  speed, so `ImageU8::write` encodes with `jpeg-encoder`. `jpeg-encoder` is
+  licensed "(MIT OR Apache-2.0) AND IJG", and the credit the IJG licence asks
+  for is in
   [THIRD-PARTY-NOTICES.md](../../../THIRD-PARTY-NOTICES.md).
 - **PNG compression.** A PNG is written at the `png` crate's fast compression
   with adaptive row filtering. On the same 85 photographs that is 4% smaller
@@ -260,6 +237,52 @@ since OpenCV draws a tuple in whatever channel order the array has.
   `read_rgb` is sent to `-mip0` by the region test, as a stated change of
   results
   ([mipmaps.md § "A region of a region-readable original"](mipmaps.md#a-region-of-a-region-readable-original)).
+
+## Which decoder reads a JPEG
+
+A JPEG is decoded with the `jpeg-decoder` crate rather than the `image`
+crate's decoder, zune-jpeg 0.5.15, because zune-jpeg returns wrong pixels
+without an error for a baseline JPEG that stores each component in a scan of
+its own. `jpeg-decoder` reads those as OpenCV does, and on the `test-data`
+photographs its values differ from OpenCV's by 0.04 to 0.08 grey levels on
+average. Called from one thread, it decodes the 85 `dino_dog_toy`
+photographs in 0.9 s, as zune-jpeg and OpenCV do. It is built without its
+`rayon` feature, which measured 3% faster on one image, because the
+photograph cache decodes inside a `OnceLock`, where a decode must not use
+rayon; for an image wider than 128 px it still starts one OS thread per
+colour component. A CMYK or YCCK JPEG becomes RGB within one grey level of
+OpenCV's conversion.
+
+The reader reads a JPEG into memory once (a file over 8 GiB is refused,
+twice the largest decode the limit above allows) and decodes it with
+`jpeg-decoder`, which reads past the end of the bytes only when the file
+ends before its end-of-image marker: it lacks only the marker, was cut part
+way through, or has segment lengths that run past its end. A complete file,
+including one followed by trailing data or another JPEG, never does. A file
+that does is decoded again, from the same bytes, by one of two rules:
+
+- A sequential (baseline or extended) JPEG with a scan that holds fewer
+  components than the frame, such as one with one scan per component, is
+  decoded by `jpeg-decoder` with an end-of-image marker appended, since
+  zune-jpeg misreads such a file even when it is whole. A file of this kind
+  that lacks only its marker reads within a few grey levels of the complete
+  file; in one cut part way through a scan, the part the scan did not reach
+  decodes from zero bits as a dark textured pattern rather than grey. One
+  cut before every component's scan has begun is refused, since
+  `jpeg-decoder` requires data for each component, as is one with restart
+  markers cut part way through a scan.
+- Every other such file is read by zune-jpeg, because `jpeg-decoder` does
+  not fill missing data as libjpeg does: it refuses the file at its end, or,
+  given an appended marker, fills the missing part with that texture and
+  still refuses a cut file with restart markers. zune-jpeg, like libjpeg and
+  so OpenCV, fills the missing part with flat grey (128) and reads restart
+  markers, and a file that lacks only its marker reads within a few grey
+  levels of the complete file.
+
+`jpeg-decoder` is in maintenance mode (image-rs is moving to zune-jpeg; its
+last release is 0.3.2, 2025-06), so the reader goes back to the `image`
+crate's decoder once a stable zune-jpeg release passes
+`read_decodes_a_jpeg_with_one_scan_per_component`.
 
 ## Code that reads images
 
@@ -323,11 +346,12 @@ video to sRGB ([hdr-to-srgb.md](hdr-to-srgb.md)):
 - The scripts' montages and crops (`_viz_common`'s at quality 92,
   `patch_crossval`, `kdf_constellation_eval`).
 
-Two Rust writers encode with their own settings rather than through
-`ImageU8::write`, because they encode to memory rather than to a file: the
-`web-export` atlas pages, JPEGs from the `image` crate's encoder at
-`--jpeg-quality` ([web_export/atlas.rs](../../../crates/sfmtool-core/src/web_export/atlas.rs)),
-and the viewer's MCP screenshots, PNGs from the `image` crate's PNG encoder.
+The viewer's MCP screenshots are PNGs encoded in memory by `ImageU8::encode`.
 
-Tests that need an image no sfmtool writer produces, a 16-bit PNG or a file
-written by an encoder independent of the one under test, write it with OpenCV.
+## Tests
+
+The tests read and write image files with OpenCV as well as through the
+bindings: to make an image no sfmtool writer produces, such as a 16-bit PNG;
+as a codec independent of the one under test, to compare the reader's pixels
+or the writer's file against; and, in some command tests, to write an input
+photograph or to read a command's output image.

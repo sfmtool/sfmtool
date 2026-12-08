@@ -437,6 +437,64 @@ fn write_refuses_what_it_cannot_encode_and_leaves_no_file() {
 }
 
 #[test]
+fn write_refuses_a_floating_point_only_format_and_a_webp_over_16384() {
+    let dir = tempfile::tempdir().unwrap();
+    // OpenEXR and Radiance HDR hold only floating-point pixels.
+    let rgb = ImageU8::from_channels(4, 4, 3);
+    for name in ["image.exr", "image.hdr"] {
+        let path = dir.path().join(name);
+        assert!(
+            matches!(
+                rgb.write(&path, DEFAULT_JPEG_QUALITY),
+                Err(::image::ImageError::Unsupported(_))
+            ),
+            "{name}"
+        );
+        assert!(!path.exists(), "{name}");
+    }
+    // The WebP encoder refuses a side over 16384, the largest WebP allows.
+    let path = dir.path().join("wide.webp");
+    assert!(matches!(
+        ImageU8::from_channels(16385, 1, 3).write(&path, DEFAULT_JPEG_QUALITY),
+        Err(::image::ImageError::Encoding(_))
+    ));
+    assert!(!path.exists());
+}
+
+#[test]
+fn a_webp_16384_wide_is_written_but_refused_by_the_reader_and_the_header_read() {
+    // The `image` crate writes a lossless WebP 16384 pixels wide, but reads
+    // its width from the header as 0. The reader refuses it, and so does
+    // `image_dimensions`, rather than give a width of 0.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wide.webp");
+    ImageU8::from_channels(16384, 1, 3)
+        .write(&path, DEFAULT_JPEG_QUALITY)
+        .unwrap();
+    // When an `image` crate release reads this file, these two fail: then
+    // correct the spec's sentence on the 16384-wide WebP, the doc of
+    // `image_dimensions` and this test to say that it reads.
+    let read = ImageU8::read_rgb(&path);
+    assert!(
+        matches!(read, Err(::image::ImageError::Decoding(_))),
+        "the image crate now reads a 16384-wide WebP: {:?}",
+        read.map(|image| (image.width(), image.height()))
+    );
+    let dimensions = image_dimensions(&path);
+    assert!(
+        matches!(dimensions, Err(::image::ImageError::Decoding(_))),
+        "{dimensions:?}"
+    );
+    // One pixel narrower, both read it.
+    ImageU8::from_channels(16383, 1, 3)
+        .write(&path, DEFAULT_JPEG_QUALITY)
+        .unwrap();
+    assert_eq!(image_dimensions(&path).unwrap(), (16383, 1));
+    let image = ImageU8::read_rgb(&path).unwrap();
+    assert_eq!((image.width(), image.height()), (16383, 1));
+}
+
+#[test]
 fn a_failed_write_leaves_no_temporary_file_and_a_good_one_replaces_the_old() {
     let dir = tempfile::tempdir().unwrap();
     // A directory where the file should go: the rename into place fails.

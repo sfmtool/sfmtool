@@ -172,10 +172,18 @@ pub struct RgbPage {
 }
 
 impl RgbPage {
-    /// The page as a baseline JPEG at `quality` (1 to 100).
+    /// The page as a baseline JPEG at `quality`, which must be 1 to 100: a
+    /// quality outside that is refused with
+    /// [`ImageError::Parameter`](image::ImageError::Parameter).
     pub fn to_jpeg(&self, quality: u8) -> Result<Vec<u8>, image::ImageError> {
+        use image::error::{ParameterError, ParameterErrorKind};
+        if !(1..=100).contains(&quality) {
+            return Err(image::ImageError::Parameter(ParameterError::from_kind(
+                ParameterErrorKind::Generic(format!("JPEG quality {quality} is outside 1 to 100")),
+            )));
+        }
         let mut bytes = Vec::new();
-        JpegEncoder::new_with_quality(&mut bytes, quality.clamp(1, 100)).encode(
+        JpegEncoder::new_with_quality(&mut bytes, quality).encode(
             &self.pixels,
             self.width as u32,
             self.height as u32,
