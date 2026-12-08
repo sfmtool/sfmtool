@@ -281,15 +281,13 @@ fn a_mark_owns_its_press_and_answers_a_click_and_a_double_click() {
             EndpointSide::B
         ))
     );
+    let responses = click(&mut detail, &ctx, &state, &photograph, a.lerp(b, 0.5), 1);
+    assert!(
+        responses.iter().all(|r| !r.clear_point),
+        "a click on the line cleared the point"
+    );
     assert_eq!(
-        gestures(click(
-            &mut detail,
-            &ctx,
-            &state,
-            &photograph,
-            a.lerp(b, 0.5),
-            1
-        )),
+        gestures(responses),
         vec![MeasurementGesture::Select(
             DrawnId::Stored(m),
             Click::Select

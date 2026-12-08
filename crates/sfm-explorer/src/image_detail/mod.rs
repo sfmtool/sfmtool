@@ -309,6 +309,13 @@ const UNTRACKED: u32 = u32::MAX;
 pub(crate) struct ImageDetailResponse {
     /// If Some, the user clicked a feature — select this 3D point.
     pub(crate) select_point: Option<usize>,
+    /// A click landed where it selects nothing: empty photograph, a keypoint
+    /// the solve matched to no point, or the panel around the photograph, and
+    /// on no bench handle or mark and no measurement. The dock clears the
+    /// selected point, as a click on empty space in the 3D view does (G1). A
+    /// Ctrl-click there names no item and changes nothing, so it leaves this
+    /// `false`, as does a Control+Shift click, which is Create Track Here.
+    pub(crate) clear_point: bool,
     /// Which of G1's clicks made `select_point` or `select_bench_row`. A
     /// Ctrl-click on a bench mark is G12's Ctrl-click on its Track View row.
     pub(crate) click: Click,
@@ -398,6 +405,22 @@ pub(crate) struct ImageDetailResponse {
     /// that drew no image. Published beside [`Self::view`] for the wire's
     /// `get_image_detail_view`.
     pub(crate) tiles: Option<DrawnTiles>,
+}
+
+impl ImageDetailResponse {
+    /// Apply what a click did to the point selection, for the panel shown
+    /// with reconstruction `recon`, as the dock does after drawing the panel.
+    ///
+    /// A click on a feature goes through [`crate::state::AppState::click_point`],
+    /// so a Ctrl-click on the selected point deselects it, and a click on
+    /// nothing a click selects drops the selected point (G1).
+    pub(crate) fn apply_point_click(&self, state: &mut crate::state::AppState, recon: ReconId) {
+        if let Some(point) = self.select_point {
+            state.click_point(PointRef::new(recon, point), self.click);
+        } else if self.clear_point {
+            state.deselect_point();
+        }
+    }
 }
 
 impl ImageDetail {
@@ -932,6 +955,7 @@ impl ImageDetail {
     ) -> ImageDetailResponse {
         let mut response = ImageDetailResponse {
             select_point: None,
+            clear_point: false,
             click: Click::Select,
             hovered_point: None,
             has_pointer: false,
@@ -1385,6 +1409,16 @@ impl ImageDetail {
                 &mut response,
             );
         }
+        // A click that nothing above took and that picked no tracked feature
+        // landed on nothing a click selects, so it clears the point a click
+        // there could have selected (G1). A Ctrl-click there names no item and
+        // changes nothing.
+        response.clear_point = interact_response.clicked()
+            && !chord
+            && !handle_released
+            && !Click::now(ui).toggles()
+            && response.select_point.is_none()
+            && response.select_bench_row.is_none();
         // The measurements, over everything, for the reason the bench layer
         // is: the focused measurement item is the bench's layer here.
         self.draw_measurements(

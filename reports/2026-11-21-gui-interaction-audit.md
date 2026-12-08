@@ -175,6 +175,19 @@ made. In the 3D view it does. In Image Detail, a click on an untracked
 keypoint or on empty photograph reports `select_point = None`, which the dock
 ignores, so the selected point stays.
 
+> _Status (2026-12-07): **Done** — confirmed in the code. A plain click in
+> Image Detail that picks no tracked feature (empty photograph, a keypoint the
+> solve matched to no point, the panel around the photograph) and that no bench
+> handle or mark, measurement or Create Track Here's Control+Shift click takes
+> now sets `ImageDetailResponse::clear_point`, and
+> `ImageDetailResponse::apply_point_click`, which the dock calls, drops the
+> selected point; a Ctrl-click there changes nothing. G1 in
+> `interaction-rules.md` names those places, and `multi-panel-image-browser.md`
+> § "Selection input" says what an Image Detail click does to the point (its
+> "display-only" line now points there; the rest of finding 4 is not taken
+> on). Test `a_click_on_nothing_a_click_selects_clears_the_selected_point`,
+> branch `fix-1207b-06-empty-photo-click-clears-point`._
+
 ### 15. A right-click on a feature selects nothing
 
 G3: a right-click on a point selects it before its menu opens. In the 3D view

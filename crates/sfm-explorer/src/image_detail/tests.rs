@@ -1277,6 +1277,159 @@ fn pixel_under(detail: &ImageDetail, image: &ImageU8, at: egui::Pos2) -> egui::V
     (at - origin) / scale
 }
 
+/// Two frames of image 0 of `node` with the pointer at `at`, the second
+/// carrying one click with `modifiers` held, answering that frame's response.
+/// Untracked keypoints are drawn, so a click can land on one.
+fn one_click(
+    node: &SceneNode,
+    sift: &crate::state::CachedSiftFeatures,
+    image: &ImageU8,
+    at: egui::Pos2,
+    modifiers: egui::Modifiers,
+) -> super::ImageDetailResponse {
+    let ctx = egui::Context::default();
+    let mut detail = ImageDetail::new();
+    let display = FeatureDisplaySettings {
+        tracked_only: false,
+        ..Default::default()
+    };
+    let mut intrinsics_display = IntrinsicsDisplaySettings::default();
+    crate::platform::set_test_pointer_pos(Some(at));
+    let mut response = None;
+    for frame in 0..2 {
+        let mut events = vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::PointerMoved(at),
+        ];
+        if frame == 1 {
+            for pressed in [true, false] {
+                events.push(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers,
+                });
+            }
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, PANEL)),
+            events,
+            ..Default::default()
+        };
+        crate::test_support::run_frame_headless(&ctx, input, |ui| {
+            response = Some(detail.show(
+                ui,
+                node.edited(),
+                node.id,
+                node.history.current_version().serial,
+                Some(0),
+                None,
+                None,
+                None,
+                BenchMenu::default(),
+                &[],
+                &crate::platform::ScrollInput::default(),
+                Some(sift),
+                Some(crate::test_support::HeldPhotograph::new(image).source()),
+                &display,
+                &mut intrinsics_display,
+                None,
+            ));
+        });
+    }
+    crate::platform::set_test_pointer_pos(None);
+    response.expect("the frame ran")
+}
+
+/// G1: a click on nothing a click selects (empty photograph, a keypoint the
+/// solve matched to no point, the panel around the photograph) clears the
+/// selected point, as a click on empty space in the 3D view does. A click on a
+/// tracked feature selects its point, a Ctrl-click off every feature names no
+/// item and changes nothing, and a Control+Shift click there is Create Track
+/// Here alone.
+#[test]
+fn a_click_on_nothing_a_click_selects_clears_the_selected_point() {
+    let mut state = crate::state::AppState::new();
+    state.append_node(demo_node("/runs/clear-point.sfmr"));
+    let id = state.selected_recon.expect("a selected reconstruction");
+    let node = &state.scene[0];
+    let image = pixels(1920, 1080);
+    let at_pixel = |[x, y]: [f32; 2]| to_panel(&image, [f64::from(x), f64::from(y)]);
+    let (&feature, &point) = node.recon().point_set.image_feature_to_point[0]
+        .iter()
+        .next()
+        .expect("the demo's first image tracks features");
+    let point = crate::scene::PointRef::new(id, point as usize);
+    // One keypoint past every tracked one, so the solve matched it to no point.
+    let mut sift = sift_of(node, 0);
+    let untracked = sift.positions_xy.len();
+    sift.positions_xy.push(feature_pixel(untracked));
+    sift.affine_shapes.push([[6.0, 0.0], [0.0, 6.0]]);
+    sift.read_count += 1;
+
+    let plain = egui::Modifiers::NONE;
+    let on_feature = one_click(
+        node,
+        &sift,
+        &image,
+        at_pixel(feature_pixel(feature as usize)),
+        plain,
+    );
+    let empty_photograph = at_pixel([1800.0, 1000.0]);
+    let on_empty = one_click(node, &sift, &image, empty_photograph, plain);
+    let ctrl_on_empty = one_click(
+        node,
+        &sift,
+        &image,
+        empty_photograph,
+        egui::Modifiers::COMMAND,
+    );
+    let chord_on_empty = one_click(node, &sift, &image, empty_photograph, ctrl_shift());
+    let on_untracked = one_click(
+        node,
+        &sift,
+        &image,
+        at_pixel(feature_pixel(untracked)),
+        plain,
+    );
+    // Above the photograph, which the 900 x 700 panel letterboxes.
+    let on_margin = one_click(node, &sift, &image, egui::pos2(450.0, 20.0), plain);
+
+    assert_eq!(on_feature.select_point, Some(point.point as usize));
+    assert!(!on_feature.clear_point, "a click on a feature cleared");
+    for (what, response) in [
+        ("empty photograph", &on_empty),
+        ("an untracked keypoint", &on_untracked),
+        ("the margin", &on_margin),
+    ] {
+        assert_eq!(response.select_point, None, "{what} selected a point");
+        assert!(response.clear_point, "a click on {what} cleared nothing");
+    }
+    assert!(
+        !ctrl_on_empty.clear_point,
+        "a Ctrl-click on nothing cleared"
+    );
+    assert!(
+        chord_on_empty.create_track_here.is_some() && !chord_on_empty.clear_point,
+        "Create Track Here's click also cleared"
+    );
+
+    // Applied as the dock applies them.
+    state.select_point(point);
+    ctrl_on_empty.apply_point_click(&mut state, id);
+    assert_eq!(state.selected_point, Some(point), "a Ctrl-click on nothing");
+    for (what, response) in [
+        ("empty photograph", &on_empty),
+        ("an untracked keypoint", &on_untracked),
+        ("the margin", &on_margin),
+    ] {
+        on_feature.apply_point_click(&mut state, id);
+        assert_eq!(state.selected_point, Some(point), "a click on the feature");
+        response.apply_point_click(&mut state, id);
+        assert_eq!(state.selected_point, None, "a click on {what}");
+    }
+}
+
 /// Double-clicking a feature that observes a point is Edit on Bench: the panel
 /// leaves behind the same request the viewport's menu entry reports, and the
 /// view does not move. It also names the point for the 3D viewport to move its
@@ -2301,6 +2454,8 @@ struct Dragged {
     /// The point the release frame asked to select, if its click picked a
     /// feature.
     select_point: Option<usize>,
+    /// Whether the release frame asked to clear the selected point.
+    clear_point: bool,
 }
 
 /// Drive one press-move-release over the bench layer and report what it
@@ -2372,6 +2527,7 @@ fn gesture(
     let mut held_segments = Vec::new();
     let mut held_paths = Vec::new();
     let mut select_point = None;
+    let mut clear_point = false;
     let release = frames.len() - 1;
     for (index, events) in frames.into_iter().enumerate() {
         let input = egui::RawInput {
@@ -2422,6 +2578,7 @@ fn gesture(
         if let Some(response) = response {
             if index == release {
                 select_point = response.select_point;
+                clear_point = response.clear_point;
             }
             if let Some(from_panel) = response.bench_edit {
                 edit = Some(from_panel);
@@ -2435,6 +2592,7 @@ fn gesture(
         held_segments,
         held_paths,
         select_point,
+        clear_point,
     }
 }
 
@@ -3318,6 +3476,7 @@ fn a_click_on_a_handle_over_a_feature_of_another_point_selects_no_point() {
     );
     assert_eq!(clicked.edit, None, "a click edited the patch");
     assert_eq!(clicked.select_point, None, "the click reached the feature");
+    assert!(!clicked.clear_point, "the handle's click cleared the point");
 
     // Applied as the dock applies a response, the item stays focused.
     if let Some(point) = clicked.select_point {
@@ -4599,6 +4758,7 @@ fn a_kept_previous_image_takes_no_click_but_still_hovers() {
         let held = pointer_frame(&mut detail, &ctx, &node, 0, &sift_0, selected, on_shown, 1);
         assert_eq!(held.view.map(|v| v.image.index()), Some(1), "step {step}");
         assert_eq!(held.select_point, None, "step {step}: a click selected");
+        assert!(!held.clear_point, "step {step}: a click cleared the point");
         assert_eq!(
             held.hovered_point,
             Some(shown_point),
