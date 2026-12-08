@@ -186,6 +186,19 @@ different chip (`track_view/recent.rs:124-146`). Read from the code.
 The link in the pose header selects the image that is already selected
 (`intrinsics_detail/extrinsics.rs:141-144`, `intrinsics_detail/mod.rs:343-345`).
 
+> _Status (2026-12-08): **Done** — confirmed: a plain click re-selected the
+> selected image, which G1 says it should keep, and only a Ctrl-click did
+> anything (it cleared the image). G1's table already lists the name as an
+> image target, so G2 settles what it lacked: a double-click on it now enters
+> camera view through the image, as a double-click on a thumbnail or a Scene
+> tree image row does, through the same dock look-through
+> (`IntrinsicsDetailResponse::request_camera_view`); a Ctrl double-click is
+> two Ctrl-clicks. Test
+> `a_double_click_on_the_extrinsics_image_name_asks_to_look_through_the_image`;
+> `camera-intrinsics.md` § "5. Extrinsics" and "Response type" and G2's table
+> in `interaction-rules.md` updated, branch
+> `fix-1207b-11-intrinsics-image-link`._
+
 ### 12. An Image Browser click stops animation playback
 
 `image_browser.rs` stops playback on a thumbnail click. No spec says so; G1

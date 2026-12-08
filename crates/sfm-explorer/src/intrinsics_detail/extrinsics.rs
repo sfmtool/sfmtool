@@ -113,14 +113,15 @@ impl Pose {
     }
 }
 
-/// Draw the extrinsics section, returning whether the image name was clicked.
+/// Draw the extrinsics section, returning the response of the header's image
+/// name, which is an image target like a thumbnail (G1, G2).
 pub(super) fn show_extrinsics(
     ui: &mut egui::Ui,
     node: &SceneNode,
     index: usize,
     pose: &Pose,
     frame: &mut PoseFrame,
-) -> bool {
+) -> egui::Response {
     // The toggle sits above the header it qualifies, and only exists when
     // there are two answers: showing one of them silently would make the panel
     // wrong half the time for anyone who has used `Align to…`, in a way nobody
@@ -135,17 +136,18 @@ pub(super) fn show_extrinsics(
         });
     }
 
-    let mut clicked = false;
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Pose ·").strong());
-        clicked = ui
-            .link(egui::RichText::new(&pose.name).strong())
-            .on_hover_text(&pose.name)
-            .clicked();
-        if pose.transformed {
-            ui.label(egui::RichText::new("(transformed)").weak());
-        }
-    });
+    let name = ui
+        .horizontal(|ui| {
+            ui.label(egui::RichText::new("Pose ·").strong());
+            let name = ui
+                .link(egui::RichText::new(&pose.name).strong())
+                .on_hover_text(&pose.name);
+            if pose.transformed {
+                ui.label(egui::RichText::new("(transformed)").weak());
+            }
+            name
+        })
+        .inner;
     ui.label(
         egui::RichText::new(
             "world-to-camera, canonical .sfmr frame: Z-up world, camera looks down −Z \
@@ -208,7 +210,7 @@ pub(super) fn show_extrinsics(
     }
 
     show_rig_block(ui, node.recon(), index);
-    clicked
+    name
 }
 
 /// The rig block: which rig, which sensor, which frame, and the sensor's
