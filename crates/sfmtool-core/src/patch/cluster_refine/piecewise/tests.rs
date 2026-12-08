@@ -516,13 +516,10 @@ fn the_cell_search_reads_only_the_working_patch() {
             let templates = CellTemplates::new(&tmpl, &layout);
             let side = layout.patch_side();
             assert_eq!(side, r + 2 * (bound.ceil() as usize));
-            let patch = WorkingPatch::new(
-                side,
-                1,
-                (0..side * side)
-                    .map(|p| texture((p % side) as f64 * 1.7, (p / side) as f64 * 1.3) as f32)
-                    .collect(),
-            );
+            let samples: Vec<f32> = (0..side * side)
+                .map(|p| texture((p % side) as f64 * 1.7, (p / side) as f64 * 1.3) as f32)
+                .collect();
+            let patch = WorkingPatch::new(side, 1, &samples);
             let pp = PiecewiseParams {
                 cell_shift_bound_px: bound,
                 ..PiecewiseParams::default()
@@ -567,7 +564,7 @@ fn a_missing_sample_leaves_its_cell_not_attempted() {
     // The top-left corner of the render, which only the top-left cell's
     // search reaches.
     samples[0] = f32::NAN;
-    let patch = WorkingPatch::new(side, 1, samples);
+    let patch = WorkingPatch::new(side, 1, &samples);
     let pp = PiecewiseParams::default();
     let read = |row: usize, col: usize| {
         read_cell(
@@ -1028,15 +1025,16 @@ fn an_update_whose_support_leaves_the_frame_is_not_applied() {
     assert_eq!([out.affine[0][2], out.affine[1][2]], loop_out.position);
 }
 
-/// The ZNCC of a cell against the working patch moved by `(dx, dy)`, by a
-/// direct pass over a copy of the moved window: its mean removed, its norm
-/// and its cross term with the template summed. The oracle for the
-/// summed-area-table reading `cell_zncc_at`.
+/// The ZNCC of a cell against the working patch of `samples` moved by
+/// `(dx, dy)`, by a direct pass over a copy of the moved window: its mean
+/// removed, its norm and its cross term with the template summed. The oracle
+/// for the summed-area-table reading `cell_zncc_at`.
 #[allow(clippy::too_many_arguments)]
 fn direct_cell_zncc(
     tc: &CellTemplate,
     src_channels: &[usize],
     patch: &WorkingPatch,
+    samples: &[f32],
     layout: &CellLayout,
     row: usize,
     col: usize,
@@ -1061,7 +1059,7 @@ fn direct_cell_zncc(
             let py = y as i64 + dy + m;
             for x in b[col]..b[col + 1] {
                 let px = x as i64 + dx + m;
-                let v = patch.samples[(py * side + px) as usize * patch.channels + src];
+                let v = samples[(py * side + px) as usize * patch.channels + src];
                 if !v.is_finite() {
                     return None;
                 }
@@ -1124,7 +1122,7 @@ fn the_window_sums_agree_with_a_direct_pass() {
             samples[2 * p] = f32::NAN;
             samples[2 * p + 1] = f32::NAN;
         }
-        let patch = WorkingPatch::new(side, 2, samples);
+        let patch = WorkingPatch::new(side, 2, &samples);
         let n = layout.reach as i64;
         let (mut compared, mut missing) = (0, 0);
         for row in 0..3 {
@@ -1134,7 +1132,8 @@ fn the_window_sums_agree_with_a_direct_pass() {
                     for dx in -n..=n {
                         let src = &tmpl.src_channels;
                         let got = cell_zncc_at(tc, src, &patch, &layout, row, col, dx, dy);
-                        let want = direct_cell_zncc(tc, src, &patch, &layout, row, col, dx, dy);
+                        let want =
+                            direct_cell_zncc(tc, src, &patch, &samples, &layout, row, col, dx, dy);
                         match (got, want) {
                             (Some(g), Some(w)) => {
                                 assert!(

@@ -302,7 +302,7 @@ impl WorkingPatch {
         )?;
         Ok(samples.map(|samples| {
             let channels = samples.len() / (side * side);
-            WorkingPatch::new(side, channels, samples)
+            WorkingPatch::new(side, channels, &samples)
         }))
     }
 }

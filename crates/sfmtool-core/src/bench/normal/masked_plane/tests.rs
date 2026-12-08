@@ -9,7 +9,7 @@
 
 use nalgebra::Vector3;
 
-use super::cells::{summarise, Analysis, CellGrid, ReferenceCells, ViewCells};
+use super::cells::{read_views, summarise, Analysis, CellGrid, ReferenceCells, ViewCells};
 use super::fit::fit_tilt;
 use super::*;
 use crate::features::optical_flow::GrayImage;
@@ -683,4 +683,121 @@ fn test_plane(n: Vector3<f64>, x: Vector3<f64>, y: Vector3<f64>) -> CommonPlane 
         y_axis: y,
         spacing: 1.0,
     }
+}
+
+/// A grey level in `[0, 1)` that is the same value on every platform: a
+/// lattice of hashed integers three samples apart, bilinear between them,
+/// computed with operations whose results IEEE 754 fixes.
+fn exact_texture(x: f64, y: f64) -> f64 {
+    let lattice = |i: f64, j: f64| {
+        let (i, j) = (i as i64, j as i64);
+        (i * i * 31 + j * j * 17 + i * j * 7 + i * 13 + j * 29).rem_euclid(251) as f64 / 251.0
+    };
+    let (u, v) = (x / 3.0, y / 3.0);
+    let (i, j) = (u.floor(), v.floor());
+    let (fx, fy) = (u - i, v - j);
+    let top = lattice(i, j) * (1.0 - fx) + lattice(i + 1.0, j) * fx;
+    let bottom = lattice(i, j + 1.0) * (1.0 - fx) + lattice(i + 1.0, j + 1.0) * fx;
+    top * (1.0 - fy) + bottom * fy
+}
+
+/// The cell search's reading of one view, pinned to the last bit: how many
+/// cells it measures, each cell's shift and each cell's ZNCC at the plane.
+/// Every operation behind them is one whose result IEEE 754 fixes (sums,
+/// products, quotients and square roots, and no library function), so the
+/// numbers are the same on every platform, and a change to the search that
+/// moves any of them, by the order of a sum or otherwise, fails here.
+///
+/// The view holds the reference's content moved by a shift that differs from
+/// cell to cell. The reference is flat over its top-left corner, where a cell
+/// has no texture to search for, and the view lacks its bottom-right corner,
+/// where a cell's search meets a missing sample.
+#[test]
+fn the_cell_search_reads_the_same_shifts_and_scores_to_the_last_bit() {
+    let grid = grid();
+    let side = grid.side + 2 * grid.margin;
+    let crop = |grey: &dyn Fn(f64, f64) -> Option<f64>, centre: Vector3<f64>| {
+        let read: Vec<Option<f64>> = (0..side * side)
+            .map(|k| grey((k % side) as f64, (k / side) as f64))
+            .collect();
+        Crop {
+            image: GrayImage::new(
+                side as u32,
+                side as u32,
+                read.iter().map(|g| g.unwrap_or(0.0) as f32).collect(),
+            ),
+            valid: read.iter().map(Option::is_some).collect(),
+            centre,
+            angle_deg: 0.0,
+            samples_per_pixel: 1.0,
+            coverage: 1.0,
+        }
+    };
+    let reference_crop = crop(
+        &|x, y| {
+            Some(if x < 16.0 && y < 16.0 {
+                0.5
+            } else {
+                exact_texture(x, y)
+            })
+        },
+        Vector3::new(0.0, 0.0, 4.0),
+    );
+    let far = side as f64 - 14.0;
+    let view_crop = crop(
+        &|x, y| {
+            (x < far || y < far)
+                .then(|| exact_texture(x - 1.25 - 0.03125 * y, y + 0.75 + 0.015625 * x))
+        },
+        Vector3::new(1.0, 0.0, 4.0),
+    );
+    let reference = ReferenceCells::new(&reference_crop, &grid);
+    let plane = test_plane(Vector3::z(), Vector3::x(), Vector3::y());
+    let options = MaskedPlaneNormalOptions::default();
+    let read = |progress: &Progress<'_>| {
+        let views = read_views(
+            &reference,
+            reference_crop.centre,
+            &[&view_crop],
+            &plane,
+            &grid,
+            &options,
+            progress,
+        );
+        let v = &views[0];
+        let measured = v.ok.iter().filter(|&&ok| ok).count();
+        let scored = v.zncc_at_plane.iter().filter(|z| z.is_finite()).count();
+        let bits = v
+            .shift
+            .iter()
+            .flatten()
+            .chain(&v.zncc_at_plane)
+            .fold(0xcbf2_9ce4_8422_2325u64, |h, x| {
+                (h ^ x.to_bits()).wrapping_mul(0x0000_0100_0000_01b3)
+            });
+        (
+            measured,
+            scored,
+            v.shift[60].map(f64::to_bits),
+            v.zncc_at_plane[60].to_bits(),
+            bits,
+        )
+    };
+    let pinned = read(&Progress::none());
+    assert_eq!(grid.cells(), 121);
+    // How many cells are measured and how many have a score at the plane,
+    // the centre cell's shift and score, then every cell's.
+    assert_eq!(
+        pinned,
+        (
+            90,
+            114,
+            [4_592_694_089_295_004_887, 4_581_406_652_719_123_182],
+            4_607_103_620_042_616_831,
+            5_796_662_811_033_297_752,
+        )
+    );
+    // A detailed run searches for the offsets and the cells in two passes
+    // and reads the same.
+    assert_eq!(read(&Progress::none().detailed(true)), pinned);
 }
