@@ -630,20 +630,22 @@ jobs:
       # when each crate's build started and finished, so the step's compile
       # time can be split by crate: how long sfmtool-core's library and its
       # test build take, how much of the build runs one crate at a time, and
-      # how long sfm-explorer waits for core. The Save Rust target step below
-      # saves target/cargo-timings with the rest of target: a few small HTML
-      # files, once per generation, since main saves only on a new key and
-      # restores no prefix. Leaving it out of the cache paths would change
-      # the cache version and throw away every saved target.
+      # how long sfm-explorer waits for core. The step first deletes any
+      # report the target cache restored, so the upload below never sends an
+      # earlier run's report as this one's. The cache paths still include
+      # target/cargo-timings: leaving it out would change the cache version
+      # and throw away every saved target.
       - name: Rust tests
         id: rust-tests
-        run: pixi run -e test-ci cargo test --workspace --timings
+        shell: bash
+        run: |
+          rm -rf target/cargo-timings
+          pixi run -e test-ci cargo test --workspace --timings
 
       - name: Upload cargo build timings
-        # Also when a test fails: tests run after the build, so the report
-        # is complete. A failed build leaves no new report, or a partial one.
-        # Not when the step above was skipped: the restored target cache can
-        # hold an earlier run's report, which would be uploaded as this one's.
+        # Also when the build or a test fails: cargo writes the report, partial
+        # if the build failed, before the tests run. Not when the step above
+        # was skipped, since it then did not delete the restored report.
         if: ${{ always() && steps.rust-tests.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
