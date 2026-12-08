@@ -91,10 +91,11 @@ fn from_camrig_rejects_wrong_rig_type() {
 fn from_camrig_rejects_missing_attribute() {
     let mut data = sample_rig(80).to_camrig("x");
     data.metadata.rig_attributes = serde_json::json!({ "centre": [0.0, 0.0, 0.0] });
-    assert!(matches!(
-        expect_conversion_error(&data),
-        CamRigConversionError::BadAttribute(_)
-    ));
+    let err = expect_conversion_error(&data);
+    assert!(
+        matches!(&err, CamRigConversionError::Invalid(m) if m.contains("measured_max_nn_angle")),
+        "{err}"
+    );
 }
 
 #[test]

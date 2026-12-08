@@ -183,6 +183,11 @@ Land each replacement opening in its own PR (see failure 1).
   rule, link it from the other two, and move the function names to
   Implementations. For `.matches`: "a reader that finds no workspace still reads
   the file; a consumer that needs one reports its absence".
+  > _Status (2026-12-08): **Done** — sfmr § "Workspace Concept and Path
+  > Resolution" now states the rule once, says `.matches` and `.kdf` find
+  > their workspace by it, and that a reader that finds none still reads the
+  > file; the kdf and matches specs link it, and the function names moved to
+  > each spec's Implementations, branch `fix-1207b-21-format-spec-independence`._
 - **camrig § "Rig type and attributes":** `atlas_cols` and "atlas packing"
   (245, 253) are never defined in the format (a); 253–271 name
   `evenly_distributed_sphere_points`, `SphericalTileRig::from_camrig`,
@@ -195,6 +200,16 @@ Land each replacement opening in its own PR (see failure 1).
   `spherical_tiles` reader requires four of its keys (b) — state those keys as a
   validity rule. 243–244 "(e.g. `sfm insv2rig`)" → name the camera, not the
   command (minor).
+  > _Status (2026-12-08): **Done** — a new § "`spherical_tiles` rigs" defines
+  > the rig shape, the four required keys with their types (`atlas_cols` with
+  > the atlas layout it sets) and the sampled coverage angle as format rules;
+  > the `overlap_factor` sentence and the implementation names moved to a new
+  > Implementations section; the table names an Insta360 X-series camera and a
+  > cubemap of a panorama instead of commands. The four keys are now a
+  > validity rule checked by the format crate (`SphericalTilesAttributes`,
+  > called from `CamRigData::validate` on read, write and verify, with a
+  > test), which `SphericalTileRig::from_camrig` reuses, branch
+  > `fix-1207b-21-format-spec-independence`._
 - **sfmr — operations where meaning belongs (b):** "The bundle adjustment solves
   them under a prior … and records a solved parameter in its camera's
   `per_image_adjustments`" (~858–862) → "a camera lists a parameter when its

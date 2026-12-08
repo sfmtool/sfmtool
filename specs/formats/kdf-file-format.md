@@ -246,12 +246,11 @@ Required `metadata.workspace` contains `absolute_path` (workspace location at
 save time), `relative_path` (POSIX path from the KDF parent to that workspace),
 and `contents` (embedded workspace configuration). Contents includes string
 `feature_tool`, string `feature_type`, object `feature_options`, and relative
-POSIX `feature_prefix_dir`. Resolve the workspace by trying relative_path first,
-then absolute_path, then a containing workspace, matching SFMR: a recorded
-directory is the workspace only when it holds `.sfm-workspace.json`, and one that
-exists without it is skipped for the next step. Source verification resolves it
-through `sfmtool_archive_io::resolve_workspace_dir`, the function the `.sfmr`
-reader uses. Image paths
+POSIX `feature_prefix_dir`. The workspace is found by the `.sfmr` format's rule,
+[Workspace Concept and Path Resolution](sfmr-file-format.md#workspace-concept-and-path-resolution),
+with the KDF file in place of the `.sfmr` file: relative_path first, then
+absolute_path, then the nearest directory above the file that holds
+`.sfm-workspace.json`. Image paths
 resolve against that workspace, never directly against the KDF's parent.
 For image `frames/a.jpg` and prefix `features/sift-example`, its source is
 `frames/features/sift-example/a.jpg.sift` within the workspace. All images use
@@ -584,7 +583,10 @@ The file's I/O is bound for Python in `sfmtool.fileio`, in
 every format has there: `write_kdf`, `read_kdf`, `read_kdf_metadata` (this
 crate's `kdf_summary`: the metadata and each section's size, read from the
 JSON entries and the ZIP directory alone) and `verify_kdf`, with
-`verify_sift_sources` beside them. The file-backed query object,
+`verify_sift_sources` beside them. Source verification finds the workspace
+through `sfmtool_archive_io::resolve_workspace_dir`, the function the `.sfmr`
+and `.matches` readers call, and fails with `MissingSource` naming the
+`.kdf`'s directory when it finds none. The file-backed query object,
 `LazyKdForest`, is bound on `sfmtool.spatial`, in
 [`spatial/kdf.rs`](../../crates/sfmtool-py/src/spatial/kdf.rs). Writing,
 reading and querying are bound for `uint8` only, since the eager `KdForest`

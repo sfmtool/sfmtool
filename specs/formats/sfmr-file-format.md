@@ -533,13 +533,19 @@ The workspace is the root directory for an SfM project, containing:
 1. When reading a `.sfmr` file, first resolve the workspace location:
    - Try `workspace.relative_path` from `.sfmr` file's directory
    - Fall back to `workspace.absolute_path` if relative path fails
-   - Fall back to the workspace containing the `.sfmr` file if both fail
+   - Fall back to the nearest directory at or above the `.sfmr` file's
+     directory that holds `.sfm-workspace.json` if both fail
 
    A recorded path fails when the directory it names does not hold
-   `.sfm-workspace.json`, whether or not the directory exists. The rule is
-   `sfmtool_archive_io::resolve_workspace_dir`, which the `.matches` and
-   `.kdf` readers share.
+   `.sfm-workspace.json`, whether or not the directory exists.
 2. All image paths are then resolved relative to the workspace directory
+
+This is the one statement of the rule: the `.matches` and `.kdf` formats record
+a workspace in the same `relative_path` / `absolute_path` shape and find it by
+this rule, with their own file in place of the `.sfmr` file. **A reader that
+finds no workspace still reads the file**, since every array in it is complete
+without one; a consumer that needs the workspace, to open an image or a `.sift`
+file, reports its absence.
 
 **An empty `absolute_path` means none was recorded**, and resolution skips that
 step; the same holds for an empty `relative_path`. A file meant to travel
@@ -3850,6 +3856,15 @@ The code that reads, writes and verifies `.sfmr` files is:
 
 - Rust: `read_sfmr`, `read_sfmr_metadata`, `write_sfmr` and `verify_sfmr` in
   [`sfmtool-sfmr-format`](../../crates/sfmtool-sfmr-format/src/lib.rs).
+  The workspace rule of
+  [Workspace Concept and Path Resolution](#workspace-concept-and-path-resolution)
+  is `sfmtool_archive_io::resolve_workspace_dir`
+  ([source](../../crates/sfmtool-archive-io/src/workspace.rs)), which the
+  `.sfmr`, `.matches` and `.kdf` crates all call. This crate's
+  `resolve_workspace_dir` applies it to a file's metadata; `read_sfmr` puts
+  what it finds in `SfmrData::workspace_dir`, `None` when it finds nothing, and
+  `SfmrReconstruction::load` in `sfmtool-core`, which needs the workspace,
+  fails with an error naming the three lookups it tried.
 - Python: the same four functions in `sfmtool.fileio`, which take and
   return a dict of NumPy arrays and metadata
   ([bindings](../../crates/sfmtool-py/src/fileio/sfmr.rs)), and

@@ -158,9 +158,11 @@ extension):
 * `rig_type`: (string) A hint describing how the rig was generated. See
   *Rig type and attributes*. Use `"generic"` when nothing more specific
   applies.
-* `rig_attributes`: (object) Free-form, `rig_type`-specific key/value data.
-  Not load-bearing — the generic sensor/camera tables fully describe the rig
-  geometry without it. May be `{}`.
+* `rig_attributes`: (object) `rig_type`-specific key/value data. The generic
+  sensor/camera tables fully describe the rig geometry without it, so a
+  consumer that reads only those tables ignores it. A `rig_type` may define
+  keys that a consumer of that type requires; `spherical_tiles` does (see
+  [`spherical_tiles` rigs](#spherical_tiles-rigs)). May be `{}`.
 
 ### `cameras/metadata.json.zst`
 
@@ -247,6 +249,9 @@ and combined, and for the hex encoding.
 - If `sensor_count > 1` and the rig is image-backed (non-empty
   `image_file_patterns`), every pattern contains exactly one frame field. A
   frame-field-less pattern is permitted only in a single-sensor rig.
+- If `rig_type` is `spherical_tiles`, `rig_attributes` holds the four keys
+  [`spherical_tiles` rigs](#spherical_tiles-rigs) requires, with the types it
+  gives.
 
 A reader must reject a file that violates any of these constraints, rather
 than passing it through to a consumer — a file can be byte-intact (its
@@ -269,47 +274,57 @@ without changing the generic representation. A consumer that does not
 recognise a `rig_type` still reads the rig correctly from the sensor and
 camera tables. Defined values so far:
 
-| `rig_type` | Meaning | Suggested `rig_attributes` |
+| `rig_type` | Meaning | `rig_attributes` |
 |---|---|---|
 | `generic` | No specific structure asserted. | `{}` |
-| `stereo_pair` | Two side-by-side sensors with near-parallel optical axes, in a stereo-vision configuration. | `{ "baseline_m": <float> }` |
-| `fisheye_360` | Two fisheye sensors facing opposite directions for full 360° coverage (e.g. `sfm insv2rig`). | `{ "baseline_m": <float> }` |
-| `cubemap` | Six co-centric pinhole faces (e.g. `sfm pano2rig`). | `{}` |
-| `spherical_tiles` | Co-centric pinhole tiles discretising the sphere (see [spherical-tiles-rig.md](../core/spherical/spherical-tiles-rig.md)). | `centre` (`[x,y,z]` world placement), `measured_max_nn_angle`, `measured_max_coverage_angle`, `atlas_cols`, plus informational `half_fov_rad` and `patch_size` |
+| `stereo_pair` | Two side-by-side sensors with near-parallel optical axes, in a stereo-vision configuration. | Suggested: `{ "baseline_m": <float> }` |
+| `fisheye_360` | Two fisheye sensors facing opposite directions for full 360° coverage, such as the two lenses of an Insta360 X-series camera. | Suggested: `{ "baseline_m": <float> }` |
+| `cubemap` | Six co-centric pinhole faces, such as the faces of a cube a 360° panorama is projected onto. | `{}` |
+| `spherical_tiles` | Co-centric pinhole tiles discretising the sphere (see [spherical-tiles-rig.md](../core/spherical/spherical-tiles-rig.md)). | Required: `centre`, `measured_max_nn_angle`, `measured_max_coverage_angle`, `atlas_cols`. Informational: `half_fov_rad`, `patch_size` |
 
-For a `spherical_tiles` rig, the generic tables already capture every tile's
-intrinsics (one shared pinhole camera) and rotation (per-tile quaternion,
-zero translation) — the per-tile rotations *are* the tile look directions and
-tangent bases, and the shared pinhole camera *is* the authoritative tile
-intrinsics, from which `patch_size` and `half_fov_rad` are recovered on read.
-`rig_attributes` records the remaining derived scalars (world placement, the
-two measured angles, and atlas packing) so the exact rig can be
-reconstructed without re-running `evenly_distributed_sphere_points`, the
-repulsion relaxation that places the tile directions
-([spherical-tiles-rig.md § Tile layout](../core/spherical/spherical-tiles-rig.md#tile-layout)).
-Both angles are in radians, measured on the unit sphere between unit
-directions when the rig is built:
+### `spherical_tiles` rigs
 
-- `measured_max_nn_angle` is the largest angle from a tile direction to its
-  nearest other tile direction, the worst-case gap between neighbouring
-  tiles. It is a diagnostic: `SphericalTileRig::from_camrig` requires it
-  and the rig exposes it through `measured_max_nn_angle()`, but no
-  algorithm uses its value.
-- `measured_max_coverage_angle` is the largest angle from any direction on
-  the sphere to its nearest tile direction, the worst-case Voronoi-cell
-  radius. `sfmtool` estimates it from 50 000 uniformly random probe
-  directions, so it can fall slightly short of the exact maximum. The tile
-  half-FOV is this angle times `overlap_factor`, and resampling the atlas
-  into a destination camera (`resample_atlas`) uses it as the cell radius
-  inside which a direction belongs to a single tile. `from_camrig` requires both angles to
-  be finite numbers.
+A `spherical_tiles` rig has `S ≥ 2` sensors, the tiles, and one camera, which
+every tile uses: a square `PINHOLE` camera of `patch_size` × `patch_size`
+pixels with equal focal lengths `f` and its principal point at the image
+centre `(patch_size / 2, patch_size / 2)`, both to a relative tolerance of
+10⁻⁶. Every translation is `[0, 0, 0]`,
+so the rig is co-centric, and each tile's `sensor_from_rig` rotation gives
+its look direction (the sensor's −Z axis in rig coordinates) and its tangent
+basis (the sensor's +X and +Y axes). Each tile's half field of view is
+`half_fov_rad = atan((patch_size / 2) / f)`.
 
-`rig_attributes` also stores `half_fov_rad` and `patch_size`, but those are
-informational copies of values already implied by the shared camera and are
-not consumed when the rig is reloaded. The construction inputs (`n`,
-`arc_per_pixel`, `overlap_factor`, relaxation seed) are not stored: `n` is
-`sensor_count`, and the rest only feed the construction, which reloading
-bypasses.
+The generic tables hold every tile's geometry. `rig_attributes` holds the
+values that the tables do not, and a `spherical_tiles` rig carries these
+four keys:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `centre` | array of 3 numbers | The rig's optical centre `[x, y, z]` in the world frame the rig is used in. It places the rig, as described in [Concepts](#concepts); the tile geometry does not depend on it. |
+| `measured_max_nn_angle` | number, radians | The largest angle from a tile's look direction to the nearest other tile's look direction: the widest gap between neighbouring tiles. It describes the layout; nothing about the rig is derived from it. |
+| `measured_max_coverage_angle` | number, radians | The largest angle from any direction on the sphere to the nearest tile look direction: the radius of the largest cell when the sphere is divided among the tiles by nearest look direction. |
+| `atlas_cols` | integer, `1 ≤ atlas_cols ≤ 2³² − 1` | The number of columns of the atlas, the single image that holds every tile's `patch_size` × `patch_size` image side by side. Tile `i` (zero-based, in sensor order) occupies the slot in column `i mod atlas_cols` and row `⌊i / atlas_cols⌋`, counted from the atlas's top-left corner, so its top-left pixel is `((i mod atlas_cols) · patch_size, ⌊i / atlas_cols⌋ · patch_size)`. The atlas is `atlas_cols · patch_size` pixels wide and `⌈S / atlas_cols⌉ · patch_size` pixels tall; when `atlas_cols` does not divide `S`, the slots after the last tile hold no tile. |
+
+The two angles are measured on the unit sphere between unit directions. Both
+are finite, as every number in JSON is. A writer may estimate
+`measured_max_coverage_angle` by sampling directions on the sphere, so the
+stored value may fall short of the exact maximum by a small amount.
+
+**A `spherical_tiles` file that lacks one of the four keys, or holds one of
+the wrong type, is invalid**, and a reader refuses it, as it refuses a file
+that breaks any rule of
+[Data ordering and constraints](#data-ordering-and-constraints). The rig
+shape the first paragraph describes depends on the camera model, so, like a
+camera's parameter key set, it is checked by the reader that rebuilds the tile
+rig rather than by every `.camrig` reader; that reader refuses a rig that
+breaks it.
+
+`rig_attributes` may also hold `half_fov_rad` and `patch_size`. They are
+copies of values the shared camera already gives, and a reader takes those
+values from the camera, not from these keys. A reader ignores any other key.
+The values a writer used to construct the layout, such as its random seed,
+are not stored: the tile directions are stored, so a reader does not repeat
+the construction.
 
 ## How `.camrig` files fit into workspaces
 
@@ -502,6 +517,40 @@ $ jq . cameras/metadata.json
   }
 ]
 ```
+
+## Implementations
+
+The code that reads, writes and verifies `.camrig` files is:
+
+- Rust: `read_camrig`, `read_camrig_metadata`, `write_camrig` and
+  `verify_camrig` in
+  [`sfmtool-camrig-format`](../../crates/sfmtool-camrig-format/src/lib.rs),
+  whose `CamRigData::validate` checks
+  [Data ordering and constraints](#data-ordering-and-constraints) on read,
+  write and verify. It reads the four required keys of a `spherical_tiles`
+  rig through `SphericalTilesAttributes::from_rig_attributes`, and holds
+  every other key of `rig_attributes` as an opaque JSON value.
+- Python: the same four functions in `sfmtool.fileio`
+  ([bindings](../../crates/sfmtool-py/src/fileio/camrig.rs)).
+
+A `spherical_tiles` rig is converted to and from `SphericalTileRig` in
+`sfmtool-core` by `SphericalTileRig::to_camrig` and
+`SphericalTileRig::from_camrig`
+([source](../../crates/sfmtool-core/src/spherical/tile_rig/camrig.rs)), with
+`write_camrig` and `read_camrig` methods beside them that Python sees on
+`sfmtool.spherical.SphericalTileRig`. `from_camrig` is the reader that
+rebuilds the tile rig: it checks the rig shape, takes the four required keys
+from `SphericalTilesAttributes`, and hands them to
+`SphericalTileRig::from_parts`. It thereby skips
+`evenly_distributed_sphere_points`, the repulsion relaxation that places the
+tile directions when a rig is built
+([spherical-tiles-rig.md § Tile layout](../core/spherical/spherical-tiles-rig.md#tile-layout)).
+`SphericalTileRig::new` estimates `measured_max_coverage_angle` from 50 000
+uniformly random probe directions (`COVERAGE_PROBE_N`) and sets the tile
+half field of view to that angle times its `overlap_factor`, a construction
+input the file does not store; `resample_atlas` uses the angle as the radius
+inside which a direction is taken from a single tile. `measured_max_nn_angle`
+is exposed by `measured_max_nn_angle()` and used by no algorithm.
 
 ## Version history
 

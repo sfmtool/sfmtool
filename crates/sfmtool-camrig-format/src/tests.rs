@@ -253,6 +253,8 @@ fn spherical_tile_rig(n: usize, overlap_factor: f64) -> CamRigData {
         "patch_size": patch_size,
         "atlas_cols": atlas_cols,
         "centre": [0.0, 0.0, 0.0],
+        "measured_max_nn_angle": nn_angle,
+        "measured_max_coverage_angle": 0.5 * nn_angle,
         "relax_seed": 42,
     });
     CamRigData {
@@ -624,6 +626,74 @@ fn read_rejects_zero_sensors() {
 
     let err = read_camrig(&path).unwrap_err();
     assert!(format!("{err}").contains("at least one sensor"));
+}
+
+#[test]
+fn spherical_tiles_rig_requires_its_four_rig_attributes() {
+    // Each required key, removed or given the wrong type, is refused by
+    // write, read and verify, with a message that names the key.
+    let cases: [(&str, serde_json::Value); 8] = [
+        ("centre", serde_json::Value::Null),
+        ("centre", serde_json::json!([0.0, 0.0])),
+        ("centre", serde_json::json!([0.0, "a", 0.0])),
+        ("measured_max_nn_angle", serde_json::Value::Null),
+        ("measured_max_coverage_angle", serde_json::json!("0.1")),
+        ("atlas_cols", serde_json::Value::Null),
+        ("atlas_cols", serde_json::json!(0)),
+        ("atlas_cols", serde_json::json!(4_294_967_296_u64)),
+    ];
+    let tmp = tempfile::tempdir().unwrap();
+    for (i, (key, value)) in cases.into_iter().enumerate() {
+        let mut data = spherical_tile_rig(8, 1.15);
+        let attrs = data.metadata.rig_attributes.as_object_mut().unwrap();
+        if value.is_null() {
+            attrs.remove(key);
+        } else {
+            attrs.insert(key.into(), value);
+        }
+        let path = tmp.path().join(format!("tiles_bad_{i}.camrig"));
+        let err = write_camrig(&path, &data, 3).unwrap_err();
+        assert!(
+            format!("{err}").contains(&format!("{key:?}")),
+            "case {i}: {err}"
+        );
+
+        crate::write::write_camrig_unchecked(&path, &data, 3).unwrap();
+        let err = read_camrig(&path).unwrap_err();
+        assert!(
+            format!("{err}").contains(&format!("{key:?}")),
+            "case {i}: {err}"
+        );
+        let (valid, errors) = verify_camrig(&path).unwrap();
+        assert!(!valid, "case {i}");
+        assert!(
+            errors.iter().any(|e| e.contains(key)),
+            "case {i}: {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn spherical_tiles_attributes_are_read_and_other_rig_types_need_none() {
+    let data = spherical_tile_rig(8, 1.15);
+    let attrs =
+        SphericalTilesAttributes::from_rig_attributes(&data.metadata.rig_attributes).unwrap();
+    let nn_angle = (4.0 * std::f64::consts::PI / 8.0).sqrt();
+    assert_eq!(
+        attrs,
+        SphericalTilesAttributes {
+            centre: [0.0, 0.0, 0.0],
+            measured_max_nn_angle: nn_angle,
+            measured_max_coverage_angle: 0.5 * nn_angle,
+            atlas_cols: 3,
+        }
+    );
+
+    // The same tables under another rig_type carry no required keys.
+    let mut generic = data;
+    generic.metadata.rig_type = "generic".into();
+    generic.metadata.rig_attributes = serde_json::json!({});
+    generic.validate().unwrap();
 }
 
 #[test]
