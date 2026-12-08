@@ -550,6 +550,12 @@ pub(super) fn guided_matches(
 ///     A list of the harness's anchor dicts, as :func:`nearby_points` returns
 ///     them, with ``source`` ``"constellation"`` and ``id`` ``None`` for the
 ///     pixel's query or the keypoint's row for a keypoint's.
+///
+/// Raises:
+///     ValueError: the image or pixel names no place, an input does not
+///         match the reconstruction, an option is unknown, or the
+///         constellation query could not be made (the index could not be
+///         read, or ``seed_radius_px`` gives no patch shape).
 #[pyfunction]
 #[pyo3(signature = (edited, images, sources, image, pixel, *, options = None))]
 pub(super) fn constellation_seeds(

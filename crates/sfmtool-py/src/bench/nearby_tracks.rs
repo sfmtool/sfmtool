@@ -195,8 +195,9 @@ fn set_option(
 ///
 /// Raises:
 ///     ValueError: the image or pixel names no place, an input does not
-///         match the reconstruction, an option is unknown, or ``label`` is
-///         empty, all whitespace or holds a control character.
+///         match the reconstruction, an option is unknown, ``label`` is
+///         empty, all whitespace or holds a control character, or the
+///         constellation query could not be made.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (edited, images, sources, image, pixel, *, options = None, label = None,

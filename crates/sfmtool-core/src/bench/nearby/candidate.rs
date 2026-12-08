@@ -201,6 +201,9 @@ pub enum NearbySourceError {
         /// How many descriptors it has.
         descriptors: usize,
     },
+    /// The constellation query could not be made: the SIFT index could not be
+    /// read, or the seed's radius gives no patch shape. Its message says which.
+    ConstellationQuery(String),
 }
 
 impl std::fmt::Display for NearbySourceError {
@@ -235,6 +238,9 @@ impl std::fmt::Display for NearbySourceError {
                 f,
                 "image {image} has {keypoints} keypoints but {descriptors} descriptors"
             ),
+            Self::ConstellationQuery(message) => {
+                write!(f, "the constellation query could not be made: {message}")
+            }
         }
     }
 }
@@ -358,11 +364,8 @@ pub(super) fn candidate(
 }
 
 /// How near, in px, two sightings in one image must be for two tracks to be
-/// the same track. It is half the 2 px reprojection error a fitted sighting
-/// may have, so two fits that converged on the same feature match, and half
-/// the 2 px, at the least, that the widest image moves the pixel between two
-/// of the far-field sweep's peaks, so two readings of the patch at different
-/// distances do not.
+/// the same track. `specs/core/bench/far-field-sweep.md` says why it is 1 px,
+/// and `specs/core/bench/nearby-tracks.md` § "Duplicates" uses the same test.
 pub(super) const SAME_SIGHTING_PX: f64 = 1.0;
 
 /// Whether `a` and `b` are the same track: sightings in the same images, one

@@ -469,6 +469,9 @@ pub enum NearbyTracksError {
         /// How many descriptors it has.
         descriptors: usize,
     },
+    /// The constellation query could not be made
+    /// ([`NearbySourceError::ConstellationQuery`]).
+    ConstellationQuery(String),
     /// [`NearbyTrackOptions::sources`] names the far-field sweep, which is not
     /// a matching source.
     NotAMatchingSource(NearbySource),
@@ -516,6 +519,9 @@ impl std::fmt::Display for NearbyTracksError {
                 f,
                 "image {image} has {keypoints} keypoints but {descriptors} descriptors"
             ),
+            Self::ConstellationQuery(message) => {
+                write!(f, "the constellation query could not be made: {message}")
+            }
             Self::NotAMatchingSource(source) => write!(
                 f,
                 "{source} is not a matching source; the far-field sweep runs after them"
@@ -573,6 +579,7 @@ impl From<NearbySourceError> for NearbyTracksError {
                 keypoints,
                 descriptors,
             },
+            NearbySourceError::ConstellationQuery(message) => Self::ConstellationQuery(message),
         }
     }
 }

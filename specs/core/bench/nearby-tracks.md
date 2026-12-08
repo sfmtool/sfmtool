@@ -52,7 +52,7 @@ pub fn find_nearby_tracks(
     progress: &Progress<'_>,
 ) -> Result<NearbyTracks, NearbyTracksError>;
 // Label (checked first) | NoSuchImage | PixelOffImage | InputMismatch
-// | RowMismatch | NotAMatchingSource | Layers (a candidate the depth layers
+// | RowMismatch | ConstellationQuery | NotAMatchingSource | Layers (a candidate the depth layers
 // refuse, which no finder gives) | Photograph | Cancelled
 
 pub struct NearbyTrackSources<'a> {
@@ -233,7 +233,11 @@ observations. So once the tracks are built, they are walked in the order their
 labels would run, and a built track whose `in` sightings are in the same images
 as an existing point's observations, each within 1 px, is a duplicate of that
 point wherever the point sits in the order; otherwise one whose `in` sightings
-match an earlier built track's that way is a duplicate of that track. The `in`
+match an earlier built track's that way is a duplicate of that track. The test
+and its 1 px are the far-field sweep's for a peak that repeats a higher one,
+and [far-field-sweep.md](far-field-sweep.md#theory) gives the reason for the
+1 px: two fits that converged on the same feature fall within it, and two
+readings at different distances do not. The `in`
 sightings compared are the keypoints a commit would write. A duplicate names the
 track it repeats in `duplicate_of`, keeps its layer (the layer's members and
 the harness still index it), and has no order in the layer and no label, so it

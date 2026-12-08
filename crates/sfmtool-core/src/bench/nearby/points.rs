@@ -77,13 +77,16 @@ pub fn nearby_points(
         let Some(view) = edited.point(o.point) else {
             continue;
         };
-        if view.observations().len() < options.min_views {
+        // The sightings are the point's observations, every one of them: a
+        // point set holds keypoints for all its observations or for none, and
+        // the index finds only points whose set holds them.
+        let mut sightings = index.point_observations(o.point);
+        if sightings.len() < options.min_views {
             continue;
         }
         // A place at `w = 1`, a unit direction at `w = 0`.
         let point = view.point();
         let (x, w) = (point.position.coords, point.w);
-        let mut sightings = index.point_observations(o.point);
         let mut errors: Vec<f64> = sightings
             .iter()
             .map(|&(i, p)| {
@@ -98,7 +101,9 @@ pub fn nearby_points(
         if errors.iter().any(|&e| e > options.max_reproj_px) {
             continue;
         }
-        // The observation the index found in the queried image goes first.
+        // The point's first observation in the queried image goes first. It is
+        // the one the index found, since the index holds each point's first
+        // observation in an image.
         if let Some(q) = sightings.iter().position(|s| s.0 == image) {
             let s = sightings.remove(q);
             sightings.insert(0, s);

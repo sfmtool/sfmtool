@@ -12,12 +12,11 @@ candidate**: a 3D point, its sightings (the queried photograph's first), how
 far it sits from the pixel, and how well its sightings meet. Nothing is
 written to the reconstruction.
 
-The sources are the first step of the anchor finder in the track-at-pixel
-harness
+The sources are the first step of the track-at-pixel harness's anchor finder
 ([`scripts/track_at_pixel/anchors.py`](../../../scripts/track_at_pixel/anchors.py),
 `from_tracks`, `from_clusters`, `from_guided`, `from_constellation`), where
-they were designed and measured, and the third part of
-that finder moved into core (combined in [nearby-tracks.md](nearby-tracks.md)). A
+they were designed and measured; core combines them in
+[nearby-tracks.md](nearby-tracks.md). A
 candidate is a hypothesis, not a decision: near a pixel the scene can hold
 surfaces at very different depths, and grouping the candidates by the
 [distance ranges](distance-range.md) their sightings allow is a later step.
@@ -86,7 +85,7 @@ pub fn triangulate_sightings(views: &[ProjectedImage<'_>], sightings: &[(u32, [f
     -> Option<RayMeeting>;               // { position, errors_px }
 
 pub struct NearbyCandidate {
-    pub source: NearbySource,            // Points | Clusters | Guided | Constellation
+    pub source: NearbySource,            // Points | Clusters | Guided | Constellation, never FarField
     pub id: Option<u32>,                 // the point, the cluster, the keypoint row
     pub position: Vector3<f64>,          // world coordinates; a unit direction for a bearing
     pub at_infinity: bool,               // a point at infinity, from Points only
@@ -109,8 +108,14 @@ impl NearbyCandidate {
         -> Result<[f64; 2], DistanceRangeError>;
 }
 
+pub enum NearbySource {
+    Points, Clusters, Guided, Constellation,
+    FarField,                            // the far-field sweep's readings, in the depth layers
+}
+
 pub enum NearbySourceError {
     NoSuchImage { .. }, PixelOffImage { .. }, InputMismatch { .. }, RowMismatch { .. },
+    ConstellationQuery(String),
 }
 ```
 
@@ -122,9 +127,16 @@ than one type each. `id` is what the source names a candidate by, and `point`
 is kept apart from it because only an existing point is one the bench must not
 commit again.
 
+**Why `NearbySource` also names the far-field sweep.** The
+[depth layers](depth-layers.md) group the [far-field sweep](far-field-sweep.md)'s
+readings beside the sources' candidates and say which of them each layer
+member came from, so one enum names all five. `FarField` is never on a
+`NearbyCandidate`, since the sweep is not a matching source, and
+[nearby-tracks.md](nearby-tracks.md) refuses it as one of the sources to run.
+
 **Why the queried image's sighting first.** A candidate becomes a bench track
 whose observation 0 is the queried pixel's, and the range is measured along
-that sighting's ray, so the first sighting is where both look. A source that
+that sighting's ray, so both read the first sighting. A source that
 finds sightings in another order moves the queried one to the front, with its
 error.
 
@@ -270,8 +282,12 @@ into that image. The pixel and the carried positions are triangulated,
 dropping the worst (below), with the looser `max_reproj_px` of 3, since the
 carried positions are the warp's predictions and not refined. The cluster
 refinement is not used to read them: on a grazing surface it rejects the true
-matches. The query from the pixel gives at most one candidate, sitting at the
-pixel with no `id`. With `at` set to `Keypoints`, the query is also made from
+matches. A query whose radius holds no keypoint the index knows gives nothing,
+as one that finds no other image does. One that cannot be made, because the
+index cannot be read or `seed_radius_px` gives the seeded cluster no patch
+shape, is refused with `ConstellationQuery`, so a damaged index is not taken
+for a pixel nothing matches. The query from the pixel gives at most one
+candidate, sitting at the pixel with no `id`. With `at` set to `Keypoints`, the query is also made from
 each of the `lateral_max` (4) keypoints nearest the pixel within
 `lateral_radius_px` (24) and further than 1 px, each giving a candidate named
 by its row and sitting at it.
@@ -281,8 +297,9 @@ by its row and sitting at it.
 The sightings' rays are met in the least-squares sense: the point minimising
 the sum of squared distances to the rays, the solution of
 `Σ (I − d dᵀ) x = Σ (I − d dᵀ) c` over each sighting's camera centre `c` and
-ray `d`. There is no point when the system is singular (all rays parallel), or
-when it lies behind a sighting's camera or outside its lens. Each sighting's
+ray `d`. There is no point when a sighting's image is not one of the views,
+when the system is singular (all rays parallel), or when the point lies behind
+a sighting's camera or outside its lens. Each sighting's
 error is the pixel distance from where the point projects in its image. A set
 of sightings is accepted when every error is within `max_reproj_px`; otherwise
 the worst sighting, the first of the largest, is dropped and the rest are
@@ -293,33 +310,30 @@ image disagrees with is not near the pixel.
 ## Implementation notes
 
 **The projection is the harness camera's.** Errors are measured with
-`ViewCamera::project_homogeneous`, under which a wide-angle lens sees past 90
-degrees off its axis, as [distance ranges](distance-range.md) are; a point a
-camera cannot see has an infinite error there.
+`ViewCamera::project_homogeneous`, as [distance ranges](distance-range.md) are.
+In the points source, under it a wide-angle lens sees past 90 degrees off its
+axis, and a point a camera cannot see has an infinite error, so it is left
+out. The triangulation the other sources share also needs the point in front
+of every sighting's camera, whatever the lens, so a point it meets past 90
+degrees off a camera's axis is no point.
 
 **Parity with the harness.** The harness selects the sources'
 implementation with `sources_impl` (`"rust"` by default, `"python"` for the
 reference). On both ground truths, full and empty passes, with every source run
 and with the default stopping rule, the two give identical summaries and rank-1
 lines, and every source returns the same candidates with the same sightings,
-with two exceptions of order, not logic:
+with one exception, of order and not of logic. The points source differs in
+10 of 22 661 Kerry Park candidates (6 queries): two points share a keypoint,
+so they are the same distance from the pixel, and the nearest-first order of
+the tie follows the spatial index, which the harness builds over every point
+and core over the version's live ones; where the cap of eight falls between
+the two (2 of the 6 queries), each keeps a different one. Its points at
+infinity, 1370 of the candidates, and seoul_bull's 32 are the same in both.
 
-- The points source differs in 10 of 22 661 Kerry Park candidates (6
-  queries): two points share a keypoint, so they are the same distance from
-  the pixel, and the nearest-first order of the tie follows the spatial index,
-  which the harness builds over every point and core over the version's live
-  ones; where the cap of eight falls between the two (2 of the 6 queries),
-  each keeps a different one. Its points at infinity, 1370 of the candidates,
-  and seoul_bull's 32 are the same in both.
-- Guided matching's keypoints near the pixel can share a position, as SIFT's
-  do when it finds two orientations at one place. Both implementations keep
-  such ties in row order. The reference used to sort them with NumPy's default
-  `argsort`, whose order of ties is not stable and depends on the processor's
-  vector instructions, so where the cap of eight fell between two it could
-  keep either; it now sorts stably. That left seoul_bull's scores as they were
-  and changed Kerry Park's by one query: the full pass's supported-layer shares
-  of clusters and guided by 0.001, and the rank-1 line's queries with several
-  layers from 2509 to 2508 (1908 to 1907 in the empty pass).
+Guided matching's keypoints near the pixel can share a position too, as
+SIFT's do when it finds two orientations at one place. Both implementations
+keep tied keypoints in row order (the reference sorts stably), so where the
+cap of eight falls between two they keep the same one.
 
 The numbers differ in the last bits: depth, errors and ray angle from the
 rotation matrix being built from the quaternion by a different formula and
@@ -419,7 +433,9 @@ query made at its pixel: the eight grid neighbours are found nearest first,
 without the deleted point, with the queried sighting first and a range that
 holds their distance, and a queried image that is not a view refused by
 `ray_distance` and `range` alike; a point one photograph puts 3 px away is left out until
-the bar allows it; a point with too few observations is left out; and a query
+the bar allows it; a point with too few observations is left out; a point at
+infinity is found as a bearing, at its unit direction with infinite depth and
+distance and no ray angle; and a query
 that names no place is refused. On the same plane seen by four cameras, a
 cluster with one member 8 px off keeps the other three, and all four once the
 bar allows the error; a cluster whose worst member is the queried one gives
@@ -435,7 +451,9 @@ whole descriptor rows. The constellation, over a
 `.kdf` written for thirty plane points seen by every camera, carries the pixel
 to where the point projects in each other image and meets at the point, adds
 one candidate per keypoint queried from with `Keypoints`, and finds nothing
-under a bar no image reaches.
+under a bar no image reaches or from a radius that holds no keypoint; a seed
+radius of zero, and an index file cut short after it was opened, are refused
+with `ConstellationQuery`.
 [`tests/rust_bindings/bench/test_nearby_sources_rust_bindings.py`](../../../tests/rust_bindings/bench/test_nearby_sources_rust_bindings.py)
 checks the bindings on the seoul_bull fixture with its longest track held out.
 Parity with the harness's Python is measured by running the harness with
