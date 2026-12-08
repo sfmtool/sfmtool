@@ -66,12 +66,12 @@ converts the frame and writes it with `ImageU8::write` in the format the
 path's extension names, as `write_image_rgb` writes an image, with
 `ImageEncodeOptions::with_jpeg_quality(jpeg_quality)`: a JPEG at
 `jpeg_quality` (1 to 100, 95 by default) with 4:2:0 chroma, and any other
-format as `ImageU8::write` writes it, all with the GIL released. It converts and writes in one call because
-its only caller writes every converted frame to a file, so the sRGB array is
-never handed to Python. It returns the wall time of each part,
-`{"conversion_seconds": …, "encoding_seconds": …}`, the encoding's including
-the file's write, which `sfm pick-images --new-workspace` sums into its time
-breakdown. It also exports the three constants above.
+format as `ImageU8::write` writes it, all with the GIL released. It converts
+and writes in one call because its only caller writes every converted frame
+to a file, so the sRGB array is never handed to Python. It returns the wall
+time of each part, `{"conversion_seconds": …, "encoding_seconds": …}`, the
+encoding's including the file's write, which
+`sfm pick-images --new-workspace` sums into its time breakdown. It also exports the three constants above.
 
 Errors: `SampleCount` when `planes` does not hold `3 * width * height`
 codes, and `Exposure` for an `exposure_stops` that is not finite or is beyond

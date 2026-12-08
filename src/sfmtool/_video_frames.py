@@ -502,13 +502,13 @@ def plan_extraction(
     Finds ffmpeg and ffprobe (`find_ffmpeg`; without them nothing else is
     checked), then checks each video: not an `.insv`, not an image or a
     directory, a file ffprobe reads as a video, not Dolby Vision profile 5,
-    for HDR video the tags the conversion takes (`_HDR_ACCEPTED_TAGS`), a stem with no `*` and no other
-    video's stem in another letter case, and a frame directory
-    `out_dir/<stem>/` that is missing or empty. `hdr_exposure`, the
-    `--hdr-exposure` given or `None`, is a problem when no video read is HDR.
-    Raises one `VideoFramesError` listing every problem found, after
-    `problems`, those the caller found. `command` names the caller for the
-    messages.
+    for HDR video the tags the conversion takes (`_HDR_ACCEPTED_TAGS`), a
+    stem with no `*` and no other video's stem in another letter case, and a
+    frame directory `out_dir/<stem>/` that is missing or empty.
+    `hdr_exposure`, the `--hdr-exposure` given or `None`, is a problem when no
+    video read is HDR. Raises one `VideoFramesError` listing every problem
+    found, after `problems`, those the caller found. `command` names the
+    caller for the messages.
     """
     programs = find_ffmpeg(command)
     if out_dir.exists() and not out_dir.is_dir():
