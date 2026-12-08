@@ -11,6 +11,8 @@ Bundle adjustment materialises them, refines, then reclassifies. See
 specs/formats/sfmr-file-format.md.
 """
 
+import warnings
+
 import numpy as np
 
 from sfmtool._image_pair_graph import compute_camera_directions
@@ -125,7 +127,20 @@ def test_bundle_adjust_handles_infinity_points(
 
     # Bundle adjustment materialises the infinity points, refines, then
     # reclassifies — it must not crash and must preserve the point count.
-    result = BundleAdjustTransform().apply(recon)
+    # pycolmap's solve leaves some points behind every camera that observes
+    # them, and COLMAP's per-point error for those is sqrt(DBL_MAX), which
+    # overflows float32; the readback must not cast it (no RuntimeWarning).
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        result = BundleAdjustTransform().apply(recon)
 
     assert result.point_count == recon.point_count
     assert np.all(np.isfinite(result.positions))
+
+    # Every stored error is the RMS the column holds, as a fresh scoring of
+    # the result's observations gives it, not COLMAP's value.
+    rescored = result.clone_with_changes()
+    rescored.recompute_point_errors()
+    np.testing.assert_array_equal(
+        result.rms_reprojection_errors, rescored.rms_reprojection_errors
+    )
