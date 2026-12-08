@@ -79,6 +79,13 @@ on. `multi-panel-image-browser.md:88` calls the panel "display-only (no
 selection input)" and line 156 lists "Selection input (3D Viewer only)", and no
 section says what the click does.
 
+> _Status (2026-12-07): **Done** — `multi-panel-image-browser.md` § "Selection
+> input" no longer says "3D Viewer only" and says that a click on a feature
+> that observes a point selects that point and a click off every feature
+> clears it, and its "Image Detail → others" line no longer calls the panel
+> display-only, branch `fix-1207b-06-empty-photo-click-clears-point` (made
+> for finding 14)._
+
 ### 5. A row that denotes a point has no double-click
 
 G2: a double-click on a point moves the 3D view onto it. A double-click on a
@@ -184,8 +191,7 @@ ignores, so the selected point stays.
 > selected point; a Ctrl-click there changes nothing. G1 in
 > `interaction-rules.md` names those places, and `multi-panel-image-browser.md`
 > § "Selection input" says what an Image Detail click does to the point (its
-> "display-only" line now points there; the rest of finding 4 is not taken
-> on). Test `a_click_on_nothing_a_click_selects_clears_the_selected_point`,
+> "display-only" line now points there, which resolves finding 4). Test `a_click_on_nothing_a_click_selects_clears_the_selected_point`,
 > branch `fix-1207b-06-empty-photo-click-clears-point`._
 
 ### 15. A right-click on a feature selects nothing
