@@ -698,12 +698,22 @@ fn a_reading_after_the_patch_moves_scores_the_rows_and_the_bars_judge_them() {
 /// A cancel that lands while the query runs stops the nested calls that read
 /// the photographs, which answer it as a stage that failed; the query then
 /// answers `Cancelled`, never a track or a refusal made of what it read before
-/// the stop. The cancel lands at times spread over a whole run, from another
-/// thread, so every answer is either `Cancelled` or the uncancelled run's
+/// the stop. Every answer is either `Cancelled` or the uncancelled run's
 /// track.
+///
+/// The cancel is set in two ways. A progress sink sets it as the query reports
+/// its k-th event, for each k until the run reports fewer than k + 1 events.
+/// The first event is the member's phase opening, after the query's first
+/// check and before the member reads anything, so that cancel lands while the
+/// query runs whatever the machine's load. The nested calls are silenced, so
+/// no event comes from inside a read; another thread therefore also sets the
+/// cancel at times spread over a whole run, to stop the reads part-way. How
+/// many of those land before the run returns depends on the load, so they are
+/// checked only for what they answer.
 #[test]
 fn a_cancel_while_the_query_runs_is_its_answer() {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Barrier;
     use std::time::Instant;
 
     let scene = Scene::new();
@@ -728,26 +738,53 @@ fn a_cancel_while_the_query_runs_is_its_answer() {
     let start = Instant::now();
     let (whole, _) = run(&Progress::none()).expect("the transfer builds a track");
     let took = start.elapsed();
+
     let mut cancelled = 0;
+    for k in 0.. {
+        let flag = AtomicBool::new(false);
+        let events = AtomicUsize::new(0);
+        let sink = |_: crate::progress::Event<'_>| {
+            if events.fetch_add(1, Ordering::Relaxed) == k {
+                flag.store(true, Ordering::Relaxed);
+            }
+        };
+        let answer = run(&Progress::to(&sink).cancelled_by(&flag));
+        let set = events.load(Ordering::Relaxed) > k;
+        match answer {
+            Err(TrackAtPixelError::Cancelled) => {
+                assert!(set, "no cancel was set, yet the run answered Cancelled");
+                cancelled += 1;
+            }
+            Ok((track, _)) => assert_eq!(track, whole, "a cancel at event {k}"),
+            Err(e) => panic!("a cancel at event {k} answered {e:?}"),
+        }
+        if !set {
+            break;
+        }
+    }
+    assert!(cancelled > 0, "no cancel set at an event was answered");
+
     for step in 0..40u32 {
         let at = took * step / 32;
         let flag = AtomicBool::new(false);
+        let both_ready = Barrier::new(2);
         let answer = std::thread::scope(|scope| {
-            let started = Instant::now();
-            let flag = &flag;
+            let (flag, both_ready) = (&flag, &both_ready);
             scope.spawn(move || {
+                both_ready.wait();
+                let started = Instant::now();
                 while started.elapsed() < at {
                     std::hint::spin_loop();
                 }
                 flag.store(true, Ordering::Relaxed);
             });
+            both_ready.wait();
             run(&Progress::none().cancelled_by(flag))
         });
         match answer {
-            Err(TrackAtPixelError::Cancelled) => cancelled += 1,
+            Err(TrackAtPixelError::Cancelled) => {}
             Ok((track, _)) => assert_eq!(track, whole, "a cancel at {at:?}"),
             Err(e) => panic!("a cancel at {at:?} answered {e:?}"),
         }
     }
-    assert!(cancelled > 0, "no cancel landed while the query ran");
 }
