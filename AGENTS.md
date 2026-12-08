@@ -302,25 +302,26 @@ empty-handed". Name the thing and say what it does.
   --cluster`, `sfm match --derive-pairs`, then `sfm solve --seed 42`), and
   written by `sfm xform SOLVE OUT --camera-model SFMTOOL_PINHOLE
   --to-embedded-patches --prune-covered-observations --select-points
-  COUNT,min_per_image=0,order=random,seed=0 --align-to GT.sfmr --minimal
+  COUNT,min_per_image=80,order=random,seed=0 --align-to GT.sfmr --minimal
   wspath=.`, with seoul_bull's `_v02` as its GT. No step refines a point,
   pose, lens or normal: `--camera-model` fits an `SFMTOOL_PINHOLE` camera,
   with no per-image adjustment, to the solve's `SIMPLE_RADIAL` one and
   recomputes only the stored errors; `--to-embedded-patches` sets each normal
   to the mean viewing direction and keeps the SIFT detections as keypoints;
   `--prune-covered-observations` and `--select-points` only remove
-  observations and points; `--align-to` applies one similarity, fitted by the
+  observations and points, the subset keeping at least 80 observations in
+  each image, or all an image has; `--align-to` applies one similarity, fitted by the
   points method to the subset's tracks triangulated again through the GT's
   cameras, so the files are in the GT's frame and metres; and `--minimal`
   drops the thumbnails. The `xform` output was then loaded and saved minimal
   again through `clone_with_changes(world_space_unit="m")`, which declares
   the metres and changes nothing else. The prune runs at its defaults. The
-  files hold no patch surface. seoul_bull's keeps 600 points (55 KB), dino's
-  6500 (570 KB) and seattle_backyard's 900 (88 KB). Read as they stand against
+  files hold no patch surface. seoul_bull's keeps 623 points (57 KB), dino's
+  6626 (580 KB) and seattle_backyard's 966 (94 KB). Read as they stand against
   the GT, their camera centres are off by a median of 156 mm, 6 mm and 36 mm;
   seoul_bull's points alignment fits its near points (a median of 46 mm off)
   more closely than its cameras. Their median reprojection error is 0.30,
-  0.97 and 0.23 px, where that of the GTs is 0.10, 0.11 and
+  0.97 and 0.22 px, where that of the GTs is 0.10, 0.11 and
   0.06 px. kerry_park has no solve file. `CONTRIBUTING.md` § "Test data"
   gives each file's numbers and why the steps run in this order.
   The `_v01` suffix versions the reconstruction the file holds (its

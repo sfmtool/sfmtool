@@ -124,11 +124,11 @@ COLMAP's incremental and global mappers, both run through pycolmap. `subset`
 says the file keeps part of the solve's points.
 
 - `seoul_bull_sculpture/seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr`:
-  all 17 images, 600 points and 1759 observations (55 KB).
+  all 17 images, 623 points and 1824 observations (57 KB).
 - `dino_dog_toy/dino_dog_toy_colmap_i_solve_subset_v01.sfmr`: all 85 images,
-  6500 points and 29480 observations (570 KB).
+  6626 points and 29961 observations (580 KB).
 - `seattle_backyard/seattle_backyard_colmap_g_solve_subset_v01.sfmr`: all 26
-  images, 900 points and 3716 observations (88 KB).
+  images, 966 points and 3971 observations (94 KB).
 
 Each was solved in a copy of its directory, with the same
 `.sfm-workspace.json`, by the pipeline its `scripts/init_dataset_*.sh` writes,
@@ -139,7 +139,7 @@ sfm xform SOLVE.sfmr OUTPUT.sfmr \
   --camera-model SFMTOOL_PINHOLE \
   --to-embedded-patches \
   --prune-covered-observations \
-  --select-points COUNT,min_per_image=0,order=random,seed=0 \
+  --select-points COUNT,min_per_image=80,order=random,seed=0 \
   --align-to GROUND_TRUTH.sfmr \
   --minimal wspath=.
 ```
@@ -166,7 +166,15 @@ and the files hold no patch surface:
   and 2439 of 18418 on dino, and 3729 of 14356 and 701 of 3271 on
   seattle_backyard.
 - `--select-points` keeps a random subset of the points left, with all their
-  observations.
+  observations, and then tops up each image left with fewer than 80
+  observations with further points it observes, until it has 80 or has none
+  left. That adds 23, 126 and 66 points beyond the counts. An image left thin
+  takes its errors into its pose and per-image adjustments in a later
+  refinement. 80 lifts every thin image while the subset's error and
+  track-length quantiles stay within about the spread they show between
+  random seeds with no top-up. Every
+  image keeps at least 80 observations, except seattle_backyard's last, which
+  keeps all 69 it has after the prune.
 - `--align-to` applies one similarity transform to the points, poses and
   normals, so the files are in their ground truth's frame and metres. The
   similarity is fitted by the points method of `sfm align`: each side's tracks
@@ -183,19 +191,17 @@ and the files hold no patch surface:
 
 The camera switch runs first so that it fits the lens over every observation.
 The alignment runs on the subset, so it is fitted to the points the file
-holds; fitted to the whole solve instead, it moves no camera by more than
-7 mm (seoul_bull), 0.6 mm (dino) or 19 mm (seattle_backyard) from where the
-subset's fit puts it.
+holds.
 
 Read as they stand against the ground truth, with no further fit:
 
 | | seoul_bull | dino | seattle_backyard |
 |---|---|---|---|
-| Point correspondences, inliers | 804, 784 | 7609, 7402 | 1158, 1158 |
-| Weighted RMS, normalised RMS | 45 mm, 1.84 | 0.9 mm, 1.87 | 25 mm, 0.39 |
-| Camera-centre error, median / max | 156 / 306 mm | 6 / 44 mm | 36 / 71 mm |
-| Rotation error, median / max | 1.32° / 1.86° | 0.86° / 1.78° | 0.80° / 1.21° |
-| Observation reprojection error, median | 0.30 px | 0.97 px | 0.23 px |
+| Point correspondences, inliers | 824, 803 | 7728, 7522 | 1222, 1222 |
+| Weighted RMS, normalised RMS | 45 mm, 1.81 | 0.9 mm, 1.89 | 25 mm, 0.39 |
+| Camera-centre error, median / max | 156 / 305 mm | 6 / 44 mm | 36 / 71 mm |
+| Rotation error, median / max | 1.34° / 1.88° | 0.86° / 1.78° | 0.79° / 1.21° |
+| Observation reprojection error, median | 0.30 px | 0.97 px | 0.22 px |
 | The ground truth's | 0.10 px | 0.11 px | 0.06 px |
 
 The points method fits the structure, weighting most the points triangulated

@@ -14,8 +14,9 @@ from sfmtool.reconstruction import SfmrReconstruction
 
 IMAGES_DIR = Path(__file__).parent.parent / "test-data" / "images"
 
-# dataset, the file's name, the ground truth it was aligned to, images, points
-# (the --select-points count) and observations
+# dataset, the file's name, the ground truth it was aligned to, images, the
+# --select-points count, the points kept (the count plus the per-image top-up)
+# and observations
 SOLVES = [
     (
         "seoul_bull_sculpture",
@@ -23,7 +24,8 @@ SOLVES = [
         "seoul_bull_sculpture_ground_truth_v02",
         17,
         600,
-        1759,
+        623,
+        1824,
     ),
     (
         "seattle_backyard",
@@ -31,7 +33,8 @@ SOLVES = [
         "seattle_backyard_ground_truth_v01",
         26,
         900,
-        3716,
+        966,
+        3971,
     ),
     (
         "dino_dog_toy",
@@ -39,16 +42,17 @@ SOLVES = [
         "dino_dog_toy_ground_truth_v01",
         85,
         6500,
-        29480,
+        6626,
+        29961,
     ),
 ]
 
 
 @pytest.mark.parametrize(
-    "dataset, name, ground_truth, images, points, observations", SOLVES
+    "dataset, name, ground_truth, images, count, points, observations", SOLVES
 )
 def test_solve_file_loads_in_place_with_its_counts(
-    dataset, name, ground_truth, images, points, observations
+    dataset, name, ground_truth, images, count, points, observations
 ):
     directory = IMAGES_DIR / dataset
     recon = SfmrReconstruction.load(directory / f"{name}.sfmr")
@@ -86,7 +90,7 @@ def test_solve_file_loads_in_place_with_its_counts(
         "To embedded_patches (normal=mean_viewing, extent=feature_size, "
         "no photometric adaptation)",
         "Prune covered observations",
-        f"Select {points} points in random order (seed 0), at least 0 per image",
+        f"Select {count} points in random order (seed 0), at least 80 per image",
         f"Align to {ground_truth}.sfmr",
         "Minimal (drop patch bitmaps and thumbnails; minimal metadata; "
         "workspace path '.')",
