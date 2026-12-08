@@ -401,8 +401,8 @@ the `sfm-explorer` binary and `sfmtool-py` call: `run`, `run_with_args` and
 `RunError` with its methods in `lib.rs`, and, with the `mcp` feature,
 `tool_catalog`, `validate_tool_call` and `CatalogTool` with its fields,
 defined in `mcp/call_check.rs`, re-exported by `mcp` and from there by
-`lib.rs`. This exists because a declaration's visibility is how a reader learns an item's reach. Every module
-of the crate is private, so a bare `pub` inside one claims a reach the item
+`lib.rs`. This exists because a declaration's visibility is how a reader
+learns an item's reach. Every module of the crate is private, so a bare `pub` inside one claims a reach the item
 does not have: it reads as part of the interface the binding uses, and the
 reader has to trace the module tree to find out that nothing outside the crate
 can name it. The rule is not about dead code: rustc's `dead_code` lint warns
