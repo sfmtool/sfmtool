@@ -1530,8 +1530,9 @@ impl Viewer3D {
     /// and the pan is then made with that orientation. What a double-click on a
     /// tracked feature in Image Detail, on a track's Bench row in the Scene
     /// tree, or on a row that names a point (a Track Table row, the Scene
-    /// tree's `selected:` row) does: the point may be anywhere in the scene, and a pan alone
-    /// across a large angle would carry the camera far from where it was.
+    /// tree's `selected:` row) does: the point may be anywhere in the scene,
+    /// and a pan alone across a large angle would carry the camera far from
+    /// where it was.
     ///
     /// Returns whether a transition was started; not when a camera is in hand,
     /// for the reason [`Self::move_target_to`] gives.

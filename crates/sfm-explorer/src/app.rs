@@ -1526,8 +1526,9 @@ fn note_upload(phase: &mut Phase<'_>, did: Uploaded, unit: &str, units: &str) {
 /// The view move of the double-clicks made outside the viewport on a point it
 /// draws: a tracked feature in Image Detail, a Bench row in the Scene tree,
 /// and a row that names a point ([`apply_point_open`]). Each can name a point
-/// anywhere in the scene, which is why the move may turn; a point already in the middle of the viewport is panned
-/// to as the viewport's own double-click on it pans.
+/// anywhere in the scene, which is why the move may turn; a point already in
+/// the middle of the viewport is panned to as the viewport's own double-click
+/// on it pans.
 fn turn_and_move_onto(
     viewer_3d: &mut crate::viewer_3d::Viewer3D,
     target: Option<crate::scene::WorldPoint>,
