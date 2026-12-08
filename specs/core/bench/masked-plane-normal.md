@@ -1065,9 +1065,9 @@ The phases are tested in the same file, on the textured plane from 5° off in a
 value given patch surfaces, every point unmeasured, which runs every stage
 (Grown Plane, rounds that step, the surface measured and moved, so it is read
 again): the track and report are the same with detail on and off; the
-overview reports `masked plane normal` with `rounds`, `grown plane normal` and
-`read again` under it and none of the detail phases; the detailed run reports
-each detail phase (§ "Implementation notes") one depth under the phase it
+overview reports `masked plane normal` and none of the detail phases; the
+detailed run reports `rounds`, `grown plane normal` and `read again` one depth
+under `masked plane normal`, and each detail phase (§ "Implementation notes") one depth under the phase it
 belongs to, the reading's stages more times than the fit had rounds and once
 under `surface cells`, and a `tilt fit` per round. Through `refine_normals`
 on the same value, a detailed run sends under `refine normals` the step's

@@ -2216,8 +2216,8 @@ fn a_detailed_refine_normals_reports_the_steps_stages_summed() {
     let (detailed, detailed_heard) = heard(true, run);
     assert_eq!(format!("{:?}", overview.1), format!("{:?}", detailed.1));
     assert_eq!(
-        overview.0.point_set.patch_surface(),
-        detailed.0.point_set.patch_surface()
+        overview.0.content_xxh128().expect("hashes").content_xxh128,
+        detailed.0.content_xxh128().expect("hashes").content_xxh128
     );
 
     let loop_depth = detailed_heard.depths("refine normals")[0];
