@@ -392,7 +392,7 @@ pub(crate) struct Viewer3D {
     /// (G3 of the interaction rules).
     pub(crate) point_menu: Option<PointGesture>,
     /// Which reframe the patch menu asked for, and on which node, drained by
-    /// `app.rs` after the frame for the reason [`Self::point_menu`] is.
+    /// `app.rs` after the frame as [`Self::point_menu`] is.
     pub(crate) patch_menu: Option<(ReconId, crate::display_transform::PatchReframe)>,
     /// The figure the focused item draws in the scene, as of the last
     /// frame this panel was shown, or `None` when there is nothing to draw.

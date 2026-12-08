@@ -1399,7 +1399,8 @@ name a pixel on another point's feature. The entries act at the pixel the menu
 was opened at, kept in `ImageDetail::menu_pixel`. While the menu is open and
 that pixel is on a feature that observes a point, hit-tested as *Edit on Bench*
 is, the panel draws that feature with the cyan hover highlight
-(`ImageDetailResponse::menu_point`), unless its point is the selected one, and
+(`ImageDetailResponse::menu_point`), in place of a point hovered in another
+panel, unless its point is the selected one, and
 stops when the menu closes.
 
 Its five entries work through the node's **bench** ([`bench.md`](bench.md)),

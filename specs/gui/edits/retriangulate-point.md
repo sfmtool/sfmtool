@@ -236,12 +236,12 @@ what is tested here is the wrapping.
   entry carries, and the refusal quotes it.
 - **A node whose images are taken through two cameras is retriangulated**, from
   the state and over the wire.
-- **The menu's requests are carried out**: a menu that only opened selects the
-  point and edits nothing; `Retriangulate Point` selects and pushes its version;
+- **The menu's requests are carried out**: `Retriangulate Point` selects and
+  pushes its version;
   `Edit on Bench` stages the track and raises Track View, which is
   asserted against a dock the test closes that panel out of first.
-- **The viewport menu itself**, headless: a right click on a point opens it and
-  names the point, a right click on nothing opens nothing, a right drag past
+- **The viewport menu itself**, headless: a right click on a point opens it,
+  names the point and selects nothing, a right click on nothing opens nothing, a right drag past
   egui's threshold opens nothing, each entry reports the point the menu was
   opened on, and a busy node draws both entries and lets neither be chosen.
 - **The Scene tree entry** is live on a node with inline keypoints, drawn and
