@@ -1486,6 +1486,7 @@ def kerry_park_solve_once(tmp_path_factory) -> Path:
     # point cloud (well above the test's >= 150 floor, leaving margin for the
     # trailing camera-coincident point drop) and retry with seeds 42, 43, ...
     # for it, keeping the densest complete attempt.
+    max_attempts = 10
     sfmr_path = build_cluster_reconstruction(
         workspace_dir,
         image_paths,
@@ -1494,7 +1495,7 @@ def kerry_park_solve_once(tmp_path_factory) -> Path:
         random_seed=42,
         expected_image_count=expected_count,
         min_point_count=200,
-        max_attempts=10,
+        max_attempts=max_attempts,
     )
 
     recon = SfmrReconstruction.load(sfmr_path)
@@ -1506,7 +1507,7 @@ def kerry_park_solve_once(tmp_path_factory) -> Path:
     if recon.point_count < 150:
         raise RuntimeError(
             f"kerry_park global solve triangulated only {recon.point_count} "
-            f"points after {10} attempts (>= 150 required); the back-to-back "
+            f"points after {max_attempts} attempts (>= 150 required); the back-to-back "
             f"fisheye geometry produced a degenerate, near-empty reconstruction."
         )
     return sfmr_path
