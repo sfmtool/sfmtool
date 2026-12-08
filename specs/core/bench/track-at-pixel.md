@@ -431,6 +431,16 @@ and a neighbour's depth, apparent half-width and normal are read off its patch:
 the half-width is the `u` half-vector's length projected at the neighbour's
 depth through the mean focal length.
 
+**The neighbourhood's cameras project for themselves.** `ViewCamera` in
+`neighbourhood.rs`, which the nearby-point code shares, does not call
+`CameraIntrinsics::project_homogeneous`
+([image-warping.md](../camera/image-warping.md)). It projects through the
+rotation matrix and translation it caches once per view, normalizes the ray
+before `ray_to_pixel`, takes a perspective point as behind the camera when
+`−z ≤ 1e-12` rather than `z ≥ 0`, and its `project_homogeneous` returns `None`
+for a zero-length ray or a non-finite pixel. Its results were measured under
+those rules, so it stays separate.
+
 **Order is part of the behaviour.** Candidates are compared with a strict
 `score > best`, cluster members sharing an image with a strict `z > best`, and
 the modes, hypotheses and views are sorted stably, so where two are equal the

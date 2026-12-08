@@ -128,13 +128,16 @@ impl CameraIntrinsics {
     /// Project a ray direction in canonical camera space (−Z forward, +Y up)
     /// to pixel coordinates.
     ///
-    /// For perspective models, equivalent to `project(rx/(−rz), ry/(−rz))`,
-    /// but for fisheye models computes the distorted coordinates directly from
-    /// the incidence angle, avoiding the `tan(theta)` singularity. For
-    /// equirectangular, maps via longitude/latitude. This is the true inverse
-    /// of [`Self::pixel_to_ray`].
+    /// For perspective models, equivalent to `project(rx/(−rz), ry/(−rz))`
+    /// ([`Self::project`] takes canonical y-up coordinates and makes the flip
+    /// into the kernels' y-down frame itself), but for fisheye models computes
+    /// the distorted coordinates directly from the incidence angle, avoiding
+    /// the `tan(theta)` singularity. For equirectangular, maps via
+    /// longitude/latitude. This is the true inverse of [`Self::pixel_to_ray`].
     ///
-    /// Returns `None` if the ray falls outside the model's valid domain.
+    /// Returns `None` if the ray falls outside the model's valid domain, as
+    /// [`CameraModel::distort_ray`] gives it; a rolling-shutter step does not
+    /// change the domain.
     pub fn ray_to_pixel(&self, ray: [f64; 3]) -> Option<(f64, f64)> {
         if let Some(step) = self.rolling_shutter_step() {
             return self.ray_to_pixel_rolling_shutter(step, ray);

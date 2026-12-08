@@ -317,13 +317,11 @@ pub(crate) fn bilinear_row<T: LevelTexels>(src: &T, map: &WarpMap, row: u32, row
     prof::add(&prof::TAPS, sampled * c as u64);
 }
 
-/// Pick the pyramid level for a single bilinear tap from the warp's local
-/// compression footprint `rho = sigma_major` (the **larger** singular value of
-/// the local Jacobian — the GL texture-LOD convention: it bounds the source
-/// footprint in every direction, so the chosen level never aliases; on
-/// anisotropic warps it over-blurs the minor axis, which remains
-/// [`remap_aniso_with_pyramid`]'s job to resolve). The level is
-/// `l = round(log2(max(rho, 1)))`, clamped to `[0, num_levels - 1]`.
+/// Pick the pyramid level for a single bilinear tap from `sigma_major`, the
+/// larger singular value of the local Jacobian: [`bilinear_mip_level`] of it
+/// widened to `f64`, `l = round(log2(max(sigma_major, 1)))`, clamped to
+/// `[0, num_levels - 1]`. Why the larger value and why `f64`:
+/// `specs/core/camera/image-warping.md` § "Single-Tap Mip Sampling".
 ///
 /// This deliberately differs from `cluster_refine::level_for_map`, which uses
 /// `floor(log2(s_min))` — a sharpness-biased choice that tolerates up to 2×
@@ -331,12 +329,6 @@ pub(crate) fn bilinear_row<T: LevelTexels>(src: &T, map: &WarpMap, row: u32, row
 /// Here the nearest-level rounding on `sigma_major` keeps the residual
 /// aliasing bounded by √2× while staying within half an octave of the ideal
 /// blur.
-///
-/// The unclamped level is [`bilinear_mip_level`] of `sigma_major` widened to
-/// `f64`, so the sampler rule's prediction of the level and the level a kernel
-/// reads are one formula. In `f64` the rounding is exact for every `f32`
-/// input; an `f32` `log2` instead rounds up at a few `f32` values just below
-/// each boundary `2^(k + ½)`, where its result rounds to `k + ½`.
 ///
 /// A NaN `sigma_major` (degenerate local Jacobian) resolves to level 0, and an
 /// infinite one to the top level.
@@ -356,8 +348,8 @@ pub(crate) fn mip_level_for_sigma(sigma_major: f32, num_levels: usize) -> usize 
 /// full-resolution image — aliases when the warp compresses the source, e.g.
 /// cross-scale views where one camera is much closer) and
 /// [`remap_aniso_with_pyramid`] (Jacobian-SVD mip selection + multi-tap along
-/// the major axis — de-aliases; about the same cost with its AVX2 kernel,
-/// 1.8–4× on the scalar path): pick the closest pyramid
+/// the major axis — de-aliases, at a cost the spec's § "Cost, and the AVX2
+/// kernel" gives): pick the closest pyramid
 /// level from the warp's local compression and take a single bilinear sample
 /// there — aliasing bounded, cost ≈ bilinear.
 ///
@@ -418,7 +410,7 @@ pub(crate) fn bilinear_mip_row<P: PyramidTexels>(
 
 /// Apply a warp map with anisotropic filtering.
 ///
-/// Builds a Gaussian pyramid of the source image. For each output pixel,
+/// Builds a box-filtered pyramid of the source image. For each output pixel,
 /// reads the precomputed SVD of the local Jacobian, selects the pyramid level
 /// from the minor singular value, and takes multiple trilinearly-blended
 /// samples along the major axis: the direction in the source image along
@@ -446,7 +438,7 @@ pub fn remap_aniso(
 /// with the same errors.
 ///
 /// Use this to warp a single source image through many different maps (e.g.
-/// many small per-keypoint patches) without rebuilding the Gaussian pyramid on
+/// many small per-keypoint patches) without rebuilding the pyramid on
 /// every call.
 ///
 /// On an x86-64 CPU with AVX2 the rows run through an AVX2 kernel that

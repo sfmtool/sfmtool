@@ -794,7 +794,9 @@ pub(crate) fn jpeg_error(e: jpeg_decoder::Error) -> ::image::ImageError {
     }
 }
 
-/// Gaussian pyramid of [`ImageU8`] images for anisotropic resampling.
+/// Pyramid of [`ImageU8`] images, each level a 2x2 box-filtered downsample of
+/// the one below ([`ImageU8::downsample_2x`]), for mip and anisotropic
+/// resampling.
 ///
 /// A pyramid holds every level whole, or, made by
 /// [`from_regions`](Self::from_regions), a rectangle of each level a render
@@ -824,7 +826,7 @@ impl ImageU8Pyramid {
         ((min_dim as f32).log2().floor() as usize).max(1) + 1
     }
 
-    /// Build a Gaussian pyramid from a full-resolution image.
+    /// Build a pyramid from a full-resolution image.
     ///
     /// Level 0 is a copy of the input. Each subsequent level is 2x downsampled
     /// using a box filter. The pyramid has `num_levels` entries total.
@@ -841,7 +843,7 @@ impl ImageU8Pyramid {
         )
     }
 
-    /// Build a Gaussian pyramid from an image it takes over, so that level 0 is
+    /// Build a pyramid from an image it takes over, so that level 0 is
     /// that image itself.
     ///
     /// The same pyramid [`Self::build`] produces, without the full-resolution

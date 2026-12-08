@@ -11,16 +11,20 @@ tiles and the small image patches that patch refinement and strip montages
 compare and the viewer displays. A third constructor builds it from two poses
 and a depth.
 
-This spec describes the two building blocks in the Rust `sfmtool-core` crate:
+This spec describes three parts of the Rust `sfmtool-core` crate:
 
-1. **Warp map generation** — Given source and destination camera intrinsics, produce a
-   dense pixel coordinate map describing where each output pixel samples from the input.
-2. **Image resampling** — Apply a warp map to an image, with pluggable interpolation:
-   bilinear for general use, and area-weighted sampling for downsampling scenarios where
-   the distortion field compresses regions of the image.
+1. **Warp map generation** — from two cameras' intrinsics, from intrinsics and the
+   rotation or the poses and a depth between them, or from an oriented patch, a
+   dense map of where each output pixel samples the input.
+2. **Image resampling** — apply a warp map to an image: bilinear for general use,
+   a single bilinear tap from the mip level the warp's compression picks, or
+   anisotropic sampling along the direction the warp compresses most.
+3. **The sampler rule** — for patch tiles, the per-view rule that picks between
+   the single-tap mip sampler and the anisotropic one (§ "Choosing the sampler
+   per view").
 
-Together these enable undistortion, re-distortion, and camera-model conversion as
-composable, testable operations entirely within Rust. Because the warp map depends
+Together these give undistortion, re-distortion and camera-model conversion as
+operations entirely within Rust. Because the warp map built by `from_cameras` depends
 only on camera intrinsics — not on image content — it can be generated once and
 reused for all images sharing the same camera. In a typical SfM reconstruction where
 dozens or hundreds of images share one camera model, this amortizes the map
@@ -73,10 +77,17 @@ pub struct WarpMap {
     /// Optional precomputed SVD of the Jacobian at each pixel, for anisotropic
     /// resampling. Computed lazily via `compute_svd()`. See [`WarpMapSvd`].
     svd: Option<WarpMapSvd>,
+    /// Optional per-pixel 2×2 Jacobian, interleaved `[dx/dcol, dx/drow,
+    /// dy/dcol, dy/drow]`. Filled by `compute_jacobians()`, and by
+    /// `compute_svd()` from the same differences.
+    jacobians: Option<Vec<f32>>,
     /// The period, in source px, at which the source image's x wraps:
     /// `Some(2π·fx)` for an equirectangular source camera, `None` otherwise.
     /// See "Jacobian / SVD Data".
     x_period: Option<f64>,
+    /// Per pixel, whether it is off the patch surface a map built by
+    /// `from_patch_surface` follows; `None` for every other map.
+    off_surface: Option<Vec<bool>>,
 }
 ```
 
@@ -176,6 +187,13 @@ impl WarpMap {
     /// Subsequent calls to `remap_aniso` will use the precomputed data.
     pub fn compute_svd(&mut self);
 
+    /// Compute and store the per-pixel Jacobian alone, by the same
+    /// differences, for a caller that needs `J` and not its SVD.
+    pub fn compute_jacobians(&mut self);
+    pub fn has_jacobians(&self) -> bool;
+    /// `[[dx/dcol, dx/drow], [dy/dcol, dy/drow]]` at one pixel.
+    pub fn get_jacobian(&self, col: u32, row: u32) -> [[f32; 2]; 2];
+
     /// Returns true if SVD data has been computed.
     pub fn has_svd(&self) -> bool;
 }
@@ -234,8 +252,8 @@ distorted image. Both return an error for fisheye and equirectangular cameras.
 ### Parallelization
 
 `from_cameras` is embarrassingly parallel — each output pixel is independent. The
-implementation uses `rayon` to parallelize over rows, consistent with the existing
-batch operations in `camera/distortion.rs`.
+implementation uses `rayon` to parallelize over rows, as the batch operations in
+`camera/distortion.rs` do.
 
 A row pass goes to the pool only when the caller is not itself a rayon worker
 and the destination has more pixels than that pass's threshold
@@ -258,13 +276,13 @@ results. `from_patch` projects its grid serially in every case.
 ### Fisheye and the `ray_to_pixel` Gap
 
 For fisheye undistortion, pixels near the image boundary may map to very large
-image-plane coordinates (approaching infinity at 90° incidence). The existing
-`project(x, y)` takes image-plane coordinates where `x = X/Z`, which is `tan(theta)`
-— infinite at 90° and undefined beyond. Similarly, `unproject` returns image-plane
-coords that blow up for wide-angle fisheye.
+image-plane coordinates (approaching infinity at 90° incidence). `project(x, y)`
+takes canonical image-plane coordinates `x = X/(−Z)`, `y = Y/(−Z)`, and
+`|(x, y)|` is `tan(theta)` — infinite at 90° and undefined beyond. Similarly,
+`unproject` returns image-plane coords that blow up for wide-angle fisheye.
 
-The codebase already solved the *inverse* direction with `pixel_to_ray`, which
-recovers the incidence angle `theta` directly and builds a canonical unit ray as
+`pixel_to_ray` avoids this in the inverse direction: it recovers the incidence
+angle `theta` directly and builds a canonical unit ray as
 `[sin(theta) * x/r, −sin(theta) * y/r, −cos(theta)]` (where `(x, y)` are the
 y-down image-plane coordinates), sidestepping `tan(theta)`.
 
@@ -280,18 +298,15 @@ impl CameraIntrinsics {
     /// Project a unit ray direction in (canonical, −Z-forward) camera space
     /// to pixel coordinates.
     ///
-    /// For perspective models, equivalent to `project(rx/−rz, −ry/−rz)`
-    /// (the S-flip into the kernels' y-down optical frame, then divide), but
+    /// For perspective models, equivalent to `project(rx/−rz, ry/−rz)`
+    /// (`project` takes canonical y-up image-plane coordinates and makes the
+    /// S-flip into the kernels' y-down optical frame itself), but
     /// for fisheye models computes the distorted coordinates directly from
     /// the incidence angle `theta = atan2(sqrt(rx² + ry²), −rz)` off the −Z
     /// optical axis, avoiding the `tan(theta)` singularity. This is the true
     /// inverse of `pixel_to_ray`.
     ///
-    /// Returns `None` if the ray falls outside the model's valid domain:
-    /// for perspective models, `theta >= pi/2` (ray at or behind the camera
-    /// plane); for fisheye models, only when the incidence angle exceeds the
-    /// distortion polynomial's representable range (which may be well beyond
-    /// 90°, up to ~180° or more for wide-angle fisheye).
+    /// Returns `None` if the ray falls outside the model's domain (below).
     pub fn ray_to_pixel(&self, ray: [f64; 3]) -> Option<(f64, f64)>;
 
     /// Batch version.
@@ -329,14 +344,32 @@ localizer, the bench's steps, the patch-tile Jacobian
 because a reprojection a pixel outside the frame is a small error, not a missing
 measurement, and a tile partly off the photograph still has a geometry.
 
-The bench's neighbourhood search (`ViewCamera::project_homogeneous` in
-[`bench/track_at_pixel/neighbourhood.rs`](../../../crates/sfmtool-core/src/bench/track_at_pixel/neighbourhood.rs),
-used by the track-at-pixel and nearby-point code) keeps its own variant with
-different rules: it projects through the rotation matrix and translation it
-caches once per view, normalizes the ray before `ray_to_pixel`, takes a
-perspective point as behind the camera when `−z ≤ 1e-12` rather than `z ≥ 0`,
-and returns `None` for a zero-length ray or a non-finite pixel. Its results were
-measured under those rules, so it stays separate rather than calling this one.
+```rust
+impl WarpMap {
+    /// A `resolution × resolution` map over an oriented patch: each pixel is
+    /// where its point on the patch's square projects into `camera`.
+    pub fn from_patch(
+        patch: &OrientedPatch,
+        camera: &CameraIntrinsics,
+        cam_from_world: &RigidTransform,
+        resolution: u32,
+    ) -> Self;
+
+    /// The same through a measured patch surface: each point moved along the
+    /// patch normal by the surface's height there, and `(NaN, NaN)` off the
+    /// surface. `None`, or a flat surface, gives `from_patch`'s map.
+    pub fn from_patch_surface(
+        patch: &OrientedPatch,
+        surface: Option<&PatchSurfaceHeights>,
+        camera: &CameraIntrinsics,
+        cam_from_world: &RigidTransform,
+        resolution: u32,
+    ) -> Self;
+}
+```
+
+See [../patch/patch-cloud.md](../patch/patch-cloud.md) for the patch frame
+and the surface.
 
 `WarpMap::from_patch` builds its grid through `ray_to_pixel_grid`: it forms the
 affine ray basis from the patch plane + pose (model-free, infinity-aware) and the
@@ -346,7 +379,7 @@ coarse-grid path.
 
 For perspective models, `ray_to_pixel` maps the canonical ray through `S`
 into the optical frame, divides by the (positive) forward component and
-calls the existing `distort()` + focal/principal point transform. For
+applies the model's `distort()` and the focal length and principal point. For
 fisheye models, it computes:
 
 ```
@@ -357,30 +390,31 @@ r_xy = sqrt(rx² + ry²)
 
 Then applies the fisheye distortion polynomial in theta-space to get `theta_d`,
 and produces distorted image-plane coords as `(theta_d * dx, theta_d * dy)` before
-applying focal length and principal point. This is exactly the forward path that
-`distort_*_fisheye()` already implements internally — `ray_to_pixel` just enters it
-from `theta` directly instead of from `tan(theta)`.
+applying focal length and principal point. This is the forward path of
+`distort_*_fisheye()`, entered from `theta` directly instead of from
+`tan(theta)`, so angles beyond 90° project too.
 
-Returns `None` when the incidence angle exceeds the model's valid domain.
-For perspective models this means `theta >= pi/2`. For fisheye models the
-limit depends on the distortion polynomial — many fisheye lenses represent
-angles well beyond 90°, so `ray_to_pixel` must handle those correctly. It
-only returns `None` when the polynomial becomes non-monotonic or the angle
-exceeds the range where `recover_theta_equidistant` converges (the same
-limits already computed for `pixel_to_ray`'s fallback logic).
+**The domain.** `ray_to_pixel` returns `None` (`CameraModel::distort_ray` in
+[distortion.rs](../../../crates/sfmtool-core/src/camera/distortion.rs)):
 
-Internally, `ray_to_pixel` computes `theta = atan2(sqrt(rx² + ry²), −rz)` and
-works in theta-space for fisheye models (applying the distortion polynomial to
-theta directly, the same math as `distort_*_fisheye()` but without the `atan(r)`
-preamble). This naturally supports angles beyond 90° since the fisheye distortion
-polynomials operate in theta-space, not tangent-space. For perspective models it
-delegates to the existing `distort()` via `tan(theta)`. Returns `None` only when
-`theta >= pi/2` for perspective models, or when theta exceeds the fisheye
-polynomial's monotonic range.
+- for a perspective model (PINHOLE, SIMPLE_PINHOLE, SIMPLE_RADIAL, RADIAL,
+  OPENCV, FULL_OPENCV, SFMTOOL_PINHOLE), where the ray is not in front of the
+  camera (`theta >= pi/2`), and where its image-plane point lies past the
+  distortion's principal monotonic branch, beyond which the forward map folds
+  and would put the ray at a second, wrong pixel inside the image;
+- for OPENCV_FISHEYE, SIMPLE_RADIAL_FISHEYE, RADIAL_FISHEYE and a live
+  SFMTOOL_FISHEYE spline, only where `theta_d <= 0` at a positive `theta`, the
+  fold of the polynomial or spline, which for a wide-angle lens may be well
+  beyond 90°;
+- never for EQUIDISTANT_FISHEYE, an inactive SFMTOOL_FISHEYE spline, the two
+  thin-prism fisheye models and EQUIRECTANGULAR.
+
+A camera with a rolling-shutter step (SFMTOOL_PINHOLE only) applies the step
+after the model's projection and has the same domain.
 
 ### Equirectangular Camera Model
 
-A new `Equirectangular` variant in the `CameraModel` enum provides a natural
+The `Equirectangular` variant of the `CameraModel` enum provides a natural
 target for panoramic output and a lossless representation of full-sphere imagery.
 Unlike pinhole projection, equirectangular can represent the full 360° x 180°
 field of view without singularities — making it the right output format when
@@ -475,9 +509,9 @@ projection (fisheye or equirectangular). Source coordinates that fall outside th
 
 ### Bilinear Interpolation
 
-The optical flow module already has `sample_bilinear` for `GrayImage` (f32, single
-channel). For image warping we need to support multi-channel `u8` images as used by
-the rest of the pipeline.
+The optical flow module's `sample_bilinear` reads a `GrayImage` (f32, single
+channel). Image warping reads the multi-channel `u8` images the rest of the
+pipeline uses.
 
 ```rust
 /// A multi-channel image stored as packed u8 values.
@@ -507,13 +541,12 @@ The resampling function:
 pub fn remap_bilinear(src: &ImageU8, map: &WarpMap) -> ImageU8;
 ```
 
-For performance, bilinear interpolation on `u8` data should:
-- Compute in integer arithmetic (fixed-point) where possible, or use `f32`
-  intermediates and round at the end
-- Parallelize over rows with `rayon`
-- Clamp source coordinates to image bounds (same as `sample_bilinear` in the
-  optical flow module)
-- **Compute the corner geometry once per pixel, not once per channel.** The
+Bilinear interpolation on `u8` data:
+- Computes in `f32` and rounds to the nearest `u8` at the end
+- Parallelizes over rows with `rayon` (§ "Parallelization")
+- Clamps each of the four taps to the image (as `sample_bilinear` in the
+  optical flow module does)
+- **Computes the corner geometry once per pixel, not once per channel.** The
   half-pixel offset, `floor`/`clamp` edge handling, and stride index depend only
   on `(sx, sy)`, so for a 3-channel (RGB) source they are identical across
   channels. A per-channel sampler re-derives them 3× per pixel; a channel-batched
@@ -528,7 +561,7 @@ For performance, bilinear interpolation on `u8` data should:
   the stride) also back the value+gradient sampler used by keypoint-subpixel
   refinement (`remap_bilinear_with_grad`), so both the value and gradient
   batched gathers stay in lockstep with the per-channel path.
-- **Read any pyramid at full-level coordinates.** A pyramid may hold only a
+- **Reads any pyramid at full-level coordinates.** A pyramid may hold only a
   rectangle of a level (`ImageU8Pyramid::from_regions`), with its origin in the
   full level; every sampler, the AVX2 anisotropic kernel included, subtracts
   the origin from its integer tap addresses after the `floor` and reads the
@@ -545,7 +578,7 @@ When the distortion field compresses regions of the source image — common at t
 periphery of barrel-distorted images being undistorted — bilinear interpolation
 undersamples and produces aliasing. The compression is often anisotropic: fisheye
 undistortion compresses heavily in the radial direction while the tangential direction
-stays close to 1:1. An isotropic approach (e.g. selecting a Gaussian pyramid level
+stays close to 1:1. An isotropic approach (e.g. selecting a pyramid level
 based on `sqrt(|det(J)|)`) would over-blur the tangential direction to adequately
 filter the radial direction.
 
@@ -603,7 +636,7 @@ region — no tangential over-blur.
 ```rust
 /// Apply a warp map with anisotropic filtering.
 ///
-/// Builds a Gaussian pyramid of the source image. For each output pixel,
+/// Builds a box-filtered pyramid of the source image. For each output pixel,
 /// reads the precomputed SVD, selects the pyramid level from the minor
 /// singular value, and takes multiple trilinearly-blended samples along
 /// the major axis direction. Falls back to a single bilinear sample where
@@ -654,10 +687,12 @@ by the rule in § "Choosing the sampler per view".
 
 #### Pyramid Construction
 
-The Gaussian pyramid for `ImageU8` is built by repeated box-filter or Gaussian
-downsample-by-2, operating independently per channel. This is a separate lightweight
-implementation from the optical flow `ImagePyramid` (which operates on `GrayImage`
-f32 single-channel). A photograph's pyramid has
+The pyramid for `ImageU8` (`ImageU8Pyramid`) is built by repeated 2×2 box-filter
+downsample-by-2 (`ImageU8::downsample_2x`): each pixel of a level is the
+rounded mean of four pixels of the level below, channel by channel, and an odd
+last row or column is dropped. There is no Gaussian blur. This is a separate
+implementation from the optical flow `ImagePyramid` (which operates on
+`GrayImage`, f32 single-channel). A photograph's pyramid has
 `ImageU8Pyramid::full_levels(width, height)` levels,
 `floor(log2(min(width, height))) + 1` and at least two, down to one or two
 pixels on the short side: 12 for 3840×2160, 9 for 270×480. Every pyramid built
@@ -984,21 +1019,22 @@ table above.
 | Batch | gallery sculpture (two runs) | badlands |
 |---|---|---|
 | view selection | 1.06, 1.05 | 1.22 |
-| photometric normal refinement (since deleted) | 1.00, 1.02 | 1.03 |
 | localizer | 0.99, 1.00 | 1.08 |
 | member coherence | 1.02, 1.00 | 1.19 |
 | fuse (the fused-mean bitmap the files then stored) | 0.98, 0.82 | 1.24 |
 
-The times of one batch spread by 2–42% over its five runs, by 30% or more
-for the gallery sculpture's localizer and normal refinement in one run each,
-its fuse in the second run and the badlands' normal refinement under the
-rule. The fuse's 0.82 therefore says only that the two samplers are close
-there, since both do the same evaluations and renders per point. Run one after another on one
+The table leaves out a sixth batch measured then, a photometric normal
+refinement the code no longer has (1.00 and 1.02 on the gallery sculpture,
+1.03 on the badlands). The times of one batch spread by 2–42% over its five
+runs, by 30% or more for the gallery sculpture's localizer and that normal
+refinement in one run each, its fuse in the second run and the badlands'
+normal refinement under the rule. The fuse's 0.82 therefore says only that the
+two samplers are close there, since both do the same evaluations and renders per point. Run one after another on one
 thread, view selection over the gallery sculpture takes 3.93 s and 4.11 s
 under `BilinearMip` and 4.18 s and 4.24 s under the rule (best of five, two
 runs; spread 8–21% within a run, since that thread was not held to one kind
 of core). On the badlands sample the moved views' renders take most of their
-samples, and every batch that renders them is 3–24% slower under the rule.
+samples, and every batch in the table is 8–24% slower there under the rule.
 View selection scores the views the rule moves through its affine fast path
 too ([patch-view-selection.md](../patch/patch-view-selection.md) § "Affine
 candidate scoring").
@@ -1015,41 +1051,67 @@ not which is faster.
 The rule reads only the zoom and `a`, so a stored reading needs no record of
 its sampler: `sfm embed-patches` records `anisotropic_threshold` beside
 `sampler` in the file's `tool_options`, and a reader that knows a render's zoom
-works out its sampler. Storing `a` beside per-observation readings in the
-`.sfmr` is proposed with those readings in
-[sharper-patch-bitmap.md](../../drafts/sharper-patch-bitmap.md) (Part 7).
+works out its sampler. A `.sfmr` file that stores per-observation readings
+records `a` the same way, as `anisotropic_threshold` in its
+`observation_reading_options`
+([sfmr-file-format.md § Observation readings](../../formats/sfmr-file-format.md#observation-readings-optional)).
 
 ## Python Bindings
 
-Expose the warp map and resampling through `sfmtool-py`:
+`sfmtool.flow` binds the warp map as `WarpMap` and a prebuilt pyramid as
+`ImagePyramid`:
 
 ```python
-from sfmtool.geometry import CameraIntrinsics
-from sfmtool.flow import WarpMap
+from sfmtool.flow import ImagePyramid, WarpMap
 
-# Build a warp map from camera intrinsics
+# Build a warp map that undistorts one camera's images
 camera = reconstruction.cameras[0]
-pinhole = camera.to_pinhole()
+pinhole = camera.best_fit_inside_pinhole(camera.width, camera.height)
 warp = WarpMap.from_cameras(src=camera, dst=pinhole)
 
 # Access the raw map data as numpy arrays
 map_x, map_y = warp.to_numpy()  # Each is (height, width) float32
+same = WarpMap.from_numpy(map_x, map_y)
 
-# Apply to an image (numpy u8 array, HxWxC)
+# Apply to an image (numpy u8 array, HxW or HxWxC)
 undistorted = warp.remap_bilinear(image)
 undistorted = warp.remap_aniso(image, max_anisotropy=16)
+
+# Many maps through one source image, without rebuilding its pyramid
+pyramid = ImagePyramid(image)
+tile = pyramid.remap_aniso(warp, max_anisotropy=16)
 
 # Properties
 warp.width   # int
 warp.height  # int
 ```
 
-The `to_numpy()` method returns two separate arrays matching OpenCV's `cv2.remap`
-convention, enabling interop: callers can use the Rust-generated maps with
-`cv2.remap()` if desired, or use the built-in Rust resampler.
+| Python | Rust |
+|---|---|
+| `WarpMap.from_cameras(src, dst)` | `WarpMap::from_cameras` |
+| `WarpMap.from_cameras_with_rotation(src, dst, rot_src_from_dst)` | `WarpMap::from_cameras_with_rotation` |
+| `WarpMap.from_cameras_with_pose(src, dst, src_from_world, dst_from_world, depth)` | `WarpMap::from_cameras_with_pose` |
+| `WarpMap.from_patch(patch, camera, cam_from_world, resolution, *, surface=None)` | `WarpMap::from_patch_surface`, which without a surface builds `from_patch`'s map |
+| `WarpMap.from_numpy(map_x, map_y)` | `WarpMap::new` |
+| `warp.to_numpy()` | the map's `(x, y)` pairs, split |
+| `warp.remap_bilinear(image, *, image_index=None)` | `remap_bilinear`, or `render_source_tile` for an `ImagePyramidSet` |
+| `warp.remap_aniso(image, max_anisotropy=16)` | `remap_aniso` |
+| `ImagePyramid(image)`, `.num_levels` | `ImageU8Pyramid::build` at `full_levels` |
+| `pyramid.remap_aniso(warp_map, max_anisotropy=16)` | `remap_aniso_with_pyramid` |
 
-The `remap_bilinear` and `remap_aniso` methods accept a numpy `ndarray` (HxWx1,
-HxWx3, or HxWx4, dtype `uint8`) and return a numpy array of the same shape.
+Every argument but `surface` and `image_index` may be passed by position or by
+keyword. The SVD has no binding of its own: both `remap_aniso` methods compute
+the map's SVD on their first call and keep it on the map.
+
+The `to_numpy()` method returns two separate arrays matching OpenCV's `cv2.remap`
+convention, so a caller can resample with `cv2.remap()` instead of the Rust
+resampler; `from_numpy` takes such a pair back, with `(NaN, NaN)` marking a
+pixel with no source, and raises `ValueError` when the two shapes differ.
+
+The `remap_bilinear` and `remap_aniso` methods accept a numpy `uint8` array
+of shape H×W, H×W×1, H×W×3 or H×W×4. The result has the map's height and
+width and the image's channel count, and a single-channel result is H×W, for
+an H×W×1 input too.
 
 `remap_bilinear(pyramids, image_index=i)` samples photograph `i` of an
 `ImagePyramidSet` instead, at full resolution, through
@@ -1068,7 +1130,7 @@ In `sfmtool-core`:
 
 ```
 crates/sfmtool-core/src/camera/
-├── warp_map.rs          # WarpMap struct, from_cameras(), Jacobian estimation
+├── warp_map.rs          # WarpMap struct, its constructors, Jacobian estimation
 ├── image.rs             # ImageU8, ImageU8Pyramid, ImageF32WithGrad
 ├── remap.rs             # remap_bilinear(), remap_aniso() and variants
 ├── remap/aniso_avx2.rs  # the AVX2 kernel of remap_aniso_with_pyramid()
@@ -1082,75 +1144,108 @@ In `sfmtool-py`:
 
 ```
 crates/sfmtool-py/src/
-├── flow/warp.rs       # PyWarpMap Python wrapper
+├── flow/warp.rs       # WarpMap and ImagePyramid bindings
 ```
 
 `ray_to_pixel` is a method on `CameraIntrinsics` in
 `crates/sfmtool-core/src/camera/distortion/projection.rs`, and `distort_ray` a
 method on `CameraModel` in `crates/sfmtool-core/src/camera/distortion.rs`.
 
-## Testing Strategy
+## Testing
 
-### Unit Tests (Rust)
+### Rust
 
-- **Equirectangular round-trip**: `pixel_to_ray` → `ray_to_pixel` recovers pixel
-  coordinates at center, edges, corners, and near the poles. Verify that the
-  standard full-sphere construction covers exactly 360° x 180°.
-- **Equirectangular as warp target**: `from_cameras(fisheye, equirectangular)`
-  produces a valid map with no NaN pixels (every output pixel maps to somewhere
-  in the source, since equirectangular has no out-of-domain directions).
-- **`ray_to_pixel` round-trip**: `ray_to_pixel(pixel_to_ray(u, v))` recovers `(u, v)`
-  for all 12 camera models, at center, corners, and edges of the image.
-- **`ray_to_pixel` wide-angle fisheye**: Verify correct results at 80°, 89°, and
-  (for fisheye) 91° incidence angles where `project(unproject(...))` would fail.
-- **`ray_to_pixel` domain limits**: Returns `None` for `theta >= pi/2` on
-  perspective models. For fisheye models, returns valid results for rays
-  beyond 90° (tested at 95°, 100°), and `None` only when the distortion
-  polynomial's representable range is exceeded.
-- **Identity map**: `from_cameras(pinhole, pinhole)` produces coordinates equal to
-  pixel centers.
-- **Round-trip**: `from_cameras(distorted, pinhole)` composed with
-  `from_cameras(pinhole, distorted)` recovers original coordinates (within
-  interpolation tolerance).
-- **Known distortion**: For SimpleRadial with known k1, verify specific pixel
-  mappings analytically.
-- **Fisheye boundary**: OpenCVFisheye at 180° FOV — verify that edge pixels produce
-  valid (or NaN) source coordinates without panics.
-- **Bilinear correctness**: Remap with identity map preserves image exactly.
-  Remap with 0.5px shift matches manual bilinear calculation.
-- **Anisotropic sampling**: Remap a checkerboard through an anisotropic warp (e.g. 4x
-  compression along one axis, 1x along the other). Verify that `remap_aniso` produces
-  a smooth result along the compressed axis without over-blurring the other axis,
-  while `remap_bilinear` shows aliasing.
-- **Walk direction**: Every anisotropic path (the scalar remap, the AVX2
+`camera/distortion/tests.rs` tests the projection:
+
+- **`ray_to_pixel` round trip**: `ray_to_pixel(pixel_to_ray(u, v))` recovers
+  `(u, v)` near the principal point for thirteen camera models
+  (`ray_to_pixel_round_trip_all_models`), and the ray back for an
+  OPENCV_FISHEYE camera out to 85° (`ray_to_pixel_fisheye_round_trip_wide_angle`).
+- **Wide angles**: an OPENCV_FISHEYE camera projects rays at 80° and 89°
+  (`ray_to_pixel_fisheye_wide_angle`); an equidistant camera projects rays from
+  0° to 179° to `r = f·θ` exactly (`equidistant_seed_is_exactly_theta_over_f`);
+  a live SFMTOOL_FISHEYE spline round-trips past 90°
+  (`sfmtool_fisheye_round_trips_with_a_live_bspline_past_90_degrees`).
+- **The domain**: `None` behind a perspective camera
+  (`ray_to_pixel_returns_none_behind_camera_perspective`) and past the fold of
+  SIMPLE_RADIAL, RADIAL and the two spline models
+  (`ray_to_pixel_rejects_folded_simple_radial`,
+  `ray_to_pixel_rejects_folded_radial`,
+  `sfmtool_pinhole_folded_bspline_projects_none_past_the_fold`,
+  `sfmtool_fisheye_folded_bspline_projects_none_past_the_fold`), and `Some`
+  for a pinhole ray far off the axis (`ray_to_pixel_pinhole_accepts_wide_rays`)
+  and every direction of an equirectangular camera
+  (`equirectangular_ray_to_pixel_always_valid`).
+- **Equirectangular**: `pixel_to_ray` → `ray_to_pixel` recovers the pixel
+  (`equirectangular_round_trip`).
+
+`camera/warp_map/tests.rs` tests the map:
+
+- **Identity map**: `from_cameras(pinhole, pinhole)` gives the pixel centres
+  (`identity_map_produces_pixel_centers`).
+- **Round trip**: `from_cameras(distorted, pinhole)` composed with
+  `from_cameras(pinhole, distorted)` recovers the coordinates near the centre
+  (`round_trip_undistort_redistort`).
+- **Equirectangular target**: `from_cameras(fisheye, equirectangular)` is
+  valid around the panorama's centre (`equirectangular_target_center_valid`).
+  It is not valid everywhere: a direction the fisheye does not image lands
+  outside its image and is NaN.
+- **Pose constructors**: the identity rotation gives `from_cameras`'s map, an
+  infinite depth the rotation-only one, and a known depth the synthetic
+  sphere's projection (`from_cameras_with_rotation_*`, `from_cameras_with_pose_*`).
+- **Jacobian and SVD**: the SVD of the identity and of a scaled map
+  (`identity_svd_values_near_one`, `svd_of_scaled_map`), one-sided differences
+  at the boundary (`get_jacobian_boundary_uses_one_sided_differences`), the
+  left singular vector (`svd_2x2_direction_is_the_left_singular_vector`) and
+  the equirectangular seam (`from_patch_svd_wraps_across_the_equirectangular_seam`).
+- **Serial and parallel** row passes give the same bits
+  (`serial_and_parallel_paths_are_bit_identical`).
+
+`camera/remap/tests.rs` tests the resamplers:
+
+- **Bilinear**: a sample between pixel centres is the weighted mean of the
+  four around it (`test_sample_bilinear_*`); an identity map preserves the
+  image, a one-pixel shift moves it with the last column clamped, NaN gives
+  black, and RGB channels remap independently (`test_remap_bilinear_*`); the
+  channel-batched gather matches the per-channel one
+  (`sample_bilinear_u8_all_matches_per_channel`).
+- **Mip**: on an uncompressed map it matches bilinear, it selects the level
+  from the compression and clamps at the last level
+  (`remap_bilinear_mip_*`), and its level rounds exactly at every boundary
+  (`mip_level_for_sigma_rounds_exactly_at_every_level_boundary`).
+- **Anisotropic**: on an isotropic map it matches bilinear
+  (`test_remap_aniso_isotropic_matches_bilinear`); the scalar path matches a
+  per-channel reference for any channel count and the AVX2 kernel matches the
+  scalar path bit for bit (`aniso_scalar_matches_the_per_channel_reference`,
+  `aniso_renders_more_than_four_channels`, `aniso_avx2_matches_scalar_bit_for_bit`).
+- **Walk direction**: every anisotropic path (the scalar remap, the AVX2
   kernel, the value+gradient render and view selection's affine fast path)
   walks along the source direction the map compresses most. Over stripes that
   run along that direction, a map compressed along it and turned from the
   destination grid renders the same as a single bilinear tap to within the
   interpolation (`aniso_walks_along_the_image_axis_the_map_compresses`,
+  and, in view selection's tests,
   `affine_aniso_walks_along_the_image_axis_the_map_compresses`), and turning
   the photograph and the map together by 90° leaves the tile unchanged to
   within a rounding (`aniso_tile_is_unchanged_when_photograph_and_map_turn_together`).
-  `svd_2x2` returns the left singular vector, including for perpendicular rows
-  or columns (`svd_2x2_direction_is_the_left_singular_vector`).
-- **Anisotropy ratio capping**: Verify that the number of samples along the major
-  axis is capped at `max_anisotropy` and that the result degrades gracefully.
-- **Pyramid level selection**: For a known 2x isotropic compression, verify that
-  `remap_aniso` selects level 1 and takes a single sample (anisotropy ratio ~1).
-- **Multi-channel**: Verify RGB and RGBA images remap correctly (each channel
-  independent).
+- **Gradients**: each value+gradient remap's value matches its value-only twin,
+  and its gradient a finite difference (`remap_*_with_grad_*`).
 
-### Integration Tests (Python)
+No test checks the anisotropic sampler's cap on samples or its level choice
+directly; the AVX2 and per-channel comparisons cover both only as agreement
+between paths.
 
-- Compare `WarpMap.remap_bilinear()` output against `cv2.remap()` with the same map
-  data, verifying pixel values match within ±1 (u8 rounding).
-- Undistort a real test image (Seoul Bull dataset) and verify it matches
-  `pycolmap.undistort_image()` output.
+### Python
+
+`tests/patch/test_warp_map_from_numpy.py` checks `from_numpy` against
+`to_numpy` and `ImagePyramid.remap_aniso` against `WarpMap.remap_aniso`;
+`tests/patch/test_warp_map_pose.py` checks the pose constructors, against real
+seoul_bull geometry among others;
+`tests/rust_bindings/flow/test_warp_map_remap_bilinear_rust_bindings.py` checks
+`remap_bilinear` over an `ImagePyramidSet`; and `tests/test_undistort.py` runs
+`sfm undistort`, which warps every image through `from_cameras`.
 
 ## Pose-Aware Construction
-
-*(Folded in from the implemented `warpmap-pose-extension.md` draft, which this
-section supersedes.)*
 
 `WarpMap::from_cameras(src, dst)` assumes both cameras observe the same ray
 through the world — correct when they share a world-space pose (the canonical
@@ -1170,14 +1265,13 @@ Two further construction paths cover that case:
    dst camera — pixels on that sphere land exactly where the pose-aware map
    says they do.
 
-Both paths reuse the existing `ray_to_pixel` machinery and the existing
-`RigidTransform` type; neither requires new camera-model arithmetic. They
+Both paths project through `ray_to_pixel` and take poses as
+`RigidTransform`s, with no camera-model arithmetic of their own. They
 generalize `from_cameras`.
 
 ### API
 
-Rotations and poses use the types the rest of the codebase already uses:
-`RotQuaternion` for rotations and `RigidTransform` for world-to-camera poses,
+Rotations are `RotQuaternion`s and world-to-camera poses `RigidTransform`s,
 matching the convention in `SfmrImage::{quaternion_wxyz, translation_xyz}`.
 
 ```rust
@@ -1222,12 +1316,10 @@ impl WarpMap {
 }
 ```
 
-Both constructors share a single implementation helper
-(`build_with_pose_impl`) that iterates dst rows in parallel via rayon,
-matching `from_cameras`. The impl uses the collapsed
-`p_src = R_sd * p_dst + T_sd` form — no quaternion multiplication, no
-`inverse()` call, no small-angle approximation — so it's numerically exact
-at all baselines.
+Both constructors share one implementation, parallel over rows as
+`from_cameras` is (§ "Parallelization"). It uses the collapsed
+`p_src = R_sd * p_dst + T_sd` form, with no small-angle approximation, so it
+is exact at every baseline.
 
 ### Why depth is radial, not Z
 
@@ -1240,9 +1332,9 @@ callers who want a fronto-parallel plane can convert.
 
 ### Python bindings
 
-Exposed via `flow/warp.rs`. Rotations accept a `RotQuaternion`; poses accept
-a `RigidTransform` built from the same `(quaternion_wxyz, translation_xyz)`
-tuple already stored on reconstruction images:
+Both constructors are bound in `flow/warp.rs` (§ "Python Bindings").
+Rotations are a `RotQuaternion`; poses a `RigidTransform` built from a
+reconstruction image's `(quaternion_wxyz, translation_xyz)`:
 
 ```python
 from sfmtool.geometry import RigidTransform
@@ -1264,11 +1356,10 @@ warp = WarpMap.from_cameras_with_pose(
 )
 ```
 
-The PyO3 method signatures use keyword-only style to match the existing
-`WarpMap.from_cameras(src=…, dst=…)` convention. `compute_svd()`,
-`remap_bilinear()`, `remap_aniso()`, and `to_numpy()` work unchanged on maps
-built via either new constructor — the Jacobian is estimated from the map via
-central differences and is agnostic to how the map was built.
+Their arguments may be passed by position or by keyword. `remap_bilinear()`,
+`remap_aniso()` and `to_numpy()` work on a map from either constructor as on
+any other: the Jacobian is estimated from the map's own coordinates, whatever
+built it.
 
 ### Implementation notes
 
@@ -1276,14 +1367,14 @@ central differences and is agnostic to how the map was built.
   and dispatches to the rotation-only path with the precomputed `R_sd`,
   instead of relying on IEEE arithmetic to cancel the translation cleanly
   (which wouldn't happen — `inf * 0 = NaN`).
-- The dst camera bounds are always validated via `ray_to_pixel` plus a
-  subsequent `[0, src_w) × [0, src_h)` check, matching the `from_cameras`
-  semantics. Rays projecting behind a perspective src camera return `None`
-  from `ray_to_pixel` and therefore become `NaN` in the warp map.
+- Each source position is checked against the **source** image's bounds,
+  `[0, src_w) × [0, src_h)`, after `ray_to_pixel`, as in `from_cameras`; a
+  position outside, or a ray `ray_to_pixel` refuses (one behind a
+  perspective source camera), is `NaN` in the map.
 - `pixel_to_ray` (not `unproject`) is used on the dst side so
-  equirectangular and fisheye destinations work correctly: the new
-  constructors always use the ray path (a superset of the image-plane path
-  `from_cameras` selects via `needs_ray_path`).
+  equirectangular and fisheye destinations work correctly: both constructors
+  always use the ray path (a superset of the image-plane path `from_cameras`
+  selects via `needs_ray_path`).
 - Tested by Rust unit tests in the `warp_map` tests module (identity / INF /
   coincident-pose / known-depth / equirect cases) and
   `tests/patch/test_warp_map_pose.py`, whose `TestRealReconstruction` cases validate
@@ -1291,14 +1382,15 @@ central differences and is agnostic to how the map was built.
 
 ### Non-goals
 
-- No automatic derivation of the pose from reconstruction format metadata —
-  that stays in the Python wrapper.
+- No constructor takes a reconstruction image: the caller builds the two
+  `RigidTransform`s from the images' quaternions and translations, as in the
+  example above.
 - No per-dst-pixel depth map. For varying-per-pixel depths the caller
   rebuilds the map or uses a depth-aware resampler (future work).
 
 ## Open Questions
 
 1. **GPU acceleration**: The optical flow module has a GPU (wgpu) code path. Should
-   warp map resampling also have one? Deferred — CPU with rayon parallelization is
-   sufficient for the initial implementation. The warp map + remap pattern is
+   warp map resampling also have one? Deferred: CPU with rayon parallelization has
+   been fast enough so far. The warp map + remap pattern is
    naturally GPU-friendly if needed later.
