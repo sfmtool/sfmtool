@@ -18,13 +18,18 @@ camera or pose moves.
 
 ## Rust API
 
-The selection and the filter are inherent methods on `SfmrReconstruction` in
+The selection is the free function `select_point_subset_of_tracks` over track
+arrays, which the inherent method `SfmrReconstruction::select_point_subset`
+calls on the reconstruction's own tracks; the filter is an inherent method on
+`SfmrReconstruction`. All three are in
 [point_subset.rs](../../../crates/sfmtool-core/src/reconstruction/point_subset.rs),
-bound as `SfmrReconstruction.select_point_subset` and
+bound as `select_point_subset_of_tracks`,
+`SfmrReconstruction.select_point_subset` and
 `SfmrReconstruction.filter_observations_by_mask` on `sfmtool.reconstruction`
-([point_subset.rs](../../../crates/sfmtool-py/src/reconstruction/point_subset.rs)),
-and run by `sfm xform --select-points`
-([select-points-command.md](../../cli/reconstruction/xform/select-points-command.md)).
+([point_subset.rs](../../../crates/sfmtool-py/src/reconstruction/point_subset.rs)).
+`sfm xform --select-points`
+([select-points-command.md](../../cli/reconstruction/xform/select-points-command.md))
+runs the method and the filter.
 
 ```rust
 pub enum PointOrder {
@@ -57,6 +62,21 @@ pub struct PointSubsetReport {
     pub images_below_minimum: Vec<u32>,
 }
 
+pub struct PointSubsetTracks<'a> {
+    pub point_indexes: &'a [u32], // one per row, rows sorted by point
+    pub image_indexes: &'a [u32], // one per row
+    pub point_count: usize,
+    pub image_count: usize,
+    pub positions_xyzw: Option<&'a [[f64; 4]]>, // one per point; Spread needs them
+}
+
+pub fn select_point_subset_of_tracks(
+    tracks: &PointSubsetTracks<'_>,
+    order: &PointOrder,
+    options: &PointSubsetOptions,
+    progress: &Progress<'_>,
+) -> Result<PointSubset, PointSubsetError>;
+
 impl SfmrReconstruction {
     pub fn select_point_subset(
         &self,
@@ -83,6 +103,46 @@ reconstruction, as `sfm xform --select-points` does, hands the masks to
 The order is an argument of its own, not an option, because it is the one
 choice with no default: the two uses need opposite orders.
 
+The selection reads only each row's point and image, the point and image
+counts, and, for the spread order and the infinity counts, the positions. The
+free function takes just those, because a solver choosing a bundle
+adjustment's working set mid-solve holds its tracks as arrays and has no
+`SfmrReconstruction`: some of its images are not yet posed and some of its
+points not yet triangulated, and building a reconstruction for each adjustment
+would be work done only to be read back. The method gives what the function
+gives on the reconstruction's `tracks`, `image_count()` and positions.
+
+- The rows are sorted by point index, as a `.sfmr` holds them, so each point's
+  rows are one run; a point can have none, and is then not eligible.
+- A position is homogeneous `(x, y, z, w)`. A point with `w = 0` is at
+  infinity and its `(x, y, z)` is a unit direction, as a `.sfmr` holds it; any
+  other point sits at `(x, y, z) / w`.
+- Without positions no point is known to be at infinity, so the report counts
+  none there: `infinity_points_eligible` and `infinity_points_kept` are 0. The
+  random and rank orders read no position, so their masks are the same as with
+  positions.
+
+```rust
+let tracks = PointSubsetTracks {
+    point_indexes: &point_indexes, // e.g. 0, 0, 1, 1, 1, 2, 2
+    image_indexes: &image_indexes,
+    point_count,
+    image_count,
+    positions_xyzw: None,
+};
+let subset = select_point_subset_of_tracks(
+    &tracks,
+    &PointOrder::Rank(rank),
+    &PointSubsetOptions {
+        max_points: Some(2000),
+        max_observations_per_image: Some(200),
+        images: Some(posed),
+        ..PointSubsetOptions::default()
+    },
+    &Progress::none(),
+)?;
+```
+
 ```rust
 let options = PointSubsetOptions {
     max_points: Some(5000),
@@ -108,7 +168,12 @@ cancelled through `progress`. The bindings take a `sfmtool.progress.Progress`
 and run on the calling thread unless it has a handler
 ([python-progress.md § "How a binding takes it"](../../python-progress.md#how-a-binding-takes-it)).
 
-`PointSubsetError` names what was not usable: a rank of the wrong length
+`PointSubsetError` names what was not usable: track arrays of different
+lengths (`TrackArrayLengths`), an index not below its count
+(`IndexOutOfRange`), rows not sorted by point (`TracksNotSorted`), positions
+of the wrong length (`PositionsLength`), the spread order with no positions
+(`SpreadWithoutPositions`), a point or image count above `u32::MAX`
+(`CountTooLarge`), a rank of the wrong length
 (`RankLength`) or holding a NaN (`RankNotANumber`), image flags of the wrong
 length (`ImagesLength`), a cap of zero (`ZeroCap`), a minimum track length of
 zero (`ZeroMinTrackLength`), a per-image floor above the per-image cap
@@ -199,8 +264,8 @@ the same whatever `w` is, and the report counts the eligible and kept points at
 infinity apart from the finite ones. Only the spread order reads positions, and
 it handles directions separately (below).
 
-**Determinism.** The masks are a pure function of the reconstruction's tracks
-and positions, the order and the options. Ranks tie by point index, the random
+**Determinism.** The masks are a pure function of the tracks and positions,
+the order and the options. Ranks tie by point index, the random
 key of a point depends only on the seed and the point's index, every sort is by
 a total key, and no clock, thread count or hash-map iteration decides anything.
 
@@ -282,8 +347,14 @@ rank takes the lowest first with ties by index, that a seed fixes each order,
 that a random subset's mean of a per-point quantity stays at the whole's, that a
 spread subset of four points reaches four clusters a random one does not, that
 points at infinity are counted and interleaved in proportion, the helpers of the
-spread order, every error, cancellation, and that the filter carries keypoints
+spread order, every error, cancellation, that the free function on a
+reconstruction's arrays, with each finite position scaled by its `w`, gives what
+the method gives, that without positions it gives the same masks and counts no
+point at infinity, that a point with no rows is not eligible, every track-array
+error, and that the filter carries keypoints
 with their rows, rescores the points that lost an observation and recomputes the
 depth statistics, that it refuses a kept point left with no observation, and that
-an empty selection's value saves. The binding is tested in
-[test_point_subset_rust_bindings.py](../../../tests/rust_bindings/reconstruction/test_point_subset_rust_bindings.py).
+an empty selection's value saves. The bindings are tested in
+[test_point_subset_rust_bindings.py](../../../tests/rust_bindings/reconstruction/test_point_subset_rust_bindings.py),
+including that `select_point_subset_of_tracks` on a reconstruction's arrays
+returns what the method returns.
