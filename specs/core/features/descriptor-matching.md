@@ -393,7 +393,8 @@ The Python side is
 [`tests/rust_bindings/matching/test_descriptor_rust_bindings.py`](../../../tests/rust_bindings/matching/test_descriptor_rust_bindings.py),
 for the exceptions the two image-pair bindings raise,
 [`tests/rust_bindings/matching/test_image_pairs_batch_rust_bindings.py`](../../../tests/rust_bindings/matching/test_image_pairs_batch_rust_bindings.py),
-and for those the sweep bindings raise,
+and for those the sweep bindings raise and the filter settings' names in every
+binding that filters,
 [`tests/rust_bindings/matching/test_sweep_rust_bindings.py`](../../../tests/rust_bindings/matching/test_sweep_rust_bindings.py).
 
 ## Non-goals
