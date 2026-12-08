@@ -5345,6 +5345,93 @@ fn a_right_click_on_a_feature_selects_nothing_and_marks_its_point_while_the_menu
     assert_eq!(closed.menu_point, None, "the closed menu marks a point");
 }
 
+/// The point a right-click's menu stands on is drawn while the menu is open:
+/// the frame paints the cyan dot of the hover highlight on the feature
+/// right-clicked, and the frame before the right-click paints none, since
+/// nothing is hovered or selected.
+#[test]
+fn the_feature_a_right_click_s_menu_stands_on_is_drawn_with_the_hover_dot() {
+    let node = demo_node("/runs/menu-dot.sfmr");
+    let image = pixels(1920, 1080);
+    let feature = node.recon().point_set.image_feature_to_point[0]
+        .keys()
+        .map(|&feature| feature as usize)
+        .min()
+        .expect("the demo's images track features");
+    let sift = sift_of(&node, 0);
+    let [x, y] = feature_pixel(feature);
+    let at = to_panel(&image, [f64::from(x), f64::from(y)]);
+    let mut right_click = vec![egui::Event::PointerMoved(at)];
+    for pressed in [true, false] {
+        right_click.push(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+    let ctx = egui::Context::default();
+    let mut detail = ImageDetail::new();
+    let display = FeatureDisplaySettings::default();
+    let mut intrinsics_display = IntrinsicsDisplaySettings::default();
+    let mut dots = Vec::new();
+    crate::platform::set_test_pointer_pos(Some(at));
+    for events in [vec![egui::Event::PointerMoved(at)], right_click, Vec::new()] {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, PANEL)),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            detail.show(
+                ui,
+                node.edited(),
+                node.id,
+                node.history.current_version().serial,
+                Some(0),
+                None,
+                None,
+                None,
+                BenchMenu::default(),
+                &[],
+                &crate::platform::ScrollInput::default(),
+                Some(&sift),
+                Some(crate::test_support::HeldPhotograph::new(&image).source()),
+                &display,
+                &mut intrinsics_display,
+                None,
+            );
+        });
+        output.textures_delta.clear();
+        let mut found = Vec::new();
+        for clipped in &output.shapes {
+            collect_cyan_dots(&clipped.shape, &mut found);
+        }
+        dots.push(found);
+    }
+    crate::platform::set_test_pointer_pos(None);
+    assert!(dots[0].is_empty(), "a dot before the right-click: {dots:?}");
+    assert!(
+        dots[2].iter().any(|dot| dot.distance(at) < 1.0),
+        "no dot on the feature at {at:?} with the menu open: {dots:?}"
+    );
+}
+
+/// The centre of every filled cyan circle in `shape`: the hover highlight's dot.
+fn collect_cyan_dots(shape: &egui::Shape, out: &mut Vec<egui::Pos2>) {
+    match shape {
+        egui::Shape::Circle(circle) if circle.fill == egui::Color32::from_rgb(0, 255, 255) => {
+            out.push(circle.center);
+        }
+        egui::Shape::Vec(shapes) => {
+            for shape in shapes {
+                collect_cyan_dots(shape, out);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The coarsest level drawn while the mipmap is made is the selected
 /// photograph at low resolution, at its own level-0 size, so it takes the
 /// gestures the photograph does (G1, G3): a click on a feature drawn over it
