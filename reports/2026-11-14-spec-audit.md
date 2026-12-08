@@ -202,6 +202,17 @@ Land each replacement opening in its own PR (see failure 1).
   non-zero rates on any other model" (~918–922) → "a writer stores non-zero
   rates only on `SFMTOOL_PINHOLE`; a reader refuses …"; "solves it as
   `ln(1 + s)`" (~990), drop or move to the Why column.
+
+  > _Status (2026-12-08): **Done** — the per-image adjustments section now
+  > says a camera lists a parameter when its images carry their own values of
+  > it; the rolling-shutter passage says a writer stores non-zero rates only on
+  > an `SFMTOOL_PINHOLE` camera's images, and that this is a writer rule, not a
+  > validity rule: the format reader (`read_sfmr`) keeps such rates as stored,
+  > while a reader that maps points through the camera (`from_sfmr_data`)
+  > refuses them as `Unsupported`, the split
+  > `test_a_reconstruction_this_build_cannot_apply_is_a_value_error` tests, so
+  > the reader was not made stricter; the `ln(1 + s)` note is dropped from the
+  > units table (the bundle-adjustment specs carry it), branch `fix-1207b-22-sfmr-format-independence`._
 - **sfmr — implementation names in field definitions (c):** the per-image
   adjustments consumer passage (~1019–1050: `read_sfmr`,
   `write_sfmr_with_options`, `image_intrinsics(i)`, `drop_image_adjustments`,
@@ -211,6 +222,17 @@ Land each replacement opening in its own PR (see failure 1).
   "names this column goes by outside the file" (~1812–1827); command lists
   (~2500–2540, still open from 2026-10-09); the content-hash writer list
   (~2674–2735). Move all to Implementations, keeping the writer-role rules.
+
+  > _Status (2026-12-08): **Done** — the consumer passage is two rules (apply
+  > the formulas; a converter to a format without per-image intrinsics writes
+  > a camera per image of an adjusted camera and refuses a radial correction
+  > or rolling-shutter rates it cannot hold, as the COLMAP exports and
+  > `to-nerfstudio` do); the reprojection-error writer catalogue and the
+  > "names outside the file" list, the `reference_observations` command
+  > lists and in-memory/Python behaviour, the observation-readings writer
+  > list with `content_hash_of`/`SfmrReconstruction::save`/
+  > `clone_with_changes`, and the `observation_confidence` writers are in
+  > Implementations; the format keeps the writer-role rules, branch `fix-1207b-22-sfmr-format-independence`._
 - **sfmr — deferred meaning (a):** "the reference-view rule" (~2224, 2481,
   2526, 2638) defined only in `core/patch/reference-view.md` → "a writer picks
   one observation of the point by a rule of its choosing and records it in
@@ -220,6 +242,19 @@ Land each replacement opening in its own PR (see failure 1).
   `core/camera/image-warping.md`; restate the rule (zoom anisotropy against `a`
   selects the sampler) in the format. Open since 2026-10-09. Blur-matched ZNCC
   (~2374, 2587), borderline: one sentence on the blur kernel and its σ.
+
+  > _Status (2026-12-08): **Done** — `reference_observations` says a writer
+  > picks a reference by a rule of its choosing and a reader needs only the
+  > index (the reference-view rule is named in Implementations); a new
+  > § "The sampler of a render" defines the three samplers and the per-view
+  > rule (`anisotropic` when `σ_major ≥ √2` and
+  > `L = 2^l / max(σ_minor, 1) ≥ a`, `l = round(log2 max(σ_major, 1))`,
+  > `σ` the reciprocals of the stored zoom), as `rule_sampler` does; § "The
+  > samples a reading covers" defines the blur-matched score (the bitmap
+  > alone blurred where `M_b < m_o` and `min(m_o, 2) ≥ 1.25·max(M_b, 0.05)`,
+  > an isotropic Gaussian by normalized convolution, `σ ≤ 3` read from the
+  > bitmap's ellipse at `σ` = 0, 0.4 and 1), and `observation_confidence`
+  > links it, branch `fix-1207b-22-sfmr-format-independence`._
 - **sfmr — versioning gaps (e):** the reprojection-error column changed from
   mean to RMS with no version (~1799–1806), and `observation_confidence`'s
   meaning "changed without a version bump, twice" (~2380–2398), so a reader
@@ -247,12 +282,27 @@ Land each replacement opening in its own PR (see failure 1).
   list (`types.rs:364`): say "any non-empty subset"; `reference_observations`
   (`types.rs:581–604`, `read.rs:990–1003`).
 
+  > _Status (2026-12-08): **Done** — the `point_constraints` legend rule
+  > reads "any non-empty subset of the defined names, each once", and the
+  > `.matches` member-status legend rule says the same, branch `fix-1207b-22-sfmr-format-independence`._
+
 **2026-10-09 format findings:** fixed — sfmr v12 verifier step, `lineage`
 wording, `without_any`/`stored_reference`; matches version-9 slip, verifier,
 step 6, `piecewise`; camrig's three bullets (the angle fix introduced the new
 names above). Still open — sfmr API names in § `reference_observations`, the
 command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
 :3526, :3575 and matches :18, :24, :535, :954, :1634, :1662, :1772.
+
+> _Status (2026-12-08): **Done** — the API names and command lists of
+> § `reference_observations` moved to Implementations and "the sampler rule"
+> is defined in the format (see the findings above). Mannered prose: sfmr
+> :98 ("handedness bridge"), :1263 ("rides inside"), :1927 ("stops at the
+> I/O boundary", also in `measurements/distance/units`) and matches :18
+> ("the bridge"), :24 ("less fun"), :535 ("the cascade measured"), :954
+> ("rides inside") rewritten literally, with "lives in" and "travels
+> verbatim" in both files; sfmr :3526 and :3575 and matches :1634 were
+> migration-table rows that left with the dropped versions, and matches
+> :1662 and :1772 ("its cascade measured") are no longer in the spec, branch `fix-1207b-22-sfmr-format-independence`._
 
 ## Sampled specs
 
