@@ -366,7 +366,12 @@ which adds `enable_geometric_filtering`.
 `mutual_best_match_sweep_geometric`, `polar_mutual_best_match` and
 `polar_mutual_best_match_geometric`. They take NumPy arrays of shape
 `(N, 2)` for positions, `(N, desc_len)` `uint8` for descriptors and `(N, 4)` for
-affine shapes, and the counts come from the array shapes. Python code calls
+affine shapes, and the counts come from the array shapes. Every binding that
+filters takes the four filter settings under the names in
+[Parameters](#parameters): the three `_geometric` sweeps default them to
+`GeometricFilterConfig::default()`'s values, and `match_image_pair` and
+`match_image_pairs_batch` default them to `None` and filter only when the
+affine shapes and all four are given. Python code calls
 `sfmtool.feature_match.match_image_pair`, which takes `pycolmap.Rigid3d` poses
 and `pycolmap.Camera` objects, builds `K` from the camera, and passes a
 `GeometricFilterConfig` through when filtering is enabled and both images have

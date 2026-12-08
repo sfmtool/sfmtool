@@ -468,6 +468,15 @@ How a reconstruction's points are drawn in SfM Explorer's 3D view, in
 |------|-------|-----|-----|
 | **point style** / **dots** / **squares** / **patches** | how one node draws its points: `PointStyle::Dots`, every point as a dot; `PointStyle::Squares`, each point that has a patch as its flat, textured square and the rest as dots; or `PointStyle::Patches`, the same except that a finite point whose patch surface is measured is drawn as that surface, ray-marched (`NodeDisplay::patch_surfaces`, the per-recon uniform `patch_surfaces`). The Scene panel's Dots/Squares/Patches selector under the Points row, the wire's `point_style` (`"dots"`, `"squares"`, `"patches"`) and the Action Log's `Point style of <label>: Squares` | a patches *layer* or *toggle* (`show_patches`), a style `both`, `PointStyleOptions`, and `flat`, `surfaces`, `splats` or `surfels` for the user-facing values | the styles are ways of drawing the same points, so the choice is one value with three answers rather than layers that can both be on; a point is drawn once. *Squares* names what that style draws, the patch's own square, and *Patches* keeps the name of the style that draws each patch as fully as the node's data describes it, so a file with no measured surface opens in Patches and draws as it always did, and `"patches"` on the wire keeps meaning textured patches. It is display state, not a setting a function runs with, so it takes no `*Options` suffix (§ "Rust type names"). *Dots*, *Squares* and *Patches* are what a person sees and are the selector's words; *splat* and *surfel* stay the renderer's words for the kinds of quad (see **patch** / **surfel** under "Words with a boundary"), and the renderer's own composition of the style with the patch opacity is `points_as_patches` |
 
+## Geometric filter settings
+
+The four settings of the descriptor matcher's geometric filter
+([core/features/descriptor-matching.md](core/features/descriptor-matching.md#parameters)).
+
+| Word | Means | Not | Why |
+|------|-------|-----|-----|
+| **`max_angle_difference`** / **`min_triangulation_angle`** / **`geometric_size_ratio_min`** / **`geometric_size_ratio_max`** | the orientation stage's largest allowed angle difference, the triangulation angle below which the size stage is skipped, and the size stage's bounds. One name per setting in the Rust `GeometricFilterConfig` fields, the Python dataclass of that name, and every binding keyword that takes them (`match_image_pair`, `match_image_pairs_batch` and the three `_geometric` sweeps) | `max_angle_diff`, `min_tri_angle`, `size_ratio_min` / `size_ratio_max` | the bindings once took the long names in `match_image_pair` and the short ones in the sweeps, so a caller who passed a setting by name had to know which binding it was. The long names were already the config's and the spec's, and they spell the words out |
+
 ## Words with a boundary
 
 

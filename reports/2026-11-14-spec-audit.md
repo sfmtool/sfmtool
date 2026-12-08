@@ -505,6 +505,8 @@ of gates (the `without_any` fallback no longer exists in the code).
   `min_tri_angle`, `size_ratio_min` / `_max` with numeric defaults.
   `descriptor-matching.md` gives only the long names. Align the keywords (a
   public Python rename) or document both. (needs decision)
+
+  > _Status (2026-12-07): **Done** — the maintainer chose the long names. The three `_geometric` sweep bindings now take `max_angle_difference`, `min_triangulation_angle`, `geometric_size_ratio_min` and `geometric_size_ratio_max`, as `GeometricFilterConfig` and `match_image_pair` already did; `descriptor-matching.md` § "Python bindings" says so and GLOSSARY § "Geometric filter settings" records the ruling, branch `fix-1207b-03-matching-keyword-names`._
 - **`sfm undistort` never passes `progress_callback`.**
   `undistort_reconstruction_images` takes it (`src/sfmtool/_undistort_images.py:242`,
   called at `:351` and `:531`), but `_commands/undistort.py:109` does not pass

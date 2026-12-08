@@ -4,10 +4,14 @@
 """Tests that the sweep-matching bindings check their inputs before matching,
 raising ValueError rather than panicking."""
 
+import inspect
+
 import numpy as np
 import pytest
 
 from sfmtool.matching import (
+    match_image_pair,
+    match_image_pairs_batch,
     match_one_way_sweep,
     match_one_way_sweep_geometric,
     mutual_best_match_sweep,
@@ -37,9 +41,10 @@ def _cameras():
     return [_K, _K, np.eye(3), np.eye(3), np.zeros(3), np.array([1.0, 0.0, 0.0])]
 
 
-def _call(name, **changes):
+def _call(name, keywords=None, **changes):
     """Call the binding `name` on two copies of _features(), with the
-    positional arguments named in `changes` replaced."""
+    positional arguments named in `changes` replaced and `keywords` passed by
+    name."""
     kp, d, a = _features()
     k1, k2, r1, r2, t1, t2 = _cameras()
     args = {
@@ -99,7 +104,7 @@ def _call(name, **changes):
         "polar_mutual_best_match": polar_mutual_best_match,
         "polar_mutual_best_match_geometric": polar_mutual_best_match_geometric,
     }[name]
-    return fn(*args.values(), 10)
+    return fn(*args.values(), 10, **(keywords or {}))
 
 
 _ALL = [
@@ -173,3 +178,36 @@ def test_a_fundamental_matrix_of_the_wrong_shape_raises(name):
         ValueError, match=r"f_matrix has shape \(1, 9\) but must have shape \(3, 3\)"
     ):
         _call(name, f=_F.reshape(1, 9))
+
+
+# The geometric filter's settings, named as in GeometricFilterConfig.
+_FILTER_SETTINGS = {
+    "max_angle_difference": 15.0,
+    "min_triangulation_angle": 5.0,
+    "geometric_size_ratio_min": 0.8,
+    "geometric_size_ratio_max": 1.25,
+}
+
+
+@pytest.mark.parametrize(
+    "fn",
+    [
+        match_image_pair,
+        match_image_pairs_batch,
+        match_one_way_sweep_geometric,
+        mutual_best_match_sweep_geometric,
+        polar_mutual_best_match_geometric,
+    ],
+    ids=lambda fn: fn.__name__,
+)
+def test_every_filtering_binding_names_the_filter_settings_alike(fn):
+    parameters = inspect.signature(fn).parameters
+    missing = [name for name in _FILTER_SETTINGS if name not in parameters]
+    assert not missing, f"{fn.__name__} lacks {missing}"
+
+
+@pytest.mark.parametrize("name", _GEOMETRIC)
+def test_the_filter_settings_are_accepted_by_name(name):
+    matches = _call(name, keywords=_FILTER_SETTINGS)
+    assert matches is not None
+    assert len(matches) == 5
