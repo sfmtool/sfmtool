@@ -1189,9 +1189,12 @@ which names the frame; cancellation before and during the run; that a run repeat
 every step of a steady walk after the first starts at a predicted frame, that
 the last prediction before each try of the floor search that falls short of
 the floor is the search's own, two frames at most, one of them its next try,
-that no prediction lists more than five frames, or more than the source's
-workers after a step below the floor, that every frame of a capture walked
-frame by frame is predicted, and that a worker failing on a frame predicted
+that the walk makes at most one prediction per step and one per try of the
+floor search, none of them listing more than five frames, or more than the
+source's workers after a step below the floor, so that a run predicts at
+most five frames per step and five per try of the floor search, that every
+frame of a capture walked frame by frame is predicted, and that a worker
+failing on a frame predicted
 and never read stops nothing; and that one capture
 with a change of speed, a frame swapped for a neighbour, steps stopped at the
 floor beyond the next frame and a stretch walked one frame at a time, each
