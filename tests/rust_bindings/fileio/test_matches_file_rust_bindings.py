@@ -531,7 +531,7 @@ def test_member_cells_zncc_rejected_on_a_member_not_kept(tmp_path):
     # Member 3 is not_evaluated, so its ZNCCs must be NaN.
     cells["member_cell_zncc"][3, 0, 0] = 0.5
     data.update(cells)
-    with pytest.raises(ValueError, match="member_cell_zncc\[3\]\[0\]\[0\] is 0.5"):
+    with pytest.raises(ValueError, match=r"member_cell_zncc\[3\]\[0\]\[0\] is 0.5"):
         write_matches(tmp_path / "bad_zncc.matches", data)
 
 
