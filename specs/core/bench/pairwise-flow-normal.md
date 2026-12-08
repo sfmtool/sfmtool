@@ -904,8 +904,9 @@ establish each piece on inputs built for it: that the options' check names the
 first setting that fails; that the grid, the crop's extent and the crop cap
 follow § [The grid](#the-grid) and § [The extent](#the-extent), and views too
 oblique or at the point are left out; that crops of a photographed plane line
-up and a pair is read at its coarser view's level; that the pair model and its
-derivative are exact; that a fit recovers a plane from its exact flow, has none
+up and a pair is read at its coarser view's level; that the pair model predicts
+no flow on the round's plane and ends where the second camera sees the
+candidate, and its derivative matches finite differences; that a fit recovers a plane from its exact flow, has none
 where the disc fixes no tilt, down-weights another layer's flow, and has a
 residual σ that matches the spread of noisy fits; that a flat crop carries no
 information and the noise threshold is the same on every call; and that the
