@@ -972,7 +972,7 @@ fn matches_data(
             matching_tool_version: env!("CARGO_PKG_VERSION").into(),
             matching_options,
             workspace: plan.workspace.clone(),
-            timestamp: jiff::Zoned::now()
+            timestamp: jiff::ZonedDateTime::now()
                 .strftime("%Y-%m-%dT%H:%M:%S%.6f%:z")
                 .to_string(),
             image_count: plan.image_names.len() as u32,
