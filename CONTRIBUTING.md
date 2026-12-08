@@ -171,8 +171,13 @@ and the files hold no patch surface:
   are triangulated again through the other's cameras to find corresponding
   points, and a robust fit weighted by each point's uncertainty is made to
   them. Those triangulations only find the correspondences; the file's points
-  move by the similarity alone. The files record no `world_space_unit`.
+  move by the similarity alone.
 - `--minimal` drops the thumbnails and the machine-local metadata.
+- No `xform` step sets the unit, so each output was then loaded, given
+  `clone_with_changes(world_space_unit="m")` and saved minimal again
+  (`save(path, operation="xform", tool_options=..., minimal=True,
+  workspace_path=".")`, with the step appended to the file's step list). That
+  declares the metres the alignment put the file in, and changes nothing else.
 
 The camera switch runs first so that it fits the lens over every observation.
 The alignment runs on the subset, so it is fitted to the points the file

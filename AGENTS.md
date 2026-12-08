@@ -311,9 +311,10 @@ empty-handed". Name the thing and say what it does.
   `--prune-covered-observations` and `--select-points` only remove
   observations and points; `--align-to` applies one similarity, fitted by the
   points method to the subset's tracks triangulated again through the GT's
-  cameras, so the files are in the GT's frame and metres, though they record
-  no `world_space_unit`; and `--minimal` drops the thumbnails. The files hold
-  no patch surface. seoul_bull's keeps 600 points (55 KB), dino's 6500
+  cameras, so the files are in the GT's frame and metres; and `--minimal`
+  drops the thumbnails. The `xform` output was then loaded and saved minimal
+  again through `clone_with_changes(world_space_unit="m")`, which declares
+  the metres and changes nothing else. The files hold no patch surface. seoul_bull's keeps 600 points (55 KB), dino's 6500
   (576 KB) and seattle_backyard's 900 (88 KB). Read as they stand against the
   GT, their camera centres are off by a median of 157 mm, 6 mm and 35 mm;
   seoul_bull's points alignment fits its near points (a median of 44 mm off)

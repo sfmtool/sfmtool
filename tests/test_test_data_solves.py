@@ -66,6 +66,8 @@ def test_solve_file_loads_in_place_with_its_counts(
     assert [camera.model for camera in recon.cameras] == ["SFMTOOL_PINHOLE"]
     assert recon.focal_adjustments is None
     assert recon.patch_surface_status is None
+    # Aligned to its ground truth, so in metres, and it says so.
+    assert recon.world_space_unit == "m"
     metadata = recon.metadata()
     assert metadata["workspace"]["absolute_path"] == ""
     assert metadata["workspace"]["relative_path"] == "."
@@ -88,4 +90,5 @@ def test_solve_file_loads_in_place_with_its_counts(
         f"Align to {ground_truth}.sfmr",
         "Minimal (drop patch bitmaps and thumbnails; minimal metadata; "
         "workspace path '.')",
+        'Declare the world-space unit: clone_with_changes(world_space_unit="m")',
     ]
