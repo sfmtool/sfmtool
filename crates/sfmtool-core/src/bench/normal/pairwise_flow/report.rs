@@ -62,7 +62,8 @@ pub struct PairwiseFlowRound {
     pub outcome: PairwiseFlowOutcome,
     /// The radius the round read its answer at, patch half-extents: the
     /// support rule's choice, or a single pair's radius. Set also where that
-    /// answer is then refused as too far from the mean viewing direction.
+    /// answer is then refused as too far from the mean viewing direction,
+    /// and where a single pair read there has no determined fit.
     pub chosen_radius: Option<f64>,
     /// The round's answer, facing the point's views; `None`: no answer by
     /// the rule.
@@ -88,14 +89,15 @@ pub enum PairwiseFlowOutcome {
     /// most `max_mean_chi2`, its normal within
     /// `max_normal_from_mean_view_deg` of the mean viewing direction.
     Turned,
-    /// A point with exactly two observations, one pair, read in one round at
-    /// `single_pair_radius` with no agreement to test: its σ is at most
-    /// `max_sigma_deg` and its normal within `max_normal_from_mean_view_deg`
-    /// of the mean viewing direction, and the patch was turned to it.
+    /// A point with two observations the step renders, one pair, read in one
+    /// round at `single_pair_radius` with no agreement to test: its σ is at
+    /// most `max_sigma_deg` and its normal within
+    /// `max_normal_from_mean_view_deg` of the mean viewing direction, and the
+    /// patch was turned to it.
     SinglePair,
     /// Too little evidence: no radius has two determined pairs (each with σ
     /// at most `max_sigma_deg`), so no agreement can be tested; or a point
-    /// with exactly two observations has no determined fit at
+    /// with two observations the step renders has no determined fit at
     /// `single_pair_radius`. The track as given. A point with more
     /// observations follows this rule in every round, even a round whose
     /// too-oblique views leave it one rendered pair.
@@ -267,7 +269,11 @@ impl std::fmt::Display for PairwiseFlowRounds {
             }
             PairwiseFlowOutcome::Undetermined => {
                 write!(f, "; {pairs} pair{}", if pairs == 1 { "" } else { "s" })?;
-                write!(f, ", no radius with two determined pairs")?;
+                match last.chosen_radius {
+                    // A single pair, read at its one radius.
+                    Some(r) => write!(f, ", no determined fit at {r} half-extents")?,
+                    None => write!(f, ", no radius with two determined pairs")?,
+                }
                 write!(f, ", normal left unchanged: undetermined")
             }
             PairwiseFlowOutcome::Unstable => {

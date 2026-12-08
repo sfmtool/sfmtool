@@ -218,7 +218,22 @@ fn a_single_pair_is_turned_only_when_determined_and_in_view() {
         read(Some((off_z(10.0), 11.0))).outcome,
         PairwiseFlowOutcome::Undetermined
     );
-    assert_eq!(read(None).outcome, PairwiseFlowOutcome::Undetermined);
+    let missing = read(None);
+    assert_eq!(missing.outcome, PairwiseFlowOutcome::Undetermined);
+    // The radius the pair was read at is kept, so the report can name it.
+    assert_eq!(missing.chosen, Some(1));
+    let no_pair = decide(
+        &[],
+        RoundKind::SinglePair {
+            fits: &[],
+            radius: 1,
+        },
+        Vector3::z(),
+        false,
+        &options(),
+    );
+    assert_eq!(no_pair.outcome, PairwiseFlowOutcome::Undetermined);
+    assert_eq!(no_pair.chosen, None);
     assert_eq!(
         read(Some((off_z(85.0), 3.0))).outcome,
         PairwiseFlowOutcome::Unstable

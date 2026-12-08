@@ -31,7 +31,8 @@ its options choose it as the step ([refine-normals.md](refine-normals.md)
 § "Choosing the step"). The tests it does not have yet are listed in
 [pairwise-flow-normal-amendment.md](../../drafts/pairwise-flow-normal-amendment.md),
 with the questions about its settings and rules that are still open. The
-measurements behind its design and defaults are in
+measurements behind its design and defaults, and what it costs per point, are
+in
 [pairwise-flow-normal-measurements.md](pairwise-flow-normal-measurements.md).
 
 It measures no patch surface. In a reconstruction that holds patch surfaces,
@@ -97,7 +98,7 @@ pub fn pairwise_flow_normal(
 /// How the step renders its crops, computes its flows, fits its planes and
 /// chooses its support. Defaults and their sources in § Parameters.
 pub struct PairwiseFlowNormalOptions {
-    pub rounds: u32,                        // 3; a point with two observations runs 1
+    pub rounds: u32,                        // 3; a point with two observations the step renders runs 1
     pub max_view_angle_deg: f64,            // 80
     pub max_normal_from_mean_view_deg: f64, // 80
     pub fallback_radius: f64,               // 1 half-extent; one of radii
@@ -138,20 +139,30 @@ pub struct PairwiseFlowRounds {
     pub turn_deg: Option<f64>,           // from the given normal to it
 }
 
+impl PairwiseFlowRounds {
+    pub fn last(&self) -> Option<&PairwiseFlowRound>;            // the last round run
+}
+
 pub struct PairwiseFlowRound {
     pub plane_normal: [f64; 3],          // the plane rendered on, facing the views
     pub sample_spacing: f64,             // world units per grid sample; NaN: no view saw the plane
-    pub samples_per_patch: f64,          // by the rule, or fewer under the crop cap
-    pub crop_half_width: u32,            // grid samples
+    pub samples_per_patch: f64,          // by the rule, or fewer under the crop cap; NaN: no view saw the plane
+    pub crop_half_width: u32,            // grid samples; 0: no view saw the plane
     pub crops: Vec<PairwiseFlowCrop>,    // one per observation of the track
     pub pairs: Vec<PairwiseFlowPair>,    // the pairs read, in observation order
     pub radii: Vec<PairwiseFlowRadius>,  // one per options.radii entry
     pub outcome: PairwiseFlowOutcome,    // by the rule, on this round alone
-    pub chosen_radius: Option<f64>,      // where the answer was read, also when refused as too far
+    pub chosen_radius: Option<f64>,      // where the answer was read, also when refused as too far,
+                                         // and where a single pair was read, also when not determined
     pub normal: Option<[f64; 3]>,        // the answer; None: no answer by the rule
     pub sigma_deg: Option<f64>,
     pub from_mean_view_deg: Option<f64>, // the normal read at chosen_radius from the mean viewing direction
     pub next_plane: Option<[f64; 3]>,    // the answer, else the fallback; None: no round follows
+}
+
+impl PairwiseFlowRound {
+    pub fn radius(&self, radius: f64) -> Option<&PairwiseFlowRadius>; // the row at that radius
+    pub fn rendered(&self) -> usize;                                // how many crops were rendered
 }
 
 pub enum PairwiseFlowOutcome { Turned, SinglePair, Undetermined, Unstable }
@@ -196,13 +207,14 @@ pub struct PairwiseFlowRadius {
 ```
 
 **The outcomes.** `Turned`: the patch is turned to the last round's combined
-normal at its chosen radius. `SinglePair`: a point with exactly two
-observations, one pair, read in one round at `single_pair_radius` with no
-agreement to test, its σ at most `max_sigma_deg` and its normal within
+normal at its chosen radius. `SinglePair`: a point with two observations the
+step renders (§ [Crops on a common plane](#crops-on-a-common-plane)), one
+pair, read in one round at `single_pair_radius` with no agreement to test, its
+σ at most `max_sigma_deg` and its normal within
 `max_normal_from_mean_view_deg` of the mean viewing direction, and turned.
 `Undetermined`: too little evidence; no radius has two determined pairs, or a
-two-observation point has no determined fit at `single_pair_radius`; the track
-as given. `Unstable`: some radius has two or more determined pairs but at every
+point with two observations the step renders has no determined fit at
+`single_pair_radius`; the track as given. `Unstable`: some radius has two or more determined pairs but at every
 such radius they disagree, or the answer is more than
 `max_normal_from_mean_view_deg` from the mean viewing direction; the track as
 given. Only `Turned` and `SinglePair` move the normal; neither of the other two
@@ -214,19 +226,26 @@ fewer than two `in` observations, and `check_views` too few views, as for every
 normal step; an observation naming an image with no view in `images` is
 refused as `EvaluateError::NoView` before any view is read. `check` names the
 first setting the step does not take as
-`NormalError::BadPairwiseFlowOption(name)`: at least one round; view and normal
-angles above 0° and at most 90°; finite radii above zero, `radii` non-empty
-and strictly ascending, `fallback_radius` and `single_pair_radius` each one of
-its entries; `min_samples_per_patch` from 2 to `max_samples_per_patch`;
-`crop_half_extents` of at least 1; `max_crop_samples` from twice
-`min_samples_per_patch` to 4,096; `max_pairs` of at least 2; a coarse grid of
-tilts under 90° in steps above 0 and azimuth steps above 0° and at most 360°,
-holding at most 4,096 normals (refused as `grid_tilt_step_deg` where its tilts
-alone pass that, as `grid_azimuth_step_deg` otherwise); a `correlation_length_px`
-above 0 and at most 16; `noise_false_alarm` strictly between 0 and 1; finite
-floors and agreement settings of at least 0; `max_sigma_deg` and
-`max_mean_chi2` above 0, infinite allowed; and a read-back fit at a patch
-resolution from 2 to 1024, as the grown-plane normal's. The flow's own settings are checked as
+`NormalError::BadPairwiseFlowOption(name)`, checking in this order: at least
+one round (`rounds`); `max_view_angle_deg` and
+`max_normal_from_mean_view_deg` above 0° and at most 90°;
+`min_samples_per_patch` from 2 to `max_samples_per_patch`; a finite
+`crop_half_extents` of at least 1; a finite `min_crop_half_width_px` of at
+least 0; `max_crop_samples` from twice `min_samples_per_patch` to 4,096;
+`radii` non-empty, finite, above zero and strictly ascending, and
+`fallback_radius` and `single_pair_radius` each one of its entries;
+`max_pairs` of at least 2; the flow's own settings (below); a finite
+`max_grid_tilt_deg` from 0° to under 90°, a finite `grid_tilt_step_deg` above
+0 and a `grid_azimuth_step_deg` above 0° and at most 360°, the grid they lay
+out holding at most 4,096 normals (refused as `grid_tilt_step_deg` where its
+tilts alone pass that, as `grid_azimuth_step_deg` otherwise); a finite
+`tukey_c` above 0; a `correlation_length_px` above 0 and at most 16;
+`noise_false_alarm` strictly between 0 and 1; a finite `flow_floor_px` of at
+least 0; `max_sigma_deg` above 0, infinite allowed; finite
+`agreement_sigmas` and `agreement_margin_deg` of at least 0; `max_mean_chi2`
+above 0, infinite allowed; and a read-back fit at a patch resolution from 2 to
+1024, as the grown-plane normal's, refused as `"resolution"`, the binding's
+keyword that sets it. The flow's own settings are checked as
 `compute_optical_flow` checks them, except against an image's size, and refused
 as `NormalError::Flow`; a flow refusal for a particular crop size, which the
 check cannot foresee, is `NormalError::Flow` from the step. Cancellation through
@@ -238,6 +257,8 @@ half-extents (χ² 0.3), σ 0.01°", or for one pair "1 round; one pair at 1
 half-extents, σ 0.18°, single pair". A point the step does not turn ends with
 the words `grid_plane_normal` uses for the same two outcomes: "3 rounds; 6
 pairs, no radius with two determined pairs, normal left unchanged:
+undetermined", for a point with two observations the step renders "1 round; 1
+pair, no determined fit at 1 half-extents, normal left unchanged:
 undetermined", "3 rounds; 10 pairs, no radius where they agree (least χ² 5.2
 at 0.5 half-extents), normal left unchanged: unstable", or "1 round; 6 pairs,
 the answer at 4 half-extents is 40° from the mean viewing direction, normal
@@ -281,8 +302,8 @@ round, and inside each `crops`, `pyramids` and `pairs`, the last with a count
 per pair. It checks for cancellation before each pair and before each radius
 of a pair's fits.
 
-**The report is per round** because the rounds are where the step moves: a
-person checking a point needs the plane each round rendered on, what it found,
+**The report is per round** because the plane changes from round to round, so
+a person checking a point needs the plane each round rendered on, what it found,
 and, when a round had no answer, the fallback plane passed on.
 
 **`SinglePair` is an outcome of its own** because a caller treats it
@@ -395,16 +416,11 @@ unit across pairs; there are no per-pair renders.
 **Why one common plane and not a plane per view.** Rendering each view on its
 own fronto-parallel plane, the plane through `X` facing that camera, makes two
 crops of a wide pair differ by a large projective warp, a rotation and a shear,
-which DIS recovers poorly. On a kerry_park point whose pairs are 89° to 113°
-apart the flow between fronto crops was chaotic and its leftover over 1 px
-almost everywhere; on a dino point whose pairs are 30° to 50° apart the crops
-were rotated and sheared by several pixels and the flow was reliable only near
-the centre. On a common plane near the answer the crops of every pair line up,
-and the flow measures only the small parallax the plane's remaining error
-leaves. On six points traced both ways, per-view fronto planes gave 4
-`Unstable` and 2 `Turned`; the common plane turned all 6, from 13.6° to 59.9°
-off at the mean viewing direction to 1.1° to 4.3° after 3 rounds
-(measurements, § "Real points with the revised design").
+which DIS recovers poorly. On a common plane near the answer the crops of every
+pair line up, and the flow measures only the small parallax the plane's
+remaining error leaves. On six real points traced both ways, the common plane
+turned more of them, and closer to their references, than per-view fronto
+planes (measurements, § "Real points with the revised design (2026-11-13)").
 
 ### The grid
 
@@ -414,12 +430,11 @@ but the patch's side is never fewer than `min_samples_per_patch` (24) samples
 nor more than `max_samples_per_patch` (128). A view's pixel is read along its
 coarser axis on the plane: the reciprocal of the smaller singular value of the
 plane-to-photograph Jacobian at the point. At one sample per pixel of the finest
-view no view's detail is lost to the grid until the upper bound: in the
-prototype, a fixed 24 samples per side lost detail on the dino ground truth's
-patches, about 43 px across, and its error at a fixed radius of 1 half-extent
-rose from 1.7° with the earlier pixel-based crops to 2.9°; at native resolution
-it was 1.3°. The lower bound keeps a tiny patch on enough samples for the flow
-and the fits. The upper bound bounds the cost: a patch that covers 1024
+view no view's detail is lost to the grid until the upper bound; in the
+prototype, a fixed grid of 24 samples per side lost detail on large patches
+and was less accurate than the native grid (measurements, § "Real points with
+the revised design (2026-11-13)"). The lower bound keeps a tiny patch on enough
+samples for the flow and the fits. The upper bound bounds the cost: a patch that covers 1024
 photograph pixels across in its finest view gets 128 samples per side, each
 spanning 8 pixels, and a crop of 3 times the patch is 384 samples a side rather
 than 3072.
@@ -454,19 +469,17 @@ Every crop of a round is rendered over a square of half-width
 `h` is the patch's half-extent and `p_f` the size, at `X`, of one photograph
 pixel of the point's finest view on the plane: 3 times the patch by default,
 but never fewer than 48 of the finest view's pixels, rounded up to whole
-samples. The floor is there for tiny patches: a fresh solve of seoul_bull has a
-median patch half-size of 3.4 px, so 3 times the patch would be about 10 px,
-while the first prototype's best fixed support on those points was 16 px, about
-4.7 times the patch, and the support chooser needs room above that to find
-where the surface stops being one plane.
+samples. The floor is there for tiny patches: on a fresh solve of seoul_bull,
+whose median patch half-size is 3.4 px, 3 times the patch would be about 10 px,
+less than the first prototype's best fixed support on those points
+(measurements, § "Choosing the support"), and the support chooser needs room
+above that to find where the surface stops being one plane.
 
 **Why the finest view and not the pair's coarser view.** With the floor set per
 pair, at 48 pixels of the pair's coarser view, a point with one far view got
-pair squares, and so allowed radii, that were large in the world: on seoul_bull
-points 70, 173 and 255 the rule picked 4 to 12 half-extents, about 76 to 152
-pixels of the finest view, where the first prototype, with its crops set in
-pixels, never went past 45 px (measurements, § "Real points with the revised
-design"). With the floor in the finest view's pixels, the radii a pair can reach
+pair squares, and so allowed radii, that were large in the world, larger than
+any the first prototype chose (measurements, § "The crop floor and the bar on
+the mean viewing direction"). With the floor in the finest view's pixels, the radii a pair can reach
 are the same for every pair, and a pair with a far view simply reads fewer of
 that view's own pixels: at its level its square is `2^ℓ` times narrower in
 samples, and its σ larger.
@@ -543,10 +556,9 @@ variational refinement on).
 solves at full resolution; on the prototype's crops of 96 samples the automatic
 coarsest scale is 1, so the whole flow is solved at half resolution and
 upsampled bilinearly ([optical-flow.md](../features/optical-flow.md#presets)).
-On synthetic pairs, a real crop warped by the flow of a known plane, the
-prototype measured a median flow error of 0.093 px with `high_quality` and
-0.040 px at full resolution with stride 1 and variational refinement, and a
-median normal error of 2.0° against 0.9° (measurements, § "Flow settings").
+On synthetic pairs, full resolution with stride 1 and variational refinement
+had less than half the median flow error and normal error of `high_quality`
+(measurements, § "Flow settings").
 The flow runs on the CPU; whether the larger crops gain from a
 `GpuFlowContext` is an open question
 ([pairwise-flow-normal-amendment.md](../../drafts/pairwise-flow-normal-amendment.md)).
@@ -570,8 +582,8 @@ normal's two tilt angles and the offset. A sample whose ray at step 2 or 3 is
 parallel to the plane it should meet, or meets it behind the camera it leaves
 from, is left out of the fit. When the candidate plane is the round's plane,
 every predicted flow is zero: the flow measures only the parallax the plane's
-error leaves. In the prototype, fitting this model to the exact predicted flow
-of a known plane recovered the normal to 0.00°.
+error leaves. Fitted to the exact predicted flow of a known plane, the model
+recovers its normal (measurements, § "Flow settings").
 
 ### Fitting each pair at each radius
 
@@ -618,11 +630,10 @@ both photographs, at the pair's pyramid level:
    Tukey-weighted mean squared residual per flow component there.
 6. **σ.** `sigma_deg` is the larger of the two. The texture σ alone was far too
    small on real photographs: on good points the combined normal was close to
-   the reference (on one seoul_bull point, 1.6° to 8° at every radius) while
-   the mean χ² was 44 to 2,500, and 600 to 50,000 on the points whose grid had
-   90 or more samples per patch side. Real errors (in the calibration, a slight
-   curvature, keypoint offsets beyond a shift) are correlated across the whole
-   patch, not independent per correlated square, and the texture σ cannot see
+   the reference while the mean χ² ran from tens to tens of thousands
+   (measurements, § "Real points with the revised design (2026-11-13)"). Real
+   errors (in the calibration, a slight curvature, keypoint offsets beyond a
+   shift) are correlated across the whole patch, not independent per correlated square, and the texture σ cannot see
    them. The texture σ is what makes a flat crop `Undetermined`; the residual σ
    is what keeps χ² honest where the texture is strong.
 
@@ -697,10 +708,8 @@ correlated square's flow measurement has the covariance `W_s⁻¹ + f² · I`, s
 information one sample carries is `w (I + f² L² w)⁻¹` with `w = W_s / L²`. On
 weak texture the floor changes nothing; on strong texture it caps each square's
 information at `1/f²`. In a prototype on synthetic scenes, σ without the floor
-was too small where the texture was strong, the error 2 to 4 times σ at the
-highest contrasts, and one clean plane in 24 came out `Unstable`; with a floor
-of 0.02 px the error was 1 to 2 times σ, with 0.05 px under σ, and no clean
-plane was `Unstable` with either (measurements, § "Synthetic scenes"). The
+was too small where the texture was strong, and floors of 0.02 and 0.05 px
+brought the error to about σ or under (measurements, § "Synthetic scenes"). The
 default, 0.03, is between the two.
 
 Because `W_s` is absolute, not scaled by the flow residual's own variance, and
@@ -777,16 +786,17 @@ does not pass it on: the step stops after that round, and its outcome is
 the photographs show. A fallback plane that far is not passed on either. Where
 a round has no plane to pass on, because it has no answer and its fallback is
 missing or too far, the step stops, as rendering on the same plane again would
-repeat the same round. The bar does not catch every drift: on seoul_bull point
-207, a bush with the bull in front and trees behind, the prototype ended 112°
-from the reference while within 80° of the mean viewing direction.
+repeat the same round. The bar does not catch every drift: on a seoul_bull
+point with layers in front of it and behind it, the prototype ended far from
+the reference while within 80° of the mean viewing direction (measurements,
+§ "The crop floor and the bar on the mean viewing direction").
 
 **A point with one pair runs one round.** A point with one pair is a point with
-exactly two observations the step renders, whichever views a round leaves out
-as too oblique. With one pair there is no agreement to test, so nothing stops a
+two observations the step renders, whichever views a round leaves out as too
+oblique. With one pair there is no agreement to test, so nothing stops a
 round from moving the plane further along that pair's error, and the next round
-renders on that error. In the prototype a two-view point of seoul_bull, 160,
-drifted 14° → 40° → 55° → 68° from the reference over the rounds. Its one round
+renders on that error; in the prototype a two-view point of seoul_bull drifted
+further from the reference in every round (same section). Its one round
 renders on the given normal and reads the pair at `single_pair_radius` (1
 half-extent): `SinglePair` where its σ there is at most `max_sigma_deg` and its
 normal within `max_normal_from_mean_view_deg` of the mean viewing direction,
@@ -804,10 +814,10 @@ The step's outcome, chosen radius, normal and σ are those of the last round it
 ran. A last round with no answer leaves the given normal unchanged, even where
 an earlier round had one. The answer the patch is turned to faces as the given
 normal faces. In the prototype, 3 rounds from the mean viewing direction
-brought the ground-truth dino points from 28.8° to 1.2° median and the
-kerry_park points from 48.9° to 3.7°, the kerry_park points still improving at
-round 3; the seoul_bull points stopped improving after round 1, at about 10° to
-18° (measurements, § "Real points with the revised design").
+brought the dino and kerry_park ground-truth points to within a few degrees of
+their references at the median, the kerry_park points still improving at round
+3, while the seoul_bull points stopped improving after round 1 (measurements,
+§ "The crop floor and the bar on the mean viewing direction").
 
 ### Output
 
@@ -827,14 +837,8 @@ which round went wrong and which pairs disagreed at which radius.
   crops; then each pair's flow and its fits at every radius are read, in
   parallel over pairs with rayon. A pair's reading depends on its two crops
   alone, and the combination and χ² are taken in pair order, so the result does
-  not depend on the thread count (the measurements' example gave the same
-  answers on one thread and on 32).
-- **The pieces.** `crops` sizes the grid and renders the crops and their
-  pyramids, `model` is the pair model and its derivative, `flow` the DIS call,
-  `texture` the information of each sample, `fit` one pair's fit at one radius,
-  `support` the combination, the support rule and a round's decision, and
-  `rounds` one round composed from them; `report` holds the public report
-  types.
+  not depend on the thread count (measurements, § "The Rust step on real
+  points (2026-11-13)").
 - **Precision.** The crops, their pyramids and the flow are `f32`, as
   `GrayImage` and `FlowField` are: flow errors are 0.04 px or more, far above
   `f32`'s rounding at crop coordinates under 4,096. The crop's fill mean and
@@ -859,25 +863,19 @@ which round went wrong and which pairs disagreed at which radius.
   of 128 × 128 samples at the level read, about 50,000 windows. A level deeper
   than 3 is simulated at level 3 with `samples_per_pixel` scaled down by the
   levels left out, which bounds the simulated field at 1024 samples a side. The
-  draws come from a fixed SplitMix64 sequence per setting, so the threshold is
-  the same on every machine. Each setting's threshold is kept for the life of
+  draws come from a fixed `numeric::splitmix64` sequence per setting, so the
+  threshold is the same on every machine. Each setting's threshold is kept for the life of
   the process. Two threads that ask for a setting not yet kept at the same time
   may both simulate it; they compute the same value from the same draws, and
   the second store replaces the first with an equal one.
 - **The pair choice.** The shuffle draws from `numeric::splitmix64` with a
   fixed seed, so it is the same on every machine.
-- **Cost.** On the prototype's curated ground-truth points, with every option
-  at its default, the step took a median of 4.4 s per point on one thread on
-  dino_dog_toy and 1.3 s on kerry_park, and 0.9 to 1.5 s and 0.3 to 0.5 s on
-  32 threads (measurements, § "The Rust step on real points"). The parallel
-  speedup is held to about 4 by the 10 pairs a round reads. Python prototypes
-  of the design took several CPU-seconds or more per point.
 
 ## Parameters
 
 | Option | Default | Source |
 |--------|---------|--------|
-| `rounds` | 3 | measured on real points up to 3 rounds (measurements, § "Real points with the revised design"); not beyond |
+| `rounds` | 3 | measured on real points up to 3 rounds (measurements, § "Real points with the revised design (2026-11-13)"); not beyond |
 | `max_view_angle_deg` | 80° | the prototype's; not measured against other values |
 | `max_normal_from_mean_view_deg` | 80° | the prototype's, in the runs after the two changes of § "The crop floor and the bar on the mean viewing direction"; not measured against other values |
 | `fallback_radius` | 1 half-extent | the prototype's choice; not measured against other values |
@@ -893,82 +891,50 @@ which round went wrong and which pairs disagreed at which radius.
 | `correlation_length_px` | 8 px | used in the real-point runs; a guess |
 | `noise_false_alarm` | 0.001 | used in the real-point and synthetic runs; not measured against other values |
 | `flow_floor_px` | 0.03 px | measured only on synthetic scenes at one sample per pixel (measurements, § "Synthetic scenes"): 0.02 left the error 1–2 times σ, 0.05 under 1 times σ; used in the real-point runs |
-| `max_sigma_deg` | 10° | measured on real points with the revised design: the best of the settings tried |
+| `max_sigma_deg` | 10° | used in every real-point run of the revised design (measurements, § "Real points with the revised design (2026-11-13)"); not measured against other values |
 | `agreement_sigmas`, `agreement_margin_deg` | 3, 5° | prototype |
-| `max_mean_chi2` | 2 | measured on real points: 1 and 2 were the best of the settings tried, 2 turning more points (measurements, § "Real points with the revised design" and § "The Rust step on real points") |
+| `max_mean_chi2` | 2 | chosen on real points under a σ with no texture term (measurements, § "Choosing the support"); with the step's σ, measured on real points only at 1 and 2, where 2 turns more points at about the same angle (§ "Real points with the revised design (2026-11-13)" and § "The Rust step on real points (2026-11-13)") |
 | `single_pair_radius` | 1 half-extent | proposed; the first prototype's best fixed radius was 8 photograph px, which has no fixed value in half-extents |
 
 ## Testing
 
-The pieces are tested in their own modules under
-[bench/normal/pairwise_flow/](../../../crates/sfmtool-core/src/bench/normal/pairwise_flow/):
-the options' check names the first setting that fails, the bounds on the crop
-size, the coarse grid and the correlation length among them; the grid follows the
-finest view and the crop cap coarsens it keeping the extent; views too oblique
-or at the point are left out; crops of the photographed plane line up and the
-pyramid's mask shrinks with its kernel; a pair is read at its coarser view's
-level; the pair model predicts no flow on the round's plane, ends where the
-second camera sees the candidate, and its derivative matches finite
-differences; a fit recovers a plane from its exact flow, has none on a disc
-with no information or on stripes, down-weights another layer's flow, and its
-residual σ matches the spread of noisy fits; the structure tensors, the
-significance threshold, the parallel sum and the floor; a flat crop carries no
-information; and the combination, the support rule, the decision with its bar
-and fallback, the single pair and the pair choice, given pair fits directly,
-including one determined pair among several (undetermined) and an answer 85°
-from the mean viewing direction (unstable, no next plane).
+The unit tests under
+[bench/normal/pairwise_flow/](../../../crates/sfmtool-core/src/bench/normal/pairwise_flow/)
+establish each piece on inputs built for it: that the options' check names the
+first setting that fails; that the grid, the crop's extent and the crop cap
+follow § [The grid](#the-grid) and § [The extent](#the-extent), and views too
+oblique or at the point are left out; that crops of a photographed plane line
+up and a pair is read at its coarser view's level; that the pair model and its
+derivative are exact; that a fit recovers a plane from its exact flow, has none
+where the disc fixes no tilt, down-weights another layer's flow, and has a
+residual σ that matches the spread of noisy fits; that a flat crop carries no
+information and the noise threshold is the same on every call; and that the
+support rule and a round's decision give each outcome, the bar and the
+fallback, given pair fits directly.
 
-The step itself is tested end to end in
-[bench/tests/pairwise_flow_normal.rs](../../../crates/sfmtool-core/src/bench/tests/pairwise_flow_normal.rs),
-on synthetic surfaces photographed by pinholes around the point, with noise of
-2 grey levels:
+The end-to-end tests in
+[bench/tests/pairwise_flow_normal.rs](../../../crates/sfmtool-core/src/bench/tests/pairwise_flow_normal.rs)
+run the step on synthetic surfaces photographed by pinholes around the point,
+with noise of 2 grey levels. They establish that the rounds converge onto a
+textured plane from 40° off and the answer lies within its σ; that flat and
+weak texture give `Undetermined`, never `Unstable`, with σ growing as the
+texture weakens, and that a point with two observations whose pair is not
+determined is `Undetermined` after one round, the report's sentence giving
+that reason; that a crease is turned near its bisector at a small radius; that
+a view too oblique to one round's plane rejoins in the next; that a point with
+one pair runs one round as `SinglePair`; that the bar on the mean viewing
+direction gives `Unstable`; that a far view is read at a deeper level and
+still counts; and that the refusals and cancellation are those the Rust API
+section lists. Each run of the step takes well under a second; the
+weak-texture test, five runs, takes about 3 s.
 
-- **A textured plane given a normal 40° off**, in two directions: each round's
-  plane is closer to the truth than the last, and the patch is turned to
-  within a degree of it, within 3 times the largest σ among the pairs combined
-  at the chosen radius.
-- **A flat plane**, constant grey: no pair is determined in any round, the
-  outcome is `Undetermined` and the normal is the one given; with two views it
-  is `Undetermined` too, after one round, not `SinglePair`.
-- **Weak texture**, contrast 12 down to 0.5 grey levels: never `Unstable`;
-  `Turned` within 3 times the largest combined pair σ where turned; σ grows as
-  the contrast falls, and every undetermined contrast's σ is larger than every
-  turned one's.
-- **A crease through the point**, a ridge of two faces at 90° with five
-  cameras in front of its edge: `Turned` at a radius of at most 0.75
-  half-extents within 3° of the bisector, every larger radius with two
-  determined pairs over the χ² bar, the largest over 10.
-- **A view left out as too oblique** to the first round's plane: round 1 has
-  one pair and no answer and passes on its fallback; round 2 renders all three
-  views; the step runs every round and turns the patch onto the plane.
-- **One pair runs one round**, rendered on the given normal, `SinglePair`.
-- **An answer too far from the mean viewing direction**, the bar lowered to
-  20° on cameras to one side of the plane: `Unstable` after one round with the
-  normal as given; at the default bar the same scene is turned.
-- **A view four times as far** as three others: each of its pairs is read at
-  level 2 on a square a quarter as wide, fits and enters the combination, and
-  the patch is turned onto the plane.
-- **Refusals and cancellation**: a track at infinity is refused as
-  `NormalError::AtInfinity`, `rounds` of 0 as a bad option, an observation
-  naming an image with no view as `EvaluateError::NoView`, and a cancel flag
-  set as the first pair is counted stops the step with `NormalError::Cancelled`
-  after that one pair.
-
-Each scene is a few cameras of 160 × 160 px and crops of about 100 samples a
-side, so each run of the step takes well under a second; the weak-texture
-test, five runs, takes about 3 s, and each of the others under 1 s.
-
-The binding is tested in
-[test_bench_normal_rust_bindings.py](../../../tests/rust_bindings/bench/test_bench_normal_rust_bindings.py)
-on point 2 of seoul_bull v02, seen in 7 photographs, which the step turns in
-three rounds of 10 pairs in well under a second: the report holds every round,
-each round renders on the plane the round before passed on, and each radius
-row's counts agree with its pairs' fits; the keywords at the Rust defaults, and
-a detailed `Progress`, change nothing, and the `Progress` records the step's
-phases; `rounds`, `radii`, `max_pairs` and the
-samples per patch reach the step; a `flow_patch_size` wider than every crop
-leaves every pair with no fit and the normal undetermined; and settings the
-step does not take, a flow setting among them, are refused, as is a cluster.
+The binding test in
+[test_bench_normal_rust_bindings.py](../../../tests/rust_bindings/bench/test_bench_normal_rust_bindings.py),
+on point 2 of seoul_bull v02, establishes that the report dict carries every
+round as § [Python binding](#python-binding) describes it, that the keywords
+and `progress` reach the step and change nothing at the Rust defaults, and
+that settings the step does not take, a flow setting among them, are refused,
+as is a cluster.
 
 ## Non-goals
 
