@@ -81,11 +81,11 @@ def test_solve_file_loads_in_place_with_its_counts(
     # Only the agreed steps, in this order, made it from the solve.
     assert metadata["tool_options"]["transforms"] == [
         "Switch camera model to SFMTOOL_PINHOLE",
-        f"Align to {ground_truth}.sfmr",
         "To embedded_patches (normal=mean_viewing, extent=feature_size, "
         "no photometric adaptation)",
         "Prune covered observations",
         f"Select {points} points in random order (seed 0), at least 0 per image",
+        f"Align to {ground_truth}.sfmr",
         "Minimal (drop patch bitmaps and thumbnails; minimal metadata; "
         "workspace path '.')",
     ]

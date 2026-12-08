@@ -300,23 +300,24 @@ empty-handed". Name the thing and say what it does.
   copy of the directory with the same marker, by the dataset's
   `scripts/init_dataset_*.sh` pipeline (`sfm sift --extract`, `sfm match
   --cluster`, `sfm match --derive-pairs`, then `sfm solve --seed 42`), and
-  written by `sfm xform SOLVE OUT --camera-model SFMTOOL_PINHOLE --align-to
-  GT.sfmr --to-embedded-patches --prune-covered-observations --select-points
-  COUNT,min_per_image=0,order=random,seed=0 --minimal wspath=.`, with
-  seoul_bull's `_v02` as its GT. No step refines a point, pose, lens or
-  normal: `--camera-model` fits an `SFMTOOL_PINHOLE` camera, with no per-image
-  adjustment, to the solve's `SIMPLE_RADIAL` one and recomputes only the
-  stored errors; `--align-to` applies one similarity found from matching 3D
-  points (the points method), so the files are in the GT's frame and metres,
-  though they record no `world_space_unit`; `--to-embedded-patches` sets each
-  normal to the mean viewing direction and keeps the SIFT detections as
-  keypoints; `--prune-covered-observations` and `--select-points` only
-  remove observations and points; and `--minimal` drops the thumbnails. The
-  files hold no patch surface. seoul_bull's keeps 600 points (55 KB), dino's
-  6500 (576 KB) and seattle_backyard's 900 (88 KB). Read as they stand
-  against the GT, their camera centres are off by a median of 0.97 m, 6 mm
-  and 55 mm: seoul_bull's points alignment rests on 37 point pairs and makes
-  it a third too large. Their median reprojection
+  written by `sfm xform SOLVE OUT --camera-model SFMTOOL_PINHOLE
+  --to-embedded-patches --prune-covered-observations --select-points
+  COUNT,min_per_image=0,order=random,seed=0 --align-to GT.sfmr --minimal
+  wspath=.`, with seoul_bull's `_v02` as its GT. No step refines a point,
+  pose, lens or normal: `--camera-model` fits an `SFMTOOL_PINHOLE` camera,
+  with no per-image adjustment, to the solve's `SIMPLE_RADIAL` one and
+  recomputes only the stored errors; `--to-embedded-patches` sets each normal
+  to the mean viewing direction and keeps the SIFT detections as keypoints;
+  `--prune-covered-observations` and `--select-points` only remove
+  observations and points; `--align-to` applies one similarity, fitted by the
+  points method to the subset's tracks triangulated again through the GT's
+  cameras, so the files are in the GT's frame and metres, though they record
+  no `world_space_unit`; and `--minimal` drops the thumbnails. The files hold
+  no patch surface. seoul_bull's keeps 600 points (55 KB), dino's 6500
+  (576 KB) and seattle_backyard's 900 (88 KB). Read as they stand against the
+  GT, their camera centres are off by a median of 157 mm, 6 mm and 35 mm;
+  seoul_bull's points alignment fits its near points (a median of 44 mm off)
+  more closely than its cameras. Their median reprojection
   error is 0.31, 0.98 and 0.23 px, where that of the GTs is 0.10, 0.11 and
   0.06 px. kerry_park has no solve file. `CONTRIBUTING.md` § "Test data"
   gives each file's numbers and why the steps run in this order.

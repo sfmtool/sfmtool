@@ -137,10 +137,10 @@ and then written with
 ```bash
 sfm xform SOLVE.sfmr OUTPUT.sfmr \
   --camera-model SFMTOOL_PINHOLE \
-  --align-to GROUND_TRUTH.sfmr \
   --to-embedded-patches \
   --prune-covered-observations \
   --select-points COUNT,min_per_image=0,order=random,seed=0 \
+  --align-to GROUND_TRUTH.sfmr \
   --minimal wspath=.
 ```
 
@@ -156,10 +156,6 @@ and the files hold no patch surface:
   only the stored point errors. Unlike the ground truths of seoul_bull
   (`_v02`), dino and seattle_backyard, the files have no per-image camera
   adjustments.
-- `--align-to` applies one similarity transform to the points, poses and
-  normals, found from matching 3D points (the points method of `sfm align`),
-  so the files are in their ground truth's frame and metres. It runs no bundle
-  adjustment and no triangulation. The files record no `world_space_unit`.
 - `--to-embedded-patches` gives each point a patch frame whose normal is the
   mean viewing direction, and keeps the SIFT detections as keypoints.
 - `--prune-covered-observations` retires the observations that finer ones of
@@ -169,22 +165,39 @@ and the files hold no patch surface:
   and 499 of 3271 on seattle_backyard.
 - `--select-points` keeps a random subset of the points left, with all their
   observations.
+- `--align-to` applies one similarity transform to the points, poses and
+  normals, so the files are in their ground truth's frame and metres. The
+  similarity is fitted by the points method of `sfm align`: each side's tracks
+  are triangulated again through the other's cameras to find corresponding
+  points, and a robust fit weighted by each point's uncertainty is made to
+  them. Those triangulations only find the correspondences; the file's points
+  move by the similarity alone. The files record no `world_space_unit`.
 - `--minimal` drops the thumbnails and the machine-local metadata.
 
 The camera switch runs first so that it fits the lens over every observation.
-The alignment runs next, on the whole solve, where the most points match the
-ground truth's: after the subset, seattle_backyard matches 5, below the 10 the
-points method needs. The steps after it move nothing and do not depend on
-the frame, so they keep the same points and observations as they would with
-the alignment last.
+The alignment runs on the subset, so it is fitted to the points the file
+holds; fitted to the whole solve instead, it moves no camera by more than
+6 mm (seoul_bull), 0.5 mm (dino) or 11 mm (seattle_backyard) from where the
+subset's fit puts it.
 
-Read as they stand against the ground truth, with no further fit, their camera
-centres are off by a median of 0.97 m (seoul_bull), 6 mm (dino) and 55 mm
-(seattle_backyard). seoul_bull's points alignment rests on 37 point pairs and
-makes it a third too large; the similarity fitted to its camera poses instead
-leaves a median of 66 mm. Their median reprojection error is 0.31, 0.98 and
-0.23 px, where that of the ground truths is 0.10, 0.11 and 0.06 px.
-`kerry_park` has no solve file.
+Read as they stand against the ground truth, with no further fit:
+
+| | seoul_bull | dino | seattle_backyard |
+|---|---|---|---|
+| Point correspondences, inliers | 808, 789 | 7611, 7403 | 1150, 1150 |
+| Weighted RMS, normalised RMS | 44 mm, 1.82 | 0.9 mm, 1.88 | 26 mm, 0.41 |
+| Camera-centre error, median / max | 157 / 306 mm | 6 / 44 mm | 35 / 67 mm |
+| Rotation error, median / max | 1.32° / 1.85° | 0.87° / 1.78° | 0.79° / 1.21° |
+| Observation reprojection error, median | 0.31 px | 0.98 px | 0.23 px |
+| The ground truth's | 0.10 px | 0.11 px | 0.06 px |
+
+The points method fits the structure, weighting most the points triangulated
+most tightly. On seoul_bull, the 14 points it shares with the ground truth
+(by keypoints within 2 px in two images or more) that lie nearer their
+nearest camera than the ground truth's median point does are a median of
+44 mm from the ground truth's, while the cameras are further off. The
+similarity fitted to the camera poses instead leaves the camera centres a
+median of 66 mm off and those points 69 mm. `kerry_park` has no solve file.
 
 The `_v01` suffix is a version, so a file name always means the same content:
 a later correction, such as one found with SfM Explorer, goes into a new
