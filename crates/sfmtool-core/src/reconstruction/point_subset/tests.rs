@@ -725,3 +725,263 @@ fn an_empty_selection_saves() {
     out.save(&path, &Progress::none()).ok().unwrap();
     assert!(path.exists());
 }
+
+/// A reconstruction's tracks as the arrays [`select_point_subset_of_tracks`]
+/// takes, with its positions written as `(w x, w y, w z, w)` for a finite
+/// point, the same point under another `w`.
+fn track_arrays(recon: &SfmrReconstruction, w: f64) -> (Vec<u32>, Vec<u32>, Vec<[f64; 4]>) {
+    let set = &recon.point_set;
+    let point_indexes = set.tracks.iter().map(|o| o.point_index).collect();
+    let image_indexes = set.tracks.iter().map(|o| o.image_index).collect();
+    let positions = set
+        .points
+        .iter()
+        .map(|p| {
+            let s = if p.is_at_infinity() { 1.0 } else { w };
+            let x = p.position;
+            [s * x.x, s * x.y, s * x.z, s * p.w]
+        })
+        .collect();
+    (point_indexes, image_indexes, positions)
+}
+
+#[test]
+fn the_free_function_on_a_reconstructions_arrays_matches_the_method() {
+    let mut points = ring(200);
+    for i in 0..20 {
+        let t = i as f64 * 0.9;
+        points.push(at_infinity([t.cos(), t.sin(), -1.0], &[0, 1, 2]));
+    }
+    let recon = scene(&points);
+    // A finite point's place is (x, y, z) / w, so w = 4 places the points
+    // where the reconstruction does, exactly (a power of two).
+    let (point_indexes, image_indexes, positions) = track_arrays(&recon, 4.0);
+    let tracks = PointSubsetTracks {
+        point_indexes: &point_indexes,
+        image_indexes: &image_indexes,
+        point_count: recon.point_count(),
+        image_count: recon.image_count(),
+        positions_xyzw: Some(&positions),
+    };
+    let mut window = vec![true; IMAGES];
+    window[5] = false;
+    let cases = [
+        (
+            PointOrder::Spread { seed: 2 },
+            PointSubsetOptions {
+                max_points: Some(40),
+                max_observations_per_image: Some(25),
+                min_observations_per_image: 10,
+                ..PointSubsetOptions::default()
+            },
+        ),
+        (
+            PointOrder::Random { seed: 7 },
+            PointSubsetOptions {
+                max_points: Some(30),
+                images: Some(window),
+                ..PointSubsetOptions::default()
+            },
+        ),
+        (
+            PointOrder::Rank((0..220).map(|i| ((i * 37) % 220) as f64).collect()),
+            PointSubsetOptions {
+                max_points: Some(50),
+                min_track_length: 3,
+                min_observations_per_image: 0,
+                ..PointSubsetOptions::default()
+            },
+        ),
+    ];
+    for (order, options) in &cases {
+        let expected = select(&recon, order, options);
+        let got =
+            select_point_subset_of_tracks(&tracks, order, options, &Progress::none()).unwrap();
+        assert_eq!(got, expected, "{order:?}");
+        assert!(expected.report.points_kept > 0);
+    }
+    // The spread case keeps points at infinity, which the report counts.
+    assert!(
+        select(&recon, &cases[0].0, &cases[0].1)
+            .report
+            .infinity_points_kept
+            > 0
+    );
+}
+
+#[test]
+fn without_positions_the_masks_are_the_same_and_none_is_counted_at_infinity() {
+    let mut points = ring(40);
+    for i in 0..10 {
+        let t = i as f64 * 0.9;
+        points.push(at_infinity([t.cos(), t.sin(), -1.0], &[0, 1]));
+    }
+    let recon = scene(&points);
+    let (point_indexes, image_indexes, _) = track_arrays(&recon, 1.0);
+    let tracks = PointSubsetTracks {
+        point_indexes: &point_indexes,
+        image_indexes: &image_indexes,
+        point_count: recon.point_count(),
+        image_count: recon.image_count(),
+        positions_xyzw: None,
+    };
+    let order = PointOrder::Random { seed: 5 };
+    let options = PointSubsetOptions::default();
+    let expected = select(&recon, &order, &options);
+    let got = select_point_subset_of_tracks(&tracks, &order, &options, &Progress::none()).unwrap();
+    assert_eq!(expected.report.infinity_points_eligible, 10);
+    assert_eq!(got.keep_point, expected.keep_point);
+    assert_eq!(got.keep_observation, expected.keep_observation);
+    assert_eq!(got.report.points_kept, expected.report.points_kept);
+    assert_eq!(got.report.infinity_points_eligible, 0);
+    assert_eq!(got.report.infinity_points_kept, 0);
+}
+
+#[test]
+fn a_point_with_no_rows_is_not_eligible() {
+    // Point 1 has no rows; points 0 and 2 have two each.
+    let tracks = PointSubsetTracks {
+        point_indexes: &[0, 0, 2, 2],
+        image_indexes: &[0, 1, 0, 1],
+        point_count: 3,
+        image_count: 2,
+        positions_xyzw: None,
+    };
+    let options = PointSubsetOptions {
+        min_observations_per_image: 0,
+        ..PointSubsetOptions::default()
+    };
+    let subset = select_point_subset_of_tracks(
+        &tracks,
+        &PointOrder::Random { seed: 0 },
+        &options,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(subset.keep_point, [true, false, true]);
+    assert_eq!(subset.report.points_eligible, 2);
+}
+
+#[test]
+fn bad_track_arrays_are_errors() {
+    let positions = [[0.0, 0.0, 0.0, 1.0]; 3];
+    let good = PointSubsetTracks {
+        point_indexes: &[0, 0, 1, 1, 2, 2],
+        image_indexes: &[0, 1, 1, 2, 0, 2],
+        point_count: 3,
+        image_count: 3,
+        positions_xyzw: Some(&positions),
+    };
+    let random = PointOrder::Random { seed: 0 };
+    let spread = PointOrder::Spread { seed: 0 };
+    let options = PointSubsetOptions::default();
+    let error = |tracks: PointSubsetTracks<'_>, order: &PointOrder| {
+        select_point_subset_of_tracks(&tracks, order, &options, &Progress::none()).unwrap_err()
+    };
+    assert!(select_point_subset_of_tracks(&good, &spread, &options, &Progress::none()).is_ok());
+    assert!(matches!(
+        error(
+            PointSubsetTracks {
+                image_indexes: &[0, 1, 1, 2, 0],
+                ..good
+            },
+            &random
+        ),
+        PointSubsetError::TrackArrayLengths {
+            point_indexes: 6,
+            image_indexes: 5
+        }
+    ));
+    assert!(matches!(
+        error(
+            PointSubsetTracks {
+                point_indexes: &[0, 0, 1, 1, 3, 3],
+                ..good
+            },
+            &random
+        ),
+        PointSubsetError::IndexOutOfRange {
+            array: "point_indexes",
+            row: 4,
+            index: 3,
+            count: 3
+        }
+    ));
+    assert!(matches!(
+        error(
+            PointSubsetTracks {
+                image_indexes: &[0, 1, 1, 3, 0, 2],
+                ..good
+            },
+            &random
+        ),
+        PointSubsetError::IndexOutOfRange {
+            array: "image_indexes",
+            row: 3,
+            index: 3,
+            count: 3
+        }
+    ));
+    assert_eq!(
+        error(
+            PointSubsetTracks {
+                image_indexes: &[0, 1, 1, 2, 0],
+                ..good
+            },
+            &random
+        )
+        .to_string(),
+        "point_indexes has 6 rows and image_indexes has 5; they need one entry per row each"
+    );
+    let unsorted = error(
+        PointSubsetTracks {
+            point_indexes: &[0, 0, 2, 2, 1, 1],
+            ..good
+        },
+        &random,
+    );
+    assert_eq!(
+        unsorted.to_string(),
+        "the rows are not sorted by point index: row 4 names a smaller point than row 3"
+    );
+    assert!(matches!(
+        unsorted,
+        PointSubsetError::TracksNotSorted { row: 4 }
+    ));
+    assert!(matches!(
+        error(
+            PointSubsetTracks {
+                positions_xyzw: Some(&positions[..2]),
+                ..good
+            },
+            &random
+        ),
+        PointSubsetError::PositionsLength {
+            expected: 3,
+            got: 2
+        }
+    ));
+    assert!(matches!(
+        error(
+            PointSubsetTracks {
+                positions_xyzw: None,
+                ..good
+            },
+            &spread
+        ),
+        PointSubsetError::SpreadWithoutPositions
+    ));
+    assert!(matches!(
+        error(
+            PointSubsetTracks {
+                image_count: u32::MAX as usize + 1,
+                ..good
+            },
+            &random
+        ),
+        PointSubsetError::CountTooLarge {
+            what: "images",
+            count: 4_294_967_296
+        }
+    ));
+}

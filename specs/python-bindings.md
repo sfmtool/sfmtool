@@ -436,6 +436,7 @@ says, with or without a `Progress`:
   ([pick-images.md](core/analysis/pick-images.md)), `upgrade_workspace`,
   `SfmrReconstruction.to_patch_surfaces`, `select_point_subset`,
   `filter_observations_by_mask` and `find_image_file_hashes`,
+  `sfmtool.reconstruction.select_point_subset_of_tracks`,
   `NamedImageLists.resolve`
   ([named-image-lists.md](workspace/named-image-lists.md)), the normal steps
   `sfmtool.bench.grown_plane_normal`, `pairwise_flow_normal` and
@@ -573,7 +574,7 @@ Paths in the *Source* column are relative to
 | [reconstruction/triangulate_points.rs](../crates/sfmtool-py/src/reconstruction/triangulate_points.rs) | `triangulate_points`, `VERDICT_CODES` | [triangulation-rules.md](core/reconstruction/triangulation-rules.md) |
 | [reconstruction/demo_scene.rs](../crates/sfmtool-py/src/reconstruction/demo_scene.rs) | `DemoScene` | [demo-scene.md](drafts/demo-scene.md) § "Python binding" |
 | [reconstruction/range_expr.rs](../crates/sfmtool-py/src/reconstruction/range_expr.rs) | `RangeExpr` | none (its grammar is used in [inspect-command.md](cli/reconstruction/inspect-command.md) and [to-colmap-bin-command.md](cli/colmap-interop/to-colmap-bin-command.md)) |
-| [reconstruction/point_subset.rs](../crates/sfmtool-py/src/reconstruction/point_subset.rs) | `SfmrReconstruction.select_point_subset`, `SfmrReconstruction.filter_observations_by_mask` | [point-subset.md](core/reconstruction/point-subset.md) |
+| [reconstruction/point_subset.rs](../crates/sfmtool-py/src/reconstruction/point_subset.rs) | `SfmrReconstruction.select_point_subset`, `select_point_subset_of_tracks`, `SfmrReconstruction.filter_observations_by_mask` | [point-subset.md](core/reconstruction/point-subset.md) |
 | [reconstruction/read_texel_agreement.rs](../crates/sfmtool-py/src/reconstruction/read_texel_agreement.rs) | `SfmrReconstruction.read_texel_agreement` | [texel-agreement-reading.md](core/patch/texel-agreement-reading.md) |
 | [reconstruction/render_patch_surfaces.rs](../crates/sfmtool-py/src/reconstruction/render_patch_surfaces.rs) | `SfmrReconstruction.render_patch_surfaces` | [patch-cloud.md § Rendering measured surfaces into a photograph](core/patch/patch-cloud.md#rendering-measured-surfaces-into-a-photograph) |
 

@@ -5,8 +5,9 @@
 //! wrapper (with its `clone_with_changes` editor), the `EditedReconstruction`
 //! overlay of point edits on a shared base with the `PointMap` its edits report
 //! their index effect in, and the `RangeExpr` integer-range parser used for
-//! image/frame selection, plus the rule-carrying triangulation of a track set
-//! and the per-camera release checks of bundle adjustment and the
+//! image/frame selection, plus the rule-carrying triangulation of a track set,
+//! the point-subset selection over track arrays, the per-camera release checks
+//! of bundle adjustment and the
 //! `DemoScene` that renders a known scene and writes down its reconstruction.
 
 use pyo3::prelude::*;
@@ -34,6 +35,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<range_expr::PyRangeExpr>()?;
     m.add_class::<demo_scene::PyDemoScene>()?;
     triangulate_points::register(m)?;
+    point_subset::register(m)?;
     bundle_adjust::register(m)?;
     Ok(())
 }

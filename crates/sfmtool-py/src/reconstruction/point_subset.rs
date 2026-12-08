@@ -3,17 +3,21 @@
 
 //! `SfmrReconstruction.select_point_subset`: choosing a subset of a
 //! reconstruction's points and observations under a point cap, a per-image cap
-//! and a per-image floor, in an order the caller names, and
-//! `SfmrReconstruction.filter_observations_by_mask`: the reconstruction those
-//! masks describe (see ``specs/core/reconstruction/point-subset.md``).
+//! and a per-image floor, in an order the caller names;
+//! `select_point_subset_of_tracks`: the same selection on tracks given as
+//! arrays; and `SfmrReconstruction.filter_observations_by_mask`: the
+//! reconstruction those masks describe (see
+//! ``specs/core/reconstruction/point-subset.md``).
 
-use numpy::{IntoPyArray, PyReadonlyArray1};
+use numpy::{IntoPyArray, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyInterruptedError, PyOSError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use sfmtool_core::progress::Progress;
 use sfmtool_core::reconstruction::point_subset::{
-    PointOrder, PointSubsetError, PointSubsetOptions,
+    select_point_subset_of_tracks, PointOrder, PointSubset, PointSubsetError, PointSubsetOptions,
+    PointSubsetTracks, DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
 };
 use sfmtool_core::reconstruction::ReconstructionError;
 
@@ -38,6 +42,208 @@ fn flags(array: &PyReadonlyArray1<'_, bool>, name: &str) -> PyResult<Vec<bool>> 
         .as_slice()
         .map(<[bool]>::to_vec)
         .map_err(|e| PyValueError::new_err(format!("{name} must be a contiguous array: {e}")))
+}
+
+/// The keyword arguments the selection's two bindings share, as the core's
+/// order and options.
+#[allow(clippy::too_many_arguments)]
+fn order_and_options(
+    max_points: Option<usize>,
+    max_observations_per_image: Option<usize>,
+    min_observations_per_image: usize,
+    min_track_length: usize,
+    order: &str,
+    seed: u64,
+    rank: Option<PyReadonlyArray1<'_, f64>>,
+    images: Option<PyReadonlyArray1<'_, bool>>,
+) -> PyResult<(PointOrder, PointSubsetOptions)> {
+    let order = match (order, rank) {
+        ("random", None) => PointOrder::Random { seed },
+        ("spread", None) => PointOrder::Spread { seed },
+        ("rank", Some(rank)) => PointOrder::Rank(
+            rank.as_slice()
+                .map_err(|e| {
+                    PyValueError::new_err(format!("rank must be a contiguous array: {e}"))
+                })?
+                .to_vec(),
+        ),
+        ("rank", None) => {
+            return Err(PyValueError::new_err(
+                "order=\"rank\" needs a rank: one float per point",
+            ))
+        }
+        ("random" | "spread", Some(_)) => {
+            return Err(PyValueError::new_err(format!(
+                "a rank is read only with order=\"rank\", and the order is {order:?}"
+            )))
+        }
+        (other, _) => {
+            return Err(PyValueError::new_err(format!(
+                "unknown order {other:?} (expected \"random\", \"spread\" or \"rank\")"
+            )))
+        }
+    };
+    let options = PointSubsetOptions {
+        max_points,
+        max_observations_per_image,
+        min_observations_per_image,
+        min_track_length,
+        images: images.map(|i| flags(&i, "images")).transpose()?,
+    };
+    Ok((order, options))
+}
+
+/// Run a selection on the calling thread or its own, as `progress` asks, and
+/// give its result as the dict both bindings return.
+fn run_selection<'py>(
+    py: Python<'py>,
+    progress: Option<PyRef<'py, PyProgress>>,
+    select: impl FnOnce(&Progress<'_>) -> Result<PointSubset, PointSubsetError> + Send,
+) -> PyResult<Bound<'py, PyDict>> {
+    let subset = run(py, progress.as_deref(), Watch::AtEvents, select)?.map_err(subset_err)?;
+    let report = subset.report;
+    let dict = PyDict::new(py);
+    dict.set_item("keep_point", subset.keep_point.into_pyarray(py))?;
+    dict.set_item("keep_observation", subset.keep_observation.into_pyarray(py))?;
+    dict.set_item("points_eligible", report.points_eligible)?;
+    dict.set_item("infinity_points_eligible", report.infinity_points_eligible)?;
+    dict.set_item("points_kept", report.points_kept)?;
+    dict.set_item("infinity_points_kept", report.infinity_points_kept)?;
+    dict.set_item("points_kept_for_coverage", report.points_kept_for_coverage)?;
+    dict.set_item("observations_kept", report.observations_kept)?;
+    dict.set_item(
+        "images_below_minimum",
+        report.images_below_minimum.into_pyarray(py),
+    )?;
+    Ok(dict)
+}
+
+/// A contiguous `uint32` array's entries.
+fn indexes<'a>(array: &'a PyReadonlyArray1<'_, u32>, name: &str) -> PyResult<&'a [u32]> {
+    array
+        .as_slice()
+        .map_err(|e| PyValueError::new_err(format!("{name} must be a contiguous array: {e}")))
+}
+
+/// Choose a subset of the points and observations of tracks given as arrays.
+///
+/// This is :meth:`SfmrReconstruction.select_point_subset` for a caller that
+/// holds its tracks as arrays and has no reconstruction, such as a solver
+/// choosing a bundle adjustment's working set mid-solve; on a
+/// reconstruction's ``track_point_indexes``, ``track_image_indexes``,
+/// ``point_count``, ``image_count`` and ``positions_xyzw`` it gives what that
+/// method gives. The keyword arguments and the result are the method's. See
+/// ``specs/core/reconstruction/point-subset.md``.
+///
+/// Args:
+///     point_indexes: ``(R,)`` ``uint32``, the point each row observes,
+///         sorted by point, so each point's rows are one run.
+///     image_indexes: ``(R,)`` ``uint32``, the image each row is in.
+///     point_count: The number of points; every entry of ``point_indexes``
+///         is below it.
+///     image_count: The number of images; every entry of ``image_indexes``
+///         is below it.
+///     max_points: The most points the first pass keeps, or ``None``.
+///     positions_xyzw: ``(point_count, 4)`` float homogeneous positions, or
+///         ``None``. Only ``order="spread"`` reads them, and needs them. A
+///         point with ``w = 0`` is at infinity, its ``xyz`` a unit
+///         direction; any other sits at ``xyz / w``. Without them no point
+///         is known to be at infinity, so both infinity counts are 0.
+///     max_observations_per_image, min_observations_per_image,
+///         min_track_length, order, seed, rank, images, progress: as in
+///         :meth:`SfmrReconstruction.select_point_subset`.
+///
+/// Returns:
+///     The dict :meth:`SfmrReconstruction.select_point_subset` returns, with
+///     ``keep_observation`` one bool per row.
+///
+/// Raises:
+///     ValueError: for the method's errors, and for track arrays of
+///         different lengths, an index not below its count, rows not sorted
+///         by point, positions of the wrong shape, ``order="spread"`` with
+///         no positions, or a count above ``2**32 - 1``.
+///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+///     or ``progress``'s ``on_event`` raised while the call ran, which
+///     stops it.
+///     InterruptedError: when ``progress`` was cancelled.
+// A Python docstring, not Rust prose; see `select_point_subset` below.
+#[allow(rustdoc::invalid_rust_codeblocks)]
+#[pyfunction]
+#[pyo3(name = "select_point_subset_of_tracks")]
+#[pyo3(signature = (
+    point_indexes,
+    image_indexes,
+    point_count,
+    image_count,
+    max_points = None,
+    *,
+    positions_xyzw = None,
+    max_observations_per_image = None,
+    min_observations_per_image = DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
+    min_track_length = 2,
+    order = "random",
+    seed = 0,
+    rank = None,
+    images = None,
+    progress = None,
+))]
+#[allow(clippy::too_many_arguments)]
+fn select_point_subset_of_tracks_py<'py>(
+    py: Python<'py>,
+    point_indexes: PyReadonlyArray1<'py, u32>,
+    image_indexes: PyReadonlyArray1<'py, u32>,
+    point_count: usize,
+    image_count: usize,
+    max_points: Option<usize>,
+    positions_xyzw: Option<PyReadonlyArray2<'py, f64>>,
+    max_observations_per_image: Option<usize>,
+    min_observations_per_image: usize,
+    min_track_length: usize,
+    order: &str,
+    seed: u64,
+    rank: Option<PyReadonlyArray1<'py, f64>>,
+    images: Option<PyReadonlyArray1<'py, bool>>,
+    progress: Option<PyRef<'py, PyProgress>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let (order, options) = order_and_options(
+        max_points,
+        max_observations_per_image,
+        min_observations_per_image,
+        min_track_length,
+        order,
+        seed,
+        rank,
+        images,
+    )?;
+    let positions: Option<Vec<[f64; 4]>> = match &positions_xyzw {
+        Some(array) => {
+            if array.shape()[1] != 4 {
+                return Err(PyValueError::new_err(format!(
+                    "positions_xyzw must have shape (point_count, 4), and its shape is {:?}",
+                    array.shape()
+                )));
+            }
+            Some(to_contiguous!(array).as_chunks::<4>().0.to_vec())
+        }
+        None => None,
+    };
+    let point_indexes = indexes(&point_indexes, "point_indexes")?;
+    let image_indexes = indexes(&image_indexes, "image_indexes")?;
+    let tracks = PointSubsetTracks {
+        point_indexes,
+        image_indexes,
+        point_count,
+        image_count,
+        positions_xyzw: positions.as_deref(),
+    };
+    run_selection(py, progress, |p| {
+        select_point_subset_of_tracks(&tracks, &order, &options, p)
+    })
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(select_point_subset_of_tracks_py, m)?)?;
+    Ok(())
 }
 
 #[pymethods]
@@ -106,7 +312,7 @@ impl PySfmrReconstruction {
         max_points = None,
         *,
         max_observations_per_image = None,
-        min_observations_per_image = sfmtool_core::reconstruction::point_subset::DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
+        min_observations_per_image = DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
         min_track_length = 2,
         order = "random",
         seed = 0,
@@ -128,59 +334,20 @@ impl PySfmrReconstruction {
         images: Option<PyReadonlyArray1<'py, bool>>,
         progress: Option<PyRef<'py, PyProgress>>,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let order = match (order, rank) {
-            ("random", None) => PointOrder::Random { seed },
-            ("spread", None) => PointOrder::Spread { seed },
-            ("rank", Some(rank)) => PointOrder::Rank(
-                rank.as_slice()
-                    .map_err(|e| {
-                        PyValueError::new_err(format!("rank must be a contiguous array: {e}"))
-                    })?
-                    .to_vec(),
-            ),
-            ("rank", None) => {
-                return Err(PyValueError::new_err(
-                    "order=\"rank\" needs a rank: one float per point",
-                ))
-            }
-            ("random" | "spread", Some(_)) => {
-                return Err(PyValueError::new_err(format!(
-                    "a rank is read only with order=\"rank\", and the order is {order:?}"
-                )))
-            }
-            (other, _) => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown order {other:?} (expected \"random\", \"spread\" or \"rank\")"
-                )))
-            }
-        };
-        let options = PointSubsetOptions {
+        let (order, options) = order_and_options(
             max_points,
             max_observations_per_image,
             min_observations_per_image,
             min_track_length,
-            images: images.map(|i| flags(&i, "images")).transpose()?,
-        };
-        let recon = self.inner();
-        let subset = run(py, progress.as_deref(), Watch::AtEvents, |p| {
-            recon.select_point_subset(&order, &options, p)
-        })?
-        .map_err(subset_err)?;
-        let report = subset.report;
-        let dict = PyDict::new(py);
-        dict.set_item("keep_point", subset.keep_point.into_pyarray(py))?;
-        dict.set_item("keep_observation", subset.keep_observation.into_pyarray(py))?;
-        dict.set_item("points_eligible", report.points_eligible)?;
-        dict.set_item("infinity_points_eligible", report.infinity_points_eligible)?;
-        dict.set_item("points_kept", report.points_kept)?;
-        dict.set_item("infinity_points_kept", report.infinity_points_kept)?;
-        dict.set_item("points_kept_for_coverage", report.points_kept_for_coverage)?;
-        dict.set_item("observations_kept", report.observations_kept)?;
-        dict.set_item(
-            "images_below_minimum",
-            report.images_below_minimum.into_pyarray(py),
+            order,
+            seed,
+            rank,
+            images,
         )?;
-        Ok(dict)
+        let recon = self.inner();
+        run_selection(py, progress, |p| {
+            recon.select_point_subset(&order, &options, p)
+        })
     }
 
     /// This reconstruction with only the points ``keep_point`` marks and the

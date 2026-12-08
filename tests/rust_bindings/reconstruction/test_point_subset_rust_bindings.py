@@ -1,11 +1,12 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for `SfmrReconstruction.select_point_subset` and
+"""Tests for `SfmrReconstruction.select_point_subset`,
+`select_point_subset_of_tracks` and
 `SfmrReconstruction.filter_observations_by_mask` on the seoul_bull ground
 truth: the caps and the floor, the three orders, the image restriction, the
-errors, and the subset value saving and loading. See
-``specs/core/reconstruction/point-subset.md``."""
+errors, the function on tracks giving what the method gives, and the subset
+value saving and loading. See ``specs/core/reconstruction/point-subset.md``."""
 
 import shutil
 
@@ -13,8 +14,11 @@ import numpy as np
 import pytest
 
 from sfmtool.progress import Event, Progress
-from sfmtool.reconstruction import SfmrReconstruction
-from tests.conftest import SEOUL_BULL_DIR
+from sfmtool.reconstruction import (
+    SfmrReconstruction,
+    select_point_subset_of_tracks,
+)
+from tests.conftest import KERRY_PARK_DIR, SEOUL_BULL_DIR
 
 GROUND_TRUTH_V02 = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
 
@@ -213,3 +217,93 @@ def test_a_cancelled_progress_raises_interrupted_error(recon):
         recon.filter_observations_by_mask(
             keep_point, keep_observation, progress=progress
         )
+
+
+def _tracks(recon):
+    return (
+        recon.track_point_indexes,
+        recon.track_image_indexes,
+        recon.point_count,
+        recon.image_count,
+    )
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"max_observations_per_image": 40, "min_observations_per_image": 25},
+        {"order": "spread", "seed": 3},
+        {"order": "random", "seed": 5, "min_track_length": 3},
+        {"order": "rank", "min_observations_per_image": 0},
+        {"images": np.arange(17) < 9},
+    ],
+)
+def test_the_function_on_tracks_returns_what_the_method_returns(recon, kwargs):
+    if kwargs.get("order") == "rank":
+        kwargs = {**kwargs, "rank": recon.rms_reprojection_errors.astype(np.float64)}
+    expected = recon.select_point_subset(100, **kwargs)
+    got = select_point_subset_of_tracks(
+        *_tracks(recon), 100, positions_xyzw=recon.positions_xyzw, **kwargs
+    )
+    assert got.keys() == expected.keys()
+    for key, value in expected.items():
+        np.testing.assert_array_equal(got[key], value, err_msg=key)
+    assert 0 < expected["points_kept"] < recon.point_count
+
+
+def test_without_positions_no_point_is_counted_at_infinity():
+    # The kerry_park ground truth holds points at infinity.
+    recon = SfmrReconstruction.load(KERRY_PARK_DIR / "kerry_park_ground_truth_v01.sfmr")
+    expected = recon.select_point_subset(300, seed=2)
+    got = select_point_subset_of_tracks(*_tracks(recon), 300, seed=2)
+    assert expected["infinity_points_eligible"] > 0
+    assert got["infinity_points_eligible"] == 0
+    assert got["infinity_points_kept"] == 0
+    np.testing.assert_array_equal(got["keep_point"], expected["keep_point"])
+    np.testing.assert_array_equal(got["keep_observation"], expected["keep_observation"])
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            lambda p, i, n, m, x: (p, i[:-1], n, m, x),
+            "image_indexes has",
+        ),
+        (
+            lambda p, i, n, m, x: (p, i, n - 1, m, x[:-1]),
+            r"point_indexes\[\d+\] is \d+, and there are",
+        ),
+        (
+            lambda p, i, n, m, x: (p, i, n, 3, x),
+            r"image_indexes\[\d+\] is \d+, and there are 3",
+        ),
+        (
+            lambda p, i, n, m, x: (p[::-1].copy(), i[::-1].copy(), n, m, x),
+            "not sorted by point index",
+        ),
+        (
+            lambda p, i, n, m, x: (p, i, n, m, x[:-1]),
+            "the positions have",
+        ),
+        (
+            lambda p, i, n, m, x: (p, i, n, m, x[:, :3].copy()),
+            r"positions_xyzw must have shape \(point_count, 4\)",
+        ),
+        (
+            lambda p, i, n, m, x: (p, i, n, m, None),
+            "the spread order needs the points' positions",
+        ),
+    ],
+)
+def test_bad_track_arrays_raise_value_error(recon, change, message):
+    p, i, n, m, x = change(*_tracks(recon), recon.positions_xyzw)
+    with pytest.raises(ValueError, match=message):
+        select_point_subset_of_tracks(p, i, n, m, 10, positions_xyzw=x, order="spread")
+
+
+def test_the_function_on_tracks_takes_the_methods_argument_errors(recon):
+    with pytest.raises(ValueError, match='unknown order "best"'):
+        select_point_subset_of_tracks(*_tracks(recon), 10, order="best")
+    with pytest.raises(ValueError, match="the point cap is zero"):
+        select_point_subset_of_tracks(*_tracks(recon), 0)

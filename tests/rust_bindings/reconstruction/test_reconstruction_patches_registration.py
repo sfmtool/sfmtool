@@ -16,6 +16,7 @@ import sfmtool._sfmtool.reconstruction as reconstruction
 _RECONSTRUCTION_CLASSES = ("SfmrReconstruction", "RangeExpr", "DemoScene")
 _RECONSTRUCTION_FUNCTIONS = (
     "triangulate_points",
+    "select_point_subset_of_tracks",
     "focal_is_releasable",
     "distortion_is_releasable",
 )

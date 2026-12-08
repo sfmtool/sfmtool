@@ -6,7 +6,9 @@
 //! least a number in each image where the image has them, taken in an order the
 //! caller chooses.
 //!
-//! [`SfmrReconstruction::select_point_subset`] decides and returns two masks;
+//! [`select_point_subset_of_tracks`] decides and returns two masks from the
+//! tracks given as arrays, and [`SfmrReconstruction::select_point_subset`] is
+//! that function on a reconstruction's own tracks;
 //! [`SfmrReconstruction::filter_observations_by_mask`] builds the value those
 //! masks describe. The split exists because one caller, a bundle adjustment
 //! choosing its working set, wants the masks and not a new value.
@@ -153,6 +155,52 @@ pub enum PointSubsetError {
     },
     /// A cap is zero, which would keep nothing.
     ZeroCap(&'static str),
+    /// [`PointSubsetTracks::point_count`] or
+    /// [`PointSubsetTracks::image_count`] is above `u32::MAX`, past what a
+    /// `u32` index numbers.
+    CountTooLarge {
+        /// `"points"` or `"images"`.
+        what: &'static str,
+        /// The count.
+        count: usize,
+    },
+    /// [`PointSubsetTracks::point_indexes`] and
+    /// [`PointSubsetTracks::image_indexes`] have different lengths, so they
+    /// do not describe one set of rows.
+    TrackArrayLengths {
+        /// The length of `point_indexes`.
+        point_indexes: usize,
+        /// The length of `image_indexes`.
+        image_indexes: usize,
+    },
+    /// A track array entry is not below the count it indexes.
+    IndexOutOfRange {
+        /// `"point_indexes"` or `"image_indexes"`.
+        array: &'static str,
+        /// The row.
+        row: usize,
+        /// Its entry.
+        index: u32,
+        /// The point or image count.
+        count: usize,
+    },
+    /// The rows are not sorted by point index: `row` names a smaller point
+    /// than the row before it.
+    TracksNotSorted {
+        /// The first row out of order.
+        row: usize,
+    },
+    /// [`PointSubsetTracks::positions_xyzw`] has a length other than the
+    /// point count.
+    PositionsLength {
+        /// The point count.
+        expected: usize,
+        /// The positions' length.
+        got: usize,
+    },
+    /// [`PointOrder::Spread`] was asked for with no
+    /// [`PointSubsetTracks::positions_xyzw`] to spread the points by.
+    SpreadWithoutPositions,
     /// [`PointSubsetOptions::min_track_length`] is zero; a point needs at
     /// least one observation.
     ZeroMinTrackLength,
@@ -192,7 +240,7 @@ impl std::fmt::Display for PointSubsetError {
         match self {
             Self::RankLength { expected, got } => write!(
                 f,
-                "the rank has {got} entries and the reconstruction has {expected} points"
+                "the rank has {got} entries and there are {expected} points"
             ),
             Self::RankNotANumber { point } => {
                 write!(
@@ -202,9 +250,46 @@ impl std::fmt::Display for PointSubsetError {
             }
             Self::ImagesLength { expected, got } => write!(
                 f,
-                "the image flags have {got} entries and the reconstruction has {expected} images"
+                "the image flags have {got} entries and there are {expected} images"
             ),
             Self::ZeroCap(which) => write!(f, "{which} is zero, which would keep nothing"),
+            Self::CountTooLarge { what, count } => write!(
+                f,
+                "there are {count} {what}, more than a u32 index numbers (at most {})",
+                u32::MAX
+            ),
+            Self::TrackArrayLengths {
+                point_indexes,
+                image_indexes,
+            } => write!(
+                f,
+                "point_indexes has {point_indexes} rows and image_indexes has {image_indexes}; \
+                 they need one entry per row each"
+            ),
+            Self::IndexOutOfRange {
+                array,
+                row,
+                index,
+                count,
+            } => write!(
+                f,
+                "{array}[{row}] is {index}, and there are {count} to index (0 to {count} \
+                 exclusive)"
+            ),
+            Self::TracksNotSorted { row } => write!(
+                f,
+                "the rows are not sorted by point index: row {row} names a smaller point than \
+                 row {}",
+                row - 1
+            ),
+            Self::PositionsLength { expected, got } => write!(
+                f,
+                "the positions have {got} rows and there are {expected} points"
+            ),
+            Self::SpreadWithoutPositions => write!(
+                f,
+                "the spread order needs the points' positions, and none were given"
+            ),
             Self::ZeroMinTrackLength => {
                 write!(
                     f,
@@ -263,40 +348,248 @@ const MORTON_BITS: u32 = 21;
 /// box sits in the box's outermost cells.
 const SPREAD_BOX_TAIL: f64 = 0.01;
 
+/// The tracks a selection chooses from, as arrays: what
+/// [`select_point_subset_of_tracks`] reads of a reconstruction, for a caller
+/// that holds its tracks this way and has no [`SfmrReconstruction`], such as
+/// a solver choosing a bundle adjustment's working set mid-solve.
+#[derive(Debug, Clone, Copy)]
+pub struct PointSubsetTracks<'a> {
+    /// The point each row observes, one entry per row of the track arrays.
+    /// The rows are sorted by point index, as a `.sfmr` holds them, so each
+    /// point's rows are one run; a point can have none.
+    pub point_indexes: &'a [u32],
+    /// The image each row is in, one entry per row.
+    pub image_indexes: &'a [u32],
+    /// The number of points: every entry of `point_indexes` is below it.
+    pub point_count: usize,
+    /// The number of images: every entry of `image_indexes` is below it.
+    pub image_count: usize,
+    /// Each point's homogeneous position `(x, y, z, w)`, or `None`. Only
+    /// [`PointOrder::Spread`] needs them, and asks for them. A point with
+    /// `w = 0` is at infinity and its `(x, y, z)` is a unit direction, as a
+    /// `.sfmr` holds it; any other point sits at `(x, y, z) / w`. Without
+    /// positions no point is known to be at infinity, so the report counts
+    /// none there.
+    pub positions_xyzw: Option<&'a [[f64; 4]]>,
+}
+
+/// Choose a subset of the points and observations of `tracks`.
+///
+/// The selection works in the images [`PointSubsetOptions::images`] names. A
+/// point is eligible when it has at least `min_track_length` observations
+/// there, and only eligible points are ordered: restricting to the images
+/// comes before truncating to the cap, so a cap never leaves the selected
+/// images with nothing because their points ranked low across all of them.
+///
+/// The **main pass** walks the eligible points in `order`. A point is taken
+/// when at least `min_track_length` of its observations are in selected images
+/// that are under `max_observations_per_image`; it keeps those observations,
+/// and its observations in full images are dropped. A point that cannot keep
+/// that many is passed over and costs no image anything. The pass stops once
+/// `max_points` points are taken.
+///
+/// The **coverage pass** then visits each selected image, in index order, that
+/// is below `min_observations_per_image`, and takes the points not yet taken
+/// that it observes, in `order`, under the same rule, until it reaches the
+/// floor or runs out. A point taken for one image also adds its observations
+/// in other images that have room.
+///
+/// Every point is handled alike whatever its `w`: a point at infinity is
+/// eligible, ordered and taken like a finite one, and the report counts how
+/// many of each were eligible and kept. Only [`PointOrder::Spread`] reads
+/// positions, and it spreads points at infinity over their directions.
+///
+/// The result is a pure function of the tracks, the positions, `order` and
+/// `options`: no clock, no thread count and no unordered container decides it.
+/// [`SfmrReconstruction::select_point_subset`] is this function on a
+/// reconstruction's own tracks and positions.
+///
+/// `progress` reports the passes and is how the call is asked to stop.
+///
+/// # Example
+///
+/// ```
+/// use sfmtool_core::progress::Progress;
+/// use sfmtool_core::reconstruction::point_subset::{
+///     select_point_subset_of_tracks, PointOrder, PointSubsetOptions, PointSubsetTracks,
+/// };
+/// // Three points, each seen in two of three images.
+/// let tracks = PointSubsetTracks {
+///     point_indexes: &[0, 0, 1, 1, 2, 2],
+///     image_indexes: &[0, 1, 1, 2, 0, 2],
+///     point_count: 3,
+///     image_count: 3,
+///     positions_xyzw: None,
+/// };
+/// let options = PointSubsetOptions {
+///     max_points: Some(2),
+///     min_observations_per_image: 0,
+///     ..PointSubsetOptions::default()
+/// };
+/// let subset = select_point_subset_of_tracks(
+///     &tracks,
+///     &PointOrder::Rank(vec![0.5, 0.1, 0.9]),
+///     &options,
+///     &Progress::none(),
+/// )
+/// .unwrap();
+/// assert_eq!(subset.keep_point, [true, true, false]);
+/// ```
+///
+/// # Errors
+///
+/// A [`PointSubsetError`] naming the track array, option or rank entry that
+/// is not usable, or [`PointSubsetError::Cancelled`].
+pub fn select_point_subset_of_tracks(
+    tracks: &PointSubsetTracks<'_>,
+    order: &PointOrder,
+    options: &PointSubsetOptions,
+    progress: &Progress<'_>,
+) -> Result<PointSubset, PointSubsetError> {
+    let offsets = validate_tracks(tracks, order)?;
+    let point_count = tracks.point_count;
+    let image_count = tracks.image_count;
+    validate(order, options, point_count, image_count)?;
+    let in_window = |image: usize| options.images.as_ref().is_none_or(|flags| flags[image]);
+
+    // Restrict first: a point is eligible on its observations in the
+    // selected images alone.
+    let eligible: Vec<u32> = {
+        let _phase = progress.phase("Find eligible points");
+        let mut eligible = Vec::new();
+        for point in 0..point_count {
+            if point % CHECK_EVERY == 0 {
+                progress.check_cancel()?;
+            }
+            let in_images = tracks.image_indexes[offsets[point]..offsets[point + 1]]
+                .iter()
+                .filter(|&&image| in_window(image as usize))
+                .count();
+            if in_images >= options.min_track_length {
+                eligible.push(point as u32);
+            }
+        }
+        eligible
+    };
+
+    let ordered = {
+        let _phase = progress.phase("Order points");
+        order_points(tracks.positions_xyzw, order, &eligible, progress)?
+    };
+
+    let _phase = progress.phase("Select points");
+    let cap = options.max_observations_per_image.unwrap_or(usize::MAX);
+    let mut selection = Selection {
+        offsets: &offsets,
+        image_indexes: tracks.image_indexes,
+        in_window: &in_window,
+        cap,
+        min_track_length: options.min_track_length,
+        per_image: vec![0; image_count],
+        keep_point: vec![false; point_count],
+        keep_observation: vec![false; tracks.point_indexes.len()],
+        rows: Vec::new(),
+    };
+
+    let max_points = options.max_points.unwrap_or(usize::MAX);
+    let mut kept = 0usize;
+    for (i, &point) in ordered.iter().enumerate() {
+        if kept >= max_points {
+            break;
+        }
+        if i % CHECK_EVERY == 0 {
+            progress.check_cancel()?;
+            progress.count(i as u64, Some(ordered.len() as u64), "points");
+        }
+        if selection.take(point as usize) {
+            kept += 1;
+        }
+    }
+
+    // The coverage pass: each selected image under the floor takes the
+    // points it observes that are not yet taken, in the order.
+    let floor = options.min_observations_per_image;
+    let mut for_coverage = 0usize;
+    if (0..image_count).any(|image| in_window(image) && selection.per_image[image] < floor) {
+        let mut place = vec![u32::MAX; point_count];
+        for (i, &point) in ordered.iter().enumerate() {
+            place[point as usize] = i as u32;
+        }
+        // Each image's candidate points, by their place in the order.
+        let mut candidates: Vec<Vec<u32>> = vec![Vec::new(); image_count];
+        for (&point, &image) in tracks.point_indexes.iter().zip(tracks.image_indexes) {
+            let (point, image) = (point as usize, image as usize);
+            let at = place[point];
+            if at != u32::MAX
+                && in_window(image)
+                && selection.per_image[image] < floor
+                && !selection.keep_point[point]
+            {
+                candidates[image].push(at);
+            }
+        }
+        for (image, list) in candidates.iter_mut().enumerate() {
+            if image % CHECK_EVERY == 0 {
+                progress.check_cancel()?;
+            }
+            list.sort_unstable();
+            list.dedup();
+            for &at in list.iter() {
+                if selection.per_image[image] >= floor {
+                    break;
+                }
+                let point = ordered[at as usize] as usize;
+                if !selection.keep_point[point] && selection.take(point) {
+                    for_coverage += 1;
+                }
+            }
+        }
+    }
+
+    let Selection {
+        per_image,
+        keep_point,
+        keep_observation,
+        ..
+    } = selection;
+    let infinity = |point: usize| {
+        tracks
+            .positions_xyzw
+            .is_some_and(|xyzw| xyzw[point][3] == 0.0)
+    };
+    let report = PointSubsetReport {
+        points_eligible: eligible.len(),
+        infinity_points_eligible: eligible.iter().filter(|&&p| infinity(p as usize)).count(),
+        points_kept: kept + for_coverage,
+        infinity_points_kept: (0..point_count)
+            .filter(|&p| keep_point[p] && infinity(p))
+            .count(),
+        points_kept_for_coverage: for_coverage,
+        observations_kept: keep_observation.iter().filter(|&&k| k).count(),
+        images_below_minimum: (0..image_count)
+            .filter(|&image| in_window(image) && per_image[image] < floor)
+            .map(|image| image as u32)
+            .collect(),
+    };
+    progress_info!(
+        progress,
+        "kept {} of {} eligible points ({} for coverage) and {} observations",
+        report.points_kept,
+        report.points_eligible,
+        report.points_kept_for_coverage,
+        report.observations_kept
+    );
+    Ok(PointSubset {
+        keep_point,
+        keep_observation,
+        report,
+    })
+}
+
 impl SfmrReconstruction {
-    /// Choose a subset of this reconstruction's points and observations.
-    ///
-    /// The selection works in the images [`PointSubsetOptions::images`]
-    /// names. A point is eligible when it has at least `min_track_length`
-    /// observations there, and only eligible points are ordered: restricting
-    /// to the images comes before truncating to the cap, so a cap never
-    /// leaves the selected images with nothing because their points ranked
-    /// low across the whole reconstruction.
-    ///
-    /// The **main pass** walks the eligible points in `order`. A point is
-    /// taken when at least `min_track_length` of its observations are in
-    /// selected images that are under `max_observations_per_image`; it keeps
-    /// those observations, and its observations in full images are dropped. A
-    /// point that cannot keep that many is passed over and costs no image
-    /// anything. The pass stops once `max_points` points are taken.
-    ///
-    /// The **coverage pass** then visits each selected image, in index order,
-    /// that is below `min_observations_per_image`, and takes the points not
-    /// yet taken that it observes, in `order`, under the same rule, until it
-    /// reaches the floor or runs out. A point taken for one image also adds
-    /// its observations in other images that have room.
-    ///
-    /// Every point is handled alike whatever its `w`: a point at infinity is
-    /// eligible, ordered and taken like a finite one, and the report counts
-    /// how many of each were eligible and kept. Only [`PointOrder::Spread`]
-    /// reads positions, and it spreads points at infinity over their
-    /// directions.
-    ///
-    /// The result is a pure function of the reconstruction's tracks and
-    /// positions, `order` and `options`: no clock, no thread count and no
-    /// unordered container decides it.
-    ///
-    /// `progress` reports the passes and is how the call is asked to stop.
+    /// Choose a subset of this reconstruction's points and observations:
+    /// [`select_point_subset_of_tracks`] on its own tracks, image count and
+    /// positions, which says how the selection runs.
     ///
     /// # Example
     ///
@@ -336,139 +629,21 @@ impl SfmrReconstruction {
         progress: &Progress<'_>,
     ) -> Result<PointSubset, PointSubsetError> {
         let set = &self.point_set;
-        let point_count = set.points.len();
-        let image_count = self.image_count();
-        validate(order, options, point_count, image_count)?;
-        let in_window = |image: usize| options.images.as_ref().is_none_or(|flags| flags[image]);
-
-        // Restrict first: a point is eligible on its observations in the
-        // selected images alone.
-        let eligible: Vec<u32> = {
-            let _phase = progress.phase("Find eligible points");
-            let mut eligible = Vec::new();
-            for point in 0..point_count {
-                if point % CHECK_EVERY == 0 {
-                    progress.check_cancel()?;
-                }
-                let in_images = self
-                    .observations_for_point(point)
-                    .iter()
-                    .filter(|observation| in_window(observation.image_index as usize))
-                    .count();
-                if in_images >= options.min_track_length {
-                    eligible.push(point as u32);
-                }
-            }
-            eligible
+        let point_indexes: Vec<u32> = set.tracks.iter().map(|o| o.point_index).collect();
+        let image_indexes: Vec<u32> = set.tracks.iter().map(|o| o.image_index).collect();
+        let positions_xyzw: Vec<[f64; 4]> = set
+            .points
+            .iter()
+            .map(|p| [p.position.x, p.position.y, p.position.z, p.w])
+            .collect();
+        let tracks = PointSubsetTracks {
+            point_indexes: &point_indexes,
+            image_indexes: &image_indexes,
+            point_count: set.points.len(),
+            image_count: self.image_count(),
+            positions_xyzw: Some(&positions_xyzw),
         };
-
-        let ordered = {
-            let _phase = progress.phase("Order points");
-            order_points(self, order, &eligible, progress)?
-        };
-
-        let _phase = progress.phase("Select points");
-        let cap = options.max_observations_per_image.unwrap_or(usize::MAX);
-        let mut selection = Selection {
-            recon: self,
-            in_window: &in_window,
-            cap,
-            min_track_length: options.min_track_length,
-            per_image: vec![0; image_count],
-            keep_point: vec![false; point_count],
-            keep_observation: vec![false; set.tracks.len()],
-            rows: Vec::new(),
-        };
-
-        let max_points = options.max_points.unwrap_or(usize::MAX);
-        let mut kept = 0usize;
-        for (i, &point) in ordered.iter().enumerate() {
-            if kept >= max_points {
-                break;
-            }
-            if i % CHECK_EVERY == 0 {
-                progress.check_cancel()?;
-                progress.count(i as u64, Some(ordered.len() as u64), "points");
-            }
-            if selection.take(point as usize) {
-                kept += 1;
-            }
-        }
-
-        // The coverage pass: each selected image under the floor takes the
-        // points it observes that are not yet taken, in the order.
-        let floor = options.min_observations_per_image;
-        let mut for_coverage = 0usize;
-        if (0..image_count).any(|image| in_window(image) && selection.per_image[image] < floor) {
-            let mut place = vec![u32::MAX; point_count];
-            for (i, &point) in ordered.iter().enumerate() {
-                place[point as usize] = i as u32;
-            }
-            // Each image's candidate points, by their place in the order.
-            let mut candidates: Vec<Vec<u32>> = vec![Vec::new(); image_count];
-            for observation in &set.tracks {
-                let image = observation.image_index as usize;
-                let at = place[observation.point_index as usize];
-                if at != u32::MAX
-                    && in_window(image)
-                    && selection.per_image[image] < floor
-                    && !selection.keep_point[observation.point_index as usize]
-                {
-                    candidates[image].push(at);
-                }
-            }
-            for (image, list) in candidates.iter_mut().enumerate() {
-                if image % CHECK_EVERY == 0 {
-                    progress.check_cancel()?;
-                }
-                list.sort_unstable();
-                list.dedup();
-                for &at in list.iter() {
-                    if selection.per_image[image] >= floor {
-                        break;
-                    }
-                    let point = ordered[at as usize] as usize;
-                    if !selection.keep_point[point] && selection.take(point) {
-                        for_coverage += 1;
-                    }
-                }
-            }
-        }
-
-        let Selection {
-            per_image,
-            keep_point,
-            keep_observation,
-            ..
-        } = selection;
-        let infinity = |point: &u32| set.points[*point as usize].is_at_infinity();
-        let report = PointSubsetReport {
-            points_eligible: eligible.len(),
-            infinity_points_eligible: eligible.iter().filter(|p| infinity(p)).count(),
-            points_kept: kept + for_coverage,
-            infinity_points_kept: (0..point_count)
-                .filter(|&p| keep_point[p] && set.points[p].is_at_infinity())
-                .count(),
-            points_kept_for_coverage: for_coverage,
-            observations_kept: keep_observation.iter().filter(|&&k| k).count(),
-            images_below_minimum: (0..image_count)
-                .filter(|&image| in_window(image) && per_image[image] < floor)
-                .map(|image| image as u32)
-                .collect(),
-        };
-        progress_info!(
-            progress,
-            "kept {} of {} eligible points ({} for coverage) and {} observations",
-            report.points_kept,
-            report.points_eligible,
-            report.points_kept_for_coverage,
-            report.observations_kept
-        );
-        Ok(PointSubset {
-            keep_point,
-            keep_observation,
-            report,
-        })
+        select_point_subset_of_tracks(&tracks, order, options, progress)
     }
 
     /// This reconstruction with only the points `keep_point` marks and the
@@ -554,7 +729,72 @@ impl SfmrReconstruction {
     }
 }
 
-/// Check every option and the rank against the reconstruction's counts.
+/// Check the track arrays and the positions against the counts and the
+/// order, and give the offset of each point's first row, with the row count
+/// last.
+fn validate_tracks(
+    tracks: &PointSubsetTracks<'_>,
+    order: &PointOrder,
+) -> Result<Vec<usize>, PointSubsetError> {
+    let (point_count, image_count) = (tracks.point_count, tracks.image_count);
+    for (what, count) in [("points", point_count), ("images", image_count)] {
+        if count > u32::MAX as usize {
+            return Err(PointSubsetError::CountTooLarge { what, count });
+        }
+    }
+    let rows = tracks.point_indexes.len();
+    if tracks.image_indexes.len() != rows {
+        return Err(PointSubsetError::TrackArrayLengths {
+            point_indexes: rows,
+            image_indexes: tracks.image_indexes.len(),
+        });
+    }
+    let mut offsets = vec![0usize; point_count + 1];
+    let mut previous = 0u32;
+    for (row, (&point, &image)) in tracks
+        .point_indexes
+        .iter()
+        .zip(tracks.image_indexes)
+        .enumerate()
+    {
+        if point as usize >= point_count {
+            return Err(PointSubsetError::IndexOutOfRange {
+                array: "point_indexes",
+                row,
+                index: point,
+                count: point_count,
+            });
+        }
+        if image as usize >= image_count {
+            return Err(PointSubsetError::IndexOutOfRange {
+                array: "image_indexes",
+                row,
+                index: image,
+                count: image_count,
+            });
+        }
+        if point < previous {
+            return Err(PointSubsetError::TracksNotSorted { row });
+        }
+        previous = point;
+        offsets[point as usize + 1] += 1;
+    }
+    for point in 0..point_count {
+        offsets[point + 1] += offsets[point];
+    }
+    match tracks.positions_xyzw {
+        Some(xyzw) if xyzw.len() != point_count => Err(PointSubsetError::PositionsLength {
+            expected: point_count,
+            got: xyzw.len(),
+        }),
+        None if matches!(order, PointOrder::Spread { .. }) => {
+            Err(PointSubsetError::SpreadWithoutPositions)
+        }
+        _ => Ok(offsets),
+    }
+}
+
+/// Check every option and the rank against the point and image counts.
 fn validate(
     order: &PointOrder,
     options: &PointSubsetOptions,
@@ -603,7 +843,9 @@ fn validate(
 /// The running state of one selection: the observations each image has kept
 /// and the masks so far.
 struct Selection<'a, F: Fn(usize) -> bool> {
-    recon: &'a SfmrReconstruction,
+    /// The offset of each point's first row, with the row count last.
+    offsets: &'a [usize],
+    image_indexes: &'a [u32],
     in_window: &'a F,
     cap: usize,
     min_track_length: usize,
@@ -618,10 +860,9 @@ impl<F: Fn(usize) -> bool> Selection<'_, F> {
     /// Take `point` if it can keep `min_track_length` observations in
     /// selected images with room, and say whether it was taken.
     fn take(&mut self, point: usize) -> bool {
-        let start = self.recon.point_set.observation_offsets[point];
         self.rows.clear();
-        for (k, observation) in self.recon.observations_for_point(point).iter().enumerate() {
-            let image = observation.image_index as usize;
+        for row in self.offsets[point]..self.offsets[point + 1] {
+            let image = self.image_indexes[row] as usize;
             if !(self.in_window)(image) {
                 continue;
             }
@@ -630,10 +871,10 @@ impl<F: Fn(usize) -> bool> Selection<'_, F> {
             let claimed = self
                 .rows
                 .iter()
-                .filter(|&&row| self.recon.point_set.tracks[row].image_index as usize == image)
+                .filter(|&&row| self.image_indexes[row] as usize == image)
                 .count();
             if self.per_image[image] + claimed < self.cap {
-                self.rows.push(start + k);
+                self.rows.push(row);
             }
         }
         if self.rows.len() < self.min_track_length {
@@ -641,7 +882,7 @@ impl<F: Fn(usize) -> bool> Selection<'_, F> {
         }
         for &row in &self.rows {
             self.keep_observation[row] = true;
-            self.per_image[self.recon.point_set.tracks[row].image_index as usize] += 1;
+            self.per_image[self.image_indexes[row] as usize] += 1;
         }
         self.keep_point[point] = true;
         true
@@ -659,7 +900,7 @@ fn random_key(seed: u64, point: u32) -> u64 {
 
 /// The eligible points in `order`.
 fn order_points(
-    recon: &SfmrReconstruction,
+    positions_xyzw: Option<&[[f64; 4]]>,
     order: &PointOrder,
     eligible: &[u32],
     progress: &Progress<'_>,
@@ -678,23 +919,37 @@ fn order_points(
             ordered.sort_unstable_by_key(|&p| (random_key(*seed, p), p));
         }
         PointOrder::Spread { seed } => {
-            ordered = spread_order(recon, eligible, *seed, progress)?;
+            // `validate_tracks` refused a spread order without positions;
+            // this is that error again rather than a panic.
+            let Some(positions_xyzw) = positions_xyzw else {
+                return Err(PointSubsetError::SpreadWithoutPositions);
+            };
+            ordered = spread_order(positions_xyzw, eligible, *seed, progress)?;
         }
     }
     Ok(ordered)
 }
 
-/// The [`PointOrder::Spread`] order of `eligible`.
+/// The [`PointOrder::Spread`] order of `eligible`, whose homogeneous
+/// positions are `positions_xyzw`.
 fn spread_order(
-    recon: &SfmrReconstruction,
+    positions_xyzw: &[[f64; 4]],
     eligible: &[u32],
     seed: u64,
     progress: &Progress<'_>,
 ) -> Result<Vec<u32>, PointSubsetError> {
-    let points = &recon.point_set.points;
     let (finite, infinite): (Vec<u32>, Vec<u32>) = eligible
         .iter()
-        .partition(|&&p| !points[p as usize].is_at_infinity());
+        .partition(|&&p| positions_xyzw[p as usize][3] != 0.0);
+    // A finite point's place is `(x, y, z) / w`, and a point at infinity's
+    // direction its `(x, y, z)`.
+    let places: Vec<[f64; 3]> = finite
+        .iter()
+        .map(|&p| {
+            let [x, y, z, w] = positions_xyzw[p as usize];
+            [x / w, y / w, z / w]
+        })
+        .collect();
 
     // The finite points' grid is a cube over the box that holds all but the
     // outermost SPREAD_BOX_TAIL of each axis, so cells are cubes. A point at
@@ -702,10 +957,7 @@ fn spread_order(
     let mut low = [0.0f64; 3];
     let mut side = 0.0f64;
     for (axis, low) in low.iter_mut().enumerate() {
-        let values: Vec<f64> = finite
-            .iter()
-            .map(|&p| points[p as usize].position[axis])
-            .collect();
+        let values: Vec<f64> = places.iter().map(|x| x[axis]).collect();
         let lo = quantile(&values, SPREAD_BOX_TAIL);
         let hi = quantile(&values, 1.0 - SPREAD_BOX_TAIL);
         *low = if lo.is_finite() { lo } else { 0.0 };
@@ -721,8 +973,8 @@ fn spread_order(
     let finite_order = progressive_order(
         finite
             .iter()
-            .map(|&p| {
-                let x = &points[p as usize].position;
+            .zip(&places)
+            .map(|(&p, x)| {
                 let code = morton(std::array::from_fn(|axis| {
                     cell_coordinate((x[axis] - low[axis]) / side)
                 }));
@@ -735,7 +987,7 @@ fn spread_order(
         infinite
             .iter()
             .map(|&p| {
-                let d = &points[p as usize].position;
+                let d = &positions_xyzw[p as usize];
                 let code = morton(std::array::from_fn(|axis| {
                     cell_coordinate((d[axis] + 1.0) / 2.0)
                 }));
