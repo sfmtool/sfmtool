@@ -543,9 +543,9 @@ The workspace is the root directory for an SfM project, containing:
 This is the one statement of the rule: the `.matches` and `.kdf` formats record
 a workspace in the same `relative_path` / `absolute_path` shape and find it by
 this rule, with their own file in place of the `.sfmr` file. **A reader that
-finds no workspace still reads the file**, since every array in it is complete
-without one; a consumer that needs the workspace, to open an image or a `.sift`
-file, reports its absence.
+finds no workspace still reads the file**, since a file whose workspace cannot
+be found is still a valid file; a consumer that needs the workspace, to open an
+image or a `.sift` file, reports its absence.
 
 **An empty `absolute_path` means none was recorded**, and resolution skips that
 step; the same holds for an empty `relative_path`. A file meant to travel

@@ -102,8 +102,9 @@ sensor 0 the canonical one.
 
 Placing the whole rig in a world or reconstruction frame is out of scope for
 this format — a consumer that needs that supplies the placement separately.
-(Type-specific placement, such as a spherical tile rig's optical centre, may
-be recorded in `rig_attributes` as a hint; see *Rig type and attributes*.)
+(Type-specific placement may be recorded in `rig_attributes`; a spherical
+tile rig records its optical centre there, as
+[`spherical_tiles` rigs](#spherical_tiles-rigs) requires.)
 
 ### Coordinate and quaternion conventions
 
