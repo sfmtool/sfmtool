@@ -13,8 +13,8 @@
 use nalgebra::{Quaternion, UnitQuaternion, Vector3};
 use rayon::prelude::*;
 
-use crate::geometry::absolute_pose::EstimateAndRefineOptions;
 use crate::geometry::reconstruction_growth::{build_covisibility, per_image_seed, resect_one};
+use crate::geometry::resect_pose::ResectPoseOptions;
 use crate::CameraIntrinsics;
 
 /// Batch-registration P3P consensus floor.
@@ -197,7 +197,7 @@ pub fn resect_images_batch(
                 &world,
                 &bearings,
                 &inits,
-                &EstimateAndRefineOptions {
+                &ResectPoseOptions {
                     min_consensus: P3P_MIN_CONSENSUS_BATCH,
                     seed: per_image_seed(options.seed, j),
                     refine_on_consensus: true,

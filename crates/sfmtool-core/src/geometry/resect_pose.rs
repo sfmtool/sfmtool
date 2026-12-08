@@ -1,22 +1,22 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! One image's pose from 2D-3D correspondences, estimated, refined and
-//! scored in one call ([`estimate_and_refine_absolute_pose`]). See
-//! `specs/core/geometry/absolute-pose.md` § "Estimate, refine and score".
+//! Resection of one image's pose from 2D-3D correspondences the caller
+//! supplies: estimated, refined and scored in one call ([`resect_pose`]). See
+//! `specs/core/geometry/absolute-pose.md` § "Resect a pose".
 
 use nalgebra::{UnitQuaternion, Vector3};
 
 use crate::geometry::reconstruction_growth::{resect_one, P3P_MIN_CONSENSUS_GROW};
 use crate::CameraIntrinsics;
 
-/// Options for [`estimate_and_refine_absolute_pose`].
+/// Options for [`resect_pose`].
 #[derive(Clone, Debug)]
-pub struct EstimateAndRefineOptions {
+pub struct ResectPoseOptions {
     /// A RANSAC consensus of fewer correspondences than this is not used: the
     /// call goes on to the initial poses, or returns no pose when there are
     /// none. The estimator's own floor of 6
-    /// ([`AbsolutePoseOptions::min_inliers`](super::AbsolutePoseOptions::min_inliers))
+    /// ([`AbsolutePoseOptions::min_inliers`](crate::geometry::absolute_pose::AbsolutePoseOptions::min_inliers))
     /// still applies, so a value below 6 acts as 6.
     pub min_consensus: usize,
     /// Seed of the RANSAC sampler; the same inputs and seed give identical
@@ -28,7 +28,7 @@ pub struct EstimateAndRefineOptions {
     pub refine_on_consensus: bool,
 }
 
-impl Default for EstimateAndRefineOptions {
+impl Default for ResectPoseOptions {
     fn default() -> Self {
         Self {
             min_consensus: P3P_MIN_CONSENSUS_GROW,
@@ -38,9 +38,9 @@ impl Default for EstimateAndRefineOptions {
     }
 }
 
-/// The pose [`estimate_and_refine_absolute_pose`] found.
+/// The pose [`resect_pose`] found.
 #[derive(Clone, Debug)]
-pub struct AbsolutePoseResection {
+pub struct PoseResection {
     /// World-to-camera rotation (canonical convention).
     pub rotation: UnitQuaternion<f64>,
     /// World-to-camera translation.
@@ -54,9 +54,9 @@ pub struct AbsolutePoseResection {
     pub consensus: Option<Vec<usize>>,
 }
 
-/// Input [`estimate_and_refine_absolute_pose`] rejects.
+/// Input [`resect_pose`] rejects.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum EstimateAndRefineError {
+pub enum ResectPoseError {
     /// `uv` and `points` differ in length.
     Length {
         /// Length of `uv`.
@@ -81,7 +81,7 @@ pub enum EstimateAndRefineError {
     },
 }
 
-impl std::fmt::Display for EstimateAndRefineError {
+impl std::fmt::Display for ResectPoseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Length { uv, points } => {
@@ -100,7 +100,7 @@ impl std::fmt::Display for EstimateAndRefineError {
     }
 }
 
-impl std::error::Error for EstimateAndRefineError {}
+impl std::error::Error for ResectPoseError {}
 
 /// Estimate one image's world-to-camera pose from 2D-3D correspondences,
 /// refine it, and score it against every correspondence.
@@ -112,7 +112,7 @@ impl std::error::Error for EstimateAndRefineError {}
 ///
 /// The steps, with the constants reconstruction growth uses:
 ///
-/// 1. [`estimate_absolute_pose`](super::estimate_absolute_pose) on the
+/// 1. [`estimate_absolute_pose`](crate::geometry::absolute_pose::estimate_absolute_pose) on the
 ///    pixels' bearings, with the angular threshold `atan(4 px / f)` for `f`
 ///    the mean of the camera's two focal lengths, `options.seed`, and the
 ///    estimator's other defaults.
@@ -139,32 +139,32 @@ impl std::error::Error for EstimateAndRefineError {}
 ///
 /// # Errors
 ///
-/// An [`EstimateAndRefineError`], before anything is computed, when `uv` and
+/// A [`ResectPoseError`], before anything is computed, when `uv` and
 /// `points` differ in length, or a pixel, a point or an initial pose has a
 /// non-finite component.
-pub fn estimate_and_refine_absolute_pose(
+pub fn resect_pose(
     camera: &CameraIntrinsics,
     uv: &[[f64; 2]],
     points: &[[f64; 3]],
     init_poses: &[(UnitQuaternion<f64>, Vector3<f64>)],
-    options: &EstimateAndRefineOptions,
-) -> Result<Option<AbsolutePoseResection>, EstimateAndRefineError> {
+    options: &ResectPoseOptions,
+) -> Result<Option<PoseResection>, ResectPoseError> {
     if uv.len() != points.len() {
-        return Err(EstimateAndRefineError::Length {
+        return Err(ResectPoseError::Length {
             uv: uv.len(),
             points: points.len(),
         });
     }
     if let Some(index) = uv.iter().position(|p| p.iter().any(|c| !c.is_finite())) {
-        return Err(EstimateAndRefineError::NonFiniteObservation { index });
+        return Err(ResectPoseError::NonFiniteObservation { index });
     }
     if let Some(index) = points.iter().position(|x| x.iter().any(|c| !c.is_finite())) {
-        return Err(EstimateAndRefineError::NonFinitePoint { index });
+        return Err(ResectPoseError::NonFinitePoint { index });
     }
     if let Some(index) = init_poses.iter().position(|(r, t)| {
         r.coords.iter().any(|c| !c.is_finite()) || t.iter().any(|c| !c.is_finite())
     }) {
-        return Err(EstimateAndRefineError::NonFiniteInitPose { index });
+        return Err(ResectPoseError::NonFiniteInitPose { index });
     }
     let bearings: Vec<Vector3<f64>> = camera
         .pixel_to_ray_batch(uv)

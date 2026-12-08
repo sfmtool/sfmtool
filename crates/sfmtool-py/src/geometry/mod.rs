@@ -23,6 +23,7 @@ pub mod reconstruction_growth;
 pub mod relative_pose;
 pub mod reprojection;
 pub mod resect_images;
+pub mod resect_pose;
 pub mod resect_translation;
 pub mod rigid_transform;
 pub mod rot_quaternion;
@@ -49,6 +50,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     estimate_intrinsics::register(m)?;
     reprojection::register(m)?;
     pose_refine::register(m)?;
+    resect_pose::register(m)?;
     resect_translation::register(m)?;
     rotation_init::register(m)?;
     bundle_adjust::register(m)?;

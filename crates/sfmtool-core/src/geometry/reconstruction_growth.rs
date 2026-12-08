@@ -43,14 +43,13 @@ use std::collections::BTreeSet;
 use nalgebra::{Point3, Quaternion, UnitQuaternion, Vector3};
 
 use crate::features::cluster_match::covisibility::ClusterCovisibility;
-use crate::geometry::absolute_pose::{
-    estimate_absolute_pose, AbsolutePoseOptions, AbsolutePoseResection, EstimateAndRefineOptions,
-};
+use crate::geometry::absolute_pose::{estimate_absolute_pose, AbsolutePoseOptions};
 use crate::geometry::bundle_adjust::{
     bundle_adjust, BaCameras, BaSchedule, FreePointPolicy, DEFAULT_PROTECTED_LOSS_SCALE,
     DEFAULT_SCHEDULE,
 };
 use crate::geometry::pose_refine::refine_absolute_pose;
+use crate::geometry::resect_pose::{PoseResection, ResectPoseOptions};
 use crate::numeric::{median, splitmix64};
 use crate::progress::Progress;
 use crate::reconstruction::triangulation::triangulate_batch;
@@ -80,7 +79,7 @@ const BA_MIN_OBS: usize = 12;
 /// via the camera's mean focal length.
 const P3P_MAX_ERROR_PX: f64 = 4.0;
 /// A growth P3P consensus below this falls through to the neighbour-init
-/// fallback; the default `min_consensus` of [`EstimateAndRefineOptions`].
+/// fallback; the default `min_consensus` of [`ResectPoseOptions`].
 pub(crate) const P3P_MIN_CONSENSUS_GROW: usize = 12;
 /// Trim rounds for the pose-only refinement polish.
 const REFINE_TRIM_ROUNDS: usize = 5;
@@ -234,7 +233,7 @@ fn inlier_fraction_of(
 type Gathered = (Vec<usize>, Vec<[f64; 2]>, Vec<[f64; 3]>, Vec<Vector3<f64>>);
 
 /// Resect one image against known structure: the ladder behind
-/// [`estimate_and_refine_absolute_pose`](crate::geometry::absolute_pose::estimate_and_refine_absolute_pose),
+/// [`resect_pose`](crate::geometry::resect_pose::resect_pose),
 /// which documents it, taking the observations' bearings from the caller
 /// (growth converts every observation once) and validating nothing.
 pub(crate) fn resect_one(
@@ -243,8 +242,8 @@ pub(crate) fn resect_one(
     world: &[[f64; 3]],
     bearings: &[Vector3<f64>],
     init_poses: &[(UnitQuaternion<f64>, Vector3<f64>)],
-    options: &EstimateAndRefineOptions,
-) -> Option<AbsolutePoseResection> {
+    options: &ResectPoseOptions,
+) -> Option<PoseResection> {
     if uv.len() >= 3 {
         let opts = AbsolutePoseOptions {
             max_angular_error: angular_threshold(cam),
@@ -288,7 +287,7 @@ pub(crate) fn resect_one(
                 };
                 let inl =
                     inlier_fraction_of(cam, &refined.rotation, &refined.translation, world, uv);
-                return Some(AbsolutePoseResection {
+                return Some(PoseResection {
                     rotation: refined.rotation,
                     translation: refined.translation,
                     inlier_fraction: inl,
@@ -298,7 +297,7 @@ pub(crate) fn resect_one(
         }
     }
 
-    let mut best: Option<AbsolutePoseResection> = None;
+    let mut best: Option<PoseResection> = None;
     for (r0, t0) in init_poses {
         let refined = refine_absolute_pose(
             cam,
@@ -312,7 +311,7 @@ pub(crate) fn resect_one(
         );
         let inl = refined.inlier_fraction;
         if best.as_ref().is_none_or(|b| inl > b.inlier_fraction) {
-            best = Some(AbsolutePoseResection {
+            best = Some(PoseResection {
                 rotation: refined.rotation,
                 translation: refined.translation,
                 inlier_fraction: inl,
@@ -1071,7 +1070,7 @@ fn force_accept(inp: &GrowInputs, st: &mut GrowState, j: usize) {
         &world_j,
         &brs_j,
         &inits,
-        &EstimateAndRefineOptions {
+        &ResectPoseOptions {
             seed: options.seed,
             ..Default::default()
         },
@@ -1204,7 +1203,7 @@ fn register_candidate(inp: &GrowInputs, st: &mut GrowState, i: usize, ba_every: 
         &world_i,
         &brs_i,
         &inits,
-        &EstimateAndRefineOptions {
+        &ResectPoseOptions {
             seed: options.seed,
             ..Default::default()
         },

@@ -74,7 +74,7 @@ fn scene() -> Scene {
     }
 }
 
-/// The composition the function replaces, from the public estimator and
+/// The same steps as separate calls, from the public estimator and
 /// refiner: RANSAC at 4 px, then the trimmed refinement on `refine_rows`.
 fn by_hand(
     s: &Scene,
@@ -134,15 +134,9 @@ fn by_hand(
 #[test]
 fn recovers_the_pose_and_the_consensus_among_outliers() {
     let s = scene();
-    let out = estimate_and_refine_absolute_pose(
-        &s.cam,
-        &s.uv,
-        &s.points,
-        &[],
-        &EstimateAndRefineOptions::default(),
-    )
-    .unwrap()
-    .unwrap();
+    let out = resect_pose(&s.cam, &s.uv, &s.points, &[], &ResectPoseOptions::default())
+        .unwrap()
+        .unwrap();
     assert!(out.rotation.angle_to(&s.rotation) < 1e-6);
     assert!((out.translation - s.translation).norm() < 1e-6);
     assert_eq!(out.consensus.as_deref(), Some(&s.inliers[..]));
@@ -158,12 +152,12 @@ fn equals_the_estimator_and_refiner_composed_by_hand() {
     let mut poses = Vec::new();
     for refine_on_consensus in [true, false] {
         let seed = 7;
-        let out = estimate_and_refine_absolute_pose(
+        let out = resect_pose(
             &s.cam,
             &s.uv,
             &s.points,
             &[],
-            &EstimateAndRefineOptions {
+            &ResectPoseOptions {
                 seed,
                 refine_on_consensus,
                 ..Default::default()
@@ -185,28 +179,26 @@ fn equals_the_estimator_and_refiner_composed_by_hand() {
 #[test]
 fn a_short_consensus_gives_no_pose_or_the_refined_initial_pose() {
     let s = scene();
-    let options = EstimateAndRefineOptions {
+    let options = ResectPoseOptions {
         min_consensus: s.inliers.len() + 1,
         ..Default::default()
     };
-    let none = estimate_and_refine_absolute_pose(&s.cam, &s.uv, &s.points, &[], &options).unwrap();
+    let none = resect_pose(&s.cam, &s.uv, &s.points, &[], &options).unwrap();
     assert!(none.is_none());
     // The same consensus is enough one lower.
-    let at_floor = EstimateAndRefineOptions {
+    let at_floor = ResectPoseOptions {
         min_consensus: s.inliers.len(),
         ..Default::default()
     };
-    assert!(
-        estimate_and_refine_absolute_pose(&s.cam, &s.uv, &s.points, &[], &at_floor)
-            .unwrap()
-            .is_some()
-    );
+    assert!(resect_pose(&s.cam, &s.uv, &s.points, &[], &at_floor)
+        .unwrap()
+        .is_some());
 
     let init = (
         UnitQuaternion::from_scaled_axis(Vector3::new(0.2, -0.14, 0.08)),
         s.translation + Vector3::new(0.1, -0.08, 0.12),
     );
-    let out = estimate_and_refine_absolute_pose(&s.cam, &s.uv, &s.points, &[init], &options)
+    let out = resect_pose(&s.cam, &s.uv, &s.points, &[init], &options)
         .unwrap()
         .unwrap();
     let refined = refine_absolute_pose(&s.cam, &s.uv, &s.points, &init.0, &init.1, 5, 0.6, 3.0);
@@ -223,37 +215,23 @@ fn fewer_than_three_correspondences_give_no_pose() {
     let rows = &s.inliers[..2];
     let uv: Vec<[f64; 2]> = rows.iter().map(|&k| s.uv[k]).collect();
     let points: Vec<[f64; 3]> = rows.iter().map(|&k| s.points[k]).collect();
-    let out = estimate_and_refine_absolute_pose(
-        &s.cam,
-        &uv,
-        &points,
-        &[],
-        &EstimateAndRefineOptions::default(),
-    )
-    .unwrap();
+    let out = resect_pose(&s.cam, &uv, &points, &[], &ResectPoseOptions::default()).unwrap();
     assert!(out.is_none());
-    let empty = estimate_and_refine_absolute_pose(
-        &s.cam,
-        &[],
-        &[],
-        &[],
-        &EstimateAndRefineOptions::default(),
-    )
-    .unwrap();
+    let empty = resect_pose(&s.cam, &[], &[], &[], &ResectPoseOptions::default()).unwrap();
     assert!(empty.is_none());
 }
 
 #[test]
 fn bad_input_is_an_error() {
     let s = scene();
-    let options = EstimateAndRefineOptions::default();
+    let options = ResectPoseOptions::default();
     let run = |uv: &[[f64; 2]], points: &[[f64; 3]], inits: &[_]| {
-        estimate_and_refine_absolute_pose(&s.cam, uv, points, inits, &options).map(|_| ())
+        resect_pose(&s.cam, uv, points, inits, &options).map(|_| ())
     };
     let n = s.uv.len();
     assert_eq!(
         run(&s.uv[..n - 1], &s.points, &[]),
-        Err(EstimateAndRefineError::Length {
+        Err(ResectPoseError::Length {
             uv: n - 1,
             points: n
         })
@@ -262,22 +240,22 @@ fn bad_input_is_an_error() {
     uv[5][1] = f64::NAN;
     assert_eq!(
         run(&uv, &s.points, &[]),
-        Err(EstimateAndRefineError::NonFiniteObservation { index: 5 })
+        Err(ResectPoseError::NonFiniteObservation { index: 5 })
     );
     let mut points = s.points.clone();
     points[9][2] = f64::INFINITY;
     assert_eq!(
         run(&s.uv, &points, &[]),
-        Err(EstimateAndRefineError::NonFinitePoint { index: 9 })
+        Err(ResectPoseError::NonFinitePoint { index: 9 })
     );
     let good = (s.rotation, s.translation);
     let bad = (s.rotation, Vector3::new(0.0, f64::NAN, 0.0));
     assert_eq!(
         run(&s.uv, &s.points, &[good, bad]),
-        Err(EstimateAndRefineError::NonFiniteInitPose { index: 1 })
+        Err(ResectPoseError::NonFiniteInitPose { index: 1 })
     );
     assert_eq!(
-        EstimateAndRefineError::NonFinitePoint { index: 9 }.to_string(),
+        ResectPoseError::NonFinitePoint { index: 9 }.to_string(),
         "points[9] is not finite"
     );
     assert_eq!(run(&s.uv, &s.points, &[good]), Ok(()));

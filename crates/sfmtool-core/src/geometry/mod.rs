@@ -22,6 +22,7 @@ pub mod reconstruction_growth;
 pub mod relative_pose;
 pub mod reprojection;
 pub mod resect_images;
+pub mod resect_pose;
 pub mod resect_translation;
 pub mod rigid_transform;
 pub mod rot_quaternion;
@@ -32,10 +33,6 @@ pub(crate) mod simd;
 pub mod translation_averaging;
 pub mod viewing_angle;
 
-pub use absolute_pose::{
-    estimate_and_refine_absolute_pose, AbsolutePoseResection, EstimateAndRefineError,
-    EstimateAndRefineOptions,
-};
 pub use batch_resection::{resect_images_batch, BatchResection, ResectOptions};
 pub use bundle_adjust::{
     bundle_adjust, BaCameras, BaInputError, BaSchedule, BundleAdjustment, CameraRelease,
@@ -65,6 +62,7 @@ pub use resect_images::{
     ResectInPlaceError, ResectSource, ResectTotals, ResectedImages,
     DEFAULT_MAX_CLUSTER_RESIDUAL_PX, MIN_BEARINGS, MIN_OTHER_POSED_IMAGES,
 };
+pub use resect_pose::{resect_pose, PoseResection, ResectPoseError, ResectPoseOptions};
 pub use resect_translation::{resect_translation, TranslationResection};
 pub use rigid_transform::RigidTransform;
 pub use rot_quaternion::RotQuaternion;

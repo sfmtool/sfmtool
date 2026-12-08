@@ -25,8 +25,8 @@ Consumers in the tree:
   single-image resection behind batch registration (`resect_images_batch`)
   and next-best-view growth
   ([reconstruction-growth.md](reconstruction-growth.md)), and
-  `estimate_and_refine_absolute_pose` is the same code as a public function
-  (§ "Estimate, refine and score" below).
+  `resect_pose` is the same code as a public function
+  (§ "Resect a pose" below).
 - `repair_poses` in
   [pose_verification.rs](../../../crates/sfmtool-core/src/geometry/pose_verification.rs)
   calls `refine_absolute_pose` alone, starting a flagged image from the mean
@@ -192,17 +192,21 @@ if let Some(est) = estimate_absolute_pose(&bearings, &points, &options) {
 }
 ```
 
-### Estimate, refine and score
+### Resect a pose
 
-`estimate_and_refine_absolute_pose`, in
-[absolute_pose/resection.rs](../../../crates/sfmtool-core/src/geometry/absolute_pose/resection.rs)
-(re-exported from `sfmtool_core::geometry::absolute_pose` and
-`sfmtool_core::geometry`), does the composition above in one call and adds the
-score a caller gates on. It is bound as
-`sfmtool.geometry.estimate_and_refine_absolute_pose`.
+`resect_pose`, in
+[resect_pose.rs](../../../crates/sfmtool-core/src/geometry/resect_pose.rs)
+(re-exported from `sfmtool_core::geometry`), resects one image's pose against
+correspondences the caller supplies: it does the composition above in one call
+and adds the score a caller gates on. It is bound as
+`sfmtool.geometry.resect_pose` by
+[resect_pose.rs](../../../crates/sfmtool-py/src/geometry/resect_pose.rs). The
+resection of a translation alone, with the rotation known, is
+`resect_translation`
+([rotation-locked-resection.md](rotation-locked-resection.md)).
 
 ```rust
-pub struct EstimateAndRefineOptions {
+pub struct ResectPoseOptions {
     /// A RANSAC consensus smaller than this is not used.
     pub min_consensus: usize,          // default 12
     /// Seed of the RANSAC sampler.
@@ -211,27 +215,27 @@ pub struct EstimateAndRefineOptions {
     pub refine_on_consensus: bool,     // default true
 }
 
-pub struct AbsolutePoseResection {
+pub struct PoseResection {
     pub rotation: UnitQuaternion<f64>,   // world-to-camera, canonical
     pub translation: Vector3<f64>,
     pub inlier_fraction: f64,            // within 3 px, over all inputs
     pub consensus: Option<Vec<usize>>,   // RANSAC consensus rows, ascending
 }
 
-pub enum EstimateAndRefineError {
+pub enum ResectPoseError {
     Length { uv: usize, points: usize },
     NonFiniteObservation { index: usize },
     NonFinitePoint { index: usize },
     NonFiniteInitPose { index: usize },
 }
 
-pub fn estimate_and_refine_absolute_pose(
+pub fn resect_pose(
     camera: &CameraIntrinsics,
     uv: &[[f64; 2]],                     // observed pixels, one per point
     points: &[[f64; 3]],                 // world points (canonical frame)
     init_poses: &[(UnitQuaternion<f64>, Vector3<f64>)],
-    options: &EstimateAndRefineOptions,
-) -> Result<Option<AbsolutePoseResection>, EstimateAndRefineError>;
+    options: &ResectPoseOptions,
+) -> Result<Option<PoseResection>, ResectPoseError>;
 ```
 
 What it runs:
@@ -283,17 +287,17 @@ correspondences, or no consensus of `min_consensus`, with no initial pose to
 fall back on, is an image that cannot be registered yet, which a caller
 registering many images expects. `uv` and `points` of different lengths, or a
 non-finite pixel, point or initial pose, is a mistake in the call, and returns
-an `EstimateAndRefineError` before anything is computed. A caller holding
+a `ResectPoseError` before anything is computed. A caller holding
 points that are `NaN` where a track has no position leaves those rows out.
 
 ```rust
 use sfmtool_core::geometry::{
-    estimate_and_refine_absolute_pose, EstimateAndRefineOptions,
+    resect_pose, ResectPoseOptions,
 };
 
 // cam: &CameraIntrinsics, uv: &[[f64; 2]], world: &[[f64; 3]].
-let found = estimate_and_refine_absolute_pose(
-    cam, uv, world, &[], &EstimateAndRefineOptions::default(),
+let found = resect_pose(
+    cam, uv, world, &[], &ResectPoseOptions::default(),
 )?;
 if let Some(pose) = found {
     if pose.inlier_fraction >= 0.3 {
@@ -466,10 +470,10 @@ refine_absolute_pose(
 # {"quaternion_wxyz", "translation", "inlier_fraction"}
 ```
 
-`sfmtool.geometry.estimate_and_refine_absolute_pose`:
+`sfmtool.geometry.resect_pose`:
 
 ```python
-estimate_and_refine_absolute_pose(
+resect_pose(
     camera,                       # CameraIntrinsics for the observations
     uv,                           # (N, 2) observed pixels
     points,                       # (N, 3) world points (canonical frame)
@@ -487,7 +491,7 @@ estimate_and_refine_absolute_pose(
 the pose came from an initial pose. The function returns `None` when there is
 no pose. It raises `ValueError` for an array of the wrong shape, for one of
 the two initial-pose arrays without the other or of a different length, and
-for each `EstimateAndRefineError`.
+for each `ResectPoseError`.
 
 ## Testing requirements
 
@@ -515,8 +519,8 @@ for each `EstimateAndRefineError`.
   `inlier_fraction`; the trim rounds reject planted outliers a plain L2 fit
   would follow.
 
-- **Estimate, refine and score**: on a synthetic set with a quarter of the
-  pixels moved at least 60 px, `estimate_and_refine_absolute_pose` recovers
+- **Resect a pose**: on a synthetic set with a quarter of the
+  pixels moved at least 60 px, `resect_pose` recovers
   the generating pose, its consensus is exactly the unmoved rows and its
   inlier fraction their share; its result equals, bit for bit, the estimator
   and the refiner composed by hand with the same constants, for both settings
@@ -524,7 +528,7 @@ for each `EstimateAndRefineError`.
   pose without an initial pose and the refinement from the initial pose with
   one; fewer than three correspondences give no pose; each input error is
   returned. The binding gives the same consensus and inlier fraction as the
-  hand-composed binding calls, and the same pose to rounding, on a pinhole
+  hand-composed binding calls, and the same pose within 1e-10, on a pinhole
   and on a fisheye ground truth.
 
 ## Non-goals
