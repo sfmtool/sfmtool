@@ -261,7 +261,12 @@ empty-handed". Name the thing and say what it does.
   `seoul_bull_sculpture_ground_truth_v02.sfmr`, a newer version of the same
   17 images, also minimal and in metres: an `SFMTOOL_PINHOLE` camera with a
   radial B-spline and per-image focal, principal-point, B-spline and
-  rolling-shutter adjustments, and refined normals. `kerry_park` likewise holds
+  rolling-shutter adjustments, and refined normals. The two differ in scale by
+  about 12.5%: the widest camera baseline, between images 01 and 17, is
+  5.13 m in v01 and 5.77 m in v02. v02's is the more likely to be right, but
+  neither is a precise metric reference, since both scales come from GPS
+  distances to the bull and to farther objects rather than from measurements
+  on the bull itself. `kerry_park` likewise holds
   `kerry_park_ground_truth_v01.sfmr`, all 48 images with the rig, in metres
   with X east and Y north from eight GPS fixes, and its own marker. Beside it
   is `kerry_park_ground_truth_v02.sfmr`, a newer version of the same 48 images
@@ -280,24 +285,67 @@ empty-handed". Name the thing and say what it does.
   in one corner of the scene, so it is less certain than dino's. Its marker
   caps SIFT at 2000 features, as `scripts/init_dataset_seattle_backyard.sh`
   does, so its `feature_prefix_dir` differs from those of the other three.
+  Beside its ground truths, each of `seoul_bull_sculpture`, `dino_dog_toy`
+  and `seattle_backyard` holds a solve file,
+  `seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr`,
+  `dino_dog_toy_colmap_i_solve_subset_v01.sfmr` and
+  `seattle_backyard_colmap_g_solve_subset_v01.sfmr`: the pipeline's own solve
+  of the same images, **frozen as a fixed starting point** for pipelines to
+  work from. It is not an attempt at a good result: it keeps the solve's
+  defects, such as two-view tracks with a narrow baseline and points off the
+  surface, and no cleanup step is applied to it. The name gives the solver
+  and mode, `colmap_i` for `sfm solve --incremental` and `colmap_g` for `sfm
+  solve --global`, COLMAP's incremental and global mappers through pycolmap,
+  and `subset` says it keeps part of the solve's points. Each was solved in a
+  copy of the directory with the same marker, by the dataset's
+  `scripts/init_dataset_*.sh` pipeline (`sfm sift --extract`, `sfm match
+  --cluster`, `sfm match --derive-pairs`, then `sfm solve --seed 42`), and
+  written by `sfm xform SOLVE OUT --camera-model SFMTOOL_PINHOLE
+  --to-embedded-patches --prune-covered-observations --select-points
+  COUNT,min_per_image=80,order=random,seed=0 --align-to GT.sfmr --minimal
+  wspath=.`, with seoul_bull's `_v02` as its GT. No step refines a point,
+  pose, lens or normal: `--camera-model` fits an `SFMTOOL_PINHOLE` camera,
+  with no per-image adjustment, to the solve's `SIMPLE_RADIAL` one and
+  recomputes only the stored errors; `--to-embedded-patches` sets each normal
+  to the mean viewing direction and keeps the SIFT detections as keypoints;
+  `--prune-covered-observations` and `--select-points` only remove
+  observations and points, the subset keeping at least 80 observations in
+  each image, or all an image has; `--align-to` applies one similarity,
+  fitted by the points method to the subset's tracks triangulated again
+  through the GT's cameras, so the files are in the GT's frame and metres;
+  and `--minimal` drops the thumbnails. The `xform` output was then loaded and saved minimal
+  again through `clone_with_changes(world_space_unit="m")`, which declares
+  the metres and changes nothing else. The prune runs at its defaults. The
+  files hold no patch surface. seoul_bull's keeps 623 points (57 KB), dino's
+  6626 (580 KB) and seattle_backyard's 966 (94 KB). Read as they stand against
+  the GT, their camera centres are off by a median of 156 mm, 6 mm and 36 mm;
+  seoul_bull's points alignment fits its near points (a median of 46 mm off)
+  more closely than its cameras. Their median reprojection error is 0.30,
+  0.97 and 0.22 px, where that of the GTs is 0.10, 0.11 and
+  0.06 px. kerry_park has no solve file. `CONTRIBUTING.md` § "Test data"
+  gives each file's numbers and why the steps run in this order.
   The `_v01` suffix versions the reconstruction the file holds (its
   cameras, poses, points, tracks and patch frames), so a file name always
   means the same reconstruction: a correction of any of those, such as one
   found with SfM Explorer, goes into a new version (`_v02`, …) rather than
-  overwriting an earlier one, as seoul_bull's `_v02` sits beside its `_v01`.
+  overwriting an earlier one, as seoul_bull's `_v02` sits beside its `_v01`,
+  and a solve file is never corrected, so a new solve of a dataset is a new
+  version of its solve file.
   A rewrite at the current format version that changes only how the format
   stores that reconstruction or what the format derives from it or from the
   images (a version 16 normal derived from the patch frame, the image
   readings, `float16` storage) keeps the name
   (`specs/formats/format-versions.md`). The fixtures and
-  scripts still use the `_v01` files; some Python and Rust tests of camera
-  models, per-image adjustments and the viewer read seoul_bull's `_v02`, and no
-  test or script uses kerry_park's `_v02`, the dino file or the
-  seattle_backyard file. The `seoul_bull_workspace` and `kerry_park_workspace`
-  fixtures triangulate at these poses rather than solving; only the tests of a
-  solve itself use `kerry_park_solve_once` / `kerry_park_camrig_workspace`,
-  which run COLMAP in a child process so an abort is a retried attempt rather
-  than a dead pytest worker. Don't run `sfm sift` or a solve in any of these
+  scripts still use the ground truths' `_v01` files; some Python and Rust
+  tests of camera models, per-image adjustments and the viewer read
+  seoul_bull's `_v02`, a test of the grown-plane normal reads the dino ground
+  truth, `tests/test_test_data_solves.py` checks that each solve file loads in
+  place with its counts, and no other test or script uses kerry_park's `_v02`
+  or the seattle_backyard ground truth. The `seoul_bull_workspace` and
+  `kerry_park_workspace` fixtures triangulate at these poses rather than
+  solving; only the tests of a solve itself use `kerry_park_solve_once` /
+  `kerry_park_camrig_workspace`, which run COLMAP in a child process so an
+  abort is a retried attempt rather than a dead pytest worker. Don't run `sfm sift` or a solve in any of these
   four directories: the marker would put their output in `test-data`.
 - `reports/` — dated snapshots from the audit skills (`audit-hygiene`,
   `audit-specs`, `gui-bug-bash`, `suggest-next-steps`). See "Quality reports"

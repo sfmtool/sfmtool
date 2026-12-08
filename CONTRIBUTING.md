@@ -94,7 +94,12 @@ All four datasets also carry reference reconstructions, in metres:
   images; the scale comes from three GPS fixes.
 - `seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v02.sfmr` — a newer
   version of the same 17 images, with an `SFMTOOL_PINHOLE` camera, per-image
-  camera adjustments and refined normals.
+  camera adjustments and refined normals. Its scale is about 12.5% larger
+  than v01's: the widest camera baseline, between images 01 and 17, is 5.77 m
+  against v01's 5.13 m. v02's scale is the more likely to be right, but
+  neither file is a precise metric reference, since both scales come from GPS
+  distances to the bull and to farther objects rather than from measurements
+  on the bull itself.
 - `kerry_park/kerry_park_ground_truth_v01.sfmr` — all 48 images, with the
   rig; the scale and orientation come from eight GPS fixes (X east, Y north).
 - `kerry_park/kerry_park_ground_truth_v02.sfmr` — a newer version of the same
@@ -109,13 +114,114 @@ All four datasets also carry reference reconstructions, in metres:
   comes from three tape-measured distances, all on one fence panel in one
   corner of the scene, so it is less certain than the dino file's.
 
+Three of them also carry the pipeline's own solve of the same images,
+**frozen as a fixed starting point** for pipelines to work from. They are not
+an attempt at a good result: each keeps the solve's defects, such as two-view
+tracks with a narrow baseline and points off the surface, and no cleanup step
+is applied to it. Each file is named for the solver and mode that made it:
+`colmap_i` is `sfm solve --incremental` and `colmap_g` is `sfm solve --global`,
+COLMAP's incremental and global mappers, both run through pycolmap. `subset`
+says the file keeps part of the solve's points.
+
+- `seoul_bull_sculpture/seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr`:
+  all 17 images, 623 points and 1824 observations (57 KB).
+- `dino_dog_toy/dino_dog_toy_colmap_i_solve_subset_v01.sfmr`: all 85 images,
+  6626 points and 29961 observations (580 KB).
+- `seattle_backyard/seattle_backyard_colmap_g_solve_subset_v01.sfmr`: all 26
+  images, 966 points and 3971 observations (94 KB).
+
+Each was solved in a copy of its directory, with the same
+`.sfm-workspace.json`, by the pipeline its `scripts/init_dataset_*.sh` writes,
+and then written with
+
+```bash
+sfm xform SOLVE.sfmr OUTPUT.sfmr \
+  --camera-model SFMTOOL_PINHOLE \
+  --to-embedded-patches \
+  --prune-covered-observations \
+  --select-points COUNT,min_per_image=80,order=random,seed=0 \
+  --align-to GROUND_TRUTH.sfmr \
+  --minimal wspath=.
+```
+
+with `seoul_bull_sculpture_ground_truth_v02.sfmr`,
+`dino_dog_toy_ground_truth_v01.sfmr` and
+`seattle_backyard_ground_truth_v01.sfmr` as the ground truths, and 600, 6500
+and 900 as the counts. No step refines a point, a pose, the lens or a normal,
+and the files hold no patch surface:
+
+- `--camera-model SFMTOOL_PINHOLE` replaces the solve's `SIMPLE_RADIAL` camera
+  with an `SFMTOOL_PINHOLE` one fitted to it over the observed angles, with a
+  fit rms below 0.001 px. It moves no pose, point or keypoint and recomputes
+  only the stored point errors. Unlike the ground truths of seoul_bull
+  (`_v02`), dino and seattle_backyard, the files have no per-image camera
+  adjustments.
+- `--to-embedded-patches` gives each point a patch frame whose normal is the
+  mean viewing direction, and keeps the SIFT detections as keypoints.
+- `--prune-covered-observations` retires the observations that finer ones of
+  other points cover in the same image, and drops the points left with fewer
+  than two, at its defaults (a coarse observation is retired when a finer one
+  lies anywhere inside its projected patch). It retired 1051 of 4009
+  observations and dropped 322 of 1326 points on seoul_bull, 14165 of 85844
+  and 2439 of 18418 on dino, and 3729 of 14356 and 701 of 3271 on
+  seattle_backyard.
+- `--select-points` keeps a random subset of the points left, with all their
+  observations, and then tops up each image left with fewer than 80
+  observations with further points it observes, until it has 80 or has none
+  left. That adds 23, 126 and 66 points beyond the counts. In a later
+  refinement with per-image camera adjustments, an image left thin takes its
+  errors into its per-image adjustments instead of its pose. 80 lifts every
+  thin image while the subset's error and track-length quantiles stay within
+  about the spread they show between random seeds with no top-up. Every image
+  keeps at least 80 observations, except seattle_backyard's last, which keeps
+  all 69 it has after the prune.
+- `--align-to` applies one similarity transform to the points, poses and
+  normals, so the files are in their ground truth's frame and metres. The
+  similarity is fitted by the points method of `sfm align`: each side's tracks
+  are triangulated again through the other's cameras to find corresponding
+  points, and a robust fit weighted by each point's uncertainty is made to
+  them. Those triangulations only find the correspondences; the file's points
+  move by the similarity alone.
+- `--minimal` drops the thumbnails and the machine-local metadata.
+- No `xform` step sets the unit, so each output was then loaded, given
+  `clone_with_changes(world_space_unit="m")` and saved minimal again
+  (`save(path, operation="xform", tool_options=..., minimal=True,
+  workspace_path=".")`, with the step appended to the file's step list). That
+  declares the metres the alignment put the file in, and changes nothing else.
+
+The camera switch runs first so that it fits the lens over every observation.
+The alignment runs on the subset, so it is fitted to the points the file
+holds.
+
+Read as they stand against the ground truth, with no further fit:
+
+| | seoul_bull | dino | seattle_backyard |
+|---|---|---|---|
+| Point correspondences, inliers | 824, 803 | 7728, 7522 | 1222, 1222 |
+| Weighted RMS, normalised RMS | 45 mm, 1.81 | 0.9 mm, 1.89 | 25 mm, 0.39 |
+| Camera-centre error, median / max | 156 / 305 mm | 6 / 44 mm | 36 / 71 mm |
+| Rotation error, median / max | 1.34° / 1.88° | 0.86° / 1.78° | 0.79° / 1.21° |
+| Observation reprojection error, median | 0.30 px | 0.97 px | 0.22 px |
+| The ground truth's | 0.10 px | 0.11 px | 0.06 px |
+
+The points method fits the structure, weighting most the points triangulated
+most tightly. On seoul_bull, the 12 points it shares with the ground truth
+(by keypoints within 2 px in two images or more) that lie nearer their
+nearest camera than the ground truth's median point does are a median of
+46 mm from the ground truth's, while the cameras are further off. The
+similarity fitted to the camera poses instead leaves the camera centres a
+median of 66 mm off and those points 69 mm. `kerry_park` has no solve file.
+
 The `_v01` suffix is a version, so a file name always means the same content:
 a later correction, such as one found with SfM Explorer, goes into a new
-version (`_v02`, …) rather than overwriting an earlier one. The fixtures and
-scripts still use the `_v01` files; some Python and Rust tests of camera
-models, per-image adjustments and the viewer read seoul_bull's `_v02`, and no
-test or script uses kerry_park's `_v02`, the dino file or the seattle_backyard
-file.
+version (`_v02`, …) rather than overwriting an earlier one, and a new solve of
+a dataset is a new version of its solve file. The fixtures and scripts still
+use the ground truths' `_v01` files; some Python and Rust tests of camera
+models, per-image adjustments and the viewer read seoul_bull's `_v02`, a test
+of the grown-plane normal reads the dino ground truth,
+`tests/test_test_data_solves.py` checks that each solve file loads in place
+with its counts, and no other test or script uses kerry_park's `_v02` or the
+seattle_backyard ground truth.
 
 Each directory has a `.sfm-workspace.json`, so the file opens in place:
 
@@ -126,6 +232,9 @@ pixi run gui -- test-data/images/kerry_park/kerry_park_ground_truth_v01.sfmr
 pixi run gui -- test-data/images/kerry_park/kerry_park_ground_truth_v02.sfmr
 pixi run gui -- test-data/images/dino_dog_toy/dino_dog_toy_ground_truth_v01.sfmr
 pixi run gui -- test-data/images/seattle_backyard/seattle_backyard_ground_truth_v01.sfmr
+pixi run gui -- test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr
+pixi run gui -- test-data/images/dino_dog_toy/dino_dog_toy_colmap_i_solve_subset_v01.sfmr
+pixi run gui -- test-data/images/seattle_backyard/seattle_backyard_colmap_g_solve_subset_v01.sfmr
 ```
 
 They are minimal files with embedded patches and need no `.sift` files. The
