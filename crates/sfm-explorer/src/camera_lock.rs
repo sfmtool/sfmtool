@@ -415,6 +415,53 @@ pub(crate) fn exit_implicitly_on_recon_step(
     stepping.then(|| exit_implicitly(viewer, state)).flatten()
 }
 
+/// End a held lock when a selection since the last call named another node
+/// than the held camera's, which is a step away from the camera in hand.
+///
+/// Every selection setter records the node it names in
+/// [`AppState::last_selected_node`], so this one check covers every way of
+/// selecting: a row or a frustum, a point, a Bench row, a focused item,
+/// an MCP selection. The record is taken whether or not a lock is held, so a
+/// selection made before a lock was entered never ends it. Called after the
+/// MCP drain and after the pick read-back; a click does not move the viewport,
+/// so the commit reads the pose the hand left.
+pub(crate) fn exit_implicitly_on_selection(
+    viewer: &mut Viewer3D,
+    state: &mut AppState,
+) -> Option<crate::scene::ReconId> {
+    let selected = state.last_selected_node.take()?;
+    let lock = viewer.camera_lock.as_ref()?;
+    if lock.image.recon == selected {
+        return None;
+    }
+    exit_implicitly(viewer, state)
+}
+
+/// End a held lock when `Z` is about to look through another selected image
+/// than the camera in hand, as double-clicking another frustum does.
+///
+/// `Z` on the held camera's own image is refused by the viewport instead
+/// ([`crate::viewer_3d::LOOK_LOCK_REFUSAL`]): it would ease the viewport back
+/// onto the stored pose and drop the move, which is `Escape`'s to do. Called
+/// before the viewport reads its keys, so the commit reads the pose the
+/// viewport is still holding, under the same keyboard arbitration.
+pub(crate) fn exit_implicitly_on_look_through_key(
+    ui: &egui::Ui,
+    viewer: &mut Viewer3D,
+    state: &mut AppState,
+) -> Option<crate::scene::ReconId> {
+    let lock = viewer.camera_lock.as_ref()?;
+    // The image `Z` looks through: the one selected in the node the viewport
+    // is showing, as `Viewer3D::handle_keyboard` reads it.
+    let image = state
+        .selected_image
+        .filter(|image| Some(image.recon) == state.selected_recon)?;
+    if image == lock.image || !ui.input(|i| i.key_pressed(egui::Key::Z)) {
+        return None;
+    }
+    exit_implicitly(viewer, state)
+}
+
 /// Put the viewport back at the pose the version now at the cursor holds.
 ///
 /// A move of the history cursor -- an undo, a redo, a jump -- can change the

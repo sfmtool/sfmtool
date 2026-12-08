@@ -71,6 +71,13 @@ const TURN_INTO_FRACTION: f64 = 0.5;
 pub(crate) const FIT_LOCK_REFUSAL: &str =
     "Zoom to Fit is refused while a camera is being moved; M or Enter commits, Esc cancels.";
 
+/// The status line of a `Z` refused because the image it would look through is
+/// the camera held for Move Camera: looking through it again would ease the
+/// viewport back onto the stored pose and drop the move, which is `Escape`'s
+/// to do. In the words `Home`'s refusal uses.
+pub(crate) const LOOK_LOCK_REFUSAL: &str =
+    "Z is refused while a camera is being moved; M or Enter commits, Esc cancels.";
+
 /// Where a transition ends: position, orientation, orbit distance, and the
 /// image it enters camera view through ([`Viewer3D::transition_end`]).
 #[cfg(test)]

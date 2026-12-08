@@ -1484,6 +1484,12 @@ selections:
   `clear_selection` keep it focused ([track-view.md](track-view.md)
   § "Transitions"). An agent that selects points while working on a track names
   the track on every bench call, which the bench tools allow.
+- While a camera is held for Move Camera, `select_reconstruction`,
+  `select_camera_image`, `select_camera_intrinsics`, `select_point` or
+  `select_measurement` naming another reconstruction than the held camera's
+  ends the lock after the drain, as a commit when the camera has been moved and
+  silently otherwise, as the same selection made by hand does
+  ([edits/move-camera.md](edits/move-camera.md)).
 
 The joint states are reached by composing calls. A camera image and a point can
 be selected together when they belong to one reconstruction:

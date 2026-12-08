@@ -3477,3 +3477,50 @@ fn save_patch_is_live_on_a_point_with_a_patch_frame_and_greyed_without_one() {
     click_entry(&mut viewer, &ctx, &mut state, pick, None, SAVE_PATCH_LABEL);
     assert_eq!(viewer.point_menu, None, "a greyed entry asked for the save");
 }
+
+/// `Z` with the image held for Move Camera selected is refused, as `Home` and
+/// Zoom to Fit are: looking through the image again would ease the viewport
+/// back onto the stored pose and drop the move with no word, which is
+/// `Escape`'s to do. The viewport stays at the pending pose, in camera view,
+/// with the camera in hand.
+#[test]
+fn z_on_the_held_camera_is_refused_and_keeps_the_move() {
+    let (mut viewer, ctx, mut state) = settled();
+    let id = state.selected_recon.expect("a selected reconstruction");
+    let image = crate::scene::ImageRef::new(id, 3);
+    state.select_image(Some(image));
+    viewer.jump_to_camera_view(image, &state.scene[0]);
+    crate::camera_lock::enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    viewer.camera.nodal_pan(45.0, 10.0);
+    let position = viewer.camera.camera.position;
+    let orientation = viewer.camera.camera.orientation;
+
+    let z = egui::Event::Key {
+        key: egui::Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    run_frame(
+        &mut viewer,
+        &ctx,
+        &mut state,
+        vec![z],
+        OVER_A_POINT,
+        None,
+        None,
+    );
+
+    assert!(viewer.camera_lock.is_some(), "the held camera was let go");
+    assert!(viewer.camera_view.is_some(), "Z left camera view");
+    assert!(
+        viewer.transition_end().is_none(),
+        "a transition was started"
+    );
+    assert_eq!(viewer.camera.camera.position, position);
+    assert_eq!(viewer.camera.camera.orientation, orientation);
+    let newest = state.action_log.entries().last().expect("a log entry");
+    assert!(newest.failed, "{}", newest.text);
+    assert_eq!(newest.text, super::LOOK_LOCK_REFUSAL);
+}

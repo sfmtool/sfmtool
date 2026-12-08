@@ -517,6 +517,129 @@ fn stepping_to_the_next_image_commits_first() {
     assert_eq!(state.scene[0].history.versions().len(), 2);
 }
 
+/// `Z` with another image of the node selected looks through it, which is a
+/// step away from the camera in hand, as double-clicking its frustum is: the
+/// lock is committed first. `Z` with the held image selected is left to the
+/// viewport, which refuses it.
+#[test]
+fn z_on_another_image_commits_the_held_camera_first() {
+    let press_z = |viewer: &mut Viewer3D, state: &mut AppState| {
+        let ctx = eframe::egui::Context::default();
+        let input = eframe::egui::RawInput {
+            events: vec![eframe::egui::Event::Key {
+                key: eframe::egui::Key::Z,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: eframe::egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let mut moved = None;
+        crate::test_support::run_frame_headless(&ctx, input, |ui| {
+            moved = exit_implicitly_on_look_through_key(ui, viewer, state);
+        });
+        moved
+    };
+    let (mut state, mut viewer, id) = plain();
+    enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    viewer.camera.nodal_pan(45.0, 10.0);
+
+    assert_eq!(press_z(&mut viewer, &mut state), None);
+    assert!(
+        viewer.camera_lock.is_some(),
+        "Z on the held image let the camera go"
+    );
+
+    state.select_image(Some(ImageRef::new(id, IMAGE + 1)));
+    assert_eq!(press_z(&mut viewer, &mut state), Some(id));
+    assert!(viewer.camera_lock.is_none());
+    assert_eq!(state.scene[0].history.versions().len(), 2);
+}
+
+// ── Selecting another node ──────────────────────────────────────────────
+
+/// Two nodes: [`plain`]'s, looking through [`IMAGE`], and a second one after
+/// it, with the record of the selections the setup made already taken, as
+/// the frame before would have taken it.
+fn two_nodes() -> (AppState, Viewer3D, ReconId, ReconId) {
+    let (mut state, mut viewer, a) = plain();
+    let b = state.append_node(SceneNode::demo(SfmrReconstruction::demo(64)));
+    state.select_image(Some(ImageRef::new(a, IMAGE)));
+    assert_eq!(exit_implicitly_on_selection(&mut viewer, &mut state), None);
+    (state, viewer, a, b)
+}
+
+/// Selecting anything in another node than the held camera's commits the
+/// move, whichever setter the selection went through: an image (a Scene tree
+/// image row, a frustum), a camera (a camera row) or a point (a dot in the 3D
+/// view).
+#[test]
+fn selecting_in_another_node_commits_the_held_camera() {
+    type Select = fn(&mut AppState, ReconId);
+    let selections: [(&str, Select); 3] = [
+        ("an image", |state, b| {
+            state.click_image(ImageRef::new(b, 0), None, crate::click::Click::Select)
+        }),
+        ("a camera", |state, b| {
+            state.click_camera(
+                crate::scene::CameraRef::new(b, 0),
+                crate::click::Click::Select,
+            )
+        }),
+        ("a point", |state, b| {
+            state.click_point(PointRef::new(b, 0), crate::click::Click::Select)
+        }),
+    ];
+    for (what, select) in selections {
+        let (mut state, mut viewer, a, b) = two_nodes();
+        enter(&mut viewer, &mut state).expect("camera view of a posed image");
+        viewer.camera.nodal_pan(45.0, 10.0);
+
+        select(&mut state, b);
+        assert_eq!(
+            exit_implicitly_on_selection(&mut viewer, &mut state),
+            Some(a),
+            "selecting {what} in another node did not commit the move"
+        );
+        assert!(viewer.camera_lock.is_none(), "{what}: the lock is held");
+        assert_eq!(state.scene[0].history.versions().len(), 2, "{what}");
+        assert_eq!(state.scene[1].history.versions().len(), 1, "{what}");
+    }
+}
+
+/// A selection in the held camera's own node keeps the lock, and so does a
+/// selection made before the lock was entered: the rule is about stepping
+/// away, not about where the selection already stood.
+#[test]
+fn a_selection_in_the_held_node_or_before_the_lock_keeps_it() {
+    let (mut state, mut viewer, a, b) = two_nodes();
+    enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    viewer.camera.nodal_pan(45.0, 10.0);
+    state.click_image(
+        ImageRef::new(a, IMAGE + 1),
+        None,
+        crate::click::Click::Select,
+    );
+    assert_eq!(exit_implicitly_on_selection(&mut viewer, &mut state), None);
+    assert!(
+        viewer.camera_lock.is_some(),
+        "a same-node selection ended it"
+    );
+
+    // The other node selected while the viewport still looks through this
+    // one, and that frame's record taken before the lock is entered.
+    cancel(&mut viewer, &mut state);
+    state.select_recon(b);
+    assert_eq!(exit_implicitly_on_selection(&mut viewer, &mut state), None);
+    enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    assert_eq!(exit_implicitly_on_selection(&mut viewer, &mut state), None);
+    assert!(
+        viewer.camera_lock.is_some(),
+        "a selection made before the lock ended it"
+    );
+}
+
 // ── The highlight, and the photograph ───────────────────────────────────
 
 #[test]

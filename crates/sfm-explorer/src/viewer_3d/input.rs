@@ -798,8 +798,16 @@ impl Viewer3D {
             let current_time = i.time;
             if i.key_pressed(egui::Key::Z) {
                 if let Some(image) = selected_image.filter(|s| s.recon == recon_id) {
-                    // Z with frustum selected = view through camera
-                    self.enter_camera_view(image, node, current_time, log);
+                    // Z with frustum selected = view through camera. A camera
+                    // in hand is refused rather than looked through again:
+                    // another image's `Z` has already ended the lock by now
+                    // (`camera_lock::exit_implicitly_on_look_through_key`), so
+                    // one still held is the image's own.
+                    if self.camera_lock.is_some() {
+                        log.fail(Kind::View, super::LOOK_LOCK_REFUSAL);
+                    } else {
+                        self.enter_camera_view(image, node, current_time, log);
+                    }
                 } else {
                     // Z with no selection = zoom to fit, on where the node is
                     // drawn rather than on its native coordinates.
