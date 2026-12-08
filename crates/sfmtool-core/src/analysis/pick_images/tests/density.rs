@@ -161,22 +161,31 @@ fn assert_base_target_only(walk: &SequenceReport) {
 }
 
 /// The panning capture with no camera, its walk shared by the tests that
-/// compare with it.
+/// compare with it. Eighty frames: the walk without a camera chooses ten
+/// of them, and the walk with its camera over twenty, walked past its
+/// first step at a gain above 1.
 pub(super) fn panning() -> &'static (Synth, Run) {
     static PANNING: OnceLock<(Synth, Run)> = OnceLock::new();
     PANNING.get_or_init(|| {
-        let synth = Synth::panning(41, 120);
+        let synth = Synth::panning(41, 80);
         let run = run_camera(&synth, None, &options());
         (synth, run)
     })
 }
 
+/// The walk of the panning capture with its camera at the frames' size and
+/// [`options`], shared by the tests that read it or compare with it.
+pub(super) fn panning_at_size() -> &'static Run {
+    static AT_SIZE: OnceLock<Run> = OnceLock::new();
+    AT_SIZE.get_or_init(|| run_camera(&panning().0, Some(camera(1.0)), &options()))
+}
+
 #[test]
 fn a_near_foreground_shortens_the_steps_by_the_gain_of_the_last_three() {
-    let (synth, off) = panning();
-    let on = run_camera(synth, Some(camera(1.0)), &options());
-    assert_read_is_asked(&on);
-    assert_splits_are_those_of_a_second_match(&on, &options(), &camera(1.0));
+    let (_, off) = panning();
+    let on = panning_at_size();
+    assert_read_is_asked(on);
+    assert_splits_are_those_of_a_second_match(on, &options(), &camera(1.0));
     let walk = on.walk(0);
     assert_eq!(walk.density_term, DensityTerm::On { focal_px: FOCAL });
     let base = options().target_step_percent;
@@ -267,14 +276,27 @@ fn a_near_foreground_shortens_the_steps_by_the_gain_of_the_last_three() {
             let expected: Vec<usize> = std::iter::once(step.to)
                 .chain(matched_for_measure)
                 .collect();
-            assert_eq!(tries(&on, step.from), expected, "step {k}");
+            assert_eq!(tries(on, step.from), expected, "step {k}");
         }
     }
-    // The near foreground reads as one: past the first steps the gain is at
-    // its maximum, and the walk takes far more frames than without the term.
-    // Near the end of the capture a step of three frames has a parallax P90
-    // just under the 0.2° its measure needs, so the last step may be walked
-    // with two such measures of the last three, and a gain of 1.
+    // The capture exercises each kind of step the loop checks: a step in the
+    // band after the first, whose first try is checked, and steps measured
+    // from themselves and from a reference pair.
+    assert!(walk.steps[1..].iter().any(|s| s.kind == StepKind::InBand));
+    let pairs = |keep: fn(&DensityPair) -> bool| {
+        walk.steps
+            .iter()
+            .filter(|s| s.density.measured_pair.as_ref().is_some_and(keep))
+            .count()
+    };
+    assert!(pairs(|p| matches!(p, DensityPair::Step { .. })) > 0);
+    assert!(pairs(|p| matches!(p, DensityPair::Reference { .. })) > 0);
+    // The near foreground reads as one: past the first step the gain is
+    // above 1, and the walk takes far more frames than without the term.
+    // The last step is left out: near the end of a capture a step of three
+    // frames can have a parallax P90 just under the 0.2° its measure needs,
+    // and be walked with two such measures of the last three, and a gain of
+    // 1.
     assert_eq!(walk.steps[0].density.gain, 1.0);
     assert!(
         walk.steps[0].density.measure > 7.5,
@@ -351,9 +373,9 @@ fn a_camera_of_another_size_is_scaled_and_one_of_another_shape_turns_the_term_of
     let (synth, _) = panning();
     // Twice the frames' size: scaled to them, the walk is the one at their
     // size, measured with the same camera.
-    let at_size = run_camera(synth, Some(camera(1.0)), &options());
+    let at_size = panning_at_size();
     let double = run_camera(synth, Some(camera(2.0)), &options());
-    assert_eq!(decisions(&double), decisions(&at_size));
+    assert_eq!(decisions(&double), decisions(at_size));
     // Another aspect: off, saying why, and walked as without a camera.
     let mut tall = camera(1.0);
     (tall.width, tall.height) = (HEIGHT, WIDTH);
@@ -411,24 +433,51 @@ fn near_fading(frames: usize, steady: usize) -> Synth {
 
 #[test]
 fn the_gain_a_walk_settles_at_does_not_depend_on_where_it_starts() {
-    // From the first frame the steady stretch raises the gain; from frame 40
+    // From the first frame the steady stretch raises the gain; from frame 30
     // the walk starts in the stretch whose long steps read no near
     // foreground. Measuring a pair of the reference step's length, both
     // walks find the near foreground there and shorten their steps.
-    let synth = near_fading(100, 30);
-    let gains_past = |offset: usize, frame: usize| -> Vec<f64> {
+    let (steady, later, past) = (20, 30, 45);
+    let synth = near_fading(80, steady);
+    let steps_from = |offset: usize| -> Vec<WalkStep> {
         let mut part = synth.clone();
         part.shots.drain(..offset);
         let run = run_camera(&part, Some(camera(1.0)), &options());
         run.walk(0)
             .steps
             .iter()
-            .filter(|s| s.from + offset >= frame)
-            .map(|s| s.density.gain)
+            .map(|s| WalkStep {
+                from: s.from + offset,
+                to: s.to + offset,
+                ..s.clone()
+            })
             .collect()
     };
-    for offset in [0, 40] {
-        let gains = gains_past(offset, 60);
+    let from_first = steps_from(0);
+    let from_later = steps_from(later);
+    // The steady stretch raises the gain of the walk from the first frame.
+    assert!(
+        from_first
+            .iter()
+            .any(|s| s.from < steady && s.density.gain > 2.0),
+        "{from_first:?}"
+    );
+    // The walk from the later frame takes its first step at the base
+    // target, beyond the reference step, so its measure is read from a
+    // reference pair, which finds the near foreground: a measure above 5
+    // walks the next step at a gain above 2.
+    let first = &from_later[0].density;
+    assert!(
+        matches!(first.measured_pair, Some(DensityPair::Reference { .. })),
+        "{first:?}"
+    );
+    assert!(first.measure > 5.0, "{first:?}");
+    for (offset, steps) in [(0, &from_first), (later, &from_later)] {
+        let gains: Vec<f64> = steps
+            .iter()
+            .filter(|s| s.from >= past)
+            .map(|s| s.density.gain)
+            .collect();
         assert!(gains.iter().all(|&g| g > 2.0), "from {offset}: {gains:?}");
         assert!(gains.len() >= 10, "from {offset}: {gains:?}");
     }
