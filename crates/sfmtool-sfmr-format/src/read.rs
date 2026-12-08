@@ -938,11 +938,9 @@ fn read_points_section(
         .file_names()
         .map(|n| n.map(|n| n.into_owned()))
         .collect::<Result<_, _>>()?;
-    if let Some(e) = crate::patch_normals::normals_entries_error(
-        point_count,
-        underived,
-        names.iter().map(String::as_str),
-    ) {
+    if let Some(e) =
+        crate::patch_normals::normals_entries_error(underived, names.iter().map(String::as_str))
+    {
         return Err(SfmrError::InvalidFormat(e));
     }
     if surface_keys.flagged {

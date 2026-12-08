@@ -1001,11 +1001,9 @@ fn verify_points3d_section<R: Read + Seek>(
     };
     if derives_normals && underived.is_none() {
         // Reported above.
-    } else if let Some(e) = crate::patch_normals::normals_entries_error(
-        point_count,
-        underived,
-        names.iter().map(String::as_str),
-    ) {
+    } else if let Some(e) =
+        crate::patch_normals::normals_entries_error(underived, names.iter().map(String::as_str))
+    {
         errors.push(e);
     } else if let Some(k) = underived.filter(|&k| k > 0) {
         let raw = read_zst_entry(archive, &entries::points3d_underived_normals(k))?;

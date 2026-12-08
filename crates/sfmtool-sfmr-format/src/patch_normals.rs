@@ -19,6 +19,9 @@
 /// The prefix of the `points3d/underived_normals_xyz` entry, whatever its K.
 pub(crate) const UNDERIVED_NORMALS_PREFIX: &str = "points3d/underived_normals_xyz.";
 
+/// The prefix of the full `points3d/normals_xyz` column, whatever its count.
+const FULL_NORMALS_PREFIX: &str = "points3d/normals_xyz.";
+
 /// Why the normals entries of a file are refused, or `None` where they are
 /// the ones its flags call for.
 ///
@@ -26,10 +29,9 @@ pub(crate) const UNDERIVED_NORMALS_PREFIX: &str = "points3d/underived_normals_xy
 /// for a file with both `has_normals` and `has_uv_frames`, `K` its finite points whose normal the frame does not
 /// give, and `None` for any other file. Such a file stores
 /// `points3d/underived_normals_xyz.{K}.3.float32.zst` exactly when `K > 0`
-/// and no full `points3d/normals_xyz` column; any other file stores no
+/// and no full `points3d/normals_xyz` column of any count; any other file stores no
 /// underived entry. The reader and the verifier both ask this.
 pub(crate) fn normals_entries_error<'a>(
-    point_count: usize,
     underived_count: Option<usize>,
     names: impl IntoIterator<Item = &'a str>,
 ) -> Option<String> {
@@ -47,8 +49,9 @@ pub(crate) fn normals_entries_error<'a>(
             )
         });
     };
-    let full = crate::entries::points3d_normals(point_count);
-    if names.contains(&full.as_str()) {
+    // A full column of any count, so that one named for another point count
+    // is not left outside every hash.
+    if let Some(full) = names.iter().find(|n| n.starts_with(FULL_NORMALS_PREFIX)) {
         return Some(format!(
             "a file with the patch frame stores the normals its frame does \
              not give in points3d/underived_normals_xyz, and this one holds the full column \
