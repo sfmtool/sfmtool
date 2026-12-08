@@ -191,7 +191,9 @@ ignores, so the selected point stays.
 > selected point; a Ctrl-click there changes nothing. G1 in
 > `interaction-rules.md` names those places, and `multi-panel-image-browser.md`
 > § "Selection input" says what an Image Detail click does to the point (its
-> "display-only" line now points there, which resolves finding 4). Test `a_click_on_nothing_a_click_selects_clears_the_selected_point`,
+> "display-only" line now points there, which resolves finding 4). Tests
+> `a_click_on_nothing_a_click_selects_clears_the_selected_point` and
+> `a_click_on_a_bench_mark_off_the_handles_selects_its_row_and_clears_no_point`,
 > branch `fix-1207b-06-empty-photo-click-clears-point`._
 
 ### 15. A right-click on a feature selects nothing
