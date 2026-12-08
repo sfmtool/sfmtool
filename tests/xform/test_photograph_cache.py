@@ -20,12 +20,15 @@ from ..conftest import SEOUL_BULL_POINT_STEP, every_nth_point
 
 # Every step that reads photographs, each with work to do: the conversion
 # reads none and stores no bitmaps, which the second step renders, and the
-# localizer drops the bitmaps the last step renders again.
+# localizer drops the bitmaps the last step renders again. The normals are
+# refined with the grown plane, the cheapest step: the transform reads the
+# photographs the same way whichever step it runs.
 _STEPS = [
     "--to-embedded-patches",
     "--add-patch-bitmaps",
     "resolution=16",
     "--refine-normals",
+    "method=grown_plane",
     "--localize-keypoints",
     "resolution=16",
     "--refine-keypoints",

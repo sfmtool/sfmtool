@@ -230,7 +230,10 @@ class _SolveStrips:
             recon = recon.to_embedded_patches(extent_value=self.extent_factor)
         images = self.photographs()
         refined, report = refine_normals(
-            recon, images, point_indexes=[int(p) for p in point_ids]
+            recon,
+            images,
+            method="grown_plane",
+            point_indexes=[int(p) for p in point_ids],
         )
         changed = [
             int(point["index"])

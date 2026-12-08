@@ -271,10 +271,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "refine_all_normals",
             description: "Turn the patch of every finite 3D point of one reconstruction to its \
-                          grown-plane normal (method grown_plane, the default), its \
-                          pairwise-flow normal (method pairwise_flow) or its masked-plane \
-                          normal (method masked_plane), as Track View's Grown Plane Normal, \
-                          Pairwise Flow Normal or Masked Plane Normal followed by Commit does for one \
+                          masked-plane normal (method masked_plane, the default), its \
+                          grown-plane normal (method grown_plane) or its pairwise-flow \
+                          normal (method pairwise_flow), as Track View's Masked Plane Normal, \
+                          Grown Plane Normal or Pairwise Flow Normal followed by Commit does for one \
                           track with every observation kept, at the options those entries run. \
                           The grown-plane normal fits one plane to the photographs and turns the \
                           patch to it whenever a view joined unless the turn is large on weak \
@@ -328,7 +328,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                         "enum": ["grown_plane", "pairwise_flow", "masked_plane"],
                         "description": "The normal step each point gets, in \
                                         fit_bench_track_normal's words for it. Default \
-                                        grown_plane.",
+                                        masked_plane.",
                     }),
                 )],
                 &[("reconstruction_label", edited_label_schema())],

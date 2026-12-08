@@ -118,8 +118,8 @@ def positions_are_translated(
 def seoul_bull_normals_refined(seoul_bull_workspace_once: Path):
     """Every eighth point of the seoul_bull workspace (``SEOUL_BULL_POINT_STEP``)
     and point 1, converted to ``embedded_patches`` (mean-viewing normals, no
-    bitmaps), and ``RefineNormalsTransform()``'s output on it, built once for
-    the tests that only read them. Read them; do not modify them or their
+    bitmaps), and ``RefineNormalsTransform()``'s output on it, the
+    masked-plane normal's, built once for the tests that only read them. Read them; do not modify them or their
     source workspace.
 
     Point 1, row 1 of the subset, is made a point at infinity in the direction

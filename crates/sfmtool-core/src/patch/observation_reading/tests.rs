@@ -333,7 +333,9 @@ fn a_measured_point_is_read_through_its_surface_and_no_other_row_changes() {
 /// unmeasured surface, stores what the run without a surface stores.
 #[test]
 fn refine_normals_stores_a_measured_point_it_turns_as_its_flat_square() {
-    use crate::bench::{refine_normals, RefineNormalsOptions};
+    use crate::bench::{
+        refine_normals, GrownPlaneNormalOptions, RefineNormalsOptions, RefineNormalsStep,
+    };
     use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
     use crate::patch::stored_bitmap::{render_patch_cloud_bitmaps, UnreferencedPoints};
 
@@ -349,7 +351,7 @@ fn refine_normals_stores_a_measured_point_it_turns_as_its_flat_square() {
     plain.point_set.observation_readings = Some(read(&plain, &photographs));
     let options = RefineNormalsOptions {
         point_indexes: Some(vec![p as u32, q as u32]),
-        ..Default::default()
+        step: RefineNormalsStep::GrownPlane(GrownPlaneNormalOptions::default()),
     };
     let run = |recon: &SfmrReconstruction| {
         refine_normals(recon, &views, test_pool(), &options, &Progress::none()).unwrap()

@@ -276,7 +276,7 @@ def test_a_measured_points_readings_follow_its_surface_and_its_bits(
     # ``--refine-normals`` with the grown plane measures no surface, so each
     # measured point it answers for comes back unmeasured, its bitmap the flat
     # square's, whose centre carries colour.
-    turned = RefineNormalsTransform().apply(surfaced)
+    turned = RefineNormalsTransform("grown_plane").apply(surfaced)
     status = np.asarray(turned.patch_surface_status)
     for q in centre_unseen:
         assert status[q] == 0

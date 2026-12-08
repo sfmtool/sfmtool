@@ -38,14 +38,14 @@ mod tests;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RefineAllNormalsStep {
     /// *Grown Plane*: the grown-plane normal at the options Track View's
-    /// *Grown Plane Normal* runs. The wire's default.
+    /// *Grown Plane Normal* runs.
     GrownPlane,
     /// *Pairwise Flow*: the pairwise-flow normal at the options Track View's
     /// *Pairwise Flow Normal* runs, seconds per point.
     PairwiseFlow,
     /// *Masked Plane*: the masked-plane normal at the options Track View's
     /// *Masked Plane Normal* runs, each point with no per-cell state, a few
-    /// tenths of a second per point.
+    /// tenths of a second per point. The wire's default.
     MaskedPlane,
 }
 

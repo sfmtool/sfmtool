@@ -599,7 +599,7 @@ its nature — a `w = 0` patch is first-class throughout:
   infinity rows (`w = 0`) so this survives a save/load round-trip.
 - **Normal refinement leaves infinity-point frames untouched.** A point at
   infinity has a *fixed* outward normal (`normalize(-d)`), so there is nothing to
-  refine: the grown-plane normal refinement (`bench::refine_normals`) reports
+  refine: the normal refinement (`bench::refine_normals`) reports
   such a point `AtInfinity` and keeps its frame ([refine-normals.md](../bench/refine-normals.md)).
 - **View selection** handles them: the cheirality gate (`is_in_front`) and
   front-facing test use the homogeneous direction (a `w = 0` patch is always
@@ -663,9 +663,10 @@ bitmaps are attached separately via
 `recon.clone_with_changes(patch_bitmaps=<(N, R, R, 4) uint8>)` (the frame must be
 present, so pass `patches=` in the same call unless one is already attached);
 `PatchCloud.render_bitmaps` and `PatchCloud.refine_keypoints(render_bitmaps=True)`
-render them. The commands that turn patch normals (`sfm embed-patches`, `sfm
-xform --refine-normals`, `inspect --strips` and `compare --strips`) run the
-grown-plane normal, `sfmtool.bench.refine_normals`, which returns a new
+render them. The commands that turn patch normals run
+`sfmtool.bench.refine_normals`, `sfm xform --refine-normals` with the
+masked-plane normal by default and `sfm embed-patches`, `inspect --strips` and
+`compare --strips` with the grown-plane normal; it returns a new
 reconstruction carrying the turned frames
 ([refine-normals.md](../bench/refine-normals.md)).
 

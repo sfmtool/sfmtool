@@ -38,11 +38,11 @@ from ..conftest import SEOUL_BULL_GROUND_TRUTH, SEOUL_BULL_POINT_STEP, every_nth
 
 
 @pytest.mark.parametrize("param", ["", ",", " , "])
-def test_parse_without_keys_is_the_grown_plane(param):
+def test_parse_without_keys_is_the_masked_plane(param):
     transform = parse_refine_normals_params(param)
     assert isinstance(transform, RefineNormalsTransform)
-    assert transform.method == "grown_plane"
-    assert transform.description() == "Refine normals (grown plane)"
+    assert transform.method == "masked_plane"
+    assert transform.description() == "Refine normals (masked plane)"
 
 
 @pytest.mark.parametrize("method", ["grown_plane", "pairwise_flow", "masked_plane"])
@@ -61,7 +61,7 @@ def test_unknown_method_is_a_usage_error(value):
     with pytest.raises(click.UsageError) as raised:
         parse_refine_normals_params(f"method={value}")
     message = str(raised.value)
-    assert f"'{value}' is not grown_plane, pairwise_flow or masked_plane" in message
+    assert f"'{value}' is not masked_plane, grown_plane or pairwise_flow" in message
 
 
 @pytest.mark.parametrize(
@@ -96,6 +96,7 @@ def test_any_other_key_is_a_usage_error_naming_the_change(param):
     # The message quotes the other keys, and not the method.
     other = param.removeprefix("method=pairwise_flow,")
     assert f"was given '{other}'." in message
+    assert "masked-plane normal" in message
     assert "grown-plane normal" in message
     assert "pairwise-flow normal" in message
     assert "--add-patch-bitmaps" in message
@@ -134,7 +135,7 @@ def test_cli_unknown_method_is_rejected_before_loading(seoul_bull_workspace):
     )
     assert result.exit_code == 2
     assert (
-        "'pairwise-flow' is not grown_plane, pairwise_flow or masked_plane"
+        "'pairwise-flow' is not masked_plane, grown_plane or pairwise_flow"
         in result.output
     )
     assert "Loading reconstruction" not in result.output
@@ -306,8 +307,8 @@ def test_masked_plane_summary_reports_its_own_outcomes():
 def ground_truth_refined():
     """Every eighth point of the seoul_bull ground truth
     (``SEOUL_BULL_POINT_STEP``; embedded patches, 35 points, 3 of them at
-    infinity), read in place and never written, the transform's output and
-    what the run printed. The transform refines each point on its own, so
+    infinity), read in place and never written, the transform's output with
+    the grown-plane normal, the cheapest step, and what the run printed. The transform refines each point on its own, so
     the sample's points get the answers a run over all 280 gives them, at
     about an eighth of the cost."""
     recon = every_nth_point(
@@ -315,7 +316,7 @@ def ground_truth_refined():
     )
     printed = io.StringIO()
     with redirect_stdout(printed):
-        out = RefineNormalsTransform().apply(recon)
+        out = RefineNormalsTransform("grown_plane").apply(recon)
     return recon, out, printed.getvalue()
 
 
@@ -391,7 +392,7 @@ def test_pairwise_flow_turns_finite_normals_and_skips_infinity(capsys):
 
     out = RefineNormalsTransform("pairwise_flow").apply(recon)
     printed = capsys.readouterr().out
-    grown = RefineNormalsTransform().apply(recon)
+    grown = RefineNormalsTransform("grown_plane").apply(recon)
 
     assert "Refining the normals of 2 points across 17 images" in printed
     assert "  Turned 1 of 1 normals" in printed
@@ -456,9 +457,9 @@ def test_missing_image_is_hard_error(seoul_bull_workspace):
 
 
 def test_cli_refine_normals(seoul_bull_workspace):
-    """``--to-embedded-patches --refine-normals`` writes turned normals. It
-    reads every eighth point of the workspace's reconstruction, saved beside
-    it."""
+    """``--to-embedded-patches --refine-normals`` writes turned normals with
+    the masked-plane normal, the default, and prints its summary. It reads
+    every eighth point of the workspace's reconstruction, saved beside it."""
     input_sfmr = seoul_bull_workspace.with_name("subset.sfmr")
     every_nth_point(
         SfmrReconstruction.load(seoul_bull_workspace), SEOUL_BULL_POINT_STEP
@@ -475,7 +476,9 @@ def test_cli_refine_normals(seoul_bull_workspace):
         ],
     )
     assert result.exit_code == 0, result.output
-    assert "mean agreement" in result.output
+    assert "Refine normals (masked plane)" in result.output
+    assert "with no plane found" in result.output
+    assert "mean agreement" not in result.output
 
     converted = _embedded(input_sfmr)
     refined = SfmrReconstruction.load(output_sfmr)
@@ -681,7 +684,7 @@ def test_cli_refine_normals_method_reaches_the_transform(seoul_bull_workspace):
     assert [t.method for t in captured] == [
         "pairwise_flow",
         "pairwise_flow",
-        "grown_plane",
+        "masked_plane",
     ]
     assert "Refine normals (pairwise flow)" in result.output
 

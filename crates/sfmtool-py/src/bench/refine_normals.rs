@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Python binding for refining the normal of every finite point of a
-//! reconstruction, or of a list of points: the bench's *Grown Plane Normal*,
-//! or the pairwise-flow or masked-plane normal, and *Commit* of each point,
+//! reconstruction, or of a list of points: the bench's *Masked Plane Normal*,
+//! or the grown-plane or pairwise-flow normal, and *Commit* of each point,
 //! written back as one new value.
 
 use pyo3::exceptions::{PyInterruptedError, PyValueError};
@@ -25,25 +25,25 @@ use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
 use crate::PySfmrReconstruction;
 
-/// The `method` that runs the grown-plane normal, the default.
+/// The `method` that runs the masked-plane normal, the default.
+const MASKED_PLANE: &str = "masked_plane";
+/// The `method` that runs the grown-plane normal.
 const GROWN_PLANE: &str = "grown_plane";
 /// The `method` that runs the pairwise-flow normal.
 const PAIRWISE_FLOW: &str = "pairwise_flow";
-/// The `method` that runs the masked-plane normal.
-const MASKED_PLANE: &str = "masked_plane";
 /// Every `method` [`refine_normals`] takes, the default first, exported as
 /// ``REFINE_NORMALS_METHODS`` so a caller can refuse another before it
 /// loads anything.
-const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
+const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 
 /// Turn the patch of every finite point of `recon`, or of every finite point
-/// of ``point_indexes``, to its grown-plane normal, or to its pairwise-flow
-/// normal with ``method="pairwise_flow"`` or its masked-plane normal with
-/// ``method="masked_plane"``, and give back a new reconstruction that holds
+/// of ``point_indexes``, to its masked-plane normal, or to its grown-plane
+/// normal with ``method="grown_plane"`` or its pairwise-flow normal with
+/// ``method="pairwise_flow"``, and give back a new reconstruction that holds
 /// the answers.
 ///
-/// For each point this does what :func:`grown_plane_normal` (or
-/// :func:`pairwise_flow_normal` or :func:`masked_plane_normal`) and
+/// For each point this does what :func:`masked_plane_normal` (or
+/// :func:`grown_plane_normal` or :func:`pairwise_flow_normal`) and
 /// :func:`commit` do to a track put on the
 /// bench from that point with every observation ``in`` and pinned: the
 /// step finds a normal from the photographs the point is seen in, the patch
@@ -81,8 +81,8 @@ const METHODS: [&str; 3] = [GROWN_PLANE, PAIRWISE_FLOW, MASKED_PLANE];
 ///
 /// ``images`` is one decoded image per image of `recon`, or a prebuilt
 /// :class:`ImagePyramidSet`, as :func:`fit` takes them. ``method`` names the
-/// step: ``"grown_plane"`` (the default), ``"pairwise_flow"`` or
-/// ``"masked_plane"``, the names ``REFINE_NORMALS_METHODS`` lists. The other
+/// step: ``"masked_plane"`` (the default), ``"grown_plane"`` or
+/// ``"pairwise_flow"``, the names ``REFINE_NORMALS_METHODS`` lists. The other
 /// keywords are :func:`grown_plane_normal`'s and :func:`pairwise_flow_normal`'s,
 /// with their defaults; ``max_pairs``, ``resolution`` and :func:`fit`'s four
 /// are shared and set the chosen step's, and a keyword only the other step
@@ -381,7 +381,7 @@ fn refine_normals(
             "{name} is a keyword of the {step} normal, and method is {method:?}"
         ))
     };
-    let step = match method.unwrap_or(GROWN_PLANE) {
+    let step = match method.unwrap_or(MASKED_PLANE) {
         GROWN_PLANE => {
             if let Some(name) = pairwise_flow.first_own_given() {
                 return Err(other(name, "pairwise flow", GROWN_PLANE));

@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Refine every finite point's normal, or those of a list of points: for each
-//! point, what Track View's *Grown Plane Normal* and *Commit* do to a track
+//! point, what Track View's *Masked Plane Normal* and *Commit* do to a track
 //! put on the bench from it, with every verdict `in` and pinned, written back
-//! as one new value. The pairwise-flow normal or the masked-plane normal can
+//! as one new value. The grown-plane normal or the pairwise-flow normal can
 //! be chosen as the step instead.
 //!
 //! `specs/core/bench/refine-normals.md` is the design. A point's refinement is
 //! three bench steps: [`track_of_point`] builds its track, the normal step
-//! ([`grown_plane_normal`], or [`pairwise_flow_normal`] or
-//! [`masked_plane_normal`](super::masked_plane_normal()) where
+//! ([`masked_plane_normal`](super::masked_plane_normal()), or
+//! [`grown_plane_normal`] or [`pairwise_flow_normal`] where
 //! [`RefineNormalsOptions::step`] asks for it) turns its patch about its
 //! centre, keeping every keypoint, and renders the bitmap again, and
 //! `point_record` builds the record a commit would write. What this module adds
@@ -52,9 +52,9 @@ use super::steps::track_of_point;
 /// How a whole-reconstruction normal refinement runs.
 #[derive(Debug, Clone, Default)]
 pub struct RefineNormalsOptions {
-    /// The step each point gets, with its options. The default is the grown
-    /// plane normal at `GrownPlaneNormalOptions::default()`, which Track
-    /// View's *Grown Plane Normal* runs.
+    /// The step each point gets, with its options. The default is the
+    /// masked-plane normal at `MaskedPlaneNormalOptions::default()`, which
+    /// Track View's *Masked Plane Normal* runs with no per-cell state.
     pub step: RefineNormalsStep,
     /// The points to refine, by index. `None`, the default, refines every
     /// finite point. A point not listed keeps every column it had and is
@@ -69,7 +69,7 @@ pub struct RefineNormalsOptions {
 #[derive(Debug, Clone)]
 pub enum RefineNormalsStep {
     /// The grown plane normal ([`grown_plane_normal`]): the one plane the
-    /// views agree on, fitted to the photographs view by view. The default.
+    /// views agree on, fitted to the photographs view by view.
     GrownPlane(GrownPlaneNormalOptions),
     /// The pairwise-flow normal ([`pairwise_flow_normal`]): the plane on
     /// which the optical flow between pairs of the views agrees, at the
@@ -90,14 +90,15 @@ pub enum RefineNormalsStep {
     /// there is significant against its noise, and the surface stored as
     /// the point's measured patch surface, or the point left unmeasured where
     /// it measures none ([`MaskedPlaneSurface`]). In a value that holds none,
-    /// no surface is measured or stored.
+    /// no surface is measured or stored. The default, at
+    /// `MaskedPlaneNormalOptions::default()`.
     /// Boxed, being twice the size of the other steps' options.
     MaskedPlane(Box<MaskedPlaneNormalOptions>),
 }
 
 impl Default for RefineNormalsStep {
     fn default() -> Self {
-        RefineNormalsStep::GrownPlane(GrownPlaneNormalOptions::default())
+        RefineNormalsStep::MaskedPlane(Box::default())
     }
 }
 
@@ -667,17 +668,19 @@ impl From<RefitPointsError> for RefineNormalsError {
 }
 
 /// Turn every finite point of `recon`, or every finite point of
-/// [`RefineNormalsOptions::point_indexes`], to its grown-plane normal, or to
-/// its pairwise-flow or masked-plane normal where
+/// [`RefineNormalsOptions::point_indexes`], to its masked-plane normal, or to
+/// its grown-plane or pairwise-flow normal where
 /// [`RefineNormalsOptions::step`] asks for it, and hand back a copy of `recon` that holds the answers.
 ///
 /// For each point this runs the steps the bench runs when a person puts the
-/// point on the bench, presses *Grown Plane Normal* and presses *Commit*, with
+/// point on the bench, presses *Masked Plane Normal* and presses *Commit*, with
 /// every observation `in` and pinned: [`track_of_point`], the step of
-/// [`RefineNormalsOptions::step`] ([`grown_plane_normal`] by default, which
-/// turns the patch to the one plane its views agree on, renders the bitmap
-/// again and reads the track back, or [`pairwise_flow_normal`] or
-/// [`masked_plane_normal`](super::masked_plane_normal())), and the
+/// [`RefineNormalsOptions::step`]
+/// ([`masked_plane_normal`](super::masked_plane_normal()) by default, which
+/// runs the grown-plane normal, then fits the plane to only the cells of a
+/// wider square that lie on it, turns the patch to it, renders the bitmap
+/// again and reads the track back, or [`grown_plane_normal`] or
+/// [`pairwise_flow_normal`]), and the
 /// record a commit would build from the turned track. The point's centre
 /// does not move. No index moves: the returned value has the input's points
 /// at the input's indexes, each track keeps its images and its length, and

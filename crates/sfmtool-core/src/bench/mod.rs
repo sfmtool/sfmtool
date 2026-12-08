@@ -48,8 +48,8 @@
 //! point as a track put on the bench from it and writes each answer a commit
 //! would write into a copy of the value, at the point's own row; and
 //! [`refine_normals`](refine_normals::refine_normals()), which does the same
-//! with the grown-plane normal step in place of the fit, for every finite
-//! point.
+//! with a normal step (the masked-plane normal by default) in place of the
+//! fit, for every finite point.
 
 pub mod classify;
 pub mod commit;

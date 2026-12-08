@@ -996,8 +996,8 @@ pub(crate) struct AppState {
 
     /// The steps Track View's Surface Tiling Mode runs after a move of the
     /// patch by a handle of the 3D viewer or Image Detail, while they are
-    /// under way: Fit, Pairwise Flow Normal, Fit, Find matches by geometry,
-    /// Pairwise Flow Normal, Fit and Commit, each started once the one before
+    /// under way: Fit, Masked Plane Normal, Fit, Find matches by geometry,
+    /// Masked Plane Normal, Fit and Commit, each started once the one before
     /// it has finished; or, after a duplicate in the mode, the drop of the
     /// copy's `out` observations, waiting for its evaluation to settle.
     /// `None` when no such sequence is running.

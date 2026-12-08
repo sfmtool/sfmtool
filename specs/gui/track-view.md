@@ -1150,18 +1150,19 @@ run of steps by hand, starting from the track just committed: *Discard* and
 *Edit* to take the `out` rows off it (*Discard* abandons the bench item, and
 *Edit* puts the committed point back on the bench, and the point holds only the
 `in` observations the commit wrote), the *Keep* heading's pin to hand every
-verdict back to the thresholds, *Duplicate*, the move, *Fit*, *Pairwise Flow
-Normal*, *Fit*, the row menu's *Find matches by geometry*, *Pairwise Flow
+verdict back to the thresholds, *Duplicate*, the move, *Fit*, *Masked Plane
+Normal*, *Fit*, the row menu's *Find matches by geometry*, *Masked Plane
 Normal*, *Fit* and *Commit*. The
 mode takes all of them but the duplicate and the move, and it drops the copy's
 `out` rows after handing its verdicts back rather than before. It is the
 *Surface Tiling Mode* box on the toolbar's second row, after *Lock*, and the
 steps it takes are
 [bench/surface_tiling.rs](../../crates/sfm-explorer/src/bench/surface_tiling.rs).
-Its *Pairwise Flow Normal* steps are Track View's own, so on a node that
-holds patch surfaces a copy of a measured point comes out of the sequence
-the flat square of its frame, unmeasured, and *Commit* writes it so (§ "The
-patch surface").
+Its *Masked Plane Normal* steps are Track View's own, so on a node that
+holds patch surfaces each of them measures the copy's patch surface, or
+leaves it unmeasured where it measures none, and *Commit* writes the surface
+the track carries after the last *Fit* (*Masked Plane Normal* under § "The
+toolbar", § "The patch surface").
 
 ```rust
 impl TrackView {
@@ -1238,12 +1239,12 @@ of a handle over the 3D viewer's bench figure or over Image Detail's bench
 layer that changes the patch (a slide, a move along the normal, a resize, a
 spin or a tilt) is applied as it always is, one version through
 `edit_bench_patch`, and then starts a **tiling sequence** on the focused item:
-*Fit*, *Pairwise Flow Normal*, *Fit*, *Find matches by geometry*, *Pairwise
-Flow Normal*, *Fit*, *Commit*. Both panels' handles reach the dock's one call,
+*Fit*, *Masked Plane Normal*, *Fit*, *Find matches by geometry*, *Masked
+Plane Normal*, *Fit*, *Commit*. Both panels' handles reach the dock's one call,
 `edit_bench_patch_by_gesture`, so a drag over a photograph and a drag out in
 the world start the same sequence, once per released gesture. A row `Surface
-tiling bull-nose after the move: Fit, Pairwise Flow Normal, Fit, Find matches
-by geometry, Pairwise Flow Normal, Fit, Commit` says it started. A release
+tiling bull-nose after the move: Fit, Masked Plane Normal, Fit, Find matches
+by geometry, Masked Plane Normal, Fit, Commit` says it started. A release
 that changed nothing starts none, and neither does an edit that leaves the patch
 where it is: a sighting placed on its own or a cluster sighting's shape set or
 turned (`PatchEdit::moves_patch`). The wire's patch tools do not start one.
@@ -1256,7 +1257,7 @@ never writes the reconstruction it did not name.
 
 Each step is the call its button makes (`start_bench_fit`,
 `start_bench_geometry_search`, `start_bench_normal` with
-`NormalStep::PairwiseFlow`, `commit_bench_track`), so each is refused, runs on a
+`NormalStep::MaskedPlane`, `commit_bench_track`), so each is refused, runs on a
 worker, pushes its version and writes its row exactly as a press would.
 `AppState::drive_surface_tiling` runs once per frame, after the background task
 is polled and the live evaluation driven. It starts
@@ -1264,7 +1265,7 @@ the next step once the step before it has finished **and** the focused item's
 evaluation is no longer *Evaluating*, which is the moment a person pressing the
 buttons in turn would see *Evaluated* and press the next. The wait matters most
 after the search: its candidates join `out` and unmeasured, and the evaluation
-is what lets the bars take them in before the *Pairwise Flow Normal* after
+is what lets the bars take them in before the *Masked Plane Normal* after
 it, which renders only the `in` sightings.
 
 **The geometry search starts from the reference row**: the row the track's
@@ -1276,27 +1277,31 @@ whose appearance leads. The reference is the sighting the Fit just before
 rendered the patch from, which the rule chose as the best view of the patch, so
 it is the row a person would right-click.
 
-**The normal step is *Pairwise Flow Normal*, at its default options, and it
+**The normal step is *Masked Plane Normal*, at its default options, and it
 runs twice.** It takes no settings, so the *per axis* and *overlap* boxes,
 which cut the patch for *Finite Diff Normal* and *Grid Plane Normal*, do not
-reach the sequence. It reads no keypoint: it renders the `in` sightings on a
-plane through the point, so it comes after the first *Fit*, which has
-triangulated the point where the sightings agree. It turns the patch about its
-centre and moves no sighting (*Pairwise Flow Normal* under § "The toolbar"),
-and the *Fit* after it localizes each sighting from where it is, so it
-relocalizes every sighting on the turned patch. The first run comes before the
-search, so the search projects a patch that already faces the way the views
-agree on. The second comes after it, with the cameras the search added that
-the evaluation took in among its pairs. The order is for reliability: each step
-starts from a better patch, so a move leaves less to correct by hand
-afterwards, at the cost of two pairwise-flow runs per move, each a dense
-optical flow per pair per round, which the sequence waits on as it waits on any
-step. Where the photographs do not determine the normal, or the pairs do not
-agree, the step leaves the normal as it was and its row says *normal left
-unchanged*; that is a finished step, not a failed one, so the sequence goes on
-from the normal the patch had, as a person pressing the buttons would. The
-sequence takes each run as one version and one row, as it does every other
-step.
+reach the sequence. Its Grown Plane stage grows each view's window from the
+view's keypoint, so it comes after the first *Fit*, which has triangulated
+the point where the sightings agree and placed each sighting on the moved
+patch; its masked fit then renders the chosen `in` sightings on the plane
+over a square three half-extents wide. It turns the patch about its centre
+and moves no sighting (*Masked Plane Normal* under § "The toolbar"), and the
+*Fit* after it localizes each sighting from where it is, so it relocalizes
+every sighting on the turned patch. The first run comes before the search,
+so the search projects a patch that already faces the way the views agree
+on. The second comes after it, with the cameras the search added that the
+evaluation took in among its views. Each run is the button's, so it passes
+the per-cell state the track's last *Masked Plane Normal* left only where
+the track still has the patch frame that run left it at (the paragraph
+on a second *Masked Plane Normal* under § "The toolbar"). The order is
+for reliability: each step starts from a better patch, so a move leaves less
+to correct by hand afterwards, at the cost of two masked-plane runs per
+move, each a Grown Plane Normal and then a render of every chosen view per
+round, which the sequence waits on as it waits on any step. Where neither
+stage finds a plane, the step leaves the normal as it was; that is a
+finished step, not a failed one, so the sequence goes on from the normal the
+patch had, as a person pressing the buttons would. The sequence takes each run as one version and one row, as it
+does every other step.
 
 **A sequence stops rather than guesses.** It ends with a failed Bench row,
 `Surface tiling of bull-nose stopped at Find matches by geometry (step 4 of 7):
@@ -2917,8 +2922,8 @@ texels, so their geometry is checked without reading pixels off the screen.
   move's sequence; dropping no row is a no-effect row and dropping every row
   is refused; a 3D viewer move
   starts a sequence only with the mode on and only when it changed the patch;
-  a sequence runs Fit, Pairwise Flow Normal, Fit, the geometry search,
-  Pairwise Flow Normal, Fit and Commit in that order with each step's own
+  a sequence runs Fit, Masked Plane Normal, Fit, the geometry search,
+  Masked Plane Normal, Fit and Commit in that order with each step's own
   row and no failed row, the item still focused and seated on the point
   written; a second sequence on a duplicate replaces the point its first
   created; the search starts from the

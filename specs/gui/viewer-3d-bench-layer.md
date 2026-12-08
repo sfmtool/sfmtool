@@ -490,8 +490,8 @@ outlives the node it was editing, or that is caught by a background task, is
 dropped.
 
 With Track View's **Surface Tiling Mode** on, a released drag that changed the
-patch is followed by Fit, Pairwise Flow Normal, Fit, Find matches by geometry,
-Pairwise Flow Normal, Fit and Commit, each its own version, once per drag
+patch is followed by Fit, Masked Plane Normal, Fit, Find matches by geometry,
+Masked Plane Normal, Fit and Commit, each its own version, once per drag
 rather than per frame; the dock applies the drag through
 `AppState::edit_bench_patch_by_gesture`, the call Image Detail's handle drags
 go through too, which starts

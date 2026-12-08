@@ -1024,8 +1024,8 @@ same lock. The release applies it through
 make, so one gesture is one version, one Action Log row of kind `Bench`, and one
 Undo. A drag that ends where it started pushes nothing, the way a verdict an
 observation already holds does. With Track View's **Surface Tiling Mode** on,
-a released drag that moved the patch is followed by Fit, Pairwise Flow Normal,
-Fit, Find matches by geometry, Pairwise Flow Normal, Fit and Commit, once per
+a released drag that moved the patch is followed by Fit, Masked Plane Normal,
+Fit, Find matches by geometry, Masked Plane Normal, Fit and Commit, once per
 drag, as a drag of
 the 3D viewer's handles is: the dock applies the drags of both panels through
 `AppState::edit_bench_patch_by_gesture`, which makes the edit and starts that

@@ -2247,17 +2247,17 @@ impl Args<'_> {
         }
     }
 
-    /// The step `refine_all_normals`' `method` names: `grown_plane`, the
-    /// default, `pairwise_flow` or `masked_plane`, in
+    /// The step `refine_all_normals`' `method` names: `masked_plane`, the
+    /// default, `grown_plane` or `pairwise_flow`, in
     /// `fit_bench_track_normal`'s words for them.
     fn refine_all_normals_step(
         &self,
     ) -> Result<crate::state::edits::RefineAllNormalsStep, ToolError> {
         use crate::state::edits::RefineAllNormalsStep;
         match self.optional_string("method")?.as_deref() {
-            None | Some("grown_plane") => Ok(RefineAllNormalsStep::GrownPlane),
+            Some("grown_plane") => Ok(RefineAllNormalsStep::GrownPlane),
             Some("pairwise_flow") => Ok(RefineAllNormalsStep::PairwiseFlow),
-            Some("masked_plane") => Ok(RefineAllNormalsStep::MaskedPlane),
+            None | Some("masked_plane") => Ok(RefineAllNormalsStep::MaskedPlane),
             Some(other) => Err(self.error(format!(
                 "does not know the method {other:?} — the methods are grown_plane, \
                  pairwise_flow and masked_plane."

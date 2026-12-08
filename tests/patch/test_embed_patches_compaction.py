@@ -46,7 +46,9 @@ def _run_pipeline(recon, images, resolution=12):
     value ``to_embedded_patches`` builds, starting from the mean-viewing frame.
     The bitmaps are each point's reference-view tile at the turned frame."""
     embedded = recon.to_embedded_patches(normal="mean_viewing", extent_value=5.0)
-    turned, _ = refine_normals(embedded, images, resolution=resolution)
+    turned, _ = refine_normals(
+        embedded, images, method="grown_plane", resolution=resolution
+    )
     cloud = turned.patches
     bitmaps, _ = cloud.render_bitmaps(turned, images, resolution=resolution)
     sel = cloud.select_views(recon, images, resolution=resolution)

@@ -1,7 +1,8 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Refining every finite point's normal: each turned point's answer is the
+//! Refining every finite point's normal: the default step is the masked-plane
+//! normal; with the grown plane as the step, each turned point's answer is the
 //! bench's Grown Plane Normal and Commit of it, its centre and its keypoints
 //! do not move, a point at infinity is skipped and counted, a point the step
 //! leaves unchanged or refuses keeps every column it had, a measured patch
@@ -78,6 +79,31 @@ fn plane_scene() -> Scene {
     Scene::looking_at(&wide_centres(), WORLD, camera(), textured_plane)
 }
 
+/// The run with the grown plane normal at its defaults as the step, the step
+/// most of these tests are about; the default step is the masked-plane
+/// normal.
+fn grown_plane() -> RefineNormalsOptions {
+    RefineNormalsOptions {
+        step: RefineNormalsStep::GrownPlane(GrownPlaneNormalOptions::default()),
+        point_indexes: None,
+    }
+}
+
+/// The default run is the masked-plane normal at its defaults over every
+/// finite point.
+#[test]
+fn the_default_step_is_the_masked_plane_normal_at_its_defaults() {
+    let defaults = RefineNormalsOptions::default();
+    assert_eq!(defaults.point_indexes, None);
+    let RefineNormalsStep::MaskedPlane(masked) = &defaults.step else {
+        panic!("the default step is {:?}", defaults.step);
+    };
+    assert_eq!(
+        format!("{masked:?}"),
+        format!("{:?}", crate::bench::MaskedPlaneNormalOptions::default())
+    );
+}
+
 fn refine_over(
     scene: &Scene,
     recon: &SfmrReconstruction,
@@ -86,7 +112,7 @@ fn refine_over(
         recon,
         &scene.views(),
         &RegionPool::for_kernel_call(),
-        &RefineNormalsOptions::default(),
+        &grown_plane(),
         &Progress::none(),
     )
     .expect("the run refines")
@@ -370,7 +396,7 @@ fn the_run_reports_its_points_and_stops_when_cancelled() {
         &recon,
         &scene.views(),
         &RegionPool::for_kernel_call(),
-        &RefineNormalsOptions::default(),
+        &grown_plane(),
         &Progress::to(&sink),
     )
     .expect("the run refines");
@@ -383,7 +409,7 @@ fn the_run_reports_its_points_and_stops_when_cancelled() {
         &recon,
         &scene.views(),
         &RegionPool::for_kernel_call(),
-        &RefineNormalsOptions::default(),
+        &grown_plane(),
         &Progress::none().cancelled_by(&stop),
     )
     .err()
@@ -410,7 +436,7 @@ fn the_run_reports_its_points_and_stops_when_cancelled() {
                 &recon,
                 &scene.views(),
                 &RegionPool::for_kernel_call(),
-                &RefineNormalsOptions::default(),
+                &grown_plane(),
                 &Progress::to(&sink).cancelled_by(&stop),
             )
         })
@@ -450,7 +476,7 @@ fn the_counts_of_points_arrive_in_order_from_parallel_workers() {
             &recon,
             &scene.views(),
             &RegionPool::for_kernel_call(),
-            &RefineNormalsOptions::default(),
+            &grown_plane(),
             &Progress::to(&sink),
         )
     })
@@ -495,7 +521,7 @@ fn the_run_in_the_point_order_is_the_run_by_index() {
             &recon,
             &views,
             pool,
-            &RefineNormalsOptions::default(),
+            &grown_plane(),
             order,
             &Progress::none(),
         )
@@ -567,7 +593,7 @@ fn the_run_refuses_a_value_it_cannot_refine() {
             spot_window: 0,
             ..GrownPlaneNormalOptions::default()
         }),
-        ..RefineNormalsOptions::default()
+        ..grown_plane()
     };
     assert!(
         run(&recon, &views, &bad)
@@ -577,7 +603,7 @@ fn the_run_refuses_a_value_it_cannot_refine() {
 
     let past_the_end = RefineNormalsOptions {
         point_indexes: Some(vec![0, 3]),
-        ..RefineNormalsOptions::default()
+        ..grown_plane()
     };
     assert_eq!(
         run(&recon, &views, &past_the_end),
@@ -601,7 +627,7 @@ fn a_list_of_points_refines_those_and_leaves_the_others_bit_for_bit() {
     // all.
     let options = RefineNormalsOptions {
         point_indexes: Some(vec![2, 1, 2]),
-        ..RefineNormalsOptions::default()
+        ..grown_plane()
     };
     let (out, report) = refine_normals(
         &recon,
@@ -668,7 +694,7 @@ fn an_empty_list_refines_nothing_and_returns_the_value_as_it_was() {
     let recon = tilted_value(&scene, &three_points(), 25.0);
     let options = RefineNormalsOptions {
         point_indexes: Some(Vec::new()),
-        ..RefineNormalsOptions::default()
+        ..grown_plane()
     };
     let (out, report) = refine_normals(
         &recon,

@@ -18,8 +18,8 @@
 //!   it reads are final only once the copy's live evaluation has settled.
 //! - **A move of the patch in the mode**, by a handle in the 3D viewer or in
 //!   Image Detail ([`AppState::edit_bench_patch_by_gesture`]), starts a
-//!   [`TilingSequence`] ([`AppState::start_surface_tiling`]): Fit, Pairwise
-//!   Flow Normal, Fit, Find matches by geometry, Pairwise Flow Normal, Fit and
+//!   [`TilingSequence`] ([`AppState::start_surface_tiling`]): Fit, Masked
+//!   Plane Normal, Fit, Find matches by geometry, Masked Plane Normal, Fit and
 //!   Commit, each through the starter its button calls, so each pushes its
 //!   own version and writes its own row. [`AppState::drive_surface_tiling`]
 //!   runs once per frame and starts the next step once the one before it has
@@ -60,9 +60,10 @@ enum TilingStep {
     /// The observation table's *Find matches by geometry*
     /// ([`AppState::start_bench_geometry_search`]), from [`search_row`].
     SearchGeometry,
-    /// Track View's *Pairwise Flow Normal* ([`AppState::start_bench_normal`]
-    /// with [`NormalStep::PairwiseFlow`]), at its default options.
-    PairwiseFlowNormal,
+    /// Track View's *Masked Plane Normal* ([`AppState::start_bench_normal`]
+    /// with [`NormalStep::MaskedPlane`]), at its default options and with the
+    /// per-cell state the button would pass.
+    MaskedPlaneNormal,
     /// Track View's *Commit* ([`AppState::commit_bench_track`]).
     Commit,
     /// The `out` observations dropped
@@ -77,7 +78,7 @@ impl TilingStep {
         match self {
             TilingStep::Fit => "Fit",
             TilingStep::SearchGeometry => "Find matches by geometry",
-            TilingStep::PairwiseFlowNormal => "Pairwise Flow Normal",
+            TilingStep::MaskedPlaneNormal => "Masked Plane Normal",
             TilingStep::Commit => "Commit",
             TilingStep::DropOut => "Drop the out observations",
         }
@@ -87,30 +88,30 @@ impl TilingStep {
 /// The steps a move of the patch runs in Surface Tiling Mode, in order.
 ///
 /// The first Fit lets the sightings follow the moved patch and triangulates
-/// it where they agree. Pairwise Flow Normal reads no keypoint: it renders the
-/// `in` sightings on a plane centred on that point and turns the patch about
-/// its centre to the plane the pairs of views agree on, keeping every
-/// keypoint, or leaves it as it was when they do not determine one. The
-/// second Fit relocalizes the sightings on the turned patch, so the geometry
-/// search projects into every camera a patch that is placed and faces the way
-/// the views agree on. The search's candidates join `out`, and the evaluation
-/// the sequence waits for after it is what lets the bars take them in. Pairwise
-/// Flow Normal then runs again with the cameras the search added among its
-/// pairs; the third Fit relocalizes every sighting, the added ones with them,
-/// on the patch as it was turned the second time; and the commit writes the
-/// point.
+/// it where they agree. Masked Plane Normal's Grown Plane stage grows each
+/// view's window from that view's keypoint, so it comes after that Fit; its
+/// masked fit then renders the chosen `in` sightings on the plane over a
+/// square three half-extents wide, and the step turns the patch about its
+/// centre to the plane the cells on it give, keeping every keypoint, or leaves
+/// it as it was when neither stage finds a plane. The second Fit relocalizes the sightings
+/// on the turned patch, so the geometry search projects into every camera a
+/// patch that is placed and faces the way the views agree on. The search's
+/// candidates join `out`, and the evaluation the sequence waits for after it is
+/// what lets the bars take them in. Masked Plane Normal then runs again with
+/// the cameras the search added among its views; the third Fit relocalizes
+/// every sighting, the added ones with them, on the patch as it was turned the
+/// second time; and the commit writes the point.
 ///
 /// The order is for reliability: each step starts from a better patch, so a
 /// move leaves less to correct by hand afterwards, at the cost of two
-/// pairwise-flow runs per move. A run that leaves the normal unchanged
-/// (undetermined or unstable) still finishes, and the sequence goes on from
-/// the normal the patch had.
+/// masked-plane runs per move. A run that leaves the normal unchanged still
+/// finishes, and the sequence goes on from the normal the patch had.
 const TILING_STEPS: [TilingStep; 7] = [
     TilingStep::Fit,
-    TilingStep::PairwiseFlowNormal,
+    TilingStep::MaskedPlaneNormal,
     TilingStep::Fit,
     TilingStep::SearchGeometry,
-    TilingStep::PairwiseFlowNormal,
+    TilingStep::MaskedPlaneNormal,
     TilingStep::Fit,
     TilingStep::Commit,
 ];
@@ -504,8 +505,8 @@ impl AppState {
                     )),
                 }
             }
-            TilingStep::PairwiseFlowNormal => {
-                self.start_bench_normal(id, &label, NormalStep::PairwiseFlow)
+            TilingStep::MaskedPlaneNormal => {
+                self.start_bench_normal(id, &label, NormalStep::MaskedPlane)
             }
             TilingStep::Commit => {
                 match self.commit_bench_track(id, &label) {
