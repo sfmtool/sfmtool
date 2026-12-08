@@ -175,7 +175,11 @@ fn rejects_existing_destination_and_invalid_row_map_budget() {
         ..Default::default()
     };
     write_kdf(&path, &tiny_u8(&vectors), None, &options, &Progress::none()).unwrap();
-    assert!(write_kdf(&path, &tiny_u8(&vectors), None, &options, &Progress::none()).is_err());
+    let refused = write_kdf(&path, &tiny_u8(&vectors), None, &options, &Progress::none());
+    assert!(
+        matches!(&refused, Err(KdfError::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists),
+        "{refused:?}"
+    );
     let options = KdfOpenOptions {
         max_address_map_bytes: 4,
         ..roomy()

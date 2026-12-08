@@ -483,6 +483,12 @@ shared ones to the same table. The split is by who is at fault:
 | The data breaks a rule of the format (`InvalidFormat`, `ShapeMismatch`, `.sift`'s `InvalidMetadata`, the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`, `.kdf`'s `Integrity`) | `OSError`: the file is damaged | `ValueError`: the caller's data cannot be stored |
 | The call asks for something the data cannot give (`.sfmr`'s `Unsupported`, `.kdf`'s `InvalidQuery` and `ScalarType`) | `ValueError` | `ValueError` |
 
+Every format's verifier, `verify_<fmt>`, returns `(is_valid, errors)`:
+`(True, [])` for a file that passes, and `(False, [reason, …])` for one whose
+bytes do not match the digests it records or that breaks a rule of the
+format. It raises, as the table says, only for a file it cannot check at all,
+such as one that is missing or is not a ZIP archive.
+
 A write here also covers building an in-memory value from the caller's data,
 such as the constellation query's resident sources, and checking it before a
 write, as `write_sift` and `SiftWriteQueue.submit` do with

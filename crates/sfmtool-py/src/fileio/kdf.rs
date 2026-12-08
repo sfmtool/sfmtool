@@ -216,11 +216,6 @@ pub fn write_kdf(
 ) -> PyResult<()> {
     let mut options = KdfWriteOptions::default();
     if let Some(v) = descriptor_block_bytes {
-        if v == 0 {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "descriptor_block_bytes must be positive",
-            ));
-        }
         options.target_descriptor_block_bytes = v;
     }
     if let Some(v) = chunk_bytes {
@@ -234,15 +229,6 @@ pub fn write_kdf(
     }
     let sources = sources.map(parse_sources).transpose()?;
 
-    // `write_kdf` refuses an existing destination, but the error it raises is a
-    // plain io::Error; surfacing it as FileExistsError is what lets a sweep
-    // distinguish "already measured this cell" from a real I/O failure.
-    if path.exists() {
-        return Err(pyo3::exceptions::PyFileExistsError::new_err(format!(
-            "{} already exists",
-            path.display()
-        )));
-    }
     let inner = forest.inner();
     py.detach(|| {
         inner.write_kdf_ordered(
