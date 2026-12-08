@@ -486,8 +486,10 @@ shared ones to the same table. The split is by who is at fault:
 Every format's verifier, `verify_<fmt>`, returns `(is_valid, errors)`:
 `(True, [])` for a file that passes, and `(False, [reason, …])` for one whose
 bytes do not match the digests it records or that breaks a rule of the
-format. It raises, as the table says, only for a file it cannot check at all,
-such as one that is missing or is not a ZIP archive.
+format. It raises, as the table says, only for a file it cannot check at all:
+one that is missing or is not a ZIP archive, or one missing an entry it must
+read or holding one that does not decode, which is how damaged compressed
+bytes usually show.
 
 A write here also covers building an in-memory value from the caller's data,
 such as the constellation query's resident sources, and checking it before a
