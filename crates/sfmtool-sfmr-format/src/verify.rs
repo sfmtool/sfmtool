@@ -171,6 +171,32 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
         }
     }
 
+    // An entry its flag, feature_source or section says the file does not
+    // hold, which no section digest above covered.
+    let images_meta: serde_json::Value =
+        serde_json::from_slice(&read_zst_entry(&mut archive, entries::images_metadata())?)?;
+    let points3d_meta: serde_json::Value =
+        serde_json::from_slice(&read_zst_entry(&mut archive, entries::points3d_metadata())?)?;
+    let tracks_meta: serde_json::Value =
+        serde_json::from_slice(&read_zst_entry(&mut archive, entries::tracks_metadata())?)
+            .unwrap_or(serde_json::Value::Null);
+    let names: Vec<String> = archive
+        .file_names()
+        .map(|n| n.map(|n| n.into_owned()))
+        .collect::<Result<_, _>>()?;
+    errors.extend(
+        crate::tied_entries::TiedEntryContext {
+            feature_source: &metadata.feature_source,
+            image_count: metadata.image_count as usize,
+            listed_adjustments: crate::tied_entries::listed_adjustments(&cameras),
+            has_rigs_metadata: archive.index_for_name(entries::rigs_metadata()).is_some(),
+            images_meta: &images_meta,
+            points3d_meta: &points3d_meta,
+            tracks_meta: &tracks_meta,
+        }
+        .stray_entry_errors(names.iter().map(String::as_str)),
+    );
+
     // === Overall content hash ===
     let content_hash_value = section_digests.finish();
     if format_hash(content_hash_value) != stored.content_xxh128 {

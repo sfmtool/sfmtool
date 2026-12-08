@@ -2673,6 +2673,118 @@ fn a_file_without_the_patch_frame_reads_no_reference_observations() {
     assert!(read_sfmr(&plain).unwrap().reference_observations.is_none());
 }
 
+/// Copy a `.sfmr` archive and add the entry `name`, holding `payload`
+/// zstd-compressed, as a writer that kept an entry the file's flags say it
+/// does not hold would.
+fn copy_with_extra_entry(src: &std::path::Path, dst: &std::path::Path, name: &str, payload: &[u8]) {
+    use std::io::Write;
+
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(src).unwrap()).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(dst).unwrap());
+    for i in 0..archive.len() {
+        out.raw_copy_file(archive.by_index_raw(i).unwrap()).unwrap();
+    }
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    out.start_file(name, stored).unwrap();
+    out.write_all(&zstd::bulk::compress(payload, 3).unwrap())
+        .unwrap();
+    out.finish().unwrap();
+}
+
+#[test]
+fn an_entry_its_flag_source_or_section_rules_out_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    // A sift_files file with no patch frame, no normal confidence and no rigs,
+    // and an embedded_patches one.
+    let plain = dir.join("plain.sfmr");
+    write_sfmr(&plain, &mut make_test_data()).unwrap();
+    let embedded = dir.join("embedded.sfmr");
+    write_sfmr(&embedded, &mut make_embedded_test_data()).unwrap();
+    for valid in [&plain, &embedded] {
+        read_sfmr(valid).unwrap();
+        assert_eq!(verify_sfmr(valid).unwrap(), (true, vec![]));
+    }
+
+    let no_frame = "the file has no patch frame: points3d/metadata.json does not set has_uv_frames";
+    let cases: [(&std::path::Path, &str, &str); 8] = [
+        (
+            &plain,
+            "tracks/reference_observations.5.int32.zst",
+            no_frame,
+        ),
+        // The stem is what ties an entry, whatever count its name carries.
+        (
+            &plain,
+            "tracks/reference_observations.7.int32.zst",
+            no_frame,
+        ),
+        (
+            &plain,
+            "points3d/patch_u_halfvec_xyz.5.3.float32.zst",
+            no_frame,
+        ),
+        (
+            &plain,
+            "points3d/normal_confidence.5.uint8.zst",
+            "points3d/metadata.json does not set has_normal_confidence",
+        ),
+        (
+            &plain,
+            "images/image_file_hashes.3.uint128.zst",
+            "the file's feature_source is \"sift_files\", not \"embedded_patches\"",
+        ),
+        (
+            &embedded,
+            "tracks/feature_indexes.8.uint32.zst",
+            "the file's feature_source is \"embedded_patches\", not \"sift_files\"",
+        ),
+        (
+            &plain,
+            "rigs/sensor_camera_indexes.1.uint32.zst",
+            "the file has no rigs/metadata.json.zst",
+        ),
+        // Named for 4 images in a file of 3; the column named for 3 is refused
+        // by the adjustment rules themselves.
+        (
+            &plain,
+            "images/focal_adjustments.4.float64.zst",
+            "no camera lists \"focal\" in per_image_adjustments",
+        ),
+    ];
+    for (base, name, because) in cases {
+        let bad = dir.join("bad.sfmr");
+        copy_with_extra_entry(base, &bad, name, &[0u8; 20]);
+        let expected = format!("{name} is present, and {because}");
+        let Err(err) = read_sfmr(&bad) else {
+            panic!("{name}: the reader accepted it");
+        };
+        assert!(
+            matches!(&err, SfmrError::InvalidFormat(m) if *m == expected),
+            "{name}: {err}"
+        );
+        // The entry is the only thing wrong, so it is the one error.
+        assert_eq!(
+            verify_sfmr(&bad).unwrap(),
+            (false, vec![expected]),
+            "{name}"
+        );
+    }
+
+    // An entry whose stem the version does not define is an unknown entry,
+    // read as absent.
+    let unknown = dir.join("unknown.sfmr");
+    copy_with_extra_entry(
+        &plain,
+        &unknown,
+        "tracks/reference_observation_scores.5.int32.zst",
+        &[0u8; 20],
+    );
+    read_sfmr(&unknown).unwrap();
+    assert_eq!(verify_sfmr(&unknown).unwrap(), (true, vec![]));
+}
+
 #[test]
 fn test_reference_observations_are_hashed_in_the_tracks_section() {
     let options = WriteOptions {
