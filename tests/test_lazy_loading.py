@@ -165,14 +165,14 @@ def test_command_table_matches_the_commands():
     """Each lazily added command is defined where the table says, under the
     table's name, and the table's one-line help is the command's own."""
     ctx = click.Context(main)
-    for name, _category, _module, _attribute, short_help in COMMANDS:
+    for name, _category, _module, _attribute, _short_help in COMMANDS:
         command = main.get_command(ctx, name)
         assert command is not None, name
         assert command.name == name
         for limit in (30, 45, 80, 1000):
-            assert click.utils.make_default_short_help(
-                short_help, limit
-            ) == command.get_short_help_str(limit), (name, limit)
+            assert main.command_short_help(ctx, name, limit) == (
+                command.get_short_help_str(limit)
+            ), (name, limit)
     assert set(main.list_commands(ctx)) == {c[0] for c in COMMANDS} | {"version"}
 
 

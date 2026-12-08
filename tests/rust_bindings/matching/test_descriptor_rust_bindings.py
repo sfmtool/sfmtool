@@ -127,7 +127,8 @@ class TestDescriptorMatchingOnRealData:
     """Test Rust matching on real SIFT features from Seoul Bull dataset."""
 
     @pytest.fixture(scope="class")
-    def seoul_bull_features(self, seoul_bull_workspace_once):
+    @classmethod
+    def seoul_bull_features(cls, seoul_bull_workspace_once):
         workspace = seoul_bull_workspace_once.parent
         img_dir = workspace / "test_17_image"
         features_base = img_dir / "features"
