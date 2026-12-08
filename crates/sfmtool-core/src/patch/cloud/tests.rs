@@ -26,10 +26,10 @@ fn pinhole(f: f64, cx: f64, cy: f64, w: u32, h: u32) -> CameraIntrinsics {
 /// Source→grid Jacobian at the centre pixel of an `r×r` warp, from the
 /// 4-neighbours of pixel `(1, 1)`: `[dx_dcol, dy_dcol, dx_drow, dy_drow]`.
 fn center_jacobian(wm: &WarpMap) -> [f64; 4] {
-    let (xl, yl) = wm.get(0, 1);
-    let (xr, yr) = wm.get(2, 1);
-    let (xt, yt) = wm.get(1, 0);
-    let (xb, yb) = wm.get(1, 2);
+    let (xl, yl) = wm.get(0, 1).unwrap();
+    let (xr, yr) = wm.get(2, 1).unwrap();
+    let (xt, yt) = wm.get(1, 0).unwrap();
+    let (xb, yb) = wm.get(1, 2).unwrap();
     [
         (xr - xl) as f64, // dx_dcol
         (yr - yl) as f64, // dy_dcol
@@ -222,7 +222,7 @@ fn from_patch_projects_fronto_parallel_plane() {
             // the raster reverses `v` to render un-mirrored.
             let exp_x = f * (s * h) / d + cx;
             let exp_y = f * (-t * h) / d + cy;
-            let (gx, gy) = wm.get(col, row);
+            let (gx, gy) = wm.get(col, row).unwrap();
             assert!((gx as f64 - exp_x).abs() < 1e-3, "x {gx} vs {exp_x}");
             assert!((gy as f64 - exp_y).abs() < 1e-3, "y {gy} vs {exp_y}");
         }
@@ -255,10 +255,10 @@ fn from_center_normal_render_is_not_mirrored() {
     let r = 3u32;
     let wm = WarpMap::from_patch(&patch, &cam, &pose, r);
     // Discrete source→grid Jacobian at the centre pixel from its 4-neighbours.
-    let (xl, yl) = wm.get(0, 1);
-    let (xr, yr) = wm.get(2, 1);
-    let (xt, yt) = wm.get(1, 0);
-    let (xb, yb) = wm.get(1, 2);
+    let (xl, yl) = wm.get(0, 1).unwrap();
+    let (xr, yr) = wm.get(2, 1).unwrap();
+    let (xt, yt) = wm.get(1, 0).unwrap();
+    let (xb, yb) = wm.get(1, 2).unwrap();
     let dx_dcol = (xr - xl) as f64;
     let dy_dcol = (yr - yl) as f64;
     let dx_drow = (xb - xt) as f64;
@@ -413,15 +413,15 @@ fn from_patch_infinity_ignores_camera_translation() {
         for col in 0..6 {
             assert_eq!(a.is_valid(col, row), b.is_valid(col, row));
             if a.is_valid(col, row) {
-                let (ax, ay) = a.get(col, row);
-                let (bx, by) = b.get(col, row);
+                let (ax, ay) = a.get(col, row).unwrap();
+                let (bx, by) = b.get(col, row).unwrap();
                 assert!((ax - bx).abs() < 1e-3 && (ay - by).abs() < 1e-3);
             }
         }
     }
     // The patch is in view and lands near the principal point.
     assert!(a.is_valid(3, 3));
-    let (px, py) = a.get(3, 3);
+    let (px, py) = a.get(3, 3).unwrap();
     assert!((px - 320.0).abs() < 5.0 && (py - 240.0).abs() < 5.0);
 }
 

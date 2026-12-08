@@ -254,6 +254,9 @@ fractional coordinates, `advect_points` for batch keypoint advection, and
 `upsample_2x`/`downsample_2x` for pyramid operations.
 
 **`GrayImage`** is a simple f32 grayscale image (row-major, normalized to [0, 1]).
+Its `get_pixel(col, row)` returns `None` past the width or height; the flow
+kernels, which walk their own bounds, read through a crate-private accessor
+without the check.
 The grey the flow reads from a photograph is defined once, beside it in
 [`image.rs`](../../../crates/sfmtool-core/src/features/optical_flow/image.rs):
 `matcher_image_to_gray()`, BT.601 luma rounded to 8 bits

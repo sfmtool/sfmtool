@@ -93,7 +93,7 @@ impl Truth {
             .map(|path| {
                 let image = ImageU8::read_rgb(path).expect("every photograph is checked in");
                 let levels = ImageU8Pyramid::full_levels(image.width(), image.height());
-                Arc::new(ImageU8Pyramid::from_image(image, levels))
+                Arc::new(ImageU8Pyramid::from_image(image, levels).unwrap())
             })
             .collect();
         let whole = pyramids

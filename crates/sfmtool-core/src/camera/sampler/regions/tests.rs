@@ -15,6 +15,7 @@ fn whole(image: &ImageU8) -> ImageU8Pyramid {
         image,
         ImageU8Pyramid::full_levels(image.width(), image.height()),
     )
+    .unwrap()
 }
 
 fn layout(pyramid: &ImageU8Pyramid) -> PyramidLayout {

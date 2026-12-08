@@ -33,10 +33,10 @@ pub fn sample_bilinear(img: &GrayImage, x: f32, y: f32) -> f32 {
     let cy0 = y0.clamp(0, h - 1) as u32;
     let cy1 = y1.clamp(0, h - 1) as u32;
 
-    let v00 = img.get_pixel(cx0, cy0);
-    let v10 = img.get_pixel(cx1, cy0);
-    let v01 = img.get_pixel(cx0, cy1);
-    let v11 = img.get_pixel(cx1, cy1);
+    let v00 = img.pixel(cx0, cy0);
+    let v10 = img.pixel(cx1, cy0);
+    let v01 = img.pixel(cx0, cy1);
+    let v11 = img.pixel(cx1, cy1);
 
     (1.0 - fx) * (1.0 - fy) * v00 + fx * (1.0 - fy) * v10 + (1.0 - fx) * fy * v01 + fx * fy * v11
 }
@@ -116,7 +116,7 @@ pub(crate) fn densify_flow(
                 }
 
                 // Compute photometric error at this pixel
-                let ref_val = ref_image.get_pixel(col as u32, row as u32);
+                let ref_val = ref_image.pixel(col as u32, row as u32);
                 let sx = col as f32 + 0.5 + fdx;
                 let sy = row as f32 + 0.5 + fdy;
                 let tgt_val = sample_bilinear(tgt_image, sx, sy);

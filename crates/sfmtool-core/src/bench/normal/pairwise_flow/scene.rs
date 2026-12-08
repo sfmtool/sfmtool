@@ -171,7 +171,7 @@ impl Scene {
             let image = ImageU8::new(IMAGE_SIDE, IMAGE_SIDE, 1, data)
                 .expect("the data holds one byte per channel of every pixel");
             sources.push(TiledPhotograph::cut(
-                &ImageU8Pyramid::build(&image, 4),
+                &ImageU8Pyramid::build(&image, 4).expect("4 levels is at least 1"),
                 crate::camera::PHOTOGRAPH_TILE_SIZE,
             ));
             poses.push(pose);

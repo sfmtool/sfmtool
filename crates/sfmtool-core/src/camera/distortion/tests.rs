@@ -1828,8 +1828,8 @@ fn coarse_grid_jacobian_degradation() {
                     if !(nb_ok(&cd, col, row) && nb_ok(&ed, col, row)) {
                         continue;
                     }
-                    let jc = cw.get_jacobian(col, row);
-                    let je = ew.get_jacobian(col, row);
+                    let jc = cw.get_jacobian(col, row).unwrap();
+                    let je = ew.get_jacobian(col, row).unwrap();
                     let mut df = 0f32;
                     let mut ef = 0f32;
                     for i in 0..2 {
@@ -1847,8 +1847,8 @@ fn coarse_grid_jacobian_degradation() {
                     jmag_sse += (ef as f64).powi(2);
                     n += 1;
 
-                    let (smaj_c, smin_c, dx_c, dy_c) = cw.get_svd(col, row);
-                    let (smaj_e, smin_e, dx_e, dy_e) = ew.get_svd(col, row);
+                    let (smaj_c, smin_c, dx_c, dy_c) = cw.get_svd(col, row).unwrap();
+                    let (smaj_e, smin_e, dx_e, dy_e) = ew.get_svd(col, row).unwrap();
                     sig_maj_rel_max =
                         sig_maj_rel_max.max((smaj_c - smaj_e).abs() / smaj_e.max(1e-6));
                     let an_c = smaj_c / smin_c.max(1e-6);

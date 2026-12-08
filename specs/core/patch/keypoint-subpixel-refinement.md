@@ -704,9 +704,10 @@ is the warp Jacobian: `δ` is an in-plane patch-grid translation, so
    blended with the same `frac` the value uses. Finite differences across a mip
    boundary would mix levels, which is the reason to compute the gradient
    inside the sampler.
-3. **The warp Jacobian**, `WarpMap::get_jacobian(col, row) -> [[f32; 2]; 2]`,
-   the per-pixel `J` that `compute_svd` forms by central differences on the
-   warp coordinates.
+3. **The warp Jacobian**, `WarpMap::get_jacobian(col, row) ->
+   Option<[[f32; 2]; 2]>` (`None` before the Jacobians are computed or past
+   the map), the per-pixel `J` that `compute_svd` forms by central differences
+   on the warp coordinates.
 
 The refiner composes `∇_src I · J` per support pixel and channel; value-only
 callers keep the plain `remap_*` functions.

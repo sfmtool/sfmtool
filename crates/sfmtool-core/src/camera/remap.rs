@@ -304,7 +304,7 @@ pub(crate) fn bilinear_row<T: LevelTexels>(src: &T, map: &WarpMap, row: u32, row
     let c = src.channels();
     let mut sampled = 0u64;
     for col in 0..map.width() {
-        let (sx, sy) = map.get(col, row);
+        let (sx, sy) = map.source_xy(col, row);
         if sx.is_nan() || sy.is_nan() {
             // Leave as zero (black).
             continue;
@@ -387,13 +387,13 @@ pub(crate) fn bilinear_mip_row<P: PyramidTexels>(
     let num_levels = pyramid.num_levels();
     let mut sampled = 0u64;
     for col in 0..map.width() {
-        let (sx, sy) = map.get(col, row);
+        let (sx, sy) = map.source_xy(col, row);
         if sx.is_nan() || sy.is_nan() {
             // Leave as zero (black).
             continue;
         }
         sampled += 1;
-        let (sigma_major, _, _, _) = map.get_svd(col, row);
+        let (sigma_major, _, _, _) = map.svd_at(col, row);
         let level = mip_level_for_sigma(sigma_major, num_levels);
         let scale = (1u32 << level) as f32;
         let base = col as usize * c;
@@ -430,7 +430,8 @@ pub fn remap_aniso(
     max_anisotropy: u32,
 ) -> Result<ImageU8, RemapError> {
     check_aniso(map, max_anisotropy)?;
-    let pyramid = ImageU8Pyramid::build(src, ImageU8Pyramid::full_levels(src.width, src.height));
+    let pyramid = ImageU8Pyramid::build(src, ImageU8Pyramid::full_levels(src.width, src.height))
+        .expect("full_levels is at least 2");
     remap_aniso_with_pyramid(&pyramid, map, max_anisotropy)
 }
 
@@ -588,7 +589,7 @@ pub(crate) fn aniso_pixel<P: PyramidTexels>(
     row_data: &mut [u8],
     tally: &mut AnisoTally,
 ) {
-    let (sx, sy) = map.get(col, row);
+    let (sx, sy) = map.source_xy(col, row);
     if sx.is_nan() || sy.is_nan() {
         return;
     }
@@ -599,7 +600,7 @@ pub(crate) fn aniso_pixel<P: PyramidTexels>(
         pyramid,
         sx,
         sy,
-        map.get_svd(col, row),
+        map.svd_at(col, row),
         max_anisotropy,
         &mut row_data[base..base + c],
         tally,
@@ -971,13 +972,13 @@ pub(crate) fn aniso_grad_row<P: PyramidTexels>(
     let mut out = out;
     let c = pyramid.channels();
     for col in 0..map.width() {
-        let (sx, sy) = map.get(col, row);
+        let (sx, sy) = map.source_xy(col, row);
         let base = col as usize * c;
         if sx.is_nan() || sy.is_nan() {
             out.zero(base, c);
             continue;
         }
-        let (sigma_major, sigma_minor, major_dx, major_dy) = map.get_svd(col, row);
+        let (sigma_major, sigma_minor, major_dx, major_dy) = map.svd_at(col, row);
         for ch in 0..c {
             let (v, gx, gy) = sample_aniso_with_grad(
                 pyramid,
@@ -1063,7 +1064,7 @@ pub(crate) fn bilinear_grad_row<T: LevelTexels>(
     let c = src.channels();
     let mut sampled = 0u64;
     for col in 0..map.width() {
-        let (sx, sy) = map.get(col, row);
+        let (sx, sy) = map.source_xy(col, row);
         let base = col as usize * c;
         if sx.is_nan() || sy.is_nan() {
             out.zero(base, c);
@@ -1164,14 +1165,14 @@ pub(crate) fn bilinear_mip_grad_row<P: PyramidTexels>(
     let num_levels = pyramid.num_levels();
     let mut sampled = 0u64;
     for col in 0..map.width() {
-        let (sx, sy) = map.get(col, row);
+        let (sx, sy) = map.source_xy(col, row);
         let base = col as usize * c;
         if sx.is_nan() || sy.is_nan() {
             out.zero(base, c);
             continue;
         }
         sampled += 1;
-        let (sigma_major, _, _, _) = map.get_svd(col, row);
+        let (sigma_major, _, _, _) = map.svd_at(col, row);
         let level = mip_level_for_sigma(sigma_major, num_levels);
         let scale = (1u32 << level) as f32;
         let end = base + c;

@@ -873,6 +873,27 @@ pub struct ImageU8Pyramid {
     full_sizes: Vec<[u32; 2]>,
 }
 
+/// Why [`ImageU8Pyramid::build`] or [`ImageU8Pyramid::from_image`] refused
+/// to build a pyramid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageU8PyramidError {
+    /// `num_levels` is 0; a pyramid holds at least level 0, the image itself.
+    NoLevels,
+}
+
+impl std::fmt::Display for ImageU8PyramidError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoLevels => write!(
+                f,
+                "a pyramid holds at least one level, the image itself, but 0 levels were asked for"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ImageU8PyramidError {}
+
 impl ImageU8Pyramid {
     /// The full pyramid depth for an image of `width x height`: levels down to
     /// about one pixel on the short side, and never fewer than two.
@@ -889,8 +910,10 @@ impl ImageU8Pyramid {
     /// Build a pyramid from a full-resolution image.
     ///
     /// Level 0 is a copy of the input. Each subsequent level is 2x downsampled
-    /// using a box filter. The pyramid has `num_levels` entries total.
-    pub fn build(image: &ImageU8, num_levels: usize) -> Self {
+    /// using a box filter. The pyramid has `num_levels` entries total, or
+    /// fewer where a level would be less than one pixel wide or high;
+    /// [`ImageU8PyramidError::NoLevels`] when `num_levels` is 0.
+    pub fn build(image: &ImageU8, num_levels: usize) -> Result<Self, ImageU8PyramidError> {
         Self::from_image(
             ImageU8::new(
                 image.width,
@@ -911,8 +934,12 @@ impl ImageU8Pyramid {
     /// them hands them over, and the megabytes of a photograph are moved rather
     /// than duplicated. `build` is this call after its own copy, so the two
     /// share one downsample loop and cannot disagree about a level.
-    pub fn from_image(image: ImageU8, num_levels: usize) -> Self {
-        assert!(num_levels >= 1, "Pyramid must have at least 1 level");
+    ///
+    /// Returns [`ImageU8PyramidError::NoLevels`] when `num_levels` is 0.
+    pub fn from_image(image: ImageU8, num_levels: usize) -> Result<Self, ImageU8PyramidError> {
+        if num_levels == 0 {
+            return Err(ImageU8PyramidError::NoLevels);
+        }
         let mut levels = Vec::with_capacity(num_levels);
         levels.push(image);
 
@@ -925,7 +952,7 @@ impl ImageU8Pyramid {
             levels.push(prev.downsample_2x());
         }
 
-        Self::whole(levels)
+        Ok(Self::whole(levels))
     }
 
     /// A pyramid of whole levels.

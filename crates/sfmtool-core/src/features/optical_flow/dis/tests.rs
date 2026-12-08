@@ -31,7 +31,7 @@ fn test_compute_gradients_horizontal_ramp() {
     let expected_gx = 1.0 / (w - 1) as f32;
     for row in 0..h {
         for col in 1..w - 1 {
-            let val = gx.get_pixel(col, row);
+            let val = gx.get_pixel(col, row).unwrap();
             assert!(
                 (val - expected_gx).abs() < 1e-5,
                 "gx at ({},{}) = {}, expected {}",
@@ -46,7 +46,7 @@ fn test_compute_gradients_horizontal_ramp() {
     // gy should be ~0 for horizontal ramp
     for row in 1..h - 1 {
         for col in 0..w {
-            let val = gy.get_pixel(col, row);
+            let val = gy.get_pixel(col, row).unwrap();
             assert!(val.abs() < 1e-5, "gy at ({},{}) = {}", col, row, val);
         }
     }
@@ -153,10 +153,10 @@ fn test_simd_vs_scalar_ps4_zero_flow() {
             let idx = py * ps + px;
             let col = patch_x as usize + px;
             let row = patch_y as usize + py;
-            template[idx] = ref_img.get_pixel(col as u32, row as u32);
+            template[idx] = ref_img.get_pixel(col as u32, row as u32).unwrap();
             template_mean += template[idx];
-            patch_gx[idx] = grad_x.get_pixel(col as u32, row as u32);
-            patch_gy[idx] = grad_y.get_pixel(col as u32, row as u32);
+            patch_gx[idx] = grad_x.get_pixel(col as u32, row as u32).unwrap();
+            patch_gy[idx] = grad_y.get_pixel(col as u32, row as u32).unwrap();
         }
     }
     template_mean /= (ps * ps) as f32;
@@ -194,10 +194,10 @@ fn test_simd_vs_scalar_ps8_fractional_flow() {
             let idx = py * ps + px;
             let col = patch_x as usize + px;
             let row = patch_y as usize + py;
-            template[idx] = ref_img.get_pixel(col as u32, row as u32);
+            template[idx] = ref_img.get_pixel(col as u32, row as u32).unwrap();
             template_mean += template[idx];
-            patch_gx[idx] = grad_x.get_pixel(col as u32, row as u32);
-            patch_gy[idx] = grad_y.get_pixel(col as u32, row as u32);
+            patch_gx[idx] = grad_x.get_pixel(col as u32, row as u32).unwrap();
+            patch_gy[idx] = grad_y.get_pixel(col as u32, row as u32).unwrap();
         }
     }
     template_mean /= (ps * ps) as f32;
@@ -247,10 +247,10 @@ fn test_simd_vs_scalar_ps8_negative_fractional_flow() {
             let idx = py * ps + px;
             let col = patch_x as usize + px;
             let row = patch_y as usize + py;
-            template[idx] = ref_img.get_pixel(col as u32, row as u32);
+            template[idx] = ref_img.get_pixel(col as u32, row as u32).unwrap();
             template_mean += template[idx];
-            patch_gx[idx] = grad_x.get_pixel(col as u32, row as u32);
-            patch_gy[idx] = grad_y.get_pixel(col as u32, row as u32);
+            patch_gx[idx] = grad_x.get_pixel(col as u32, row as u32).unwrap();
+            patch_gy[idx] = grad_y.get_pixel(col as u32, row as u32).unwrap();
         }
     }
     template_mean /= (ps * ps) as f32;

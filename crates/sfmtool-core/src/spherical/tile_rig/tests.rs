@@ -54,7 +54,7 @@ fn remap_bilinear(src_w: u32, src_h: u32, src: &[f32], map: &WarpMap, wrap_x: bo
     let mut out = vec![0.0_f32; dw * dh];
     for row in 0..dh {
         for col in 0..dw {
-            let (sx, sy) = map.get(col as u32, row as u32);
+            let (sx, sy) = map.get(col as u32, row as u32).unwrap();
             if !sx.is_finite() || !sy.is_finite() {
                 continue;
             }

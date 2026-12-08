@@ -19,7 +19,7 @@ const TILE: u32 = 32;
 fn sources() -> (Arc<ImageU8Pyramid>, TiledPhotograph) {
     let image = photograph(200, 150);
     let levels = ImageU8Pyramid::full_levels(200, 150);
-    let pyramid = Arc::new(ImageU8Pyramid::build(&image, levels));
+    let pyramid = Arc::new(ImageU8Pyramid::build(&image, levels).unwrap());
     let source = TiledPhotograph::cut(&pyramid, TILE);
     (pyramid, source)
 }

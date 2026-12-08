@@ -481,7 +481,7 @@ pub fn patch_file_data(
         let seen = patch.seen_at_keypoint(&camera, &pose, Some(keypoint_f64));
         let map = WarpMap::from_patch_surface(&seen, heights.as_ref(), &camera, &pose, r as u32);
         let texel_pixels = Array3::from_shape_fn((r, r, 2), |(y, x, c)| {
-            let (px, py) = map.get(x as u32, y as u32);
+            let (px, py) = map.source_xy(x as u32, y as u32);
             if c == 0 {
                 px
             } else {

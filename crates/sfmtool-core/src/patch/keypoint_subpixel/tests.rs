@@ -109,7 +109,7 @@ impl Scene {
             .zip(offsets)
             .zip(texs)
             .map(|((c, o), tex)| {
-                in_memory(ImageU8Pyramid::build(&render_plane_view(*c, *o, *tex), 5))
+                in_memory(ImageU8Pyramid::build(&render_plane_view(*c, *o, *tex), 5).unwrap())
             })
             .collect();
         Self {
@@ -133,7 +133,7 @@ impl Scene {
             .collect();
         let sources = offsets
             .iter()
-            .map(|o| in_memory(ImageU8Pyramid::build(&render_infinity_view(*o), 5)))
+            .map(|o| in_memory(ImageU8Pyramid::build(&render_infinity_view(*o), 5).unwrap()))
             .collect();
         Self {
             cams,

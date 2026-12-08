@@ -94,7 +94,9 @@ impl Scene {
         let sources = centers
             .iter()
             .zip(texs)
-            .map(|(c, tex)| in_memory(ImageU8Pyramid::build(&render_plane_view(*c, *tex), 5)))
+            .map(|(c, tex)| {
+                in_memory(ImageU8Pyramid::build(&render_plane_view(*c, *tex), 5).unwrap())
+            })
             .collect();
         Self {
             cams,

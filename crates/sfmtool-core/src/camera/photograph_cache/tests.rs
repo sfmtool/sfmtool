@@ -72,7 +72,7 @@ pub(super) fn held_bytes(photograph: &TiledPhotograph) -> u64 {
 pub(super) fn pyramid_of(path: &Path) -> ImageU8Pyramid {
     let image = ImageU8::read_rgb(path).unwrap();
     let levels = ImageU8Pyramid::full_levels(image.width(), image.height());
-    ImageU8Pyramid::from_image(image, levels)
+    ImageU8Pyramid::from_image(image, levels).unwrap()
 }
 
 /// Every level of `photograph`, put together whole from its tiles.
@@ -113,7 +113,7 @@ fn width(photograph: &Option<Arc<TiledPhotograph>>) -> u32 {
 
 #[test]
 fn byte_len_sums_every_level() {
-    let pyramid = ImageU8Pyramid::from_image(ImageU8::from_channels(8, 4, 3), 3);
+    let pyramid = ImageU8Pyramid::from_image(ImageU8::from_channels(8, 4, 3), 3).unwrap();
     assert_eq!(pyramid.byte_len(), 8 * 4 * 3 + 4 * 2 * 3 + 2 * 3);
 }
 

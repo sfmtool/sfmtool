@@ -142,7 +142,7 @@ pub(in crate::patch::keypoint_subpixel) fn render_core_with_jg(
             if !map.is_valid(col, row) {
                 return Ok(false);
             }
-            let j = map.get_jacobian(col, row);
+            let j = map.stored_jacobian(col, row);
             let row_off = row as usize * stride + col as usize * channels;
             for c in 0..channels {
                 let idx = row_off + c;
@@ -661,7 +661,7 @@ pub(in crate::patch::keypoint_subpixel) fn render_refine_tile(
             for col in 0..tile_res {
                 let p = row as usize * t + col as usize;
                 valid[p] = map.is_valid(col, row);
-                let j = map.get_jacobian(col, row);
+                let j = map.stored_jacobian(col, row);
                 let base = p * ch;
                 for c in 0..ch {
                     let gx = grad_x[base + c];
@@ -937,11 +937,11 @@ pub(in crate::patch::keypoint_subpixel) fn surface_slide_jacobian(
     let mut out = Vec::with_capacity(support.pixels.len());
     for &p in &support.pixels {
         let (col, row) = ((p % r) as u32, (p / r) as u32);
-        let centre = at.get(col, row);
+        let centre = at.source_xy(col, row);
         let centre = [f64::from(centre.0), f64::from(centre.1)];
         let point = |map: &WarpMap| {
             map.is_valid(col, row).then(|| {
-                let (x, y) = map.get(col, row);
+                let (x, y) = map.source_xy(col, row);
                 [f64::from(x), f64::from(y)]
             })
         };

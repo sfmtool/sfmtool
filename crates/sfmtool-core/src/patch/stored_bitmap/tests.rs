@@ -210,7 +210,7 @@ fn photograph(x: f64, paint: impl Fn(f64, f64) -> f64) -> TiledPhotograph {
         })
         .collect();
     TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, data).unwrap(), 4),
+        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, data).unwrap(), 4).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     )
 }

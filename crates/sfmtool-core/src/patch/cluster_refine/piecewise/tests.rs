@@ -107,7 +107,7 @@ struct Fixture {
 /// A 6-level pyramid of `img`, read in place as a tiled photograph.
 fn photograph(img: &ImageU8) -> TiledPhotograph {
     TiledPhotograph::cut(
-        &ImageU8Pyramid::build(img, 6),
+        &ImageU8Pyramid::build(img, 6).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     )
 }
@@ -1762,7 +1762,8 @@ fn a_read_that_fails_in_the_loop_fails_the_stage() {
     // The render fails: the photograph holds the 8 px tile in the corner of
     // level 0 and nothing else.
     let whole = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, vec![128; 128 * 128]).unwrap(), 6),
+        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, vec![128; 128 * 128]).unwrap(), 6)
+            .unwrap(),
         8,
     );
     let corner = whole

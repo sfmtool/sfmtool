@@ -56,7 +56,7 @@ fn pyramid() -> ImageU8Pyramid {
             data.extend_from_slice(&[(v % 251) as u8, (v % 241) as u8, ((x + y) % 256) as u8]);
         }
     }
-    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 6)
+    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 6).unwrap()
 }
 
 /// A square of half-extent 0.5 at depth 4, turned `tilt_deg` about `y`.
@@ -267,7 +267,7 @@ fn plane_photograph(
             data.extend_from_slice(&[g, 255 - g, g / 2 + 40]);
         }
     }
-    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 6)
+    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 6).unwrap()
 }
 
 /// The localizer, the sub-pixel refiner, member coherence and view selection

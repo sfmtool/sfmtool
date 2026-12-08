@@ -170,7 +170,7 @@ fn the_slide_derivative_matches_finite_differences_of_the_render() {
         .iter()
         .zip(&slide)
         .map(|(&q, d)| {
-            let j = map.get_jacobian((q % r) as u32, (q / r) as u32);
+            let j = map.get_jacobian((q % r) as u32, (q / r) as u32).unwrap();
             (0..2)
                 .flat_map(|a| (0..2).map(move |b| (a, b)))
                 .map(|(a, b)| (f64::from(j[a][b]) - d[a][b]).abs())
@@ -214,7 +214,7 @@ fn texels_a_view_does_not_see_take_no_part_in_its_fit() {
             if !hidden((col / 4) as usize, (row / 4) as usize) {
                 continue;
             }
-            let (x, y) = map.get(col, row);
+            let (x, y) = map.get(col, row).unwrap();
             for dy in -1..=1 {
                 for dx in -1..=1 {
                     let (px, py) = (x as i64 + dx, y as i64 + dy);
@@ -227,7 +227,7 @@ fn texels_a_view_does_not_see_take_no_part_in_its_fit() {
         }
     }
     let covered = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&covered, 5),
+        &ImageU8Pyramid::build(&covered, 5).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     );
     let mut covered_views = scene.views();

@@ -139,7 +139,7 @@ fn remap_bilinear_seq(src: &ImageU8, map: &WarpMap) -> ImageU8 {
     let stride = out_w as usize * c as usize;
     for row in 0..out_h {
         for col in 0..out_w {
-            let (sx, sy) = map.get(col, row);
+            let (sx, sy) = map.get(col, row).unwrap();
             if sx.is_nan() || sy.is_nan() {
                 continue;
             }
@@ -163,11 +163,11 @@ fn remap_aniso_seq(pyramid: &ImageU8Pyramid, map: &WarpMap, max_anisotropy: u32)
     let stride = out_w as usize * c as usize;
     for row in 0..out_h {
         for col in 0..out_w {
-            let (sx, sy) = map.get(col, row);
+            let (sx, sy) = map.get(col, row).unwrap();
             if sx.is_nan() || sy.is_nan() {
                 continue;
             }
-            let (sigma_major, sigma_minor, major_dx, major_dy) = map.get_svd(col, row);
+            let (sigma_major, sigma_minor, major_dx, major_dy) = map.get_svd(col, row).unwrap();
             let base = row as usize * stride + col as usize * c as usize;
             if sigma_major <= 1.0 {
                 for ch in 0..c {
@@ -226,7 +226,7 @@ fn bench_primitives(crit: &mut Criterion) {
     let patch = tilted_patch();
     let image = render_view([0.3, 0.1, 0.0]);
     let max_levels = ((IMG_H.min(IMG_W) as f32).log2().floor() as usize).max(1) + 1;
-    let pyramid = ImageU8Pyramid::build(&image, max_levels);
+    let pyramid = ImageU8Pyramid::build(&image, max_levels).unwrap();
 
     let mut group = crit.benchmark_group("patch_render");
     for &res in &[8u32, 16, 24, 32] {

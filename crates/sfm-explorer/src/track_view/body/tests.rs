@@ -5496,7 +5496,7 @@ fn a_fronto_parallel_patch_has_a_diagonal_jacobian_of_its_width_over_r() {
     let mut mean = [[0.0f64; 2]; 2];
     let (lo, hi) = (r as u32 / 2 - 1, r as u32 / 2);
     for (col, row) in [(lo, lo), (hi, lo), (lo, hi), (hi, hi)] {
-        let j = map.get_jacobian(col, row);
+        let j = map.get_jacobian(col, row).unwrap();
         for (r, c) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
             mean[r][c] += f64::from(j[r][c]) / 4.0;
         }
@@ -5551,10 +5551,7 @@ fn textured_pyramid() -> Arc<sfmtool_core::camera::image::ImageU8Pyramid> {
         })
         .collect();
     let src = ImageU8::new(w, h, 3, data).unwrap();
-    Arc::new(ImageU8Pyramid::build(
-        &src,
-        ImageU8Pyramid::full_levels(w, h),
-    ))
+    Arc::new(ImageU8Pyramid::build(&src, ImageU8Pyramid::full_levels(w, h)).unwrap())
 }
 
 /// `image`, three channels, as the opaque RGBA picture a tile is.
@@ -5600,12 +5597,12 @@ fn a_tile_reads_the_mip_level_its_warp_shrinks_the_photograph_to() {
                 map.is_valid(col, row),
                 "texel ({col}, {row}) is off the photograph"
             );
-            let (sigma_major, ..) = map.get_svd(col, row);
+            let (sigma_major, ..) = map.get_svd(col, row).unwrap();
             assert!(
                 (2f32.powf(1.5)..2f32.powf(2.5)).contains(&sigma_major),
                 "texel ({col}, {row}) shrinks the photograph {sigma_major} times, not level 2"
             );
-            let (x, y) = map.get(col, row);
+            let (x, y) = map.get(col, row).unwrap();
             at_level_2.extend_from_slice(&[x / 4.0, y / 4.0]);
         }
     }
