@@ -494,6 +494,74 @@ fn a_ctrl_click_on_the_extrinsics_image_name_reports_the_ctrl_click() {
     );
 }
 
+/// The extrinsics header's image name is an image target, so a double-click on
+/// it enters camera view through the image, as a double-click on a thumbnail
+/// does (G2). A single click asks for no view (G1), and a Ctrl double-click is
+/// two Ctrl-clicks, which ask for none either.
+#[test]
+fn a_double_click_on_the_extrinsics_image_name_asks_to_look_through_the_image() {
+    let node = pinhole_node();
+    let name = node.recon().image_set.images[3].name.clone();
+    let mut panel = IntrinsicsDetail::new();
+    let ctx = egui::Context::default();
+    let mut painted = Vec::new();
+    for _ in 0..3 {
+        painted = histogram_frame(&mut panel, &ctx, &node, Some(3), 482.0, Vec::new()).0;
+    }
+    let at = painted
+        .iter()
+        .find(|p| p.text == name)
+        .unwrap_or_else(|| panic!("{name} was not painted"))
+        .rect
+        .center();
+    // The views asked for over `clicks` clicks made with `modifiers`, one
+    // frame per press and per release, so they fall inside egui's
+    // double-click interval.
+    let mut views = |modifiers: egui::Modifiers, clicks: usize| {
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        let moved = vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::PointerMoved(at),
+        ];
+        histogram_frame(&mut panel, &ctx, &node, Some(3), 482.0, moved);
+        let mut views = Vec::new();
+        for _ in 0..clicks {
+            for pressed in [true, false] {
+                let (_, _, response) = histogram_frame(
+                    &mut panel,
+                    &ctx,
+                    &node,
+                    Some(3),
+                    482.0,
+                    vec![press(pressed)],
+                );
+                views.extend(response.request_camera_view);
+            }
+        }
+        // Far enough apart in time that the next call's first click is not
+        // the second of a double-click with this call's last.
+        for _ in 0..60 {
+            histogram_frame(&mut panel, &ctx, &node, Some(3), 482.0, Vec::new());
+        }
+        views
+    };
+    let image = crate::scene::ImageRef::new(node.id, 3);
+    let plain = egui::Modifiers::default();
+    let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    assert_eq!(views(plain, 1), Vec::new(), "a click asks for no view");
+    assert_eq!(views(plain, 2), vec![image], "a double-click looks through");
+    assert_eq!(
+        views(ctrl, 2),
+        Vec::new(),
+        "a Ctrl double-click is two Ctrl-clicks"
+    );
+}
+
 #[test]
 fn an_image_taken_through_another_camera_gets_no_extrinsics_block() {
     // The selection coupling already rules this out; the panel does not lean

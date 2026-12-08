@@ -102,10 +102,10 @@ pub(crate) struct IntrinsicsDetail {
 
 /// Response from the Camera Intrinsics panel.
 ///
-/// The panel is nearly read-only — it reports navigation, the image name in
-/// the extrinsics header, and the one edit it offers: `Switch Model…`, which
-/// the dock turns into a camera model proposal, and the proposal's Apply and
-/// Cancel. A change of a proposal's controls is made on the proposal in place.
+/// The panel is nearly read-only — it reports navigation, the clicks and
+/// double-click on the image name in the extrinsics header, and the one edit
+/// it offers: `Switch Model…`, which the dock turns into a camera model
+/// proposal, and the proposal's Apply and Cancel. A change of a proposal's controls is made on the proposal in place.
 pub(crate) struct IntrinsicsDetailResponse {
     /// The user clicked the image name in the extrinsics header, or a bin of
     /// a per-image histogram, which selects one of the bin's images.
@@ -114,6 +114,10 @@ pub(crate) struct IntrinsicsDetailResponse {
     /// next image is the one selected, or on the extrinsics header's image
     /// name, which names the selected image, deselects it.
     pub(crate) click: Click,
+    /// The user double-clicked the image name in the extrinsics header, which
+    /// enters camera view through that image, as a double-click on a
+    /// thumbnail does (G2).
+    pub(crate) request_camera_view: Option<ImageRef>,
     /// The image a click on the per-image histogram bin under the pointer
     /// would select, for the other panels to highlight.
     pub(crate) hovered_image: Option<ImageRef>,
@@ -155,6 +159,7 @@ impl IntrinsicsDetail {
         let mut response = IntrinsicsDetailResponse {
             select_image: None,
             click: Click::Select,
+            request_camera_view: None,
             hovered_image: None,
             switch_model: None,
             proposal: None,
@@ -344,11 +349,17 @@ impl IntrinsicsDetail {
                 );
                 if let (Some(image), Some(pose)) = (image, pose) {
                     ui.separator();
-                    let picked =
+                    let name =
                         extrinsics::show_extrinsics(ui, node, image, &pose, &mut self.pose_frame);
-                    if picked {
-                        response.select_image = Some(ImageRef::new(node.id, image));
+                    let image = ImageRef::new(node.id, image);
+                    if name.clicked() {
+                        response.select_image = Some(image);
                         response.click = Click::now(ui);
+                    }
+                    // The name is an image target, so its double-click is an
+                    // image's (G2); a Ctrl double-click is two Ctrl-clicks (G1).
+                    if name.double_clicked() && !Click::now(ui).toggles() {
+                        response.request_camera_view = Some(image);
                     }
                 }
             });

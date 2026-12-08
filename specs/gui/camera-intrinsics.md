@@ -1528,6 +1528,13 @@ Shown only when `selected_image` is `Some` — which, by the coupling invariant,
 means the selected image uses the camera above. Header:
 `Pose · IMG_0001.jpg`.
 
+The image name in the header is drawn as a link and is an image target, as a
+thumbnail is ([interaction-rules.md](interaction-rules.md)). Click: G1, which
+keeps the image selected, since it is the selected one. Ctrl-click: G1, which
+clears the image. Double-click: G2, enter camera view through the image, as
+a double-click on a thumbnail or a Scene tree image row does, so the link
+takes the 3D view to the camera whose pose the block prints.
+
 | Block | Content |
 |-------|---------|
 | Rotation `R` | 3×3, world-to-camera |
@@ -1602,6 +1609,11 @@ pub struct IntrinsicsDetailResponse {
     /// The user clicked the image name in the extrinsics header, or a bin of
     /// a per-image histogram, which selects one of the bin's images.
     pub select_image: Option<ImageRef>,
+    /// Which of G1's clicks made `select_image`.
+    pub(crate) click: Click,
+    /// The user double-clicked the image name in the extrinsics header, which
+    /// enters camera view through that image (G2).
+    pub(crate) request_camera_view: Option<ImageRef>,
     /// The image a click on the per-image histogram bin under the pointer
     /// would select, for the other panels to highlight.
     pub(crate) hovered_image: Option<ImageRef>,
@@ -1616,7 +1628,10 @@ pub struct IntrinsicsDetailResponse {
 `show` takes the open proposal, `Option<&mut CameraModelProposal>`, and the
 sentence `Switch Model…` is greyed with, both read by the dock before it
 borrows the node. While the panel has the pointer the dock sets
-`AppState::hovered_image` to `hovered_image` and clears `hovered_point`.
+`AppState::hovered_image` to `hovered_image` and clears `hovered_point`. It
+passes `select_image` with its `click` to `AppState::click_image`, and
+`request_camera_view` to the look-through every panel's image double-click
+uses, which ends a held camera move first.
 
 ---
 

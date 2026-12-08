@@ -78,7 +78,7 @@ first.** It is the click, then one action chosen by what the target denotes:
 
 | The target denotes | The double-click |
 |---|---|
-| An image (a thumbnail, an image row, a frustum) | Enter camera view through it. |
+| An image (a thumbnail, an image row, a frustum, the image name in the extrinsics header in Camera Intrinsics) | Enter camera view through it. |
 | A pixel of an image (a Track View observation row, a Measurement View endpoint block) | Enter camera view through its image, turned until the pixel is inside the middle 1/2 of the viewport (`Viewer3D::look_through_toward_feature`). |
 | A point (a dot in the 3D view, a feature in Image Detail) | Put its track on the bench when it is not there already, which pushes a version, raise Track View on it, and move the 3D view onto it under G4. |
 | An item on the bench (a Bench row) | Focus it, raise the panel that edits it on it (Track View for a track, Measurement View for a measurement), and move the 3D view onto a track's point under G4. |

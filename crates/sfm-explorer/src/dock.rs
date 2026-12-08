@@ -1401,6 +1401,10 @@ impl TabContext<'_> {
                 }
                 None => {}
             }
+            // Last, because ending a held camera move needs the state mutably.
+            if let Some(image) = response.request_camera_view {
+                self.look_through(ui, image);
+            }
         } else {
             ui.centered_and_justified(|ui| {
                 ui.label("No reconstruction loaded");
