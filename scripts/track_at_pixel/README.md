@@ -240,7 +240,10 @@ the same day once its search became the exhaustive one
 (`SearchStrategy::Exhaustive`, which scores every shift of the window; it was
 the "+"-descent). The finish's median
 gate (`finish.min_zncc_median`) read each `in` row's plain ZNCC against the
-stored bitmap, the reference row left out; its default is 0.7.
+stored bitmap, the reference row left out; its default is 0.7. Before that
+date it read the leave-one-out ZNCC against the consensus of the other views,
+at a default of 0.8. From 2026-10-10 it reads the blur-matched score (the next
+section).
 `core_cascade`, full pass, every query of the checked-in ground truths, swept
 with `--opt core_options={"finish.min_zncc_median": x}`; the gate is off at
 x = -1, the lowest a ZNCC can be. A track is correct here when it passes the
@@ -1108,6 +1111,15 @@ with `from_halfvec_arrays`.
   [Files](#files)) runs each, and a dataset whose tracks span a wide range of
   scales is needed to tell them apart. How the surface's content should move
   the size off the target is open as well.
+- **The projection error bar.** The cascade's tracks carry the bench's bars
+  with `max_projection_error_px` off at `0`
+  ([core/bench/track-at-pixel.md](../../specs/core/bench/track-at-pixel.md)
+  § "Parameters"), because the harness chose the cascade's other parameters
+  before that bar existed. Whether the cascade does as well with the bench's
+  bar on (`BENCH_MAX_PROJECTION_ERROR_PX`, 40 px) has not been measured; the
+  bar would turn out sightings of a seed point that is still off before a fit
+  moves it. A run of `core_cascade` with
+  `--opt 'core_options={"thresholds.max_projection_error_px": 40}'` measures it.
 - **The index.** `search_descriptors`, and so the operation, takes the
   file-backed forest (`LazyKdForestU8`) only. Taking the in-memory `KdForest`
   as well needs a query trait the two share.

@@ -137,6 +137,7 @@ fn set_option(
     let t = &mut options.transfer;
     let s = &mut options.sweep;
     let k = &mut options.constellation;
+    let b = &mut options.thresholds;
     fields! {
         "finish.anchor_refits" => f.anchor_refits,
         "finish.normal_prior" => f.normal_prior,
@@ -164,9 +165,13 @@ fn set_option(
         "transfer.min_pairs" => t.min_pairs,
         "transfer.max_residual_px" => t.max_residual_px,
         "transfer.default_radius_px" => t.default_radius_px,
+        "transfer.min_radius_px" => t.min_radius_px,
+        "transfer.max_radius_px" => t.max_radius_px,
         "sweep.prior_radius_px" => s.prior_radius_px,
         "sweep.prior_k" => s.prior_k,
         "sweep.default_radius_px" => s.default_radius_px,
+        "sweep.min_radius_px" => s.min_radius_px,
+        "sweep.max_radius_px" => s.max_radius_px,
         "sweep.depth_mode_gap" => s.depth_mode_gap,
         "sweep.min_mode_size" => s.min_mode_size,
         "sweep.seed_views" => s.seed_views,
@@ -174,10 +179,21 @@ fn set_option(
         "constellation.prior_radius_px" => k.prior_radius_px,
         "constellation.prior_k" => k.prior_k,
         "constellation.default_radius_px" => k.default_radius_px,
+        "constellation.min_radius_px" => k.min_radius_px,
+        "constellation.max_radius_px" => k.max_radius_px,
+        "constellation.depth_mode_gap" => k.depth_mode_gap,
         "constellation.constellation_target" => k.constellation_target,
         "constellation.min_inliers" => k.min_inliers,
         "constellation.lateral_searches" => k.lateral_searches,
         "constellation.normal_prior" => k.normal_prior,
+        "thresholds.min_zncc" => b.min_zncc,
+        "thresholds.min_zncc_middle" => b.min_zncc_middle,
+        "thresholds.cluster_min_zncc" => b.cluster_min_zncc,
+        "thresholds.cluster_min_zncc_middle" => b.cluster_min_zncc_middle,
+        "thresholds.max_shift_px" => b.max_shift_px,
+        "thresholds.max_zncc_self_similarity_radius" => b.max_zncc_self_similarity_radius,
+        "thresholds.max_projection_error_px" => b.max_projection_error_px,
+        "thresholds.geometry_search_min_relative_zncc" => b.geometry_search_min_relative_zncc,
     }
     Ok(())
 }
@@ -204,8 +220,8 @@ fn set_option(
 ///         order above.
 ///     options: Overrides of the cascade's parameters, keyed
 ///         ``"<section>.<field>"`` with the section one of ``finish``,
-///         ``clusters``, ``transfer``, ``sweep`` or ``constellation`` and the
-///         field named as in the Rust options struct, e.g.
+///         ``clusters``, ``transfer``, ``sweep``, ``constellation`` or
+///         ``thresholds`` and the field named as in the Rust struct, e.g.
 ///         ``{"finish.min_in_views": 2}``. An unknown key is an error.
 ///     progress: A :class:`sfmtool.progress.Progress` that receives one
 ///         phase per member tried, named as in ``members``; the result is the

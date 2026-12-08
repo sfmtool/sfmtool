@@ -5,9 +5,9 @@ a surface and ask for the point there: which other photographs see the same
 spot, where it sits in each of them, where it is in 3D, which way the surface
 faces and how large a patch of it matches reliably. This operation answers that
 from an image and a pixel alone. It returns a track centred on the pixel, fitted
-and measured and ready to be judged and committed on the bench, or it refuses
-and says which step refused, in a sentence a person can act on, together with
-what was measured on the way. Nothing is written to the reconstruction.
+and measured and ready to be judged on the bench and committed as a new point,
+or it refuses and says which step refused, in a sentence a person can act on,
+together with what was measured on the way. Nothing is written to the reconstruction.
 
 The operation is a **cascade** of four ways of finding the other photographs'
 sightings of the pixel. Each draws on different evidence and fails on different
@@ -33,10 +33,11 @@ The order is from the member that is least often wrong when it returns a track
 to the one most often wrong. The members, their order and every threshold were
 chosen in the leave-one-track-out harness in
 [`scripts/track_at_pixel/`](../../../scripts/track_at_pixel/README.md), where
-this cascade first ran as a Python composition of the bench bindings
-([`candidates/cascade.py`](../../../scripts/track_at_pixel/candidates/cascade.py)); the Rust operation is a port of it and scores the
-same there. The Python candidates read a track with `evaluate(...,
-render_bitmap=True)`, as the Rust operation does, and take their medians of
+the cascade is also written as a Python composition of the bench bindings
+([`candidates/cascade.py`](../../../scripts/track_at_pixel/candidates/cascade.py)),
+which scores the same as the Rust operation there. The Python candidates read
+a track with `evaluate(..., render_bitmap=True)`, as the Rust operation does,
+and take their medians of
 the blur-matched score against the stored bitmap (`blur_matched_zncc`), the
 reference row left out. The harness's README describes the other candidates and
 says what is still open about the operation
@@ -93,6 +94,7 @@ pub struct TrackAtPixelOptions {
     pub transfer: TransferOptions,
     pub sweep: SweepOptions,
     pub constellation: ConstellationOptions,
+    pub thresholds: Thresholds,             // the bars every track it builds carries
 }
 
 pub struct TrackAtPixelReport {
@@ -114,6 +116,7 @@ pub enum TrackAtPixelError {
     PixelOffImage { pixel: [f64; 2], width: u32, height: u32 },
     InputMismatch { input: &'static str, got: usize, image_count: usize },
     Refused { refusals: Vec<MemberRefusal> },
+    Photograph(PhotographReadError),
     Cancelled,
 }
 ```
@@ -154,8 +157,11 @@ record a variant carrying that step's measurements (`NearbyClusters`,
 `GeometrySearch`, `Clean`, `Final`). A refusal carries the same list up to the
 step that refused, so a failure is read the way a success is. The whole-query
 error is `Refused` with every member's refusal in order; its `Display` names the
-last, and its `stage()` is `"cascade"`. The other variants refuse a query that
-names no place before any member runs.
+last, and its `stage()` is `"cascade"`. `NoSuchImage` and `PixelOffImage`
+refuse a query that names no place, and `InputMismatch` an input that does not
+hold one entry per image of the reconstruction, before any member runs.
+`Photograph` is a read of a photograph that failed, and `Cancelled` a cancel of
+`progress`, which can come before, between or inside the members.
 
 **The track** is at the track stage and has just been evaluated, so every
 observation carries its score against the bitmap, shift and projection offset.
@@ -226,10 +232,12 @@ from that member, `d`, is a step in the queried image. For every other member th
 refinement kept (or made the reference), in an image the reconstruction holds,
 `S_other · S_query⁻¹ · d` added to its position is the pixel carried into its
 image, where `S` is a member's affine shape; where two members share an image,
-the higher ZNCC wins. A carried pixel must land 2 px inside the frame. A member
-whose shape is degenerate, or one the pixel is more than `max_offset_in_scales`
-of its own scale `sqrt(|det S|)` from, carries nothing. The patch half-width is
-`radius_in_scales` of that scale, clipped to `[min_radius_px, max_radius_px]`.
+the higher ZNCC wins, and a member with no ZNCC counts as `1`. A carried pixel
+must land 2 px inside the frame. Where the queried member's shape is degenerate,
+or the pixel is more than `max_offset_in_scales` of that member's scale
+`sqrt(|det S|)` from it, the cluster carries the pixel nowhere and is recorded as
+tried with that error. The patch half-width is `radius_in_scales` of the queried
+member's scale, clipped to `[min_radius_px, max_radius_px]`.
 
 **Transfer** (stages `neighbourhood`, `transfer`). The observations within
 `neighbour_radius_px` of the pixel with a finite positive depth are sorted by
@@ -250,9 +258,9 @@ points by depth.
 `min_mode_size` points is skipped when there are others. Each mode's `prior_k`
 nearest points give a plane: through their distance-weighted centroid, with
 their distance-weighted mean normal turned to face the camera. The pixel's ray
-meets the plane at the hypothesis, or, where the ray grazes it (the cosine
-under 0.15), runs as far as the centroid. The hypothesis is projected into every
-other photograph where it lands 2 px inside the frame, faces the camera within
+meets the plane at the hypothesis; where the ray meets the plane at a cosine of
+at most 0.15, the hypothesis is the point on the ray at the centroid's distance
+from the camera centre. The hypothesis is projected into every other photograph where it lands 2 px inside the frame, faces the camera within
 `max_view_angle_deg`, and is not behind the reconstruction's own surface (the
 observations within 12 px of the projection do not sit, at their median depth,
 nearer than 0.93 of the hypothesis's depth). The `seed_views` most nearly face-on
@@ -305,7 +313,8 @@ patch centre's projection until a fit localizes them.
    it (flipped to face the queried camera), refit with an anchored fit and
    thresholded against the scores of a bitmap rendered at the tilted patch,
    and the tilt is kept unless the median ZNCC against the bitmap falls by more
-   than `normal_prior_tolerance`.
+   than `normal_prior_tolerance`. The step is skipped for a bearing, and where
+   no neighbour qualifies or their normals cancel.
 3. **Growth.** With two or more `in` views, the geometry search from the queried
    sighting adds the photographs the patch projects into and reads well in. When
    it adds any, the track is read (with a bitmap rendered where the patch
@@ -315,7 +324,7 @@ patch centre's projection until a fit localizes them.
    query whose correlation peak sits more than `clean_max_shift_px` from its
    keypoint, or whose keypoint sits more than `clean_max_projection_px` from the
    point's projection, is turned `out` by hand, and the track gets an anchored
-   fit.
+   fit. Cleaning stops, without that fit, once fewer than two views are `in`.
 5. **Gates** (stage `gate`), in this order: the queried sighting is `in`; its
    keypoint is within `max_query_offset_px` of the pixel; at least
    `min_in_views` views are `in`; the median of their blur-matched score
@@ -373,16 +382,15 @@ They are the Python candidates' defaults, which the harness chose.
 | `constellation.min_inliers` | `6` | fewest agreeing correspondences for an image |
 | `constellation.lateral_searches` | `2` | searches from the best images found |
 | `constellation.normal_prior` | `true` | tilt toward the prior's normal after the upgrade |
-| `thresholds` | the bench's `Thresholds::default()` with `max_shift_px` at `3.0` and `max_projection_error_px` at `0` | the bars every track the cascade builds carries: what its painting judges by and, at the track stage, how far a fit may move a sighting. The shift bar stays at 3 px rather than the bench's 6 px, because the other parameters here were chosen against it, and the projection error bar is off, because they were chosen before it existed. A track made by *Create Track Here* arrives on the bench with those two bars |
+| `thresholds` | the bench's `Thresholds::default()` with `max_shift_px` at `3.0` and `max_projection_error_px` at `0` | the bars every track the cascade builds carries: what its painting judges by and, at the track stage, how far a fit may move a sighting. The shift bar stays at 3 px rather than the bench's 6 px, because the other parameters here were chosen against it, and the projection error bar is off, because they were chosen before it existed ([§ "Open questions"](../../../scripts/track_at_pixel/README.md#open-questions) in the harness's README). A track made by *Create Track Here* arrives on the bench with those two bars |
 | `*.depth_mode_gap` | `1.15` | depth ratio that separates two surfaces |
 | `*.default_radius_px` | `8.0` | patch half-width when no neighbour states one |
 | `*.min_radius_px`, `*.max_radius_px` | `4.0`, `40.0` | bounds on a patch half-width |
 
 ### How the median gate was set
 
-The median gate reads the blur-matched score against the bitmap since
-2026-10-10; from 2026-10-09 it read the plain score, and before that the
-leave-one-out ZNCC at a default of `0.8`. It was measured in the harness
+The median gate reads the blur-matched score against the bitmap. It was
+measured in the harness
 ([`scripts/track_at_pixel/README.md`](../../../scripts/track_at_pixel/README.md)
 § "The median gate on the blur-matched score", and
 [`sweep_median_gate.sh`](../../../scripts/track_at_pixel/sweep_median_gate.sh)
@@ -392,9 +400,10 @@ and Kerry Park (3767) ground truths, sweeping `finish.min_zncc_median` (off is
 `-1`), with the exhaustive search. A track is correct here when it passes the
 harness's good bar on position and view precision; the bar's own ZNCC test is
 left out, since it reads the same score. Each cell is built / correct / wrong
-/ precision, on the plain score (2026-10-09) and on the blur-matched score as
-built (2026-10-10, a fresh SIFT and cluster cache; every median of the
-operation reads the blur-matched score, as below):
+/ precision, on the plain score and on the blur-matched score (on a fresh
+SIFT and cluster cache; every median of the operation reads the blur-matched
+score, as below). The harness's README says when each was measured and what
+the gate read before:
 
 | gate | seoul_bull, plain | seoul_bull, blur-matched | Kerry Park, plain | Kerry Park, blur-matched |
 |---|---|---|---|---|
@@ -451,8 +460,8 @@ one met first wins. The first-met order follows the Python composition: sighting
 by the order their images are first met, modes by depth, clusters by traversal
 of the member index. Changing any of them changes which track ties return.
 
-**Where the port is not bit-exact.** The operation matches the Python cascade
-query for query in the harness, but not always to the last bit: the 2x2
+**Where it is not bit-exact with the Python cascade.** The operation matches
+the Python cascade query for query in the harness, but not always to the last bit: the 2x2
 inverse and determinant are written out rather than taken by LU, the weighted
 affine is solved through an SVD with `numpy.linalg.lstsq`'s cutoff
 (`eps · max(rows, 3) · s_max`) rather than by LAPACK's `gelsd`, and the cameras'
@@ -482,9 +491,10 @@ decides which side; the harness found one such query in 1277.
   `clean`, `final`). `members` names the members to try, in order.
   `options` overrides parameters of `TrackAtPixelOptions` by name, keyed
   `"<section>.<field>"` with the section `finish`, `clusters`, `transfer`,
-  `sweep` or `constellation` and the field as the Rust struct names it (for
-  example `{"finish.min_in_views": 2}`); an unknown key is a `ValueError`. It
-  exists so the harness can measure other parameters without a rebuild.
+  `sweep`, `constellation` or `thresholds` and the field as the Rust struct
+  names it (for example `{"finish.min_in_views": 2}`); every field of those
+  six structs has a key, and `members` is set by its own argument. An unknown
+  key is a `ValueError`. It exists so the harness can measure other parameters without a rebuild.
   `progress`, a `sfmtool.progress.Progress`
   ([python-progress.md](../../python-progress.md)), receives the member phases
   the operation reports, and its cancel flag reaches every read, fit and search
