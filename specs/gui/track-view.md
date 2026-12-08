@@ -478,6 +478,13 @@ for an item with no origin. A measurement item focused from its chip is shown
 in Measurement View, and Track View's box is then clear. A focus is no
 version, so a chip is never greyed while a background task holds the node.
 
+**Double-click** is a click: the chip is a control (G10 of
+[interaction-rules.md](interaction-rules.md)), and the strip takes only the
+first click of a double- or triple-click. The focus that click makes takes the
+chip's item out of the strip and puts the item just left first, so the chips
+move under the pointer, and a second click taken at the same place would focus
+the item whose chip is now drawn there.
+
 **The patches are uploaded once.** Each chip's texture is cached against the
 item and the track's `Arc`, so a chip does not upload its patch again every
 frame; a step on the item gives it a new `Arc`, and the next frame uploads the
@@ -2669,7 +2676,8 @@ texels, so their geometry is checked without reading pixels off the screen.
   the strip (§ "The recent items strip") they cover the order, the label cut in
   its middle, how many chips a width holds, a click focusing the item and
   selecting its node and origin with no version while a background task holds
-  the node, every line of the hover text, a discarded item's chip hidden and
+  the node, a double-click on a chip focusing only the item its first click
+  was on, every line of the hover text, a discarded item's chip hidden and
   brought back by the undo, and a chip keeping its place under its new label
   after a rename. A chip's patch is uploaded once and drawn from the same
   texture on the next frame, and a cluster with no template draws an empty
