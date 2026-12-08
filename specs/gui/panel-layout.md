@@ -156,8 +156,9 @@ numbers in the code (§ "Parameters").
 ### A raise from a gesture
 
 Some gestures made in one panel end by showing another: *Edit on Bench* in
-the 3D viewport or Image Detail (and the double-click on a point or a tracked
-feature that does the same), and Image Detail's *Start cluster on the bench
+the 3D viewport or Image Detail (and the double-click on a point, a tracked
+feature, a Track Table row or the Scene tree's `selected:` row that does the
+same), and Image Detail's *Start cluster on the bench
 here*, each show Track View; a double-click on a Bench row in the Scene tree
 shows Track View or Measurement View, the panel that edits the item; and a
 double-click on a Measurements row shows Measurement View. Those go through

@@ -912,7 +912,9 @@ pub(crate) mod tests;
 /// viewport's point context menu and its double-click
 /// ([`crate::viewer_3d::Viewer3D`]), and the Image Detail panel's feature menu
 /// and its double-click ([`crate::image_detail::ImageDetail`]) -- so one
-/// gesture is one code path wherever it was made.
+/// gesture is one code path wherever it was made. A double-click on a row that
+/// names a point, in the Track Table or the Scene tree, is applied as
+/// [`PointGesture::EditOnBench`] too (`app::apply_point_open`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum PointGesture {
     /// A menu opened on this point. Select it, so that what the entries will

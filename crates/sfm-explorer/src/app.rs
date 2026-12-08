@@ -1195,8 +1195,9 @@ impl App {
                 // The tab responses that end in a layout operation are applied
                 // here, with the dock back in the state: the two panels' point
                 // gestures (Edit on Bench raises Track View), Image Detail's
-                // *Start cluster on the bench here*, and the Scene tree's
-                // double-click on a Bench row, each of which raises Track View.
+                // *Start cluster on the bench here*, the Scene tree's
+                // double-click on a Bench row, and a double-click on a row
+                // that names a point, each of which raises Track View.
                 // Applied inside a tab body the raise would land on the
                 // placeholder dock and be overwritten by the line above.
                 if let Some(request) = viewer_3d.point_menu.take() {
@@ -1245,6 +1246,28 @@ impl App {
                 if let Some((id, position)) = scene_graph.take_bench_edit() {
                     let current_time = ui.input(|i| i.time);
                     apply_bench_edit(app_state, viewer_3d, id, position, current_time);
+                }
+                // A double-click on a row that names a point, in either panel
+                // that has such rows.
+                if let Some(point) = scene_graph.take_point_open() {
+                    let current_time = ui.input(|i| i.time);
+                    apply_point_open(
+                        app_state,
+                        viewer_3d,
+                        point,
+                        dock::Tab::SceneGraph,
+                        current_time,
+                    );
+                }
+                if let Some(point) = track_table.take_point_open() {
+                    let current_time = ui.input(|i| i.time);
+                    apply_point_open(
+                        app_state,
+                        viewer_3d,
+                        point,
+                        dock::Tab::TrackTable,
+                        current_time,
+                    );
                 }
                 if let Some(measurement) = scene_graph.take_measurement_open() {
                     let current_time = ui.input(|i| i.time);
@@ -1500,10 +1523,10 @@ fn note_upload(phase: &mut Phase<'_>, did: Uploaded, unit: &str, units: &str) {
 /// it when it is a bearing ([`crate::viewer_3d::Viewer3D::turn_toward_bearing`]).
 /// `None` moves nothing.
 ///
-/// The view move of the two double-clicks made outside the viewport on
-/// something it draws: a tracked feature in Image Detail, and a Bench row in
-/// the Scene tree. Either can name a point anywhere in the scene, which is why
-/// the move may turn; a point already in the middle of the viewport is panned
+/// The view move of the double-clicks made outside the viewport on a point it
+/// draws: a tracked feature in Image Detail, a Bench row in the Scene tree,
+/// and a row that names a point ([`apply_point_open`]). Each can name a point
+/// anywhere in the scene, which is why the move may turn; a point already in the middle of the viewport is panned
 /// to as the viewport's own double-click on it pans.
 fn turn_and_move_onto(
     viewer_3d: &mut crate::viewer_3d::Viewer3D,
@@ -1519,6 +1542,31 @@ fn turn_and_move_onto(
         }
         None => {}
     }
+}
+
+/// A double-click on a row that names a point, a Track Table row or the Scene
+/// tree's `selected:` row, made in the panel `from`: what a double-click on a
+/// tracked feature in Image Detail does (G2). The point is selected and its
+/// track put on the bench, or the item already there from it focused, with
+/// Track View raised beside `from` (`PointGesture::EditOnBench`), and the 3D
+/// viewport moves onto the point under G4 ([`turn_and_move_onto`]), which moves
+/// nothing while a camera is held for Move Camera.
+///
+/// Applied by the frame once the dock is back in the state, since the raise is
+/// a layout operation.
+fn apply_point_open(
+    state: &mut crate::state::AppState,
+    viewer_3d: &mut crate::viewer_3d::Viewer3D,
+    point: crate::scene::PointRef,
+    from: crate::dock::Tab,
+    current_time: f64,
+) {
+    state.apply_point_gesture(crate::state::edits::PointGesture::EditOnBench(point), from);
+    turn_and_move_onto(
+        viewer_3d,
+        crate::scene::world_point(&state.scene, point),
+        current_time,
+    );
 }
 
 /// A Scene tree double-click on the Bench row at `position` on `id`'s bench:
