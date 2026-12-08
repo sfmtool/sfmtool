@@ -84,11 +84,14 @@ editing:
   module: a new public name from a Python submodule goes in `_LAZY_NAMES` and
   the `if TYPE_CHECKING:` imports in `sfmtool/__init__.py`, and a new command
   is a row in `cli.COMMANDS`, its help the first sentence of its docstring.
-- A Rust module with submodules is `foo.rs` beside `foo/`, never
-  `foo/mod.rs`; a settings struct is `*Options` (`specs/GLOSSARY.md` §
-  "Rust type names").
-- Every `.rs` and `.py` file opens with the two-line `Copyright The SfM Tool
-  Authors` / `SPDX-License-Identifier: Apache-2.0` header.
+- A Rust module with submodules is `foo.rs` beside `foo/`: no change adds a
+  `foo/mod.rs`, and a change that restructures a module converts its `mod.rs`
+  ([STANDARDS.md](specs/STANDARDS.md#a-rust-module-with-submodules-is-a-file-beside-its-directory));
+  a settings struct is `*Options` (`specs/GLOSSARY.md` § "Rust type names").
+- Every `.rs` file under `crates/` and `.py` file under `src/`, `tests/` and
+  `scripts/` opens with the two-line `Copyright The SfM Tool Authors` /
+  `SPDX-License-Identifier: Apache-2.0` header
+  ([STANDARDS.md](specs/STANDARDS.md#every-source-file-carries-the-license-header)).
 - Rustdoc builds without warnings: a doc link from a public item to a private
   one is a plain code span, not a reason to widen the item's visibility.
 - The workspace builds at its MSRV, and the viewer without its `mcp`

@@ -1,10 +1,12 @@
 # Quality Standards
 
-The rules every library function, binding, Python module, source file, test
-and spec in sfmtool is held to, whatever module it is in: the contracts of its
-interfaces, how its names and modules are laid out, and what every build must
-pass. Each section states one standard:
-the rule, why it exists, how to check code against it and what is out of scope.
+This file states the quality rules that every library function, binding,
+Python module, source file, test and spec in sfmtool must meet, whatever
+module it is in: the contracts of its interfaces, how its names and modules
+are laid out, and what every build must pass. Each section states one
+standard: the rule, why it exists, how to check code against it and what is
+out of scope.
+
 The `audit-hygiene` and `audit-specs` skills check against this file, and
 every implementer and auditor agent that makes or reviews a change reads it,
 so the audit that writes a finding and the agents that fix it work from the
@@ -26,10 +28,10 @@ where the code is right and the text is wrong.
 A spec or doc edit that describes the breach as how the code works (a panic
 on bad input, a module that is "the exception" to a rule, a Python wrapper
 over a binding) keeps the defect in place: the next reader takes the text as
-the design, and the next audit acquits the code against it. When the code fix
-is a large design change, the finding or the fix records that it needs a
-maintainer's decision and names the code fix; it does not commit the text
-that documents the breach in the meantime.
+the design, and the next audit treats the code as matching its spec. When the
+code fix is a large design change, the finding or the fix records that it
+needs a maintainer's decision and names the code fix; it does not commit the
+text that documents the breach in the meantime.
 
 ## Points at infinity are supported
 
@@ -214,16 +216,10 @@ the same rules, which are the contract callers rely on:
   of the two is infinite the result is that infinity for any non-zero
   fraction, and only `−∞` against `+∞`, or a NaN input, gives NaN.
 
-This exists because separate copies agreed only on clean data. Six median
-copies used three NaN policies: three sorted with `f64::total_cmp`, two with
-`partial_cmp().unwrap_or(Ordering::Equal)`, which is not a total order when a
-NaN is present and so left the result unspecified, and one with
-`partial_cmp().unwrap()`, which panicked on a NaN. For empty input they
-returned `0.0`, `None` or NaN, or indexed out of bounds in a release build.
-Five private quantile copies and the shared one used three different
-interpolation arithmetics, and one of them returned `0.0` for an empty slice.
-The same residual population was summarized differently depending on which
-module computed it, and none of the differences failed to compile.
+This exists because separate copies agree only on clean data: they order a
+NaN, answer empty input and interpolate between ranks each in their own way,
+so the same population is summarized differently depending on which module
+computes it, and no such difference fails to compile.
 
 The rule is enforced by
 [`numeric/tests.rs`](../crates/sfmtool-core/src/numeric/tests.rs).
@@ -316,14 +312,10 @@ needed:
 A reduction whose result is stored, hashed or compared is summed in a fixed
 order, so the result does not depend on the thread count.
 
-This exists because the reading image behind a `.sift` file's sharpness and
-gradient structure tensor was computed in `f64` throughout, from 8-bit pixels,
-for readings compared within a capture to about three significant digits.
-Measured against that, the same pipeline in `f32`, with each row summed and the
-row sums totalled, moved the readings by at most `1.1 · 10^-6` of their value
-on 140 photographs and made the grey conversion three times faster; one running
-`f32` sum instead moved them by up to `2 · 10^-4`. The SIFT detector's input was
-a second copy of the same grey conversion in `f64`.
+This exists because a precision wider than the use needs costs speed and
+memory and adds no digit the result's use can see, as the precision note in
+[`image_readings.rs`](../crates/sfmtool-core/src/features/sift/image_readings.rs)
+shows for the readings of a `.sift` file's reading image.
 
 Look for:
 
@@ -407,10 +399,10 @@ need it. That includes the methods and fields of types declared in private
 modules. Bare `pub` is kept for the crate's public interface, which is what
 the `sfm-explorer` binary and `sfmtool-py` call: `run`, `run_with_args` and
 `RunError` with its methods in `lib.rs`, and, with the `mcp` feature,
-`tool_catalog`, `validate_tool_call` and `CatalogTool` with its fields, which
-`lib.rs` re-exports from `mcp/call_check.rs`. This exists because a
-declaration's visibility is how a reader learns an item's reach. Every module
-of the crate is private, so a bare `pub` inside one claims a reach the item
+`tool_catalog`, `validate_tool_call` and `CatalogTool` with its fields,
+defined in `mcp/call_check.rs`, re-exported by `mcp` and from there by
+`lib.rs`. This exists because a declaration's visibility is how a reader
+learns an item's reach. Every module of the crate is private, so a bare `pub` inside one claims a reach the item
 does not have: it reads as part of the interface the binding uses, and the
 reader has to trace the module tree to find out that nothing outside the crate
 can name it. The rule is not about dead code: rustc's `dead_code` lint warns
@@ -540,10 +532,12 @@ visibility is declared by the language.
 
 ## Importing sfmtool and sfm loads only what is used
 
-`import sfmtool` binds the extension's names and nothing else. The public names
-of its Python submodules are bound on first use through the `__getattr__` in
-`sfmtool/__init__.py`, from its `_LAZY_NAMES` table. A new public name from a
-Python submodule is an entry in that table and in the `if TYPE_CHECKING:`
+`import sfmtool` loads the extension and binds two of its root-level names,
+`THUMBNAIL_SIZE` and `build_profile`, and imports no Python submodule. The
+binding modules and `rig`, listed in `_LAZY_SUBPACKAGES`, and the public names
+of its Python submodules, listed in `_LAZY_NAMES`, are bound on first use
+through the `__getattr__` in `sfmtool/__init__.py`. A new public name from a
+Python submodule is an entry in `_LAZY_NAMES` and in the `if TYPE_CHECKING:`
 imports beside it, which type checkers read, not a top-level import. `sfm`
 imports a command's module only when that command runs, and lists the commands
 in `--help` from `COMMANDS` in `cli.py`. A new command is a row there, its
@@ -589,7 +583,8 @@ find crates -path '*/target' -prune -o -name mod.rs -print | wc -l
 
 This file gives no counts because each conversion changes them; the hygiene
 audit reports them with each snapshot. Look for a `mod.rs` added since the
-last snapshot (`git log --diff-filter=A -- '*mod.rs'`). Out of scope: a
+last snapshot (`git log --diff-filter=A -- '*mod.rs'` in a full clone; in a
+shallow clone the oldest commit shows as adding every file). Out of scope: a
 module without submodules, which is a plain `foo.rs`.
 
 ## A settings struct is named *Options
@@ -742,7 +737,8 @@ test still passes.
 Every test takes only the time its assertions need, and a test is made faster
 only in ways that keep everything it checks. The suites run on every change.
 CI runs them under coverage instrumentation, which `scripts/coverage.sh`
-measured at nearly three times the time of a plain run, and spreads them over
+measured at nearly three times the time of a plain run for the Python suite
+and about eight times for `sfmtool-core`'s library tests, and spreads them over
 parallel workers, so the slowest tests set the wall time of the whole run. A
 test that runs longer than its assertions need costs every contributor that
 time on every push.
