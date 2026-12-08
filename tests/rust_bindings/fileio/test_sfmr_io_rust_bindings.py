@@ -981,9 +981,9 @@ class TestNormals:
         u, v = data["patch_u_halfvec_xyz"], data["patch_v_halfvec_xyz"]
         derived = (data["positions_xyzw"][:, 3] != 0.0) & np.any(u != 0.0, axis=1)
         assert derived.any() and not derived.all()
-        cross = np.cross(u.astype(np.float64), v.astype(np.float64))
+        cross = np.cross(u[derived].astype(np.float64), v[derived].astype(np.float64))
         frame_normals = cross / np.linalg.norm(cross, axis=1, keepdims=True)
-        np.testing.assert_allclose(written[derived], frame_normals[derived], atol=1e-6)
+        np.testing.assert_allclose(written[derived], frame_normals, atol=1e-6)
         # The finite rows without a frame hold normals that are not their
         # mean-viewing ones, so a write that replaced them would be seen.
         unpatched = (data["positions_xyzw"][:, 3] != 0.0) & ~derived
