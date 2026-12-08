@@ -558,6 +558,9 @@ jobs:
   # `rest` still builds sfmtool-core's library, as a dependency, but not its
   # test build. macOS stays one job (`all`).
   test-os-rust:
+    # Without a name GitHub would list every matrix value, the cargo arguments
+    # included, in the job's name.
+    name: test-os-rust (${{ matrix.os }}, ${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     strategy:
