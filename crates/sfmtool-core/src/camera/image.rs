@@ -934,7 +934,8 @@ impl ImageU8Pyramid {
     /// them hands them over, and the megabytes of a photograph are moved rather
     /// than duplicated. `build` is this call after its own copy, so the two
     /// share one downsample loop and cannot disagree about a level.
-    /// [`ImageU8PyramidError::NoLevels`] when `num_levels` is 0.
+    ///
+    /// Returns [`ImageU8PyramidError::NoLevels`] when `num_levels` is 0.
     pub fn from_image(image: ImageU8, num_levels: usize) -> Result<Self, ImageU8PyramidError> {
         if num_levels == 0 {
             return Err(ImageU8PyramidError::NoLevels);
