@@ -256,7 +256,10 @@ what the 256 MB warning counts.
 
 ### Sizes
 
-Measured with the defaults (24-texel patches, quality 85):
+Measured with the defaults (24-texel patches, quality 85), when the pages were
+written by the `image` crate's JPEG encoder. `ImageU8::encode` writes the same
+pages 1.5 to 2.3% larger (Seoul bull's and the dino's patch and thumbnail
+pages), so the page sizes here are about 2% low:
 
 | Reconstruction | Points | Images | `scene.json` | Patch pages | Thumbnail pages | Total | Decoded atlases |
 |----------------|--------|--------|--------------|-------------|-----------------|-------|-----------------|

@@ -1,6 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
+use super::test_support::jpeg_component_sampling;
 use super::*;
 
 // -----------------------------------------------------------------------
@@ -387,7 +388,6 @@ fn encode_gives_the_bytes_write_writes() {
 
 #[test]
 fn encode_options_set_the_jpeg_chroma_restart_interval_and_app_segments() {
-    use super::test_support::jpeg_component_sampling;
     let jpeg = |image: &ImageU8, options: &ImageEncodeOptions| {
         image.encode(::image::ImageFormat::Jpeg, options).unwrap()
     };
@@ -611,22 +611,6 @@ fn a_failed_write_leaves_no_temporary_file_and_a_good_one_replaces_the_old() {
     assert_eq!(names(), ["image.png", "taken.png"]);
 }
 
-/// The `(horizontal, vertical)` sampling factors of each component in the
-/// baseline frame header (SOF0) of `jpeg`.
-fn jpeg_sampling_factors(jpeg: &[u8]) -> Vec<(u8, u8)> {
-    let sof = jpeg
-        .windows(2)
-        .position(|w| w == [0xFF, 0xC0])
-        .expect("a baseline JPEG has an SOF0 marker");
-    let components = jpeg[sof + 9] as usize;
-    (0..components)
-        .map(|i| {
-            let factors = jpeg[sof + 10 + 3 * i + 1];
-            (factors >> 4, factors & 0x0F)
-        })
-        .collect()
-}
-
 #[test]
 fn write_jpeg_subsamples_chroma_420_and_decodes_cleanly() {
     let dir = tempfile::tempdir().unwrap();
@@ -640,7 +624,7 @@ fn write_jpeg_subsamples_chroma_420_and_decodes_cleanly() {
     image.write(&path, &ImageEncodeOptions::default()).unwrap();
 
     let bytes = std::fs::read(&path).unwrap();
-    assert_eq!(jpeg_sampling_factors(&bytes), [(2, 2), (1, 1), (1, 1)]);
+    assert_eq!(jpeg_component_sampling(&bytes), [(2, 2), (1, 1), (1, 1)]);
     let back = ImageU8::read_rgb(&path).unwrap();
     assert_eq!((back.width(), back.height()), (w, h));
     let mean_error = back
@@ -658,7 +642,7 @@ fn write_jpeg_subsamples_chroma_420_and_decodes_cleanly() {
     grey.write(&grey_path, &ImageEncodeOptions::default())
         .unwrap();
     assert_eq!(
-        jpeg_sampling_factors(&std::fs::read(&grey_path).unwrap()).len(),
+        jpeg_component_sampling(&std::fs::read(&grey_path).unwrap()).len(),
         1
     );
     let grey_back = ImageU8::read_rgb(&grey_path).unwrap();
