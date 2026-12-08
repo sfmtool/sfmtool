@@ -6,15 +6,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
-
 use super::record::MipLevelRecord;
 use super::region::{index_intervals, read_header};
 use super::tile::{
     check_rectangle, decode_mip_level_region, ycbcr_to_rgb, RestartIndex, TileGeometry,
 };
 use super::{MipmapError, PyramidLayout};
-use crate::camera::image::ImageU8;
+use crate::camera::image::{ImageEncodeOptions, ImageU8, JpegChroma};
 
 /// What a mip level file must say to be current for one photograph and
 /// level, so far as the file alone can tell: test 1 and the file's part of
@@ -56,10 +54,10 @@ impl ExpectedMipLevel {
     }
 }
 
-/// Encode one level as a mip level file: a baseline JPEG at `quality`,
-/// 4:4:4 (or one component when `grey`), standard Huffman tables, a restart
-/// interval of the record's `restart_interval_mcus` (a build's is
-/// [`MIPMAP_RESTART_INTERVAL_MCUS`](super::MIPMAP_RESTART_INTERVAL_MCUS)),
+/// Encode one level as a mip level file with [`ImageU8::encode`]: a baseline
+/// JPEG at `quality`, 4:4:4 (or one component when `grey`), standard Huffman
+/// tables, a restart interval of the record's `restart_interval_mcus` (a
+/// build's is [`MIPMAP_RESTART_INTERVAL_MCUS`](super::MIPMAP_RESTART_INTERVAL_MCUS)),
 /// and `record` in an APP15 segment.
 pub(super) fn encode_mip_level(
     image: &ImageU8,
@@ -67,25 +65,21 @@ pub(super) fn encode_mip_level(
     quality: u8,
     record: &MipLevelRecord,
 ) -> Result<Vec<u8>, MipmapError> {
-    let (Ok(width), Ok(height)) = (u16::try_from(image.width()), u16::try_from(image.height()))
-    else {
+    if u16::try_from(image.width()).is_err() || u16::try_from(image.height()).is_err() {
         return Err(MipmapError::TooLarge {
             path: PathBuf::new(),
             width: image.width(),
             height: image.height(),
         });
+    }
+    let options = ImageEncodeOptions {
+        jpeg_quality: quality,
+        jpeg_chroma: JpegChroma::Full444,
+        jpeg_restart_interval_mcus: record.restart_interval_mcus,
+        jpeg_app_segments: vec![(15, record.to_segment())],
     };
-    let mut bytes = Vec::new();
-    let mut encoder = Encoder::new(&mut bytes, quality);
-    encoder.set_sampling_factor(SamplingFactor::F_1_1);
-    encoder.set_restart_interval(record.restart_interval_mcus);
-    // Optimized tables would put each component in a scan of its own, which
-    // a tile cannot be cut from.
-    encoder.set_optimized_huffman_tables(false);
-    encoder
-        .add_app_segment(15, record.to_segment())
-        .map_err(|e| MipmapError::Encode(e.to_string()))?;
-    let result = if grey {
+    let encode_error = |e: ::image::ImageError| MipmapError::Encode(e.to_string());
+    if grey {
         let luma: Vec<u8> = image
             .data()
             .as_chunks::<3>()
@@ -93,12 +87,15 @@ pub(super) fn encode_mip_level(
             .iter()
             .map(|p| p[0])
             .collect();
-        encoder.encode(&luma, width, height, ColorType::Luma)
+        ImageU8::new(image.width(), image.height(), 1, luma)
+            .map_err(|e| MipmapError::Encode(e.to_string()))?
+            .encode(::image::ImageFormat::Jpeg, &options)
+            .map_err(encode_error)
     } else {
-        encoder.encode(image.data(), width, height, ColorType::Rgb)
-    };
-    result.map_err(|e| MipmapError::Encode(e.to_string()))?;
-    Ok(bytes)
+        image
+            .encode(::image::ImageFormat::Jpeg, &options)
+            .map_err(encode_error)
+    }
 }
 
 /// One mip level file's bytes, record and restart index, read and checked

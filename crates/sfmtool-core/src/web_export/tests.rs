@@ -95,6 +95,35 @@ fn a_page_encodes_as_a_jpeg_of_its_size() {
         (decoded.width() as usize, decoded.height() as usize),
         layout.page_dims(0)
     );
+    // Every texel keeps its own chroma.
+    assert_eq!(
+        crate::camera::image::test_support::jpeg_component_sampling(&bytes),
+        [(1, 1); 3]
+    );
+    // A page whose pixels do not fit its size is refused, not a panic.
+    for (dw, dh, extra) in [(0, 0, 1), (0, 0, -1), (1, 0, 0), (0, 1, 0)] {
+        let mut page = pages[0].clone();
+        page.width += dw;
+        page.height += dh;
+        if extra > 0 {
+            page.pixels.push(0);
+        } else if extra < 0 {
+            page.pixels.pop();
+        }
+        assert!(
+            matches!(page.to_jpeg(85), Err(image::ImageError::Parameter(_))),
+            "{dw} {dh} {extra}"
+        );
+    }
+    let empty = RgbPage {
+        width: 0,
+        height: 0,
+        pixels: Vec::new(),
+    };
+    assert!(matches!(
+        empty.to_jpeg(85),
+        Err(image::ImageError::Parameter(_))
+    ));
     // A quality outside 1 to 100 is refused, not clamped.
     for quality in [0, 101] {
         assert!(
@@ -1100,8 +1129,20 @@ fn coverage_pages_lay_the_tiles_out_as_the_colour_pages_do() {
     let (x0, y0) = layout.origin(3);
     assert_eq!(at(x0 + 1, y0 + 1), 0);
     let png = page.to_png().unwrap();
-    let decoded = image::load_from_memory(&png).unwrap().to_luma8();
-    assert_eq!(decoded.as_raw(), &page.pixels);
+    let decoded = image::load_from_memory(&png).unwrap();
+    assert_eq!(decoded.color(), image::ColorType::L8);
+    assert_eq!(decoded.as_bytes(), &page.pixels);
+    // A page whose pixels do not fit its size is refused, not a panic.
+    let mut short = page.clone();
+    short.pixels.pop();
+    let mut wide = page.clone();
+    wide.width += 1;
+    for page in [short, wide] {
+        assert!(matches!(
+            page.to_png(),
+            Err(image::ImageError::Parameter(_))
+        ));
+    }
 }
 
 /// End to end: a point whose bitmap has a hole gets a coverage page beside

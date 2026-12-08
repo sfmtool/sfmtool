@@ -213,9 +213,12 @@ bilinear sampling at a tile's edge never reads its neighbour. A set that fits on
 page is laid out close to square, so a small scene writes a small page; a larger
 one fills pages of `4096 / tile` cells a side, and the last page is cut to the
 rows it uses. Every page has the same `cols`, so a cell index finds its texel on
-any page. Pages are baseline JPEG. The patch bitmaps' alpha above `0` is left
-out: it is per-pixel cross-view confidence, not transparency, and SfM
-Explorer's default edge cutoff of 0 draws every texel that carries colour
+any page. Pages are baseline JPEG with 4:4:4 chroma, encoded by
+`ImageU8::encode`
+([core/camera/reading-and-writing-images.md](../../core/camera/reading-and-writing-images.md)).
+The patch bitmaps' alpha above `0` is left out: it is per-pixel cross-view
+confidence, not transparency, and SfM Explorer's default edge cutoff of 0
+draws every texel that carries colour
 opaque anyway.
 
 **Texels without colour.** A texel whose alpha is `0` carries no colour,

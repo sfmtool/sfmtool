@@ -379,7 +379,10 @@ fn each_staleness_case_is_found_and_made_again() {
     // No record: a plain JPEG at the name.
     ImageU8::new(150, 100, 3, vec![128; 150 * 100 * 3])
         .unwrap()
-        .write(&mip(1), 95)
+        .write(
+            &mip(1),
+            &crate::camera::image::ImageEncodeOptions::with_jpeg_quality(95),
+        )
         .unwrap();
     assert_stale(check(&photograph), "no record");
     fresh(&ws);

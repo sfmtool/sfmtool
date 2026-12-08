@@ -5,9 +5,7 @@
 //! each tile ringed by a one-texel border copied from its own edge, and the
 //! one-byte coverage pages of the same grid.
 
-use image::codecs::jpeg::JpegEncoder;
-use image::codecs::png::PngEncoder;
-use image::{ExtendedColorType, ImageEncoder};
+use crate::camera::image::{ImageEncodeOptions, ImageU8, JpegChroma};
 
 /// Where the tiles of one atlas go: the same grid on every page, the last page
 /// cut short to the rows it uses.
@@ -172,24 +170,23 @@ pub struct RgbPage {
 }
 
 impl RgbPage {
-    /// The page as a baseline JPEG at `quality`, which must be 1 to 100: a
-    /// quality outside that is refused with
-    /// [`ImageError::Parameter`](image::ImageError::Parameter).
+    /// The page as a baseline JPEG at `quality` with 4:4:4 chroma, encoded
+    /// by [`ImageU8::encode`].
+    ///
+    /// The errors are
+    /// [`ImageError::Parameter`](image::ImageError::Parameter) for a
+    /// `quality` outside 1 to 100, for `pixels` whose length is not
+    /// `width * height * 3`, and for a side of 0 or over 65535; and those of
+    /// [`ImageU8::encode`].
     pub fn to_jpeg(&self, quality: u8) -> Result<Vec<u8>, image::ImageError> {
-        use image::error::{ParameterError, ParameterErrorKind};
-        if !(1..=100).contains(&quality) {
-            return Err(image::ImageError::Parameter(ParameterError::from_kind(
-                ParameterErrorKind::Generic(format!("JPEG quality {quality} is outside 1 to 100")),
-            )));
-        }
-        let mut bytes = Vec::new();
-        JpegEncoder::new_with_quality(&mut bytes, quality).encode(
-            &self.pixels,
-            self.width as u32,
-            self.height as u32,
-            ExtendedColorType::Rgb8,
-        )?;
-        Ok(bytes)
+        page_image(self.width, self.height, 3, &self.pixels)?.encode(
+            image::ImageFormat::Jpeg,
+            &ImageEncodeOptions {
+                jpeg_quality: quality,
+                jpeg_chroma: JpegChroma::Full444,
+                ..ImageEncodeOptions::default()
+            },
+        )
     }
 }
 
@@ -207,17 +204,41 @@ pub struct CoveragePage {
 }
 
 impl CoveragePage {
-    /// The page as an 8-bit greyscale PNG, which keeps every byte.
+    /// The page as an 8-bit greyscale PNG, which keeps every byte, encoded by
+    /// [`ImageU8::encode`].
+    ///
+    /// The errors are
+    /// [`ImageError::Parameter`](image::ImageError::Parameter) for `pixels`
+    /// whose length is not `width * height` and for a side of 0; and those
+    /// of [`ImageU8::encode`].
     pub fn to_png(&self) -> Result<Vec<u8>, image::ImageError> {
-        let mut bytes = Vec::new();
-        PngEncoder::new(&mut bytes).write_image(
-            &self.pixels,
-            self.width as u32,
-            self.height as u32,
-            ExtendedColorType::L8,
-        )?;
-        Ok(bytes)
+        page_image(self.width, self.height, 1, &self.pixels)?
+            .encode(image::ImageFormat::Png, &ImageEncodeOptions::default())
     }
+}
+
+/// A page's pixels as an [`ImageU8`] of `channels` channels, or
+/// [`ImageError::Parameter`](image::ImageError::Parameter) when they do not
+/// fit its size.
+fn page_image(
+    width: usize,
+    height: usize,
+    channels: u32,
+    pixels: &[u8],
+) -> Result<ImageU8, image::ImageError> {
+    use image::error::{ParameterError, ParameterErrorKind};
+    let parameter_error = |message: String| {
+        image::ImageError::Parameter(ParameterError::from_kind(ParameterErrorKind::Generic(
+            message,
+        )))
+    };
+    let (Ok(w), Ok(h)) = (u32::try_from(width), u32::try_from(height)) else {
+        return Err(parameter_error(format!(
+            "a {width} x {height} atlas page is too large to encode"
+        )));
+    };
+    ImageU8::new(w, h, channels, pixels.to_vec())
+        .map_err(|e| parameter_error(format!("an atlas page's pixels do not fit it: {e}")))
 }
 
 /// Copy a `size` x `size` tile of `channels` bytes a texel into `pixels`, a

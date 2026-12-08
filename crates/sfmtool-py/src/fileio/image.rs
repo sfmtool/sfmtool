@@ -17,7 +17,7 @@ use sfmtool_core::camera::image::hdr_to_srgb::{
     hdr_ycbcr_to_srgb, HdrToSrgbOptions, HdrTransfer, HDR_EXPOSURE_STOPS_LIMIT, HDR_TO_SRGB_RECIPE,
     HDR_TO_SRGB_RECIPE_VERSION,
 };
-use sfmtool_core::camera::image::{ImageU8, DEFAULT_JPEG_QUALITY};
+use sfmtool_core::camera::image::{ImageEncodeOptions, ImageU8, DEFAULT_JPEG_QUALITY};
 
 /// Read an image file's `(width, height)` from its header alone.
 ///
@@ -147,7 +147,12 @@ pub fn write_image_rgb(
         )));
     }
     let image = to_image(pixels, 3, "write_image_rgb", "(H, W, 3) RGB")?;
-    let written = py.detach(|| image.write(&path, jpeg_quality as u8));
+    let written = py.detach(|| {
+        image.write(
+            &path,
+            &ImageEncodeOptions::with_jpeg_quality(jpeg_quality as u8),
+        )
+    });
     written.map_err(|e| write_error(&path, e))
 }
 
@@ -162,7 +167,7 @@ pub fn write_image_rgb(
 #[pyfunction]
 pub fn write_image_rgba(py: Python<'_>, path: PathBuf, pixels: &Bound<'_, PyAny>) -> PyResult<()> {
     let image = to_image(pixels, 4, "write_image_rgba", "(H, W, 4) RGBA")?;
-    let written = py.detach(|| image.write(&path, DEFAULT_JPEG_QUALITY));
+    let written = py.detach(|| image.write(&path, &ImageEncodeOptions::default()));
     written.map_err(|e| write_error(&path, e))
 }
 
@@ -247,7 +252,10 @@ pub fn write_image_from_hdr(
             .map_err(|e| value_error(format!("write_image_from_hdr: {e}")))?;
         let converted = Instant::now();
         image
-            .write(&path, jpeg_quality as u8)
+            .write(
+                &path,
+                &ImageEncodeOptions::with_jpeg_quality(jpeg_quality as u8),
+            )
             .map_err(|e| write_error(&path, e))?;
         Ok::<_, PyErr>((converted - start, converted.elapsed()))
     })?;

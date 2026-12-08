@@ -308,7 +308,7 @@ fn write_png_round_trips_grey_rgb_and_rgba_exactly() {
     for channels in [1, 3, 4] {
         let image = gradient(17, 9, channels);
         let path = dir.path().join(format!("c{channels}.png"));
-        image.write(&path, DEFAULT_JPEG_QUALITY).unwrap();
+        image.write(&path, &ImageEncodeOptions::default()).unwrap();
         let back = match channels {
             4 => ImageU8::read_rgba(&path).unwrap(),
             _ => ImageU8::read_rgb(&path).unwrap(),
@@ -335,8 +335,10 @@ fn write_jpeg_is_close_and_its_quality_sets_its_size() {
 
     let q95 = dir.path().join("q95.jpg");
     let q30 = dir.path().join("q30.JPEG");
-    image.write(&q95, DEFAULT_JPEG_QUALITY).unwrap();
-    image.write(&q30, 30).unwrap();
+    image.write(&q95, &ImageEncodeOptions::default()).unwrap();
+    image
+        .write(&q30, &ImageEncodeOptions::with_jpeg_quality(30))
+        .unwrap();
 
     let back = ImageU8::read_rgb(&q95).unwrap();
     let max_error = back
@@ -361,19 +363,102 @@ fn encode_gives_the_bytes_write_writes() {
         (::image::ImageFormat::Tiff, "a.tif", DEFAULT_JPEG_QUALITY),
     ] {
         let path = dir.path().join(name);
-        image.write(&path, quality).unwrap();
-        let bytes = image.encode(format, quality).unwrap();
+        image
+            .write(&path, &ImageEncodeOptions::with_jpeg_quality(quality))
+            .unwrap();
+        let bytes = image
+            .encode(format, &ImageEncodeOptions::with_jpeg_quality(quality))
+            .unwrap();
         assert_eq!(bytes, std::fs::read(&path).unwrap(), "{name}");
     }
     // The same checks as a write's, with no file named.
     assert!(matches!(
-        gradient(4, 4, 4).encode(::image::ImageFormat::Jpeg, DEFAULT_JPEG_QUALITY),
+        gradient(4, 4, 4).encode(::image::ImageFormat::Jpeg, &ImageEncodeOptions::default()),
         Err(::image::ImageError::Unsupported(_))
     ));
     assert!(matches!(
-        image.encode(::image::ImageFormat::Png, 101),
+        image.encode(
+            ::image::ImageFormat::Png,
+            &ImageEncodeOptions::with_jpeg_quality(101)
+        ),
         Err(::image::ImageError::Parameter(_))
     ));
+}
+
+#[test]
+fn encode_options_set_the_jpeg_chroma_restart_interval_and_app_segments() {
+    use super::test_support::jpeg_component_sampling;
+    let jpeg = |image: &ImageU8, options: &ImageEncodeOptions| {
+        image.encode(::image::ImageFormat::Jpeg, options).unwrap()
+    };
+    let rgb = gradient(19, 11, 3);
+    // The default, at any quality, is 4:2:0; the crate's own default at a
+    // quality of 90 or more would be 4:4:4.
+    for quality in [DEFAULT_JPEG_QUALITY, 50] {
+        assert_eq!(
+            jpeg_component_sampling(&jpeg(&rgb, &ImageEncodeOptions::with_jpeg_quality(quality))),
+            [(2, 2), (1, 1), (1, 1)],
+            "quality {quality}"
+        );
+    }
+    let full = ImageEncodeOptions {
+        jpeg_chroma: JpegChroma::Full444,
+        ..ImageEncodeOptions::default()
+    };
+    let full_bytes = jpeg(&rgb, &full);
+    assert_eq!(jpeg_component_sampling(&full_bytes), [(1, 1); 3]);
+    // A 4:4:4 file decodes closer to the source than a 4:2:0 one.
+    let error = |bytes: &[u8]| -> u64 {
+        let decoded = ImageU8::decode_rgb(bytes).unwrap();
+        (decoded.data().iter().zip(rgb.data()))
+            .map(|(a, b)| a.abs_diff(*b) as u64)
+            .sum()
+    };
+    assert!(error(&full_bytes) < error(&jpeg(&rgb, &ImageEncodeOptions::default())));
+    // A grey image has one component whatever the chroma.
+    assert_eq!(
+        jpeg_component_sampling(&jpeg(&gradient(19, 11, 1), &ImageEncodeOptions::default())),
+        [(1, 1)]
+    );
+
+    // A restart interval writes a DRI segment and restart markers; an APP
+    // segment is written as given.
+    let marked = ImageEncodeOptions {
+        jpeg_restart_interval_mcus: 1,
+        jpeg_app_segments: vec![(15, b"sfmtool-test".to_vec())],
+        ..ImageEncodeOptions::default()
+    };
+    let bytes = jpeg(&rgb, &marked);
+    let has = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+    assert!(has(&[0xFF, 0xDD, 0x00, 0x04, 0x00, 0x01]), "DRI of 1 MCU");
+    assert!(has(&[0xFF, 0xD0]), "a restart marker");
+    assert!(has(b"\xFF\xEF\x00\x0Esfmtool-test"), "the APP15 segment");
+    let plain = jpeg(&rgb, &ImageEncodeOptions::default());
+    assert!(
+        !plain.windows(2).any(|w| w == [0xFF, 0xDD]),
+        "no DRI by default"
+    );
+    // The checked file still reads as the same image.
+    assert_eq!(
+        ImageU8::decode_rgb(&bytes).unwrap().data(),
+        ImageU8::decode_rgb(&plain).unwrap().data()
+    );
+
+    // An APP segment the format cannot hold is refused.
+    for segments in [
+        vec![(0, vec![1])],
+        vec![(16, vec![1])],
+        vec![(15, vec![0; 65534])],
+    ] {
+        let options = ImageEncodeOptions {
+            jpeg_app_segments: segments,
+            ..ImageEncodeOptions::default()
+        };
+        assert!(matches!(
+            rgb.encode(::image::ImageFormat::Jpeg, &options),
+            Err(::image::ImageError::Parameter(_))
+        ));
+    }
 }
 
 #[test]
@@ -384,35 +469,35 @@ fn write_refuses_what_it_cannot_encode_and_leaves_no_file() {
 
     let jpeg = dir.path().join("alpha.jpg");
     assert!(matches!(
-        rgba.write(&jpeg, DEFAULT_JPEG_QUALITY),
+        rgba.write(&jpeg, &ImageEncodeOptions::default()),
         Err(::image::ImageError::Unsupported(_))
     ));
     assert!(!jpeg.exists());
 
     let unknown = dir.path().join("image.xyz");
     assert!(matches!(
-        rgb.write(&unknown, DEFAULT_JPEG_QUALITY),
+        rgb.write(&unknown, &ImageEncodeOptions::default()),
         Err(::image::ImageError::Unsupported(_))
     ));
     assert!(!unknown.exists());
 
     let bad_quality = dir.path().join("q0.jpg");
     assert!(matches!(
-        rgb.write(&bad_quality, 0),
+        rgb.write(&bad_quality, &ImageEncodeOptions::with_jpeg_quality(0)),
         Err(::image::ImageError::Parameter(_))
     ));
     assert!(!bad_quality.exists());
 
     let missing_dir = dir.path().join("missing").join("image.png");
     assert!(matches!(
-        rgb.write(&missing_dir, DEFAULT_JPEG_QUALITY),
+        rgb.write(&missing_dir, &ImageEncodeOptions::default()),
         Err(::image::ImageError::IoError(_))
     ));
 
     // A quality outside 1 to 100 is refused for every format.
     let png = dir.path().join("q0.png");
     assert!(matches!(
-        rgb.write(&png, 0),
+        rgb.write(&png, &ImageEncodeOptions::with_jpeg_quality(0)),
         Err(::image::ImageError::Parameter(_))
     ));
 
@@ -427,7 +512,7 @@ fn write_refuses_what_it_cannot_encode_and_leaves_no_file() {
         let path = dir.path().join(name);
         assert!(
             matches!(
-                image.write(&path, DEFAULT_JPEG_QUALITY),
+                image.write(&path, &ImageEncodeOptions::default()),
                 Err(::image::ImageError::Parameter(_))
             ),
             "{name}"
@@ -445,7 +530,7 @@ fn write_refuses_a_floating_point_only_format_and_a_webp_over_16384() {
         let path = dir.path().join(name);
         assert!(
             matches!(
-                rgb.write(&path, DEFAULT_JPEG_QUALITY),
+                rgb.write(&path, &ImageEncodeOptions::default()),
                 Err(::image::ImageError::Unsupported(_))
             ),
             "{name}"
@@ -455,7 +540,7 @@ fn write_refuses_a_floating_point_only_format_and_a_webp_over_16384() {
     // The WebP encoder refuses a side over 16384, the largest WebP allows.
     let path = dir.path().join("wide.webp");
     assert!(matches!(
-        ImageU8::from_channels(16385, 1, 3).write(&path, DEFAULT_JPEG_QUALITY),
+        ImageU8::from_channels(16385, 1, 3).write(&path, &ImageEncodeOptions::default()),
         Err(::image::ImageError::Encoding(_))
     ));
     assert!(!path.exists());
@@ -469,7 +554,7 @@ fn a_webp_16384_wide_is_written_but_refused_by_the_reader_and_the_header_read() 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wide.webp");
     ImageU8::from_channels(16384, 1, 3)
-        .write(&path, DEFAULT_JPEG_QUALITY)
+        .write(&path, &ImageEncodeOptions::default())
         .unwrap();
     // When an `image` crate release reads this file, these two fail: then
     // correct the spec's sentence on the 16384-wide WebP, the doc of
@@ -487,7 +572,7 @@ fn a_webp_16384_wide_is_written_but_refused_by_the_reader_and_the_header_read() 
     );
     // One pixel narrower, both read it.
     ImageU8::from_channels(16383, 1, 3)
-        .write(&path, DEFAULT_JPEG_QUALITY)
+        .write(&path, &ImageEncodeOptions::default())
         .unwrap();
     assert_eq!(image_dimensions(&path).unwrap(), (16383, 1));
     let image = ImageU8::read_rgb(&path).unwrap();
@@ -500,7 +585,10 @@ fn a_failed_write_leaves_no_temporary_file_and_a_good_one_replaces_the_old() {
     // A directory where the file should go: the rename into place fails.
     std::fs::create_dir(dir.path().join("taken.png")).unwrap();
     assert!(matches!(
-        gradient(4, 4, 3).write(&dir.path().join("taken.png"), DEFAULT_JPEG_QUALITY),
+        gradient(4, 4, 3).write(
+            &dir.path().join("taken.png"),
+            &ImageEncodeOptions::default()
+        ),
         Err(::image::ImageError::IoError(_))
     ));
     let names = || -> Vec<String> {
@@ -515,10 +603,10 @@ fn a_failed_write_leaves_no_temporary_file_and_a_good_one_replaces_the_old() {
 
     let path = dir.path().join("image.png");
     gradient(4, 4, 3)
-        .write(&path, DEFAULT_JPEG_QUALITY)
+        .write(&path, &ImageEncodeOptions::default())
         .unwrap();
     let second = gradient(6, 2, 3);
-    second.write(&path, DEFAULT_JPEG_QUALITY).unwrap();
+    second.write(&path, &ImageEncodeOptions::default()).unwrap();
     assert_eq!(ImageU8::read_rgb(&path).unwrap().data(), second.data());
     assert_eq!(names(), ["image.png", "taken.png"]);
 }
@@ -549,7 +637,7 @@ fn write_jpeg_subsamples_chroma_420_and_decodes_cleanly() {
         .collect();
     let image = ImageU8::new(w, h, 3, data).unwrap();
     let path = dir.path().join("rgb.jpg");
-    image.write(&path, DEFAULT_JPEG_QUALITY).unwrap();
+    image.write(&path, &ImageEncodeOptions::default()).unwrap();
 
     let bytes = std::fs::read(&path).unwrap();
     assert_eq!(jpeg_sampling_factors(&bytes), [(2, 2), (1, 1), (1, 1)]);
@@ -567,7 +655,8 @@ fn write_jpeg_subsamples_chroma_420_and_decodes_cleanly() {
     // A grey image is written as a one-component JPEG and reads back close.
     let grey = gradient(19, 11, 1);
     let grey_path = dir.path().join("grey.jpg");
-    grey.write(&grey_path, DEFAULT_JPEG_QUALITY).unwrap();
+    grey.write(&grey_path, &ImageEncodeOptions::default())
+        .unwrap();
     assert_eq!(
         jpeg_sampling_factors(&std::fs::read(&grey_path).unwrap()).len(),
         1
@@ -589,7 +678,7 @@ fn write_replaces_a_file_held_open_without_delete_sharing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("held.png");
     gradient(4, 4, 3)
-        .write(&path, DEFAULT_JPEG_QUALITY)
+        .write(&path, &ImageEncodeOptions::default())
         .unwrap();
     let held = std::fs::OpenOptions::new()
         .read(true)
@@ -598,7 +687,7 @@ fn write_replaces_a_file_held_open_without_delete_sharing() {
         .unwrap();
 
     let second = gradient(5, 3, 3);
-    second.write(&path, DEFAULT_JPEG_QUALITY).unwrap();
+    second.write(&path, &ImageEncodeOptions::default()).unwrap();
     drop(held);
     assert_eq!(ImageU8::read_rgb(&path).unwrap().data(), second.data());
     let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
@@ -755,7 +844,7 @@ fn read_refuses_a_jpeg_cut_before_its_first_scan_and_a_non_image() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("short.jpg");
     gradient(40, 30, 3)
-        .write(&path, DEFAULT_JPEG_QUALITY)
+        .write(&path, &ImageEncodeOptions::default())
         .unwrap();
     let bytes = std::fs::read(&path).unwrap();
     // Only the markers before the scan data.
@@ -999,7 +1088,7 @@ fn read_applies_the_decoded_size_limit_to_a_png() {
     let path = dir.path().join("small.png");
     ImageU8::new(64, 64, 3, smooth_rgb(64, 64))
         .unwrap()
-        .write(&path, DEFAULT_JPEG_QUALITY)
+        .write(&path, &ImageEncodeOptions::default())
         .unwrap();
     let small = std::fs::read(&path).unwrap();
     // The IHDR chunk follows the 8-byte signature: length, type, then width

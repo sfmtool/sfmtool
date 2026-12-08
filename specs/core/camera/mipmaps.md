@@ -310,10 +310,11 @@ content.
 
 ## What is written in one
 
-A baseline JPEG any program can open, written by `jpeg-encoder`: 4:4:4 colour,
-or one component when every pixel of level 0 has R = G = B; standard Huffman
-tables (optimized ones put each component in a scan of its own); a restart
-interval of 16 MCUs; the JFIF header the encoder writes; and one APP15 segment
+A baseline JPEG any program can open, encoded by `ImageU8::encode` with
+`jpeg-encoder` ([reading-and-writing-images.md](reading-and-writing-images.md)):
+4:4:4 colour, or one component when every pixel of level 0 has R = G = B;
+standard Huffman tables (optimized ones put each component in a scan of its
+own); a restart interval of 16 MCUs; the JFIF header the encoder writes; and one APP15 segment
 holding the **record**, the ASCII bytes `sfmtool-mipmap`, a zero byte, and a
 JSON object:
 

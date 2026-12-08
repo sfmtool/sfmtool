@@ -22,14 +22,29 @@ as a second codec ([below](#tests)).
 ```rust
 pub const DEFAULT_JPEG_QUALITY: u8 = 95;
 
+/// How `encode` and `write` encode an image; only a JPEG reads the fields.
+/// `Default` is quality 95 at 4:2:0, no restart markers, no APP segment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageEncodeOptions {
+    pub jpeg_quality: u8,                       // 1 to 100, for every format
+    pub jpeg_chroma: JpegChroma,
+    pub jpeg_restart_interval_mcus: u16,        // 0 for no restart markers
+    pub jpeg_app_segments: Vec<(u8, Vec<u8>)>,  // (n, body) for each APPn
+}
+impl ImageEncodeOptions {
+    pub fn with_jpeg_quality(jpeg_quality: u8) -> Self; // the rest default
+}
+pub enum JpegChroma { Subsampled420, Full444 } // default Subsampled420
+
 impl ImageU8 {
     pub fn read_rgb(path: &Path) -> Result<ImageU8, image::ImageError>;  // 3 channels
     pub fn read_rgba(path: &Path) -> Result<ImageU8, image::ImageError>; // 4 channels
     /// `read_rgb` of a file held in memory: the same decoders and limits.
     pub fn decode_rgb(bytes: &[u8]) -> Result<ImageU8, image::ImageError>;
-    pub fn write(&self, path: &Path, jpeg_quality: u8) -> Result<(), image::ImageError>;
+    pub fn write(&self, path: &Path, options: &ImageEncodeOptions)
+        -> Result<(), image::ImageError>;
     /// The bytes `write` writes, for a format named rather than by a path.
-    pub fn encode(&self, format: image::ImageFormat, jpeg_quality: u8)
+    pub fn encode(&self, format: image::ImageFormat, options: &ImageEncodeOptions)
         -> Result<Vec<u8>, image::ImageError>;
     /// Pixels the caller made, row-major with channels interleaved;
     /// `ImageU8Error::DataLength` unless there are `width * height * channels`.
@@ -68,6 +83,12 @@ bindings in
 [fileio/image.rs](../../../crates/sfmtool-py/src/fileio/image.rs). A binding
 releases the GIL while it decodes or encodes, so a thread pool reads or writes
 several images at once.
+
+The settings are one `ImageEncodeOptions` rather than a quality argument
+because the writers that need more than a quality, the web-export atlas pages
+and the mip level files, encode through the same function as every other
+writer. The bindings keep only `jpeg_quality`: no Python caller writes anything
+but the default chroma, restart interval and segments.
 
 The writers are a pair, named like the readers, because the suffix says the
 channel order of the array at every call site: an array that reaches
@@ -181,13 +202,17 @@ since OpenCV draws a tuple in whatever channel order the array has.
   writes for the format it is given, with the same checks, and `write` calls
   it, so a caller that needs a file's bytes before writing it, to hash or
   decode them, gets the same bytes.
-- **JPEG quality.** `jpeg_quality` is 1 to 100 and defaults to
+- **JPEG quality and chroma.** `jpeg_quality` is 1 to 100 and defaults to
   `DEFAULT_JPEG_QUALITY`, 95, the default of OpenCV's `cv2.imwrite`, so a
   command that names no quality gets the quality OpenCV gave it. Commands
   with a `--jpeg-quality` option (`pano2rig`, `to-nerfstudio`) pass it
-  through. The encoder is the `jpeg-encoder` crate's, set as libjpeg's
-  defaults are: 4:2:0 chroma subsampling, each chroma sample the average of
-  its 2 x 2 block, and the standard Huffman tables. Its optimized Huffman
+  through. The encoder is the `jpeg-encoder` crate's, by default set as
+  libjpeg's defaults are: 4:2:0 chroma subsampling, each chroma sample the
+  average of its 2 x 2 block, and the standard Huffman tables.
+  `JpegChroma::Full444` keeps a chroma sample for every pixel instead; the
+  web-export atlas pages and the mip level files are written so. The
+  sampling is set at every quality, so it does not follow the crate's own
+  default, which is 4:4:4 from quality 90. Its optimized Huffman
   tables are off. They make the 85 `dino_dog_toy` photographs 25% smaller
   (49.1 MB against 65.6 MB) and take about 2.5 times as long to write, but
   with them the encoder writes each component in a scan of its own, which
@@ -226,11 +251,11 @@ since OpenCV draws a tuple in whatever channel order the array has.
   once, so encode time matters more than the last few percent of size.
 - **Mip level files.** The reduced levels of an out-of-core photograph, and
   its full-resolution copy when the original cannot be read by region, are
-  JPEG files with their own writer and reader, not `ImageU8::write` and
-  `read_rgb`: they are written by `jpeg-encoder` at 4:4:4 with restart
-  markers, so a file can be read a tile at a time, and read with
-  `jpeg-decoder`, whose `ColorTransform::None` a tile decode needs and whose
-  chroma upsampling the region decode of an original relies on
+  JPEG files encoded by `ImageU8::encode` at 4:4:4 with restart markers
+  and an APP15 segment holding the file's record, so a file can be read a
+  tile at a time. They have their own reader, not `read_rgb`: they are read
+  with `jpeg-decoder`, whose `ColorTransform::None` a tile decode needs and
+  whose chroma upsampling the region decode of an original relies on
   ([mipmaps.md](mipmaps.md)). When this reader moves to zune-jpeg, the
   mipmap reader keeps `jpeg-decoder` until zune-jpeg passes the same
   tile-equality tests, and a layout whose region decode no longer equals
@@ -346,7 +371,16 @@ video to sRGB ([hdr-to-srgb.md](hdr-to-srgb.md)):
 - The scripts' montages and crops (`_viz_common`'s at quality 92,
   `patch_crossval`, `kdf_constellation_eval`).
 
-The viewer's MCP screenshots are PNGs encoded in memory by `ImageU8::encode`.
+The Rust code writes through `ImageU8::write` or `ImageU8::encode` too:
+
+- The viewer's MCP screenshots, PNGs encoded in memory.
+- `web-export`'s atlas pages, at its `--jpeg-quality` and 4:4:4, and its
+  greyscale PNG coverage pages, by `RgbPage::to_jpeg` and
+  `CoveragePage::to_png` in
+  [web_export/atlas.rs](../../../crates/sfmtool-core/src/web_export/atlas.rs)
+  ([web-export-command.md](../../cli/visualization/web-export-command.md)).
+- The mip level files, above.
+- The demo scene's photographs, at the default options.
 
 ## Tests
 
