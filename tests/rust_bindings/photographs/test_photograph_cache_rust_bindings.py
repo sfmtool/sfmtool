@@ -211,32 +211,59 @@ def test_a_read_waiting_on_another_thread_s_build_answers_ctrl_c_before_it_ends(
     ends, rather than once it ends.
 
     Each trial reads a new noise photograph, 3000 x 2000 px, whose build takes
-    a few tenths of a second, and cancels the other thread's build once the
-    waiting read has answered. A build checks for cancellation only between
-    its stages, so on a fast machine it can finish its last stage before the
-    cancel arrives even though the read answered in time; the trial is then
-    repeated, up to five times, until one build is cancelled. A read that
-    answered only once the build ended could never leave a build to cancel.
-    In every trial the read answers before the build ends. The handler is the
-    test's own, so a late signal cannot stop the test session; every thread
-    is joined with a timeout."""
+    a few tenths of a second, raises SIGINT from another thread 20 ms into
+    the wait, and cancels the other thread's build once the waiting read has
+    answered. A cancelled build whose waiting read raised the handler's
+    exception shows that the read answered the signal before the build ended:
+    a read that answered only once the build ended could never leave a build
+    to cancel.
+
+    A trial whose build was not cancelled says nothing about the wait, and is
+    repeated, up to ten trials in all, until one build is cancelled. The
+    binding answers within two 50 ms polls of the signal (the calling thread
+    runs the signal handlers every 50 ms, and the waiting read looks at its
+    cancel flag every 50 ms), but nothing bounds when a busy machine runs the
+    timer and the polls: on three cores shared with other work, the timer has
+    raised the signal only after the build ended and the read had its pixels,
+    and the read has answered 1.5 s after the signal, and 0.8 s after the
+    build ended though the handler ran before it ended. A build also checks
+    for cancellation only between its stages, so on a fast machine it can
+    finish its last stage before the cancel arrives even though the read
+    answered in time. The handler is the test's own and ignores a signal
+    raised once the read has answered, and the timer is joined before the
+    handler is restored, so a late signal cannot stop the test session; every
+    thread is joined with a timeout."""
     ws = _mipmap_workspace(tmp_path)
-    outcomes = []
-    for trial in range(5):
-        how, answered_at, ended = _answer_while_another_builds(ws, trial)
-        assert answered_at < ended, f"trial {trial} answered after the build"
-        outcomes.append(how)
+    trials = []
+    for trial in range(10):
+        how, answer, raised_at, answered_at, ended = _answer_while_another_builds(
+            ws, trial
+        )
+        trials.append(
+            (
+                how,
+                answer,
+                round(answered_at - raised_at, 3),
+                round(ended - raised_at, 3),
+            )
+        )
         if how == "cancelled":
             break
-    assert "cancelled" in outcomes, f"no build was cancelled: {outcomes}"
+    assert trials[-1][:2] == ("cancelled", "interrupted"), (
+        "no build was cancelled after its waiting read was interrupted; each "
+        "trial's outcome, how its read answered, and the seconds from the "
+        f"signal to the read's answer and to the build's end: {trials}"
+    )
 
 
 def _answer_while_another_builds(ws, trial):
     """Read a new noise photograph's level 3 on one thread, and the same
     level from this thread while that build runs, with SIGINT raised 20 ms
     into the wait. Return how the other build ended ("built" or
-    "cancelled"), when this thread's read answered and when the build
-    ended."""
+    "cancelled"), how this thread's read answered ("interrupted" when it
+    raised the handler's exception, "read" when it returned the pixels before
+    the signal), when the signal was raised, when the read answered and when
+    the build ended."""
     import signal
     import threading
     import time
@@ -247,6 +274,8 @@ def _answer_while_another_builds(ws, trial):
     cache = PhotographCache()
     builder = Progress()
     built_at = []
+    raised = []
+    answered = []
 
     def build():
         try:
@@ -256,9 +285,17 @@ def _answer_while_another_builds(ws, trial):
             built_at.append(("cancelled", time.perf_counter()))
 
     def handler(signum, frame):
-        raise _Interrupted
+        # A timer that ran late raises the signal after the read answered;
+        # it is ignored then, rather than raised from wherever the test is.
+        if not answered:
+            raise _Interrupted
+
+    def fire():
+        raised.append(time.perf_counter())
+        signal.raise_signal(signal.SIGINT)
 
     other = threading.Thread(target=build)
+    timer = threading.Timer(0.02, fire)
     previous = signal.signal(signal.SIGINT, handler)
     try:
         other.start()
@@ -267,16 +304,23 @@ def _answer_while_another_builds(ws, trial):
         while cache.stats()["build_reserved_bytes"] == 0:
             assert time.perf_counter() < deadline, "the build never started"
             time.sleep(0.001)
-        timer = threading.Timer(0.02, signal.raise_signal, args=(signal.SIGINT,))
         timer.start()
-        with pytest.raises(_Interrupted):
+        try:
             cache.read_level(path, 3)
-        answered_at = time.perf_counter()
+        except _Interrupted:
+            answered.append(("interrupted", time.perf_counter()))
+        else:
+            answered.append(("read", time.perf_counter()))
         builder.cancel()
-        timer.join(10)
         other.join(10)
         assert not other.is_alive()
     finally:
+        # The signal is raised under the test's handler, however late.
+        if timer.ident is not None:
+            timer.join(10)
         signal.signal(signal.SIGINT, previous)
+    assert not timer.is_alive()
     [(how, ended)] = built_at
-    return how, answered_at, ended
+    [(answer, answered_at)] = answered
+    [raised_at] = raised
+    return how, answer, raised_at, answered_at, ended
