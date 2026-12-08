@@ -310,10 +310,10 @@ empty-handed". Name the thing and say what it does.
   to the mean viewing direction and keeps the SIFT detections as keypoints;
   `--prune-covered-observations` and `--select-points` only remove
   observations and points, the subset keeping at least 80 observations in
-  each image, or all an image has; `--align-to` applies one similarity, fitted by the
-  points method to the subset's tracks triangulated again through the GT's
-  cameras, so the files are in the GT's frame and metres; and `--minimal`
-  drops the thumbnails. The `xform` output was then loaded and saved minimal
+  each image, or all an image has; `--align-to` applies one similarity,
+  fitted by the points method to the subset's tracks triangulated again
+  through the GT's cameras, so the files are in the GT's frame and metres;
+  and `--minimal` drops the thumbnails. The `xform` output was then loaded and saved minimal
   again through `clone_with_changes(world_space_unit="m")`, which declares
   the metres and changes nothing else. The prune runs at its defaults. The
   files hold no patch surface. seoul_bull's keeps 623 points (57 KB), dino's

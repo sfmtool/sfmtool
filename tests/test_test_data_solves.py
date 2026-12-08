@@ -8,15 +8,21 @@ dataset's ground truth."""
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from sfmtool.reconstruction import SfmrReconstruction
 
 IMAGES_DIR = Path(__file__).parent.parent / "test-data" / "images"
 
+# The --select-points min_per_image the files were written with: every image
+# keeps at least this many observations, or all it has after the prune.
+FLOOR = 80
+
 # dataset, the file's name, the ground truth it was aligned to, images, the
-# --select-points count, the points kept (the count plus the per-image top-up)
-# and observations
+# --select-points count, the points kept (the count plus the per-image top-up),
+# observations, the fewest observations in one image, and the images left
+# under FLOOR because the prune left them fewer to give
 SOLVES = [
     (
         "seoul_bull_sculpture",
@@ -26,6 +32,8 @@ SOLVES = [
         600,
         623,
         1824,
+        80,
+        [],
     ),
     (
         "seattle_backyard",
@@ -35,6 +43,8 @@ SOLVES = [
         900,
         966,
         3971,
+        69,
+        ["seattle_backyard_26.jpg"],
     ),
     (
         "dino_dog_toy",
@@ -44,15 +54,18 @@ SOLVES = [
         6500,
         6626,
         29961,
+        80,
+        [],
     ),
 ]
 
 
 @pytest.mark.parametrize(
-    "dataset, name, ground_truth, images, count, points, observations", SOLVES
+    "dataset, name, ground_truth, images, count, points, observations, fewest, thin",
+    SOLVES,
 )
 def test_solve_file_loads_in_place_with_its_counts(
-    dataset, name, ground_truth, images, count, points, observations
+    dataset, name, ground_truth, images, count, points, observations, fewest, thin
 ):
     directory = IMAGES_DIR / dataset
     recon = SfmrReconstruction.load(directory / f"{name}.sfmr")
@@ -61,6 +74,9 @@ def test_solve_file_loads_in_place_with_its_counts(
     assert recon.image_count == images
     assert recon.point_count == points
     assert recon.observation_count == observations
+    per_image = np.bincount(recon.track_image_indexes, minlength=recon.image_count)
+    assert per_image.min() == fewest
+    assert [n for n, k in zip(recon.image_names, per_image) if k < FLOOR] == thin
 
     # A minimal embedded_patches file that needs no .sift file, with one
     # SFMTOOL_PINHOLE camera, no per-image adjustment and no patch surface.
@@ -68,7 +84,7 @@ def test_solve_file_loads_in_place_with_its_counts(
     assert recon.thumbnails_y_x_rgb is None
     assert recon.patch_bitmaps is None
     assert [camera.model for camera in recon.cameras] == ["SFMTOOL_PINHOLE"]
-    assert recon.focal_adjustments is None
+    assert recon.per_image_adjustments == [[]]
     assert recon.patch_surface_status is None
     # Aligned to its ground truth, so in metres, and it says so.
     assert recon.world_space_unit == "m"

@@ -168,13 +168,13 @@ and the files hold no patch surface:
 - `--select-points` keeps a random subset of the points left, with all their
   observations, and then tops up each image left with fewer than 80
   observations with further points it observes, until it has 80 or has none
-  left. That adds 23, 126 and 66 points beyond the counts. An image left thin
-  takes its errors into its pose and per-image adjustments in a later
-  refinement. 80 lifts every thin image while the subset's error and
-  track-length quantiles stay within about the spread they show between
-  random seeds with no top-up. Every
-  image keeps at least 80 observations, except seattle_backyard's last, which
-  keeps all 69 it has after the prune.
+  left. That adds 23, 126 and 66 points beyond the counts. In a later
+  refinement with per-image camera adjustments, an image left thin takes its
+  errors into its per-image adjustments instead of its pose. 80 lifts every
+  thin image while the subset's error and track-length quantiles stay within
+  about the spread they show between random seeds with no top-up. Every image
+  keeps at least 80 observations, except seattle_backyard's last, which keeps
+  all 69 it has after the prune.
 - `--align-to` applies one similarity transform to the points, poses and
   normals, so the files are in their ground truth's frame and metres. The
   similarity is fitted by the points method of `sfm align`: each side's tracks
