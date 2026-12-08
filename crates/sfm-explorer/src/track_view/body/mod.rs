@@ -444,8 +444,8 @@ pub(crate) struct TrackBody {
     /// Whether Surface Tiling Mode is on: the *Surface Tiling Mode* box.
     /// *Duplicate* then also hands the copy's verdicts back to the thresholds
     /// and drops the observations they leave `out`, and a move of the patch by
-    /// a handle of the 3D viewer or Image Detail runs Fit, Pairwise Flow
-    /// Normal, Fit, Find matches by geometry, Pairwise Flow Normal, Fit and
+    /// a handle of the 3D viewer or Image Detail runs Fit, Masked Plane
+    /// Normal, Fit, Find matches by geometry, Masked Plane Normal, Fit and
     /// Commit
     /// ([`crate::bench::surface_tiling`]). A tool setting for the reason
     /// [`TrackBody::lock`] is: off when the viewer starts, kept for the
@@ -1134,8 +1134,8 @@ impl TrackBody {
                 "Tile a surface with patches. Duplicate (Ctrl+D) also hands the copy's \
                  verdicts back to the thresholds and drops the observations they leave \
                  out; each move, turn or resize of the patch with the handles of the 3D \
-                 viewer or Image Detail then runs Fit, Pairwise Flow Normal, Fit, Find \
-                 matches by geometry, Pairwise Flow Normal, Fit and Commit",
+                 viewer or Image Detail then runs Fit, Masked Plane Normal, Fit, Find \
+                 matches by geometry, Masked Plane Normal, Fit and Commit",
             );
         if checkbox.changed() {
             if self.surface_tiling {
