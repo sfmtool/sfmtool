@@ -6,7 +6,6 @@
 from importlib import import_module
 
 import click
-from click.utils import make_default_short_help
 
 # Click 8.4 and later raise `NoSuchCommand` for an unknown command, with the
 # close matches among the group's loaded commands as suggestions. Earlier
@@ -81,7 +80,10 @@ class CategoryGroup(click.Group):
     def command_short_help(self, ctx, name, limit):
         """The one-line help ``--help`` lists for the command ``name``."""
         if name in self.lazy_commands:
-            return make_default_short_help(self.lazy_commands[name][2], limit)
+            # A stand-in command whose help is the table's one-line help
+            # shortens it as the real command, whose help is its docstring, would.
+            short_help = self.lazy_commands[name][2]
+            return click.Command(name, help=short_help).get_short_help_str(limit=limit)
         return self.get_command(ctx, name).get_short_help_str(limit=limit)
 
     def format_commands(self, ctx, formatter):
