@@ -615,7 +615,7 @@ machine that built the value
 quality a caller of `ImageU8::write` passes when it has no reason to choose
 another, the default of `sfmtool.fileio.write_image_rgb` and of OpenCV's
 `cv2.imwrite` ([image.rs](../../crates/sfmtool-core/src/camera/image.rs)), with the
-4:2:0 chroma subsampling `ImageU8::write` uses, so the demo's photographs are
+4:2:0 chroma subsampling `ImageU8::write` uses by default, so the demo's photographs are
 compressed as the photographs the toolkit writes elsewhere are. Measured on a
 full 640 × 480 frame of sand-tinted value noise at 2.8 px a cell with no
 supersampling, which has more fine detail than the scene's texture, the decoded pixels differ from the encoded ones by a mean of
@@ -688,7 +688,7 @@ JPEG bytes of each encoder path exactly and compare the photograph-derived
 columns to within one level against the values stored for the encoder path
 taken.
 
-**What the code has.** `ImageU8::encode(format, jpeg_quality) ->
+**What the code has.** `ImageU8::encode(format, &ImageEncodeOptions) ->
 Result<Vec<u8>, ImageError>` encodes to bytes in memory, with the checks of
 `ImageU8::write`, which calls it, so both encode the same bytes; the demo
 hashes and decodes the bytes before anything is written.

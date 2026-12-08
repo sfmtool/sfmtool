@@ -21,6 +21,56 @@ pub use regions::{PyramidLevel, PyramidRegionsError};
 /// `cv2.imwrite`, so a JPEG keeps the quality OpenCV gives it.
 pub const DEFAULT_JPEG_QUALITY: u8 = 95;
 
+/// How [`ImageU8::encode`] and [`ImageU8::write`] encode an image. Only a
+/// JPEG reads these fields, though `jpeg_quality` is checked for every
+/// format. [`Default`] is quality [`DEFAULT_JPEG_QUALITY`] at
+/// [`JpegChroma::Subsampled420`], no restart markers and no APP segment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageEncodeOptions {
+    /// JPEG quality, 1 to 100.
+    pub jpeg_quality: u8,
+    /// Whether a colour JPEG's chroma is subsampled. A grey image has no
+    /// chroma, so this does not change its bytes.
+    pub jpeg_chroma: JpegChroma,
+    /// MCUs between restart markers, or 0 for none.
+    pub jpeg_restart_interval_mcus: u16,
+    /// `(n, body)` for each APPn segment to write after the JFIF header, `n`
+    /// 1 to 15 and `body` at most 65533 bytes.
+    pub jpeg_app_segments: Vec<(u8, Vec<u8>)>,
+}
+
+impl Default for ImageEncodeOptions {
+    fn default() -> Self {
+        Self {
+            jpeg_quality: DEFAULT_JPEG_QUALITY,
+            jpeg_chroma: JpegChroma::default(),
+            jpeg_restart_interval_mcus: 0,
+            jpeg_app_segments: Vec::new(),
+        }
+    }
+}
+
+impl ImageEncodeOptions {
+    /// The default options at `jpeg_quality`.
+    pub fn with_jpeg_quality(jpeg_quality: u8) -> Self {
+        Self {
+            jpeg_quality,
+            ..Self::default()
+        }
+    }
+}
+
+/// The chroma sampling of a colour JPEG, in the usual J:a:b notation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JpegChroma {
+    /// 4:2:0: one chroma sample for each 2 x 2 block of pixels, the average
+    /// of the block, as libjpeg and so OpenCV write it.
+    #[default]
+    Subsampled420,
+    /// 4:4:4: one chroma sample for each pixel.
+    Full444,
+}
+
 /// A multi-channel image stored as packed u8 values.
 ///
 /// Supports 1 (gray), 3 (RGB), or 4 (RGBA) channels.
@@ -160,7 +210,7 @@ impl ImageU8 {
 
     /// Encode the image to the file at `path`, in the format the path's
     /// extension names (case does not matter): the bytes
-    /// [`encode`](Self::encode) gives for that format and `jpeg_quality`.
+    /// [`encode`](Self::encode) gives for that format and `options`.
     ///
     /// The file is encoded in memory, written to a temporary file beside
     /// `path` and renamed into place, so a failed encode or write leaves
@@ -178,10 +228,10 @@ impl ImageU8 {
     pub fn write(
         &self,
         path: &std::path::Path,
-        jpeg_quality: u8,
+        options: &ImageEncodeOptions,
     ) -> Result<(), ::image::ImageError> {
         let format = ::image::ImageFormat::from_path(path)?;
-        let bytes = self.encode(format, jpeg_quality)?;
+        let bytes = self.encode(format, options)?;
         write_via_temporary(path, &bytes)?;
         Ok(())
     }
@@ -189,14 +239,17 @@ impl ImageU8 {
     /// Encode the image to the bytes of a file in `format`, in memory.
     ///
     /// [`ImageFormat::Jpeg`](::image::ImageFormat::Jpeg) gives a baseline
-    /// JPEG with 4:2:0 chroma subsampling at `jpeg_quality`; callers pass
-    /// [`DEFAULT_JPEG_QUALITY`] unless they choose otherwise.
+    /// JPEG at `options.jpeg_quality` with the chroma sampling of
+    /// `options.jpeg_chroma`, standard Huffman tables, a restart marker every
+    /// `options.jpeg_restart_interval_mcus` MCUs when that is not 0, and
+    /// `options.jpeg_app_segments` after the JFIF header; callers pass
+    /// [`ImageEncodeOptions::default`] unless they choose otherwise.
     /// [`ImageFormat::Png`](::image::ImageFormat::Png) gives a lossless PNG at
     /// the `png` crate's fast compression with adaptive filtering. Any other
     /// format the `image` crate encodes 8-bit pixels to (TIFF, BMP, WebP,
     /// ...) is encoded with that crate's defaults, which leave a TIFF
-    /// uncompressed. `jpeg_quality` must be 1 to 100 whatever the format,
-    /// though only a JPEG uses it. The channels are encoded as they are held:
+    /// uncompressed. `options.jpeg_quality` must be 1 to 100 whatever the
+    /// format, though only a JPEG uses it. The channels are encoded as they are held:
     /// 1 is grey, 3 is RGB and 4 is RGBA. Every format is encoded at 8 bits
     /// per channel.
     ///
@@ -213,13 +266,14 @@ impl ImageU8 {
     /// than dropped;
     /// [`ImageError::Parameter`](::image::ImageError::Parameter) for a
     /// `jpeg_quality` outside 1 to 100, a channel count other than 1, 3 or 4,
-    /// a side of 0, or a side over 65535 in a JPEG; and
+    /// a side of 0, a side over 65535 in a JPEG, or a JPEG APP segment whose
+    /// number is not 1 to 15 or whose body is over 65533 bytes; and
     /// [`ImageError::Encoding`](::image::ImageError::Encoding) when the
     /// format's encoder refuses the image, such as a WebP side over 16384.
     pub fn encode(
         &self,
         format: ::image::ImageFormat,
-        jpeg_quality: u8,
+        options: &ImageEncodeOptions,
     ) -> Result<Vec<u8>, ::image::ImageError> {
         use ::image::error::{
             EncodingError, ImageFormatHint, ParameterError, ParameterErrorKind, UnsupportedError,
@@ -232,6 +286,7 @@ impl ImageU8 {
                 message,
             )))
         };
+        let jpeg_quality = options.jpeg_quality;
         if !(1..=100).contains(&jpeg_quality) {
             return Err(parameter_error(format!(
                 "JPEG quality {jpeg_quality} is outside 1 to 100"
@@ -274,11 +329,21 @@ impl ImageU8 {
                     )));
                 };
                 let mut encoder = jpeg_encoder::Encoder::new(&mut bytes, jpeg_quality);
-                // 4:2:0 with each chroma sample the average of its 2x2 block,
-                // as libjpeg and so OpenCV write it, whatever the quality.
-                encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_2_0);
+                // The sampling is set whatever the quality, which the crate's
+                // own default depends on. At 4:2:0 each chroma sample is the
+                // average of its 2x2 block, as libjpeg and so OpenCV write it.
+                encoder.set_sampling_factor(match options.jpeg_chroma {
+                    JpegChroma::Subsampled420 => jpeg_encoder::SamplingFactor::R_4_2_0,
+                    JpegChroma::Full444 => jpeg_encoder::SamplingFactor::R_4_4_4,
+                });
                 encoder
                     .set_chroma_subsampling_method(jpeg_encoder::ChromaSubsamplingMethod::Average);
+                encoder.set_restart_interval(options.jpeg_restart_interval_mcus);
+                for (number, body) in &options.jpeg_app_segments {
+                    encoder
+                        .add_app_segment(*number, body.clone())
+                        .map_err(|e| parameter_error(e.to_string()))?;
+                }
                 // Optimized Huffman tables stay off, though off is the
                 // default, to record the choice: with them the encoder writes
                 // each component in a scan of its own. Those files are valid,
@@ -1000,5 +1065,7 @@ impl ImageF32WithGrad {
     }
 }
 
+#[cfg(test)]
+pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;

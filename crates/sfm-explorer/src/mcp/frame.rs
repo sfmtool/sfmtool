@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use image::ImageFormat;
-use sfmtool_core::camera::image::{ImageU8, DEFAULT_JPEG_QUALITY};
+use sfmtool_core::camera::image::{ImageEncodeOptions, ImageU8};
 use winit::window::Window;
 
 use super::{
@@ -715,7 +715,7 @@ fn encode(
     let mut picture = ImageU8::from_channels(width, height, 4);
     picture.data_mut().copy_from_slice(rgba.as_raw());
     let bytes = picture
-        .encode(ImageFormat::Png, DEFAULT_JPEG_QUALITY)
+        .encode(ImageFormat::Png, &ImageEncodeOptions::default())
         .map_err(|e| ToolError::new(format!("The screenshot could not be encoded: {e}")))?;
     debug_assert_eq!(image::guess_format(&bytes).ok(), Some(ImageFormat::Png));
 

@@ -32,7 +32,12 @@ fn photograph(w: u32, h: u32, seed: u32) -> ImageU8 {
 /// Write `image` as a PNG at `workspace / name` and return its XXH128.
 fn write_photograph(workspace: &Path, name: &str, image: &ImageU8) -> [u8; 16] {
     let path = workspace.join(name);
-    image.write(&path, 95).unwrap();
+    image
+        .write(
+            &path,
+            &crate::camera::image::ImageEncodeOptions::with_jpeg_quality(95),
+        )
+        .unwrap();
     let (hash, _) = crate::features::sift::xxh128_of_file(&path).unwrap();
     parse_hash_bytes(&hash).unwrap()
 }

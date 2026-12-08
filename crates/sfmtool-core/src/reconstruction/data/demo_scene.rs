@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use rayon::prelude::*;
 
-use crate::camera::image::{ImageU8, DEFAULT_JPEG_QUALITY};
+use crate::camera::image::{ImageEncodeOptions, ImageU8};
 use crate::camera::{CameraIntrinsics, CameraModel};
 use crate::progress::{Cancelled, Progress};
 
@@ -177,9 +177,9 @@ pub struct DemoScene {
 
 impl DemoScene {
     /// Render the scene's photographs, one per camera, in a phase `render`
-    /// that counts rows; then encode each as a JPEG at
-    /// [`DEFAULT_JPEG_QUALITY`] and decode it again, in a phase `encode` that
-    /// counts images.
+    /// that counts rows; then encode each as a JPEG with
+    /// [`ImageEncodeOptions::default`] and decode it again, in a phase
+    /// `encode` that counts images.
     ///
     /// The render depends only on `options`: the rows are rendered in
     /// parallel, each by one thread and each pixel's samples summed in a fixed
@@ -259,7 +259,8 @@ impl DemoScene {
             let mut decoded = Vec::with_capacity(rendered_photographs.len());
             for (i, rendered) in rendered_photographs.iter().enumerate() {
                 phase.check_cancel()?;
-                let bytes = rendered.encode(::image::ImageFormat::Jpeg, DEFAULT_JPEG_QUALITY)?;
+                let bytes =
+                    rendered.encode(::image::ImageFormat::Jpeg, &ImageEncodeOptions::default())?;
                 decoded.push(ImageU8::decode_rgb(&bytes)?);
                 encoded.push(bytes);
                 phase.count(i as u64 + 1, Some(count), "images");
@@ -302,10 +303,10 @@ impl DemoScene {
 
     /// Each photograph's JPEG file, encoded from
     /// [`rendered_photographs`](Self::rendered_photographs) by
-    /// [`ImageU8::encode`] at [`DEFAULT_JPEG_QUALITY`]. The bytes are the
-    /// same on every run of one encoder path, and differ between the JPEG
-    /// encoder's AVX2 path, which an x86 CPU with AVX2 takes, and its scalar
-    /// one.
+    /// [`ImageU8::encode`] with [`ImageEncodeOptions::default`]. The bytes
+    /// are the same on every run of one encoder path, and differ between the
+    /// JPEG encoder's AVX2 path, which an x86 CPU with AVX2 takes, and its
+    /// scalar one.
     pub fn encoded_photographs(&self) -> &[Vec<u8>] {
         &self.encoded_photographs
     }
