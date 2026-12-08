@@ -64,9 +64,10 @@ default.
 
 ### The generated default name
 
-`<YYYYMMDD>-<NN>-<method>-<descriptor>.matches`, where `NN` is the next unused
-two-digit counter for that date in the output directory, and `descriptor`
-describes the input images. The descriptor comes from
+`<YYYYMMDD>-<NN>-<method>-<descriptor>.matches`, where `YYYYMMDD` is the local
+date, `NN` is one more than the largest counter of that date's `.matches`
+names in the output directory, starting at `00` and written with at least two
+digits, and `descriptor` describes the input images. The descriptor comes from
 [`_generate_image_descriptor`](../../../src/sfmtool/_sfmr_naming.py), the same
 function a generated `.sfmr` name uses, so both artifacts of one run describe
 their inputs identically. The cluster matcher appends `-clusters` to the stem.

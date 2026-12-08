@@ -36,6 +36,44 @@ def test_solve_help_names_global_mapper():
     assert "GLOMAP" not in help_text
 
 
+def test_solve_refuses_flow_options_without_flow_match(tmp_path: Path):
+    """--flow-preset and --flow-skip only apply to --flow-match."""
+    for extra, expected in [
+        (["--flow-preset", "fast"], "--flow-preset only applies to --flow-match."),
+        (["--flow-skip", "3"], "--flow-skip only applies to --flow-match."),
+        (
+            ["--flow-preset", "fast", "--flow-skip", "3"],
+            "--flow-preset, --flow-skip only apply to --flow-match.",
+        ),
+        # Giving the default value explicitly is refused as well.
+        (["--flow-skip", "5"], "--flow-skip only applies to --flow-match."),
+    ]:
+        result = CliRunner().invoke(main, ["solve", "-i", str(tmp_path), *extra])
+        assert result.exit_code == 2, result.output
+        assert expected in " ".join(result.output.split())
+
+
+def test_solve_refuses_flow_match_with_seq_overlap(tmp_path: Path):
+    """Each --seq-overlap window matches exhaustively, so --flow-match is refused."""
+    result = CliRunner().invoke(
+        main,
+        ["solve", "-i", str(tmp_path), "--seq-overlap", "10,2", "--flow-match"],
+    )
+    assert result.exit_code == 2, result.output
+    assert "--flow-match cannot be used with --seq-overlap." in result.output
+
+
+def test_solve_refuses_flow_match_with_matches_file(tmp_path: Path):
+    """A .matches file already holds its matches, so --flow-match is refused."""
+    matches_path = tmp_path / "pairs.matches"
+    matches_path.touch()
+    result = CliRunner().invoke(
+        main, ["solve", "-i", str(matches_path), "--flow-match"]
+    )
+    assert result.exit_code == 2, result.output
+    assert "--flow-match cannot be used with a .matches file." in result.output
+
+
 def test_solve_no_paths():
     """Test that solve without paths raises an error."""
     result = CliRunner().invoke(main, ["solve", "-i"])
