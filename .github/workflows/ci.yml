@@ -284,7 +284,8 @@ jobs:
   # Full instrumented build + combined Rust/Python coverage, uploaded to
   # codecov. Coverage line numbers are platform-independent, so we only pay
   # the slower instrumented build once, on Linux. Windows and macOS still run
-  # the same tests (see test-os-rust and test-os-python) without instrumentation.
+  # the same tests except the doctests (see test-os-rust and test-os-python)
+  # without instrumentation.
   # Linux coverage, in two jobs that run side by side: test-linux-rust runs the
   # instrumented Rust suite, test-linux-python the instrumented extension build
   # and pytest. Back to back in one job (`coverage.sh all`) they were the job
