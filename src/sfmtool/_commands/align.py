@@ -40,33 +40,12 @@ from ..align.multi import align_command
     default=0.7,
     help="Confidence threshold for image matches (camera method only, default: 0.7)",
 )
-@click.option(
-    "--ransac/--no-ransac",
-    "use_ransac",
-    default=True,
-    help="Enable/disable RANSAC outlier rejection for point-based alignment (default: enabled)",
-)
-@click.option(
-    "--ransac-percentile",
-    type=click.FloatRange(0.0, 100.0),
-    default=95.0,
-    help="Percentile of correspondence distances to use as RANSAC threshold (default: 95.0).",
-)
-@click.option(
-    "--ransac-iterations",
-    type=click.IntRange(min=1),
-    default=1000,
-    help="Number of RANSAC iterations for point-based alignment (default: 1000)",
-)
 def align(
     reference_sfmr,
     align_sfmr_paths,
     output_dir,
     method,
     confidence,
-    use_ransac,
-    ransac_percentile,
-    ransac_iterations,
 ):
     """Align multiple .sfmr reconstructions.
 
@@ -74,8 +53,9 @@ def align(
     The reference file and all aligned files are saved to OUTPUT_DIR.
 
     Two alignment methods are available:
-    - points (default): Aligns using corresponding 3D points found via shared features.
-      Uses RANSAC by default to reject outlier correspondences.
+    - points (default): Aligns using corresponding 3D points: each reconstruction's
+      tracks are triangulated again through the other's cameras, and a robust,
+      uncertainty-weighted similarity is fitted to them.
 
     - cameras: Aligns using matched camera positions and orientations.
 
@@ -93,20 +73,9 @@ def align(
         sfm align reference.sfmr recon1.sfmr -o aligned/
 
         sfm align reference.sfmr recon1.sfmr -o aligned/ --method cameras
-
-        sfm align reference.sfmr recon1.sfmr -o aligned/ --no-ransac
     """
     if len(align_sfmr_paths) < 1:
         raise click.UsageError("Need at least 1 reconstruction to align to reference")
-
-    ransac_options_provided = (
-        not use_ransac or ransac_percentile != 95.0 or ransac_iterations != 1000
-    )
-    if ransac_options_provided and method != "points":
-        raise click.UsageError(
-            "RANSAC options (--ransac/--no-ransac, --ransac-percentile, --ransac-iterations) "
-            "can only be used with --method points"
-        )
 
     reference_path = check_sfmr_path(reference_sfmr, "Reference path")
 
@@ -124,9 +93,6 @@ def align(
             output_dir=output_dir,
             method=method,
             confidence=confidence,
-            use_ransac=use_ransac,
-            ransac_percentile=ransac_percentile,
-            ransac_iterations=ransac_iterations,
         )
     except (ValueError, OSError, Version1WorkspaceError) as e:
         raise click.ClickException(str(e))

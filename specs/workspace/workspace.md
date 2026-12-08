@@ -377,8 +377,8 @@ The check is made in two places, both in
   `sfm embed-patches`; `sfm heatmap`, `sfm inspect --strips`, `sfm xform` and
   `sfm align` for a `sift_files` input, `sfm xform` whatever its steps, since
   several steps and the save read its `.sift` files; `sfm xform` also for a
-  `sift_files` `--align-to` reference, whose `.sift` files it reads when it
-  matches points by keypoint position (when either side is `embedded_patches`);
+  `sift_files` `--align-to` reference, whose `.sift` files it reads for the
+  keypoints when the reference carries no inline keypoints;
   `sfm align` with either method, since it transforms and saves the reconstructions as
   `sfm xform` does; and `sfm compare` for a `sift_files` input when it draws
   `--strips` or matches points by coordinate, which it does with

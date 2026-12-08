@@ -22,9 +22,10 @@ class AlignToTransform(AlignToPointsTransform):
                 f"Reference must be a .sfmr file, got: {self.reference_path}"
             )
         self._reference_recon = SfmrReconstruction.load(self.reference_path)
-        # Matching points by keypoint position, as alignment does when either
-        # side is embedded_patches, reads a sift_files reference's .sift files,
-        # so its workspace must be version 2. Checked here, before any step.
+        # Cross-triangulating the reference's tracks reads its keypoints from
+        # its .sift files when it carries no inline keypoints, so a sift_files
+        # reference's workspace must be version 2. Checked here, before any
+        # step.
         if self._reference_recon.feature_source == "sift_files":
             require_version_2_workspace(self._reference_recon.workspace_dir)
 

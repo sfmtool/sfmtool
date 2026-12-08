@@ -27,22 +27,10 @@ fn known_similarity() -> Se3Transform {
     )
 }
 
-/// `recon` with every point and every camera pose put through `t` — the same
+/// `recon` put through `t`: points, patch frames and camera poses — the same
 /// reconstruction seen from a different frame.
 fn transformed(recon: &SfmrReconstruction, t: &Se3Transform) -> SfmrReconstruction {
-    let mut out = recon.clone();
-    for p in &mut out.point_set.points {
-        p.position = t.apply_to_point(&p.position);
-    }
-    for image in &mut out.image_set.images {
-        let (rotation, translation) = t.apply_to_camera_pose(
-            &RotQuaternion::from_nalgebra(image.quaternion_wxyz),
-            &image.translation_xyz,
-        );
-        image.quaternion_wxyz = *rotation.as_nalgebra();
-        image.translation_xyz = translation;
-    }
-    out
+    recon.apply_se3_transform(t)
 }
 
 /// Rename every image so the two reconstructions share nothing.
@@ -54,36 +42,14 @@ fn renamed(recon: &SfmrReconstruction, prefix: &str) -> SfmrReconstruction {
     out
 }
 
-/// One keypoint per observation of a demo reconstruction, on a 10 px grid
-/// laid out by feature index. The demo's feature index is its point index, so
-/// every point sits at the same pixel in each image that sees it, and no two
-/// points of one image are within the 2 px matching threshold of each other.
-fn grid_keypoints(recon: &SfmrReconstruction) -> ndarray::Array2<f32> {
-    let features = recon.feature_indexes().expect("a demo has feature indexes");
-    let mut xy = ndarray::Array2::<f32>::zeros((features.len(), 2));
-    for (row, &f) in features.iter().enumerate() {
-        xy[[row, 0]] = 5.0 + 10.0 * (f % 32) as f32;
-        xy[[row, 1]] = 5.0 + 10.0 * (f / 32) as f32;
-    }
-    xy
-}
-
-/// Swap in embedded keypoints, which carry no feature index, so the point mode
-/// has to match by keypoint position.
+/// Make `recon` an `embedded_patches` reconstruction: its inline keypoints
+/// (a demo's are its points' projections) stay, its feature indexes go.
 fn embedded(recon: &SfmrReconstruction) -> SfmrReconstruction {
     let mut out = recon.clone();
-    out.point_set.keypoints_xy = Some(grid_keypoints(recon));
+    assert!(out.point_set.keypoints_xy.is_some());
     out.point_set.observations = ObservationSource::EmbeddedPatches {
         image_file_hashes: vec![[0u8; 16]; out.image_set.images.len()],
     };
-    out
-}
-
-/// Give a `sift_files` reconstruction inline keypoints on a grid.
-fn with_inline_keypoints(recon: &SfmrReconstruction) -> SfmrReconstruction {
-    let mut out = recon.clone();
-    let xy = grid_keypoints(recon);
-    out.point_set.keypoints_xy = Some(xy);
     out
 }
 
@@ -118,6 +84,41 @@ fn options(source: AlignSource, estimate_scale: bool) -> AlignOptions {
         source,
         estimate_scale,
     }
+}
+
+/// How many finite points of `recon` are seen in two or more images: the
+/// tracks that cross-triangulate when every image is shared.
+fn finite_tracks(recon: &SfmrReconstruction) -> usize {
+    (0..recon.point_set.points.len())
+        .filter(|&p| {
+            let mut images: Vec<u32> = recon
+                .point_set
+                .observations_for_point(p)
+                .iter()
+                .map(|o| o.image_index)
+                .collect();
+            images.dedup();
+            !recon.point_set.points[p].is_at_infinity() && images.len() >= 2
+        })
+        .count()
+}
+
+/// The largest distance between where `fit` and `truth` put `recon`'s camera
+/// centres.
+fn worst_camera_landing(
+    recon: &SfmrReconstruction,
+    fit: &Se3Transform,
+    truth: &Se3Transform,
+) -> f64 {
+    recon
+        .image_set
+        .images
+        .iter()
+        .map(|image| {
+            let c = image.camera_center();
+            (fit.apply_to_point(&c) - truth.apply_to_point(&c)).norm()
+        })
+        .fold(0.0, f64::max)
 }
 
 /// Largest distance between `transform(source point)` and the target point it
@@ -206,53 +207,39 @@ fn aligning_by_points_recovers_a_known_similarity() {
         "worst point error {} after a point-mode round trip",
         worst_point_error(&b, &a, &fit.transform),
     );
-    // Every point is matched through its own feature index in both shared
-    // images, and every one of them survives RANSAC on an exact fixture.
-    assert_eq!(fit.correspondences, 64);
-    assert_eq!(fit.inliers, 64);
-    assert!(fit.rms < 1e-9);
-    assert_eq!(fit.point_matching, Some(PointMatching::FeatureIndex));
+    // Every track of each side is triangulated through the other's cameras,
+    // and on an exact fixture every one is an inlier, off only by what the
+    // demo's `f32` keypoints state.
+    let tracks = finite_tracks(&a);
+    assert_eq!(fit.correspondences, 2 * tracks);
+    assert_eq!(fit.inliers, fit.correspondences);
+    assert!(fit.rms < 1e-4, "RMS {}", fit.rms);
+    let report = fit.points.expect("a point fit reports its correspondences");
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(report.targets[0].source_tracks.kept, tracks);
+    assert_eq!(report.targets[0].target_tracks.kept, tracks);
 }
 
 #[test]
-fn an_embedded_patches_pair_aligns_by_keypoint_position() {
+fn an_embedded_patches_pair_aligns_by_points() {
     let a = embedded(&SfmrReconstruction::demo(64));
     let b = transformed(&a, &known_similarity());
 
     let fit = align(&b, &a, options(AlignSource::Points, true)).expect("a fit");
 
-    assert_eq!(fit.point_matching, Some(PointMatching::KeypointPosition));
-    // Each point is seen at the same pixel in two shared images: two votes,
-    // the matcher's default minimum.
-    assert_eq!(fit.correspondences, 64);
-    assert_eq!(fit.inliers, 64);
-    assert!(
-        worst_point_error(&b, &a, &fit.transform) < 1e-9,
-        "worst point error {}",
-        worst_point_error(&b, &a, &fit.transform),
-    );
+    assert_eq!(fit.correspondences, 2 * finite_tracks(&a));
+    assert!(worst_point_error(&b, &a, &fit.transform) < 1e-9);
 }
 
 #[test]
-fn a_mixed_pair_aligns_by_keypoint_position_when_the_sift_files_side_has_inline_keypoints() {
-    let a = with_inline_keypoints(&SfmrReconstruction::demo(64));
-    let b = embedded(&transformed(&a, &known_similarity()));
-
-    for (source, target) in [(&b, &a), (&a, &b)] {
-        let fit = align(source, target, options(AlignSource::Points, true)).expect("a fit");
-        assert_eq!(fit.point_matching, Some(PointMatching::KeypointPosition));
-        assert_eq!(fit.correspondences, 64);
-        assert!(worst_point_error(source, target, &fit.transform) < 1e-9);
-    }
-}
-
-#[test]
-fn a_mixed_pair_whose_sift_files_side_has_no_keypoint_positions_says_what_is_missing() {
+fn a_sift_files_side_without_keypoints_says_what_is_missing() {
     // Feature indexes but no inline keypoints, and the `.sift` files do not
-    // exist, so there is no position to match the embedded side's keypoints
-    // against.
+    // exist, so there is no pixel to make a ray from.
     let a = SfmrReconstruction::demo_without_keypoints(64);
-    let b = embedded(&transformed(&a, &known_similarity()));
+    let b = embedded(&transformed(
+        &SfmrReconstruction::demo(64),
+        &known_similarity(),
+    ));
 
     let err = align(&b, &a, options(AlignSource::Points, true)).expect_err("no .sift");
     assert!(
@@ -264,68 +251,216 @@ fn a_mixed_pair_whose_sift_files_side_has_no_keypoint_positions_says_what_is_mis
     assert!(align(&b, &a, options(AlignSource::Cameras, true)).is_ok());
 }
 
-#[test]
-fn the_infinity_points_are_left_out_of_a_fit_by_keypoint_position() {
-    let mut a = embedded(&SfmrReconstruction::demo(64));
-    a.point_set.points[0].w = 0.0;
-    a.point_set.points[0].position = Point3::new(0.0, 0.0, 1.0);
-    let b = transformed(&a, &known_similarity());
-
-    let fit = align(&b, &a, options(AlignSource::Points, true)).expect("a fit");
-
-    assert_eq!(fit.point_matching, Some(PointMatching::KeypointPosition));
-    assert_eq!(
-        fit.correspondences, 63,
-        "the point at infinity was fed to the fit"
-    );
-}
-
-#[test]
-fn keypoints_that_match_nothing_are_reported_by_keypoint_position() {
-    let a = embedded(&SfmrReconstruction::demo(64));
-    let mut b = transformed(&a, &known_similarity());
-    if let Some(keypoints_xy) = b.point_set.keypoints_xy.as_mut() {
-        keypoints_xy.mapv_inplace(|v| v + 1000.0);
-    }
-
-    let err = align(&b, &a, options(AlignSource::Points, true)).expect_err("no matches");
-    assert!(err.contains("by keypoint position"), "{err}");
-}
-
-/// The ground truth checked in beside the Seoul bull photographs: an
-/// `embedded_patches` file, so it has no feature indexes.
-fn seoul_bull() -> SfmrReconstruction {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-        "../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v01.sfmr",
-    );
+/// The ground truth checked in beside the Seoul bull photographs, version
+/// `version`: an `embedded_patches` file with patch frames.
+fn seoul_bull(version: u32) -> SfmrReconstruction {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v{version:02}.sfmr"
+    ));
     SfmrReconstruction::load(&path, &crate::progress::Progress::none()).expect("it loads")
 }
 
 #[test]
 fn the_seoul_bull_ground_truth_aligns_by_points_to_a_moved_copy_of_itself() {
-    let a = seoul_bull();
+    let a = seoul_bull(1);
     assert!(a.feature_indexes().is_none());
     let b = transformed(&a, &known_similarity());
 
     let fit = align(&b, &a, options(AlignSource::Points, true)).expect("a fit");
 
-    assert_eq!(fit.point_matching, Some(PointMatching::KeypointPosition));
-    let finite = a
+    // The tracks of a real reconstruction miss their rays by up to a pixel or
+    // so, and a few by more than the residual gate.
+    let report = fit.points.as_ref().expect("a point fit");
+    let target = &report.targets[0];
+    let kept = target.source_tracks.kept + target.target_tracks.kept;
+    assert_eq!(fit.correspondences, kept);
+    assert!(10 * kept >= 9 * 2 * finite_tracks(&a), "{target:?}");
+    assert!(
+        (fit.transform.scale - 0.5).abs() < 1e-9,
+        "scale {}",
+        fit.transform.scale
+    );
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    // A stored point differs from its track triangulated again by the
+    // midpoint by a fraction of its σ, the only residual an exact copy has.
+    assert!(fit.rms < 2e-3, "weighted RMS {}", fit.rms);
+    assert!(
+        report.normalised_rms < 0.5,
+        "normalised RMS {}",
+        report.normalised_rms
+    );
+}
+
+/// The two versions of the bull's ground truth differ by more than rounding,
+/// so the fits of each onto the other are not trivially inverse.
+#[test]
+fn the_fit_of_b_onto_a_is_the_inverse_of_the_fit_of_a_onto_b() {
+    let a = seoul_bull(1);
+    let b = transformed(&seoul_bull(2), &known_similarity());
+
+    let ab = align(&a, &b, options(AlignSource::Points, true)).expect("a fit");
+    let ba = align(&b, &a, options(AlignSource::Points, true)).expect("a fit");
+
+    assert!(ab.rms > 1e-4, "the two versions agree too closely to test");
+    let identity = Se3Transform::identity();
+    let round_trip = ab.transform.compose(&ba.transform);
+    let worst = worst_camera_landing(&a, &round_trip, &identity);
+    assert!(worst < 1e-9, "A→B then B→A moves a camera by {worst}");
+    assert_eq!(ab.correspondences, ba.correspondences);
+    assert_eq!(ab.inliers, ba.inliers);
+}
+
+#[test]
+fn two_reconstructions_sharing_one_image_align_on_its_patch_squares() {
+    let bull = seoul_bull(1);
+    let first: Vec<u32> = (0..=8).collect();
+    let last: Vec<u32> = (8..=16).collect();
+    let a = bull
+        .subset_by_image_indices(&first, true)
+        .expect("a subset");
+    let t = known_similarity();
+    let b = transformed(
+        &bull.subset_by_image_indices(&last, true).expect("a subset"),
+        &t,
+    );
+
+    let fit = align(&b, &a, options(AlignSource::Points, true)).expect("a fit");
+
+    assert_eq!(fit.images.pairs.len(), 1);
+    let report = fit.points.as_ref().expect("a point fit");
+    let target = &report.targets[0];
+    // No track is seen in two shared images: every correspondence is a
+    // track seen in the one shared image, placed on the other's squares.
+    assert_eq!(target.source_tracks.kept + target.target_tracks.kept, 0);
+    assert!(target.source_tracks.one_image_resolved >= 10, "{target:?}");
+    assert!(target.target_tracks.one_image_resolved >= 10, "{target:?}");
+    let truth = t.inverse().expect("a similarity has an inverse");
+    let worst = worst_camera_landing(&b, &fit.transform, &truth);
+    assert!(worst < 1e-6, "a camera lands {worst} from where it should");
+}
+
+#[test]
+fn one_shared_image_without_patch_frames_has_no_correspondence_and_says_why() {
+    let bull = seoul_bull(1);
+    let first: Vec<u32> = (0..=8).collect();
+    let last: Vec<u32> = (8..=16).collect();
+    let strip = |mut r: SfmrReconstruction| {
+        r.point_set.patch_u_halfvec_xyz = None;
+        r.point_set.patch_v_halfvec_xyz = None;
+        r
+    };
+    let a = strip(
+        bull.subset_by_image_indices(&first, true)
+            .expect("a subset"),
+    );
+    let b = strip(transformed(
+        &bull.subset_by_image_indices(&last, true).expect("a subset"),
+        &known_similarity(),
+    ));
+
+    let err = align(&b, &a, options(AlignSource::Points, true)).expect_err("no frames");
+    assert!(
+        err.contains("no point correspondences") && err.contains("patch frames"),
+        "{err}"
+    );
+}
+
+/// `recon` with a broken part, as a solve can have: the cameras of images
+/// `0..part` and the points only they see moved together by a rotation of
+/// 10° about the scene's centre, and the points seen both by them and by the
+/// other images dropped, so that each part is consistent in itself and
+/// nothing joins them.
+fn with_a_broken_part(recon: &SfmrReconstruction, part: u32) -> SfmrReconstruction {
+    let centre = recon
         .point_set
         .points
         .iter()
         .filter(|p| !p.is_at_infinity())
-        .count();
-    // Each finite point of this file matches its own copy: none is seen in
-    // only one image, and no two observations of one image are close enough to
-    // take each other's place.
-    assert_eq!(fit.correspondences, finite);
+        .fold(Vector3::zeros(), |acc, p| acc + p.position.coords)
+        / recon.point_set.points.len() as f64;
+    let turn =
+        RotQuaternion::from_axis_angle(Vector3::new(0.1, 1.0, 0.2), 10f64.to_radians()).unwrap();
+    let rotated_centre = turn.rotate_vector(&centre);
+    let moved = Se3Transform::new(turn, centre - rotated_centre, 1.0);
+
+    let mut out = recon.clone();
+    for image in out.image_set.images.iter_mut().take(part as usize) {
+        let (rotation, translation) = moved.apply_to_camera_pose(
+            &RotQuaternion::from_nalgebra(image.quaternion_wxyz),
+            &image.translation_xyz,
+        );
+        image.quaternion_wxyz = *rotation.as_nalgebra();
+        image.translation_xyz = translation;
+    }
+    let mut keep = vec![true; out.point_set.points.len()];
+    for (p, keep) in keep.iter_mut().enumerate() {
+        let images = out.point_set.observations_for_point(p);
+        let inside = images.iter().filter(|o| o.image_index < part).count();
+        if inside == images.len() {
+            let point = &mut out.point_set.points[p];
+            point.position = moved.apply_to_point(&point.position);
+        } else if inside > 0 {
+            *keep = false;
+        }
+    }
+    out.filter_points_by_mask(&keep)
+}
+
+#[test]
+fn a_pair_with_a_broken_part_is_aligned_with_warnings() {
+    let a = seoul_bull(1);
+    let b = transformed(&with_a_broken_part(&a, 6), &known_similarity());
+
+    let fit = align(&b, &a, options(AlignSource::Points, true)).expect("still a fit");
+
+    // The broken part's points fit their own transform, not the rest's, and
+    // are a fifth of the correspondences. Its tracks are short, so few of the
+    // other reconstruction's tracks span the break, and the residual ratio
+    // stays low; the next test holds each signal to its bar.
+    let report = fit.points.expect("a point fit");
     assert!(
-        (fit.transform.scale - 0.5).abs() < 1e-6,
-        "scale {}",
-        fit.transform.scale
+        matches!(report.warnings[..], [AlignWarning::InlierShare { share }] if share < 0.85),
+        "{report:#?}"
     );
-    assert!(fit.rms < 1e-6, "RMS {}", fit.rms);
+    // The same reconstruction without the break aligns with no warning
+    // (`the_seoul_bull_ground_truth_aligns_by_points_to_a_moved_copy_of_itself`).
+}
+
+/// A target's report with the given signals.
+fn signals(residual_ratio: Option<f64>, triangulated_share: Option<f64>) -> TargetCorrespondences {
+    TargetCorrespondences {
+        correspondences: 100,
+        pairs_used: 10,
+        pairs_of_different_size: 0,
+        source_tracks: Default::default(),
+        target_tracks: Default::default(),
+        residual_ratio,
+        triangulated_share,
+    }
+}
+
+#[test]
+fn each_signal_warns_past_its_bar_on_the_worst_target() {
+    let healthy = signals(Some(1.9), Some(0.96));
+    assert!(warnings(std::slice::from_ref(&healthy), 0.97).is_empty());
+
+    let broken_rays = signals(Some(21.0), Some(0.97));
+    assert_eq!(
+        warnings(&[healthy.clone(), broken_rays], 0.97),
+        vec![AlignWarning::ResidualRatio { ratio: 21.0 }]
+    );
+    let few_in_front = signals(Some(1.2), Some(0.76));
+    assert_eq!(
+        warnings(&[few_in_front, healthy.clone()], 0.97),
+        vec![AlignWarning::TriangulatedShare { share: 0.76 }]
+    );
+    assert_eq!(
+        warnings(&[healthy], 0.73),
+        vec![AlignWarning::InlierShare { share: 0.73 }]
+    );
+    // A target with no track seen in two shared images has neither of the
+    // first two signals.
+    assert!(warnings(&[signals(None, None)], 1.0).is_empty());
 }
 
 #[test]
@@ -375,9 +510,11 @@ fn the_infinity_points_are_left_out_of_a_point_fit() {
     let fit = align(&b, &a, options(AlignSource::Points, true)).expect("a fit");
 
     assert_eq!(
-        fit.correspondences, 63,
+        fit.correspondences,
+        2 * finite_tracks(&a),
         "the point at infinity was fed to the fit"
     );
+    assert!(finite_tracks(&a) < finite_tracks(&SfmrReconstruction::demo(64)));
 }
 
 // ── Failures leave everything alone ─────────────────────────────────────
@@ -410,22 +547,22 @@ fn too_few_shared_cameras_is_reported_rather_than_fitted() {
 }
 
 #[test]
-fn a_pair_sharing_images_but_no_3d_points_is_reported() {
+fn a_pair_sharing_images_whose_tracks_meet_nowhere_is_reported() {
     let a = SfmrReconstruction::demo(64);
     let mut b = transformed(&a, &known_similarity());
-    // Same images, but every observation now names a feature index that the
-    // other side never used, so nothing joins.
-    if let ObservationSource::SiftFiles {
-        feature_indexes, ..
-    } = &mut b.point_set.observations
-    {
-        for f in feature_indexes.iter_mut() {
-            *f += 10_000;
-        }
+    // Every camera of B behind where it was, facing away: B's rays meet A's
+    // tracks behind A's cameras, and A's rays B's behind B's.
+    for image in b.image_set.images.iter_mut() {
+        let flip =
+            RotQuaternion::from_axis_angle(Vector3::new(0.0, 1.0, 0.0), std::f64::consts::PI)
+                .unwrap();
+        let centre = image.camera_center();
+        image.quaternion_wxyz = flip.as_nalgebra() * image.quaternion_wxyz;
+        image.translation_xyz = -(image.quaternion_wxyz * centre.coords);
     }
 
-    let err = align(&b, &a, options(AlignSource::Points, true)).expect_err("no matches");
-    assert!(err.contains("point correspondences"), "{err}");
+    let err = align(&b, &a, options(AlignSource::Points, true)).expect_err("no tracks");
+    assert!(err.contains("no point correspondences"), "{err}");
 }
 
 // ── Shared images ───────────────────────────────────────────────────────
@@ -486,4 +623,58 @@ fn same_named_images_of_different_files_pair_by_name() {
             "{source:?} did not recover the similarity"
         );
     }
+}
+
+// ── What a point fit reports of its residuals ───────────────────────────
+
+#[test]
+fn the_residuals_are_summarised_weighted_and_normalised() {
+    use crate::analysis::alignment::WeightedCorrespondence;
+    // Under the identity: a near place 0.01 off with σ 0.01 a side, a far one
+    // 3.0 off with σ 1.0 a side, and an outlier left out.
+    let place = |x: f64, off: f64, sigma: f64| WeightedCorrespondence {
+        source: Point3::new(x, 0.0, 0.0),
+        target: Point3::new(x, off, 0.0),
+        source_sigma: sigma,
+        target_sigma: sigma,
+    };
+    let c = [
+        place(1.0, 0.01, 0.01),
+        place(50.0, 3.0, 1.0),
+        place(2.0, 40.0, 0.01),
+    ];
+    let (weighted, normalised) =
+        residual_summary(&c, &[true, true, false], &Se3Transform::identity());
+
+    // Weights 1 / (2σ²): 5000 and 0.5.
+    let expected_weighted = ((5000.0 * 1e-4 + 0.5 * 9.0) / 5000.5f64).sqrt();
+    assert!((weighted - expected_weighted).abs() < 1e-12, "{weighted}");
+    assert!(
+        weighted < 0.04,
+        "the far place sets the weighted RMS: {weighted}"
+    );
+    // Each residual over sqrt(2)σ: 0.7071 and 2.1213.
+    let expected_normalised = ((0.5 + 4.5) / 2.0f64).sqrt();
+    assert!(
+        (normalised - expected_normalised).abs() < 1e-12,
+        "{normalised}"
+    );
+}
+
+/// The bull's two ground truths agree on the sculpture to about a centimetre
+/// and on the far background by about a metre. The point fit's RMS reads the
+/// former.
+#[test]
+fn the_rms_of_a_point_fit_reads_the_structure_that_sets_it() {
+    let a = seoul_bull(1);
+    let b = seoul_bull(2);
+
+    let fit = align(&b, &a, options(AlignSource::Points, true)).expect("a fit");
+
+    assert!(fit.rms < 0.05, "weighted RMS {}", fit.rms);
+    let normalised = fit.points.expect("a point fit").normalised_rms;
+    assert!(
+        normalised > 0.0 && normalised < 3.0,
+        "normalised RMS {normalised}"
+    );
 }

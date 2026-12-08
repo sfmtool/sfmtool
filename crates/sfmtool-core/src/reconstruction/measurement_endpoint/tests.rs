@@ -967,10 +967,11 @@ fn the_views_of_a_point_at_infinity_carry_its_direction() {
     }
 }
 
-/// The views resolve through the observations gathered for every image at
-/// once, and that reading is the resolver's own: over a grid of pixels of
-/// each image, a resolution against an image's entry of the gathered lists
-/// is the resolver's answer exactly, and each view's `resolves_to` is the
+/// The views and the batch resolver resolve through the observations gathered
+/// for every image at once, and that reading is the resolver's own: over a
+/// grid of pixels of each image, a resolution against an image's entry of the
+/// gathered lists is the resolver's answer exactly, the batch resolver's
+/// answer for the whole grid is the same, and each view's `resolves_to` is the
 /// resolver's pick at its pixel.
 #[test]
 fn the_gathered_observations_resolve_as_the_resolver_does() {
@@ -987,6 +988,8 @@ fn the_gathered_observations_resolve_as_the_resolver_does() {
     let opts = MeasurementEndpointOptions::default();
     let by_image = observations_by_image(&value, None);
     let mut resolved = 0;
+    let mut grid = Vec::new();
+    let mut answers = Vec::new();
     for image in 0..IMAGES as u32 {
         for gx in 0..60 {
             for gy in 0..60 {
@@ -995,10 +998,13 @@ fn the_gathered_observations_resolve_as_the_resolver_does() {
                 let all = resolve_among(&value, image, pixel, &opts, &by_image[image as usize]);
                 assert_eq!(one, all, "image {image} pixel {pixel:?}");
                 resolved += usize::from(one.is_ok());
+                grid.push((image, pixel));
+                answers.push(one);
             }
         }
     }
     assert!(resolved > 200, "the grid hit {resolved} squares");
+    assert_eq!(resolve_measurement_endpoints(&value, &grid, &opts), answers);
 
     let at = pixel_of_texel(&recon, 0, 0, 0.85, 0.0);
     let offered = views(&value, 0, at).unwrap();

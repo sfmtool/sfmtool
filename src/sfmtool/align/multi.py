@@ -102,9 +102,6 @@ def align_reconstructions(
     to_align: list[SfmrReconstruction],
     method: str = "points",
     confidence: float = 0.7,
-    use_ransac: bool = True,
-    ransac_percentile: float = 95.0,
-    ransac_iterations: int = 1000,
     verbose: bool = False,
     file_hashes: list[list[bytes | None]] | None = None,
 ) -> AlignmentResult:
@@ -125,9 +122,6 @@ def align_reconstructions(
             reference=reference,
             to_align=to_align,
             graph=graph,
-            use_ransac=use_ransac,
-            ransac_percentile=ransac_percentile,
-            ransac_iterations=ransac_iterations,
             verbose=verbose,
         )
     else:
@@ -251,9 +245,6 @@ def _align_with_points(
     reference: SfmrReconstruction,
     to_align: list[SfmrReconstruction],
     graph: dict[int, dict[int, dict]],
-    use_ransac: bool = True,
-    ransac_percentile: float = 95.0,
-    ransac_iterations: int = 1000,
     verbose: bool = False,
 ) -> AlignmentResult:
     """Align reconstructions using 3D point correspondences."""
@@ -288,8 +279,9 @@ def _align_with_points(
                 )
 
             # Each aligned neighbour's pairs index that neighbour's images, so
-            # its points are found in it; once aligned, every neighbour is in
-            # the reference frame, and all their points are fitted together.
+            # its tracks are cross-triangulated with it; once aligned, every
+            # neighbour is in the reference frame, and all their
+            # correspondences are fitted together.
             targets = []
             shared_count = 0
             for nb_idx in aligned_neighbors:
@@ -312,10 +304,6 @@ def _align_with_points(
                         "the reference" if nb == 0 else f"reconstruction {nb}"
                         for nb in aligned_neighbors
                     ],
-                    min_points=10,
-                    use_ransac=use_ransac,
-                    ransac_iterations=ransac_iterations,
-                    ransac_percentile=ransac_percentile,
                     verbose=verbose,
                 )
             except _ALIGNMENT_ERRORS as e:
@@ -324,8 +312,6 @@ def _align_with_points(
                     click.echo(f"  Error: {e}")
                 continue
             errors.pop(idx, None)
-            if verbose:
-                click.echo(f"  RMS error = {result.total_rms_error:.4f}")
 
             aligned_recon = apply_transforms(
                 recon=current_recons[idx],
@@ -351,9 +337,6 @@ def align_command(
     output_dir: Path,
     method: str = "points",
     confidence: float = 0.7,
-    use_ransac: bool = True,
-    ransac_percentile: float = 95.0,
-    ransac_iterations: int = 1000,
 ) -> None:
     """CLI command for aligning reconstructions with file I/O."""
     import shutil
@@ -438,10 +421,6 @@ def align_command(
 
     if method == "points":
         click.echo("\nUsing point-based alignment...")
-        if use_ransac:
-            click.echo(
-                f"  RANSAC: percentile={ransac_percentile}, iterations={ransac_iterations}"
-            )
     else:
         click.echo("\nUsing camera-based alignment...")
 
@@ -450,9 +429,6 @@ def align_command(
         to_align=to_align,
         method=method,
         confidence=confidence,
-        use_ransac=use_ransac,
-        ransac_percentile=ransac_percentile,
-        ransac_iterations=ransac_iterations,
         verbose=True,
         file_hashes=file_hashes,
     )

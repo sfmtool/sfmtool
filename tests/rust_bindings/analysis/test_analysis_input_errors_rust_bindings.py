@@ -14,7 +14,6 @@ from sfmtool.analysis import (
     compute_narrow_track_mask,
     find_point_correspondences,
     merge_points_and_tracks,
-    ransac_alignment,
 )
 from sfmtool.reconstruction import SfmrReconstruction
 from tests.conftest import SEOUL_BULL_GROUND_TRUTH
@@ -42,18 +41,6 @@ def test_compute_narrow_track_mask_shapes(translations, positions, match):
         compute_narrow_track_mask(
             TWO_POSES, translations, positions, _u32([0, 0]), _u32([0, 1]), 0.1
         )
-
-
-@pytest.mark.parametrize(
-    ("source", "target", "match"),
-    [
-        (np.zeros((3, 2)), np.zeros((3, 2)), "source_points has 6 values"),
-        (np.zeros((5, 3)), np.zeros((4, 3)), "target_points has 12 values"),
-    ],
-)
-def test_ransac_alignment_shapes(source, target, match):
-    with pytest.raises(ValueError, match=match):
-        ransac_alignment(source, target)
 
 
 def test_find_point_correspondences_track_column_lengths():

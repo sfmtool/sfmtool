@@ -1245,11 +1245,18 @@ Aligns the current reconstruction to match another using a similarity transforma
 The images are paired as `sfm align` pairs them, by the hash of the image file first and
 then by name
 ([reconstruction-alignment.md](../../../core/analysis/reconstruction-alignment.md#pairing-the-images)),
-and the progress line ends with the pairing's summary. Fewer than 2 paired images is an
-error. The points are matched as `sfm align --method points` matches them: by feature index when
-both reconstructions are `sift_files`, by keypoint position otherwise. A `sift_files`
-reference must be in a version 2 workspace, checked before any step, since matching by
-keypoint position reads its `.sift` files.
+and the progress line ends with the pairing's summary. No paired image is an error. The
+fit is `sfm align --method points`'s: each reconstruction's tracks are triangulated again
+through the other's cameras, a track seen in only one shared image is placed on the
+other's patch squares, and a robust, uncertainty-weighted similarity is fitted to the
+correspondences, so two reconstructions that share a single image still align when they
+have patch frames
+([reconstruction-alignment.md](../../../core/analysis/reconstruction-alignment.md#correspondences-by-points-cross_triangulationrs)).
+The progress lines give the correspondence and inlier counts, the weighted and normalised
+RMS (as `sfm align` prints them), the transform, and a `WARNING:` line for each sign that the two differ by more than a
+similarity. A `sift_files` reference must be in a version 2 workspace, checked before any
+step, since its keypoints are read from its `.sift` files when it carries no inline
+keypoints.
 
 ```bash
 --align-to ground_truth.sfmr

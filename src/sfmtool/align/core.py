@@ -73,11 +73,24 @@ class AlignmentResult:
         self.confidence = max(0.0, 1.0 - self.total_rms_error / 0.1)
 
 
+class NonPositiveScaleError(ValueError):
+    """The camera poses fit a scale that is zero or negative.
+
+    The averaged rotation turns the source's camera centres so that they run
+    against the target's, as when the two sets of cameras are not arranged
+    alike, and no similarity maps one set onto the other.
+    """
+
+
 def estimate_similarity_with_orientations(
     matches: list[ImageMatch],
     weights: np.ndarray | None = None,
 ) -> Se3Transform:
     """Estimate similarity transform using both camera positions AND orientations.
+
+    The rotation is the weighted average of the matches' relative rotations,
+    and the scale and translation are then the least-squares fit of the
+    camera centres under it.
 
     Args:
         matches: List of matched cameras with positions and orientations
@@ -85,6 +98,9 @@ def estimate_similarity_with_orientations(
 
     Returns:
         Se3Transform representing the estimated similarity transform
+
+    Raises:
+        NonPositiveScaleError: when the fitted scale is zero or negative.
     """
     n = len(matches)
     if n < 1:
@@ -143,6 +159,13 @@ def estimate_similarity_with_orientations(
         scale = 1.0
     else:
         scale = numerator / denominator
+    if not scale > 0:
+        raise NonPositiveScaleError(
+            f"the camera poses fit a scale of {scale:.3g}, which is not positive: "
+            "under the averaged camera rotation the cameras of one reconstruction "
+            "run against those of the other, so no similarity maps one onto the "
+            "other"
+        )
 
     translation = target_centroid - scale * source_rotated_centroid
     rotation_quat = RotQuaternion.from_rotation_matrix(rotation_matrix)
@@ -200,42 +223,3 @@ def estimate_pairwise_alignment(
         target_id = "unknown_target"
 
     return AlignmentResult(source_id, target_id, transform, valid_matches)
-
-
-def estimate_alignment(
-    source_points: np.ndarray,
-    target_points: np.ndarray,
-    rounds: int = 1,
-    keep_fraction: float = 1.0,
-    estimate_scale: bool = True,
-) -> Se3Transform:
-    """Least-squares fit of the SE(3) transform aligning two point sets.
-
-    Finds the rotation, translation, and (optional) scale that best aligns
-    source_points to target_points. With the defaults this is the classical
-    single-shot similarity fit; raising ``rounds`` trims gross mismatches by
-    refitting on the best-fitting ``keep_fraction`` of correspondences.
-
-    Args:
-        source_points: (N, 3) array of source points
-        target_points: (N, 3) array of target points
-        rounds: Refit iterations; 1 (default) disables trimming.
-        keep_fraction: Fraction of correspondences kept each round after the
-            first. Ignored when ``rounds == 1``.
-        estimate_scale: Fit a similarity (True) or a rigid transform (False).
-
-    Returns:
-        Se3Transform representing the fitted transform
-    """
-    if source_points.shape != target_points.shape or source_points.shape[0] < 2:
-        raise ValueError("Need at least 2 matching points with same shape")
-
-    from .._sfmtool.analysis import estimate_alignment as _rust_estimate_alignment
-
-    return _rust_estimate_alignment(
-        source_points,
-        target_points,
-        rounds=rounds,
-        keep_fraction=keep_fraction,
-        estimate_scale=estimate_scale,
-    )

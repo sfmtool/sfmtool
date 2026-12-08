@@ -3,13 +3,14 @@
 
 //! Fitting one reconstruction's similarity transform onto another's frame.
 //!
-//! Where [`estimate_alignment`] and [`ransac_alignment`] fit *point sets*, this
-//! module fits *reconstructions*: it decides which of the source's geometry
-//! corresponds to which of the target's, drives those two estimators over the
-//! result, and reports how well it went. The SfM Explorer's Scene Graph panel
-//! drives it from `Align to ▸ <node>` (see `specs/gui/scene-graph.md`), and
-//! it is the shared implementation any other caller aligning two loaded
-//! `SfmrReconstruction`s should reach for.
+//! Where [`estimate_alignment`] fits *point sets*, this module fits
+//! *reconstructions*: it decides which of the source's geometry corresponds to
+//! which of the target's, fits a transform to that, and reports how well it
+//! went. The SfM Explorer's Scene Graph panel drives it from
+//! `Align to ▸ <node>` (see `specs/gui/scene-graph.md`), `sfm align
+//! --method points` and `sfm xform --align-to` reach [`align_by_points`]
+//! through its binding, and it is the shared implementation any other caller
+//! aligning two loaded `SfmrReconstruction`s should reach for.
 //!
 //! Both modes start from the same image pairs: [`pair_reconstruction_images`]
 //! pairs the two reconstructions' images by the hash of the image file first,
@@ -18,42 +19,30 @@
 //!
 //! ## The two modes
 //!
-//! - **Cameras** (default): the paired images' camera *centres* feed the fit. Works
-//!   whenever the two were solved from overlapping image sets, which is the
-//!   typical comparison case. Correspondence counts are in the tens or
-//!   hundreds, far too few for RANSAC to have anything to consense over, so
-//!   this mode relies on the trimmed refit alone.
-//! - **Points**: 3D points matched through their observations in shared
-//!   images, yielding orders of magnitude more correspondences — enough for
-//!   RANSAC. When both reconstructions have feature indexes
-//!   ([`ObservationSource::SiftFiles`](crate::ObservationSource)),
-//!   [`find_point_correspondences`] matches observations by
-//!   `(image, feature index)`. Otherwise
-//!   [`find_point_correspondences_by_coordinate`] matches them by keypoint
-//!   position, with its default 2 px and 2 votes. The positions are the inline
-//!   `keypoints_xy` column (every `embedded_patches` reconstruction, and a
-//!   `sift_files` one that carries the column), or else the `.sift`
-//!   positions the feature indexes name, read from the workspace for the
-//!   shared images only. [`AlignFit::point_matching`] says which was used.
-//!
-//! Points at infinity are excluded from both: a `w = 0` point stores a unit
-//! bearing, not a location, and would drag a positional fit toward the origin.
-//! This mirrors what `sfm align` does (`_finite_pair_mask` in
-//! `src/sfmtool/_point_correspondence.py`).
+//! - **Cameras** (default): the paired images' camera *centres* feed a
+//!   trimmed least-squares fit.
+//! - **Points**: each reconstruction's tracks are triangulated again through
+//!   the other's cameras ([`super::cross_triangulation`]), and a robust,
+//!   uncertainty-weighted similarity with a symmetric scale is fitted to the
+//!   correspondences ([`super::robust_similarity`]), so the fit of the target
+//!   onto the source is the inverse of the fit of the source onto the target.
+//!   The fit is reported with warnings when the two reconstructions do not
+//!   look like one scene up to a similarity ([`AlignWarning`]).
 //!
 //! The fitted transform maps the **source's native coordinates into the
 //! target's native coordinates**. A caller that displays either reconstruction
 //! somewhere other than its own frame composes that in itself — for the
 //! explorer, `AppState::align_node`.
 
-use crate::analysis::alignment::image_pairing::{pair_reconstruction_images, ImagePairing};
-use crate::analysis::alignment::{estimate_alignment, ransac_alignment, AlignmentParams};
-use crate::numeric::quantile_in_place;
-use crate::progress::Progress;
-use crate::reconstruction::point_correspondence::{
-    find_point_correspondences, find_point_correspondences_by_coordinate,
-    CoordinateCorrespondenceOptions, PointCorrespondenceResult,
+use crate::analysis::alignment::cross_triangulation::{
+    cross_triangulate, CarriedTracks, CrossTriangulation, CrossTriangulationError,
 };
+use crate::analysis::alignment::image_pairing::{pair_reconstruction_images, ImagePairing};
+use crate::analysis::alignment::robust_similarity::{
+    fit_robust_similarity, WeightedCorrespondence,
+};
+use crate::analysis::alignment::{estimate_alignment, AlignmentParams};
+use crate::progress::Progress;
 use crate::{Se3Transform, SfmrReconstruction};
 
 /// Refit iterations for the trimmed least-squares fit. One initial fit over
@@ -68,35 +57,24 @@ const KEEP_FRACTION: f64 = 0.8;
 /// is the first count that pins an orientation down at all.
 const MIN_CAMERA_CORRESPONDENCES: usize = 3;
 
-/// Fewest point correspondences before and after RANSAC. Mirrors `sfm align`'s
-/// `min_points` default.
-const MIN_POINT_CORRESPONDENCES: usize = 10;
+/// The [`AlignWarning::ResidualRatio`] bar. Two reconstructions that agree
+/// up to a similarity triangulate each other's tracks about as tightly as
+/// their own, a ratio near 1 (0.83 to 1.65 on the healthy pairs this was set
+/// on); a reconstruction with a broken part reads far above it (20.9 on the
+/// one broken pair measured). The bar is a judgement between the two, and
+/// rests on that one broken pair.
+pub const RESIDUAL_RATIO_WARNING: f64 = 5.0;
 
-/// RANSAC rounds for the point mode.
-///
-/// `sfm align` uses 1000, but it hands the per-round inlier count to numpy;
-/// here every round walks the correspondences in scalar Rust, and the explorer
-/// runs this fit **synchronously on the UI thread**. 200 rounds keeps a
-/// 10⁵-correspondence pair inside a frame or two while still finding the
-/// dominant transform — the preliminary all-correspondence fit that sets the
-/// threshold has already done most of the work.
-const RANSAC_ITERATIONS: usize = 200;
+/// The [`AlignWarning::TriangulatedShare`] bar: 96 % to 100 % of the tracks
+/// triangulated in front of the other's cameras on the healthy pairs, 76 % on
+/// the broken one. A judgement between the two, like
+/// [`RESIDUAL_RATIO_WARNING`].
+pub const TRIANGULATED_SHARE_WARNING: f64 = 0.9;
 
-/// Sample size per RANSAC round: the minimum that determines a similarity.
-const RANSAC_SAMPLE: usize = 3;
-
-/// Percentile of the preliminary-fit residuals used as the RANSAC inlier
-/// threshold, as in `sfm align`.
-const RANSAC_PERCENTILE: f64 = 0.95;
-
-/// Fixed RANSAC seed, so the same pair of reconstructions always aligns the
-/// same way.
-const RANSAC_SEED: u64 = 42;
-
-/// Lower bound on the RANSAC threshold, as a fraction of the target cloud's
-/// extent. Comfortably above `f64` rounding noise (~1e-14 relative) and
-/// comfortably below any residual a real fit leaves behind.
-const ROUNDING_FLOOR: f64 = 1e-9;
+/// The [`AlignWarning::InlierShare`] bar: 0.97 to 1.00 on the healthy pairs,
+/// 0.79 on the broken one. A judgement between the two, like
+/// [`RESIDUAL_RATIO_WARNING`].
+pub const INLIER_SHARE_WARNING: f64 = 0.85;
 
 /// Where the correspondences behind a fit come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -104,29 +82,8 @@ pub enum AlignSource {
     /// Camera centres of paired images.
     #[default]
     Cameras,
-    /// 3D points matched through their observations in shared images.
+    /// Each reconstruction's tracks triangulated through the other's cameras.
     Points,
-}
-
-/// How the point mode matched the two reconstructions' observations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PointMatching {
-    /// By `(image, feature index)`: both reconstructions have feature indexes.
-    FeatureIndex,
-    /// By mutual nearest keypoint position in each shared image: at least one
-    /// of the two has no feature indexes.
-    KeypointPosition,
-}
-
-impl PointMatching {
-    /// How the matching is named in a report: `by feature index` or
-    /// `by keypoint position`.
-    pub fn phrase(self) -> &'static str {
-        match self {
-            PointMatching::FeatureIndex => "by feature index",
-            PointMatching::KeypointPosition => "by keypoint position",
-        }
-    }
 }
 
 impl AlignSource {
@@ -168,16 +125,169 @@ pub struct AlignFit {
     pub transform: Se3Transform,
     /// How many correspondences were gathered.
     pub correspondences: usize,
-    /// How many of them the final fit actually used.
+    /// How many of them the final fit counts as inliers: for the camera mode
+    /// the trimmed refit's kept share, for the point mode those within
+    /// [`INLIER_SPREADS`](super::robust_similarity::INLIER_SPREADS) spreads.
     pub inliers: usize,
-    /// RMS residual over the inliers, in the target's units.
+    /// RMS residual over the inliers, in the target's units. For the point
+    /// mode each residual is weighted by its correspondence's precision,
+    /// `1 / (s²·σ_s² + σ_t²)`, as the fit weights it
+    /// ([`PointsAlignment::rms`]).
     pub rms: f64,
     /// Which mode produced them.
     pub source: AlignSource,
-    /// How the point mode matched observations; `None` for the camera mode.
-    pub point_matching: Option<PointMatching>,
+    /// What the point mode's correspondences were and the warnings on them;
+    /// `None` for the camera mode.
+    pub points: Option<PointsReport>,
     /// How the two reconstructions' images were paired.
     pub images: ImagePairing,
+}
+
+/// A sign that the two reconstructions do not agree up to a similarity, as
+/// when part of one is placed wrongly or its poses have not converged, so that
+/// a point fit, though it succeeded, may describe only part of them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AlignWarning {
+    /// The tracks triangulated through the other reconstruction's cameras miss
+    /// their rays by `ratio` times what the reconstructions' own tracks do
+    /// ([`CrossTriangulation::residual_ratio`]), above
+    /// [`RESIDUAL_RATIO_WARNING`].
+    ResidualRatio { ratio: f64 },
+    /// Only `share` of the tracks seen in two or more shared images
+    /// triangulated in front of the other reconstruction's cameras
+    /// ([`CrossTriangulation::triangulated_share`]), below
+    /// [`TRIANGULATED_SHARE_WARNING`].
+    TriangulatedShare { share: f64 },
+    /// Only `share` of the correspondences are inliers of the fit, below
+    /// [`INLIER_SHARE_WARNING`].
+    InlierShare { share: f64 },
+}
+
+impl std::fmt::Display for AlignWarning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ResidualRatio { ratio } => write!(
+                f,
+                "tracks triangulated through the other reconstruction's cameras miss their \
+                 rays by {ratio:.1} times what each reconstruction's own tracks do \
+                 (warning above {RESIDUAL_RATIO_WARNING}), so the two may differ by more \
+                 than a similarity"
+            ),
+            Self::TriangulatedShare { share } => write!(
+                f,
+                "only {:.0}% of the tracks triangulated in front of the other \
+                 reconstruction's cameras (warning below {:.0}%), so the two may differ \
+                 by more than a similarity",
+                share * 100.0,
+                TRIANGULATED_SHARE_WARNING * 100.0
+            ),
+            Self::InlierShare { share } => write!(
+                f,
+                "only {:.0}% of the point correspondences fit the transform (warning \
+                 below {:.0}%): part of one reconstruction may be placed wrongly or its \
+                 poses may not have converged, and the transform may describe only the rest",
+                share * 100.0,
+                INLIER_SHARE_WARNING * 100.0
+            ),
+        }
+    }
+}
+
+/// What one target's correspondences were, in a point fit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TargetCorrespondences {
+    /// How many correspondences the target gave.
+    pub correspondences: usize,
+    /// The image pairs used, and those skipped because their two images differ
+    /// in size.
+    pub pairs_used: usize,
+    pub pairs_of_different_size: usize,
+    /// The source's tracks carried into the target.
+    pub source_tracks: CarriedTracks,
+    /// The target's tracks carried into the source.
+    pub target_tracks: CarriedTracks,
+    /// [`CrossTriangulation::residual_ratio`].
+    pub residual_ratio: Option<f64>,
+    /// [`CrossTriangulation::triangulated_share`].
+    pub triangulated_share: Option<f64>,
+}
+
+impl TargetCorrespondences {
+    fn of(c: &CrossTriangulation) -> Self {
+        Self {
+            correspondences: c.correspondences.len(),
+            pairs_used: c.pairs_used,
+            pairs_of_different_size: c.pairs_of_different_size,
+            source_tracks: c.source_tracks.clone(),
+            target_tracks: c.target_tracks.clone(),
+            residual_ratio: c.residual_ratio(),
+            triangulated_share: c.triangulated_share(),
+        }
+    }
+
+    /// Why the target gave no correspondence, for a target that gave none.
+    pub fn none_reason(&self) -> String {
+        if self.pairs_used == 0 {
+            return if self.pairs_of_different_size > 0 {
+                format!(
+                    "the {} shared image(s) differ in size between the two reconstructions",
+                    self.pairs_of_different_size
+                )
+            } else {
+                "the two reconstructions share no posed images".to_string()
+            };
+        }
+        let without_frames = [&self.source_tracks, &self.target_tracks]
+            .iter()
+            .any(|t| t.one_image_without_patch_frames);
+        format!(
+            "no track of either reconstruction triangulated through the other's cameras in \
+             the {} shared image(s){}",
+            self.pairs_used,
+            if without_frames {
+                ", and tracks seen in one shared image need patch frames to be placed"
+            } else {
+                ""
+            }
+        )
+    }
+}
+
+/// The point mode's account of its correspondences, beside the fit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PointsReport {
+    /// One entry per target, in the order given.
+    pub targets: Vec<TargetCorrespondences>,
+    /// The share of the correspondences that are inliers.
+    pub inlier_share: f64,
+    /// The RMS over the inliers of each residual divided by its expected
+    /// spread at one pixel of noise per ray, `sqrt(s²·σ_s² + σ_t²)`: what the
+    /// fit minimises, in units of that spread. Two reconstructions that agree
+    /// up to a similarity and whose keypoints are good to a pixel read about 1
+    /// or less. Only the inliers count, so a broken part shows in
+    /// [`Self::inlier_share`] and the warnings, not here.
+    pub normalised_rms: f64,
+    /// The signs that the reconstructions differ by more than a similarity.
+    pub warnings: Vec<AlignWarning>,
+}
+
+/// A point fit: what [`align_by_points`] returns.
+#[derive(Debug, Clone)]
+pub struct PointsAlignment {
+    /// Maps the source's native coordinates onto the targets' frame.
+    pub transform: Se3Transform,
+    /// How many correspondences all the targets gave together.
+    pub correspondences: usize,
+    /// How many of them are inliers of the fit.
+    pub inliers: usize,
+    /// RMS residual over the inliers, in the targets' units, each residual
+    /// weighted by its correspondence's precision, `1 / (s²·σ_s² + σ_t²)`, as
+    /// the fit weights it. A far place triangulated loosely, which the fit
+    /// hardly counts, hardly counts here either, so this reads how closely the
+    /// structure that sets the fit agrees, not how far the far background
+    /// lies from the other reconstruction's.
+    pub rms: f64,
+    pub report: PointsReport,
 }
 
 /// Fit the similarity taking `source` onto `target`.
@@ -195,11 +305,159 @@ pub fn align_reconstructions(
     options: AlignOptions,
     progress: &Progress,
 ) -> Result<AlignFit, String> {
-    let images = pair_reconstruction_images(source, target, progress).map_err(|e| e.to_string())?;
+    let [pairing, fitting] = progress.split([0.5, 0.5]);
+    let images = pair_reconstruction_images(source, target, &pairing).map_err(|e| e.to_string())?;
     match options.source {
         AlignSource::Cameras => fit_by_cameras(source, target, images, options.estimate_scale),
-        AlignSource::Points => fit_by_points(source, target, images, options.estimate_scale),
+        AlignSource::Points => {
+            if images.pairs.is_empty() {
+                return Err(no_shared_images(&images));
+            }
+            let fit = align_by_points(
+                source,
+                &[(target, images.pairs.as_slice())],
+                options.estimate_scale,
+                &fitting,
+            )?;
+            Ok(AlignFit {
+                transform: fit.transform,
+                correspondences: fit.correspondences,
+                inliers: fit.inliers,
+                rms: fit.rms,
+                source: AlignSource::Points,
+                points: Some(fit.report),
+                images,
+            })
+        }
     }
+}
+
+/// Fit the similarity taking `source` onto the frame its `targets` share,
+/// by points.
+///
+/// Each entry of `targets` is a target reconstruction and its image pairs with
+/// the source, `(source image, target image)`; every target is in the same
+/// frame. Each target's correspondences are built by
+/// [`cross_triangulate`], the source's tracks through the target's cameras
+/// and the target's tracks through the source's, and those of every target
+/// are fitted together by [`fit_robust_similarity`]. A target that gives no
+/// correspondence adds none. The fit carries a warning for each sign that the
+/// reconstructions differ by more than a similarity, read on the worst target.
+///
+/// With one target, the fit of the target onto the source is the inverse of
+/// this one.
+///
+/// # Errors
+/// The reason as a string a caller can show as it is: no target gave a
+/// correspondence (each target's reason, joined), the correspondences are too
+/// few or lie on one line, a reconstruction's keypoints cannot be read, or
+/// `progress` was cancelled.
+pub fn align_by_points(
+    source: &SfmrReconstruction,
+    targets: &[(&SfmrReconstruction, &[(u32, u32)])],
+    estimate_scale: bool,
+    progress: &Progress,
+) -> Result<PointsAlignment, String> {
+    let mut steps = progress
+        .split_weights(&vec![1.0; targets.len().max(1)])
+        .into_iter();
+    let mut correspondences: Vec<WeightedCorrespondence> = Vec::new();
+    let mut reports = Vec::with_capacity(targets.len());
+    for (target, pairs) in targets {
+        let step = steps.next().unwrap_or(*progress);
+        let built = cross_triangulate(source, target, pairs, &step).map_err(|e| match e {
+            CrossTriangulationError::Cancelled => "the alignment was cancelled".to_string(),
+            other => other.to_string(),
+        })?;
+        correspondences.extend(built.correspondences.iter().map(|c| c.places));
+        reports.push(TargetCorrespondences::of(&built));
+    }
+    if correspondences.is_empty() {
+        let reasons: Vec<String> = reports
+            .iter()
+            .map(TargetCorrespondences::none_reason)
+            .collect();
+        return Err(format!(
+            "no point correspondences: {}",
+            if reasons.is_empty() {
+                "no target was given".to_string()
+            } else {
+                reasons.join("; ")
+            }
+        ));
+    }
+    let fit = fit_robust_similarity(&correspondences, estimate_scale).map_err(|e| e.to_string())?;
+    let n = correspondences.len();
+    let inliers = fit.inliers.iter().filter(|&&i| i).count();
+    let (rms, normalised_rms) = residual_summary(&correspondences, &fit.inliers, &fit.transform);
+    let inlier_share = inliers as f64 / n as f64;
+    let warnings = warnings(&reports, inlier_share);
+    Ok(PointsAlignment {
+        transform: fit.transform,
+        correspondences: n,
+        inliers,
+        rms,
+        report: PointsReport {
+            targets: reports,
+            inlier_share,
+            normalised_rms,
+            warnings,
+        },
+    })
+}
+
+/// Over the inliers: the RMS residual in the target's units with each
+/// residual weighted by `1 / (s²·σ_s² + σ_t²)`, and the RMS of the residuals
+/// divided by `sqrt(s²·σ_s² + σ_t²)`. Both are 0 with no inlier.
+fn residual_summary(
+    correspondences: &[WeightedCorrespondence],
+    inliers: &[bool],
+    transform: &Se3Transform,
+) -> (f64, f64) {
+    let (mut weighted, mut weight, mut normalised, mut count) = (0.0, 0.0, 0.0, 0usize);
+    for (c, _) in correspondences.iter().zip(inliers).filter(|(_, &i)| i) {
+        let r2 = (transform.apply_to_point(&c.source) - c.target).norm_squared();
+        let spread2 = (transform.scale * c.source_sigma).powi(2) + c.target_sigma.powi(2);
+        weighted += r2 / spread2;
+        weight += 1.0 / spread2;
+        normalised += r2 / spread2;
+        count += 1;
+    }
+    if count == 0 {
+        return (0.0, 0.0);
+    }
+    (
+        (weighted / weight).sqrt(),
+        (normalised / count as f64).sqrt(),
+    )
+}
+
+/// The warnings on a point fit: each signal read on the worst target and
+/// held to its bar.
+fn warnings(targets: &[TargetCorrespondences], inlier_share: f64) -> Vec<AlignWarning> {
+    let mut warnings = Vec::new();
+    if let Some(ratio) = targets
+        .iter()
+        .filter_map(|r| r.residual_ratio)
+        .reduce(f64::max)
+        .filter(|&r| r > RESIDUAL_RATIO_WARNING)
+    {
+        warnings.push(AlignWarning::ResidualRatio { ratio });
+    }
+    if let Some(share) = targets
+        .iter()
+        .filter_map(|r| r.triangulated_share)
+        .reduce(f64::min)
+        .filter(|&s| s < TRIANGULATED_SHARE_WARNING)
+    {
+        warnings.push(AlignWarning::TriangulatedShare { share });
+    }
+    if inlier_share < INLIER_SHARE_WARNING {
+        warnings.push(AlignWarning::InlierShare {
+            share: inlier_share,
+        });
+    }
+    warnings
 }
 
 /// The reason given when no image pairs, ending with the pairing's summary.
@@ -224,28 +482,11 @@ impl Correspondences {
         self.source.len() / 3
     }
 
-    fn is_empty(&self) -> bool {
-        self.source.is_empty()
-    }
-
     fn push(&mut self, source: &nalgebra::Point3<f64>, target: &nalgebra::Point3<f64>) {
         self.source
             .extend_from_slice(&[source.x, source.y, source.z]);
         self.target
             .extend_from_slice(&[target.x, target.y, target.z]);
-    }
-
-    /// The subset named by `keep`, in the same flat layout.
-    fn select(&self, keep: &[usize]) -> Correspondences {
-        let mut out = Correspondences {
-            source: Vec::with_capacity(keep.len() * 3),
-            target: Vec::with_capacity(keep.len() * 3),
-        };
-        for &i in keep {
-            out.source.extend_from_slice(&self.source[i * 3..i * 3 + 3]);
-            out.target.extend_from_slice(&self.target[i * 3..i * 3 + 3]);
-        }
-        out
     }
 }
 
@@ -266,130 +507,6 @@ fn camera_correspondences(
         );
     }
     out
-}
-
-/// The image and point columns of the tracks, the two parallel columns both
-/// matchers join on beside their own per-observation key.
-fn track_columns(recon: &SfmrReconstruction) -> (Vec<u32>, Vec<u32>) {
-    let tracks = &recon.point_set.tracks;
-    (
-        tracks.iter().map(|t| t.image_index).collect(),
-        tracks.iter().map(|t| t.point_index).collect(),
-    )
-}
-
-/// Where each observation of `recon` sits in its image, one row per track
-/// entry, for the keypoint-position matcher.
-///
-/// The inline `keypoints_xy` when the reconstruction carries it; otherwise the
-/// `.sift` positions of the images in `shared` (an image's `.sift` file is read
-/// only when it is shared), with `NaN` rows elsewhere, which match nothing.
-fn keypoint_positions(
-    recon: &SfmrReconstruction,
-    shared: impl Iterator<Item = u32>,
-    side: &str,
-) -> Result<Vec<[f64; 2]>, String> {
-    let mut wanted = vec![false; recon.image_set.images.len()];
-    for image in shared {
-        wanted[image as usize] = true;
-    }
-    let pixels = recon.observation_pixels(&wanted).map_err(|e| {
-        format!(
-            "the {side} reconstruction has no inline keypoints, and matching points \
-             by keypoint position could not read its .sift files: {e}"
-        )
-    })?;
-    Ok(pixels
-        .rows()
-        .into_iter()
-        .map(|r| [r[0] as f64, r[1] as f64])
-        .collect())
-}
-
-/// 3D point pairs matched through their observations in shared images, and
-/// which matching found them: by feature index when both reconstructions have
-/// feature indexes, by keypoint position otherwise.
-///
-/// Pairs where either side is a point at infinity are dropped: a `w = 0` point's
-/// stored position is a unit bearing, and feeding it to a positional fit would
-/// corrupt the solve.
-fn point_correspondences(
-    source: &SfmrReconstruction,
-    target: &SfmrReconstruction,
-    images: &ImagePairing,
-) -> Result<(Correspondences, PointMatching), String> {
-    let shared = &images.pairs;
-    if shared.is_empty() {
-        return Err(no_shared_images(images));
-    }
-    let (source_images, source_points) = track_columns(source);
-    let (target_images, target_points) = track_columns(target);
-    let shared_source: Vec<u32> = shared.iter().map(|&(s, _)| s).collect();
-    let shared_target: Vec<u32> = shared.iter().map(|&(_, t)| t).collect();
-
-    let (matched, matching): (PointCorrespondenceResult, PointMatching) =
-        match (source.feature_indexes(), target.feature_indexes()) {
-            (Some(source_features), Some(target_features)) => (
-                find_point_correspondences(
-                    &source_images,
-                    source_features,
-                    &source_points,
-                    &target_images,
-                    target_features,
-                    &target_points,
-                    &shared_source,
-                    &shared_target,
-                )
-                .map_err(|e| e.to_string())?,
-                PointMatching::FeatureIndex,
-            ),
-            _ => {
-                let source_xy =
-                    keypoint_positions(source, shared_source.iter().copied(), "source")?;
-                let target_xy =
-                    keypoint_positions(target, shared_target.iter().copied(), "target")?;
-                (
-                    find_point_correspondences_by_coordinate(
-                        &source_images,
-                        &source_xy,
-                        &source_points,
-                        &target_images,
-                        &target_xy,
-                        &target_points,
-                        &shared_source,
-                        &shared_target,
-                        &CoordinateCorrespondenceOptions::default(),
-                    )
-                    .map_err(|e| e.to_string())?,
-                    PointMatching::KeypointPosition,
-                )
-            }
-        };
-
-    let mut out = Correspondences {
-        source: Vec::new(),
-        target: Vec::new(),
-    };
-    for (&s, &t) in matched.source_ids.iter().zip(matched.target_ids.iter()) {
-        let (Some(sp), Some(tp)) = (
-            source.point_set.points.get(s as usize),
-            target.point_set.points.get(t as usize),
-        ) else {
-            continue;
-        };
-        if sp.is_at_infinity() || tp.is_at_infinity() {
-            continue;
-        }
-        out.push(&sp.position, &tp.position);
-    }
-    if out.is_empty() {
-        return Err(format!(
-            "no finite 3D point correspondences {} across the {} shared image(s)",
-            matching.phrase(),
-            shared.len()
-        ));
-    }
-    Ok((out, matching))
 }
 
 // ── Fits ────────────────────────────────────────────────────────────────
@@ -424,26 +541,6 @@ fn trimmed_indices(residuals: &[f64], keep: usize) -> Vec<usize> {
     order.sort_by(|&a, &b| residuals[a].total_cmp(&residuals[b]));
     order.truncate(keep.max(1).min(residuals.len()));
     order
-}
-
-/// Largest per-axis span of a flat coordinate list — a cheap stand-in for "how
-/// big is this cloud", used only to scale the RANSAC threshold floor.
-fn extent(flat: &[f64]) -> f64 {
-    (0..3)
-        .map(|axis| {
-            let mut lo = f64::INFINITY;
-            let mut hi = f64::NEG_INFINITY;
-            for v in flat.iter().skip(axis).step_by(3) {
-                lo = lo.min(*v);
-                hi = hi.max(*v);
-            }
-            if hi >= lo {
-                hi - lo
-            } else {
-                0.0
-            }
-        })
-        .fold(0.0, f64::max)
 }
 
 fn rms(residuals: &[f64], keep: &[usize]) -> f64 {
@@ -490,75 +587,7 @@ fn fit_by_cameras(
         correspondences: n,
         transform,
         source: AlignSource::Cameras,
-        point_matching: None,
-        images,
-    })
-}
-
-fn fit_by_points(
-    source: &SfmrReconstruction,
-    target: &SfmrReconstruction,
-    images: ImagePairing,
-    estimate_scale: bool,
-) -> Result<AlignFit, String> {
-    let (c, matching) = point_correspondences(source, target, &images)?;
-    let n = c.len();
-    if n < MIN_POINT_CORRESPONDENCES {
-        return Err(format!(
-            "only {n} shared 3D point(s); need at least {MIN_POINT_CORRESPONDENCES}"
-        ));
-    }
-
-    // Threshold the way `sfm align` does: a preliminary all-correspondence fit,
-    // then the 95th percentile of its residuals. A fixed absolute threshold
-    // would be meaningless — reconstructions carry no metric scale.
-    let preliminary = estimate_alignment(&c.source, &c.target, n, AlignmentParams::default())
-        .map_err(|e| e.to_string())?;
-    let mut prelim_resid = residuals(&c, &preliminary);
-    let threshold = quantile_in_place(&mut prelim_resid, RANSAC_PERCENTILE);
-    // An exactly-corresponding pair — a synthetic fixture, or a reconstruction
-    // aligned to a copy of itself — puts every residual at f64 rounding noise,
-    // and `ransac_alignment` compares strictly less-than. Floor the threshold
-    // well above that noise but far below anything a real fit produces, so such
-    // a pair does not come back with zero inliers.
-    let threshold = threshold.max(ROUNDING_FLOOR * extent(&c.target));
-
-    let mask = ransac_alignment(
-        &c.source,
-        &c.target,
-        n,
-        RANSAC_ITERATIONS,
-        threshold,
-        RANSAC_SAMPLE,
-        RANSAC_SEED,
-    )
-    .map_err(|e| e.to_string())?;
-    let inlier_indices: Vec<usize> = (0..n).filter(|&i| mask[i]).collect();
-    if inlier_indices.len() < MIN_POINT_CORRESPONDENCES {
-        return Err(format!(
-            "RANSAC kept only {} of {n} point correspondences; the two \
-             reconstructions do not agree on a single transform",
-            inlier_indices.len()
-        ));
-    }
-    let inliers = c.select(&inlier_indices);
-
-    let transform = estimate_alignment(
-        &inliers.source,
-        &inliers.target,
-        inlier_indices.len(),
-        params(estimate_scale),
-    )
-    .map_err(|e| e.to_string())?;
-    let resid = residuals(&inliers, &transform);
-    let keep = trimmed_indices(&resid, kept_count(inlier_indices.len()));
-    Ok(AlignFit {
-        rms: rms(&resid, &keep),
-        inliers: inlier_indices.len(),
-        correspondences: n,
-        transform,
-        source: AlignSource::Points,
-        point_matching: Some(matching),
+        points: None,
         images,
     })
 }

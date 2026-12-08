@@ -116,6 +116,12 @@ pub fn resolve_measurement_endpoint(
     pixel: [f64; 2],
     options: &MeasurementEndpointOptions,
 ) -> Result<EndpointResolution, EndpointRefusal>;
+/// The same for many endpoints, each `(image, pixel)`, in the order given.
+pub fn resolve_measurement_endpoints(
+    edited: &EditedReconstruction,
+    endpoints: &[(u32, [f64; 2])],
+    options: &MeasurementEndpointOptions,
+) -> Vec<Result<EndpointResolution, EndpointRefusal>>;
 
 pub struct ResolvedDistanceMeasurement {
     pub endpoints: [Result<EndpointResolution, EndpointRefusal>; 2],
@@ -222,6 +228,12 @@ to find those in its image, a few dozen floating-point operations for each in
 the image, and reads the stored readings only where two or more squares hold
 the pixel: well under a second on the largest reconstructions in `test-data`,
 so it takes no `&Progress`. A file holds a handful of measurements.
+`resolve_measurement_endpoints` gathers every image's observations in one pass
+and resolves each endpoint against its own image's, in parallel, so many
+endpoints cost one pass over the reconstruction rather than one each.
+Alignment by points resolves the keypoints of the tracks one reconstruction
+sees in only one image it shares with another this way
+([../analysis/reconstruction-alignment.md](../analysis/reconstruction-alignment.md#correspondences-by-points-cross_triangulationrs)).
 
 An example call, from the viewer after an edit:
 
@@ -587,7 +599,8 @@ on synthetic reconstructions of two posed cameras and a few patches:
   grid, and offers every view, exactly as without a surface.
 - Over a grid of pixels of every image, a resolution against an image's entry
   of the observations gathered for all images at once is the resolver's own
-  answer exactly, and each view's `resolves_to` is the resolver's pick at its
+  answer exactly, `resolve_measurement_endpoints` over the grid gives the same
+  answers, and each view's `resolves_to` is the resolver's pick at its
   pixel.
 
 [`tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py`](../../../tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py)
