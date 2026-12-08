@@ -1,7 +1,8 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Every source file in this repository opens with the license header.
+//! Every `.rs` file under `crates/` and `.py` file under `src/`, `tests/` and
+//! `scripts/` opens with the license header.
 //!
 //! The convention held everywhere except Rust `tests.rs`, where it had drifted
 //! to roughly two files in three — a convention that is followed by hand is
@@ -125,7 +126,8 @@ fn every_source_file_opens_with_the_license_header() {
     assert!(
         offenders.is_empty(),
         "source files without the license header:\n  {}\n\
-         Every .rs and .py file in this repository opens with\n\
+         Every .rs file under crates/ and .py file under src/, tests/ and\n\
+         scripts/ opens with\n\
          \x20 <comment> Copyright The SfM Tool Authors\n\
          \x20 <comment> SPDX-License-Identifier: Apache-2.0\n\
          (after the shebang, where there is one). Add those two lines.",

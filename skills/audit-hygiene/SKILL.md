@@ -583,8 +583,8 @@ worth more than a paragraph.
    minority's **age** beside its size -- if the newer files hold it, the split is
    a migration and the majority is the thing to fix. Check each split against
    `specs/GLOSSARY.md` before recommending either way. Always report three
-   tallies with the commands STANDARDS.md gives for them: `mod.rs` files
-   against modules in the `foo.rs`-beside-`foo/` form, feeding § "A Rust
+   tallies, the first two with the commands STANDARDS.md gives for them:
+   `mod.rs` files against modules in the `foo.rs`-beside-`foo/` form, feeding § "A Rust
    module with submodules is a file beside its directory"; public settings
    structs in `sfmtool-core` still ending in `Params` or `Config`, feeding
    § "A settings struct is named *Options"; and plain-named modules in the
