@@ -1086,7 +1086,8 @@ def run_build_kdf(args) -> None:
     solve's own tracks still describe the subset, so the ground truth is the
     same trusted one seen through a sparser set of viewpoints.
     """
-    from sfmtool.spatial import KdForest, write_kdf
+    from sfmtool.fileio import write_kdf
+    from sfmtool.spatial import KdForest
 
     workspace = Path(args.workspace).resolve()
     paths = []

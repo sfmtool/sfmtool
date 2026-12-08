@@ -204,16 +204,7 @@ fn locate_corpus(
 /// `metadata.json.zst` or one larger than the limit, or is not a `.kdf` of
 /// the version this build reads.
 pub fn read_kdf_workspace(path: &Path) -> Result<Option<KdfWorkspaceMetadata>, KdfError> {
-    let file = std::fs::File::open(path)?;
-    let mut archive = ZipArchive::new(file)?;
-    let mut entries = HashMap::new();
-    for i in 0..archive.len() {
-        let entry = archive.by_index(i)?;
-        entries.insert(entry.name()?.into_owned(), entry.compressed_size());
-    }
-    let limit = KdfOpenOptions::default().max_metadata_bytes;
-    let raw = read_bounded_json_raw(&mut archive, &entries, "metadata.json.zst", limit)?;
-    Ok(parse_metadata(&raw)?.workspace)
+    Ok(read_metadata_only(path)?.workspace)
 }
 
 /// The format version of the `.kdf` file at `path`, after checking the file
@@ -238,6 +229,25 @@ pub fn read_kdf_workspace(path: &Path) -> Result<Option<KdfWorkspaceMetadata>, K
 /// [`KdfOpenOptions::default`], and for a scalar type the format does not
 /// define.
 pub fn read_kdf_version(path: &Path) -> Result<u32, KdfError> {
+    let metadata = read_metadata_only(path)?;
+    match stored_scalar_type(&metadata)? {
+        StoredScalar::U8 => drop(KdfFile::<u8>::open(path, KdfOpenOptions::default())?),
+        StoredScalar::F32 => drop(KdfFile::<f32>::open(path, KdfOpenOptions::default())?),
+    }
+    Ok(metadata.version)
+}
+
+/// The scalar type a `.kdf`'s metadata names, for a caller that has to pick
+/// the `KdfFile` type parameter before it opens the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StoredScalar {
+    U8,
+    F32,
+}
+
+/// The parsed `metadata.json.zst` of the `.kdf` at `path`, read under the
+/// default metadata limit, without opening the rest of the file.
+pub(crate) fn read_metadata_only(path: &Path) -> Result<Metadata, KdfError> {
     let file = std::fs::File::open(path)?;
     let mut archive = ZipArchive::new(file)?;
     let mut entries = HashMap::new();
@@ -247,18 +257,19 @@ pub fn read_kdf_version(path: &Path) -> Result<u32, KdfError> {
     }
     let limit = KdfOpenOptions::default().max_metadata_bytes;
     let raw = read_bounded_json_raw(&mut archive, &entries, "metadata.json.zst", limit)?;
-    let metadata = parse_metadata(&raw)?;
-    drop(archive);
+    parse_metadata(&raw)
+}
+
+/// The scalar type `metadata` names, or `InvalidFormat` for one the format
+/// does not define.
+pub(crate) fn stored_scalar_type(metadata: &Metadata) -> Result<StoredScalar, KdfError> {
     match metadata.scalar_type.as_str() {
-        "uint8" => drop(KdfFile::<u8>::open(path, KdfOpenOptions::default())?),
-        "float32" => drop(KdfFile::<f32>::open(path, KdfOpenOptions::default())?),
-        other => {
-            return Err(KdfError::InvalidFormat(format!(
-                "unsupported scalar type {other:?}"
-            )))
-        }
+        "uint8" => Ok(StoredScalar::U8),
+        "float32" => Ok(StoredScalar::F32),
+        other => Err(KdfError::InvalidFormat(format!(
+            "unsupported scalar type {other:?}"
+        ))),
     }
-    Ok(metadata.version)
 }
 
 /// An open immutable `.kdf` snapshot with lazy, integrity-checked payload access.

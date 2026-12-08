@@ -22,8 +22,8 @@ use sfmtool_core::features::kdforest::{
     FeatureOrigin, FeatureSources, NeighborIndex, QueryImage, ResidentSources,
 };
 
-use super::kdf::to_py_err;
 use super::kdforest::extract_u8_2d;
+use crate::fileio::kdf::to_py_err;
 
 /// The Rust defaults, for the four `#[pyo3(signature = ...)]` blocks to name a
 /// field of rather than to repeat a number that would then drift.
@@ -193,7 +193,7 @@ pub(crate) fn parse_resident_sources(sources: &Bound<'_, PyAny>) -> PyResult<Res
             ]
         })
         .collect();
-    ResidentSources::new(origins, geometry).map_err(super::kdf::write_to_py_err)
+    ResidentSources::new(origins, geometry).map_err(crate::fileio::kdf::write_to_py_err)
 }
 
 /// Body of both classes' `constellation_query`.

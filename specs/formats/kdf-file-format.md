@@ -45,8 +45,9 @@ to 4; rebuild the index
 An index is derived from the `.sift` files it was built over, so rebuilding it
 from them is the whole remedy, and the message names no release.
 `KdfFile::open`, `read_kdf_workspace`, `read_kdf_version`, `upgrade_kdf` and
-`verify_kdf` return it as `KdfError::InvalidFormat`, which the Python bindings
-raise as `OSError` (opening a `LazyKdForest` too). The version is checked as
+`verify_kdf_counts` return it as `KdfError::InvalidFormat`, which the Python
+bindings raise as `OSError` (opening a `LazyKdForest` too), and `verify_kdf`
+reports it as `(false, [message])`. The version is checked as
 soon as `metadata.json.zst` is decoded, before the integrity directory is parsed,
 since that directory's layout differs between versions.
 
@@ -578,10 +579,17 @@ the destination's own directory and renamed over the destination once it is
 whole, so a write that fails or is cancelled leaves what was there untouched and
 nothing of its own beside it. Core owns forest construction and queries, in
 [`features/kdforest/persistent.rs`](../../crates/sfmtool-core/src/features/kdforest/persistent.rs).
-The `uint8` half of both is bound for Python on the `sfmtool.spatial`
-submodule, in
-[`spatial/kdf.rs`](../../crates/sfmtool-py/src/spatial/kdf.rs). `float32` is not bound: the
-eager `KdForest` it would be compared against is `uint8` only.
+The file's I/O is bound for Python in `sfmtool.fileio`, in
+[`fileio/kdf.rs`](../../crates/sfmtool-py/src/fileio/kdf.rs), in the shape
+every format has there: `write_kdf`, `read_kdf`, `read_kdf_metadata` (this
+crate's `kdf_summary`: the metadata and each section's size, read from the
+JSON entries and the ZIP directory alone) and `verify_kdf`, with
+`verify_sift_sources` beside them. The file-backed query object,
+`LazyKdForest`, is bound on `sfmtool.spatial`, in
+[`spatial/kdf.rs`](../../crates/sfmtool-py/src/spatial/kdf.rs). Writing,
+reading and querying are bound for `uint8` only, since the eager `KdForest`
+a forest is written from and read into is `uint8` only; `verify_kdf` and
+`read_kdf_metadata` take a file of either scalar type.
 
 A file's version is read by
 [`read_kdf_version`](../../crates/sfmtool-kdf-format/src/read.rs), which checks
@@ -591,9 +599,19 @@ file is rewritten as version 4 by
 `Progress` and writes through a temporary sibling as the writer does.
 
 Full verification is
-[`verify_kdf`](../../crates/sfmtool-kdf-format/src/verify.rs), which first calls
+[`verify_kdf_counts`](../../crates/sfmtool-kdf-format/src/verify.rs), generic
+over the scalar type, which first calls
 [`KdfFile::verify_content`](../../crates/sfmtool-kdf-format/src/read.rs) for the
-digest check and then runs the structural checks.
+digest check, then runs the structural checks, and returns what it read as a
+`Verification` or the first failure as an error.
+[`verify_kdf`](../../crates/sfmtool-kdf-format/src/verify.rs) is the verifier
+in the shape every format crate has: it takes a path alone, reads the scalar
+type from the metadata, runs `verify_kdf_counts` under the default open
+options and returns `(true, [])`, or `(false, [message])` for an
+`InvalidFormat`, `ShapeMismatch` or `Integrity` failure; a file it cannot read
+at all (`Io`, `Zip`, `Json`, `ResourceLimit`) is an error. A damaged frame that
+no longer decodes is such an `Io` error, as an undecodable entry is for the
+other formats' verifiers.
 
 The writer streams descriptor and geometry frames into their ZIP entries and
 retains the offsets and hashes; it does not buffer the complete compressed corpus.

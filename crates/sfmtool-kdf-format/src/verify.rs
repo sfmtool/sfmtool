@@ -4,9 +4,51 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use crate::read::{read_metadata_only, stored_scalar_type, StoredScalar};
 use crate::{DecodedNode, KdfError, KdfFile, KdfOpenOptions, KdfScalar, Verification};
 
-/// Read and verify every tree, descriptor, and origin block.
+/// Verify the `.kdf` at `path`, whatever its scalar type, as every sfmtool
+/// format crate's verifier does.
+///
+/// Returns `(true, [])` for a file that passes, and `(false, [reason])` for
+/// one that breaks a rule of the format or whose bytes do not match the
+/// digests it records: an `InvalidFormat`, `ShapeMismatch` or `Integrity`
+/// failure, which includes a version this build no longer reads. The checks
+/// are those of [`verify_kdf_counts`] under [`KdfOpenOptions::default`], which
+/// stop at the first failure, so the list holds at most one reason.
+///
+/// ```no_run
+/// let (valid, errors) = sfmtool_kdf_format::verify_kdf("corpus.kdf".as_ref())?;
+/// if !valid {
+///     eprintln!("corpus.kdf is damaged: {}", errors.join("; "));
+/// }
+/// # Ok::<(), sfmtool_kdf_format::KdfError>(())
+/// ```
+///
+/// # Errors
+///
+/// [`KdfError`] when the file cannot be checked at all: it cannot be read
+/// (`Io`), is not a ZIP archive or holds JSON that does not parse (`Zip`,
+/// `Json`), or needs more memory than the default limits allow
+/// (`ResourceLimit`).
+pub fn verify_kdf(path: &Path) -> Result<(bool, Vec<String>), KdfError> {
+    let checked = read_metadata_only(path)
+        .and_then(|metadata| stored_scalar_type(&metadata))
+        .and_then(|scalar| match scalar {
+            StoredScalar::U8 => verify_kdf_counts::<u8>(path, KdfOpenOptions::default()),
+            StoredScalar::F32 => verify_kdf_counts::<f32>(path, KdfOpenOptions::default()),
+        });
+    match checked {
+        Ok(_) => Ok((true, Vec::new())),
+        Err(
+            e @ (KdfError::InvalidFormat(_) | KdfError::ShapeMismatch(_) | KdfError::Integrity(_)),
+        ) => Ok((false, vec![e.to_string()])),
+        Err(e) => Err(e),
+    }
+}
+
+/// Read and verify every tree, descriptor, and origin block of a `.kdf` whose
+/// scalar type is `S`, and count what was read.
 ///
 /// This is where a `.kdf`'s integrity is established. Two things are checked and
 /// they are independent: that the bytes on disk are the bytes the file records
@@ -14,10 +56,12 @@ use crate::{DecodedNode, KdfError, KdfFile, KdfOpenOptions, KdfScalar, Verificat
 /// and that what those bytes decode to is a well-formed forest — every node
 /// reachable once, every feature ID a permutation, every descriptor on the right
 /// side of the splits above it, and every tree describing the same vectors.
+/// The first failure is returned as an error; [`verify_kdf`] reports it the way
+/// every format's verifier does.
 ///
 /// Ordinary reading checks neither, so a file that has never been through here
 /// is a file whose blocks have only ever been checked for shape.
-pub fn verify_kdf<S: KdfScalar>(
+pub fn verify_kdf_counts<S: KdfScalar>(
     path: &Path,
     options: KdfOpenOptions,
 ) -> Result<Verification, KdfError> {

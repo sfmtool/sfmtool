@@ -67,9 +67,8 @@ pub use neighbor_index::NeighborIndex;
 pub use persistent::{LazyKdForest, LazyKdForestF32, LazyKdForestU8, LazyQueryStats};
 pub use search::Neighbor;
 pub use sfmtool_kdf_format::{
-    kdf_summary, verify_kdf, verify_sift_sources, FeatureGeometry, FeatureOrigin, KdfError,
-    KdfImageTable, KdfIoStats, KdfOpenOptions, KdfSection, KdfSiftSources, KdfSummary,
-    KdfWorkspaceContents, KdfWorkspaceMetadata, KdfWriteOptions, Verification,
+    FeatureGeometry, FeatureOrigin, KdfError, KdfImageTable, KdfIoStats, KdfOpenOptions,
+    KdfSiftSources, KdfWorkspaceContents, KdfWorkspaceMetadata, KdfWriteOptions,
 };
 
 use build::{build_tree, BuildProgress, Node, Tree, PARALLEL_MIN_POINTS};

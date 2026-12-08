@@ -40,7 +40,8 @@ from sfmtool.matching import (
     background_floor_clusters,
     background_floor_clusters_kdf,
 )
-from sfmtool.spatial import KdForest, write_kdf
+from sfmtool.fileio import write_kdf
+from sfmtool.spatial import KdForest
 from sfmtool.fileio import SiftFile
 
 KIB = 1 << 10

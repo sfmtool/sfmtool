@@ -19,11 +19,10 @@ from sfmtool.spatial import (
     KdForest,
     LazyKdForest,
     radius_for_feature_count,
-    write_kdf,
 )
 from sfmtool.cli import main
 from sfmtool.sift.file import get_sift_path_for_image
-from sfmtool.fileio import SiftFile
+from sfmtool.fileio import SiftFile, write_kdf
 
 # The warp planted between image 0 and image 1, as a 2x3 row-major affine.
 _WARP = np.array([[0.95, -0.2, 60.0], [0.2, 0.95, -25.0]], dtype=np.float64)

@@ -473,7 +473,7 @@ shared variants, and
 the variants one format adds, such as `.sift`'s `InvalidMetadata` and the
 `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`; the
 `.kdf` bindings map the variants only `.kdf` has in
-[`spatial/kdf.rs`](../crates/sfmtool-py/src/spatial/kdf.rs) and hand the
+[`fileio/kdf.rs`](../crates/sfmtool-py/src/fileio/kdf.rs) and hand the
 shared ones to the same table. The split is by who is at fault:
 
 | Error | On a read or verify | On a write |
@@ -539,6 +539,7 @@ Paths in the *Source* column are relative to
 | [fileio/sift.rs](../crates/sfmtool-py/src/fileio/sift.rs) | `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift`, `verify_sift`, `SiftFile`, `SiftWriteQueue` | [sift-file-format.md](formats/sift-file-format.md); `SiftWriteQueue` in [sift-command.md](cli/image-feature/sift-command.md#extraction-orchestration-pipelining) |
 | [fileio/matches.rs](../crates/sfmtool-py/src/fileio/matches.rs), [matches_file.rs](../crates/sfmtool-py/src/fileio/matches_file.rs) | `read_matches`, `read_matches_metadata`, `write_matches`, `write_clusters_matches`, `verify_matches`, `MatchesFile` | [matches-file-format.md](formats/matches-file-format.md) |
 | [fileio/camrig.rs](../crates/sfmtool-py/src/fileio/camrig.rs) | `read_camrig`, `read_camrig_metadata`, `write_camrig`, `verify_camrig`, and the image-pattern helpers `validate_camrig_pattern`, `camrig_pattern_to_glob`, `camrig_pattern_matches`, `camrig_pattern_matches_any_padding`, `camrig_pattern_frame_index` | [camrig-file-format.md](formats/camrig-file-format.md) |
+| [fileio/kdf.rs](../crates/sfmtool-py/src/fileio/kdf.rs) | `read_kdf` (a `.kdf` loaded whole as a `KdForest`), `read_kdf_metadata` (the metadata and each section's size, from the JSON entries and the ZIP directory alone), `write_kdf` (from a `KdForest`), `verify_kdf`, and `verify_sift_sources`, which checks the `.sift` files a `.kdf`'s provenance names and returns a dict of what it checked | [kdf-file-format.md](formats/kdf-file-format.md), [lazy-kdforest-query.md](core/features/lazy-kdforest-query.md) |
 | [fileio/sfmr_patch.rs](../crates/sfmtool-py/src/fileio/sfmr_patch.rs) | `read_sfmr_patch`, `read_sfmr_patch_metadata`, `write_sfmr_patch`, `verify_sfmr_patch`; the dict is columnar, one array per per-observation value | [sfmr-patch-file-format.md](formats/sfmr-patch-file-format.md) |
 | [fileio/colmap_binary.rs](../crates/sfmtool-py/src/fileio/colmap_binary.rs), [colmap_db.rs](../crates/sfmtool-py/src/fileio/colmap_db.rs) | `read_colmap_binary`, `write_colmap_binary`, `write_colmap_db`, `read_colmap_db_matches` | [colmap-interop.md](formats/colmap-interop.md) |
 | [fileio/image.rs](../crates/sfmtool-py/src/fileio/image.rs) | `image_dimensions`, `image_has_alpha`, `read_image_rgb`, `read_image_rgba`, `write_image_rgb`, `write_image_rgba`, `write_image_from_hdr`, `HDR_TO_SRGB_RECIPE`, `HDR_TO_SRGB_RECIPE_VERSION`, `HDR_EXPOSURE_STOPS_LIMIT` | [reading-and-writing-images.md](core/camera/reading-and-writing-images.md); `write_image_from_hdr` and the three constants in [hdr-to-srgb.md](core/camera/hdr-to-srgb.md) |
@@ -661,7 +662,7 @@ Paths in the *Source* column are relative to
 |--------|---------|------|
 | [spatial/kdtree.rs](../crates/sfmtool-py/src/spatial/kdtree.rs) | `KdTree2d`, `KdTree3d` | [point-cloud-index.md](core/spatial/point-cloud-index.md) |
 | [spatial/kdforest.rs](../crates/sfmtool-py/src/spatial/kdforest.rs) | `KdForest` | [randomized-kdtree-forest.md](core/features/randomized-kdtree-forest.md) |
-| [spatial/kdf.rs](../crates/sfmtool-py/src/spatial/kdf.rs) | `LazyKdForest`, `write_kdf`, `read_kdf`, `verify_kdf`, `kdf_file_summary`, `verify_sift_sources` | [kdf-file-format.md](formats/kdf-file-format.md), [lazy-kdforest-query.md](core/features/lazy-kdforest-query.md) |
+| [spatial/kdf.rs](../crates/sfmtool-py/src/spatial/kdf.rs) | `LazyKdForest`, a `.kdf` opened for file-backed queries; the file's I/O is in `fileio` | [kdf-file-format.md](formats/kdf-file-format.md), [lazy-kdforest-query.md](core/features/lazy-kdforest-query.md) |
 | [spatial/constellation_query.rs](../crates/sfmtool-py/src/spatial/constellation_query.rs) | `radius_for_feature_count` | [kdf-constellation-query.md](core/features/kdf-constellation-query.md) |
 
 ### `spherical`

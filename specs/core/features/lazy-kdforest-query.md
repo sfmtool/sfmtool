@@ -178,7 +178,8 @@ they accept neutral trees/chunks and expose no ANN algorithm. Those APIs stay
 storage-specific rather than forming a general plugin surface.
 
 ```rust
-pub fn verify_kdf<S: KdfScalar>(path: &Path, options: KdfOpenOptions)
+pub fn verify_kdf(path: &Path) -> Result<(bool, Vec<String>), KdfError>;
+pub fn verify_kdf_counts<S: KdfScalar>(path: &Path, options: KdfOpenOptions)
     -> Result<Verification, KdfError>;
 pub fn verify_sift_sources(path: &Path, options: KdfOpenOptions)
     -> Result<Verification, KdfError>;
@@ -191,7 +192,10 @@ directory and the decoded metadata alone, without decoding any payload. It is
 not generic over the scalar type, so it can describe a file whose scalar type
 the caller does not yet know.
 
-`verify_kdf` checks the self-contained archive. `verify_sift_sources` is the
+`verify_kdf` checks the self-contained archive, whatever its scalar type, and
+reports the result as every format crate's verifier does;
+`verify_kdf_counts` runs the same checks for a known scalar type and
+options and returns what it read. `verify_sift_sources` is the
 explicit, separate audit against the live workspace recorded in its provenance.
 Writing uses a sibling temporary file and publishes only a completed archive; it
 fails if the destination exists, unless `KdfWriteOptions::replace_existing` says
@@ -574,7 +578,7 @@ one leaf covers.
 
 [`sfmtool-kdf-format/src/tests.rs`](../../../crates/sfmtool-kdf-format/src/tests.rs)
 covers the format in isolation: a round trip down to node
-addresses and logical IDs, a full `verify_kdf` pass, SIFT origins resolved
+addresses and logical IDs, a full `verify_kdf_counts` pass, SIFT origins resolved
 lazily and in the caller's requested order including repeats, the writer's
 refusal to overwrite an existing destination, and a `ResourceLimit` when the
 address-map budget cannot hold the row map. The corruption case is the
@@ -606,17 +610,21 @@ another extraction.
 The [measurements](lazy-kdforest-query-measurements.md) are Python jobs —
 sweeps over corpora, block sizes, chunk sizes and cache budgets, reporting
 latency percentiles and recall — so the
-`uint8` path is bound on the `sfmtool.spatial` submodule, in
+`uint8` path is bound for Python. `LazyKdForest` is on the `sfmtool.spatial`
+submodule, in
 [`spatial/kdf.rs`](../../../crates/sfmtool-py/src/spatial/kdf.rs), beside the
-in-memory `KdForest` it is measured against. Only `uint8` is bound: the Python
+in-memory `KdForest` it is measured against; the file's I/O is in
+`sfmtool.fileio`, in
+[`fileio/kdf.rs`](../../../crates/sfmtool-py/src/fileio/kdf.rs), as every
+format's is. Only `uint8` is bound: the Python
 `LazyKdForest` wraps `LazyKdForestU8`, and opening a `float32` file with it
 raises `ValueError`, because the file's scalar type does not match.
 
 ```python
-from sfmtool.spatial import (
-    KdForest, LazyKdForest, write_kdf, kdf_file_summary,
-    verify_kdf, verify_sift_sources,
+from sfmtool.fileio import (
+    read_kdf_metadata, verify_kdf, verify_sift_sources, write_kdf,
 )
+from sfmtool.spatial import KdForest, LazyKdForest
 
 forest = KdForest(descriptors, num_trees=4, leaf_size=16, seed=7)
 write_kdf(forest, "corpus.kdf", sources=sources)  # default: 2 KiB blocks
@@ -640,7 +648,7 @@ the queries after it, or a cold pass from a warm one, is reopening the file,
 and reopening also drops the cache. The counters zero; what the cache holds
 does not.
 
-`kdf_file_summary` splits a file per role rather than reporting one total,
+`read_kdf_metadata` splits a file per role rather than reporting one total,
 reading only the ZIP central directory and the metadata entry, so it costs the
 same on a 5 GB file as on a 5 KB one. It attributes `descriptors`,
 `feature_geometry`, their offset tables, the `storage_row_map`, `origins`, and

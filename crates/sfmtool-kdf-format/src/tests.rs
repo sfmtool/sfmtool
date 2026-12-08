@@ -71,7 +71,7 @@ fn round_trip_descriptor_corpus() {
         let leaf = file.leaf(0, left).unwrap();
         assert_eq!(leaf.feature_ids, [0, 1]);
         assert_eq!(file.vector(2).unwrap(), [9, 9]);
-        let verified = verify_kdf::<u8>(&path, roomy()).unwrap();
+        let verified = verify_kdf_counts::<u8>(&path, roomy()).unwrap();
         assert_eq!(verified.features, 3);
         assert_eq!(read_kdf_workspace(&path).unwrap(), None);
     }
@@ -236,7 +236,7 @@ fn corruption_in_lazy_descriptor_is_deferred_until_access() {
     let file = KdfFile::<u8>::open(&corrupt, roomy()).unwrap();
     assert_eq!(file.io_stats().read_calls, 0);
     assert!(file.vector(0).is_err());
-    assert!(verify_kdf::<u8>(&corrupt, roomy()).is_err());
+    assert!(verify_kdf_counts::<u8>(&corrupt, roomy()).is_err());
 }
 
 /// The per-section decoded sizes must be the real uncompressed lengths, not the
@@ -380,7 +380,7 @@ fn an_explicit_descriptor_order_is_stored_and_changes_no_answer() {
             vec![vec![0, 0], vec![1, 1], vec![9, 9]],
             "order={order:?}"
         );
-        verify_kdf::<u8>(&path, roomy()).unwrap();
+        verify_kdf_counts::<u8>(&path, roomy()).unwrap();
         match &reference {
             None => reference = Some(got),
             Some(first) => assert_eq!(first, &got),
@@ -662,7 +662,7 @@ fn the_written_bytes_do_not_depend_on_the_thread_count() {
     // records are the digests of the bytes it holds, and its trees describe the
     // corpus they were built over.
     let path = dir.path().join("threads-1.kdf");
-    let report = verify_kdf::<u8>(&path, KdfOpenOptions::default()).unwrap();
+    let report = verify_kdf_counts::<u8>(&path, KdfOpenOptions::default()).unwrap();
     assert_eq!(report.features, features);
     assert_eq!(report.descriptor_blocks, features);
     assert_eq!(report.origin_blocks, 8);

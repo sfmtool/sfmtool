@@ -36,13 +36,8 @@ from pathlib import Path
 import numpy as np
 
 from sfmtool import build_profile
-from sfmtool.spatial import (
-    KdForest,
-    LazyKdForest,
-    kdf_file_summary,
-    write_kdf,
-)
-from sfmtool.fileio import SiftFile
+from sfmtool.spatial import KdForest, LazyKdForest
+from sfmtool.fileio import SiftFile, read_kdf_metadata, write_kdf
 
 KIB = 1 << 10
 MIB = 1 << 20
@@ -305,7 +300,7 @@ def measure(
     np.testing.assert_array_equal(cold_dist, ref_dist)
     dim = lazy.dim
     checks = cold_stats["checks"]
-    summary = kdf_file_summary(str(path))
+    summary = read_kdf_metadata(str(path))
     sections = {s["section"]: s for s in summary["sections"]}
 
     return {

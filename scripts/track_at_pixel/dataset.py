@@ -176,7 +176,8 @@ def read_keypoints(workspace: Path, image_name: str):
 
 def _build_kdf(workspace: Path, names: list[str], config: dict, out: Path) -> None:
     """One corpus image per reconstruction image, in the reconstruction's order."""
-    from sfmtool.spatial import KdForest, write_kdf
+    from sfmtool.fileio import write_kdf
+    from sfmtool.spatial import KdForest
     from sfmtool.sift.file import get_sift_path_for_image
     from sfmtool.fileio import SiftFile
 

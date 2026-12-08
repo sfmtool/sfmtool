@@ -35,7 +35,8 @@ from pathlib import Path
 import numpy as np
 
 from sfmtool import build_profile
-from sfmtool.spatial import KdForest, LazyKdForest, read_kdf, write_kdf
+from sfmtool.fileio import read_kdf, write_kdf
+from sfmtool.spatial import KdForest, LazyKdForest
 from sfmtool.fileio import SiftFile
 
 KIB = 1 << 10
