@@ -2456,6 +2456,9 @@ struct Dragged {
     select_point: Option<usize>,
     /// Whether the release frame asked to clear the selected point.
     clear_point: bool,
+    /// The Track View row the release frame asked to select, if its click
+    /// landed on a mark.
+    select_bench_row: Option<usize>,
 }
 
 /// Drive one press-move-release over the bench layer and report what it
@@ -2528,6 +2531,7 @@ fn gesture(
     let mut held_paths = Vec::new();
     let mut select_point = None;
     let mut clear_point = false;
+    let mut select_bench_row = None;
     let release = frames.len() - 1;
     for (index, events) in frames.into_iter().enumerate() {
         let input = egui::RawInput {
@@ -2579,6 +2583,7 @@ fn gesture(
             if index == release {
                 select_point = response.select_point;
                 clear_point = response.clear_point;
+                select_bench_row = response.select_bench_row;
             }
             if let Some(from_panel) = response.bench_edit {
                 edit = Some(from_panel);
@@ -2593,6 +2598,7 @@ fn gesture(
         held_paths,
         select_point,
         clear_point,
+        select_bench_row,
     }
 }
 
@@ -3483,6 +3489,44 @@ fn a_click_on_a_handle_over_a_feature_of_another_point_selects_no_point() {
         state.select_point(crate::scene::PointRef::new(id, point));
     }
     assert_eq!(state.focused_item_label(id), Some(label.as_str()));
+}
+
+/// A click on a bench mark off every handle selects that observation's Track
+/// View row and nothing more: it does not clear the selected point, since the
+/// mark took the click (G1).
+///
+/// With *Lock* cleared at the track stage the outline's edges and corners are
+/// no handles, so a click inside the outline and away from the dot lands on
+/// the mark alone.
+#[test]
+fn a_click_on_a_bench_mark_off_the_handles_selects_its_row_and_clears_no_point() {
+    let (state, id, label) = bench_state();
+    let track = on_bench(&state, id, &label);
+    let (square, camera, pose) = outline_at(&state.scene[0], &track, 0);
+    let centre = seen_pixel(&square, &camera, &pose, 0.0, 0.0);
+    let inside = seen_pixel(&square, &camera, &pose, 0.7, 0.7);
+    let clicked = gesture(
+        &state.scene[0],
+        0,
+        &track,
+        centre,
+        inside,
+        &[],
+        false,
+        false,
+    );
+    assert_eq!(
+        clicked.cursor,
+        egui::CursorIcon::Default,
+        "the click is on a handle"
+    );
+    assert_eq!(
+        clicked.select_bench_row,
+        Some(0),
+        "the click missed the mark"
+    );
+    assert_eq!(clicked.select_point, None);
+    assert!(!clicked.clear_point, "the mark's click cleared the point");
 }
 
 /// Every sighting of a point at infinity casts the same ray, so its widest pair
