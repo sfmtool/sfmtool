@@ -25,10 +25,13 @@ the track back turned, with a report of both stages. Python runs it through
 wire's `fit_bench_track_normal` with `method` `masked_plane` run it at its
 default options ([../../gui/track-view.md](../../gui/track-view.md) § "The
 toolbar", [../../gui/mcp-server.md](../../gui/mcp-server.md)); and
-`bench::refine_normals` runs it on every finite point of a reconstruction when
-its options choose it as the step ([refine-normals.md](refine-normals.md)
-§ "Choosing the step"), as do the viewer's *Refine All Normals ▸ Masked Plane*
-and `sfm xform --refine-normals method=masked_plane`. Over a reconstruction
+it is the default step of `bench::refine_normals`, which runs it on every
+finite point of a reconstruction ([refine-normals.md](refine-normals.md) §
+"Choosing the step") for the viewer's *Refine All Normals ▸ Masked Plane*,
+the wire's `refine_all_normals` with no `method` and `sfm xform
+--refine-normals`; and it is the normal step of Surface Tiling Mode's sequence
+([../../gui/track-view.md](../../gui/track-view.md) § "Surface Tiling
+Mode"). Over a reconstruction
 that holds patch surfaces, on the bench and in that run alike, it also
 measures the turned patch's **patch surface**, the heights, exclusions and
 visibility bits of `.sfmr` version 18: the track it returns carries it, and

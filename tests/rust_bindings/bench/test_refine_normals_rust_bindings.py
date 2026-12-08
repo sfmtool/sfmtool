@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for ``sfmtool.bench.refine_normals``: every finite point of a
-reconstruction, or the points of a list, turned to its grown-plane normal, or
-its pairwise-flow normal, and written back as one new value.
+reconstruction, or the points of a list, turned to its masked-plane normal,
+the default, or its grown-plane or pairwise-flow normal, and written back as
+one new value. Most of the tests run the grown-plane normal, the cheapest.
 
 They run on the seoul_bull ground truths and their photographs. The ground
 truths are read in place and never written, so one load serves the module.
@@ -79,7 +80,7 @@ def images(ground_truth):
 
 @pytest.fixture(scope="module")
 def refined(sample, images):
-    return refine_normals(sample, images)
+    return refine_normals(sample, images, method="grown_plane")
 
 
 def test_a_refinement_turns_normals_and_moves_no_point_or_keypoint(sample, refined):
@@ -168,7 +169,11 @@ _WEAK_TURN_OPTIONS = {"weak_turn_deg": 10.0, "min_turn_sigma_ratio": 1e9}
 
 def test_a_large_turn_on_weak_evidence_keeps_its_normal(sample, images):
     out, report = refine_normals(
-        sample, images, point_indexes=[_WEAK_TURN_ROW], **_WEAK_TURN_OPTIONS
+        sample,
+        images,
+        method="grown_plane",
+        point_indexes=[_WEAK_TURN_ROW],
+        **_WEAK_TURN_OPTIONS,
     )
     status = report["points"][_WEAK_TURN_ROW]
     assert set(status) == {
@@ -192,7 +197,9 @@ def test_a_list_of_points_refines_those_and_leaves_the_rest(sample, images, refi
     at_infinity = int(np.flatnonzero(np.asarray(sample.point_is_at_infinity))[0])
     listed = [int(finite[3]), int(finite[10]), at_infinity, int(finite[3])]
 
-    out, report = refine_normals(sample, images, point_indexes=listed)
+    out, report = refine_normals(
+        sample, images, method="grown_plane", point_indexes=listed
+    )
     asked = set(listed)
     assert report["not_asked"] == sample.point_count - len(asked)
     assert report["at_infinity"] == 1
@@ -273,7 +280,11 @@ def test_the_progress_receives_the_stages_and_the_points_in_order(ground_truth, 
     events = []
     progress = Progress(on_event=events.append)
     _, report = refine_normals(
-        ground_truth, images, point_indexes=finite[:20].tolist() * 2, progress=progress
+        ground_truth,
+        images,
+        method="grown_plane",
+        point_indexes=finite[:20].tolist() * 2,
+        progress=progress,
     )
     counts = [e for e in events if isinstance(e, Event.Count)]
     assert [(c.total, c.unit) for c in counts] == [(20, "points")] * len(counts)
@@ -417,7 +428,7 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
 
 def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
     """On seoul_bull v02, which holds no patch surface, the masked-plane
-    normal turns point 2 and reports its Grown Plane stage and its masked fit,
+    normal, the step a run that names no method takes, turns point 2 and reports its Grown Plane stage and its masked fit,
     measures no surface and adds none; no other point is touched. Given
     patch surfaces (every point unmeasured), the same run measures point 2's
     surface, which the returned value holds and a saved file of it
@@ -427,9 +438,7 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
     )
     images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
 
-    out, report = refine_normals(
-        recon, images, method="masked_plane", point_indexes=[2]
-    )
+    out, report = refine_normals(recon, images, point_indexes=[2])
     turned = report["points"][2]
     assert set(turned) == {
         "index",
@@ -500,7 +509,7 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
 
     # The grown plane normal measures no surface, so it discards the one
     # point 2 holds and leaves the point unmeasured, with the default rows.
-    flat, report = refine_normals(out, images, point_indexes=[2])
+    flat, report = refine_normals(out, images, method="grown_plane", point_indexes=[2])
     assert report["points"][2]["surface_discarded"] is True
     assert report["discarded_surfaces"] == 1
     assert not np.asarray(flat.patch_surface_status).any()
@@ -512,13 +521,13 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
 
 
 def test_a_method_and_its_keywords_are_checked(ground_truth, images):
-    # The methods the binding takes are the ones it lists, and the refusal of
-    # another names them.
-    assert REFINE_NORMALS_METHODS == ("grown_plane", "pairwise_flow", "masked_plane")
+    # The methods the binding takes are the ones it lists, the default first,
+    # and the refusal of another names them.
+    assert REFINE_NORMALS_METHODS == ("masked_plane", "grown_plane", "pairwise_flow")
     with pytest.raises(
         ValueError,
         match=r'unknown method: "grid_plane" '
-        r"\(expected grown_plane\|pairwise_flow\|masked_plane\)",
+        r"\(expected masked_plane\|grown_plane\|pairwise_flow\)",
     ):
         refine_normals(ground_truth, images, method="grid_plane")
     # A keyword of the other step is refused rather than ignored.

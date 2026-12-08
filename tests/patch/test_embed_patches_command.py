@@ -355,9 +355,11 @@ def test_embed_patches_normal_step_is_the_grown_plane(default_embed_patches_run)
     for call in calls:
         assert call["recon"].feature_source == "embedded_patches"
         assert call["recon"].keypoints_xy is not None
-        # The step runs at the pipeline's patch resolution, its other
+        # The step is named as the grown plane, which is not the binding's
+        # default, and runs at the pipeline's patch resolution, its other
         # settings at their defaults.
-        assert call["kwargs"].keys() <= {"progress", "resolution"}
+        assert call["kwargs"].keys() <= {"method", "progress", "resolution"}
+        assert call["kwargs"].get("method") == "grown_plane"
         assert call["kwargs"].get("resolution") == 12
         assert call["turned"] > 0
     # Round 2 reads the compacted tracks, which hold the views view selection

@@ -117,7 +117,9 @@ def _prepare_from_sift(
 
     print(f"  --strips: refining normals for {len(finite_listed)} listed point(s)...")
     try:
-        refined, report = refine_normals(emb, images, point_indexes=finite_listed)
+        refined, report = refine_normals(
+            emb, images, method="grown_plane", point_indexes=finite_listed
+        )
     except ValueError as e:
         print(f"  --strips: kept the stored normals ({e})")
         return emb, images

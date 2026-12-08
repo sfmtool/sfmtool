@@ -3367,8 +3367,9 @@ defaults. It is Track View's *Grown Plane Normal* and the wire's
 `fit_bench_track_normal` with `method` `grown_plane`, both at its default
 options, and it has a Python binding (`sfmtool.bench.grown_plane_normal`).
 `bench::refine_normals` runs it, followed by the commit's record, on every
-finite point of a reconstruction ([refine-normals.md](refine-normals.md)), the
-viewer's *Refine All Normals ▸ Grown Plane*.
+finite point of a reconstruction when its options choose it
+([refine-normals.md](refine-normals.md)), the viewer's *Refine All Normals ▸
+Grown Plane*.
 It takes the reference and the working grid by
 `grid_plane_normal`'s rules, picks a few of the other `in` views by their
 geometry, and for each view picked fits the plane's tilt and the view's image
@@ -3432,7 +3433,7 @@ holds none it measures none. It has a Python binding
 (`sfmtool.bench.masked_plane_normal`); it is Track View's *Masked Plane
 Normal* and the wire's `fit_bench_track_normal` with `method` `masked_plane`,
 both at its default options; and `bench::refine_normals` runs it on every
-finite point when its options choose it as the step
+finite point as its default step
 ([refine-normals.md](refine-normals.md) § "Choosing the step").
 
 The finite difference depends only on where each piece is placed along its

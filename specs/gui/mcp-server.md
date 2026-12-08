@@ -188,7 +188,7 @@ Quit does (§ "`quit`").
 | `retriangulate_point` | write | Re-solve one 3D point from its own observations at the poses and lenses the reconstruction holds |
 | `retriangulate_all_points` | write | Re-solve every 3D point the same way, on a worker thread |
 | `refit_all_points` | write | Fit every 3D point to the render of its reference observation and commit it, as Track View's Fit and Commit do for one track, on a worker thread |
-| `refine_all_normals` | write | Turn every finite 3D point's patch to its grown-plane, pairwise-flow or masked-plane normal (`method`) and commit it, as Track View's Grown Plane Normal, Pairwise Flow Normal or Masked Plane Normal and Commit do for one track, on a worker thread |
+| `refine_all_normals` | write | Turn every finite 3D point's patch to its masked-plane, grown-plane or pairwise-flow normal (`method`, masked-plane by default) and commit it, as Track View's Masked Plane Normal, Grown Plane Normal or Pairwise Flow Normal and Commit do for one track, on a worker thread |
 | `prune_covered_observations` | write | Retire every observation a finer tracked one covers, and drop the points left with fewer than two, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
@@ -5225,7 +5225,7 @@ through `SfmrReconstruction::to_patch_surfaces`: every texel of a patch
 included at height `0` and seen by every observation, and zero rows for a point
 with no patch surface, at the stored patch bitmaps' resolution, or 24 without
 them. Each patch is still its flat square; `refine_all_normals` with `method`
-`masked_plane` then stores the surface it measures for each point it turns
+`masked_plane`, its default, then stores the surface it measures for each point it turns
 ([../core/bench/masked-plane-normal.md § The measured patch surface](../core/bench/masked-plane-normal.md#the-measured-patch-surface)).
 `drop_patch_surfaces` discards every height field, status and visibility row
 through `SfmrReconstruction::drop_patch_surfaces`, measured surfaces included,
@@ -5357,7 +5357,7 @@ on the worker, as a failed entry.
 
 ### `refine_all_normals`
 
-Track View's *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane
+Track View's *Masked Plane Normal*, *Grown Plane Normal* or *Pairwise Flow
 Normal* followed by *Commit*, for every finite point at once, as the Scene tree's `Refine All
 Normals ▸` submenu runs them: the patch is turned to the normal the step finds,
 the stored bitmap is rendered again and each observation's readings are taken
@@ -5373,15 +5373,7 @@ at infinity are skipped
 `method` names the step in `fit_bench_track_normal`'s words for it, each at
 the options Track View's entry runs:
 
-- `grown_plane`, the default, the submenu's *Grown Plane*: one plane is fitted
-  to the photographs each point is seen in, and the patch is turned to it
-  whenever a view joined unless the turn is large on weak evidence.
-- `pairwise_flow`, the submenu's *Pairwise Flow*: the plane is fitted to the
-  optical flow between pairs of the point's views, and the patch is turned to
-  it unless the pairs are undetermined or unstable. It costs far more per
-  point ([../core/bench/refine-normals.md](../core/bench/refine-normals.md) §
-  "Choosing the step").
-- `masked_plane`, the submenu's *Masked Plane*: the grown-plane normal, then
+- `masked_plane`, the default, the submenu's *Masked Plane*: the grown-plane normal, then
   the plane fitted to only the cells of a square three patch half-extents wide
   that lie on it, each point with no per-cell state; the normal is left
   unchanged only where Grown Plane turns nothing and the masked fit stops
@@ -5391,7 +5383,17 @@ the options Track View's entry runs:
   significant against its noise, or is left unmeasured where it measures
   none; where it holds none, no surface is measured or added
   ([../core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md)
-  § "The measured patch surface").
+  § "The measured patch surface"). It costs several times the grown plane
+  per point ([../core/bench/refine-normals.md](../core/bench/refine-normals.md)
+  § "Choosing the step").
+- `grown_plane`, the submenu's *Grown Plane*: one plane is fitted
+  to the photographs each point is seen in, and the patch is turned to it
+  whenever a view joined unless the turn is large on weak evidence.
+- `pairwise_flow`, the submenu's *Pairwise Flow*: the plane is fitted to the
+  optical flow between pairs of the point's views, and the patch is turned to
+  it unless the pairs are undetermined or unstable. It costs far more per
+  point ([../core/bench/refine-normals.md](../core/bench/refine-normals.md) §
+  "Choosing the step").
 
 Any other `method` is refused at the parse, naming the three.
 

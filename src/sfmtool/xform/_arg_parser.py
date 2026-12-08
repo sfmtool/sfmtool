@@ -176,9 +176,9 @@ _REFINE_NORMALS_KEYS: dict[str, Callable[[str], object]] = {
 def parse_refine_normals_params(param: str) -> RefineNormalsTransform:
     """Parse a ``--refine-normals`` value: empty, or ``method=NAME``.
 
-    An empty value turns each patch to its grown-plane normal;
-    ``method=pairwise_flow`` turns it to its pairwise-flow normal instead, and
-    ``method=masked_plane`` to its masked-plane normal. The steps take no
+    An empty value turns each patch to its masked-plane normal;
+    ``method=grown_plane`` turns it to its grown-plane normal instead, and
+    ``method=pairwise_flow`` to its pairwise-flow normal. The steps take no
     other settings here, and the photometric search's keys are gone. Blank
     comma segments are tolerated, as the ``key=value`` options tolerate them;
     any other key, a malformed token and a method that is not one of
@@ -193,9 +193,9 @@ def parse_refine_normals_params(param: str) -> RefineNormalsTransform:
     if other:
         raise click.UsageError(
             f"{option} takes only the key method, and was given "
-            f"'{','.join(other)}'. It turns each patch to its grown-plane "
-            "normal, or with method=pairwise_flow to its pairwise-flow normal "
-            "or with method=masked_plane to its masked-plane normal, which "
+            f"'{','.join(other)}'. It turns each patch to its masked-plane "
+            "normal, or with method=grown_plane to its grown-plane normal "
+            "or with method=pairwise_flow to its pairwise-flow normal, which "
             "take no other settings here; the keys of the photometric "
             "search it ran before were removed. A turned point's bitmap is "
             "rendered again where the reconstruction stores bitmaps, and "

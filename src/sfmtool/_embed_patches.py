@@ -315,7 +315,11 @@ def _grown_plane_normals(
         progress, f"{label}: refining normals ({recon.point_count} pts)"
     ) as stage:
         refined, report = refine_normals(
-            recon, pyramids, resolution=resolution, progress=stage
+            recon,
+            pyramids,
+            method="grown_plane",
+            resolution=resolution,
+            progress=stage,
         )
         if stage is not None:
             agreement = report["mean_agreement"]

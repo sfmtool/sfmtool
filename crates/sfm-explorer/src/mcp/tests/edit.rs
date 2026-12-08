@@ -339,16 +339,16 @@ fn refine_all_normals_defers_and_comes_back_with_a_version() {
     assert_eq!(version_count(&state), 2);
     assert_eq!(
         reply["label"],
-        json!("Refined the normals of demo with the grown-plane normal"),
+        json!("Refined the normals of demo with the masked-plane normal"),
         "{reply}"
     );
     let report = reply["report"].as_str().expect("a report");
     assert!(report.contains("finite points turned"), "{report}");
 }
 
-/// `method` chooses the step: none or `grown_plane` is the grown-plane
-/// normal, `pairwise_flow` the pairwise-flow normal, `masked_plane` the
-/// masked-plane normal, and a method the run does
+/// `method` chooses the step: none or `masked_plane` is the masked-plane
+/// normal, `grown_plane` the grown-plane normal, `pairwise_flow` the
+/// pairwise-flow normal, and a method the run does
 /// not take is refused at the parse, naming the three it does. What each step's
 /// run writes is the edit's tests'
 /// (`state/edits/refine_all_normals/tests.rs`).
@@ -364,7 +364,7 @@ fn refine_all_normals_parses_the_step_its_method_names() {
     for (args, want) in [
         (
             json!({ "reconstruction_label": "demo" }),
-            RefineAllNormalsStep::GrownPlane,
+            RefineAllNormalsStep::MaskedPlane,
         ),
         (
             json!({ "reconstruction_label": "demo", "method": "grown_plane" }),

@@ -134,7 +134,7 @@ the NCC is scored only where both tiles carry image data, as
 [inspect-command.md § Tiles](inspect-command.md#tiles) says.
 
 Before rendering, each reconstruction's listed points are turned to their grown-plane normals
-(`--strips-no-refine` to skip) by `sfmtool.bench.refine_normals` with `point_indexes` set to
+(`--strips-no-refine` to skip) by `sfmtool.bench.refine_normals` with `method="grown_plane"` and `point_indexes` set to
 the points in that reconstruction's column
 ([core/bench/refine-normals.md](../../core/bench/refine-normals.md) § "Python binding"). The
 run reads each point's patch frame and keypoints, so a `sift_files` reconstruction is converted

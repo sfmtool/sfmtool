@@ -79,18 +79,19 @@ from ..xform._arg_parser import (
     flag_value="",
     multiple=True,
     help=(
-        "Turn each finite point's patch to its grown-plane normal: one plane "
-        "fitted to the photographs the point is seen in. 'method=pairwise_flow' "
-        "turns it to its pairwise-flow normal instead, fitted to the optical "
-        "flow between pairs of its views, at its default settings; it costs "
-        "seconds of one thread per point against tens of milliseconds for the "
-        "grown plane. 'method=masked_plane' turns it to its masked-plane "
-        "normal: the grown-plane normal, then the plane fitted to only the "
-        "parts of a square three patch half-extents wide that lie on it, a "
-        "few tenths of a second per point; a point that already holds a "
-        "measured patch surface skips the grown-plane normal and continues "
-        "from its own frame. 'method=grown_plane' is the "
-        "default. A "
+        "Turn each finite point's patch to its masked-plane normal: the "
+        "grown-plane normal, one plane fitted to the photographs the point is "
+        "seen in, then the plane fitted to only the parts of a square three "
+        "patch half-extents wide that lie on it, a few tenths of a second of "
+        "one thread per point; a point that already holds a measured patch "
+        "surface skips the grown-plane normal and continues from its own "
+        "frame, and in a reconstruction that holds patch surfaces each turned "
+        "point gets the patch surface it measures. 'method=masked_plane' is "
+        "the default. 'method=grown_plane' turns it to its grown-plane normal "
+        "alone, tens of milliseconds per point. 'method=pairwise_flow' turns "
+        "it to its pairwise-flow normal, fitted to the optical flow between "
+        "pairs of its views, seconds of one thread per point. Each step runs "
+        "at its default settings. A "
         "turned point's bitmap is rendered again where the reconstruction "
         "stores bitmaps (--add-patch-bitmaps adds them), and its observations "
         "are read again. Moves no point and no keypoint. Requires an "
@@ -168,8 +169,9 @@ from ..xform._arg_parser import (
     multiple=True,
     help=(
         "Give every point an unmeasured patch surface, at the stored bitmaps' "
-        "resolution or 24 without them, so a later --refine-normals "
-        "method=masked_plane stores each surface it measures. Requires patch "
+        "resolution or 24 without them, so a later --refine-normals, whose "
+        "default masked-plane normal measures them, stores each surface it "
+        "measures. Requires patch "
         "frames (convert first with --to-embedded-patches); refused on a "
         "reconstruction that already holds patch surfaces. Reads no files."
     ),
@@ -452,7 +454,7 @@ def xform(ctx, input_path, output_path, **kwargs):
     \b
     Optimization:
       --bundle-adjust [PARAMS]            Apply bundle adjustment (cameras=, cross=, principal_point=, image_*=, scanlines=)
-      --refine-normals [method=NAME]      Turn each patch to its grown-plane, pairwise-flow or masked-plane normal (reads source images)
+      --refine-normals [method=NAME]      Turn each patch to its masked-plane, grown-plane or pairwise-flow normal (reads source images)
       --refine-keypoints [PARAMS]         Refine per-observation keypoints to sub-pixel (reads source images)
       --localize-keypoints [PARAMS]       Cross-view keypoint search; drops non-registering views (reads source images)
 
@@ -540,8 +542,8 @@ def xform(ctx, input_path, output_path, **kwargs):
         sfm xform in.sfmr out.sfmr --refine-normals method=pairwise_flow
 
     \b
-        # Refine normals with the masked-plane normal
-        sfm xform in.sfmr out.sfmr --refine-normals method=masked_plane
+        # Refine normals with the grown-plane normal alone (tens of milliseconds per point)
+        sfm xform in.sfmr out.sfmr --refine-normals method=grown_plane
 
     \b
         # Search keypoints into the photometric basin (drops non-registering

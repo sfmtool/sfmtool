@@ -176,7 +176,7 @@ reconstruction's point count is an error.
   than the embedded-patch default of 15), then **only the listed finite
   points** are turned to their
   grown-plane normals by `sfmtool.bench.refine_normals(recon, images,
-  point_indexes=...)`
+  method="grown_plane", point_indexes=...)`
   ([core/bench/refine-normals.md](../../core/bench/refine-normals.md) §
   "Python binding"), on its default settings. It prints `--strips: turned T of
   N normals, mean agreement A`, with `A` the report's `mean_agreement` (`n/a`

@@ -54,7 +54,8 @@ def two_points(tmp_path):
 
 def test_convert_then_masked_plane_stores_a_measured_surface(two_points):
     """``--add-patch-bitmaps resolution=16 --to-patch-surfaces
-    --refine-normals method=masked_plane`` in one command: the finite point is
+    --refine-normals`` in one command, the refinement's default step being the
+    masked-plane normal: the finite point is
     measured, the point at infinity stays unmeasured, and the output
     verifies. ``--drop-patch-surfaces`` then discards the surfaces, saying how
     many were measured, and renders the measured point again on its flat
@@ -73,7 +74,6 @@ def test_convert_then_masked_plane_stores_a_measured_surface(two_points):
             "resolution=16",
             "--to-patch-surfaces",
             "--refine-normals",
-            "method=masked_plane",
         ],
     )
     assert result.exit_code == 0, result.output

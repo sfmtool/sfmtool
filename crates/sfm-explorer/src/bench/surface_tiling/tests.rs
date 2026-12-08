@@ -381,8 +381,8 @@ fn a_move_runs_fit_normal_fit_search_normal_fit_and_commit_in_order() {
     assert_eq!(
         rows(&state)[1].2,
         format!(
-            "Surface tiling {label} after the move: Fit, Pairwise Flow Normal, Fit, \
-             Find matches by geometry, Pairwise Flow Normal, Fit, Commit"
+            "Surface tiling {label} after the move: Fit, Masked Plane Normal, Fit, \
+             Find matches by geometry, Masked Plane Normal, Fit, Commit"
         )
     );
     let started = run_sequence(&mut state);
@@ -396,7 +396,7 @@ fn a_move_runs_fit_normal_fit_search_normal_fit_and_commit_in_order() {
     );
     // Each step wrote the row it writes when its button is pressed, in the
     // sequence's order, and the last is the commit's edit row. The normal
-    // steps are Pairwise Flow Normal, whose row carries no piece count.
+    // steps are Masked Plane Normal, whose row carries no piece count.
     let find = |from: usize, kind: Kind, prefix: &str| {
         logged[from..]
             .iter()
@@ -406,7 +406,7 @@ fn a_move_runs_fit_normal_fit_search_normal_fit_and_commit_in_order() {
     };
     let fit = format!("Fitted {label}");
     let search = format!("{label}: Geometry search from observation");
-    let normal = format!("Pairwise-flow normal of {label}");
+    let normal = format!("Masked-plane normal of {label}");
     let first = find(0, Kind::Bench, &fit);
     let turned = find(first + 1, Kind::Bench, &normal);
     let second = find(turned + 1, Kind::Bench, &fit);
@@ -496,7 +496,7 @@ fn a_second_move_starts_the_sequence_again_from_the_first_fit() {
     state.finish_background_tasks();
     assert_eq!(
         state.surface_tiling.as_ref().map(|s| s.step()),
-        Some(TilingStep::PairwiseFlowNormal)
+        Some(TilingStep::MaskedPlaneNormal)
     );
 
     state.start_surface_tiling(id, &label);
@@ -534,8 +534,8 @@ fn the_search_starts_from_the_row_the_fit_rendered_the_patch_from() {
 fn a_second_move_of_a_duplicate_replaces_the_point_its_first_wrote() {
     let (mut state, id) = state();
     let label = put_on_bench(&mut state, id);
-    // Two rows `in`, the fewest a commit takes, so each Pairwise Flow Normal
-    // reads one pair in one round rather than three pairs in three.
+    // Two rows `in`, the fewest a commit takes, so each Masked Plane Normal
+    // reads two views rather than three.
     state
         .set_bench_verdict(id, &label, 2, Verdict::Out)
         .expect("a verdict step");

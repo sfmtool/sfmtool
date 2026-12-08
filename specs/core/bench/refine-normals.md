@@ -2,21 +2,22 @@
 
 `bench::refine_normals` does to every finite point of a reconstruction, or to
 the finite points of a list, what the bench does to one point when a person
-puts it on the bench, presses *Grown Plane Normal* and presses *Commit*, with
+puts it on the bench, presses *Masked Plane Normal* and presses *Commit*, with
 every observation kept: one plane is fitted to the photographs the point is
-seen in, the point's patch is turned about its centre to face along that
-plane's normal, the stored bitmap is rendered again from the reference
-observation and each observation's readings are taken again. The point's
-centre does not move and no keypoint moves. It returns a new reconstruction
-holding the answers, with every point at the index it had, and a report with
-one status per point and, for each point turned, how well its views agree at
-the plane. It moves no camera and no lens, and leaves points at infinity and
-points not on the list as they are. An option runs the pairwise-flow normal
-or the masked-plane normal as the per-point step instead (§ "Choosing the
-step"); in a reconstruction that holds patch surfaces, the masked-plane
-normal also measures each turned point's patch surface, which the point then
-holds, while the other two measure none and leave a measured point they
-answer for unmeasured, its patch the flat square of its frame.
+seen in, then fitted again to only the parts of a wider square that lie on
+it, the point's patch is turned about its centre to face along that plane's
+normal, the stored bitmap is rendered again from the reference observation
+and each observation's readings are taken again. The point's centre does not
+move and no keypoint moves. It returns a new reconstruction holding the
+answers, with every point at the index it had, and a report with one status
+per point and, for each point turned, what the step found. It moves no camera
+and no lens, and leaves points at infinity and points not on the list as
+they are. An option runs the grown-plane normal or the pairwise-flow normal
+as the per-point step instead (§ "Choosing the step"); in a reconstruction
+that holds patch surfaces, the masked-plane normal also measures each turned
+point's patch surface, which the point then holds, while the other two
+measure none and leave a measured point they answer for unmeasured, its
+patch the flat square of its frame.
 
 It is what a reviewer wants when the patches of a reconstruction face the wrong
 way, for instance after a solve that stored each patch facing its cameras
@@ -25,16 +26,16 @@ reconstruction row's context menu
 ([`../../gui/edits/refine-all-normals.md`](../../gui/edits/refine-all-normals.md)),
 and Python calls it as `sfmtool.bench.refine_normals` (§ "Python binding").
 The commands that turn patch normals call that binding: `sfm xform
---refine-normals`, `inspect --strips`, `compare --strips` and each round of
-`sfm embed-patches`
+--refine-normals` at its default step, and `inspect --strips`, `compare
+--strips` and each round of `sfm embed-patches`
 ([`../../cli/reconstruction/embed-patches-command.md`](../../cli/reconstruction/embed-patches-command.md)
-§ "Behaviour Notes").
-The per-point step is the bench's `grown_plane_normal`
+§ "Behaviour Notes") with the grown-plane normal, which they name.
+The per-point step is the bench's `masked_plane_normal`
+([`masked-plane-normal.md`](masked-plane-normal.md)), or, where the options
+ask for it, `grown_plane_normal`
 ([`editable-track.md`](editable-track.md) § "Estimating the normal",
-specified in [`grown-plane-normal.md`](grown-plane-normal.md)), or, where the
-options ask for it, `pairwise_flow_normal`
-([`pairwise-flow-normal.md`](pairwise-flow-normal.md)) or
-`masked_plane_normal` ([`masked-plane-normal.md`](masked-plane-normal.md)),
+specified in [`grown-plane-normal.md`](grown-plane-normal.md)) or
+`pairwise_flow_normal` ([`pairwise-flow-normal.md`](pairwise-flow-normal.md)),
 and the run is built as [`refit-points.md`](refit-points.md)'s refit of every
 point is, sharing its preconditions and its writer.
 
@@ -48,16 +49,17 @@ and re-exported from `sfmtool_core::bench`.
 /// How a whole-reconstruction normal refinement runs.
 #[derive(Debug, Clone, Default)]
 pub struct RefineNormalsOptions {
-    /// The step each point gets, with its options; the grown plane by default.
+    /// The step each point gets, with its options; the masked plane by default.
     pub step: RefineNormalsStep,
     /// The points to refine; None, the default, refines every finite point.
     pub point_indexes: Option<Vec<u32>>,
 }
 
 pub enum RefineNormalsStep {
-    GrownPlane(GrownPlaneNormalOptions),     // the default, at its defaults
+    GrownPlane(GrownPlaneNormalOptions),
     PairwiseFlow(PairwiseFlowNormalOptions),
-    MaskedPlane(Box<MaskedPlaneNormalOptions>), // boxed: twice the others' size
+    // The default, at its defaults; boxed: twice the others' size.
+    MaskedPlane(Box<MaskedPlaneNormalOptions>),
 }
 
 impl RefineNormalsStep {
@@ -157,9 +159,8 @@ refit, it takes a list of the points to refine (below).
   is an enum, `RefineNormalsStep`, each variant carrying the options of the
   step it names, so a run carries only the settings of the step it runs and
   no setting of the other step can be set and then ignored. The default is
-  the grown plane at its defaults, which is what Track View's *Grown Plane
-  Normal* runs, so a caller that does not choose gets what it got before the
-  choice existed. The options are checked once, up front
+  the masked plane at its defaults, which is what Track View's *Masked Plane
+  Normal* runs on a track with no per-cell state. The options are checked once, up front
   (`RefineNormalsStep::check`, the step's own check), so a setting the step
   does not take refuses the run as `BadOption`, carrying the step's
   `NormalError`, rather than every point.
@@ -220,27 +221,10 @@ println!(
 
 ### Choosing the step
 
-`RefineNormalsOptions::step` is `RefineNormalsStep::GrownPlane` by default.
-`RefineNormalsStep::PairwiseFlow` runs `pairwise_flow_normal` on each point
-instead, with the options it carries; the rest of the run is the same: the
-track, the record, the skip of points at infinity, the constraints, the
-write, the stages and the cancellation. The pairwise-flow normal costs far
-more per point, a dense optical flow per pair of views per round: a median
-of 1.3 s of one thread per point on kerry_park and 4.4 s on dino_dog_toy
-([`pairwise-flow-normal.md`](pairwise-flow-normal.md) § "Implementation
-notes"), against 6 to 8 ms per observation for the grown plane (§ "Run
-time"). The viewer's *Refine All Normals* submenu offers these two steps at their
-default options, as its *Grown Plane* and *Pairwise Flow* entries and the
-wire's `method`
-([`../../gui/edits/refine-all-normals.md`](../../gui/edits/refine-all-normals.md));
-`sfm xform --refine-normals` runs the grown plane, and
-`--refine-normals method=pairwise_flow` the pairwise-flow normal at its
-default options
-([`../../cli/reconstruction/xform/refine-normals-command.md`](../../cli/reconstruction/xform/refine-normals-command.md)).
-
-`RefineNormalsStep::MaskedPlane` runs `masked_plane_normal` on each point,
-with the options it carries, the grown-plane normal and then the masked fit
-over a square three patch half-extents wide. Each point starts with no
+`RefineNormalsOptions::step` is `RefineNormalsStep::MaskedPlane` by default,
+at `MaskedPlaneNormalOptions::default()`. It runs `masked_plane_normal` on
+each point, with the options it carries, the grown-plane normal and then the
+masked fit over a square three patch half-extents wide. Each point starts with no
 per-cell state: `MaskedPlaneNormalOptions::warm_start` is not read, since a
 state belongs to one patch and no point's step reads another's. A point that
 holds a measured patch surface, which the reconstruction states in the
@@ -254,8 +238,9 @@ point is several times the grown plane's and about a tenth of the
 pairwise-flow normal's
 ([`masked-plane-normal.md`](masked-plane-normal.md) § "Implementation
 notes"). The viewer's submenu offers it as *Masked Plane*, the wire as
-`method` `masked_plane`, and `sfm xform` as `--refine-normals
-method=masked_plane`, each at its default options. Patch surfaces are a mode
+`method` `masked_plane`, its default, and `sfm xform` as a bare
+`--refine-normals` or `--refine-normals method=masked_plane`, each at its
+default options. Patch surfaces are a mode
 of the value: where the value holds them, for each point it turns it also
 measures the patch surface its plane ends on, reading the plane once more
 against every view, and turns the patch to that surface's normal at its
@@ -267,6 +252,24 @@ reading adds one round of renders over every view of the point to its cost.
 Where the value holds no patch surface, it measures none and adds none: each
 point is turned to the masked fit's answer and written as the bench's Masked
 Plane Normal and Commit write it.
+
+`RefineNormalsStep::GrownPlane` runs `grown_plane_normal` on each point
+instead, and `RefineNormalsStep::PairwiseFlow` runs `pairwise_flow_normal`,
+each with the options it carries; the rest of the run is the same: the
+track, the record, the skip of points at infinity, the constraints, the
+write, the stages and the cancellation. The grown plane is the cheapest, 6 to
+8 ms of one thread per observation (§ "Run time"). The pairwise-flow normal
+costs far more per point, a dense optical flow per pair of views per round: a
+median of 1.3 s of one thread per point on kerry_park and 4.4 s on
+dino_dog_toy ([`pairwise-flow-normal.md`](pairwise-flow-normal.md) §
+"Implementation notes"). The viewer's *Refine All Normals* submenu offers
+these two steps at their default options, as its *Grown Plane* and *Pairwise
+Flow* entries and the wire's `method`
+([`../../gui/edits/refine-all-normals.md`](../../gui/edits/refine-all-normals.md));
+`sfm xform --refine-normals method=grown_plane` runs the grown plane, and
+`--refine-normals method=pairwise_flow` the pairwise-flow normal at its
+default options
+([`../../cli/reconstruction/xform/refine-normals-command.md`](../../cli/reconstruction/xform/refine-normals-command.md)).
 
 The grown-plane and pairwise-flow normals measure no patch surface. In a
 value that holds patch surfaces, a measured point either step answers for,
@@ -392,24 +395,25 @@ the list past the last point; `Cancelled` says the run was asked to stop.
 ## What one point's refinement is
 
 For each point the run does what the bench does when the point is put on the
-bench, *Grown Plane Normal* is pressed and *Commit* is pressed, and nothing
-else. With the pairwise-flow normal as the step, step 2 is
-`pairwise_flow_normal` instead, which also turns the patch about its centre,
-renders the bitmap again and reads the track back, writing no keypoint
-([`pairwise-flow-normal.md`](pairwise-flow-normal.md)); with the
-masked-plane normal it is `masked_plane_normal`, which does the same
-([`masked-plane-normal.md`](masked-plane-normal.md)), or, in a value that
-holds patch surfaces, the masked-plane normal measuring the point's patch
-surface, which does the same at the normal of that surface at the centre and
-hands back the surface's rows
-([`masked-plane-normal.md`](masked-plane-normal.md) § "The measured patch
-surface"):
+bench, the step's entry (*Masked Plane Normal* by default) is pressed and
+*Commit* is pressed, and nothing else. Step 2 below is written for the
+grown-plane normal. With the masked-plane normal, the default, step 2 is
+`masked_plane_normal`, which runs `grown_plane_normal` as its first stage and
+then the masked fit, and ends as `grown_plane_normal` does: it turns the
+patch about its centre, renders the bitmap again and reads the track back,
+writing no keypoint ([`masked-plane-normal.md`](masked-plane-normal.md)), or,
+in a value that holds patch surfaces, it measures the point's patch surface,
+does the same at the normal of that surface at the centre and hands back the
+surface's rows ([`masked-plane-normal.md`](masked-plane-normal.md) § "The
+measured patch surface"). With the pairwise-flow normal it is
+`pairwise_flow_normal`, which also ends that way
+([`pairwise-flow-normal.md`](pairwise-flow-normal.md)):
 
 1. **The track.** `bench::track_of_point` builds the point's track-stage
    `EditableTrack` as for the refit: its own patch frame, bitmap, colour,
    keypoints and stored readings, its stored reference observation as the
    track's reference, and every observation `in` and pinned.
-2. **The step.** `grown_plane_normal` with the run's options
+2. **The step.** With the grown plane, `grown_plane_normal` with the run's options
    ([`editable-track.md`](editable-track.md) § "Estimating the normal"). It
    fits one plane through the patch's centre to the photographs, view by view,
    and when a view joined and the turn is not large on weak evidence it turns
@@ -605,6 +609,13 @@ capture of 250 000 observations would take on the order of two minutes on this
 machine, on top of decoding its photographs; that figure is an extrapolation,
 since no checked-in reconstruction that size carries embedded patches.
 
+The masked-plane normal, the default step, was measured later, through the
+Python binding in a release build on a 32-thread machine, on the seoul_bull
+ground truth (v01) with its photographs decoded once: 5.8 s for the whole run
+against 1.4 s for the grown plane with the turned support, each the median
+of three alternating runs; with a one-thread rayon pool over every eighth
+point (32 finite points), 0.17 s per point against 0.045 s.
+
 ## Python binding
 
 `sfmtool.bench.refine_normals(recon, images, *, point_indexes=None,
@@ -644,8 +655,8 @@ or every point, those at infinity included. The run goes through
 `progress::run` with `Watch::Polled`, so the handlers run every 50 ms with or
 without a `Progress`.
 
-`method` names the step: `"grown_plane"` (the default), `"pairwise_flow"` or
-`"masked_plane"`, the `kind` each step's report gives its estimate. With
+`method` names the step: `"masked_plane"` (the default), `"grown_plane"` or
+`"pairwise_flow"`, the `kind` each step's report gives its estimate. With
 `"pairwise_flow"` the step's settings are `sfmtool.bench.pairwise_flow_normal`'s
 keyword arguments, the `flow_` ones included and `gpu_min_pixels` not taken
 ([`pairwise-flow-normal.md`](pairwise-flow-normal.md) § "Python binding"),
@@ -658,7 +669,7 @@ is refused.
 A keyword only the other step takes is refused with `ValueError` naming it,
 rather than ignored, and so is an unknown `method`, with a message that lists
 the methods. `sfmtool.bench.REFINE_NORMALS_METHODS` is the tuple of the
-methods the binding takes, `("grown_plane", "pairwise_flow", "masked_plane")`, the default
+methods the binding takes, `("masked_plane", "grown_plane", "pairwise_flow")`, the default
 first, built from the same constants its parse of `method` matches, so a
 caller such as `sfm xform` can refuse another name before it loads anything
 without keeping a list of its own.
@@ -691,8 +702,10 @@ sentence. There is no point map, since no index moves.
 
 [`bench/tests/refine_normals.rs`](../../../crates/sfmtool-core/src/bench/tests/refine_normals.rs),
 on the grown plane normal's synthetic textured plane seen from six views out to
-50 degrees:
+50 degrees, with the grown plane as the step unless a test names another:
 
+- **The default options** are the masked-plane normal at
+  `MaskedPlaneNormalOptions::default()` over every finite point.
 - **A refinement of one point equals the bench's**: three points whose patches
   start 25 degrees off the plane are each turned to within 2 degrees of it,
   their centres unchanged bit for bit, and each record written agrees with the
@@ -780,7 +793,8 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   and that it is the joined views' alone under `WeakTurn`.
 
 [`tests/rust_bindings/bench/test_refine_normals_rust_bindings.py`](../../../tests/rust_bindings/bench/test_refine_normals_rust_bindings.py)
-checks the binding on the seoul_bull ground truth. On every eighth point, a
+checks the binding on the seoul_bull ground truth, with
+`method="grown_plane"` unless a test names another method or none. On every eighth point, a
 sample with turned, low-confidence, no-view-joined and at-infinity points: no
 position, keypoint or index moves, only the rewritten points' normals change,
 and the input is unchanged; the report's statuses and counts; each turned
@@ -794,15 +808,17 @@ pairwise-flow run over every point stops it within seconds, before every
 point is counted, and raises what the test's own handler raised; and `method="pairwise_flow"` on seoul_bull v02, where
 point 2 is turned with the step's numbers and, with the bar on the mean
 viewing direction lowered to 20 degrees, about half its normal's angle from
-that direction, is `"unstable"` and keeps its normal; `method="masked_plane"`
+that direction, is `"unstable"` and keeps its normal; no method, the
+default masked-plane normal,
 on the same point, turned with the masked fit's numbers, no surface measured
 or added, and no other point touched, and on the same file given patch
-surfaces, with a measured patch surface, which the returned value holds and a
+surfaces, with a measured patch surface from `method="masked_plane"`, which the returned value holds and a
 saved file of it verifies, and which the grown plane run on that value then
 discards, leaving the point unmeasured with every code 0; a flow keyword
 reaching the step (a flow patch wider than every crop makes point 2
 `"undetermined"`), every keyword of the step taken, and an unknown method, a
-keyword of the other step and the step's own refusals raised as `ValueError`.
+keyword of the other step and the step's own refusals raised as `ValueError`;
+`REFINE_NORMALS_METHODS` lists the masked plane first.
 
 ## Non-goals
 
@@ -810,6 +826,6 @@ keyword of the other step and the step's own refusals raised as `ValueError`.
   the cameras are the input; moving the points is
   [`refit-points.md`](refit-points.md)'s refit.
 - **Changing which observations a point has.** Every verdict is pinned `in`.
-- **Choosing among every normal step.** The run uses the grown-plane normal
-  or the pairwise-flow normal; the finite-difference and grid-plane normals
+- **Choosing among every normal step.** The run uses the masked-plane, the
+  grown-plane or the pairwise-flow normal; the finite-difference and grid-plane normals
   are per-track bench steps.

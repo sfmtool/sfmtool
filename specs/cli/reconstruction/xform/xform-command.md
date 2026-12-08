@@ -752,20 +752,22 @@ patch frames carried through unchanged — note that the patch `(u, v)` frames a
 *not* re-fit to the adjusted geometry, so re-run `sfm embed-patches` (or
 `--refine-normals`) afterward if the poses/points moved materially.
 
-#### `--refine-normals [method=grown_plane|pairwise_flow|masked_plane]`
+#### `--refine-normals [method=masked_plane|grown_plane|pairwise_flow]`
 
-Turns each finite point's patch to its grown-plane normal, one plane fitted to
-the photographs the point is seen in, as the viewer's *Refine All Normals ▸
-Grown Plane* does, leaving the point count, positions, keypoints, poses and cameras
-unchanged. `method=pairwise_flow` turns it to its pairwise-flow normal instead,
-fitted to the optical flow between pairs of the point's views, as *Refine All
-Normals ▸ Pairwise Flow* does; it costs seconds of one thread per point against
-tens of milliseconds for the grown plane. `method=masked_plane` turns it to
-its masked-plane normal, the grown-plane normal followed by the plane fitted to
-only the parts of a square three patch half-extents wide that lie on it, as
-*Refine All Normals ▸ Masked Plane* does, a few tenths of a second per point;
-a point that already holds a measured patch surface skips the grown-plane
-normal and continues from its own frame, whatever produced that surface.
+Turns each finite point's patch to its masked-plane normal, the grown-plane
+normal (one plane fitted to the photographs the point is seen in) followed by
+the plane fitted to only the parts of a square three patch half-extents wide
+that lie on it, as the viewer's *Refine All Normals ▸ Masked Plane* does, a
+few tenths of a second of one thread per point, leaving the point count,
+positions, keypoints, poses and cameras unchanged; a point that already holds
+a measured patch surface skips the grown-plane normal and continues from its
+own frame, whatever produced that surface, and in a reconstruction that holds
+patch surfaces each turned point gets the patch surface it measures.
+`method=grown_plane` turns it to its grown-plane normal alone, as *Refine All
+Normals ▸ Grown Plane* does, tens of milliseconds per point.
+`method=pairwise_flow` turns it to its pairwise-flow normal, fitted to the
+optical flow between pairs of the point's views, as *Refine All Normals ▸
+Pairwise Flow* does, seconds of one thread per point.
 It reads the workspace's photographs
 (§ "Photographs"), so those must still be present where the reconstruction was
 created. A turned point gets a new normal,
@@ -786,8 +788,8 @@ and prints.
 --refine-normals
 --to-embedded-patches --refine-normals
 --to-embedded-patches --add-patch-bitmaps --refine-normals
+--refine-normals method=grown_plane
 --refine-normals method=pairwise_flow
---refine-normals method=masked_plane
 ```
 
 #### `--refine-keypoints [<params>]`
@@ -898,7 +900,8 @@ the size `sfm embed-patches` and the viewer's conversion use, for the reasons in
 #### `--to-patch-surfaces`
 
 Converts a reconstruction to patch surfaces, the mode in which
-`--refine-normals method=masked_plane` stores each patch surface it measures
+`--refine-normals`, whose default step is the masked-plane normal, stores
+each patch surface it measures
 ([refine-normals-command.md](refine-normals-command.md),
 [masked-plane-normal.md § The measured patch surface](../../../core/bench/masked-plane-normal.md#the-measured-patch-surface)).
 Every point gets an unmeasured patch surface: each texel of its patch square
@@ -920,8 +923,8 @@ patch surfaces, as `--to-embedded-patches` refuses one that already holds
 embedded patches. The two chain in one command:
 
 ```bash
-sfm xform in.sfmr out.sfmr --to-patch-surfaces --refine-normals method=masked_plane
-sfm xform in.sfmr out.sfmr --to-embedded-patches --to-patch-surfaces --refine-normals method=masked_plane
+sfm xform in.sfmr out.sfmr --to-patch-surfaces --refine-normals
+sfm xform in.sfmr out.sfmr --to-embedded-patches --to-patch-surfaces --refine-normals
 ```
 
 `sfm inspect` reports the mode on its `Patch surfaces` line

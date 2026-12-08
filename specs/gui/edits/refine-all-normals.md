@@ -43,9 +43,9 @@ Normals ▸`, a submenu of three entries, one per normal step:
 
 | Entry | Step | Wire `method` |
 |---|---|---|
-| `Grown Plane` | the grown-plane normal, as Track View's *Grown Plane Normal* runs it | `grown_plane` (the default) |
+| `Grown Plane` | the grown-plane normal, as Track View's *Grown Plane Normal* runs it | `grown_plane` |
 | `Pairwise Flow` | the pairwise-flow normal, as Track View's *Pairwise Flow Normal* runs it | `pairwise_flow` |
-| `Masked Plane` | the masked-plane normal, as Track View's *Masked Plane Normal* runs it, each point with no per-cell state | `masked_plane` |
+| `Masked Plane` | the masked-plane normal, as Track View's *Masked Plane Normal* runs it, each point with no per-cell state | `masked_plane` (the default) |
 
 Each entry is named as Track View names its step, less the *Normal* the
 submenu already says, and runs that step at its default options, the ones
@@ -135,7 +135,7 @@ entry. A reconstruction whose points are all at infinity is not refused: the
 run skips every point and says so.
 
 Over MCP the same action is `refine_all_normals`, whose `method` names the
-step (`grown_plane` by default, `pairwise_flow` or `masked_plane`), which defers to the worker
+step (`masked_plane` by default, `grown_plane` or `pairwise_flow`), which defers to the worker
 and comes back with the version.
 
 ---
@@ -325,11 +325,12 @@ over Refit All Points' fixture, and beside the other entries' tests.
 - **The operation is cancellable**, held to its claim by the test that cancels
   every operation declaring so
   ([`background/tests.rs`](../../../crates/sfm-explorer/src/background/tests.rs)).
-- **The wire**: `refine_all_normals` defers to the worker under the operation's
-  name and comes back with the version, and is refused at once on a node with
-  no patch frames; its `method` parses to the grown-plane step when absent or
-  `grown_plane`, to the pairwise-flow step for `pairwise_flow` and to the
-  masked-plane step for `masked_plane`, and a
+- **The wire**: `refine_all_normals` with no `method` defers to the worker
+  under the operation's name and comes back with the version labelled `… with
+  the masked-plane normal`, and is refused at once on a node with
+  no patch frames; its `method` parses to the masked-plane step when absent or
+  `masked_plane`, to the grown-plane step for `grown_plane` and to the
+  pairwise-flow step for `pairwise_flow`, and a
   `method` it does not take is refused at the parse
   ([`mcp/tests/edit.rs`](../../../crates/sfm-explorer/src/mcp/tests/edit.rs)).
 

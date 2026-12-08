@@ -232,7 +232,7 @@ def test_refine_normals_keeps_stored_references():
     moved = (stored >= 0) & (stored != picked)
     recon = with_bitmaps.clone_with_changes(reference_observations=stored)
 
-    out = RefineNormalsTransform().apply(recon)
+    out = RefineNormalsTransform("grown_plane").apply(recon)
     refs = np.asarray(out.reference_observations)
     np.testing.assert_array_equal(refs[stored >= 0], stored[stored >= 0])
     # A point the run did not rewrite keeps its normal and every other column

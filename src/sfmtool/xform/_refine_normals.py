@@ -3,8 +3,8 @@
 
 """Normal refinement as an ``sfm xform`` operation.
 
-``RefineNormalsTransform`` turns each finite point's patch to its grown-plane
-normal, or to its pairwise-flow or masked-plane normal, through
+``RefineNormalsTransform`` turns each finite point's patch to its masked-plane
+normal, or to its grown-plane or pairwise-flow normal, through
 ``sfmtool.bench.refine_normals``, reading the workspace's source images. It
 removes no point and moves no centre and no keypoint. See
 ``specs/cli/reconstruction/xform/refine-normals-command.md`` and
@@ -19,11 +19,11 @@ from .._sfmtool.reconstruction import SfmrReconstruction
 
 
 class RefineNormalsTransform:
-    """Turn every finite point's patch to its grown-plane normal, or another step's.
+    """Turn every finite point's patch to its masked-plane normal, or another step's.
 
-    Each point is put through the bench's *Grown Plane Normal* (or, with
-    ``method="pairwise_flow"``, the pairwise-flow normal, and with
-    ``method="masked_plane"``, the masked-plane normal) and *Commit* with
+    Each point is put through the bench's *Masked Plane Normal* (or, with
+    ``method="grown_plane"``, the grown-plane normal, and with
+    ``method="pairwise_flow"``, the pairwise-flow normal) and *Commit* with
     every observation kept (``sfmtool.bench.refine_normals`` with that
     ``method`` and the step's default settings), so a turned point gets a new
     normal, patch frame, colour and readings, and a new bitmap where the
@@ -38,7 +38,7 @@ class RefineNormalsTransform:
     # `apply_transforms` passes these steps the run's photograph cache.
     reads_photographs = True
 
-    def __init__(self, method: str = "grown_plane"):
+    def __init__(self, method: str = "masked_plane"):
         if method not in REFINE_NORMALS_METHODS:
             raise ValueError(
                 f"method must be one of {REFINE_NORMALS_METHODS}, got {method!r}"
