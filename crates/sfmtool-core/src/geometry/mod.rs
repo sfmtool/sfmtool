@@ -32,6 +32,10 @@ pub(crate) mod simd;
 pub mod translation_averaging;
 pub mod viewing_angle;
 
+pub use absolute_pose::{
+    estimate_and_refine_absolute_pose, AbsolutePoseResection, EstimateAndRefineError,
+    EstimateAndRefineOptions,
+};
 pub use batch_resection::{resect_images_batch, BatchResection, ResectOptions};
 pub use bundle_adjust::{
     bundle_adjust, BaCameras, BaInputError, BaSchedule, BundleAdjustment, CameraRelease,

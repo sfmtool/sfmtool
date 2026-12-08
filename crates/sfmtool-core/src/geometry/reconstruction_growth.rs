@@ -43,7 +43,9 @@ use std::collections::BTreeSet;
 use nalgebra::{Point3, Quaternion, UnitQuaternion, Vector3};
 
 use crate::features::cluster_match::covisibility::ClusterCovisibility;
-use crate::geometry::absolute_pose::{estimate_absolute_pose, AbsolutePoseOptions};
+use crate::geometry::absolute_pose::{
+    estimate_absolute_pose, AbsolutePoseOptions, AbsolutePoseResection, EstimateAndRefineOptions,
+};
 use crate::geometry::bundle_adjust::{
     bundle_adjust, BaCameras, BaSchedule, FreePointPolicy, DEFAULT_PROTECTED_LOSS_SCALE,
     DEFAULT_SCHEDULE,
@@ -78,8 +80,8 @@ const BA_MIN_OBS: usize = 12;
 /// via the camera's mean focal length.
 const P3P_MAX_ERROR_PX: f64 = 4.0;
 /// A growth P3P consensus below this falls through to the neighbour-init
-/// fallback.
-const P3P_MIN_CONSENSUS_GROW: usize = 12;
+/// fallback; the default `min_consensus` of [`EstimateAndRefineOptions`].
+pub(crate) const P3P_MIN_CONSENSUS_GROW: usize = 12;
 /// Trim rounds for the pose-only refinement polish.
 const REFINE_TRIM_ROUNDS: usize = 5;
 /// Fraction of observations retained per trim round.
@@ -231,38 +233,22 @@ fn inlier_fraction_of(
 /// pixels, world points, and unit bearings.
 type Gathered = (Vec<usize>, Vec<[f64; 2]>, Vec<[f64; 3]>, Vec<Vector3<f64>>);
 
-/// One image's estimate-then-refine resection ladder.
-pub(crate) struct ResectOutcome {
-    pub(crate) rotation: UnitQuaternion<f64>,
-    pub(crate) translation: Vector3<f64>,
-    /// All-observation inlier fraction at [`INLIER_PX`] over the supplied
-    /// correspondences.
-    pub(crate) inlier_fraction: f64,
-    /// Indexes (into the supplied correspondence list) of the P3P consensus,
-    /// when the minimal path won.
-    pub(crate) consensus: Option<Vec<usize>>,
-}
-
-/// Resect one image against known structure: RANSAC P3P over the 2D-3D
-/// candidates polished by trimmed pose-only refinement on the consensus
-/// subset; when the minimal estimate fails (or its consensus is below
-/// `min_consensus`), trimmed refinement from each `init_poses` entry, best
-/// all-observation inlier fraction wins (stopping at the first init clearing
-/// [`FALLBACK_EARLY_INLIER`]). `None` when both paths are unavailable.
-#[allow(clippy::too_many_arguments)]
+/// Resect one image against known structure: the ladder behind
+/// [`estimate_and_refine_absolute_pose`](crate::geometry::absolute_pose::estimate_and_refine_absolute_pose),
+/// which documents it, taking the observations' bearings from the caller
+/// (growth converts every observation once) and validating nothing.
 pub(crate) fn resect_one(
     cam: &CameraIntrinsics,
     uv: &[[f64; 2]],
     world: &[[f64; 3]],
     bearings: &[Vector3<f64>],
-    min_consensus: usize,
-    seed: u64,
     init_poses: &[(UnitQuaternion<f64>, Vector3<f64>)],
-) -> Option<ResectOutcome> {
+    options: &EstimateAndRefineOptions,
+) -> Option<AbsolutePoseResection> {
     if uv.len() >= 3 {
         let opts = AbsolutePoseOptions {
             max_angular_error: angular_threshold(cam),
-            seed,
+            seed: options.seed,
             ..Default::default()
         };
         let points: Vec<Point3<f64>> = world
@@ -271,25 +257,38 @@ pub(crate) fn resect_one(
             .collect();
         if let Some(est) = estimate_absolute_pose(bearings, &points, &opts) {
             let rows: Vec<usize> = (0..uv.len()).filter(|&k| est.inliers[k]).collect();
-            if rows.len() >= min_consensus {
+            if rows.len() >= options.min_consensus {
                 // Polish on the consensus subset only (mostly inliers), then
                 // score against ALL supplied observations so the gate stays
                 // coherent with the fallback path and the median-based bar.
-                let uv_c: Vec<[f64; 2]> = rows.iter().map(|&k| uv[k]).collect();
-                let world_c: Vec<[f64; 3]> = rows.iter().map(|&k| world[k]).collect();
-                let refined = refine_absolute_pose(
-                    cam,
-                    &uv_c,
-                    &world_c,
-                    &est.rotation,
-                    &est.translation,
-                    REFINE_TRIM_ROUNDS,
-                    REFINE_KEEP_FRACTION,
-                    INLIER_PX,
-                );
+                let refined = if options.refine_on_consensus {
+                    let uv_c: Vec<[f64; 2]> = rows.iter().map(|&k| uv[k]).collect();
+                    let world_c: Vec<[f64; 3]> = rows.iter().map(|&k| world[k]).collect();
+                    refine_absolute_pose(
+                        cam,
+                        &uv_c,
+                        &world_c,
+                        &est.rotation,
+                        &est.translation,
+                        REFINE_TRIM_ROUNDS,
+                        REFINE_KEEP_FRACTION,
+                        INLIER_PX,
+                    )
+                } else {
+                    refine_absolute_pose(
+                        cam,
+                        uv,
+                        world,
+                        &est.rotation,
+                        &est.translation,
+                        REFINE_TRIM_ROUNDS,
+                        REFINE_KEEP_FRACTION,
+                        INLIER_PX,
+                    )
+                };
                 let inl =
                     inlier_fraction_of(cam, &refined.rotation, &refined.translation, world, uv);
-                return Some(ResectOutcome {
+                return Some(AbsolutePoseResection {
                     rotation: refined.rotation,
                     translation: refined.translation,
                     inlier_fraction: inl,
@@ -299,7 +298,7 @@ pub(crate) fn resect_one(
         }
     }
 
-    let mut best: Option<ResectOutcome> = None;
+    let mut best: Option<AbsolutePoseResection> = None;
     for (r0, t0) in init_poses {
         let refined = refine_absolute_pose(
             cam,
@@ -313,7 +312,7 @@ pub(crate) fn resect_one(
         );
         let inl = refined.inlier_fraction;
         if best.as_ref().is_none_or(|b| inl > b.inlier_fraction) {
-            best = Some(ResectOutcome {
+            best = Some(AbsolutePoseResection {
                 rotation: refined.rotation,
                 translation: refined.translation,
                 inlier_fraction: inl,
@@ -1071,9 +1070,11 @@ fn force_accept(inp: &GrowInputs, st: &mut GrowState, j: usize) {
         &uv_j,
         &world_j,
         &brs_j,
-        P3P_MIN_CONSENSUS_GROW,
-        options.seed,
         &inits,
+        &EstimateAndRefineOptions {
+            seed: options.seed,
+            ..Default::default()
+        },
     ) else {
         return;
     };
@@ -1202,9 +1203,11 @@ fn register_candidate(inp: &GrowInputs, st: &mut GrowState, i: usize, ba_every: 
         &uv_i,
         &world_i,
         &brs_i,
-        P3P_MIN_CONSENSUS_GROW,
-        options.seed,
         &inits,
+        &EstimateAndRefineOptions {
+            seed: options.seed,
+            ..Default::default()
+        },
     ) else {
         st.blocked.insert(i);
         return;

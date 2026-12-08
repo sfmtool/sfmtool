@@ -13,6 +13,7 @@
 use nalgebra::{Quaternion, UnitQuaternion, Vector3};
 use rayon::prelude::*;
 
+use crate::geometry::absolute_pose::EstimateAndRefineOptions;
 use crate::geometry::reconstruction_growth::{build_covisibility, per_image_seed, resect_one};
 use crate::CameraIntrinsics;
 
@@ -195,9 +196,12 @@ pub fn resect_images_batch(
                 &uv,
                 &world,
                 &bearings,
-                P3P_MIN_CONSENSUS_BATCH,
-                per_image_seed(options.seed, j),
                 &inits,
+                &EstimateAndRefineOptions {
+                    min_consensus: P3P_MIN_CONSENSUS_BATCH,
+                    seed: per_image_seed(options.seed, j),
+                    refine_on_consensus: true,
+                },
             ) {
                 Some(out) => {
                     let accepted = out.inlier_fraction >= options.accept_gate;
