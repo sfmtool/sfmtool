@@ -859,7 +859,7 @@ none has been varied one at a time.
   write` (the rows into the track's patch surface) and, where the surface
   moved, `read again`. Under `rounds`, and under `surface cells` for its one
   reading, it adds per reading `crops` (the read square laid on the plane and
-  every view rendered, the renders' own `render …` phases nested in it),
+  every view rendered, in parallel, with no phase per view),
   `reference cells` (the reference's templates, structure and noise), `view
   offsets` (each view's offset search), `cell shifts` (each view's cells
   searched for at that offset) and `classes` (the heights, the classes and the
