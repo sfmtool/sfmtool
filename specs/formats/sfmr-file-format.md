@@ -1220,14 +1220,17 @@ A consumer of the file holds to two rules:
   on an `SFMTOOL_PINHOLE` camera, its radial correction and rolling-shutter
   rates. The camera without them is the camera of an image only where every
   adjustment of that image is zero.
-- **Convert without dropping them.** A writer that converts the file to a
-  format with no per-image intrinsics writes a camera of its own for each image
-  of a camera whose images carry a non-zero focal scale or principal-point
-  offset, that image's camera with its adjustments applied, and writes every
-  other camera once. Where the target format cannot hold an image's radial
-  correction or rolling-shutter rates, the writer refuses the file before it
-  writes anything, naming the camera and the correction, rather than drop
-  them.
+- **Convert without dropping them.** A writer that converts the file to
+  another format writes each image's focal and principal point with the
+  image's adjustments applied. Where the target format has no per-image
+  intrinsics, it writes a camera of its own for each image of a camera whose
+  images carry a non-zero focal scale or principal-point offset, that image's
+  camera with its adjustments applied, and writes every other camera once.
+  Where the target format cannot hold an image's adjustments, such as a
+  radial correction or rolling-shutter rates, or a camera written once per
+  image where the target needs one camera, the writer refuses the file before
+  it writes anything, naming the camera and what the target cannot hold,
+  rather than drop them.
 
 ##### `images/focal_adjustments.{N}.float64.zst` (Optional)
 
@@ -3027,13 +3030,12 @@ Which observation each point's patch bitmap is, or is to be, rendered from:
 A render of an observation, a stored bitmap or the tile the [observation
 readings](#observation-readings-optional) are read on, samples the photograph
 where the map from the patch grid lands. Let `σ_major ≥ σ_minor` be the
-singular values of that map's Jacobian at the patch centre, in photograph px
-per grid px: the reciprocals of the render's zoom as
-`tracks/zncc_self_similarity_zoom` stores it, `σ_major = 1/least` and
-`σ_minor = 1/most`. The photograph's **pyramid** has the photograph as level
-0, and each level above is the one below halved, each pixel the rounded mean
-of a 2×2 block, with an odd last row or column dropped. The file names three
-samplers:
+singular values of that map's Jacobian, in photograph px per grid px. The
+photograph's **pyramid** has the photograph as level 0, and each level above
+is the one below halved, each pixel the rounded mean of a 2×2 block, with an
+odd last row or column dropped. The file names three samplers, each of which
+reads, at each grid sample, the singular values of the Jacobian at that
+sample:
 
 - `bilinear`: one bilinear sample of level 0 per grid sample.
 - `bilinear_mip`: one bilinear sample of level
@@ -3045,8 +3047,12 @@ samplers:
   `log2 max(σ_minor, 1)`, so the level is chosen by the less compressed axis.
 
 The **per-view rule** with threshold `a` (`per_view` in
-`observation_reading_options`, with `a` its `anisotropic_threshold`) renders
-a view with `anisotropic` when `σ_major ≥ √2` and
+`observation_reading_options`, with `a` its `anisotropic_threshold`) picks
+one sampler for the whole render from the singular values at the patch
+centre alone, which are the reciprocals of the render's zoom as
+`tracks/zncc_self_similarity_zoom` stores it, `σ_major = 1/least` and
+`σ_minor = 1/most`. It renders a view with `anisotropic` when
+`σ_major ≥ √2` and
 
 ```
 L = 2^l / max(σ_minor, 1) ≥ a,    l = round(log2 max(σ_major, 1)), not capped
@@ -3916,10 +3922,12 @@ describes. Other parts of this spec are implemented by:
   The converters: each COLMAP export writes a camera with a non-zero
   adjustment on any of its images as one COLMAP camera per image of it
   ([to-colmap-bin-command.md](../cli/colmap-interop/to-colmap-bin-command.md)),
-  and each COLMAP export and `sfm to-nerfstudio` refuse a reconstruction whose
-  images carry a radial correction or rolling-shutter rates, which neither
-  COLMAP nor nerfstudio holds; `sfm undistort` removes both with the
-  distortion
+  and the binary export refuses such a camera where it is a rig sensor's,
+  since a COLMAP rig sensor holds one camera. `sfm to-nerfstudio` writes each
+  frame's own intrinsics. Each COLMAP export and `sfm to-nerfstudio` refuse a
+  reconstruction whose images carry a radial correction or rolling-shutter
+  rates, which neither COLMAP nor nerfstudio holds; `sfm undistort` removes
+  both with the distortion
   ([undistort-command.md](../cli/image-processing/undistort-command.md)).
 - The reprojection errors: which writer scores which points.
 
