@@ -4,7 +4,7 @@
 //! Python wrapper for the `openjd-expr` integer range expression type.
 
 use openjd_expr::RangeExpr;
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -42,8 +42,12 @@ impl PyRangeExpr {
     }
 
     /// Total number of integers across all sub-ranges.
-    fn __len__(&self) -> usize {
-        self.inner.len()
+    ///
+    /// `openjd-expr` counts in `u64`, so a count past `usize::MAX`, possible
+    /// only on a 32-bit target, raises `OverflowError` rather than panicking.
+    fn __len__(&self) -> PyResult<usize> {
+        usize::try_from(self.inner.len())
+            .map_err(|_| PyOverflowError::new_err("range expression has too many values for len()"))
     }
 
     /// Test whether an integer is a member of the range expression.

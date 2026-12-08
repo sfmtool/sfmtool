@@ -528,15 +528,14 @@ def walk_event_echo(
 
 
 def _range_pieces(numbers: list[int]) -> list:
-    """`numbers` as ranges that each parse back from their text, halving the
-    numbers until each piece's range does. A range expression holds a bounded
-    number of sub-ranges, and the walk's numbers can need more."""
+    """`numbers` as ranges, halving the numbers until each piece makes a
+    range. A range expression holds a bounded number of sub-ranges, and the
+    walk's numbers can need more; `RangeExpr.from_list` refuses those, and
+    every range it does make parses back from its text."""
     from .reconstruction import RangeExpr
 
-    whole = RangeExpr.from_list(numbers)
     try:
-        RangeExpr(str(whole))
-        return [whole]
+        return [RangeExpr.from_list(numbers)]
     except ValueError:
         if len(numbers) == 1:
             raise

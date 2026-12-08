@@ -250,7 +250,7 @@ def test_a_range_too_long_for_one_expression_is_split_in_order():
     sequence = PickSequence(patterns=["v/f_%d.jpg"], numbers=[], images=[])
     # Gaps that alternate between 1 and more than 1 give one sub-range per
     # two numbers: more than a range expression may hold.
-    numbers = [n for i in range(15_000) for n in (3 * i, 3 * i + 1)]
+    numbers = [n for i in range(60_000) for n in (3 * i, 3 * i + 1)]
     entries = list_entries(sequence, numbers)
     assert len(entries) > 1
     assert all(p == "v/f_%d.jpg" for p, _ in entries)

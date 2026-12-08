@@ -184,10 +184,12 @@ class TestNegativeValues:
 
 
 class TestValueBounds:
-    """openjd-expr accepts every i64 endpoint, step and value but i64's minimum.
+    """openjd-expr accepts every i64 endpoint and value, and every step but
+    i64's minimum.
 
-    The minimum is refused because its negation overflows. The bound is pinned
-    here because it is the edge at which a range expression stops parsing.
+    A step of the minimum is refused because its negation overflows. The
+    bounds are pinned here because they are the edge at which a range
+    expression stops parsing.
     """
 
     I64_MAX = (1 << 63) - 1
@@ -195,22 +197,13 @@ class TestValueBounds:
 
     def test_largest_accepted_magnitude(self):
         assert list(RangeExpr(str(self.I64_MAX))) == [self.I64_MAX]
-        assert list(RangeExpr(str(-self.I64_MAX))) == [-self.I64_MAX]
+        assert list(RangeExpr(str(self.I64_MIN))) == [self.I64_MIN]
         assert list(RangeExpr.from_list([self.I64_MAX])) == [self.I64_MAX]
-
-    def test_endpoint_at_the_minimum_rejected(self):
-        # The parser reads the sign and the digits apart, and the digits of
-        # the minimum do not fit an i64.
-        with pytest.raises(ValueError, match="Invalid integer"):
-            RangeExpr(str(self.I64_MIN))
+        assert list(RangeExpr.from_list([self.I64_MIN])) == [self.I64_MIN]
 
     def test_step_at_the_minimum_rejected(self):
-        with pytest.raises(ValueError, match="Invalid integer"):
-            RangeExpr(f"10-0:{self.I64_MIN}")
-
-    def test_from_list_value_at_the_minimum_rejected(self):
         with pytest.raises(ValueError, match="[Oo]verflow"):
-            RangeExpr.from_list([self.I64_MIN])
+            RangeExpr(f"10-0:{self.I64_MIN}")
 
     def test_python_int_beyond_i64_rejected_by_conversion(self):
         # Caught converting the argument, before openjd-expr sees it.

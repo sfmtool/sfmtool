@@ -34,6 +34,8 @@ resolver = "2"
 # the next GUI-stack minor does not immediately force another. The floor moved
 # from 1.97 to 1.98 when the development toolchain moved to 1.99, to keep that
 # one release of headroom; no dependency then declared a rust-version above 1.96.
+# The highest a dependency declares now is 1.97, by openjd-expr 0.18 and the
+# ruff_python_* 0.0.22 crates it parses with.
 #
 # Because a dependency can raise the real floor without declaring it, metadata
 # inspection is not a substitute for compiling: `.github/workflows/ci.yml` has an
