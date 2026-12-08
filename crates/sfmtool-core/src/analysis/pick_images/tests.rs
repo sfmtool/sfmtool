@@ -1004,6 +1004,7 @@ fn the_walk_reads_ahead_and_a_frame_failing_unread_stops_nothing() {
     // Steps stopped by the floor: a try of the floor search after the first
     // was predicted.
     let (fades, run) = short_of_the_target();
+    let walk = run.walk(0);
     assert!(
         walk.steps.iter().any(|s| tries(run, s.from)
             .iter()
