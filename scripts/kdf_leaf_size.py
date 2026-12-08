@@ -29,7 +29,8 @@ from pathlib import Path
 import numpy as np
 
 from sfmtool import build_profile
-from sfmtool.spatial import KdForest, LazyKdForest, kdf_file_summary, write_kdf
+from sfmtool.fileio import read_kdf_metadata, write_kdf
+from sfmtool.spatial import KdForest, LazyKdForest
 from sfmtool.fileio import SiftFile
 
 KIB = 1 << 10
@@ -182,7 +183,7 @@ def main() -> None:
             chunk_bytes=args.chunk_bytes,
             descriptor_block_bytes=args.block_bytes,
         )
-        summary = kdf_file_summary(str(path))
+        summary = read_kdf_metadata(str(path))
         chunk_mb = (
             next(
                 s["compressed_bytes"]

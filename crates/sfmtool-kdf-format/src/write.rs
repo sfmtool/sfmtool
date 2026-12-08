@@ -110,7 +110,8 @@ impl<S: KdfScalar> PackedChunk<S> {
 /// stopping when it is asked to.
 ///
 /// The destination must not exist unless
-/// [`KdfWriteOptions::replace_existing`] says it may be replaced.
+/// [`KdfWriteOptions::replace_existing`] says it may be replaced; one that does
+/// is a [`KdfError::Io`] of kind [`std::io::ErrorKind::AlreadyExists`].
 ///
 /// A corpus of a few million descriptors is several hundred megabytes through
 /// zstd, which is seconds of work and long enough that a caller drawing a bar
@@ -150,9 +151,9 @@ pub fn write_kdf<S: KdfScalar>(
     progress: &Progress<'_>,
 ) -> Result<(), KdfError> {
     if !options.replace_existing && path.exists() {
-        return Err(KdfError::InvalidFormat(format!(
-            "destination already exists: {}",
-            path.display()
+        return Err(KdfError::Io(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!("destination already exists: {}", path.display()),
         )));
     }
     let [checking, packing, heading, descriptors, geometry, chunks] = progress.split(STAGE_SHARES);

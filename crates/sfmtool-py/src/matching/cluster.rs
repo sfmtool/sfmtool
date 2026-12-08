@@ -141,7 +141,7 @@ pub fn background_floor_clusters_kdf(
     };
 
     let clusters = py.detach(|| -> PyResult<_> {
-        let lazy = LazyKdForestU8::open(&path, options).map_err(crate::spatial::kdf::to_py_err)?;
+        let lazy = LazyKdForestU8::open(&path, options).map_err(crate::fileio::kdf::to_py_err)?;
         // The corpus and the index stay on disk through the join; only the
         // neighbour table and the clustering scratch are held.
         cluster_match::background_floor_clusters_lazy(
@@ -151,7 +151,7 @@ pub fn background_floor_clusters_kdf(
             &sfmtool_core::progress::Progress::none(),
         )
         .map_err(|e| match e {
-            LazyClusterError::Kdf(e) => crate::spatial::kdf::to_py_err(e),
+            LazyClusterError::Kdf(e) => crate::fileio::kdf::to_py_err(e),
             LazyClusterError::Cluster(e) => pyo3::exceptions::PyValueError::new_err(e.to_string()),
         })
     })?;

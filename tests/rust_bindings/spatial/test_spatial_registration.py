@@ -12,12 +12,7 @@ _EXPECTED_CLASSES = (
     "LazyKdForest",
 )
 
-_EXPECTED_FUNCTIONS = (
-    "write_kdf",
-    "kdf_file_summary",
-    "verify_kdf",
-    "verify_sift_sources",
-)
+_EXPECTED_FUNCTIONS = ("radius_for_feature_count",)
 
 
 def test_all_spatial_bindings_registered():

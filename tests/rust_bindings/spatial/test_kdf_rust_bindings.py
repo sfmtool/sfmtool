@@ -16,17 +16,17 @@ import numpy as np
 import pytest
 from click.testing import CliRunner
 
-from sfmtool.spatial import (
-    KdForest,
-    LazyKdForest,
-    kdf_file_summary,
+from sfmtool.spatial import KdForest, LazyKdForest
+from sfmtool.cli import main
+from sfmtool.sift.file import get_sift_path_for_image
+from sfmtool.fileio import (
+    SiftFile,
+    read_kdf,
+    read_kdf_metadata,
     verify_kdf,
     verify_sift_sources,
     write_kdf,
 )
-from sfmtool.cli import main
-from sfmtool.sift.file import get_sift_path_for_image
-from sfmtool.fileio import SiftFile
 
 # Small enough to stay fast, wide enough that a few-hundred-byte chunk target
 # still splits each tree into many chunks — a traversal that never crosses a
@@ -218,7 +218,7 @@ def test_default_export_uses_two_kib_descriptor_blocks(tmp_path):
     path = tmp_path / "default.kdf"
     write_kdf(forest, str(path))
 
-    summary = kdf_file_summary(str(path))
+    summary = read_kdf_metadata(str(path))
     assert summary["descriptor_block_rows"] == 16
     assert summary["feature_count"] == 64
 
@@ -226,7 +226,7 @@ def test_default_export_uses_two_kib_descriptor_blocks(tmp_path):
 @pytest.mark.parametrize("label,extra", _BLOCK_CASES)
 def test_summary_describes_the_file_it_was_given(tmp_path, label, extra):
     forest = _forest(_descriptors())
-    summary = kdf_file_summary(str(_export(tmp_path, forest, label, extra)))
+    summary = read_kdf_metadata(str(_export(tmp_path, forest, label, extra)))
     assert summary["feature_count"] == _N
     assert summary["dimension"] == _DIM
     assert summary["scalar_type"] == "uint8"
@@ -245,7 +245,7 @@ def test_summary_describes_the_file_it_was_given(tmp_path, label, extra):
 def test_descriptors_are_stored_once_outside_the_trees(tmp_path):
     descriptors = _descriptors()
     forest = _forest(descriptors, num_trees=4)
-    summary = kdf_file_summary(
+    summary = read_kdf_metadata(
         str(
             _export(
                 tmp_path, forest, "corpus", {"descriptor_block_bytes": _BLOCK_BYTES}
@@ -275,7 +275,7 @@ def test_summary_reports_real_decoded_sizes_not_the_stored_frame(tmp_path):
     descriptors = np.zeros((_N, _DIM), dtype=np.uint8)
     descriptors[:, 0] = np.arange(_N, dtype=np.uint8)  # keep the tree splittable
     forest = _forest(descriptors)
-    summary = kdf_file_summary(str(_export(tmp_path, forest, "corpus", {})))
+    summary = read_kdf_metadata(str(_export(tmp_path, forest, "corpus", {})))
 
     vectors = next(s for s in summary["sections"] if s["section"] == "descriptors")
     assert vectors["decoded_bytes"] == _N * _DIM
@@ -289,19 +289,52 @@ def test_summary_reports_real_decoded_sizes_not_the_stored_frame(tmp_path):
     )
 
 
-def test_verify_reads_the_whole_file_and_reports_what_it_saw(tmp_path):
+def test_verify_passes_a_file_as_written(tmp_path):
     forest = _forest(_descriptors())
-    report = verify_kdf(
-        str(
-            _export(
-                tmp_path, forest, "corpus", {"descriptor_block_bytes": _BLOCK_BYTES}
-            )
-        )
-    )
-    assert report["features"] == _N
-    assert report["trees"] == 4
-    assert report["chunks"] > 0
-    assert report["descriptor_blocks"] > 0
+    path = _export(tmp_path, forest, "corpus", {"descriptor_block_bytes": _BLOCK_BYTES})
+    assert verify_kdf(str(path)) == (True, [])
+
+
+def _replace_recorded_digest(source, target):
+    """Copy `source` to `target` with the descriptors' recorded digest
+    replaced, so that every entry still decodes but the digests disagree."""
+    import zipfile
+    from compression import zstd
+
+    with zipfile.ZipFile(source) as src, zipfile.ZipFile(target, "w") as dst:
+        for info in src.infolist():
+            data = src.read(info.filename)
+            if info.filename == "content_hash.json.zst":
+                hashes = json.loads(zstd.decompress(data))
+                hashes["descriptors_xxh128"] = "0" * 32
+                data = zstd.compress(json.dumps(hashes).encode())
+            dst.writestr(info, data)
+
+
+def test_verify_reports_a_damaged_file_rather_than_raising(tmp_path):
+    """A digest mismatch is a verdict, `(False, [reason])`, as it is for every
+    format's verifier, not an exception."""
+    forest = _forest(_descriptors())
+    path = _export(tmp_path, forest, "corpus", {"descriptor_block_bytes": _BLOCK_BYTES})
+    damaged = tmp_path / "damaged.kdf"
+    _replace_recorded_digest(path, damaged)
+
+    valid, errors = verify_kdf(str(damaged))
+    assert not valid
+    assert len(errors) == 1, errors
+    assert errors[0].startswith("integrity mismatch: "), errors
+
+
+def test_verify_raises_for_a_file_it_cannot_read(tmp_path):
+    """A file that is not a ZIP archive at all cannot be verified, so it
+    raises `OSError` as the other verifiers do, and a missing one raises
+    `FileNotFoundError`."""
+    not_a_zip = tmp_path / "not.kdf"
+    not_a_zip.write_bytes(b"not a zip archive")
+    with pytest.raises(OSError):
+        verify_kdf(str(not_a_zip))
+    with pytest.raises(FileNotFoundError):
+        verify_kdf(str(tmp_path / "missing.kdf"))
 
 
 # ── SIFT provenance ───────────────────────────────────────────────────────
@@ -330,8 +363,8 @@ def test_origins_round_trip_in_the_order_requested(tmp_path):
     table = lazy.image_table()
     assert table["names"] == sources["image_names"]
     assert table["sift_content_hashes"] == sources["sift_content_hashes"]
-    assert kdf_file_summary(str(path))["has_sources"]
-    assert kdf_file_summary(str(path))["has_feature_geometry"]
+    assert read_kdf_metadata(str(path))["has_sources"]
+    assert read_kdf_metadata(str(path))["has_feature_geometry"]
 
 
 def test_a_file_without_sources_resolves_to_none(tmp_path):
@@ -346,7 +379,7 @@ def test_origins_cost_shows_up_in_the_summary(tmp_path):
     """The origins table is a real section, so its cost is attributable."""
     descriptors = _descriptors(dim=128)
     forest = _forest(descriptors)
-    with_sources = kdf_file_summary(
+    with_sources = read_kdf_metadata(
         str(
             _export(
                 tmp_path,
@@ -647,7 +680,7 @@ def test_an_explicit_descriptor_order_changes_no_answer(tmp_path):
     got = LazyKdForest(str(path)).query(queries, k=3, max_leaf_checks=64)
     assert np.array_equal(want[0], got[0])
     assert np.allclose(want[1], got[1])
-    assert verify_kdf(str(path))["features"] == _N
+    assert verify_kdf(str(path)) == (True, [])
 
 
 def test_a_malformed_descriptor_order_is_refused(tmp_path):
@@ -682,8 +715,6 @@ def test_kdf_matcher_validates_before_self_join(tmp_path):
 
 
 def test_reloaded_forest_preserves_default_check_budget(tmp_path):
-    from sfmtool.spatial import read_kdf
-
     desc = _descriptors()
     forest = KdForest(desc, num_trees=4, max_leaf_checks=32)
     path = _export(tmp_path, forest, "corpus", {"descriptor_block_bytes": 128})

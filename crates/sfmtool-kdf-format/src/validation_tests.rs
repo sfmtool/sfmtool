@@ -414,7 +414,10 @@ fn malformed_node_references_and_leaf_shapes_reach_their_validators() {
         mutate_rehashed(&good, &bad, "trees/0/chunks/0/chunk.", |raw| {
             set_u32(raw, index, value);
         });
-        assert_invalid(verify_kdf::<u8>(&bad, roomy()).unwrap_err(), expected);
+        assert_invalid(
+            verify_kdf_counts::<u8>(&bad, roomy()).unwrap_err(),
+            expected,
+        );
     }
 }
 
@@ -431,7 +434,7 @@ fn cycles_and_shared_children_are_rejected_by_full_verification() {
         set_u32(raw, 5 * 3, 0);
     });
     assert_invalid(
-        verify_kdf::<u8>(&cycle, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&cycle, roomy()).unwrap_err(),
         "revisits logical node 0",
     );
 
@@ -443,7 +446,7 @@ fn cycles_and_shared_children_are_rejected_by_full_verification() {
         set_u32(raw, 8 * 3, 1);
     });
     assert_invalid(
-        verify_kdf::<u8>(&shared, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&shared, roomy()).unwrap_err(),
         "revisits logical node 1",
     );
 }
@@ -459,7 +462,7 @@ fn bad_feature_permutations_and_split_constraints_are_rejected() {
         set_u32(raw, 31, 0);
     });
     assert_invalid(
-        verify_kdf::<u8>(&duplicate, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&duplicate, roomy()).unwrap_err(),
         "repeats feature ID 0",
     );
 
@@ -468,7 +471,7 @@ fn bad_feature_permutations_and_split_constraints_are_rejected() {
         set_u32(raw, 31, 9)
     });
     assert_invalid(
-        verify_kdf::<u8>(&out_of_range, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&out_of_range, roomy()).unwrap_err(),
         "feature ID out of range",
     );
 
@@ -482,7 +485,7 @@ fn bad_feature_permutations_and_split_constraints_are_rejected() {
         |raw| raw[0] = 9,
     );
     assert_invalid(
-        verify_kdf::<u8>(&wrong_side, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&wrong_side, roomy()).unwrap_err(),
         "violates a split constraint",
     );
 }
@@ -536,7 +539,7 @@ fn nonfinite_f32_splits_and_vectors_are_rejected() {
         raw[offset..offset + 4].copy_from_slice(&f32::NAN.to_le_bytes());
     });
     assert_invalid(
-        verify_kdf::<f32>(&split, roomy()).unwrap_err(),
+        verify_kdf_counts::<f32>(&split, roomy()).unwrap_err(),
         "invalid internal split",
     );
 
@@ -550,7 +553,7 @@ fn nonfinite_f32_splits_and_vectors_are_rejected() {
         |raw| raw[..4].copy_from_slice(&f32::NAN.to_le_bytes()),
     );
     assert_invalid(
-        verify_kdf::<f32>(&vector, roomy()).unwrap_err(),
+        verify_kdf_counts::<f32>(&vector, roomy()).unwrap_err(),
         "descriptor block contains non-finite vector",
     );
 }
@@ -742,7 +745,7 @@ fn a_version_4_file_without_the_fixed_chunk_layout_is_refused() {
         assert_invalid(open_error(&bad), message);
         assert_invalid(read_kdf_version(&bad).unwrap_err(), message);
         assert_invalid(read_kdf_workspace(&bad).unwrap_err(), message);
-        assert_invalid(verify_kdf::<u8>(&bad, roomy()).unwrap_err(), message);
+        assert_invalid(verify_kdf_counts::<u8>(&bad, roomy()).unwrap_err(), message);
     }
 }
 
@@ -773,7 +776,7 @@ fn a_version_3_file_reads_and_upgrades_to_what_the_writer_writes() {
             read_kdf_workspace(&older).unwrap(),
             read_kdf_workspace(&current).unwrap()
         );
-        verify_kdf::<u8>(&older, roomy()).unwrap();
+        verify_kdf_counts::<u8>(&older, roomy()).unwrap();
         let (old_file, new_file) = (
             KdfFile::<u8>::open(&older, roomy()).unwrap(),
             KdfFile::<u8>::open(&current, roomy()).unwrap(),
@@ -798,7 +801,7 @@ fn a_version_3_file_reads_and_upgrades_to_what_the_writer_writes() {
         let before = read_stored(&older);
         upgrade_kdf(&older, &Progress::none()).unwrap();
         assert_eq!(read_kdf_version(&older).unwrap(), KDF_FORMAT_VERSION);
-        verify_kdf::<u8>(&older, roomy()).unwrap();
+        verify_kdf_counts::<u8>(&older, roomy()).unwrap();
         let (upgraded, written) = (read_stored(&older), read_stored(&current));
         for name in ["metadata.json.zst", "content_hash.json.zst"] {
             assert_eq!(
@@ -901,7 +904,7 @@ fn a_truncated_frame_reports_the_entry_decode_failure() {
     let bad = dir.path().join("truncated.kdf");
     write_stored(&bad, &entries);
     assert_invalid(
-        verify_kdf::<u8>(&bad, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&bad, roomy()).unwrap_err(),
         "zstd decode failed",
     );
 }
@@ -976,7 +979,7 @@ fn invalid_and_duplicate_origins_are_rejected() {
         set_u32(raw, 0, 7);
     });
     assert_invalid(
-        verify_kdf::<u8>(&invalid, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&invalid, roomy()).unwrap_err(),
         "origin image index out of range",
     );
 
@@ -988,7 +991,7 @@ fn invalid_and_duplicate_origins_are_rejected() {
         |raw| set_u32(raw, 1, 0),
     );
     assert_invalid(
-        verify_kdf::<u8>(&duplicate, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&duplicate, roomy()).unwrap_err(),
         "invalid or duplicate feature origin",
     );
 }
@@ -1014,7 +1017,7 @@ fn nonfinite_and_missing_sift_geometry_are_rejected() {
         "geometry block contains non-finite value",
     );
     assert_invalid(
-        verify_kdf::<u8>(&nonfinite, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&nonfinite, roomy()).unwrap_err(),
         "geometry block contains non-finite value",
     );
 
@@ -1152,6 +1155,9 @@ fn image_table_and_verify_refuse_each_image_name_form() {
         let expected = format!("image name 1 {name:?}");
         let file = KdfFile::<u8>::open(&bad, roomy()).unwrap();
         assert_invalid(file.image_table().unwrap_err(), &expected);
-        assert_invalid(verify_kdf::<u8>(&bad, roomy()).unwrap_err(), &expected);
+        assert_invalid(
+            verify_kdf_counts::<u8>(&bad, roomy()).unwrap_err(),
+            &expected,
+        );
     }
 }

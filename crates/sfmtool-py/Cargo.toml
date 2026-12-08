@@ -30,6 +30,7 @@ sfmtool-colmap = { path = "../sfmtool-colmap" }
 sfmtool-matches-format = { path = "../sfmtool-matches-format" }
 sfmtool-camrig-format = { path = "../sfmtool-camrig-format" }
 sfmtool-sfmr-patch-format = { path = "../sfmtool-sfmr-patch-format" }
+sfmtool-kdf-format = { path = "../sfmtool-kdf-format" }
 pyo3 = { version = "0.30", features = ["extension-module", "multiple-pymethods"] }
 rayon = "1.12"
 image = "0.25"

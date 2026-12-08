@@ -6,7 +6,7 @@
 //! The `.sfmr`, `.sfmr-patch.json`, `.sift`, `.matches`, `.camrig` and `.kdf`
 //! error enums share their variants, and every binding that calls a reader,
 //! writer or verifier of one of those formats raises through [`read_err`] or [`write_err`] (or, for
-//! `.kdf`, [`crate::spatial::kdf::to_py_err`], which maps the variants only
+//! `.kdf`, [`crate::fileio::kdf::to_py_err`], which maps the variants only
 //! `.kdf` has and hands the rest to [`fault_to_py`]). A variant therefore
 //! raises the same exception class whichever format it came from: an I/O
 //! failure is the `OSError` subclass for its kind, a file that cannot be parsed

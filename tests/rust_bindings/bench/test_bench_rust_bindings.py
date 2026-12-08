@@ -1317,7 +1317,8 @@ def sift_index(embedded, tmp_path_factory):
     import json
     from pathlib import Path
 
-    from sfmtool.spatial import KdForest, LazyKdForest, write_kdf
+    from sfmtool.fileio import write_kdf
+    from sfmtool.spatial import KdForest, LazyKdForest
     from sfmtool.sift.file import get_sift_path_for_image
     from sfmtool.fileio import SiftFile
 

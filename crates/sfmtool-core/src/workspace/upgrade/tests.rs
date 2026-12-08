@@ -793,7 +793,7 @@ fn a_version_3_kdf_is_upgraded_to_the_current_version() {
     as_kdf_version_3(&v3);
     assert_eq!(sfmtool_kdf_format::read_kdf_version(&v3).unwrap(), 3);
     let options = sfmtool_kdf_format::KdfOpenOptions::default();
-    sfmtool_kdf_format::verify_kdf::<u8>(&v3, options.clone()).unwrap();
+    sfmtool_kdf_format::verify_kdf_counts::<u8>(&v3, options.clone()).unwrap();
 
     let expected = vec![
         (current.clone(), UpgradeFileKind::Kdf, "already_current"),
@@ -812,7 +812,7 @@ fn a_version_3_kdf_is_upgraded_to_the_current_version() {
         sfmtool_kdf_format::read_kdf_version(&v3).unwrap(),
         sfmtool_kdf_format::KDF_FORMAT_VERSION
     );
-    sfmtool_kdf_format::verify_kdf::<u8>(&v3, options.clone()).unwrap();
+    sfmtool_kdf_format::verify_kdf_counts::<u8>(&v3, options.clone()).unwrap();
     // The upgraded index is the index the writer writes.
     let (upgraded, written) = (
         sfmtool_kdf_format::KdfFile::<u8>::open(&v3, options.clone()).unwrap(),
