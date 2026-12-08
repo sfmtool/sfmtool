@@ -84,7 +84,7 @@ fn identity_map_produces_pixel_centers() {
                 warp.is_valid(col, row),
                 "pixel ({col}, {row}) should be valid"
             );
-            let (x, y) = warp.get(col, row);
+            let (x, y) = warp.get(col, row).unwrap();
             let expected_x = col as f32 + 0.5;
             let expected_y = row as f32 + 0.5;
             assert!(
@@ -121,7 +121,7 @@ fn round_trip_undistort_redistort() {
             if !undistort_map.is_valid(col, row) {
                 continue;
             }
-            let (sx, sy) = undistort_map.get(col, row);
+            let (sx, sy) = undistort_map.get(col, row).unwrap();
             // Look up the redistort map at the (fractional) source pixel.
             // Use nearest-neighbour for simplicity.
             let sc = (sx - 0.5).round() as u32;
@@ -132,7 +132,7 @@ fn round_trip_undistort_redistort() {
             if !redistort_map.is_valid(sc, sr) {
                 continue;
             }
-            let (rx, ry) = redistort_map.get(sc, sr);
+            let (rx, ry) = redistort_map.get(sc, sr).unwrap();
             let expected_x = col as f32 + 0.5;
             let expected_y = row as f32 + 0.5;
             // Tolerance is generous because of nearest-neighbour sampling.
@@ -419,8 +419,8 @@ fn assert_maps_equal(a: &WarpMap, b: &WarpMap, tol: f32) {
             if !va {
                 continue;
             }
-            let (ax, ay) = a.get(col, row);
-            let (bx, by) = b.get(col, row);
+            let (ax, ay) = a.get(col, row).unwrap();
+            let (bx, by) = b.get(col, row).unwrap();
             let err = ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt();
             assert!(
                 err < tol,
@@ -544,7 +544,7 @@ fn from_cameras_with_pose_known_depth_synthetic_sphere() {
             let p_src = r_sd * p_dst + t_sd;
             let (exp_x, exp_y) = src.ray_to_pixel([p_src.x, p_src.y, p_src.z]).unwrap();
 
-            let (gx, gy) = warp.get(col, row);
+            let (gx, gy) = warp.get(col, row).unwrap();
             assert!(
                 (gx as f64 - exp_x).abs() < 1e-3,
                 "x mismatch at ({col},{row}): got {gx}, expected {exp_x}"
@@ -591,8 +591,8 @@ fn from_cameras_with_pose_baseline_comparable_to_depth() {
             if !exact.is_valid(col, row) || !approx.is_valid(col, row) {
                 continue;
             }
-            let (ax, ay) = exact.get(col, row);
-            let (bx, by) = approx.get(col, row);
+            let (ax, ay) = exact.get(col, row).unwrap();
+            let (bx, by) = approx.get(col, row).unwrap();
             let err_sq = (ax - bx).powi(2) + (ay - by).powi(2);
             if err_sq > max_err_sq {
                 max_err_sq = err_sq;
@@ -620,7 +620,7 @@ fn from_cameras_with_pose_baseline_comparable_to_depth() {
     let cx = cam.width / 2;
     let cy = cam.height / 2;
     assert!(exact.is_valid(cx, cy));
-    let (gx, gy) = exact.get(cx, cy);
+    let (gx, gy) = exact.get(cx, cy).unwrap();
     // Allow ±1 px since (cx, cy) is the integer pixel index and the
     // ray traces from the pixel centre at (cx + 0.5, cy + 0.5).
     assert!(
@@ -634,7 +634,7 @@ fn from_cameras_with_pose_baseline_comparable_to_depth() {
 
     // The rotation-only approximation at the same pixel is the identity
     // map: pixel centre (160.5, 120.5).
-    let (ax, ay) = approx.get(cx, cy);
+    let (ax, ay) = approx.get(cx, cy).unwrap();
     assert!((ax - 160.5).abs() < 0.5);
     assert!((ay - 120.5).abs() < 0.5);
     let center_err = ((gx - ax).powi(2) + (gy - ay).powi(2)).sqrt();
@@ -698,10 +698,10 @@ fn ref_jacobian_at(map: &WarpMap, col: u32, row: u32) -> [[f32; 2]; 2] {
     if c == 0 || c >= w - 1 || r == 0 || r >= h - 1 {
         return [[1.0, 0.0], [0.0, 1.0]];
     }
-    let (xl, yl) = map.get((c - 1) as u32, r as u32);
-    let (xr, yr) = map.get((c + 1) as u32, r as u32);
-    let (xt, yt) = map.get(c as u32, (r - 1) as u32);
-    let (xb, yb) = map.get(c as u32, (r + 1) as u32);
+    let (xl, yl) = map.get((c - 1) as u32, r as u32).unwrap();
+    let (xr, yr) = map.get((c + 1) as u32, r as u32).unwrap();
+    let (xt, yt) = map.get(c as u32, (r - 1) as u32).unwrap();
+    let (xb, yb) = map.get(c as u32, (r + 1) as u32).unwrap();
     if [xl, yl, xr, yr, xt, yt, xb, yb].iter().any(|v| v.is_nan()) {
         return [[1.0, 0.0], [0.0, 1.0]];
     }
@@ -722,7 +722,7 @@ fn get_jacobian_matches_central_difference_on_pose_warp() {
 
     for row in [10, 50, 100u32] {
         for col in [10, 50, 100, 150u32] {
-            let got = warp.get_jacobian(col, row);
+            let got = warp.get_jacobian(col, row).unwrap();
             let want = ref_jacobian_at(&warp, col, row);
             for i in 0..2 {
                 for j in 0..2 {
@@ -759,8 +759,8 @@ fn compute_svd_populates_jacobians_matching_compute_jacobians() {
 
     for row in [10, 50, 100u32] {
         for col in [10, 50, 100, 150u32] {
-            let j_svd = warp_svd.get_jacobian(col, row);
-            let j_jac = warp_jac.get_jacobian(col, row);
+            let j_svd = warp_svd.get_jacobian(col, row).unwrap();
+            let j_jac = warp_jac.get_jacobian(col, row).unwrap();
             assert_eq!(j_svd, j_jac, "({col},{row}): SVD path vs jacobian path");
         }
     }
@@ -771,26 +771,18 @@ fn compute_jacobians_and_compute_svd_are_idempotent() {
     let cam = pinhole(64, 48, 100.0);
     let mut warp = WarpMap::from_cameras(&cam, &cam);
     warp.compute_jacobians();
-    let j_before = warp.get_jacobian(30, 20);
+    let j_before = warp.get_jacobian(30, 20).unwrap();
     warp.compute_jacobians(); // second call is a no-op (jacobians already set)
-    assert_eq!(warp.get_jacobian(30, 20), j_before);
+    assert_eq!(warp.get_jacobian(30, 20).unwrap(), j_before);
 
     // compute_svd() is symmetrically idempotent (was a regression risk: the
     // previous compute_svd had no early-exit guard while compute_jacobians did).
     let mut warp_svd = WarpMap::from_cameras(&cam, &cam);
     warp_svd.compute_svd();
-    let (smaj, smin, dx, dy) = warp_svd.get_svd(30, 20);
+    let (smaj, smin, dx, dy) = warp_svd.get_svd(30, 20).unwrap();
     warp_svd.compute_svd(); // no-op
-    let (smaj2, smin2, dx2, dy2) = warp_svd.get_svd(30, 20);
+    let (smaj2, smin2, dx2, dy2) = warp_svd.get_svd(30, 20).unwrap();
     assert_eq!((smaj, smin, dx, dy), (smaj2, smin2, dx2, dy2));
-}
-
-#[test]
-#[should_panic(expected = "Jacobians not computed")]
-fn get_jacobian_panics_without_compute() {
-    let cam = pinhole(8, 8, 100.0);
-    let warp = WarpMap::from_cameras(&cam, &cam);
-    let _ = warp.get_jacobian(4, 4);
 }
 
 #[test]
@@ -817,7 +809,7 @@ fn get_jacobian_boundary_uses_one_sided_differences() {
         (100, 0),
         (100, 149),
     ] {
-        let got = warp.get_jacobian(col, row);
+        let got = warp.get_jacobian(col, row).unwrap();
         let want = ref_one_sided_jacobian_at(&warp, col, row);
         for i in 0..2 {
             for j in 0..2 {
@@ -847,8 +839,8 @@ fn get_jacobian_boundary_uses_one_sided_differences() {
     let cam = pinhole(16, 16, 100.0);
     let mut idw = WarpMap::from_cameras(&cam, &cam);
     idw.compute_jacobians();
-    assert_eq!(idw.get_jacobian(0, 0), [[1.0, 0.0], [0.0, 1.0]]);
-    assert_eq!(idw.get_jacobian(15, 15), [[1.0, 0.0], [0.0, 1.0]]);
+    assert_eq!(idw.get_jacobian(0, 0).unwrap(), [[1.0, 0.0], [0.0, 1.0]]);
+    assert_eq!(idw.get_jacobian(15, 15).unwrap(), [[1.0, 0.0], [0.0, 1.0]]);
 }
 
 /// One-sided / central-difference reference on the warp coords, matching
@@ -870,10 +862,10 @@ fn ref_one_sided_jacobian_at(warp: &WarpMap, col: u32, row: u32) -> [[f32; 2]; 2
     } else {
         (row - 1, row + 1, 2.0)
     };
-    let (sx_l, sy_l) = warp.get(xl, row);
-    let (sx_r, sy_r) = warp.get(xr, row);
-    let (sx_t, sy_t) = warp.get(col, yt);
-    let (sx_b, sy_b) = warp.get(col, yb);
+    let (sx_l, sy_l) = warp.get(xl, row).unwrap();
+    let (sx_r, sy_r) = warp.get(xr, row).unwrap();
+    let (sx_t, sy_t) = warp.get(col, yt).unwrap();
+    let (sx_b, sy_b) = warp.get(col, yb).unwrap();
     [
         [(sx_r - sx_l) / col_den, (sx_b - sx_t) / row_den],
         [(sy_r - sy_l) / col_den, (sy_b - sy_t) / row_den],
@@ -1007,7 +999,7 @@ fn the_grid_jacobian_is_the_warps_at_the_tile_centre() {
     let j = patch_grid_jacobian(&slanted, &camera, &pose, 24).expect("in front of the camera");
     let map = WarpMap::from_patch(&slanted, &camera, &pose, 24);
     let at = |col: u32, row: u32| {
-        let (x, y) = map.get(col, row);
+        let (x, y) = map.get(col, row).unwrap();
         [f64::from(x), f64::from(y)]
     };
     let (p00, p10, p01, p11) = (at(11, 11), at(12, 11), at(11, 12), at(12, 12));
@@ -1122,8 +1114,8 @@ fn from_patch_svd_wraps_across_the_equirectangular_seam() {
     let (camera, pose, front, behind) = seam_fixture();
     let mut map = WarpMap::from_patch(&behind, &camera, &pose, 24);
     // The seam does run between the middle columns.
-    let (xl, _) = map.get(11, 12);
-    let (xr, _) = map.get(12, 12);
+    let (xl, _) = map.get(11, 12).unwrap();
+    let (xr, _) = map.get(12, 12).unwrap();
     assert!((xl - xr).abs() > 1000.0, "{xl} {xr}");
 
     map.compute_svd();
@@ -1132,9 +1124,9 @@ fn from_patch_svd_wraps_across_the_equirectangular_seam() {
     let expected = (camera.focal_lengths().0 / 24.0 / 4.0) as f32;
     for row in 1..23 {
         for col in 10..14 {
-            let j = map.get_jacobian(col, row);
-            let neighbour = map.get_jacobian(7, row);
-            let j_ahead = ahead.get_jacobian(col, row);
+            let j = map.get_jacobian(col, row).unwrap();
+            let neighbour = map.get_jacobian(7, row).unwrap();
+            let j_ahead = ahead.get_jacobian(col, row).unwrap();
             for k in 0..2 {
                 for l in 0..2 {
                     assert!(
@@ -1147,8 +1139,8 @@ fn from_patch_svd_wraps_across_the_equirectangular_seam() {
                     );
                 }
             }
-            let (s_major, s_minor, _, _) = map.get_svd(col, row);
-            let (n_major, n_minor, _, _) = map.get_svd(7, row);
+            let (s_major, s_minor, _, _) = map.get_svd(col, row).unwrap();
+            let (n_major, n_minor, _, _) = map.get_svd(7, row).unwrap();
             assert!(
                 (s_major - n_major).abs() < 0.05 * expected
                     && (s_minor - n_minor).abs() < 0.05 * expected,
@@ -1161,7 +1153,10 @@ fn from_patch_svd_wraps_across_the_equirectangular_seam() {
     // `compute_jacobians` goes through the same per-pixel difference.
     let mut jac_only = WarpMap::from_patch(&behind, &camera, &pose, 24);
     jac_only.compute_jacobians();
-    assert_eq!(jac_only.get_jacobian(11, 12), map.get_jacobian(11, 12));
+    assert_eq!(
+        jac_only.get_jacobian(11, 12).unwrap(),
+        map.get_jacobian(11, 12).unwrap()
+    );
 }
 
 /// A tile mip-sampled at about one image px per texel reads pyramid level 0
@@ -1178,7 +1173,7 @@ fn a_tile_straddling_the_seam_picks_the_same_mip_level_as_one_ahead() {
         map.compute_svd();
         for row in 0..96 {
             for col in 0..96 {
-                let (s_major, _, _, _) = map.get_svd(col, row);
+                let (s_major, _, _, _) = map.get_svd(col, row).unwrap();
                 assert_eq!(
                     mip_level_for_sigma(s_major, num_levels),
                     0,
@@ -1196,7 +1191,7 @@ fn a_tile_straddling_the_seam_picks_the_same_mip_level_as_one_ahead() {
 fn only_an_equirectangular_source_wraps_x_differences() {
     let mut raw = WarpMap::new(2, 2, vec![1999.0, 0.0, 1.0, 0.0, 1999.0, 1.0, 1.0, 1.0]).unwrap();
     raw.compute_jacobians();
-    assert_eq!(raw.get_jacobian(0, 0)[0][0], -1998.0);
+    assert_eq!(raw.get_jacobian(0, 0).unwrap()[0][0], -1998.0);
 
     let (camera, pose, _, behind) = seam_fixture();
     let map = WarpMap::from_patch(&behind, &camera, &pose, 24);
@@ -1238,4 +1233,31 @@ fn new_refuses_data_of_another_length() {
     assert!(WarpMap::new(u32::MAX, u32::MAX, Vec::new()).is_err());
     let map = WarpMap::new(3, 2, vec![0.5; 12]).expect("the length fits");
     assert_eq!((map.width(), map.height()), (3, 2));
+}
+
+#[test]
+fn accessors_answer_none_past_the_map_or_without_their_data() {
+    // 3 x 2: pixel (col, row) maps to (10 * col, 100 * row), so a column past
+    // the width would read the next row's pair if the bounds went unchecked.
+    let data: Vec<f32> = (0..2u32)
+        .flat_map(|row| (0..3u32).flat_map(move |col| [10.0 * col as f32, 100.0 * row as f32]))
+        .collect();
+    let mut map = WarpMap::new(3, 2, data).unwrap();
+    assert_eq!(map.get(2, 1), Some((20.0, 100.0)));
+    assert_eq!(map.get(3, 0), None);
+    assert_eq!(map.get(0, 2), None);
+    assert!(map.is_valid(2, 1));
+    assert!(!map.is_valid(3, 0));
+    assert!(!map.is_valid(0, 2));
+
+    assert_eq!(map.get_svd(0, 0), None);
+    assert_eq!(map.get_jacobian(0, 0), None);
+    map.compute_jacobians();
+    assert_eq!(map.get_svd(0, 0), None);
+    assert_eq!(map.get_jacobian(1, 1), Some([[10.0, 0.0], [0.0, 100.0]]));
+    assert_eq!(map.get_jacobian(3, 0), None);
+    map.compute_svd();
+    let (sigma_major, sigma_minor, _, _) = map.get_svd(1, 1).unwrap();
+    assert!((sigma_major - 100.0).abs() < 1e-3 && (sigma_minor - 10.0).abs() < 1e-3);
+    assert_eq!(map.get_svd(0, 2), None);
 }

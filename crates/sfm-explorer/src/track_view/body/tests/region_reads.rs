@@ -117,7 +117,7 @@ fn whole_pyramid_tiles(
             level.data().to_vec(),
         )
         .unwrap();
-        src = std::sync::Arc::new(ImageU8Pyramid::from_image(copy, 1));
+        src = std::sync::Arc::new(ImageU8Pyramid::from_image(copy, 1).unwrap());
     }
     let site = crate::bench::observation_site(row).expect("a site");
     let k = CONTEXT_FACTOR;

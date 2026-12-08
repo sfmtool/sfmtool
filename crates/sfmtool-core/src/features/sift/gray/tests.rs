@@ -60,8 +60,8 @@ fn test_gray_from_rgb_small_image() {
     let img = gray_from_rgb(2, 1, &rgb, &ImageToGray::default());
     assert_eq!(img.width(), 2);
     assert_eq!(img.height(), 1);
-    assert!((img.get_pixel(0, 0) - 1.0).abs() < 1e-6);
-    assert!((img.get_pixel(1, 0) - 0.0).abs() < 1e-6);
+    assert!((img.get_pixel(0, 0).unwrap() - 1.0).abs() < 1e-6);
+    assert!((img.get_pixel(1, 0).unwrap() - 0.0).abs() < 1e-6);
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn test_gray_from_rgb_no_upper_clamp() {
     let f = ImageToGray::from_gray_formula("2 * R").unwrap();
     let rgb = vec![255u8, 0, 0];
     let img = gray_from_rgb(1, 1, &rgb, &f);
-    assert!((img.get_pixel(0, 0) - 2.0).abs() < 1e-6);
+    assert!((img.get_pixel(0, 0).unwrap() - 2.0).abs() < 1e-6);
 }
 
 #[test]
@@ -78,22 +78,31 @@ fn test_gray_from_rgb_rounds_to_quantize_bits() {
     // 0.2126 * 100/255 + 0.7152 * 150/255 + 0.0722 * 200/255 = 0.5606..., which
     // rounds to 143/255 at 8 bits; at 1 bit it rounds to 1.
     let rgb = vec![100u8, 150, 200];
-    let exact = gray_from_rgb(1, 1, &rgb, &ImageToGray::default()).get_pixel(0, 0);
+    let exact = gray_from_rgb(1, 1, &rgb, &ImageToGray::default())
+        .get_pixel(0, 0)
+        .unwrap();
     let eight = ImageToGray::new(DEFAULT_GRAY_FORMULA, Some(8)).unwrap();
-    let rounded = gray_from_rgb(1, 1, &rgb, &eight).get_pixel(0, 0);
+    let rounded = gray_from_rgb(1, 1, &rgb, &eight).get_pixel(0, 0).unwrap();
     assert_eq!(rounded, 143.0f32 / 255.0);
     assert_ne!(rounded, exact);
     // (0, 14, 76) is an exact tie, 0.7152 · 14 + 0.0722 · 76 = 15.5 levels.
     // In f32 the formula's value times 255 rounds to 15.5, which rounds up to
     // 16; the same formula in f64 gives 15.499999999999998 and level 15.
-    let tie = gray_from_rgb(1, 1, &[0, 14, 76], &eight).get_pixel(0, 0);
+    let tie = gray_from_rgb(1, 1, &[0, 14, 76], &eight)
+        .get_pixel(0, 0)
+        .unwrap();
     assert_eq!(tie, 16.0f32 / 255.0);
     let one = ImageToGray::new(DEFAULT_GRAY_FORMULA, Some(1)).unwrap();
-    assert_eq!(gray_from_rgb(1, 1, &rgb, &one).get_pixel(0, 0), 1.0);
+    assert_eq!(
+        gray_from_rgb(1, 1, &rgb, &one).get_pixel(0, 0).unwrap(),
+        1.0
+    );
     // Rounding clamps, so a value above 1 reads 1.
     let doubled = ImageToGray::new("2 * R", Some(8)).unwrap();
     assert_eq!(
-        gray_from_rgb(1, 1, &[255, 0, 0], &doubled).get_pixel(0, 0),
+        gray_from_rgb(1, 1, &[255, 0, 0], &doubled)
+            .get_pixel(0, 0)
+            .unwrap(),
         1.0
     );
 }

@@ -94,7 +94,7 @@ impl Scene {
                 .collect(),
             sources: centers
                 .iter()
-                .map(|c| in_memory(ImageU8Pyramid::build(&render_plane_view(*c), 5)))
+                .map(|c| in_memory(ImageU8Pyramid::build(&render_plane_view(*c), 5).unwrap()))
                 .collect(),
         }
     }

@@ -532,7 +532,8 @@ impl WarpMap {
     /// let map = WarpMap::from_patch_surface(&patch, Some(&surface), &camera, &pose, 2);
     /// assert!(!map.is_valid(1, 0));
     /// // Nearer the camera, the raised texel lands farther from the centre.
-    /// assert!(map.get(0, 0).0 < flat.get(0, 0).0 && flat.get(0, 0).0 < 50.0);
+    /// let (x, flat_x) = (map.get(0, 0).unwrap().0, flat.get(0, 0).unwrap().0);
+    /// assert!(x < flat_x && flat_x < 50.0);
     /// ```
     pub fn from_patch_surface(
         patch: &OrientedPatch,
@@ -655,17 +656,32 @@ impl WarpMap {
         self.height
     }
 
-    /// Returns `true` if the pixel at `(col, row)` has a valid (non-NaN) mapping.
+    /// Whether `(col, row)` is a pixel of the map with a valid (non-NaN)
+    /// mapping; `false` past the map's width or height.
     #[inline]
     pub fn is_valid(&self, col: u32, row: u32) -> bool {
-        let idx = 2 * (row as usize * self.width as usize + col as usize);
-        !self.data[idx].is_nan()
+        self.get(col, row).is_some_and(|(x, _)| !x.is_nan())
     }
 
-    /// Returns the source `(x, y)` coordinates for the destination pixel at
-    /// `(col, row)`. May be `(NaN, NaN)` if the pixel is invalid.
+    /// The source `(x, y)` coordinates for the destination pixel at
+    /// `(col, row)`, `(NaN, NaN)` where the pixel is invalid, or `None` past
+    /// the map's width or height.
     #[inline]
-    pub fn get(&self, col: u32, row: u32) -> (f32, f32) {
+    pub fn get(&self, col: u32, row: u32) -> Option<(f32, f32)> {
+        self.in_bounds(col, row).then(|| self.source_xy(col, row))
+    }
+
+    /// Whether `(col, row)` is a pixel of the map.
+    #[inline]
+    fn in_bounds(&self, col: u32, row: u32) -> bool {
+        col < self.width && row < self.height
+    }
+
+    /// [`get`](Self::get) for a pixel the caller knows is in the map: the
+    /// per-pixel loops over `0..width` and `0..height` read through this,
+    /// without the bounds check.
+    #[inline]
+    pub(crate) fn source_xy(&self, col: u32, row: u32) -> (f32, f32) {
         let idx = 2 * (row as usize * self.width as usize + col as usize);
         (self.data[idx], self.data[idx + 1])
     }
@@ -684,17 +700,30 @@ impl WarpMap {
     ///
     /// Returns `(sigma_major, sigma_minor, major_dx, major_dy)`, where
     /// `(major_dx, major_dy)` is [`WarpMapSvd::source_major_dir`], a unit
-    /// direction in source pixels.
-    ///
-    /// # Panics
-    ///
-    /// Panics if [`compute_svd`](Self::compute_svd) has not been called.
-    pub fn get_svd(&self, col: u32, row: u32) -> (f32, f32, f32, f32) {
+    /// direction in source pixels; `None` before
+    /// [`compute_svd`](Self::compute_svd) or past the map's width or height.
+    pub fn get_svd(&self, col: u32, row: u32) -> Option<(f32, f32, f32, f32)> {
+        let svd = self.svd.as_ref()?;
+        self.in_bounds(col, row)
+            .then(|| Self::svd_entry(svd, self.width, col, row))
+    }
+
+    /// [`get_svd`](Self::get_svd) for a pixel the caller knows is in the
+    /// map, of a map it knows has its SVD: the remaps, which refuse a map
+    /// without one before their per-pixel loops, read through this.
+    #[inline]
+    pub(crate) fn svd_at(&self, col: u32, row: u32) -> (f32, f32, f32, f32) {
         let svd = self
             .svd
             .as_ref()
-            .expect("SVD not computed; call compute_svd() first");
-        let idx = row as usize * self.width as usize + col as usize;
+            .expect("the caller checked has_svd before its per-pixel loop");
+        Self::svd_entry(svd, self.width, col, row)
+    }
+
+    /// The SVD of the pixel at `(col, row)` of a `width`-wide map.
+    #[inline]
+    fn svd_entry(svd: &WarpMapSvd, width: u32, col: u32, row: u32) -> (f32, f32, f32, f32) {
+        let idx = row as usize * width as usize + col as usize;
         let dir_idx = 2 * idx;
         (
             svd.sigma_major[idx],
@@ -841,16 +870,30 @@ impl WarpMap {
     /// patch-grid displacements `δ = (δ_col, δ_row)` — the photometric subpixel
     /// refiner's GN inner step.
     ///
-    /// # Panics
-    ///
-    /// Panics if neither [`compute_jacobians`](Self::compute_jacobians) nor
-    /// [`compute_svd`](Self::compute_svd) has been called.
-    pub fn get_jacobian(&self, col: u32, row: u32) -> [[f32; 2]; 2] {
+    /// `None` before [`compute_jacobians`](Self::compute_jacobians) or
+    /// [`compute_svd`](Self::compute_svd), or past the map's width or height.
+    pub fn get_jacobian(&self, col: u32, row: u32) -> Option<[[f32; 2]; 2]> {
+        let jac = self.jacobians.as_ref()?;
+        self.in_bounds(col, row)
+            .then(|| Self::jacobian_entry(jac, self.width, col, row))
+    }
+
+    /// [`get_jacobian`](Self::get_jacobian) for a pixel the caller knows is
+    /// in the map, of a map whose Jacobians it computed itself: the
+    /// photometric subpixel refiner's per-pixel loops read through this.
+    #[inline]
+    pub(crate) fn stored_jacobian(&self, col: u32, row: u32) -> [[f32; 2]; 2] {
         let jac = self
             .jacobians
             .as_ref()
-            .expect("Jacobians not computed; call compute_jacobians() or compute_svd() first");
-        let idx = 4 * (row as usize * self.width as usize + col as usize);
+            .expect("the caller computed the Jacobians before its per-pixel loop");
+        Self::jacobian_entry(jac, self.width, col, row)
+    }
+
+    /// The Jacobian of the pixel at `(col, row)` of a `width`-wide map.
+    #[inline]
+    fn jacobian_entry(jac: &[f32], width: u32, col: u32, row: u32) -> [[f32; 2]; 2] {
+        let idx = 4 * (row as usize * width as usize + col as usize);
         [[jac[idx], jac[idx + 1]], [jac[idx + 2], jac[idx + 3]]]
     }
 

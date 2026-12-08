@@ -97,7 +97,7 @@ impl GroundTruth {
     fn pyramid(&self, i: usize) -> ImageU8Pyramid {
         let image = ImageU8::read_rgb(&self.paths[i]).expect("every photograph is checked in");
         let levels = ImageU8Pyramid::full_levels(image.width(), image.height());
-        ImageU8Pyramid::from_image(image, levels)
+        ImageU8Pyramid::from_image(image, levels).unwrap()
     }
 
     pub(super) fn views(&self) -> Vec<ProjectedImage<'_>> {

@@ -258,19 +258,19 @@ pub fn required_regions(
     let map = &*map;
     let add_row = |regions: &mut LevelRegions, row: u32| {
         for col in 0..map.width() {
-            let (sx, sy) = map.get(col, row);
+            let (sx, sy) = map.source_xy(col, row);
             if sx.is_nan() || sy.is_nan() {
                 continue;
             }
             match sampler {
                 Sampler::Bilinear => regions.add_sample(0, sx, sy),
                 Sampler::BilinearMip => {
-                    let (sigma_major, _, _, _) = map.get_svd(col, row);
+                    let (sigma_major, _, _, _) = map.svd_at(col, row);
                     let level = mip_level_for_sigma(sigma_major, num_levels);
                     let scale = (1u32 << level) as f32;
                     regions.add_sample(level, sx / scale, sy / scale);
                 }
-                Sampler::Anisotropic => regions.add_aniso(sx, sy, map.get_svd(col, row)),
+                Sampler::Anisotropic => regions.add_aniso(sx, sy, map.svd_at(col, row)),
             }
         }
     };

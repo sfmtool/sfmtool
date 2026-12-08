@@ -41,7 +41,7 @@ pub(in crate::bench) const CENTERS: [[f64; 3]; 3] =
 /// read with the whole pyramid read, and the tiled photograph a kernel reads,
 /// cut from it.
 fn in_memory(image: &ImageU8) -> (ImageU8Pyramid, TiledPhotograph) {
-    let pyramid = ImageU8Pyramid::build(image, 4);
+    let pyramid = ImageU8Pyramid::build(image, 4).unwrap();
     let source = TiledPhotograph::cut(&pyramid, PHOTOGRAPH_TILE_SIZE);
     (pyramid, source)
 }

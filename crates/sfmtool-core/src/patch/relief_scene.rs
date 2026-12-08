@@ -145,7 +145,8 @@ impl Scene {
                 .iter()
                 .map(|&c| {
                     TiledPhotograph::cut(
-                        &ImageU8Pyramid::build(&render_relief(c), 5),
+                        &ImageU8Pyramid::build(&render_relief(c), 5)
+                            .expect("5 levels is at least 1"),
                         crate::camera::PHOTOGRAPH_TILE_SIZE,
                     )
                 })

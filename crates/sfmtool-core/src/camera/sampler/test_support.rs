@@ -138,7 +138,7 @@ pub(crate) fn copy(map: &WarpMap) -> WarpMap {
     let mut data = Vec::with_capacity(2 * (map.width() * map.height()) as usize);
     for row in 0..map.height() {
         for col in 0..map.width() {
-            let (x, y) = map.get(col, row);
+            let (x, y) = map.get(col, row).unwrap();
             data.extend([x, y]);
         }
     }

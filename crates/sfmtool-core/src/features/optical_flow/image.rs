@@ -88,8 +88,18 @@ impl GrayImage {
         self.height
     }
 
-    /// Get pixel value at grid position (col, row).
-    pub fn get_pixel(&self, col: u32, row: u32) -> f32 {
+    /// The value at grid position `(col, row)`, or `None` when `col` or `row`
+    /// is past the image's width or height.
+    pub fn get_pixel(&self, col: u32, row: u32) -> Option<f32> {
+        (col < self.width && row < self.height).then(|| self.pixel(col, row))
+    }
+
+    /// [`get_pixel`](Self::get_pixel) for a position the caller knows is in
+    /// the image: the flow kernels' per-pixel loops over `0..width` and
+    /// `0..height`, and the bilinear sampler after it clamps, read through
+    /// this, without the bounds check.
+    #[inline]
+    pub(crate) fn pixel(&self, col: u32, row: u32) -> f32 {
         self.data[(row as usize) * (self.width as usize) + (col as usize)]
     }
 

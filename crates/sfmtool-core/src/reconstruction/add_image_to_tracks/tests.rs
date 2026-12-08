@@ -135,7 +135,8 @@ impl Capture {
     ) {
         self.recon.image_set.images[i].quaternion_wxyz = q;
         self.recon.image_set.images[i].translation_xyz = t;
-        self.photographs[i] = in_memory(ImageU8Pyramid::build(&render(&pinhole(), &q, &t, tex), 4));
+        self.photographs[i] =
+            in_memory(ImageU8Pyramid::build(&render(&pinhole(), &q, &t, tex), 4).unwrap());
     }
 }
 
@@ -172,10 +173,7 @@ fn capture(points: &[(Point3<f64>, &[u32])]) -> Capture {
         .iter()
         .map(|&c| {
             let (q, t) = down_z(c);
-            in_memory(ImageU8Pyramid::build(
-                &render(&pinhole(), &q, &t, texture),
-                4,
-            ))
+            in_memory(ImageU8Pyramid::build(&render(&pinhole(), &q, &t, texture), 4).unwrap())
         })
         .collect();
     let mut cap = Capture { recon, photographs };

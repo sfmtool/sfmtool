@@ -256,7 +256,10 @@ impl PyWarpMap {
         let mut map_y = Vec::with_capacity(w * h);
         for row in 0..h {
             for col in 0..w {
-                let (x, y) = self.inner.get(col as u32, row as u32);
+                let (x, y) = self
+                    .inner
+                    .get(col as u32, row as u32)
+                    .expect("col and row walk the map's own width and height");
                 map_x.push(x);
                 map_y.push(y);
             }
@@ -399,10 +402,10 @@ impl PyImagePyramid {
     #[pyo3(signature = (image))]
     fn new(image: &Bound<'_, pyo3::types::PyAny>) -> PyResult<Self> {
         let src = extract_image_u8(image)?;
-        let min_dim = src.width().min(src.height()).max(1);
-        let max_levels = ((min_dim as f32).log2().floor() as usize).max(1) + 1;
+        let num_levels = ImageU8Pyramid::full_levels(src.width(), src.height());
         Ok(Self {
-            inner: ImageU8Pyramid::build(&src, max_levels),
+            inner: ImageU8Pyramid::build(&src, num_levels)
+                .map_err(|e| PyValueError::new_err(e.to_string()))?,
         })
     }
 

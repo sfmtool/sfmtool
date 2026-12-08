@@ -1693,10 +1693,13 @@ fn recon_with_real_bg_image(tag: &str) -> (SfmrReconstruction, tempfile::TempDir
 /// chooses among in the viewer.
 fn pyramid_of(width: u32, height: u32) -> Arc<ImageU8Pyramid> {
     let data = (0..width * height * 3).map(|i| (i % 251) as u8).collect();
-    Arc::new(ImageU8Pyramid::from_image(
-        ImageU8::new(width, height, 3, data).unwrap(),
-        ImageU8Pyramid::full_levels(width, height),
-    ))
+    Arc::new(
+        ImageU8Pyramid::from_image(
+            ImageU8::new(width, height, 3, data).unwrap(),
+            ImageU8Pyramid::full_levels(width, height),
+        )
+        .unwrap(),
+    )
 }
 
 /// The sizes of the levels `pyramid_of` would build, without the pixels, for

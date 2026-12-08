@@ -126,10 +126,7 @@ fn tiled_crop_photograph() -> Arc<ImageU8Pyramid> {
         .map(|i: u32| (i.wrapping_mul(2654435761) >> 13) as u8)
         .collect();
     let image = ImageU8::new(w, h, 3, data).unwrap();
-    Arc::new(ImageU8Pyramid::build(
-        &image,
-        ImageU8Pyramid::full_levels(w, h),
-    ))
+    Arc::new(ImageU8Pyramid::build(&image, ImageU8Pyramid::full_levels(w, h)).unwrap())
 }
 
 /// A crop and its hover view read through view-region pyramids equal the

@@ -153,7 +153,7 @@ fn at_height_zero_the_surface_path_gives_the_flat_map() {
         assert!(!map.is_valid(0, 0));
         for k in 1..r * r {
             let (c, w) = ((k % r) as u32, (k / r) as u32);
-            let (a, b) = (map.get(c, w), flat.get(c, w));
+            let (a, b) = (map.get(c, w).unwrap(), flat.get(c, w).unwrap());
             assert_eq!(
                 (a.0.to_bits(), a.1.to_bits()),
                 (b.0.to_bits(), b.1.to_bits())
@@ -168,7 +168,7 @@ fn at_height_zero_the_surface_path_gives_the_flat_map() {
     let mut largest = 0.0f32;
     for k in 1..r * r {
         let (c, w) = ((k % r) as u32, (k / r) as u32);
-        let (a, b) = (map.get(c, w), flat.get(c, w));
+        let (a, b) = (map.get(c, w).unwrap(), flat.get(c, w).unwrap());
         largest = largest.max((a.0 - b.0).abs()).max((a.1 - b.1).abs());
     }
     assert!(largest <= 0.02, "{largest}");
@@ -191,12 +191,12 @@ fn each_texel_samples_where_its_place_on_the_surface_projects() {
         let t = 1.0 - (2 * y + 1) as f64 / r as f64;
         let h = tilted.texel_height(k).unwrap();
         let want = project(&camera, &pose, place(&patch, s, t, h)).unwrap();
-        let got = map.get(x as u32, y as u32);
+        let got = map.get(x as u32, y as u32).unwrap();
         assert!(
             (f64::from(got.0) - want[0]).abs() < 1e-3 && (f64::from(got.1) - want[1]).abs() < 1e-3,
             "texel {k}: {got:?} against {want:?}"
         );
-        let f = flat.get(x as u32, y as u32);
+        let f = flat.get(x as u32, y as u32).unwrap();
         moved = moved.max((f64::from(f.0) - want[0]).abs());
     }
     // The flat map is far off at the patch's edge.
@@ -227,7 +227,7 @@ fn between_texel_centres_the_map_reads_the_surface_by_the_format_rule() {
                 }
                 Some((h, _)) => {
                     let want = project(&camera, &pose, place(&patch, s, t, h)).unwrap();
-                    let got = map.get(col, row);
+                    let got = map.get(col, row).unwrap();
                     assert!((f64::from(got.0) - want[0]).abs() < 1e-3, "{col} {row}");
                     assert!((f64::from(got.1) - want[1]).abs() < 1e-3, "{col} {row}");
                 }
@@ -263,7 +263,10 @@ fn a_neighbour_of_an_excluded_texel_differences_across_the_surface_beside_it() {
     // The four neighbours of (5, 5) read the tilted plane's Jacobian, within
     // what a one-sided difference of a smooth perspective map costs.
     for (col, row) in [(4u32, 5u32), (6, 5), (5, 4), (5, 6)] {
-        let (ja, jb) = (a.get_jacobian(col, row), b.get_jacobian(col, row));
+        let (ja, jb) = (
+            a.get_jacobian(col, row).unwrap(),
+            b.get_jacobian(col, row).unwrap(),
+        );
         for i in 0..2 {
             for j in 0..2 {
                 let scale = ja[0][0].abs().max(ja[1][1].abs());
@@ -278,7 +281,7 @@ fn a_neighbour_of_an_excluded_texel_differences_across_the_surface_beside_it() {
     // Row 2 of column 9 has no included neighbour above or below, so its
     // Jacobian is the identity, as beside the photograph's edge.
     assert!(b.is_valid(9, 2));
-    assert_eq!(b.get_jacobian(9, 2), [[1.0, 0.0], [0.0, 1.0]]);
+    assert_eq!(b.get_jacobian(9, 2).unwrap(), [[1.0, 0.0], [0.0, 1.0]]);
 }
 
 #[test]
@@ -314,7 +317,7 @@ fn the_footprint_under_a_strong_tilt_matches_a_finely_sampled_reference() {
             [(sp[1] - sm[1]) / (2.0 * d), (tp[1] - tm[1]) / (2.0 * d)],
         ];
         let [major, minor] = singular_values_2x2(fine);
-        let (got_major, got_minor, _, _) = map.get_svd(col, row);
+        let (got_major, got_minor, _, _) = map.get_svd(col, row).unwrap();
         assert!(
             (f64::from(got_major) - major).abs() < 0.02 * major
                 && (f64::from(got_minor) - minor).abs() < 0.02 * minor,
@@ -322,7 +325,7 @@ fn the_footprint_under_a_strong_tilt_matches_a_finely_sampled_reference() {
         );
         // The compression is along the minor axis, which the flat square
         // reads about twice as long.
-        let (_, flat_minor, _, _) = flat.get_svd(col, row);
+        let (_, flat_minor, _, _) = flat.get_svd(col, row).unwrap();
         flat_off = flat_off.max((f64::from(flat_minor) - minor).abs() / minor);
     }
     assert!(
@@ -348,7 +351,7 @@ fn the_centre_jacobian_is_that_of_the_displaced_map() {
     // Jacobian differences them.
     let map = WarpMap::from_patch_surface(&patch, Some(&field), &camera, &pose, r as u32);
     let p = |c: u32, w: u32| {
-        let (x, y) = map.get(c, w);
+        let (x, y) = map.get(c, w).unwrap();
         [f64::from(x), f64::from(y)]
     };
     let (m, n) = (r as u32 / 2 - 1, r as u32 / 2);

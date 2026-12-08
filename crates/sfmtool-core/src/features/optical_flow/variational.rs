@@ -106,15 +106,15 @@ pub(crate) fn variational_refine(
                 let idx = row * w + col;
 
                 // Intensity constancy term
-                let iz = warped.get_pixel(col as u32, row as u32)
-                    - ref_image.get_pixel(col as u32, row as u32);
+                let iz =
+                    warped.pixel(col as u32, row as u32) - ref_image.pixel(col as u32, row as u32);
                 // Average gradients
                 let ix = 0.5
-                    * (ref_ix.get_pixel(col as u32, row as u32)
-                        + warped_ix.get_pixel(col as u32, row as u32));
+                    * (ref_ix.pixel(col as u32, row as u32)
+                        + warped_ix.pixel(col as u32, row as u32));
                 let iy = 0.5
-                    * (ref_iy.get_pixel(col as u32, row as u32)
-                        + warped_iy.get_pixel(col as u32, row as u32));
+                    * (ref_iy.pixel(col as u32, row as u32)
+                        + warped_iy.pixel(col as u32, row as u32));
 
                 // Normalization factor for intensity term
                 let grad_sq = ix * ix + iy * iy;
@@ -131,14 +131,14 @@ pub(crate) fn variational_refine(
                 b2[idx] -= wi * iy * iz;
 
                 // Gradient constancy term (x-derivative)
-                let ixz = warped_ix.get_pixel(col as u32, row as u32)
-                    - ref_ix.get_pixel(col as u32, row as u32);
+                let ixz =
+                    warped_ix.pixel(col as u32, row as u32) - ref_ix.pixel(col as u32, row as u32);
                 let ixx = 0.5
-                    * (ref_ixx.get_pixel(col as u32, row as u32)
-                        + warped_ixx.get_pixel(col as u32, row as u32));
+                    * (ref_ixx.pixel(col as u32, row as u32)
+                        + warped_ixx.pixel(col as u32, row as u32));
                 let ixy = 0.5
-                    * (ref_ixy.get_pixel(col as u32, row as u32)
-                        + warped_ixy.get_pixel(col as u32, row as u32));
+                    * (ref_ixy.pixel(col as u32, row as u32)
+                        + warped_ixy.pixel(col as u32, row as u32));
 
                 let grad_sq_x = ixx * ixx + ixy * ixy;
                 let beta_x = 1.0 / (grad_sq_x + 0.01);
@@ -152,14 +152,14 @@ pub(crate) fn variational_refine(
                 b2[idx] -= wgx * ixy * ixz;
 
                 // Gradient constancy term (y-derivative)
-                let iyz = warped_iy.get_pixel(col as u32, row as u32)
-                    - ref_iy.get_pixel(col as u32, row as u32);
+                let iyz =
+                    warped_iy.pixel(col as u32, row as u32) - ref_iy.pixel(col as u32, row as u32);
                 let iyx = 0.5
-                    * (ref_iyx.get_pixel(col as u32, row as u32)
-                        + warped_iyx.get_pixel(col as u32, row as u32));
+                    * (ref_iyx.pixel(col as u32, row as u32)
+                        + warped_iyx.pixel(col as u32, row as u32));
                 let iyy = 0.5
-                    * (ref_iyy.get_pixel(col as u32, row as u32)
-                        + warped_iyy.get_pixel(col as u32, row as u32));
+                    * (ref_iyy.pixel(col as u32, row as u32)
+                        + warped_iyy.pixel(col as u32, row as u32));
 
                 let grad_sq_y = iyx * iyx + iyy * iyy;
                 let beta_y = 1.0 / (grad_sq_y + 0.01);

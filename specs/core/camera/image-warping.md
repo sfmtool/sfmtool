@@ -104,11 +104,18 @@ NaN propagates naturally through interpolation arithmetic, so the resampler only
 needs a single `is_nan()` check per pixel to detect invalid entries — no separate
 validity mask needed. Invalid pixels in the output are written as zero (black).
 
-The `WarpMap` exposes a method to query validity:
+The `WarpMap` exposes a pixel's source coordinates and their validity. Each
+accessor answers a pixel past the map's width or height with `None` (or
+`false`), so a caller's out-of-range `(col, row)` never reads another pixel's
+entry or panics; the remaps, which walk their own `0..width` and
+`0..height`, read through crate-private accessors without the check.
 
 ```rust
 impl WarpMap {
-    /// Returns true if the source coordinates at (col, row) are valid (not NaN).
+    /// The source `(x, y)` at (col, row), `(NaN, NaN)` where it is invalid;
+    /// `None` past the map.
+    pub fn get(&self, col: u32, row: u32) -> Option<(f32, f32)>;
+    /// Whether (col, row) is in the map with valid (not NaN) coordinates.
     pub fn is_valid(&self, col: u32, row: u32) -> bool;
 }
 ```
@@ -191,11 +198,15 @@ impl WarpMap {
     /// differences, for a caller that needs `J` and not its SVD.
     pub fn compute_jacobians(&mut self);
     pub fn has_jacobians(&self) -> bool;
-    /// `[[dx/dcol, dx/drow], [dy/dcol, dy/drow]]` at one pixel.
-    pub fn get_jacobian(&self, col: u32, row: u32) -> [[f32; 2]; 2];
+    /// `[[dx/dcol, dx/drow], [dy/dcol, dy/drow]]` at one pixel; `None`
+    /// before `compute_jacobians` or `compute_svd`, or past the map.
+    pub fn get_jacobian(&self, col: u32, row: u32) -> Option<[[f32; 2]; 2]>;
 
     /// Returns true if SVD data has been computed.
     pub fn has_svd(&self) -> bool;
+    /// `(sigma_major, sigma_minor, major_dx, major_dy)` at one pixel; `None`
+    /// before `compute_svd`, or past the map.
+    pub fn get_svd(&self, col: u32, row: u32) -> Option<(f32, f32, f32, f32)>;
 }
 ```
 
@@ -701,6 +712,12 @@ built it (SfM Explorer, `sfm web-export`) or a command or binding did, so a
 kernel clamps its level at the top only where a view shrinks the whole
 photograph to about one pixel.
 
+`ImageU8Pyramid::build(image, num_levels)` copies the image to level 0, and
+`ImageU8Pyramid::from_image(image, num_levels)` takes it over as level 0; both
+stop early where a level would be less than one pixel on a side, and both
+return `ImageU8PyramidError::NoLevels` for `num_levels` 0, since a pyramid
+holds at least the image itself.
+
 This filtering is primarily useful for undistorting fisheye images where the
 periphery represents a much larger field of view per pixel than the center. For
 standard perspective cameras with mild radial distortion, `remap_bilinear` alone
@@ -1198,6 +1215,10 @@ method on `CameraModel` in `crates/sfmtool-core/src/camera/distortion.rs`.
   at the boundary (`get_jacobian_boundary_uses_one_sided_differences`), the
   left singular vector (`svd_2x2_direction_is_the_left_singular_vector`) and
   the equirectangular seam (`from_patch_svd_wraps_across_the_equirectangular_seam`).
+- **Refusals**: `new` refuses data of another length
+  (`new_refuses_data_of_another_length`), and `get`, `get_svd` and
+  `get_jacobian` answer `None` past the map or before their data is computed
+  (`accessors_answer_none_past_the_map_or_without_their_data`).
 - **Serial and parallel** row passes give the same bits
   (`serial_and_parallel_paths_are_bit_identical`).
 

@@ -214,7 +214,7 @@ fn with_reference_painted(scene: &Scene) -> Scene {
     }
     let mut sources: Vec<TiledPhotograph> = scene.sources.clone();
     sources[0] = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&image, 5),
+        &ImageU8Pyramid::build(&image, 5).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     );
     Scene {

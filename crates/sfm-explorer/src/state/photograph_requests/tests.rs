@@ -445,7 +445,7 @@ fn the_level_is_read_once_off_the_calling_thread_and_is_the_pyramid_s_level() {
     let before = {
         let image = ImageU8::read_rgb(&path).unwrap();
         let levels = ImageU8Pyramid::full_levels(image.width(), image.height());
-        ImageU8Pyramid::from_image(image, levels)
+        ImageU8Pyramid::from_image(image, levels).unwrap()
     };
     for budget in [1 << 30, 0] {
         let cache = small_tile_cache(budget, 1 << 30);

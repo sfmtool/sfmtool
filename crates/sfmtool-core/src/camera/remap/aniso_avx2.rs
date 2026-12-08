@@ -125,11 +125,11 @@ unsafe fn group(
     let mut levels = None;
     for k in 0..8 {
         let col = col0 + k as u32;
-        let (x, y) = map.get(col, row);
+        let (x, y) = map.source_xy(col, row);
         if x.is_nan() || y.is_nan() {
             return false;
         }
-        let (sigma_major, sigma_minor, major_dx, major_dy) = map.get_svd(col, row);
+        let (sigma_major, sigma_minor, major_dx, major_dy) = map.svd_at(col, row);
         if sigma_major.is_nan() || sigma_major <= 1.0 {
             return false;
         }

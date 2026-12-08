@@ -67,9 +67,9 @@ fn test_upsample_2x() {
 fn test_gray_image_from_u8() {
     let data = vec![0u8, 128, 255];
     let img = GrayImage::from_u8(3, 1, &data);
-    assert!((img.get_pixel(0, 0) - 0.0).abs() < 1e-6);
-    assert!((img.get_pixel(1, 0) - 128.0 / 255.0).abs() < 1e-6);
-    assert!((img.get_pixel(2, 0) - 1.0).abs() < 1e-6);
+    assert!((img.get_pixel(0, 0).unwrap() - 0.0).abs() < 1e-6);
+    assert!((img.get_pixel(1, 0).unwrap() - 128.0 / 255.0).abs() < 1e-6);
+    assert!((img.get_pixel(2, 0).unwrap() - 1.0).abs() < 1e-6);
 }
 
 #[test]
@@ -568,4 +568,14 @@ fn test_compute_optical_flow_with_init_shift() {
         "Expected avg dx ~3.0, got {}",
         avg_dx
     );
+}
+
+#[test]
+fn gray_image_get_pixel_answers_none_past_the_image() {
+    // 3 x 2: a column past the width would read the next row's first pixel
+    // if the bounds went unchecked.
+    let img = GrayImage::new(3, 2, vec![0.0, 0.1, 0.2, 0.3, 0.4, 0.5]);
+    assert_eq!(img.get_pixel(2, 1), Some(0.5));
+    assert_eq!(img.get_pixel(3, 0), None);
+    assert_eq!(img.get_pixel(0, 2), None);
 }

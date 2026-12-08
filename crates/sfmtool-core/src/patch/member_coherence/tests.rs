@@ -486,7 +486,9 @@ impl Scene {
         let sources = centers
             .iter()
             .zip(texs)
-            .map(|(c, tex)| in_memory(ImageU8Pyramid::build(&render_plane_view(*c, *tex), 5)))
+            .map(|(c, tex)| {
+                in_memory(ImageU8Pyramid::build(&render_plane_view(*c, *tex), 5).unwrap())
+            })
             .collect();
         Self {
             cams,
@@ -1616,10 +1618,13 @@ fn blur_matching_lifts_a_blurred_member_and_leaves_the_plain_tables_alone() {
         ],
         &[surface_round, surface_round, surface_round, surface_round],
     );
-    scene.sources[3] = in_memory(ImageU8Pyramid::build(
-        &blurred_image(&scene.sources[3].whole_level(0).expect("level 0"), 5.0),
-        5,
-    ));
+    scene.sources[3] = in_memory(
+        ImageU8Pyramid::build(
+            &blurred_image(&scene.sources[3].whole_level(0).expect("level 0"), 5.0),
+            5,
+        )
+        .unwrap(),
+    );
     let views = scene.views();
     let members = [0, 1, 2, 3];
     let plain = member_zncc_matrix(

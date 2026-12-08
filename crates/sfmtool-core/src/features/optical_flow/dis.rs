@@ -204,24 +204,24 @@ fn compute_gradients(img: &GrayImage) -> (GrayImage, GrayImage) {
     for row in 0..h {
         for col in 0..w {
             let left = if col > 0 {
-                img.get_pixel(col - 1, row)
+                img.pixel(col - 1, row)
             } else {
-                img.get_pixel(0, row)
+                img.pixel(0, row)
             };
             let right = if col + 1 < w {
-                img.get_pixel(col + 1, row)
+                img.pixel(col + 1, row)
             } else {
-                img.get_pixel(w - 1, row)
+                img.pixel(w - 1, row)
             };
             let up = if row > 0 {
-                img.get_pixel(col, row - 1)
+                img.pixel(col, row - 1)
             } else {
-                img.get_pixel(col, 0)
+                img.pixel(col, 0)
             };
             let down = if row + 1 < h {
-                img.get_pixel(col, row + 1)
+                img.pixel(col, row + 1)
             } else {
-                img.get_pixel(col, h - 1)
+                img.pixel(col, h - 1)
             };
 
             let idx = (row as usize) * (w as usize) + (col as usize);
@@ -272,11 +272,11 @@ fn inverse_search(
             let row = patch_y as usize + py;
             let idx = py * ps + px;
 
-            template[idx] = ref_image.get_pixel(col as u32, row as u32);
+            template[idx] = ref_image.pixel(col as u32, row as u32);
             template_mean += template[idx];
 
-            let gx = grad_x.get_pixel(col as u32, row as u32);
-            let gy = grad_y.get_pixel(col as u32, row as u32);
+            let gx = grad_x.pixel(col as u32, row as u32);
+            let gy = grad_y.pixel(col as u32, row as u32);
             patch_gx[idx] = gx;
             patch_gy[idx] = gy;
 
