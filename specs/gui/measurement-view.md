@@ -1119,8 +1119,8 @@ at the pixel the menu was opened at of the photograph shown
 the context menu"), and in the 3D view's point menu, at the pixel that shows
 the spot right-clicked on the point's patch, or its reference pixel off the
 patch (§ "The spot under the pointer",
-[viewport-navigation.md](viewport-navigation.md) § "The point context menu"),
-whose right-click selects the point first (G3). Any pixel of the photograph is
+[viewport-navigation.md](viewport-navigation.md) § "The point context menu").
+Any pixel of the photograph is
 taken; it does not have to resolve, since the pixel is the stored measurement.
 Both entries are offered whether or not an item is focused, after a separator
 and before *Set Endpoint A Here* and *Set Endpoint B Here*.

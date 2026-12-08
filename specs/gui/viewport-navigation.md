@@ -61,7 +61,7 @@ during Zoom to Fit to center on the point cloud.
 | Pan | Alt + Shift + Left button drag | Pan camera and target (same as Shift+drag, target visible) |
 | Set target | Alt + Click | Set target to the point under the cursor (depth pick) |
 | Enter camera view | Double-click frustum | Select frustum and enter camera view mode (see [camera-views.md](camera-views.md)) |
-| Point menu | Right button click on a point | Select that point and open its context menu (see [The point context menu](#the-point-context-menu)) |
+| Point menu | Right button click on a point | Open that point's context menu, selecting nothing (see [The point context menu](#the-point-context-menu)) |
 | Edit on Bench | Double-click a point | Select that point, put its track on the bench, raise Track View, and pan so the target lands on the point, or turn toward a point at infinity (see [The point context menu](#the-point-context-menu)) |
 
 The clicks in this table follow the interaction rules
@@ -94,8 +94,11 @@ after the click, so the click waits for it (`Viewer3D::menu_pick`): the
 viewport records the click's pixel and place, the next 5×5 read is copied at
 that pixel wherever the pointer has gone (`Viewer3D::readback_pixel`),
 `App::process_pick_readback` hands the read back (`Viewer3D::pick_read`), and
-the menu opens at the click's place on the frame after the read arrives,
-selecting its point then. The hover pick the viewport is handed each frame is
+the menu opens at the click's place on the frame after the read arrives.
+Opening it selects nothing (G3): while it is open the viewport draws its
+point with the hover highlight in place of the hovered point
+(`Viewer3D::hover_highlight`), unless the point is the selected one, and stops
+when the menu closes on a choice, a click or Escape. The hover pick the viewport is handed each frame is
 not used: it was read where the pointer was on an earlier frame, so a
 right-click made straight after a move would name whatever was under the old
 place. The pick encodes a point's **dot and its patch to the same id**, so

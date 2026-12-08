@@ -202,6 +202,22 @@ G3: a right-click on a point selects it before its menu opens. In the 3D view
 it does (`viewer_3d/mod.rs:572-577`); on a feature in Image Detail it does not
 (`multi-panel-image-browser.md:402`, "A right click selects nothing").
 
+> _Status (2026-12-08): **Done** — G3 changed by maintainer decision so a
+> right-click selects nothing anywhere: the 3D view no longer selects the point
+> its menu opens on (`PointGesture::Opened` is gone), so the selection, the
+> Action Log and a focused bench track are left alone. While a point's menu is
+> open, the panel it was opened in draws that point with its hover highlight:
+> the 3D view through `Viewer3D::menu_point` and `Viewer3D::hover_highlight`,
+> Image Detail on the tracked feature under the menu's pixel through
+> `ImageDetailResponse::menu_point`; the highlight goes when the menu closes.
+> `interaction-rules.md`, `viewport-navigation.md`,
+> `multi-panel-image-browser.md`, `track-view.md`, `measurement-view.md` and
+> `edits/retriangulate-point.md` say so. Tests
+> `a_right_click_on_a_point_selects_nothing_and_marks_the_point_while_its_menu_is_open`
+> and
+> `a_right_click_on_a_feature_selects_nothing_and_marks_its_point_while_the_menu_is_open`,
+> branch `fix-1207b-07-right-click-selects-nothing`._
+
 ### 16. A Bench row's double-click raises Track View over the panel it was made in
 
 G2: a double-click raises a panel only through `show_panel_beside`; G9: a

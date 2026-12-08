@@ -915,9 +915,6 @@ pub(crate) mod tests;
 /// gesture is one code path wherever it was made.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum PointGesture {
-    /// A menu opened on this point. Select it, so that what the entries will
-    /// act on is also what the rest of the viewer is looking at.
-    Opened(PointRef),
     /// `Edit on Bench` was chosen, or the point was double-clicked: put its
     /// track on the bench and show Track View.
     EditOnBench(PointRef),
@@ -1016,9 +1013,10 @@ impl AppState {
     /// is applied outside it: the panel holds the node borrowed out of this
     /// state while it draws, and each of these needs it mutably.
     ///
-    /// The selection moves first in every case, so a menu that merely *opened*
-    /// on a point leaves the rest of the viewer looking at that point whether
-    /// or not an entry is chosen afterwards.
+    /// The selection moves to the point first in every case, so the rest of the
+    /// viewer looks at the point the entry acted on. Opening a menu is not a
+    /// gesture here: a right-click selects nothing (G3 of the interaction
+    /// rules).
     ///
     /// `from` is the panel the gesture was made in. *Edit on Bench* shows
     /// Track View, and *New Measurement from Here* Measurement View, beside it
@@ -1028,8 +1026,7 @@ impl AppState {
     /// would hide the image the person was working in.
     pub(crate) fn apply_point_gesture(&mut self, request: PointGesture, from: crate::dock::Tab) {
         let point = match request {
-            PointGesture::Opened(point)
-            | PointGesture::EditOnBench(point)
+            PointGesture::EditOnBench(point)
             | PointGesture::Retriangulate(point)
             | PointGesture::SavePatch(point) => point,
             PointGesture::SetEndpointHere(spot, _) | PointGesture::NewMeasurementHere(spot) => {
@@ -1038,7 +1035,6 @@ impl AppState {
         };
         self.select_point(point);
         match request {
-            PointGesture::Opened(_) => {}
             PointGesture::EditOnBench(point) => {
                 // The same call ticking Track View's Edit box makes. That
                 // box lives inside the panel and so has nothing to raise;

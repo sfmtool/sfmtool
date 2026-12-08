@@ -30,7 +30,7 @@ of
 | 12 | — | An Image Browser click and animation playback agree with their spec. |
 | 13 | G12 | Shift-click on a Track View row selects a range, and Ctrl+Shift-click adds one. |
 | 14 | G1 | A click on an empty part of the photograph in Image Detail clears the selected point. |
-| 15 | G3 | A right-click on a feature in Image Detail selects its point. |
+| 15 | G3 | A right-click selects nothing in any panel, and the 3D view and Image Detail draw the point a menu is open on with the hover highlight. |
 | 16 | G2, G9 | A double-click on a Scene tree Bench row raises Track View through `show_panel_beside`, and `panel-layout.md` § "A raise from a gesture" says so. |
 
 Each is fixed in the code, or in the spec where the code is right and the spec

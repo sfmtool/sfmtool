@@ -939,10 +939,8 @@ impl App {
             target_radius,
             self.viewer_3d.supernova_time,
             self.state.selected_point,
-            // Suppress hover highlight when equal to selection (spec requirement).
-            self.state
-                .hovered_point
-                .filter(|h| self.state.selected_point != Some(*h)),
+            self.viewer_3d
+                .hover_highlight(self.state.hovered_point, self.state.selected_point),
             self.state
                 .hovered_image
                 .filter(|h| self.state.selected_image != Some(*h)),

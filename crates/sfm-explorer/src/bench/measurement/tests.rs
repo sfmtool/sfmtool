@@ -1101,8 +1101,7 @@ fn keypoint_of(state: &AppState, id: ReconId, point: u32, k: usize) -> [f64; 2] 
     [f64::from(kp[0]), f64::from(kp[1])]
 }
 
-/// The 3D view's point menu: a right-click selects the point and keeps the
-/// measurement item focused, *Set Endpoint B Here* moves B to the point's
+/// The 3D view's point menu: *Set Endpoint B Here* moves B to the point's
 /// reference pixel in one bench step, *Set Endpoint A Here* places an
 /// endpoint that is not placed, and a point with no reference pixel is one
 /// failed row in the entry's sentence, with no step.
@@ -1117,10 +1116,6 @@ fn the_point_menu_sets_an_endpoint_to_the_point_s_reference_pixel() {
         .put_measurement_on_bench(MeasurementRef::distance(id, 0))
         .unwrap();
     let from = crate::dock::Tab::Viewer3D;
-    state.apply_point_gesture(PointGesture::Opened(PointRef::new(id, 2)), from);
-    assert_eq!(state.selected_point, Some(PointRef::new(id, 2)));
-    assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
-
     let before = version_count(&state, id);
     state.apply_point_gesture(
         PointGesture::SetEndpointHere(

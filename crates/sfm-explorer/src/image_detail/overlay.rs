@@ -523,6 +523,12 @@ impl ImageDetail {
             let hit = pixel.and_then(|pixel| {
                 feature_at(features, feature_tree, &pixel, 8.0 / effective_scale)
             });
+            // The point the menu stands on, drawn below with the hover
+            // highlight for as long as the menu is open: a right-click selects
+            // nothing (G3), so the selection does not mark it.
+            if let Some(FeatureHit::Point(point)) = hit {
+                response.menu_point = Some(point);
+            }
             let point = edit_on_bench_entry(bench, hit);
             let button = egui::Button::new(crate::viewer_3d::EDIT_ON_BENCH_LABEL);
             let clicked = match &point {
@@ -684,9 +690,11 @@ impl ImageDetail {
             }
         }
 
-        // Draw cyan highlight for externally hovered point (from 3D viewer),
-        // matching the 3D viewport's bright cyan hover color.
-        if let Some(hp) = hovered_point {
+        // Draw cyan highlight for the point the open context menu stands on,
+        // else the externally hovered point (from 3D viewer), matching the 3D
+        // viewport's bright cyan hover color, which draws its own menu's point
+        // the same way.
+        if let Some(hp) = response.menu_point.or(hovered_point) {
             if selected_point != Some(hp) {
                 let cyan = egui::Color32::from_rgb(0, 255, 255);
                 for f in features.iter() {
