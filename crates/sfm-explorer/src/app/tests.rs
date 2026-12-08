@@ -590,6 +590,85 @@ fn a_double_click_on_a_bench_row_moves_the_view_as_one_on_its_point_does() {
     assert!(state.is_panel_open(crate::dock::Tab::TrackView));
 }
 
+/// A double-click on a row that names a point, in the Track Table or the Scene
+/// tree, does what one on the point's feature in Image Detail does (G2): the
+/// point is selected, its track put on the bench, focused, and Track View
+/// raised, and the 3D view ends where a double-click on the point in the
+/// viewport ends it. While a camera is held for Move Camera the view stays
+/// where it is (G4).
+#[test]
+fn a_double_click_on_a_point_row_stages_it_and_moves_the_view_onto_it() {
+    for from in [crate::dock::Tab::TrackTable, crate::dock::Tab::SceneGraph] {
+        let (mut state, id) = crate::bench::tests::state();
+        state.set_node_transform(id, framing()).expect("a reframe");
+        state.hide_panel(crate::dock::Tab::TrackView);
+        let point = PointRef::new(id, crate::bench::tests::POINT as usize);
+        let Some(crate::scene::WorldPoint::At(drawn)) =
+            crate::scene::world_point(&state.scene, point)
+        else {
+            panic!("the fixture's point is a place");
+        };
+
+        // The viewport's double-click on the point.
+        let mut in_viewport = looking_near(drawn);
+        let start = in_viewport.camera.camera.clone();
+        assert!(in_viewport.move_target_to(drawn, 0.0), "no viewport move");
+        in_viewport.finish_transition();
+
+        let mut from_row = looking_near(drawn);
+        super::apply_point_open(&mut state, &mut from_row, point, from, 0.0);
+        from_row.finish_transition();
+
+        let (a, b) = (&in_viewport.camera.camera, &from_row.camera.camera);
+        assert!(
+            (b.position - start.position).norm() > 1e-3,
+            "{from:?}: the view did not move"
+        );
+        assert!((b.target() - drawn).norm() < 1e-9, "{from:?}: target");
+        assert!(
+            b.orientation.angle_to(&a.orientation) < 1e-9,
+            "{from:?}: turned"
+        );
+        assert!(
+            (b.position - a.position).norm() < 1e-9,
+            "{from:?}: moved elsewhere"
+        );
+
+        assert_eq!(state.selected_point, Some(point), "{from:?}");
+        let bench = state.bench(id).expect("a bench");
+        assert_eq!(bench.entries().len(), 1, "{from:?}: nothing staged");
+        let label = bench.entries()[0].label.clone();
+        assert_eq!(
+            state.focused_item_label(id),
+            Some(label.as_str()),
+            "{from:?}"
+        );
+        assert!(
+            state.is_panel_open(crate::dock::Tab::TrackView),
+            "{from:?}: Track View was not raised"
+        );
+
+        // The same double-click with a camera held moves nothing.
+        let image = ImageRef::new(id, 0);
+        state.select_image(Some(image));
+        let mut held = looking_near(drawn);
+        held.jump_to_camera_view(image, &state.scene[0]);
+        crate::camera_lock::enter(&mut held, &mut state).expect("a posed image");
+        held.finish_transition();
+        let before = held.camera.camera.clone();
+        super::apply_point_open(&mut state, &mut held, point, from, 0.0);
+        assert!(
+            held.transition_end().is_none(),
+            "{from:?}: a held camera moved"
+        );
+        assert_eq!(held.camera.camera.position, before.position, "{from:?}");
+        assert_eq!(
+            held.camera.camera.orientation, before.orientation,
+            "{from:?}"
+        );
+    }
+}
+
 /// The view goes to the bench track's own point, where the bench layer draws
 /// its patch, and not to the stored point it came from once a hand edit has
 /// moved the two apart.

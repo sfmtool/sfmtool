@@ -1155,6 +1155,38 @@ fn a_ctrl_click_on_the_selected_point_s_row_deselects_it() {
     assert_eq!(state.selected_point, None, "a Ctrl-click kept it");
 }
 
+/// A double-click on a row selects its point and asks `app.rs` to open it
+/// (`app::apply_point_open`), once; a single click asks for nothing, and a
+/// Ctrl double-click, which is two Ctrl-clicks (G1), asks for nothing either.
+#[test]
+fn a_double_click_on_a_row_asks_to_open_its_point() {
+    let (mut state, id) = state();
+    let (ctx, mut panel) = shown(&mut state);
+    let &(point, rect) = panel
+        .drawn()
+        .iter()
+        .find(|(point, _)| *point == 5)
+        .expect("row 5 is drawn");
+    let reference = PointRef { recon: id, point };
+
+    click(&ctx, &mut panel, &mut state, rect.center());
+    assert_eq!(panel.take_point_open(), None, "a single click opened");
+    click(&ctx, &mut panel, &mut state, rect.center());
+    assert_eq!(state.selected_point, Some(reference));
+    assert_eq!(panel.take_point_open(), Some(reference), "nothing asked");
+    assert_eq!(panel.take_point_open(), None, "the request was kept");
+
+    // Far enough apart in time that the Ctrl-clicks below are not taken for
+    // the third click of the double-click above.
+    let mut raw = input(1200.0);
+    raw.time = Some(10.0);
+    run_frame_headless(&ctx, raw, |ui| panel.show(ui, &mut state));
+    let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    ctrl_click(&ctx, &mut panel, &mut state, rect.center(), ctrl);
+    ctrl_click(&ctx, &mut panel, &mut state, rect.center(), ctrl);
+    assert_eq!(panel.take_point_open(), None, "a Ctrl double-click opened");
+}
+
 /// [`click`] with `modifiers` held, let go after it.
 fn ctrl_click(
     ctx: &egui::Context,

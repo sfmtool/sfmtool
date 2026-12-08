@@ -741,7 +741,16 @@ node with patch data the line `Style [Dots|Squares|Patches]`
   `selected: pt3d_<hash>_<index>`, the same copyable ID Track View shows,
   while a point of this recon is selected, and `No point selected` otherwise.
   A click on the row re-selects the point (useful after selecting elsewhere),
-  and the row doubles as where selection is *visible* in the tree.
+  and the row doubles as where selection is *visible* in the tree. A
+  double-click on it is G2 for a point, as a double-click on the point's
+  feature in Image Detail: the point's track goes on the bench, or the item
+  already there from it is focused, Track View is raised beside the tree, and
+  the 3D view moves onto the point under G4, moving nothing while a camera is
+  held for Move Camera. It travels in the response as `open_point`, and the
+  panel keeps it for `take_point_open`, which `app.rs` drains once the dock is
+  back in the state and applies through `app::apply_point_open`, for the
+  reason the Bench rows' double-click is applied there. A Ctrl double-click is
+  two Ctrl-clicks (G1) and opens nothing.
 
   There is no row for the hovered point. The point hover comes from another
   panel, and under [G6](interaction-rules.md) the tree clears it as the
@@ -912,6 +921,9 @@ pub struct SceneGraphResponse {
     pub select_camera: Option<CameraRef>,
     pub zoom_to_camera: Option<CameraRef>,
     pub select_point: Option<PointRef>,
+    /// The `selected:` row's double-click; the panel also keeps it for
+    /// `take_point_open`.
+    pub open_point: Option<PointRef>,
     pub request_camera_view: Option<ImageRef>,
     pub hovered_image: Option<ImageRef>,
     pub has_pointer: bool,
@@ -1725,6 +1737,15 @@ bundle from `retain_nodes` on the next frame.
   and raises Track View; after a hand edit moves the patch, the orbit target
   lands on the moved patch's centre and not on the stored point; and a
   double-click on a cluster's row focuses it and leaves the view where it was.
+- **The `selected:` row**, through the same whole frames: a double-click
+  reports `open_point` for the selected point and hands it to
+  `take_point_open` once, and a single click or a Ctrl double-click reports
+  and keeps nothing. In
+  [app/tests.rs](../../crates/sfm-explorer/src/app/tests.rs), the request
+  applied from either the tree or the Track Table selects the point, puts its
+  track on the bench, focuses it and raises Track View, ends the 3D view where
+  the viewport's double-click on that point ends it, and moves nothing while a
+  camera is held for Move Camera.
 - **The Index Files rows**, through the same whole frames: the group row and
   both children are drawn, saying `0 of 2 current` and `none` twice on a node
   with neither file, `2 of 2 current` with the descriptor and cluster counts

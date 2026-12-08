@@ -708,6 +708,15 @@ the job still read the cache only for the version at the cursor.
   `AppState::select_point`, so Track View, Image
   Detail and the 3D viewer follow it as they follow any other selection, and
   the Action Log gets its *Selected point* row.
+- **Double-clicking a row**: G2 for a point, as a double-click on the point's
+  feature in Image Detail. The point's track goes on the bench, or the item
+  already there from it is focused, Track View is raised beside the table
+  (`AppState::show_panel_beside`), and the 3D view moves onto the point under
+  G4, moving nothing while a camera is held for Move Camera. The raise is a
+  layout operation, so the panel keeps the request for
+  `TrackTablePanel::take_point_open`, which `app.rs` drains once the dock is
+  back in the state and applies through `app::apply_point_open`. A Ctrl
+  double-click is two Ctrl-clicks (G1) and opens nothing.
 - **The selected point's row** is drawn in the selection colour. When the
   selection moves elsewhere, the table scrolls the selected point's row into
   view, near the middle, if it is among the matched rows. It does not change the
@@ -715,7 +724,8 @@ the job still read the cache only for the version at the cursor.
   scroll it.
 - **Hovering a row** sets `hovered_point`, as Image Detail's hover does, so
   the 3D viewer and Image Browser highlight it. The hover text names the
-  point's portable id, `pt3d_<hash>_<index>`. While the pointer is over
+  point's portable id, `pt3d_<hash>_<index>`, and says what a click and a
+  double-click on the row do. While the pointer is over
   the rows the panel owns the hover, and over no row it clears it; leaving the
   rows leaves it to the panel the pointer moves to, or to the dock, which
   clears it when no panel owns it ([cross-panel-hover.md](cross-panel-hover.md)),
@@ -978,7 +988,11 @@ with one point at infinity:
   query `set_track_table_query` left there on a frame it is not drawn, and a
   person's edit after it is published in turn, and a `columns` set that leaves
   out a defect count stops it showing itself;
-- a click on a row selects its point; hovering a row hovers its point and
+- a click on a row selects its point; a double-click on a row keeps a request
+  to open its point for `take_point_open`, once, and a single click or a Ctrl
+  double-click keeps none (what the request does is tested in
+  [app/tests.rs](../../crates/sfm-explorer/src/app/tests.rs), as for the Scene
+  tree's `selected:` row); hovering a row hovers its point and
   clears the hovered image, and leaving clears it; a selection made elsewhere
   scrolls its row into view, and a new sort scrolls back to the top;
 - after an edit the old rows, count and headings stay on show marked

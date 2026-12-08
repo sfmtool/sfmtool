@@ -124,6 +124,10 @@ const MIN_VALUE_WIDTH: f32 = 84.0;
 /// Space between a cell's text and its column's edges.
 const CELL_PAD: f32 = 6.0;
 
+/// What a row's hover text says after the point's id: the click (G1) and the
+/// double-click (G2) it takes.
+const ROW_HOVER: &str = "Click to select it, double-click to edit it on the bench in Track View.";
+
 /// How long the rows on screen must stay the same before the *Crop* column
 /// asks for their photographs and queues reference picks for them, in
 /// seconds. While the rows are still changing, as a drag of the scroll bar or
@@ -828,6 +832,9 @@ pub(crate) struct TrackTablePanel {
     /// Whether rows computed again while the panel was hidden put other rows
     /// first, so the panel scrolls to the top when it next draws.
     scroll_to_top: bool,
+    /// A row's double-click, kept for `app.rs` to apply after the dock is back
+    /// in the state. See [`Self::take_point_open`].
+    point_open: Option<PointRef>,
     /// The rows the last frame drew, each with its rectangle.
     #[cfg(test)]
     drawn: Vec<(u32, egui::Rect)>,
@@ -859,6 +866,8 @@ struct Refreshed {
 struct Asked {
     /// A row was clicked: its point, and which of G1's clicks it was.
     select: Option<(PointRef, Click)>,
+    /// A row was double-clicked without Ctrl held: its point.
+    open: Option<PointRef>,
     /// `Some` while the panel owns the hover: the row under the pointer, or
     /// `None` over no row.
     hover: Option<Option<PointRef>>,
@@ -880,6 +889,18 @@ struct Asked {
 impl TrackTablePanel {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// Take the row double-click the last frame reported, if any: the point
+    /// to put on the bench, raise Track View on and move the 3D view onto
+    /// (`app::apply_point_open`).
+    ///
+    /// Drained by `app.rs` once the dock is back in the state, for the reason
+    /// the Image Detail panel's point gesture is drained there: the gesture
+    /// ends in raising Track View, and applied inside the tab body the raise
+    /// would land on the placeholder dock and be thrown away with it.
+    pub(crate) fn take_point_open(&mut self) -> Option<PointRef> {
+        self.point_open.take()
     }
 
     /// The matched point indexes, in order, as of the last frame drawn.
@@ -1031,6 +1052,9 @@ impl TrackTablePanel {
             state.click_point(point, click);
             // The panel made this selection, so it scrolls nothing into view.
             self.seen_selection = state.selected_point;
+        }
+        if let Some(point) = asked.open {
+            self.point_open = Some(point);
         }
         // The table owns the hover while the pointer is over its live rows,
         // and produces no hovered image.
@@ -1888,6 +1912,11 @@ impl RowsView<'_> {
                 if response.clicked() {
                     asked.select = Some((reference, Click::now(ui)));
                 }
+                // A Ctrl double-click is two Ctrl-clicks (G1), and opens
+                // nothing.
+                if response.double_clicked() && !Click::now(ui).toggles() {
+                    asked.open = Some(reference);
+                }
                 if response.hovered() && !self.stale {
                     hovered_row = Some(reference);
                     // Minted for the row under the pointer only: an id walks
@@ -1908,7 +1937,7 @@ impl RowsView<'_> {
                             });
                         }
                         None => {
-                            response.on_hover_text_at_pointer(format!("{id}. Click to select it."));
+                            response.on_hover_text_at_pointer(format!("{id}. {ROW_HOVER}"));
                         }
                     }
                 }
@@ -2152,7 +2181,7 @@ impl RowsView<'_> {
                 ui.label(format!("{}.", crate::patch_pictures::NO_STORED_PATCH_HOVER));
             }
         }
-        ui.label(format!("{id}. Click to select it."));
+        ui.label(format!("{id}. {ROW_HOVER}"));
     }
 
     /// Paint one row: its fill, then each cell. The pinned cells, the Point

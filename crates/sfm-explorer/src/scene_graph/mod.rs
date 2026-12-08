@@ -165,6 +165,13 @@ pub(crate) struct SceneGraphResponse {
     pub(crate) zoom_to_camera: Option<CameraRef>,
     /// The Points group's `selected:` row was clicked.
     pub(crate) select_point: Option<PointRef>,
+    /// The Points group's `selected:` row was double-clicked: put the point's
+    /// track on the bench, raise Track View on it and move the 3D viewport
+    /// onto the point (`app::apply_point_open`). The raise is a layout
+    /// operation, so the panel also keeps the request for
+    /// [`SceneGraphPanel::take_point_open`], which `app.rs` drains once the
+    /// dock is back in the state.
+    pub(crate) open_point: Option<PointRef>,
     /// An image row was double-clicked — enter/switch camera view.
     pub(crate) request_camera_view: Option<ImageRef>,
     /// Image under the pointer, for cross-panel hover. The tree produces no
@@ -338,6 +345,9 @@ pub(crate) struct SceneGraphPanel {
     /// the dock is back in the state. See
     /// [`SceneGraphPanel::take_measurement_open`].
     measurement_open: Option<MeasurementRef>,
+    /// The `selected:` row's double-click, kept for `app.rs` to apply after
+    /// the dock is back in the state. See [`SceneGraphPanel::take_point_open`].
+    point_open: Option<PointRef>,
 }
 
 impl SceneGraphPanel {
@@ -371,6 +381,14 @@ impl SceneGraphPanel {
     /// [`Self::take_bench_edit`] is: the gesture raises Measurement View.
     pub(crate) fn take_measurement_open(&mut self) -> Option<MeasurementRef> {
         self.measurement_open.take()
+    }
+
+    /// Take the `selected:` row double-click the last frame reported, if any.
+    ///
+    /// Drained by `app.rs` once the dock is back in the state, for the reason
+    /// [`Self::take_bench_edit`] is: the gesture raises Track View.
+    pub(crate) fn take_point_open(&mut self) -> Option<PointRef> {
+        self.point_open.take()
     }
 
     /// Where a row or toggle was drawn on the last frame, if it was drawn.
@@ -512,6 +530,9 @@ impl SceneGraphPanel {
         }
         if let Some(measurement) = out.response.open_measurement {
             self.measurement_open = Some(measurement);
+        }
+        if let Some(point) = out.response.open_point {
+            self.point_open = Some(point);
         }
         out.response
     }
@@ -1456,9 +1477,14 @@ fn show_points_group(
             true,
             format!("selected: {}", point_id(node, point.index())),
         ));
-        if out.hit(row_id(id, "point_selected"), row).clicked() {
+        let row = out.hit(row_id(id, "point_selected"), row);
+        if row.clicked() {
             out.response.select_point = Some(point);
             out.response.click = Click::now(ui);
+        }
+        // A Ctrl double-click is two Ctrl-clicks, and opens nothing (G1).
+        if row.double_clicked() && !Click::now(ui).toggles() {
+            out.response.open_point = Some(point);
         }
     });
 }

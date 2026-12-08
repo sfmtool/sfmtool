@@ -93,6 +93,19 @@ point in the 3D view, a feature in Image Detail and a Bench row all do; a Track
 Table row (`track_table_panel.rs:1855-1920`) and the Scene tree's `selected:`
 row (`scene_graph/mod.rs:1308-1320`) do nothing.
 
+> _Status (2026-12-08): **Done** — confirmed: neither row read a
+> double-click. Both now report one (`TrackTablePanel::take_point_open`,
+> `SceneGraphPanel::take_point_open`), which `app.rs` applies after the dock
+> through `app::apply_point_open`: the `Edit on Bench` point gesture a
+> double-click on a feature in Image Detail makes (select, stage or focus,
+> raise Track View beside the panel) and the G4 move onto the point that
+> path makes, which moves nothing while a camera is held. A Ctrl double-click
+> opens nothing. The Track Table row's hover text names the double-click.
+> G2's point row in `interaction-rules.md`, `track-table.md`, `scene-graph.md`
+> and `panel-layout.md` updated; tests in `app/tests.rs`,
+> `track_table_panel/tests.rs` and `scene_graph/tests.rs`, branch
+> `fix-1207b-08-point-row-double-click`._
+
 ### 6. A frustum has no right-click menu
 
 G3 and G8: the image menu is one menu offered wherever an image is the target.

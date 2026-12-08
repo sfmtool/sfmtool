@@ -1330,6 +1330,62 @@ fn the_points_group_shows_the_selected_point_id_and_never_a_listing() {
     assert_eq!(response.select_point, Some(PointRef::new(id, 7)));
 }
 
+/// A double-click on the `selected:` row asks `app.rs` to open its point
+/// (`app::apply_point_open`) and keeps the request past the frame; a single
+/// click asks for nothing, and a Ctrl double-click, which is two Ctrl-clicks
+/// (G1), asks for nothing either.
+#[test]
+fn a_double_click_on_the_selected_point_row_asks_to_open_it() {
+    let mut state = shared_shoot(1);
+    let id = state.scene[0].id;
+    let point = PointRef::new(id, 7);
+    state.select_point(point);
+    let (mut panel, ctx) = settled(&mut state);
+    set_open(&ctx, row_id(id, "points"), true);
+    // Past the group's opening animation, so the row stays where it is aimed
+    // at.
+    for _ in 0..20 {
+        run_frame(&mut panel, &ctx, &mut state, Vec::new());
+    }
+    let pos = panel
+        .hit_rect(row_id(id, "point_selected"))
+        .expect("the selected point's row")
+        .center();
+
+    let response = click_at(&mut panel, &ctx, &mut state, pos);
+    assert_eq!(
+        response.select_point,
+        Some(point),
+        "the click missed the row"
+    );
+    assert_eq!(response.open_point, None, "a single click opened");
+    let response = click_at(&mut panel, &ctx, &mut state, pos);
+    assert_eq!(response.open_point, Some(point), "nothing asked");
+    assert_eq!(
+        panel.take_point_open(),
+        Some(point),
+        "the panel kept nothing"
+    );
+    assert_eq!(panel.take_point_open(), None, "the request was kept twice");
+
+    // Far enough apart in time that the Ctrl-clicks below are not taken for
+    // the third click of the double-click above.
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), VIEWPORT)),
+        time: Some(10.0),
+        ..Default::default()
+    };
+    crate::test_support::run_frame_headless(&ctx, raw, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
+            panel.show(ui, &mut state);
+        });
+    });
+    let response = ctrl_click_at(&mut panel, &ctx, &mut state, pos, 2);
+    assert_eq!(response.click, Click::Toggle);
+    assert_eq!(response.open_point, None, "a Ctrl double-click opened");
+    assert_eq!(panel.take_point_open(), None);
+}
+
 /// A point hovered in another panel gets no row in the tree: the tree clears
 /// the point hover as the pointer enters it, so a `hovered:` row would vanish
 /// before the pointer reached it, and could never be clicked.
