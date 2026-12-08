@@ -125,6 +125,26 @@ any double-click that enters camera view; a single click on another node's
 image row or frustum does not (the callers of `camera_lock::exit_implicitly`
 are `app.rs:1301` and `dock.rs:642, 1202, 1425`).
 
+> _Status (2026-12-07): **Done** — confirmed: a single click on another
+> node's image row or frustum, and any other selection in another node but a
+> reconstruction or Bench row (a camera or point row, a dot in the 3D view, an
+> MCP selection tool), left the lock held. Every selection setter now records
+> the node it names, and `camera_lock::exit_implicitly_on_selection` ends a
+> lock on another node after the MCP drain and after the pick read-back, as a
+> commit, which is what the reconstruction row already did (its own check is
+> gone). The `Z` gap is closed too: `Z` with the held image selected eased the
+> viewport back onto the stored pose and dropped the move with the lock still
+> set, and `Z` with another image selected looked through it under the lock;
+> the first is now refused with a status line, as `Home` and Zoom to Fit are,
+> and the second commits first, as a double-click on another frustum does.
+> Tests `selecting_in_another_node_commits_the_held_camera`,
+> `a_selection_in_the_held_node_or_before_the_lock_keeps_it`,
+> `z_on_another_image_commits_the_held_camera_first` and
+> `z_on_the_held_camera_is_refused_and_keeps_the_move`; specs
+> `edits/move-camera.md`, `camera-views.md`, `viewport-navigation.md`,
+> `action-log.md` and `mcp-server.md` updated, branch
+> `fix-1207b-01-held-camera-other-image`._
+
 ### 10. A double-click on a recent-items chip may focus two items
 
 A click on a chip focuses its item, which leaves the strip, and the item just

@@ -185,6 +185,13 @@ impl TabContext<'_> {
             if let Some(moved) = crate::camera_lock::handle_keys(ui, self.viewer_3d, self.state) {
                 self.forget_recon(moved);
             }
+            if let Some(moved) = crate::camera_lock::exit_implicitly_on_look_through_key(
+                ui,
+                self.viewer_3d,
+                self.state,
+            ) {
+                self.forget_recon(moved);
+            }
             if let Some(moved) =
                 crate::camera_lock::exit_implicitly_on_recon_step(ui, self.viewer_3d, self.state)
             {
@@ -1411,25 +1418,9 @@ impl TabContext<'_> {
     fn apply_scene_graph_response(&mut self, ui: &egui::Ui, response: SceneGraphResponse) {
         // Coarsest first: a recon row click is the one that enforces the
         // finer-selection invariant, and a finer selection reported in the same
-        // frame should win over it rather than be cleared by it.
-        // A node row's click or a Bench row's: selecting another node is a
-        // step away from a camera held in hand, and a step away commits it.
-        let node_clicked = response
-            .select_recon
-            .or(response.click_bench_item.map(|(id, _)| id));
-        if let Some(id) = node_clicked {
-            if self
-                .viewer_3d
-                .camera_lock
-                .as_ref()
-                .is_some_and(|l| l.image.recon != id)
-            {
-                if let Some(moved) = crate::camera_lock::exit_implicitly(self.viewer_3d, self.state)
-                {
-                    self.forget_recon(moved);
-                }
-            }
-        }
+        // frame should win over it rather than be cleared by it. A selection
+        // in another node than a camera held in hand ends the lock after the
+        // frame, wherever it was made (`camera_lock::exit_implicitly_on_selection`).
         if let Some(id) = response.select_recon {
             self.state.click_recon(id, response.click);
         }

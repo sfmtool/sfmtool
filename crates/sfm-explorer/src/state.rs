@@ -501,6 +501,18 @@ pub(crate) struct AppState {
     /// non-empty.
     pub(crate) selected_recon: Option<ReconId>,
 
+    /// The node the latest selection named, set by every selection setter
+    /// that names one ([`Self::select_recon`], [`Self::select_image`],
+    /// [`Self::select_camera`], [`Self::select_point`]) and taken once a
+    /// frame by [`crate::camera_lock::exit_implicitly_on_selection`].
+    ///
+    /// A record of the act rather than of where the selection stands, because
+    /// the Move Camera rule is about the act: selecting something in another
+    /// node than the held camera's ends the lock, however the selection got
+    /// there, while a lock entered with another node already selected is left
+    /// alone until the reviewer selects again.
+    pub(crate) last_selected_node: Option<ReconId>,
+
     /// The soloed reconstruction: while `Some`, only that node is drawn.
     ///
     /// A **view mode layered over** the per-node eyes, not a bulk edit of them:
@@ -1116,6 +1128,7 @@ impl AppState {
         Self {
             scene: Vec::new(),
             selected_recon: None,
+            last_selected_node: None,
             solo: None,
             selected_image: None,
             selected_camera: None,
@@ -1399,6 +1412,7 @@ impl AppState {
         self.unfocus_off_node(id);
         let moved = self.selected_recon != Some(id);
         self.selected_recon = Some(id);
+        self.last_selected_node = Some(id);
         self.selected_image = self.selected_image.filter(|i| i.recon == id);
         self.selected_camera = self.selected_camera.filter(|c| c.recon == id);
         self.selected_point = self.selected_point.filter(|p| p.recon == id);
@@ -1491,6 +1505,7 @@ impl AppState {
             return;
         };
         self.selected_recon = Some(image.recon);
+        self.last_selected_node = Some(image.recon);
         self.selected_camera = self.camera_of(image);
         self.selected_point = self.selected_point.filter(|p| p.recon == image.recon);
         self.keep_measurement_in(|recon| recon == image.recon);
@@ -1594,6 +1609,7 @@ impl AppState {
             return;
         };
         self.selected_recon = Some(camera.recon);
+        self.last_selected_node = Some(camera.recon);
         let image_uses_it = self
             .selected_image
             .is_some_and(|image| self.camera_of(image) == Some(camera));
@@ -2004,6 +2020,7 @@ impl AppState {
         let moved = self.selected_point != Some(point);
         self.selected_point = Some(point);
         self.selected_recon = Some(point.recon);
+        self.last_selected_node = Some(point.recon);
         self.selected_image = self.selected_image.filter(|i| i.recon == point.recon);
         self.selected_camera = self.selected_camera.filter(|c| c.recon == point.recon);
         self.keep_measurement_in(|recon| recon == point.recon);

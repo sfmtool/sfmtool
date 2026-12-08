@@ -289,6 +289,12 @@ impl App {
         #[cfg(feature = "mcp")]
         self.drain_mcp(&window);
 
+        // After the drain, so a selection an agent made in another node than
+        // a camera held for Move Camera ends the lock before the frame draws
+        // it. The selections the panels and the 3D view make are tended after
+        // the pick read-back below.
+        self.end_lock_on_selection();
+
         // After the drain, so a selection an agent moved this frame ends a
         // camera model proposal on the node it left before the panels draw:
         // a step away from the proposal's node applies it, and a proposal
@@ -542,6 +548,14 @@ impl App {
 
         // Phase 4: apply hover/selection from the 5x5 depth + pick readback.
         self.process_pick_readback(&device);
+
+        // After every selection this frame made, in the panels and in the 3D
+        // view, so one in another node than a camera held in hand ends the
+        // lock. The frame has been presented with the lock still drawn, so a
+        // lock ended here asks for the next frame.
+        if self.end_lock_on_selection() {
+            self.egui_ctx.request_repaint();
+        }
 
         // Phase 5: answer the MCP calls that were waiting on this frame having
         // happened. After the present, so what is read back is the image the
@@ -1273,6 +1287,24 @@ impl App {
             full_output.textures_delta,
             pixels_per_point,
         )
+    }
+
+    /// End a Move Camera lock that a selection in another node has stepped
+    /// away from (`camera_lock::exit_implicitly_on_selection`), dropping the
+    /// panel caches of a node the commit pushed a version on. Returns whether
+    /// a lock was ended.
+    fn end_lock_on_selection(&mut self) -> bool {
+        let held = self.viewer_3d.camera_lock.is_some();
+        let moved =
+            crate::camera_lock::exit_implicitly_on_selection(&mut self.viewer_3d, &mut self.state);
+        forget_selected(
+            moved,
+            &mut self.image_browser,
+            &mut self.image_detail,
+            &mut self.track_view,
+            &mut self.intrinsics_detail,
+        );
+        held && self.viewer_3d.camera_lock.is_none()
     }
 
     /// Phase 4: read back the 5x5 depth + pick region (shared by hover + click)

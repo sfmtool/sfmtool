@@ -68,6 +68,8 @@ view".
 | Scroll, Ctrl-drag, right-drag, pinch (zoom) | viewport FOV only; the pose is untouched |
 | Alt+Ctrl scroll (target push/pull) | the target distance only |
 | Home / Shift+Home | refused, with a status line |
+| `Z` with the held image selected | refused, with a status line |
+| `Z` with another image of the node selected | commit, then look through that image |
 | Zoom to Fit (`Z` with no camera selected, a double-click on the held camera's own reconstruction row or on a camera row, a reconstruction row menu's `Zoom to Fit`) | refused, with a status line |
 | `,` / `.` | commit, then switch camera |
 
@@ -75,16 +77,21 @@ view".
 one version is pushed carrying the pose the viewport is at. `Escape`, or
 `Edit > Cancel Camera Move`, cancels: the viewport snaps back to the camera's
 stored pose and no version is pushed. Anything else that ends the lock
-implicitly, which is `,`/`.`, `[`/`]`, double-clicking another frustum,
-selecting another node, closing the node, an MCP tool that edits it and an
-MCP `set_view` that leaves camera view (a fit, a look-through, a placement or
-an explicit exit; a field-of-view change keeps camera view and so keeps the
-lock, as the zoom controls do),
+implicitly, which is `,`/`.`, `[`/`]`, double-clicking another frustum or
+pressing `Z` with another image selected, selecting anything in another node
+however the selection is made (a Scene tree row, a frustum or a dot in the 3D
+view, an MCP selection tool, opening a file, which selects its node), closing
+the node, an MCP tool that edits it and an MCP `set_view` that leaves camera
+view (a fit, a look-through, a placement or an explicit exit; a field-of-view
+change keeps camera view and so keeps the lock, as the zoom controls do),
 **commits** first when the pose has changed by more than the dead band below,
-and drops the lock silently otherwise. Closing is the one that cannot commit
-afterwards, so it commits before the close is even asked about; a lock left over
-a node that is gone anyway is dropped rather than acted on. Committing rather than cancelling on an implicit exit follows the
-rule the delete edits set: an edit has a history behind it, so undo is the
+and drops the lock silently otherwise. What ends the lock is the act of
+selecting, not where the selection stands: a lock entered while another node is
+selected is kept until the next selection outside the held camera's node.
+Closing is the one that cannot commit afterwards, so it commits before the close
+is even asked about; a lock left over a node that is gone anyway is dropped
+rather than acted on. Committing rather than cancelling on an implicit exit
+follows the rule the delete edits set: an edit has a history behind it, so undo is the
 answer to an accidental one, whereas cancelled work has no undo.
 
 **Dead band.** A commit whose pose differs from the stored one by under
@@ -225,8 +232,8 @@ re-solved, residual 4.1 → 1.2 px (v7 → v8)`
 Entering the lock, cancelling one and a dead-band exit are `Kind::View` entries —
 `Moving the camera of IMG_0007.jpg (bull)`, `Cancelled the camera move of
 IMG_0007.jpg (bull)`, `IMG_0007.jpg (bull) was not moved` — because the lock is
-viewport state and none of the three changed the value. A refused `Home` is a
-failed entry of the same kind.
+viewport state and none of the three changed the value. A refused `Home`, Zoom
+to Fit or `Z` is a failed entry of the same kind.
 
 ### Undo
 
@@ -273,9 +280,13 @@ Explorer (`sfm-explorer` lib tests, headless):
   navigation inputs move it and which do not, that no navigation path can drop
   camera view behind the lock's back, the residual readout against a direct
   computation, the banner's wording with and without keypoints, commit, cancel,
-  the dead band, the implicit exit, the keys, the undo re-snap, the highlighted
+  the dead band, the implicit exit, the keys (`Z` on another image committing
+  first among them), a selection in another node committing and one in the
+  held node or before the lock keeping it, the undo re-snap, the highlighted
   set, a lock whose node is closed under it, and that holding the lock leaves
   the value alone.
+- `viewer_3d/tests.rs`: `Z` on the held image refused in a whole viewport
+  frame, leaving the pose, camera view and the lock as they were.
 - `state/edits/tests.rs`: the version pushed and its new base, the image set
   standing still, the label, the selection following the identity map, the undo,
   and a refusal pushing no version and logging a failure.
