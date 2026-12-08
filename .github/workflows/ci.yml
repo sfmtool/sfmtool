@@ -610,11 +610,25 @@ jobs:
 
       # One invocation, covering every crate including sfm-explorer's lib
       # tests. Its windowed `ui_basic` suite sits behind the non-default
-      # `ui-tests` feature (see its Cargo.toml), so `cargo test --workspace`
-      # builds and runs everything but that. A second invocation for
+      # `ui-tests` feature (see its Cargo.toml), so the command builds and
+      # runs everything but that and the doctests. A second invocation for
       # sfm-explorer alone would resolve features differently over the
       # wgpu/winit/accesskit subtree, and the two would rebuild each other's
       # artifacts.
+      #
+      # `--tests --examples` is a plain `cargo test`'s target set without the
+      # doctests. `--tests` takes every target whose `test` flag is on: the
+      # libraries' and binaries' unit tests and the integration tests. Adding
+      # `--lib` would also build sfmtool-py's test harness, which its
+      # Cargo.toml turns off because it does not link. `--examples` keeps
+      # sfmtool-core's examples compiled on these two OSes, as a plain `cargo
+      # test` compiles them; they are built as test executables and hold no
+      # tests. The doctests run in test-linux-rust, whose `cargo test
+      # --workspace --exclude sfm-explorer` runs every crate's but
+      # sfm-explorer's, and none of them depends on the OS. Here they took
+      # about 56 s at the end of the step on Windows, 49 s of it
+      # sfmtool-core's 141. sfm-explorer's only doctest is an `ignore` block,
+      # which no job runs.
       #
       # The Linux coverage job excludes sfm-explorer, for an unrelated
       # reason: adding an uninstrumented `cargo test` beside the instrumented
@@ -640,7 +654,7 @@ jobs:
         shell: bash
         run: |
           rm -rf target/cargo-timings
-          pixi run -e test-ci cargo test --workspace --timings
+          pixi run -e test-ci cargo test --workspace --tests --examples --timings
 
       - name: Upload cargo build timings
         # Also when the build or a test fails: cargo writes the report, partial
