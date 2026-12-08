@@ -124,11 +124,11 @@ COLMAP's incremental and global mappers, both run through pycolmap. `subset`
 says the file keeps part of the solve's points.
 
 - `seoul_bull_sculpture/seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr`:
-  all 17 images, 600 points and 1778 observations (55 KB).
+  all 17 images, 600 points and 1759 observations (55 KB).
 - `dino_dog_toy/dino_dog_toy_colmap_i_solve_subset_v01.sfmr`: all 85 images,
-  6500 points and 29500 observations (576 KB).
+  6500 points and 29480 observations (570 KB).
 - `seattle_backyard/seattle_backyard_colmap_g_solve_subset_v01.sfmr`: all 26
-  images, 900 points and 3700 observations (88 KB).
+  images, 900 points and 3716 observations (88 KB).
 
 Each was solved in a copy of its directory, with the same
 `.sfm-workspace.json`, by the pipeline its `scripts/init_dataset_*.sh` writes,
@@ -160,9 +160,11 @@ and the files hold no patch surface:
   mean viewing direction, and keeps the SIFT detections as keypoints.
 - `--prune-covered-observations` retires the observations that finer ones of
   other points cover in the same image, and drops the points left with fewer
-  than two. It retired 789 of 4009 observations and dropped 232 of 1326 points
-  on seoul_bull, 10122 of 85844 and 1695 of 18418 on dino, and 2840 of 14356
-  and 499 of 3271 on seattle_backyard.
+  than two, at its defaults (a coarse observation is retired when a finer one
+  lies anywhere inside its projected patch). It retired 1051 of 4009
+  observations and dropped 322 of 1326 points on seoul_bull, 14165 of 85844
+  and 2439 of 18418 on dino, and 3729 of 14356 and 701 of 3271 on
+  seattle_backyard.
 - `--select-points` keeps a random subset of the points left, with all their
   observations.
 - `--align-to` applies one similarity transform to the points, poses and
@@ -182,25 +184,25 @@ and the files hold no patch surface:
 The camera switch runs first so that it fits the lens over every observation.
 The alignment runs on the subset, so it is fitted to the points the file
 holds; fitted to the whole solve instead, it moves no camera by more than
-6 mm (seoul_bull), 0.5 mm (dino) or 11 mm (seattle_backyard) from where the
+7 mm (seoul_bull), 0.6 mm (dino) or 19 mm (seattle_backyard) from where the
 subset's fit puts it.
 
 Read as they stand against the ground truth, with no further fit:
 
 | | seoul_bull | dino | seattle_backyard |
 |---|---|---|---|
-| Point correspondences, inliers | 808, 789 | 7611, 7403 | 1150, 1150 |
-| Weighted RMS, normalised RMS | 44 mm, 1.82 | 0.9 mm, 1.88 | 26 mm, 0.41 |
-| Camera-centre error, median / max | 157 / 306 mm | 6 / 44 mm | 35 / 67 mm |
-| Rotation error, median / max | 1.32° / 1.85° | 0.87° / 1.78° | 0.79° / 1.21° |
-| Observation reprojection error, median | 0.31 px | 0.98 px | 0.23 px |
+| Point correspondences, inliers | 804, 784 | 7609, 7402 | 1158, 1158 |
+| Weighted RMS, normalised RMS | 45 mm, 1.84 | 0.9 mm, 1.87 | 25 mm, 0.39 |
+| Camera-centre error, median / max | 156 / 306 mm | 6 / 44 mm | 36 / 71 mm |
+| Rotation error, median / max | 1.32° / 1.86° | 0.86° / 1.78° | 0.80° / 1.21° |
+| Observation reprojection error, median | 0.30 px | 0.97 px | 0.23 px |
 | The ground truth's | 0.10 px | 0.11 px | 0.06 px |
 
 The points method fits the structure, weighting most the points triangulated
-most tightly. On seoul_bull, the 14 points it shares with the ground truth
+most tightly. On seoul_bull, the 12 points it shares with the ground truth
 (by keypoints within 2 px in two images or more) that lie nearer their
 nearest camera than the ground truth's median point does are a median of
-44 mm from the ground truth's, while the cameras are further off. The
+46 mm from the ground truth's, while the cameras are further off. The
 similarity fitted to the camera poses instead leaves the camera centres a
 median of 66 mm off and those points 69 mm. `kerry_park` has no solve file.
 

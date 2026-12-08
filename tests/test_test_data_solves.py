@@ -23,7 +23,7 @@ SOLVES = [
         "seoul_bull_sculpture_ground_truth_v02",
         17,
         600,
-        1778,
+        1759,
     ),
     (
         "seattle_backyard",
@@ -31,7 +31,7 @@ SOLVES = [
         "seattle_backyard_ground_truth_v01",
         26,
         900,
-        3700,
+        3716,
     ),
     (
         "dino_dog_toy",
@@ -39,7 +39,7 @@ SOLVES = [
         "dino_dog_toy_ground_truth_v01",
         85,
         6500,
-        29500,
+        29480,
     ),
 ]
 

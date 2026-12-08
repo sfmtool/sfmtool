@@ -314,12 +314,13 @@ empty-handed". Name the thing and say what it does.
   cameras, so the files are in the GT's frame and metres; and `--minimal`
   drops the thumbnails. The `xform` output was then loaded and saved minimal
   again through `clone_with_changes(world_space_unit="m")`, which declares
-  the metres and changes nothing else. The files hold no patch surface. seoul_bull's keeps 600 points (55 KB), dino's 6500
-  (576 KB) and seattle_backyard's 900 (88 KB). Read as they stand against the
-  GT, their camera centres are off by a median of 157 mm, 6 mm and 35 mm;
-  seoul_bull's points alignment fits its near points (a median of 44 mm off)
-  more closely than its cameras. Their median reprojection
-  error is 0.31, 0.98 and 0.23 px, where that of the GTs is 0.10, 0.11 and
+  the metres and changes nothing else. The prune runs at its defaults. The
+  files hold no patch surface. seoul_bull's keeps 600 points (55 KB), dino's
+  6500 (570 KB) and seattle_backyard's 900 (88 KB). Read as they stand against
+  the GT, their camera centres are off by a median of 156 mm, 6 mm and 36 mm;
+  seoul_bull's points alignment fits its near points (a median of 46 mm off)
+  more closely than its cameras. Their median reprojection error is 0.30,
+  0.97 and 0.23 px, where that of the GTs is 0.10, 0.11 and
   0.06 px. kerry_park has no solve file. `CONTRIBUTING.md` § "Test data"
   gives each file's numbers and why the steps run in this order.
   The `_v01` suffix versions the reconstruction the file holds (its
