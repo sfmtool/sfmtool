@@ -714,6 +714,33 @@ fn clicking_a_chip_focuses_its_item_and_selects_its_origin() {
     state.finish_background_tasks();
 }
 
+/// A double-click on a chip focuses only the item its first click was on. The
+/// first click's focus moves the chips, so another item's chip is drawn where
+/// the second click lands, and that click reports nothing.
+#[test]
+fn a_double_click_on_a_chip_focuses_only_its_item() {
+    let (mut state, id) = state();
+    let first = put(&mut state, id, 0);
+    let second = put(&mut state, id, 1);
+    let third = put(&mut state, id, POINT);
+    let (mut panel, ctx) = settled(&mut state);
+    assert_eq!(chips(&panel), [second.clone(), first.clone()]);
+    let at = chip_at(&mut panel, &ctx, &mut state, &second);
+
+    let response = click_at(&mut panel, &ctx, &mut state, at);
+    assert_eq!(response.focus_item, Some((id, second.clone())));
+    state
+        .focus_bench_item(id, &second)
+        .expect("on the bench, and no step");
+    run_frame(&mut panel, &ctx, &mut state, Vec::new());
+    assert_eq!(chips(&panel), [third, first]);
+
+    // The second click, a few frames later and at the same place, is the
+    // second click of a double-click.
+    let response = click_at(&mut panel, &ctx, &mut state, at);
+    assert_eq!(response.focus_item, None);
+}
+
 /// A rename keeps the chip, under the item's new label.
 #[test]
 fn a_rename_keeps_the_chip() {

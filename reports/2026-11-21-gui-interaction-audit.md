@@ -171,6 +171,16 @@ A click on a chip focuses its item, which leaves the strip, and the item just
 left is put first, so the second click of a double-click can land on a
 different chip (`track_view/recent.rs:124-146`). Read from the code.
 
+> _Status (2026-12-08): **Done** — confirmed in a headless test: the chips are
+> placed by egui's positional IDs, so the second click of a double-click on
+> the first chip went to the chip drawn there after the focus, and refocused
+> another item (on the first chip, the item just left). The strip now takes
+> only the first click of a double- or triple-click, so a double-click focuses
+> the one item it started on, as a click does under G10; `track-view.md` §
+> "The recent items strip" says so, and
+> `a_double_click_on_a_chip_focuses_only_its_item` tests it, branch
+> `fix-1207b-10-recent-chip-double-click`._
+
 ### 11. The Camera Intrinsics image-name link does nothing
 
 The link in the pose header selects the image that is already selected

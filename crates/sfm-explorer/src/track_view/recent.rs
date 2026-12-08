@@ -14,7 +14,9 @@
 //! ([`crate::track_view::body::track_patch_image`]), and its label cut in the
 //! middle to [`CHIP_LABEL_WIDTH`]. A measurement item has no patch, and its
 //! chip draws the empty frame. A click lands in the value [`RecentStrip::show`]
-//! returns, and the dock applies it through `AppState::focus_bench_item`.
+//! returns, and the dock applies it through `AppState::focus_bench_item`. The
+//! later clicks of a double- or triple-click are not taken, so a double-click
+//! focuses the one item its first click was on.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -142,7 +144,11 @@ impl RecentStrip {
                 color,
             );
             let response = response.on_hover_ui(|ui| show_hover(ui, state, &entry, patch));
-            if response.clicked() {
+            // Only the first click of a double- or triple-click is taken. Its
+            // focus takes the chip's item out of the strip and puts the item
+            // just left first, so the chips move and a later click of the
+            // same run would land on another item's chip at the same place.
+            if response.clicked() && !response.double_clicked() && !response.triple_clicked() {
                 clicked = Some((entry.node, entry.label.clone()));
             }
             self.drawn.push(DrawnChip {
