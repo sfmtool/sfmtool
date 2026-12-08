@@ -899,15 +899,10 @@ impl TabContext<'_> {
                 self.state
                     .publish_image_detail_view(view, detail_response.tiles);
             }
-            if let Some(point_idx) = detail_response.select_point {
-                // Through the setter rather than the field: the point
-                // is inside the selected reconstruction already, so the
-                // coupling rules are a no-op here — but the setter is
-                // also what records the selection, and a Ctrl-click on
-                // the selected point deselects it (G1).
-                self.state
-                    .click_point(PointRef::new(id, point_idx), detail_response.click);
-            }
+            // Through the setters rather than the field: the point is inside
+            // the selected reconstruction already, so the coupling rules are a
+            // no-op here, but the setters are also what record the selection.
+            detail_response.apply_point_click(self.state, id);
             // The bench gesture at the pixel the menu carried out, one step on
             // the node's bench that Track View then shows; a refusal is one
             // failed row, in the words the step's own gate uses. *Start cluster

@@ -79,6 +79,13 @@ on. `multi-panel-image-browser.md:88` calls the panel "display-only (no
 selection input)" and line 156 lists "Selection input (3D Viewer only)", and no
 section says what the click does.
 
+> _Status (2026-12-07): **Done** — `multi-panel-image-browser.md` § "Selection
+> input" no longer says "3D Viewer only" and says that a click on a feature
+> that observes a point selects that point and a click off every feature
+> clears it, and its "Image Detail → others" line no longer calls the panel
+> display-only, branch `fix-1207b-06-empty-photo-click-clears-point` (made
+> for finding 14)._
+
 ### 5. A row that denotes a point has no double-click
 
 G2: a double-click on a point moves the 3D view onto it. A double-click on a
@@ -174,6 +181,20 @@ G1: a click on empty space clears the selection a click there could have
 made. In the 3D view it does. In Image Detail, a click on an untracked
 keypoint or on empty photograph reports `select_point = None`, which the dock
 ignores, so the selected point stays.
+
+> _Status (2026-12-07): **Done** — confirmed in the code. A plain click in
+> Image Detail that picks no tracked feature (empty photograph, a keypoint the
+> solve matched to no point, the panel around the photograph) and that no bench
+> handle or mark, measurement or Create Track Here's Control+Shift click takes
+> now sets `ImageDetailResponse::clear_point`, and
+> `ImageDetailResponse::apply_point_click`, which the dock calls, drops the
+> selected point; a Ctrl-click there changes nothing. G1 in
+> `interaction-rules.md` names those places, and `multi-panel-image-browser.md`
+> § "Selection input" says what an Image Detail click does to the point (its
+> "display-only" line now points there, which resolves finding 4). Tests
+> `a_click_on_nothing_a_click_selects_clears_the_selected_point` and
+> `a_click_on_a_bench_mark_off_the_handles_selects_its_row_and_clears_no_point`,
+> branch `fix-1207b-06-empty-photo-click-clears-point`._
 
 ### 15. A right-click on a feature selects nothing
 

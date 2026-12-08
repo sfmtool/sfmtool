@@ -86,8 +86,9 @@ All four panels share `AppState::selected_image` as the central image selection 
 - **3D Viewer → others**: Click a frustum to select (existing GPU pick behavior). The image
   browser highlights the corresponding thumbnail and scrolls it into view. The detail pane
   loads the full-resolution image.
-- **Image Detail → others**: The detail pane is display-only (no selection input — it
-  shows whatever is selected). The `,`/`.` keys step the selection back/forward
+- **Image Detail → others**: The detail pane shows whatever image is selected, and a
+  click on a feature or off every feature selects or clears a point (see "Selection
+  input" below). The `,`/`.` keys step the selection back/forward
   (wrapping at the ends) even when not in camera view mode; they are handled for
   the whole window rather than by one panel, so they work whichever tab is in
   front ([camera-views.md](camera-views.md#navigating-between-cameras)).
@@ -156,10 +157,17 @@ This derived set drives the cross-panel highlighting described below.
     orientation) is read from the `.sift` file for that image.
   - If the selected image is not in the track set, no feature highlighting is shown.
 
-**Selection input (3D Viewer only)**:
+**Selection input**:
 - Point picking in the 3D viewer uses the existing GPU pick buffer (or a depth-based
   approach). Clicking a point sets `selected_point` to that point.
-- Clicking empty space clears `selected_point`.
+- Clicking empty space in the 3D viewer clears `selected_point`.
+- In Image Detail, a click on a feature that observes a point selects that point, and a
+  click anywhere else in the panel (empty photograph, a keypoint the solve matched to no
+  point, the panel around the photograph) clears `selected_point`, as a click on empty
+  space in the 3D viewer does (G1 of [interaction-rules.md](interaction-rules.md)). A
+  Ctrl-click there names no item and changes nothing. A click that a bench handle or
+  mark, a measurement or Create Track Here's Control+Shift click takes selects no point
+  and clears none (`ImageDetailResponse::apply_point_click`).
 - Point selection and image selection are independent — both can be active simultaneously.
 
 ### 3D Point Hover
