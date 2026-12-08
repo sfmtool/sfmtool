@@ -25,7 +25,7 @@ The value is optional; with none the step takes every default.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `footprint_fraction` | `0.5` | The share of an observation's projected patch radius within which another observation counts as covered by it. Finite and above 0. |
+| `footprint_fraction` | `1.0` | The share of an observation's projected patch radius within which another observation counts as covered by it. Finite and above 0. The default, the whole projected patch, retires a coarse patch whenever a finer feature lies anywhere inside it. |
 | `ratio` | `2.0` | How many times finer the covering observation's projected radius must be. |
 | `min_fine_radius_px` | `1.0` | A covering observation whose projected radius is below this, in pixels, covers nothing: a patch that projects to a fraction of a pixel is a collapsed measurement. |
 | `min_observations` | `2` | The fewest observations a point keeps and stays; a point left with fewer is dropped with its observations. At least 1. |
@@ -34,11 +34,12 @@ The projected radius is read off the point's patch frame, so the step needs
 patch frames. Run it on an `embedded_patches` reconstruction, or after
 `--to-embedded-patches` in the same chain; a `sift_files` reconstruction
 without them is refused with the operation's own sentence. The
-`footprint_fraction` default suits a file embedded at patch size 11; on one
-embedded at the default size of 15 the support a keypoint is stated at is a
-third of the projected radius, so `footprint_fraction=0.333` is the faithful
-value there
-([why the fraction defaults to a half](../../../core/reconstruction/prune-covered-observations.md#why-the-fraction-defaults-to-a-half)).
+`footprint_fraction` default of 1 asks containment over the whole projected
+patch, because a coarse patch averages over every finer structure inside it.
+A smaller value retires less: on a file embedded at the default size of 15,
+`footprint_fraction=0.333` asks only within the support a keypoint is stated
+at
+([why the fraction defaults to one](../../../core/reconstruction/prune-covered-observations.md#why-the-fraction-defaults-to-one)).
 
 A key other than the four, a malformed token, a repeated key, a value that does
 not parse and a negative `min_observations` are usage errors before the
@@ -68,7 +69,7 @@ reconstruction of the version it returns; it decides nothing itself.
 # Prune with the defaults
 sfm xform in.sfmr out.sfmr --prune-covered-observations
 
-# Convert a solve first, with the footprint matched to its patch size of 15
+# Convert a solve first, and ask only within each keypoint's support (patch size 15)
 sfm xform solve.sfmr out.sfmr --to-embedded-patches \
   --prune-covered-observations footprint_fraction=0.333
 ```

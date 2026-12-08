@@ -782,11 +782,12 @@ impl PyEditedReconstruction {
     ///
     /// Args:
     ///     footprint_fraction: The fraction of an observation's projected
-    ///         radius its footprint is (default 0.5). A keypoint's support is
-    ///         stated at a half-extent of 2.5 feature sizes, so the faithful
-    ///         value is ``2.5 / 7.5 = 0.333`` on a file embedded at the
-    ///         default patch size of 15 (a half-extent of 7.5 feature sizes)
-    ///         and ``2.5 / 5.5 = 0.4545`` on one embedded at 11.
+    ///         radius its footprint is (default 1.0, the whole projected
+    ///         patch, so a finer feature anywhere inside a coarse patch
+    ///         retires it). A keypoint's own support is stated at a
+    ///         half-extent of 2.5 feature sizes, which is ``2.5 / 7.5 =
+    ///         0.333`` of the radius on a file embedded at the default patch
+    ///         size of 15 and ``2.5 / 5.5 = 0.4545`` on one embedded at 11.
     ///     ratio: How many times finer the covering observation has to be
     ///         (default 2.0, one octave).
     ///     min_fine_radius_px: A covering observation whose projected radius is
@@ -810,7 +811,7 @@ impl PyEditedReconstruction {
     #[allow(rustdoc::invalid_rust_codeblocks)]
     #[pyo3(signature = (
         *,
-        footprint_fraction=0.5,
+        footprint_fraction=1.0,
         ratio=2.0,
         min_fine_radius_px=1.0,
         min_observations=2,

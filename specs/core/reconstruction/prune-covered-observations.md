@@ -125,30 +125,63 @@ One projection, two readings. A second measurement -- a stored scale, a `.sift`
 file -- would be a second thing that could disagree with the geometry the value
 actually holds.
 
-### Why the fraction defaults to a half
+### Why the fraction defaults to one
 
 A patch frame carries the extent it was **embedded** at, and that is several
 feature sizes across. A reconstruction embedded at the default patch size of 15
 gives each point a frame spanning 15 feature sizes edge to edge, so the
 projected radius is 7.5 of them; one embedded at patch size 11 has a projected
 radius of 5.5. The half-extent a keypoint's *support* is stated at is 2.5
-feature sizes. The faithful footprint is therefore `2.5 / 7.5 = 0.333` of the
-projected radius on a file embedded at 15, and `2.5 / 5.5 = 0.4545` on one
-embedded at 11. The default of a half is the second rounded up a little, so on
-a file embedded at the default size it asks containment over a disk 1.5 times
-the support's.
+feature sizes, so the footprint that matches the support is `2.5 / 7.5 = 0.333`
+of the projected radius on a file embedded at 15, and `2.5 / 5.5 = 0.4545` on
+one embedded at 11.
 
-The units hazard this dodges is real and was measured: reading containment at
+The default is not that value. It is 1: containment is asked over the whole
+projected patch, so a finer feature anywhere inside a coarse patch takes over
+from it. That is the behaviour wanted, because a coarse patch averages over
+every finer structure inside its extent, not only over the structure at its
+centre. Its position and its depth are a blend of all of them, so a finer
+feature anywhere inside it is better evidence for the part of the surface it
+sees, and the coarse observation adds the blend on top.
+
+Measured on uncorrected COLMAP solves of three `test-data` captures, embedded at
+15 with mean-viewing normals:
+
+| Setting | seoul_bull_sculpture (4009 obs.) | seattle_backyard (14356) | dino_dog_toy (85844) |
+|---|---|---|---|
+| fraction 0.333, ratio 2 | 590 retired | 2219 | 7531 |
+| fraction 0.5, ratio 2 | 789 | 2840 | 10122 |
+| fraction 0.75, ratio 2 | 939 | 3353 | 12530 |
+| fraction 1.0, ratio 2 | 1051 | 3729 | 14165 |
+| fraction 0.5, ratio 1.5 | 1037 | 4104 | 16152 |
+
+Each step up the fraction retires patches about twice the median size of those
+that stay. Measured after each solve was cut to a random 600, 900 and 6500 points
+and aligned to its ground truth, raising the fraction from 0.5 to 1 leaves far
+fewer oversized patches, kept observations above three times the median
+projected radius: 9 to 2 on seoul_bull_sculpture, 8 to 1 on seattle_backyard
+and 186 to 100 on dino_dog_toy. The alignment to the ground truth, the camera
+centre and rotation errors and the reprojection error quantiles stay within the
+noise of the subset. Lowering the ratio to 1.5 instead retires more
+observations but leaves more oversized patches (4, 11 and 157), because what it
+adds is mostly a coarse patch with a nearly concentric neighbour only 1.5 to 2
+times finer, not a coarse patch spanning finer structure. The fraction is the
+lever, and the ratio stays at one octave.
+
+The patches a containment rule cannot retire at any setting are the ones with no
+finer feature near them; on dino_dog_toy most of those lie on the background.
+
+The units hazard of the option is real and was measured: reading containment at
 `2.5 x` the projected radius, which is what a caller carrying the multiplier
-over from a scale-domain rule would write, asks it over a disk more than five
-times too wide and pairs features hundreds of pixels apart.
+over from a scale-domain rule would write, asks it over a disk 2.5 times the
+whole patch and pairs features hundreds of pixels apart.
 
 The embedding size is deliberately **not** read back out of the value's
 metadata. A file carries no trustworthy statement of what it was embedded at,
-and a guess at one would retire evidence on a number nobody measured. So the
-fraction is a stated option, with a default that is right to within about ten
-percent on a file embedded at 11 and half again too wide on one embedded at 15,
-and a caller that knows its file states the exact value.
+and a guess at one would retire evidence on a number nobody measured. The
+default does not depend on it: the whole projected patch is the whole patch at
+any embedding size. A caller that wants containment within a keypoint's own
+support states the fraction for its file.
 
 ### Why the fine-radius floor defaults to a pixel
 
@@ -227,14 +260,14 @@ Defined by `PruneCoveredOptions::default()` in
 
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
-| `footprint_fraction` | `0.5` | What fraction of an observation's projected patch radius its footprint is. |
+| `footprint_fraction` | `1.0` | What fraction of an observation's projected patch radius its footprint is. |
 | `ratio` | `2.0` | How many times finer the covering observation has to be. One octave. |
 | `min_fine_radius_px` | `1.0` | A covering observation projecting below this says nothing. |
 | `min_observations` | `2` | Surviving observations a point needs to be kept. At least 1: a minimum of 0 is refused, since it would keep points with no observation. |
 
 ## Python bindings
 
-`EditedReconstruction.prune_covered_observations(*, footprint_fraction=0.5,
+`EditedReconstruction.prune_covered_observations(*, footprint_fraction=1.0,
 ratio=2.0, min_fine_radius_px=1.0, min_observations=2)` returns
 `(EditedReconstruction, report)`.
 

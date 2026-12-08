@@ -361,10 +361,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                             "type": "number",
                             "description":
                                 "What fraction of an observation's projected patch radius its \
-                                 footprint is. Defaults to 0.5. A keypoint's support is stated at \
-                                 a half-extent of 2.5 feature sizes, so the faithful value is \
-                                 0.333 on a file embedded at the default patch size of 15 \
-                                 (half-extent 7.5) and 0.4545 on one embedded at 11.",
+                                 footprint is. Defaults to 1.0, the whole projected patch, so a \
+                                 finer observation anywhere inside a coarse patch retires it. \
+                                 Smaller values retire less: 0.333 asks only within a \
+                                 keypoint's own support on a file embedded at the default patch \
+                                 size of 15.",
                         }),
                     ),
                     (
