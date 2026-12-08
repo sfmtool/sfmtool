@@ -640,7 +640,8 @@ jobs:
         run: pixi run -e test-ci cargo test --workspace --timings
 
       - name: Upload cargo build timings
-        # Also when the tests fail, since the build has finished by then.
+        # Also when a test fails: tests run after the build, so the report
+        # is complete. A failed build leaves no new report, or a partial one.
         # Not when the step above was skipped: the restored target cache can
         # hold an earlier run's report, which would be uploaded as this one's.
         if: ${{ always() && steps.rust-tests.outcome != 'skipped' }}
