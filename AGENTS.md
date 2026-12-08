@@ -366,7 +366,8 @@ empty-handed". Name the thing and say what it does.
   its own lcov to codecov;
   Windows and macOS run the same suites without instrumentation, split across
   two matrix jobs that share nothing and so run in parallel — `test-os-rust`
-  (`cargo test --workspace`) and `test-os-python` (`maturin develop --release`
+  (`cargo test --workspace` without the doctests, which run only in
+  `test-linux-rust`) and `test-os-python` (`maturin develop --release`
   then `pytest`); the windowed `ui_basic` suite gets a job per platform —
   `ui-test-windows`, `ui-test-macos`, `ui-test-linux`, each running
   `pixi run -e ui ui-test` (the Linux one apt-installs Xvfb and lavapipe

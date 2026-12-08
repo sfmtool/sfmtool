@@ -1086,5 +1086,5 @@ In CI the three suites are three jobs — `ui-test-windows`, `ui-test-macos`,
 `--features ui-tests`, and separate from the coverage job, which excludes
 `sfm-explorer` entirely so that uninstrumented artifacts never land in its
 target directory. The lib tests run instead in `test-os-rust`, whose single
-`cargo test --workspace` reaches them precisely because `ui_basic` is gated out
-of it.
+`cargo test --workspace --tests --examples` reaches them precisely because
+`ui_basic` is gated out of it.
