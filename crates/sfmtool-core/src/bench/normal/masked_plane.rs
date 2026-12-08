@@ -430,9 +430,16 @@ pub fn masked_plane_normal(
         .point_set
         .patch_surface()
         .map(|surface| surface.resolution);
+    check_views(edited, images)?;
+    normal_preconditions(track)?;
+    check_observation_views(track, images)?;
+    options.check()?;
+    let step = progress.phase("masked plane normal");
+    let progress: &Progress<'_> = &step;
     let (mut turned, mut report, rows) =
         masked_plane(track, edited, images, pool, options, resolution, progress)?;
     if let (Some(rows), Some(resolution)) = (rows, resolution) {
+        let write = progress.detail_phase("surface write");
         let measured = match &rows {
             Ok(rows) => MaskedPlaneSurface::Measured {
                 included_texels: rows.included() as u32,
@@ -471,10 +478,12 @@ pub fn masked_plane_normal(
                 payload.drop_stale_bitmap();
             }
         }
+        drop(write);
         // Read the track again through the surface it now carries, with its
         // bitmap rendered again through it, so the bitmap and the readings a
         // commit writes are those of the surface it writes.
         if surface_moved {
+            let again = progress.detail_phase("read again");
             let (read, evaluate) = evaluate_rendering_bitmap(
                 &turned,
                 edited,
@@ -482,7 +491,7 @@ pub fn masked_plane_normal(
                 pool,
                 &options.fit.evaluate,
                 &options.fit,
-                progress,
+                &again,
             )?;
             turned = read;
             report.evaluate = evaluate;
@@ -492,7 +501,8 @@ pub fn masked_plane_normal(
 }
 
 /// The masked-plane normal, measuring its surface at `surface_resolution`
-/// texels a side where that is given.
+/// texels a side where that is given, for a track and settings
+/// [`masked_plane_normal`] has checked, inside its phase.
 #[allow(clippy::type_complexity)]
 fn masked_plane(
     track: &EditableTrack,
@@ -510,12 +520,6 @@ fn masked_plane(
     ),
     NormalError,
 > {
-    check_views(edited, images)?;
-    normal_preconditions(track)?;
-    check_observation_views(track, images)?;
-    options.check()?;
-    let step = progress.phase("masked plane normal");
-    let progress: &Progress<'_> = &step;
     let given = patch_frame_of(track).normal();
     // A per-cell state this step can use belongs to the placement it was
     // left at, so the given normal already is a masked fit's answer; and a
@@ -559,6 +563,7 @@ fn masked_plane(
         }
         MaskedPlaneStart::Given => (None, track.clone()),
     };
+    let setup = progress.detail_phase("setup");
     let patch = patch_frame_of(&from);
     let start = patch.normal();
 
@@ -596,6 +601,7 @@ fn masked_plane(
         mean_view,
         options,
     };
+    drop(setup);
     let fitted = reader.run(start, progress)?;
     let answer = if fitted.normal.dot(&given) < 0.0 {
         -fitted.normal
@@ -607,6 +613,9 @@ fn masked_plane(
     // and the patch turned to the surface's normal at the centre where its
     // slope there is significant.
     let too_few_cells = fitted.outcome == MaskedPlaneOutcome::TooFewCells;
+    // The surface's stages, opened only in a value that holds surfaces.
+    let surface_phase = |name| surface_resolution.map(|_| progress.detail_phase(name));
+    let surface_cells = surface_phase("surface cells");
     let cells = match (&fitted.state, fitted.grid, chosen.first()) {
         // A fit that ended with too few member cells has no plane its cells
         // support, and is not read.
@@ -635,7 +644,8 @@ fn masked_plane(
                 fitted.normal
             };
             let mut cost = (0u32, 0u64);
-            all.read(facing, &grid, Some(&state.classes), &mut cost, progress)?
+            let at = surface_cells.as_deref().unwrap_or(progress);
+            all.read(facing, &grid, Some(&state.classes), &mut cost, at)?
                 .map(|reading| surface::SurfaceCells {
                     grid,
                     plane: reading.plane,
@@ -652,6 +662,8 @@ fn masked_plane(
         }
         _ => None,
     };
+    drop(surface_cells);
+    let cell_surface = surface_phase("cell surface");
     let mut measuring = cells.map(|cells| {
         let surface = cells.cell_surface();
         let extended = cells.extended(&surface);
@@ -675,6 +687,7 @@ fn masked_plane(
                 normal
             }
         });
+    drop(cell_surface);
     let report = MaskedPlaneFit {
         start: options.start,
         grown_plane,
@@ -707,6 +720,7 @@ fn masked_plane(
     // The surface's heights in the frame the turn to its normal gives. A
     // surface with no included centre texel there leaves the patch
     // unmeasured, turned to the masked fit's answer.
+    let heights_phase = surface_phase("heights");
     let heights = match (surface_resolution, &measuring) {
         (None, _) => None,
         (Some(_), None) if too_few_cells => Some(Err(surface::NoSurface::TooFewCells)),
@@ -724,10 +738,12 @@ fn masked_plane(
             )
         }
     };
+    drop(heights_phase);
     let turn_to = match heights {
         Some(Err(_)) => answer,
         _ => turn_to,
     };
+    let turn = progress.detail_phase("turn");
     let (turned, report) = turn_and_read(
         track,
         edited,
@@ -737,23 +753,27 @@ fn masked_plane(
         NormalEstimate::MaskedPlane(Box::new(report)),
         &options.fit,
         TurnSurface::Carried,
-        progress,
+        &turn,
     )?;
+    drop(turn);
     // The texels decided by the views' agreement and the bits, in that frame,
     // which the turned track holds, for the reference observation its render
     // holds.
     let rows = match heights {
         None => None,
         Some(Err(e)) => Some(Err(e)),
-        Some(Ok((cells, cell_surface, heights, reach))) => Some(Ok(cells.rows(
-            cell_surface,
-            heights,
-            reach,
-            &observed_images(&turned),
-            images,
-            pool,
-            progress,
-        )?)),
+        Some(Ok((cells, cell_surface, heights, reach))) => {
+            let texels = progress.detail_phase("texels");
+            Some(Ok(cells.rows(
+                cell_surface,
+                heights,
+                reach,
+                &observed_images(&turned),
+                images,
+                pool,
+                &texels,
+            )?))
+        }
     };
     Ok((turned, report, rows))
 }
@@ -1123,6 +1143,7 @@ impl Reader<'_, '_> {
         cost: &mut (u32, u64),
         progress: &Progress<'_>,
     ) -> Result<Option<Reading>, NormalError> {
+        let crops_phase = progress.detail_phase("crops");
         let (crop_grid, sights) = CropGrid::fixed(
             self.point,
             normal,
@@ -1136,7 +1157,8 @@ impl Reader<'_, '_> {
         let Some(crop_grid) = crop_grid else {
             return Ok(None);
         };
-        let crops = render_crops(&crop_grid, self.views, &self.regions, &sights, progress)?;
+        let crops = render_crops(&crop_grid, self.views, &self.regions, &sights, &crops_phase)?;
+        drop(crops_phase);
         let side = u64::from(crop_grid.side());
         let rendered = crops.iter().flatten().count() as u32;
         cost.0 += rendered;
@@ -1145,7 +1167,10 @@ impl Reader<'_, '_> {
         let Some(reference) = crops.first().and_then(Option::as_ref) else {
             return Ok(None);
         };
-        let cells = ReferenceCells::new(reference, grid);
+        let cells = {
+            let _phase = progress.detail_phase("reference cells");
+            ReferenceCells::new(reference, grid)
+        };
         let slots: Vec<usize> = (1..crops.len()).filter(|&j| crops[j].is_some()).collect();
         let max_angle_deg = crops
             .iter()
@@ -1161,10 +1186,15 @@ impl Reader<'_, '_> {
             &plane,
             grid,
             self.options,
+            progress,
         );
         progress.check_cancel()?;
+        let analysis = {
+            let _phase = progress.detail_phase("classes");
+            summarise(&cells, &read, grid, before, self.options)
+        };
         Ok(Some(Reading {
-            analysis: summarise(&cells, &read, grid, before, self.options),
+            analysis,
             normal: plane.normal,
             x_axis: plane.x_axis,
             y_axis: plane.y_axis,
@@ -1191,6 +1221,7 @@ impl Reader<'_, '_> {
             &grid,
             warm_start,
             self.options,
+            &phase,
             |n, before, round| {
                 phase.check_cancel()?;
                 let reading = self.read(n, &grid, before, &mut cost, &phase)?;
@@ -1231,12 +1262,14 @@ impl Fitted {
 /// The masked fit's rounds on `grid` from `normal` (facing the views), each
 /// reading its plane through `read(normal, classes before, round)`, which
 /// gives `None` where the reference does not see the plane. `warm_start`
-/// says whether [`MaskedPlaneNormalOptions::warm_start`] is used.
+/// says whether [`MaskedPlaneNormalOptions::warm_start`] is used. Each tilt
+/// fit is a `tilt fit` detail phase of `progress`.
 fn rounds<F>(
     mut normal: Vector3<f64>,
     grid: &CellGrid,
     warm_start: MaskedPlaneWarmStart,
     options: &MaskedPlaneNormalOptions,
+    progress: &Progress<'_>,
     mut read: F,
 ) -> Result<Fitted, NormalError>
 where
@@ -1302,7 +1335,10 @@ where
                     .collect(),
             };
             let count = selected.iter().filter(|&&s| s).count();
-            let fit = fit_tilt(&analysis, &selected, grid, options);
+            let fit = {
+                let _phase = progress.detail_phase("tilt fit");
+                fit_tilt(&analysis, &selected, grid, options)
+            };
             let Some(fit) = fit.filter(|_| count >= 4) else {
                 fitted.outcome = MaskedPlaneOutcome::TooFewCells;
                 break;

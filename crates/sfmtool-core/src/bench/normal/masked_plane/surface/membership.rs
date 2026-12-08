@@ -385,6 +385,7 @@ impl SurfaceCells {
             .collect();
 
         // The candidate surface.
+        let renders_phase = progress.detail_phase("agreement renders");
         let mut candidate: Vec<f64> = (0..texels)
             .map(|i| if anchor[i] { measured_h[i] } else { reach_h[i] })
             .collect();
@@ -411,7 +412,7 @@ impl SurfaceCells {
                 &[0.0],
                 pool,
                 &options,
-                progress,
+                &renders_phase,
             )
             .map_err(|e| match e {
                 RenderError::Cancelled => NormalError::Cancelled,
@@ -421,6 +422,8 @@ impl SurfaceCells {
             })?;
             renders.extend(render);
         }
+        drop(renders_phase);
+        let membership = progress.detail_phase("membership");
         let rendered: Vec<&ViewRender> = renders.iter().collect();
         let member = members(&rendered, r, &measured);
         let kept = keep(&member, &measured, &label, &centre_labels, &centre, r);
@@ -477,10 +480,12 @@ impl SurfaceCells {
             world,
             cell,
         };
+        drop(membership);
         let images: Vec<(u32, bool)> = observations
             .iter()
             .map(|o| (o.image, o.reference))
             .collect();
+        let _phase = progress.detail_phase("visibility bits");
         Ok(self.bits(surface, finished, &images, views))
     }
 }

@@ -537,7 +537,30 @@ Each point's step is called with a `Progress` that carries the run's cancel
 flag and reports nothing (`Progress::silenced`): a step opens phases, and
 per-point phases from a parallel loop are what the refit keeps out of its
 report for the reason
-[`refit-points.md`](refit-points.md) § "Stages and progress" gives. The
+[`refit-points.md`](refit-points.md) § "Stages and progress" gives.
+
+Where `progress` is detailed, each point's step reports instead through a
+detailed `Progress::tapped` copy of the loop's phase whose tap keeps, for each
+path of phase names the step opened (`masked plane normal` › `rounds` ›
+`crops`), how many times the phase closed and its summed wall time, and drops
+the step's other events. After the step that point's totals are added to the
+run's under one lock, and after the loop the run sends the totals on under
+`refine normals`: an `Info` message saying the stages below it are the steps'
+wall times summed over its points on every worker thread, then each path as a
+phase that has closed, nested as the steps nested it, in the order its first
+phase opened, with the summed time and a note of how many times it ran
+(`2472 runs`). The step's phases, and the masked-plane normal's detail phases
+([masked-plane-normal.md](masked-plane-normal.md#implementation-notes)), are
+those totals. They are sums of wall time, not of CPU time, since `std` reads no
+per-thread CPU clock: with the points running on every thread, a stage's total
+exceeds the loop's own time by up to the thread count, and a phase that waits
+on a nested parallel loop counts whatever the waiting thread ran meanwhile,
+another point's work included. The Action Log draws them as any detail rows,
+under `refine normals`, and Python's `Collected.phases()` lists them in that
+order, each one's `start_s` the time it was sent rather than a time it ran.
+Without detail nothing is tapped or kept, and the steps report nothing.
+
+The
 loop's phase reports the count and the fraction through `PatchCounter`, the
 counter the patch batches share, about every hundredth of the way and at the
 last point, under a lock so that the counts arrive in order whichever worker
@@ -727,6 +750,9 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   reaches every point, arriving in order from three workers through a sink
   that holds an earlier count longer than a later one; **cancel** before the loop and part way through returns
   `Cancelled` and leaves the input untouched.
+- **The summed stages** of a detailed run, and their absence from an overview
+  run, are tested with the masked-plane normal's phases
+  ([`masked-plane-normal.md`](masked-plane-normal.md) § "Testing").
 - **One thread and the default pool** give the same value.
 - **The refusals**: `sift_files`, no frames, no posed image, too few views, an
   option the step does not take, a listed index past the last point.

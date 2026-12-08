@@ -29,7 +29,7 @@ use crate::camera::PhotographReadError;
 use crate::numeric::median_in_place;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::PatchCounter;
-use crate::progress::{Cancelled, Progress};
+use crate::progress::{Cancelled, Event, Progress};
 use crate::reconstruction::bulk_point_order::BulkPointOrder;
 use crate::reconstruction::data::{PointSet, SfmrReconstruction};
 use crate::reconstruction::edited::{EditedReconstruction, PointRecord};
@@ -48,6 +48,9 @@ use super::refit_points::{
     check_preconditions, stored_in_record_order, write_in_place, RefitPointsError,
 };
 use super::steps::track_of_point;
+
+mod stage_totals;
+use stage_totals::{PointStages, StageTotals};
 
 /// How a whole-reconstruction normal refinement runs.
 #[derive(Debug, Clone, Default)]
@@ -743,7 +746,10 @@ impl From<RefitPointsError> for RefineNormalsError {
 /// the bulk kernels' point order (`BulkPointOrder`: by reference image, then
 /// by the reference keypoint's row and column), and the records are written
 /// at the end, at their points' indexes. Each step is called with a
-/// [`Progress`] that carries the run's cancel flag and reports nothing.
+/// [`Progress`] that carries the run's cancel flag and reports nothing; where
+/// `progress` is detailed, the steps' phases are instead summed by stage over
+/// the points and sent under `refine normals` after the loop, as wall times
+/// summed over the worker threads.
 ///
 /// `progress` names the stages (`refine normals`, which counts the points
 /// about every hundredth of the way, the counts never decreasing whichever
@@ -822,8 +828,10 @@ pub(super) fn refine_normals_in(
         .as_ref()
         .map_or(point_count, |a| a.iter().filter(|&&x| x).count());
     // Each point's step reads the run's cancel flag, and what it reports is
-    // dropped: per-point phases from a parallel loop are not reported.
+    // dropped: per-point phases from a parallel loop are not reported. A
+    // detailed run sums them by stage instead, and reports the sums.
     let step_progress = p_refine.silenced();
+    let totals = progress.is_detailed().then(StageTotals::default);
     let failure = ReadFailure::default();
     // Patch surfaces are a mode of the value: measured only where it holds
     // them, at their resolution.
@@ -846,20 +854,35 @@ pub(super) fn refine_normals_in(
                 if phase.is_cancelled() {
                     return None;
                 }
-                let answer = refine_one(
-                    &edited,
-                    images,
-                    pool,
-                    &failure,
-                    p as u32,
-                    &options.step,
-                    &step_progress,
-                )?;
+                let run = |step_progress: &Progress<'_>| {
+                    refine_one(
+                        &edited,
+                        images,
+                        pool,
+                        &failure,
+                        p as u32,
+                        &options.step,
+                        step_progress,
+                    )
+                };
+                let answer = match &totals {
+                    None => run(&step_progress),
+                    Some(totals) => {
+                        let stages = PointStages::default();
+                        let tap = |event: Event<'_>| stages.record(event);
+                        let answer = run(&phase.tapped(&tap));
+                        totals.add(stages);
+                        answer
+                    }
+                }?;
                 counter.finished();
                 Some(answer)
             })
             .collect();
         progress_note!(phase, "{total} points");
+        if let Some(totals) = totals {
+            totals.report(&phase);
+        }
         refined.map(|in_order| order.restore(in_order))
     };
     // A point whose reads failed stops the run as a cancel does, and the

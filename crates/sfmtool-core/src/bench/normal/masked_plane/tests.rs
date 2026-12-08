@@ -374,6 +374,7 @@ fn the_rounds_converge_on_the_plane_the_cells_describe() {
         &grid,
         MaskedPlaneWarmStart::NotGiven,
         &MaskedPlaneNormalOptions::default(),
+        &Progress::none(),
         reader(&grid, target, zncc, &reads),
     )
     .expect("no reader error");
@@ -414,6 +415,7 @@ fn a_step_the_read_back_refuses_is_halved_and_then_the_plane_is_kept() {
         &grid,
         MaskedPlaneWarmStart::NotGiven,
         &MaskedPlaneNormalOptions::default(),
+        &Progress::none(),
         reader(&grid, target, zncc, &reads),
     )
     .expect("no reader error");
@@ -439,6 +441,7 @@ fn a_warm_start_continues_from_the_cells_it_carries() {
         &grid,
         MaskedPlaneWarmStart::NotGiven,
         &options,
+        &Progress::none(),
         reader(&grid, target, |_| 0.9, &reads),
     )
     .expect("no reader error");
@@ -458,6 +461,7 @@ fn a_warm_start_continues_from_the_cells_it_carries() {
         &grid,
         MaskedPlaneWarmStart::Used,
         &warm,
+        &Progress::none(),
         reader(&grid, target, |_| 0.9, &reads),
     )
     .expect("no reader error");
@@ -486,6 +490,7 @@ fn the_round_limit_ends_the_fit_where_the_last_step_left_it() {
         &grid,
         MaskedPlaneWarmStart::NotGiven,
         &options,
+        &Progress::none(),
         reader(&grid, target, |_| 0.9, &reads),
     )
     .expect("no reader error");
@@ -527,8 +532,15 @@ fn no_member_cells_or_no_reference_keeps_the_start() {
             max_angle_deg: 0.0,
         }))
     };
-    let fitted = rounds(start, &grid, MaskedPlaneWarmStart::NotGiven, &options, flat)
-        .expect("no reader error");
+    let fitted = rounds(
+        start,
+        &grid,
+        MaskedPlaneWarmStart::NotGiven,
+        &options,
+        &Progress::none(),
+        flat,
+    )
+    .expect("no reader error");
     assert_eq!(fitted.outcome, MaskedPlaneOutcome::TooFewCells);
     assert!(fitted.steps.is_empty() && fitted.last.is_none());
     assert_eq!(fitted.normal, start);
@@ -540,6 +552,7 @@ fn no_member_cells_or_no_reference_keeps_the_start() {
         &grid,
         MaskedPlaneWarmStart::NotGiven,
         &options,
+        &Progress::none(),
         unseen,
     )
     .expect("no reader error");
@@ -647,6 +660,7 @@ fn too_few_cells_after_a_step_keeps_where_the_step_left_the_plane() {
         &grid,
         MaskedPlaneWarmStart::NotGiven,
         &options,
+        &Progress::none(),
         fading,
     )
     .expect("no reader error");

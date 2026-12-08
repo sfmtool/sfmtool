@@ -2033,3 +2033,226 @@ fn a_geometry_search_scores_a_measured_track_through_its_surface() {
         .expect("scored on the flat square too");
     assert_ne!(flat_found.zncc.to_bits(), found.zncc.to_bits());
 }
+
+// ---- Detail phases -----------------------------------------------------------
+
+/// Every phase that closed, as `(name, depth, note)`, and the messages.
+#[derive(Default)]
+struct Heard {
+    phases: Vec<(String, u8, Option<String>)>,
+    messages: Vec<String>,
+}
+
+impl Heard {
+    /// The depths of the phases named `name`.
+    fn depths(&self, name: &str) -> Vec<u8> {
+        self.phases
+            .iter()
+            .filter(|(n, _, _)| n == name)
+            .map(|(_, d, _)| *d)
+            .collect()
+    }
+}
+
+/// Run `call` with a `Progress` detailed or not, and what it reported.
+fn heard<T>(detailed: bool, call: impl FnOnce(&Progress<'_>) -> T) -> (T, Heard) {
+    use crate::progress::Event;
+    use std::sync::Mutex;
+
+    let heard = Mutex::new(Heard::default());
+    let sink =
+        |event: Event<'_>| match event {
+            Event::Leave {
+                phase, depth, note, ..
+            } => heard.lock().unwrap().phases.push((
+                phase.to_string(),
+                depth,
+                note.map(str::to_string),
+            )),
+            Event::Message { text, .. } => heard.lock().unwrap().messages.push(text.to_string()),
+            _ => {}
+        };
+    let result = call(&Progress::to(&sink).detailed(detailed));
+    (result, heard.into_inner().unwrap())
+}
+
+/// The masked-plane normal's detail phases, with the phase each sits under.
+const MASKED_PLANE_DETAIL: [(&str, &str); 16] = [
+    ("setup", "masked plane normal"),
+    ("crops", "rounds"),
+    ("reference cells", "rounds"),
+    ("view offsets", "rounds"),
+    ("cell shifts", "rounds"),
+    ("classes", "rounds"),
+    ("tilt fit", "rounds"),
+    ("surface cells", "masked plane normal"),
+    ("cell surface", "masked plane normal"),
+    ("heights", "masked plane normal"),
+    ("turn", "masked plane normal"),
+    ("texels", "masked plane normal"),
+    ("agreement renders", "texels"),
+    ("membership", "texels"),
+    ("visibility bits", "texels"),
+    ("surface write", "masked plane normal"),
+];
+
+/// A detailed masked-plane normal, from the Grown Plane stage to the reading
+/// through the surface it measured, reports each of its detail phases one
+/// depth under the phase it belongs to, the reading's stages under `surface
+/// cells` too, and `read again`; an overview run reports none of them. The
+/// track and the report are the same either way.
+#[test]
+fn a_detailed_masked_plane_normal_reports_each_stage() {
+    let scene = Scene::looking_at(
+        &four_views(),
+        WORLD,
+        camera(),
+        super::pairwise_flow_normal::plane(truth(), 30.0, 2.0),
+    );
+    let facing = super::pairwise_flow_normal::tilted(truth(), 5.0, 30.0);
+    let edited = EditedReconstruction::new(Arc::new(surface_value(&scene, facing)));
+    let track = bench_track(&edited);
+    let run = |progress: &Progress<'_>| {
+        crate::bench::masked_plane_normal(
+            &track,
+            &edited,
+            &scene.views(),
+            &RegionPool::for_kernel_call(),
+            &crate::bench::MaskedPlaneNormalOptions::default(),
+            progress,
+        )
+        .expect("the step runs")
+    };
+    let (overview, overview_heard) = heard(false, run);
+    let (detailed, detailed_heard) = heard(true, run);
+    assert_eq!(format!("{:?}", overview.0), format!("{:?}", detailed.0));
+    assert_eq!(format!("{:?}", overview.1), format!("{:?}", detailed.1));
+
+    let top = detailed_heard.depths("masked plane normal");
+    assert_eq!(top, [0]);
+    assert_eq!(detailed_heard.depths("rounds"), [1]);
+    assert_eq!(detailed_heard.depths("grown plane normal"), [1]);
+    assert_eq!(detailed_heard.depths("read again"), [1]);
+    let rounds = fit_of(&detailed.1).rounds as usize;
+    for (name, parent) in MASKED_PLANE_DETAIL {
+        let under = detailed_heard.depths(parent)[0] + 1;
+        let depths = detailed_heard.depths(name);
+        assert!(!depths.is_empty(), "no {name} phase");
+        assert!(
+            depths.contains(&under),
+            "{name} not under {parent}: {depths:?}"
+        );
+        assert!(
+            overview_heard.depths(name).is_empty(),
+            "{name} without detail"
+        );
+    }
+    // The reading's stages run once per round read and once more under
+    // `surface cells`; a tilt is fitted once per step taken.
+    for name in [
+        "crops",
+        "reference cells",
+        "view offsets",
+        "cell shifts",
+        "classes",
+    ] {
+        assert!(detailed_heard.depths(name).len() > rounds, "{name}");
+        // Phases close in order: one between `rounds` closing and `surface
+        // cells` closing is the surface's reading.
+        let closed = |n: &str| {
+            detailed_heard
+                .phases
+                .iter()
+                .position(|(p, _, _)| p == n)
+                .expect("closed")
+        };
+        let (after, before) = (closed("rounds"), closed("surface cells"));
+        let between = detailed_heard.phases[after..before]
+            .iter()
+            .filter(|(p, _, _)| p == name)
+            .count();
+        assert_eq!(between, 1, "{name} under surface cells");
+    }
+    assert_eq!(detailed_heard.depths("tilt fit").len(), rounds);
+    assert!(overview_heard.depths("read again").is_empty());
+    assert_eq!(overview_heard.depths("masked plane normal"), [0]);
+}
+
+/// The fit of [`NormalReport`]'s masked-plane estimate.
+fn fit_of(report: &crate::bench::NormalReport) -> &crate::bench::MaskedPlaneFit {
+    match &report.estimate {
+        NormalEstimate::MaskedPlane(fit) => fit,
+        other => panic!("a masked plane estimate, not {other:?}"),
+    }
+}
+
+/// A detailed refinement sends, under `refine normals`, the points' steps'
+/// phases summed by path with how many times each ran, and a message saying
+/// they are summed; an overview run sends neither, and the value and the
+/// report are the same either way.
+#[test]
+fn a_detailed_refine_normals_reports_the_steps_stages_summed() {
+    let scene = Scene::looking_at(
+        &four_views(),
+        WORLD,
+        camera(),
+        super::pairwise_flow_normal::plane(truth(), 30.0, 2.0),
+    );
+    let recon = surface_value(
+        &scene,
+        super::pairwise_flow_normal::tilted(truth(), 5.0, 30.0),
+    );
+    let run = |progress: &Progress<'_>| {
+        refine_normals(
+            &recon,
+            &scene.views(),
+            &RegionPool::for_kernel_call(),
+            &RefineNormalsOptions::default(),
+            progress,
+        )
+        .expect("the run refines")
+    };
+    let (overview, overview_heard) = heard(false, run);
+    let (detailed, detailed_heard) = heard(true, run);
+    assert_eq!(format!("{:?}", overview.1), format!("{:?}", detailed.1));
+    assert_eq!(
+        overview.0.point_set.patch_surface(),
+        detailed.0.point_set.patch_surface()
+    );
+
+    let loop_depth = detailed_heard.depths("refine normals")[0];
+    let step = detailed_heard
+        .phases
+        .iter()
+        .find(|(n, _, _)| n == "masked plane normal")
+        .expect("the step's stage is sent");
+    assert_eq!(step.1, loop_depth + 1);
+    assert_eq!(step.2.as_deref(), Some("1 run"));
+    assert_eq!(detailed_heard.depths("rounds"), [loop_depth + 2]);
+    // One point read its plane once per round and once more for its surface.
+    let crops = detailed_heard
+        .phases
+        .iter()
+        .find(|(n, d, _)| n == "crops" && *d == loop_depth + 3)
+        .expect("the rounds' crops are sent");
+    let runs: u64 = crops
+        .2
+        .as_deref()
+        .and_then(|n| n.split(' ').next())
+        .and_then(|k| k.parse().ok())
+        .expect("a count of runs");
+    assert!(runs >= 1, "{crops:?}");
+    assert_eq!(detailed_heard.depths("crops").len(), 2, "one row per path");
+    assert!(detailed_heard
+        .messages
+        .iter()
+        .any(|m| m.contains("summed over 1 point ")));
+
+    for name in ["masked plane normal", "rounds", "crops"] {
+        assert!(
+            overview_heard.depths(name).is_empty(),
+            "{name} without detail"
+        );
+    }
+    assert!(!overview_heard.messages.iter().any(|m| m.contains("summed")));
+}
