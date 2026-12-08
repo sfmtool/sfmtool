@@ -389,6 +389,9 @@ pub(super) struct Asked {
     pub(super) waits: Vec<Vec<FrameId>>,
     /// Every frame asked to be prefetched.
     pub(super) prefetched: BTreeSet<FrameId>,
+    /// The frames of each prefetch, in order, each with how many waits came
+    /// before it.
+    pub(super) prefetches: Vec<(usize, Vec<FrameId>)>,
 }
 
 /// A [`FrameSource`] over [`Synth`]s whose workers write the `.sift` files of
@@ -492,6 +495,10 @@ impl FrameSource for SynthSource<'_> {
         self.asked
             .prefetched
             .extend(frames.iter().map(|&(id, _)| id));
+        self.asked.prefetches.push((
+            self.asked.waits.len(),
+            frames.iter().map(|&(id, _)| id).collect(),
+        ));
         self.pool.prefetch(frames);
     }
 

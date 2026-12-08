@@ -40,12 +40,17 @@ pub(super) fn run_camera(
         options,
         &Progress::none(),
     );
-    let Asked { waits, prefetched } = source.into_asked();
+    let Asked {
+        waits,
+        prefetched,
+        prefetches,
+    } = source.into_asked();
     Run {
         result,
         asked: waits.iter().flatten().copied().collect(),
         waits,
         prefetched,
+        prefetches,
         sequences: vec![sequence],
         dir,
     }

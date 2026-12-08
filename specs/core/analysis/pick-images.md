@@ -1187,8 +1187,10 @@ against its neighbours alone swaps a frame; several sequences walked in turn
 and a lone frame; every error variant; a worker's failure on a frame read,
 which names the frame; cancellation before and during the run; that a run repeats exactly; that
 every step of a steady walk after the first starts at a predicted frame, that
-the floor search's tries are predicted, with at most five frames per step
-and one per try extracted and not read, that every frame of a capture walked
+the last prediction before each try of the floor search that falls short of
+the floor is the search's own, two frames at most, one of them its next try,
+that no prediction lists more than five frames, or more than the source's
+workers after a step below the floor, that every frame of a capture walked
 frame by frame is predicted, and that a worker failing on a frame predicted
 and never read stops nothing; and that one capture
 with a change of speed, a frame swapped for a neighbour, steps stopped at the
