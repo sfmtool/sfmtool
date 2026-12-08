@@ -3,17 +3,18 @@
 
 //! The image menu: the context menu of one image of a reconstruction.
 //!
-//! One menu shown in two places, a Scene tree image row (under a
-//! reconstruction's *Camera Images* group) and a thumbnail of the Image
-//! Browser strip. Both call [`show`], so the entries, their order, their greyed
-//! states and their hover reasons are the same by construction, and both hand
-//! the chosen [`ImageMenuAction`] to the dock, which carries it out through one
-//! path. See `specs/gui/scene-graph.md` and
-//! `specs/gui/multi-panel-image-browser.md`.
+//! One menu shown in three places, a Scene tree image row (under a
+//! reconstruction's *Camera Images* group), a thumbnail of the Image Browser
+//! strip and a camera frustum in the 3D view. All three call [`show`], so the
+//! entries, their order, their greyed states and their hover reasons are the
+//! same by construction, and all three hand the chosen [`ImageMenuAction`] to
+//! the dock, which carries it out through one path. See
+//! `specs/gui/scene-graph.md`, `specs/gui/multi-panel-image-browser.md` and
+//! `specs/gui/viewport-navigation.md`.
 //!
 //! What a place adds is where it records the entries it laid out (the tree's
-//! row ids, the strip's own ids), which is what its headless tests aim clicks
-//! at.
+//! row ids, the strip's own ids, the 3D view's entry rects), which is what its
+//! headless tests aim clicks at.
 
 use eframe::egui;
 

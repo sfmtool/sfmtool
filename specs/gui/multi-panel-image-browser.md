@@ -404,9 +404,9 @@ so that the image at the center of the viewport stays anchored in place.
 **Context menu**: a right click on a thumbnail opens the **image menu** for that
 image (G3 and G8 of the interaction rules,
 [interaction-rules.md](interaction-rules.md)), the same menu a camera image row
-of the Scene tree opens
+of the Scene tree and a frustum in the 3D view open
 ([scene-graph.md](scene-graph.md) § "Image menu", which owns its entries). The
-two are one menu: the strip and the tree both call `image_menu::show` in
+three are one menu: the strip, the tree and the 3D view all call `image_menu::show` in
 [image_menu.rs](../../crates/sfm-explorer/src/image_menu.rs), which lays out the
 entries (`Resect Image`, `Add Image to Tracks`, `Move Camera`, `Delete Image`) with their greyed states
 and hover reasons and gives back the one chosen, and the dock carries it out

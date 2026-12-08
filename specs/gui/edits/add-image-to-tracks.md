@@ -24,8 +24,8 @@ Related specs: [../scene-graph.md](../scene-graph.md) § "Image menu",
 ## Invocation
 
 `Add Image to Tracks` is the second entry of the **image menu**, directly below
-`Resect Image`, on an image row of the Scene tree and on a thumbnail of the
-Image Browser strip. Over MCP the same step is `add_camera_image_to_tracks`
+`Resect Image`, on an image row of the Scene tree, on a thumbnail of the Image
+Browser strip and on a camera frustum in the 3D view. Over MCP the same step is `add_camera_image_to_tracks`
 ([../mcp-server.md](../mcp-server.md)).
 
 The entry is greyed out, with the reason as its hover text, for the first of

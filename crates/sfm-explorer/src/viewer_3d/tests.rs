@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Headless tests for the viewport's point context menu and for the bench
+//! Headless tests for the viewport's context menu and for the bench
 //! figure's handles.
 //!
 //! egui needs no GPU to lay out a frame, so these drive the real thing:
@@ -32,10 +32,11 @@ use super::{
 };
 use crate::bench::geometry::{self, PatchEdit};
 use crate::bench::measurement::NEW_MEASUREMENT_HERE_LABEL;
+use crate::image_menu::ImageMenuAction;
 use crate::measurements::PointSpot;
 use crate::platform::ScrollInput;
 use crate::save_patch::SAVE_PATCH_LABEL;
-use crate::scene::{PointRef, ReconId, SceneNode};
+use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::scene_renderer::PickTarget;
 use crate::state::edits::PointGesture;
 use crate::state::AppState;
@@ -130,6 +131,8 @@ fn run_reading_frame(
     rect: &mut egui::Rect,
 ) -> Frame {
     let copied = viewer.readback_pixel();
+    // The image menu a frustum's right-click opens, set as `dock.rs` sets it.
+    viewer.image_menu = viewer.image_menu_node().and_then(|id| state.image_menu(id));
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), VIEWPORT)),
         events,
@@ -641,6 +644,47 @@ fn choosing_edit_on_bench_reports_the_point_the_menu_opened_on() {
         EDIT_ON_BENCH_LABEL,
     );
     assert_eq!(viewer.point_menu, Some(PointGesture::EditOnBench(point)));
+}
+
+/// A right-click on a frustum opens the image menu, the one a Scene tree image
+/// row and an Image Browser thumbnail open, with all its entries, and selects
+/// nothing (G3, G8).
+#[test]
+fn a_right_click_on_a_frustum_opens_the_image_menu_and_selects_nothing() {
+    let (mut viewer, ctx, mut state) = settled();
+    let image = ImageRef::new(state.selected_recon.expect("a node"), 2);
+    right_click(
+        &mut viewer,
+        &ctx,
+        &mut state,
+        Some(PickTarget::Image(image)),
+        None,
+    );
+    assert_eq!(viewer.menu_target, Some(MenuTarget::Image(image)));
+    assert_eq!(viewer.point_menu, None, "the right-click asked to select");
+    let entries: Vec<&str> = crate::image_menu::ENTRIES
+        .iter()
+        .map(|(_, label)| *label)
+        .collect();
+    assert_eq!(offered(&viewer), entries);
+}
+
+/// An entry chosen on a frustum's image menu reports that image and that
+/// entry, for the dock to carry out through the path the other two places
+/// take.
+#[test]
+fn choosing_an_image_menu_entry_reports_the_image_the_menu_opened_on() {
+    let (mut viewer, ctx, mut state) = settled();
+    let image = ImageRef::new(state.selected_recon.expect("a node"), 2);
+    let pick = Some(PickTarget::Image(image));
+    right_click(&mut viewer, &ctx, &mut state, pick, None);
+    assert_eq!(viewer.image_menu_action, None);
+    let move_camera = crate::image_menu::ENTRIES[2].1;
+    click_entry(&mut viewer, &ctx, &mut state, pick, None, move_camera);
+    assert_eq!(
+        viewer.image_menu_action,
+        Some((image, ImageMenuAction::MoveCamera))
+    );
 }
 
 #[test]

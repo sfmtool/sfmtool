@@ -394,6 +394,14 @@ pub(crate) struct Viewer3D {
     /// Which reframe the patch menu asked for, and on which node, drained by
     /// `app.rs` after the frame as [`Self::point_menu`] is.
     pub(crate) patch_menu: Option<(ReconId, crate::display_transform::PatchReframe)>,
+    /// The image menu's view of the node whose frustum the menu stands on, or
+    /// is about to open on ([`Self::image_menu_node`]), set by the dock each
+    /// frame; `None` with no frustum named, which closes the image menu.
+    pub(crate) image_menu: Option<crate::image_menu::ImageMenu>,
+    /// Which image menu entry was chosen on which image, drained by the dock
+    /// after the frame and carried out through the one path the Scene tree's
+    /// and the Image Browser's image menus take.
+    pub(crate) image_menu_action: Option<(ImageRef, crate::image_menu::ImageMenuAction)>,
     /// The figure the focused item draws in the scene, as of the last
     /// frame this panel was shown, or `None` when there is nothing to draw.
     ///
@@ -542,6 +550,8 @@ enum MenuTarget {
     /// A 3D point the pick reported under the cursor, with the texel of its
     /// drawn square the cursor was over.
     Point(crate::measurements::PointSpot),
+    /// An image whose frustum the pick reported under the cursor.
+    Image(ImageRef),
 }
 
 /// A secondary click waiting on the pick at its pixel.
@@ -620,6 +630,8 @@ impl Viewer3D {
             menu_at: Pos2::ZERO,
             point_menu: None,
             patch_menu: None,
+            image_menu: None,
+            image_menu_action: None,
             bench_figure: None,
             proposal_banner: Vec::new(),
             endpoint_target: None,
@@ -648,7 +660,10 @@ impl Viewer3D {
     }
 
     /// The viewport's context menu: right-click the focused item's patch, a
-    /// point's dot or a point's own patch, and this is what opens.
+    /// point's dot or a point's own patch, or a camera frustum, and this is
+    /// what opens. On a frustum it is the image menu ([`crate::image_menu`]),
+    /// the one a Scene tree image row and an Image Browser thumbnail open, and
+    /// it selects nothing (G3).
     ///
     /// **A right *click* opens it and a right *drag* does not.** The viewport's
     /// right-drag is its zoom, read from the raw platform button state in
@@ -666,9 +681,9 @@ impl Viewer3D {
     /// under it. That is read from the click's place, so the patch menu opens
     /// on the frame the click lands.
     ///
-    /// **Otherwise the point is the one the pick at the click's own pixel
-    /// reports**, which arrives through the GPU readback a frame or more after
-    /// the click ([`Self::pick_read`]), so the click waits for it in
+    /// **Otherwise the point or the frustum is the one the pick at the click's
+    /// own pixel reports**, which arrives through the GPU readback a frame or
+    /// more after the click ([`Self::pick_read`]), so the click waits for it in
     /// [`Self::menu_pick`] and the menu opens on the frame after it arrives.
     /// The hover pick this panel is handed would not do: it was read where the
     /// pointer was on an earlier frame, and a pointer moved just before the
@@ -742,6 +757,12 @@ impl Viewer3D {
                 }));
                 self.menu_at = pos;
                 open = true;
+            } else if let Some(crate::scene_renderer::PickTarget::Image(image)) = pick {
+                // A right-click selects nothing (G3); the menu stands on
+                // the image the frustum names.
+                self.menu_target = Some(MenuTarget::Image(image));
+                self.menu_at = pos;
+                open = true;
             }
         }
         self.menu_entry_rects.clear();
@@ -766,6 +787,21 @@ impl Viewer3D {
                     None => false,
                 }
             }
+            Some(MenuTarget::Image(image)) => {
+                // The image as it stands now. A menu left up across a close of
+                // its node, or an undo that took the image away, has nothing to
+                // stand on, and closes.
+                let exists = crate::scene::node_by_id(scene, image.recon)
+                    .is_some_and(|node| image.index() < node.recon().image_set.images.len());
+                match self.image_menu.take().filter(|_| exists) {
+                    Some(menu) => {
+                        let shown = self.show_image_entries(response, open, image, &menu);
+                        self.image_menu = Some(menu);
+                        shown
+                    }
+                    None => false,
+                }
+            }
         };
         // A menu that has closed, on a choice, a click elsewhere or Escape,
         // stands on nothing, so its point is no longer drawn as its target.
@@ -783,7 +819,7 @@ impl Viewer3D {
     pub(crate) fn menu_point(&self) -> Option<PointRef> {
         match self.menu_target {
             Some(MenuTarget::Point(spot)) => Some(spot.point),
-            Some(MenuTarget::Patch(_)) | None => None,
+            Some(MenuTarget::Patch(_) | MenuTarget::Image(_)) | None => None,
         }
     }
 
@@ -798,6 +834,53 @@ impl Viewer3D {
         self.menu_point()
             .or(hovered)
             .filter(|point| selected != Some(*point))
+    }
+
+    /// The node whose image menu the viewport needs on this frame: the one
+    /// whose frustum the menu stands on, or whose frustum the pick at a
+    /// secondary click's pixel has just named, so the menu can open on it.
+    /// The dock sets [`Self::image_menu`] from it before the frame.
+    pub(crate) fn image_menu_node(&self) -> Option<ReconId> {
+        let pending = self.menu_pick.and_then(|waiting| match waiting.read {
+            Some(Some(crate::scene_renderer::PickTarget::Image(image))) => Some(image.recon),
+            _ => None,
+        });
+        match self.menu_target {
+            Some(MenuTarget::Image(image)) => Some(image.recon),
+            _ => pending,
+        }
+    }
+
+    /// The image menu on `image`, laid out by [`crate::image_menu::show`], the
+    /// function a Scene tree image row and an Image Browser thumbnail call,
+    /// so the three places offer one menu (G8).
+    ///
+    /// Clicking a greyed entry to read why leaves the menu up, as it does in
+    /// those two places. Returns whether the menu is shown on this frame.
+    fn show_image_entries(
+        &mut self,
+        response: &egui::Response,
+        open: bool,
+        image: ImageRef,
+        menu: &crate::image_menu::ImageMenu,
+    ) -> bool {
+        let mut rects = Vec::with_capacity(crate::image_menu::ENTRIES.len());
+        let shown = crate::context_menu::once_decided(response, open, self.menu_at)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                let chosen = crate::image_menu::show(ui, image.index(), menu, &mut |key, entry| {
+                    let label = crate::image_menu::ENTRIES
+                        .iter()
+                        .find(|(k, _)| *k == key)
+                        .map_or(key, |(_, label)| *label);
+                    rects.push((label, entry.rect));
+                });
+                if let Some(action) = chosen {
+                    self.image_menu_action = Some((image, action));
+                }
+            });
+        self.menu_entry_rects = rects;
+        shown.is_some()
     }
 
     /// The pixel the next frame's 5×5 depth and pick read is copied at: a
