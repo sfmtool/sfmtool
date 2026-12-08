@@ -519,6 +519,15 @@ of gates (the `without_any` fallback no longer exists in the code).
   one anyway passes, with the entry outside every hash. `.matches` reports
   stray entries. Decide whether `.sfmr` should, and say so in
   `sfmr-file-format.md`. (needs decision)
+  > _Status (2026-12-07): **Done** — decided that it should: `read_sfmr`
+  > refuses, and `verify_sfmr` reports, an entry whose flag, `feature_source`
+  > or section says the file holds none (`reference_observations` without the
+  > patch frame, an optional column without its `has_*` flag, a mode's
+  > columns in the other mode, `rigs/` columns without
+  > `rigs/metadata.json.zst`, an adjustment column no camera lists), from one
+  > table in `tied_entries.rs`; `sfmr-file-format.md` § "File Structure"
+  > states the rule, keeping unknown entries read as absent. Branch
+  > `fix-1207b-04-sfmr-stray-section-entries`._
 - **The array-layout rule for bindings is in no spec.** That every NumPy
   buffer is read through `to_contiguous!` or `.as_standard_layout()`, because a
   Fortran-order or negative-stride array is otherwise read transposed or

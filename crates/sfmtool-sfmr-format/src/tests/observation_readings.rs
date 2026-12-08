@@ -161,9 +161,10 @@ fn absent_readings_write_no_entry_and_no_flag() {
 }
 
 #[test]
-fn a_file_without_the_flag_loads_without_them() {
-    // A file with readings, its flag removed: a tracks metadata that names no
-    // such key reads as a file without the columns.
+fn the_columns_without_the_flag_are_refused() {
+    // A file with readings, its flag removed: the columns are then entries the
+    // file says it does not hold, which no hash covers, so the reader refuses
+    // the file and the verifier reports each of them.
     let mut data = make_test_data();
     data.observation_readings = Some(readings_for(&[tagged_row(1.0); 8]));
     let tmp = tempfile::tempdir().unwrap();
@@ -177,7 +178,23 @@ fn a_file_without_the_flag_loads_without_them() {
         "tracks/metadata.json.zst",
         HAS_OBSERVATION_READINGS,
     );
-    assert!(read_sfmr(&legacy).unwrap().observation_readings.is_none());
+    let because = "is present, and tracks/metadata.json does not set has_observation_readings";
+    let Err(err) = read_sfmr(&legacy) else {
+        panic!("the columns were read without their flag");
+    };
+    assert!(
+        matches!(&err, SfmrError::InvalidFormat(m)
+            if m.contains("tracks/") && m.contains(because)),
+        "{err}"
+    );
+    let (valid, errors) = verify_sfmr(&legacy).unwrap();
+    assert!(!valid);
+    for name in ENTRIES {
+        assert!(
+            errors.contains(&format!("{name} {because}")),
+            "{name}: {errors:?}"
+        );
+    }
 }
 
 #[test]

@@ -375,6 +375,23 @@ model; an `embedded_patches` file stores the
 by reference. See
 [Observation source](#observation-source) below.
 
+**An entry is absent where its presence rule says so.** Many entries above
+are present exactly when a flag, the `feature_source` or another section says
+they are: an optional column with its `has_*` flag, the `sift_files` and
+`embedded_patches` entries with their mode, the `rigs/` columns with
+`rigs/metadata.json.zst`, a per-image adjustment column with a camera that
+lists it, `tracks/reference_observations` and the patch
+frame with `has_uv_frames`, the patch surface's three entries with
+`has_patch_surface`. A section's hash covers only the entries its rules call
+for, so a file holding such an entry where its rule says the file holds none
+is refused by `read_sfmr` and reported by the verifier, the message naming
+the entry and the flag, mode or section it is tied to. An entry is known by
+its stem, its path up to the first `.` of its last component, so the rule
+covers an entry of that stem whatever counts and dtype its name carries. An
+entry whose stem the version does not define is an unknown entry: a reader
+reads the file as if it were absent, and no hash covers it
+([format-versions.md](format-versions.md#when-a-formats-version-changes)).
+
 Where:
 - `{N}` = number of items (images, points, measurements, etc.)
 - `{S}` = total number of sensors across all rigs
@@ -3040,7 +3057,9 @@ Which observation each point's patch bitmap is, or is to be, rendered from:
 - **Presence**: required in a file whose `points3d/metadata.json` has
   `has_uv_frames: true`, and absent otherwise, so it needs no flag of its own.
   It is present with the patch frame, not with the bitmaps: a file without
-  bitmaps keeps the column and its references. A reader and a verifier refuse a
+  bitmaps keeps the column and its references. A reader and a verifier refuse the
+  column present without the patch frame
+  ([File Structure](#file-structure)), and a
   value that is neither `-1` nor within its point's run; a writer refuses the
   column missing beside a patch frame, present without one, or out of range. All
   three accept a reference other than `-1` in a file without bitmaps.
@@ -3747,6 +3766,9 @@ For the structure, a file fails verification when:
   not one of its two values, or `world_space_unit` is not one of the five
   units;
 - a `frames/` section is present without a `rigs/` section;
+- the archive holds an entry where its flag, `feature_source` or section says
+  the file holds none ([File Structure](#file-structure)), one error per
+  entry;
 - a camera's `per_image_adjustments` or an image's intrinsic adjustment breaks
   a rule of
   [Per-image intrinsic adjustments](#per-image-intrinsic-adjustments-optional)
@@ -4093,6 +4115,16 @@ describes. Other parts of this spec are implemented by:
   broken rule; the verifier lists each one. `read_sfmr_metadata` reads the
   top-level metadata only and checks neither these rules nor
   `world_space_unit`.
+- The rule that an entry is absent where its presence rule says so
+  ([File Structure](#file-structure)): `read_sfmr` and `verify_sfmr` ask the
+  one table of tied entries in
+  [`tied_entries.rs`](../../crates/sfmtool-sfmr-format/src/tied_entries.rs),
+  except for the entries whose rules carry more than presence, which are
+  checked with those rules: the underived normals, the patch surface, and the
+  `frames/` and `measurements/` sections. A per-image adjustment column named
+  for the file's image count is read wherever it is stored, so the rules of
+  [Per-image intrinsic adjustments](#per-image-intrinsic-adjustments-optional)
+  refuse one that no camera lists; the table refuses one named otherwise.
 - The fill-in of missing normals: `write_sfmr` replaces each `normals_xyz` row
   whose squared length is at most `1e-6` with the unit vector from the point
   toward the mean of its observing camera centres, leaving the row zero when

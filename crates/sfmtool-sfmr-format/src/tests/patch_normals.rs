@@ -337,6 +337,18 @@ fn a_full_normals_column_in_a_file_with_the_frame_is_refused() {
         &bad,
         "and this one holds the full column points3d/normals_xyz.5.3",
     );
+    // A full column named for another point count, beside the underived entry.
+    let other_count = dir.join("other_count.sfmr");
+    super::copy_with_extra_entry(
+        &good,
+        &other_count,
+        "points3d/normals_xyz.7.3.float32.zst",
+        &[0u8; 84],
+    );
+    assert_refused(
+        &other_count,
+        "and this one holds the full column points3d/normals_xyz.7.3",
+    );
 }
 
 #[test]

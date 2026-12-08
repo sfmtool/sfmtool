@@ -23,6 +23,7 @@ mod observation_readings;
 mod patch_normals;
 mod patch_surface;
 mod read;
+mod tied_entries;
 mod types;
 mod verify;
 mod write;
