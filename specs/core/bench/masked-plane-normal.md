@@ -841,6 +841,38 @@ none has been varied one at a time.
   mask and the fit are taken in cell and view order, so the result does not
   depend on the thread count. The progress is cancelled between rounds, inside
   the renders and inside the Grown Plane stage.
+- **Phases.** The step opens the overview phase `masked plane normal` over
+  everything after its settings are checked, the surface's write and the
+  reading through it included, and under it `rounds`, which counts the rounds.
+  The Grown Plane stage's phases (`grown plane normal` and those under it)
+  nest under the step, and the evaluation's (`localize`, `reference view`,
+  `bitmap scores` and the rest) under `turn` and `read again`. A detailed
+  `Progress` adds, under the step, `setup` (the views' directions, the views
+  chosen and the reader with its kept regions), then, in a value that holds
+  patch surfaces, `surface cells` (the last plane read once more against every
+  `in` view), `cell surface` (the cell surface, the extended cells and the
+  centre's plane and normal), `heights` (the frame turned to that normal and
+  the texels' heights in it), `turn` (`turn_and_read`, also where no surface
+  is measured), `texels` with `agreement renders` (the candidate surface and
+  every observed view rendered through it), `membership` (the members by
+  agreement, those kept and their heights) and `visibility bits`, `surface
+  write` (the rows into the track's patch surface) and, where the surface
+  moved, `read again`. Under `rounds`, and under `surface cells` for its one
+  reading, it adds per reading `crops` (the read square laid on the plane and
+  every view rendered, in parallel, with no phase per view),
+  `reference cells` (the reference's templates, structure and noise), `view
+  offsets` (each view's offset search), `cell shifts` (each view's cells
+  searched for at that offset) and `classes` (the heights, the classes and the
+  mask), and under `rounds` a `tilt fit` per round that fits one. These are
+  stages of a reading, each opened once per reading on the calling thread
+  around the parallel work over the views, never inside a view's task or a
+  cell's loop: a phase per view would be opened from several threads at one
+  depth, which a collector that keeps one open phase per depth cannot hold
+  apart, and a phase per cell would cost more than the cell's search. With
+  detail on, each view's offset is searched for in one parallel pass over the
+  views and its cells in a second, so the two searches are timed apart; with
+  it off they run in one task per view. A view's reading is the same either
+  way, so the step's track and report are the same with detail on and off.
 - **The margin.** Each view is rendered one sample wider than the larger of
   its offset reach and the cells' reach, so the four neighbours a parabola reads
   around a shift on the offset search's bound are inside the render. A cell's
@@ -1028,6 +1060,24 @@ the committed point put on the bench again carries the same rows; and an
 observation turned `out` takes its bits with it, one turned `in` after the
 step gets the default row, and deleting an image renumbers the later images'
 bits.
+
+The phases are tested in the same file, on the textured plane from 5° off in a
+value given patch surfaces, every point unmeasured, which runs every stage
+(Grown Plane, rounds that step, the surface measured and moved, so it is read
+again): the track and report are the same with detail on and off; the
+overview reports `masked plane normal` and none of the detail phases; the
+detailed run reports `rounds`, `grown plane normal` and `read again` one depth
+under `masked plane normal`, and each detail phase (§ "Implementation notes") one depth under the phase it
+belongs to, the reading's stages more times than the fit had rounds and once
+under `surface cells`, and a `tilt fit` per round. Through `refine_normals`
+on the same value, a detailed run sends under `refine normals` the step's
+phases summed by path, `masked plane normal` noted `1 run`, `rounds` under it,
+one `crops` row for each of its two paths with its count of runs, and the
+message that the stages are summed, and the value and report are those of an
+overview run, which sends none of them. The tally's arithmetic is tested in
+[refine_normals/stage_totals.rs](../../../crates/sfmtool-core/src/bench/refine_normals/stage_totals.rs):
+two points' phases, one with a child phase the other lacks, are summed by path
+and sent nested, in the order they first opened, with their runs.
 
 The binding is tested in
 [test_bench_normal_rust_bindings.py](../../../tests/rust_bindings/bench/test_bench_normal_rust_bindings.py)

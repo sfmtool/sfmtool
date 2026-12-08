@@ -32,6 +32,7 @@ use crate::numeric::median_in_place;
 use crate::patch::cell_registration::{
     search_window, window_zncc_at, CellGateOptions, CellStatus, CellTemplate, WorkingPatch,
 };
+use crate::progress::Progress;
 
 use super::super::pairwise_flow::crops::Crop;
 use super::super::pairwise_flow::model::CommonPlane;
@@ -364,15 +365,9 @@ fn refine_whole_shift(
     (best, shift)
 }
 
-/// Read one view's crop against the reference's cells on the round's plane.
-pub(super) fn read_view(
-    reference: &ReferenceCells,
-    reference_centre: Vector3<f64>,
-    crop: &Crop,
-    plane: &CommonPlane,
-    grid: &CellGrid,
-    options: &MaskedPlaneNormalOptions,
-) -> ViewCells {
+/// A view's crop as grey samples, `NaN` off the photograph, and its offset
+/// against the reference ([`view_offset`]).
+fn offset_of(reference: &ReferenceCells, crop: &Crop, grid: &CellGrid) -> (Vec<f32>, [f64; 2]) {
     let outer = crop.image.width() as usize;
     let padded: Vec<f32> = crop
         .image
@@ -386,6 +381,46 @@ pub(super) fn read_view(
         &WorkingPatch::new(outer, 1, padded.clone()),
         grid,
     );
+    (padded, offset)
+}
+
+/// Read one view's crop against the reference's cells on the round's plane.
+fn read_view(
+    reference: &ReferenceCells,
+    reference_centre: Vector3<f64>,
+    crop: &Crop,
+    plane: &CommonPlane,
+    grid: &CellGrid,
+    options: &MaskedPlaneNormalOptions,
+) -> ViewCells {
+    let (padded, offset) = offset_of(reference, crop, grid);
+    read_view_at(
+        reference,
+        reference_centre,
+        crop,
+        &padded,
+        offset,
+        plane,
+        grid,
+        options,
+    )
+}
+
+/// [`read_view`] for a view whose padded grey samples and offset
+/// [`offset_of`] gave: each cell's shift searched for in the render moved by
+/// the offset.
+#[allow(clippy::too_many_arguments)]
+fn read_view_at(
+    reference: &ReferenceCells,
+    reference_centre: Vector3<f64>,
+    crop: &Crop,
+    padded: &[f32],
+    offset: [f64; 2],
+    plane: &CommonPlane,
+    grid: &CellGrid,
+    options: &MaskedPlaneNormalOptions,
+) -> ViewCells {
+    let outer = crop.image.width() as usize;
     // The view's render moved by its offset, `reach` samples wider than the
     // read square on every side: sample `[x, y]` of it is the padded render
     // at `[x − reach + margin + o_x, y − reach + margin + o_y]`.
@@ -398,7 +433,7 @@ pub(super) fn read_view(
                 x as f64 + (m - reach) as f64 + offset[0],
                 y as f64 + (m - reach) as f64 + offset[1],
             ];
-            moved.push(bilinear(&padded, &crop.valid, outer, at));
+            moved.push(bilinear(padded, &crop.valid, outer, at));
         }
     }
     let patch = WorkingPatch::new(side, 1, moved);
@@ -473,6 +508,12 @@ fn parabola(before: f64, at: f64, after: f64) -> f64 {
 
 /// Read every view against the reference, in parallel; each view's reading
 /// depends on its own crop alone.
+///
+/// Where `progress` is detailed, every view's offset is searched for first
+/// and then every view's cells, each pass in parallel and in its own
+/// [`Progress::detail_phase`] (`view offsets`, `cell shifts`), so that the two
+/// searches are timed apart; otherwise each view's offset and cells are read
+/// in one task. Each view's reading is the same either way.
 pub(super) fn read_views(
     reference: &ReferenceCells,
     reference_centre: Vector3<f64>,
@@ -480,10 +521,37 @@ pub(super) fn read_views(
     plane: &CommonPlane,
     grid: &CellGrid,
     options: &MaskedPlaneNormalOptions,
+    progress: &Progress<'_>,
 ) -> Vec<ViewCells> {
+    if !progress.is_detailed() {
+        return crops
+            .par_iter()
+            .map(|crop| read_view(reference, reference_centre, crop, plane, grid, options))
+            .collect();
+    }
+    let offsets: Vec<(Vec<f32>, [f64; 2])> = {
+        let _phase = progress.detail_phase("view offsets");
+        crops
+            .par_iter()
+            .map(|crop| offset_of(reference, crop, grid))
+            .collect()
+    };
+    let _phase = progress.detail_phase("cell shifts");
     crops
         .par_iter()
-        .map(|crop| read_view(reference, reference_centre, crop, plane, grid, options))
+        .zip(&offsets)
+        .map(|(crop, (padded, offset))| {
+            read_view_at(
+                reference,
+                reference_centre,
+                crop,
+                padded,
+                *offset,
+                plane,
+                grid,
+                options,
+            )
+        })
         .collect()
 }
 

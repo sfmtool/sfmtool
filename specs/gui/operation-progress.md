@@ -1065,7 +1065,14 @@ A kernel that never asks is simply not cancellable, and says so by never
 touching the flag. A kernel that does not pass a nested call's reports on, as
 each item of a parallel loop does not, hands it `progress.silenced()`, which
 carries the flag and reports nothing, rather than `Progress::none()`, which
-would leave the nested call running after the kernel was cancelled. Which
+would leave the nested call running after the kernel was cancelled. Under a
+detailed `Progress` such a loop may instead hand each item a `tapped` copy
+that keeps the item's phase times, and send them after the loop as phases
+that have closed, summed over the items by stage: `bench::refine_normals`
+does
+([refine-normals.md](../core/bench/refine-normals.md#stages-and-progress)).
+Their times are sums of wall time over the worker threads, which exceed the
+loop's own time as a folded row's do. Which
 operations are cancellable, what the button does, and what a cancelled
 operation writes to the log are [background-tasks.md](background-tasks.md)'s,
 since they are about the worker rather than about the parameter.
