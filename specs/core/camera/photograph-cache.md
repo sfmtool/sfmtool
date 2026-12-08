@@ -1,19 +1,23 @@
 # Photograph Cache
 
-Many of the viewer's operations read the reconstruction's photographs as
-pixels: the Image Detail panel draws one, Track View cuts patch tiles out of
-several, and the bench's searches and fits measure how well a patch matches in
-each image. Decoding a photograph from JPEG and building the image pyramid the
-patch samplers read (the photograph plus successively halved copies, down to
-one or two pixels on the short side) is
-the expensive part of all of them. The photograph cache cuts each decoded
-pyramid into photograph tiles, keeps the tiles and drops the pyramid, and
-answers each photograph as a tiled photograph that reads its tiles through
-the cache (`TiledPhotograph`,
-[view-region-pyramids.md](view-region-pyramids.md)), so that whichever part
-of the program asks next, on whichever thread, gets the same pixels without
-reading the file again, and so that memory stays under a set budget however many
-photographs the reconstruction has or a caller asks for at once. A second
+The photograph cache holds decoded photographs as photograph tiles, keyed by
+file path, shared across threads and bounded by a byte budget, so that SfM
+Explorer's panels and background jobs, and the commands that read a
+reconstruction's photographs through the Python `PhotographCache`
+(`sfm web-export`, `sfm embed-patches` and `sfm compare --strips` among
+them), decode each photograph once rather than once per use. Decoding a
+photograph from JPEG and building the image pyramid the patch samplers read
+(the photograph plus successively halved copies, down to one or two pixels on
+the short side) is the expensive part of every operation that reads pixels,
+such as drawing a photograph in the viewer or measuring how well a point's
+patch matches in each photograph that sees it. The cache cuts each decoded
+pyramid into tiles, keeps the tiles and drops the pyramid, and answers each
+photograph as a tiled photograph that reads its tiles through the cache
+(`TiledPhotograph`, [view-region-pyramids.md](view-region-pyramids.md)), so
+that whichever part of the program asks next, on whichever thread, gets the
+same pixels without reading the file again, and so that memory stays under
+the budget however many photographs the reconstruction has or a caller asks
+for at once. A second
 budget, the build budget, bounds the whole decodes in progress on one cache at
 once, so a caller asking for hundreds of photographs does not hold hundreds of
 decodes in memory together.
@@ -410,7 +414,8 @@ Why it is shaped this way:
   tiles as a decode does and keeps them as unused. The entry records the
   file's stamp as it is now, so `get` answers with those pixels until the file
   changes, or until every tile is evicted, when it decodes the file; a read
-  of a tile evicted before then decodes the file too.
+  of a tile evicted before then decodes the file too. Under a budget of 0 it
+  keeps nothing and so does nothing, and the next `get` decodes the file.
 
 Example, a background step in the viewer:
 
@@ -536,8 +541,9 @@ is dominated by how fast the misses decode, which is why `get_many` decodes
 in parallel.
 
 The default budget is a quarter of physical memory, clamped to between 1 GiB
-and 16 GiB, or 4 GiB where physical memory cannot be read (it is read with
-`GlobalMemoryStatusEx` on Windows and `sysconf` on Linux and macOS). The
+and 16 GiB, or 4 GiB where physical memory cannot be read (it is read by
+`physical_memory_bytes` in
+[machine.rs](../../../crates/sfmtool-core/src/machine.rs)). The
 environment variable `SFM_EXPLORER_PHOTOGRAPH_CACHE_MB` overrides it with a
 whole number of megabytes of 10^6 bytes; `0` gives a cache that keeps nothing,
 and a value that does not parse is ignored. On the 64 GB test machine the
@@ -1088,6 +1094,13 @@ reconstruction's photographs goes through it except the ones under
   answers from the remembered failure
   ([cluster_patches.rs](../../../crates/sfm-explorer/src/cluster_patches.rs);
   [index-files.md](../../gui/index-files.md)).
+- **The Track Table's reference picks**, a quiet task that picks the
+  reference observation of each visible point that stores none, read the
+  photographs of the point's track with `get`, one at a time on the task's
+  thread, on a clone of the cache the task carries, and leave out a
+  photograph that cannot be read
+  ([picks.rs](../../../crates/sfm-explorer/src/track_table_panel/picks.rs);
+  [track-table.md](../../gui/track-table.md) § "The reference photograph").
 - **Image Detail** never reads or decodes on the GUI thread, at any budget.
   It calls `display_layout` and `display_tiles` in
   [photograph_requests.rs](../../../crates/sfm-explorer/src/state/photograph_requests.rs),
@@ -1288,14 +1301,11 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   which `TiledPhotograph::from_image` uses too), neither of which uses
   rayon's global pool, and the rayon parallelism is across paths in
   `get_many`.
-  `read_rgb` is not always single-threaded, but nothing it starts takes work
-  from the global pool, so nothing can re-enter a slot. For a JPEG wider than
-  128 px, `jpeg-decoder` (built without its `rayon` feature) starts one plain
-  OS thread per colour component and waits for their results before it
-  returns. For a compressed OpenEXR file, the `exr` crate (whose `rayon`
-  feature the `image` crate's default features turn on) builds a thread pool
-  of its own for the decompression and waits on it through a channel, not a
-  rayon join. For the same reason a caller
+  `read_rgb` is not always single-threaded: a decoder may start threads of
+  its own and wait for them, but nothing it starts takes work from the
+  global pool, so nothing can re-enter a slot. A change to the image
+  decoders, or to the crate features they are built with, has to keep that
+  so. For the same reason a caller
   already inside a rayon parallel loop calls `get` rather than `get_many`.
 - **Counters.** A `get` that decoded nothing is a hit, whether a tile of the
   photograph was kept, the failure was remembered, or another thread's decode

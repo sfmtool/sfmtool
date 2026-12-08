@@ -33,11 +33,16 @@ pub fn hdr_ycbcr_to_srgb(
 ```
 
 ```python
+def write_image_from_hdr(path, planes, *, transfer, exposure_stops=0.0, jpeg_quality=95) -> dict: ...
+```
+
+```python
 from sfmtool.fileio import write_image_from_hdr
 
 # planes: (3, H, W) uint16, Y'CbCr at 16 bits, as ffmpeg's yuv444p16le
 write_image_from_hdr("frame_000001.jpg", planes, transfer="HLG")
 write_image_from_hdr("frame_000001.jpg", planes, transfer="PQ", exposure_stops=-0.5)
+write_image_from_hdr("frame_000001.png", planes, transfer="HLG")
 ```
 
 The Rust function is in
@@ -55,9 +60,13 @@ depend on the thread count, and identical pixels give identical output
 wherever they are.
 
 The binding takes the planes as a `(3, H, W)` `uint16` array and a
-`transfer` of `"HLG"` or `"PQ"`, converts the frame and writes it with
-`ImageU8::write`, as `write_image_rgb` writes an image (a JPEG at quality 95,
-4:2:0), all with the GIL released. It converts and writes in one call because
+`transfer` of `"HLG"` or `"PQ"`, in capitals as the record beside the frames
+writes them; the names are compared exactly, so `"hlg"` is refused. It
+converts the frame and writes it with `ImageU8::write` in the format the
+path's extension names, as `write_image_rgb` writes an image, with
+`ImageEncodeOptions::with_jpeg_quality(jpeg_quality)`: a JPEG at
+`jpeg_quality` (1 to 100, 95 by default) with 4:2:0 chroma, and any other
+format as `ImageU8::write` writes it, all with the GIL released. It converts and writes in one call because
 its only caller writes every converted frame to a file, so the sRGB array is
 never handed to Python. It returns the wall time of each part,
 `{"conversion_seconds": …, "encoding_seconds": …}`, the encoding's including
@@ -80,6 +89,10 @@ an output code, a constant or a step below, takes a new version.
 ## The recipe, version 1
 
 Each pixel's three codes `D_Y, D_Cb, D_Cr` go through these steps, in `f32`.
+The constants derived from others are computed once in `f64` and stored as
+`f32`: the G' coefficients of step 1, the PQ constants' ratios, the EETF's
+`PQ⁻¹(1000)`, `maxLum`, `KS` and the light at the knee, and the sRGB rounding
+thresholds of step 8.
 
 1. **Y'CbCr to R'G'B'**, BT.2100 narrow range and BT.2020 non-constant
    luminance (`K_R = 0.2627`, `K_B = 0.0593`, `K_G = 0.6780`):
@@ -193,8 +206,9 @@ A Dolby Vision video of profile 8.1 or 8.4 is a PQ or HLG base layer plus
 per-frame reshaping metadata (the RPU). The base layer is converted here by
 its own transfer, and the RPU is ignored: it is dynamic metadata, which the
 recipe leaves out by design. Profile 5, whose base layer is not in a standard
-colour space, is not converted correctly; it is a format of streaming
-services, not of cameras.
+colour space, cannot be converted without the RPU; it is a format of
+streaming services, not of cameras, and `sfm extract-frames` refuses it
+([extract-frames-command.md](../../cli/workspace/extract-frames-command.md#checks)).
 
 ## Testing
 

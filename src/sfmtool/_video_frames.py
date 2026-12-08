@@ -300,6 +300,9 @@ class VideoProbe:
     color_space: str | None = None
     color_primaries: str | None = None
     color_range: str | None = None
+    # The profile of the stream's Dolby Vision configuration record, `None`
+    # when it has none.
+    dolby_vision_profile: int | None = None
 
     @property
     def hdr_transfer(self) -> str | None:
@@ -332,6 +335,17 @@ def _rotation(stream: dict) -> float:
     value = _float_or_none(stream.get("tags", {}).get("rotate"))
     # The old `rotate` tag is clockwise.
     return -value if value else 0.0
+
+
+def _dolby_vision_profile(stream: dict) -> int | None:
+    """The `dv_profile` of the stream's Dolby Vision configuration record, as
+    ffprobe lists it among the stream's side data, or `None`."""
+    for side_data in stream.get("side_data_list", []):
+        if "dv_profile" in side_data:
+            value = _float_or_none(side_data["dv_profile"])
+            if value is not None:
+                return int(value)
+    return None
 
 
 def probe_video(path: Path, ffprobe: str) -> VideoProbe:
@@ -390,6 +404,7 @@ def probe_video(path: Path, ffprobe: str) -> VideoProbe:
         color_space=stream.get("color_space"),
         color_primaries=stream.get("color_primaries"),
         color_range=stream.get("color_range"),
+        dolby_vision_profile=_dolby_vision_profile(stream),
     )
 
 
@@ -486,8 +501,8 @@ def plan_extraction(
 
     Finds ffmpeg and ffprobe (`find_ffmpeg`; without them nothing else is
     checked), then checks each video: not an `.insv`, not an image or a
-    directory, a file ffprobe reads as a video, for HDR video the tags the
-    conversion takes (`_HDR_ACCEPTED_TAGS`), a stem with no `*` and no other
+    directory, a file ffprobe reads as a video, not Dolby Vision profile 5,
+    for HDR video the tags the conversion takes (`_HDR_ACCEPTED_TAGS`), a stem with no `*` and no other
     video's stem in another letter case, and a frame directory
     `out_dir/<stem>/` that is missing or empty. `hdr_exposure`, the
     `--hdr-exposure` given or `None`, is a problem when no video read is HDR.
@@ -528,6 +543,13 @@ def plan_extraction(
             probe = probe_video(video, programs.ffprobe)
         except VideoFramesError as error:
             problems.append(str(error))
+            continue
+        if probe.dolby_vision_profile == 5:
+            problems.append(
+                f"{video}: Dolby Vision profile 5 video; its base layer is in "
+                "no standard colour space, and only the Dolby Vision metadata, "
+                "which frame extraction does not read, says how to convert it"
+            )
             continue
         if probe.hdr_transfer is not None:
             wrong = [
