@@ -144,8 +144,22 @@ centre. Its position and its depth are a blend of all of them, so a finer
 feature anywhere inside it is better evidence for the part of the surface it
 sees, and the coarse observation adds the blend on top.
 
-Measured on uncorrected COLMAP solves of three `test-data` captures, embedded at
-15 with mean-viewing normals:
+The rule is image-space only. One finer row anywhere in the disk retires the
+coarse row, including one at the disk's rim and one across a depth edge on
+another surface. That is accepted: a coarse patch whose disk spans another
+surface averages over that surface too, so its depth is a blend across the
+edge, and the finer row on the other surface is evidence that it does. On the
+measurements below, the observations the default retires include grass on
+`seoul_bull_sculpture_13.jpg` (point 683, radius 21 px) retired by a finer
+feature on the sculpture at its rim, a tree trunk on
+`seattle_backyard_20.jpg` (point 2823) and `seattle_backyard_21.jpg` (point
+2923) retired by finer features on the foliage beside it, and
+`dino_dog_toy_66.jpg` point 15467, radius 74 px, retired by one finer row
+70 px from its centre.
+
+Measured on uncorrected COLMAP solves of three `test-data` captures, with each
+camera refitted exactly to `SFMTOOL_PINHOLE` (`--camera-model`, a fit residual
+below 0.001 px) and the solve embedded at 15 with mean-viewing normals:
 
 | Setting | seoul_bull_sculpture (4009 obs.) | seattle_backyard (14356) | dino_dog_toy (85844) |
 |---|---|---|---|
@@ -155,12 +169,15 @@ Measured on uncorrected COLMAP solves of three `test-data` captures, embedded at
 | fraction 1.0, ratio 2 | 1051 | 3729 | 14165 |
 | fraction 0.5, ratio 1.5 | 1037 | 4104 | 16152 |
 
-Each step up the fraction retires patches about twice the median size of those
-that stay. Measured after each solve was cut to a random 600, 900 and 6500 points
-and aligned to its ground truth, raising the fraction from 0.5 to 1 leaves far
-fewer oversized patches, kept observations above three times the median
-projected radius: 9 to 2 on seoul_bull_sculpture, 8 to 1 on seattle_backyard
-and 186 to 100 on dino_dog_toy. The alignment to the ground truth, the camera
+Each step up the fraction retires patches whose median projected radius is 1.7
+to 2.2 times the median of those that stay. Measured after each solve was cut
+to a random 600, 900 and 6500 points and aligned to its ground truth, raising
+the fraction from 0.5 to 1 leaves far fewer oversized patches, kept
+observations above three times the median projected radius of the fraction-0.5
+file, held fixed: 9 to 2 on seoul_bull_sculpture, 8 to 1 on seattle_backyard
+and 186 to 100 on dino_dog_toy. The projected radii behind these counts are a
+pinhole-Jacobian approximation computed by the evaluation script, not the
+operation's own measure. The alignment to the ground truth, the camera
 centre and rotation errors and the reprojection error quantiles stay within the
 noise of the subset. Lowering the ratio to 1.5 instead retires more
 observations but leaves more oversized patches (4, 11 and 157), because what it
@@ -314,6 +331,10 @@ observation's projected radius is a known multiple of its neighbour's.
   dropped point.
 - **An overlay is folded in first**, and the map carries an index through both
   steps.
+- **The defaults are pinned**: `the_defaults_are_the_documented_ones` checks
+  every field of `PruneCoveredOptions::default()`, and the binding test
+  `test_the_default_footprint_is_the_whole_patch` checks that a call naming no
+  fraction retires what fraction 1 retires, and more than a half does.
 - **Every refusal**: no patch frames, no inline keypoints, no posed images, an
   unusable fraction, a minimum of no observations, and a cancelled prune,
   which writes nothing.
