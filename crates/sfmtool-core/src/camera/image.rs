@@ -546,8 +546,7 @@ pub fn image_has_alpha(path: &std::path::Path) -> Result<bool, ::image::ImageErr
 ///
 /// A header that gives a side of 0 is refused with
 /// [`ImageError::Decoding`](::image::ImageError::Decoding), as the reader
-/// refuses it. The `image` crate reads a lossless WebP 16384 pixels wide or
-/// high, the largest WebP allows, as 0 there.
+/// refuses it.
 pub fn image_dimensions(path: &std::path::Path) -> Result<(u32, u32), ::image::ImageError> {
     let reader = ::image::ImageReader::open(path)?.with_guessed_format()?;
     if reader.format() == Some(::image::ImageFormat::Jpeg) {

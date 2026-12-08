@@ -174,10 +174,8 @@ since OpenCV draws a tuple in whatever channel order the array has.
   RGB image of up to 1.4 gigapixels, while a header that names a larger
   image, such as the largest frame a JPEG can name (65535 x 65535, 12 GiB
   as RGB), is refused rather than allocated. The decoders have limits of
-  their own, each raised as `OSError`: the `image` crate refuses a lossless
-  WebP 16384 pixels wide or high, the largest WebP allows and one OpenCV
-  reads, because it reads that side from the header as 0, and
-  `image_dimensions` refuses it too. The writer writes such a file. The JPEG
+  their own, each raised as `OSError`. A WebP 16384 pixels wide or high,
+  the largest WebP allows, is written and read. The JPEG
   reader applies the 4 GiB limit from the frame header, before decoding any
   scan. Of the JPEG precisions it reads only 8 bits: it refuses every DCT
   frame (baseline, extended or progressive) of any other precision, among

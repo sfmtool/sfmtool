@@ -638,9 +638,13 @@ fn one_call_and_stream_decoding_return_the_same_bytes() {
 #[test]
 fn a_frame_that_records_no_size_is_decoded_as_a_stream() {
     let payload = varied_bytes(5000);
-    // The streaming encoder is not told the length, so the frame header
-    // records none.
-    let stored = zstd::stream::encode_all(payload.as_slice(), LEVEL).unwrap();
+    // The frame header is told to record no length. `encode_all` is no longer
+    // a way to get such a frame: since zstd 0.14.5 it records the length of a
+    // source under 128 KiB.
+    let mut encoder = zstd::stream::write::Encoder::new(Vec::new(), LEVEL).unwrap();
+    encoder.include_contentsize(false).unwrap();
+    std::io::Write::write_all(&mut encoder, &payload).unwrap();
+    let stored = encoder.finish().unwrap();
     assert_eq!(one_call_size(&stored, Some(payload.len())), None);
 
     let mut archive = archive_of("e.zst", &stored);
