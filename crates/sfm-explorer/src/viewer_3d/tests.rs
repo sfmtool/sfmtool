@@ -297,9 +297,9 @@ fn a_right_click_on_a_point_opens_its_menu_and_names_the_point() {
         viewer.menu_target,
         Some(MenuTarget::Point(PointSpot::centre(point)))
     );
-    // The gesture asks for the point to be selected, which is `dock.rs`'s to
-    // carry out, and it asks before any entry is chosen.
-    assert_eq!(viewer.point_menu, Some(PointGesture::Opened(point)));
+    // Opening the menu asks the app for nothing: a right-click selects
+    // nothing (G3).
+    assert_eq!(viewer.point_menu, None);
     let offered: Vec<&str> = viewer
         .menu_entry_rects
         .iter()
@@ -314,6 +314,70 @@ fn a_right_click_on_a_point_opens_its_menu_and_names_the_point() {
             SAVE_PATCH_LABEL,
         ]
     );
+}
+
+/// A right-click on a point selects nothing (G3): the selected point and the
+/// focused bench track stay as they were, once the panel's gestures are applied
+/// as `app.rs` applies them. While the menu is open its point is the one the
+/// scene pass draws with the hover highlight, and once the menu closes it is
+/// not.
+#[test]
+fn a_right_click_on_a_point_selects_nothing_and_marks_the_point_while_its_menu_is_open() {
+    let mut state = demo_state();
+    let id = state.selected_recon.expect("a selected reconstruction");
+    let focused = PointRef::new(id, 3);
+    state
+        .put_point_on_bench(focused, None)
+        .expect("a live point");
+    let (mut viewer, ctx, mut state) = settled_over(state);
+    let selected = state.selected_point;
+    let actions = state.action_log.len();
+    assert_eq!(state.focused_origin(), Some(focused));
+    let point = picked(&state);
+    assert_ne!(Some(point), selected);
+    let pick = Some(PickTarget::Point(point));
+
+    right_click(&mut viewer, &ctx, &mut state, pick, None);
+    assert_eq!(offered(&viewer).first(), Some(&EDIT_ON_BENCH_LABEL));
+    if let Some(request) = viewer.point_menu.take() {
+        state.apply_point_gesture(request, crate::dock::Tab::Viewer3D);
+    }
+    assert_eq!(state.selected_point, selected, "the right-click selected");
+    assert_eq!(
+        state.focused_origin(),
+        Some(focused),
+        "the track left focus"
+    );
+    assert_eq!(
+        state.action_log.len(),
+        actions,
+        "the right-click wrote a row"
+    );
+    assert_eq!(viewer.menu_point(), Some(point));
+    assert_eq!(viewer.hover_highlight(None, selected), Some(point));
+
+    // Escape closes the menu, and the point is drawn as nothing special.
+    let escape = egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for events in [vec![escape], Vec::new()] {
+        run_frame(
+            &mut viewer,
+            &ctx,
+            &mut state,
+            events,
+            OVER_A_POINT,
+            pick,
+            None,
+        );
+    }
+    assert!(offered(&viewer).is_empty(), "the menu is still open");
+    assert_eq!(viewer.menu_point(), None);
+    assert_eq!(viewer.hover_highlight(None, selected), None);
 }
 
 /// The hover label names what is under the pointer only while the pointer is
@@ -502,7 +566,7 @@ fn a_right_click_straight_after_a_move_opens_the_menu_on_the_point_under_the_cli
         "the menu opened on the click's frame, before its pick was read"
     );
     let opened = Some(MenuTarget::Point(PointSpot::centre(new)));
-    assert_eq!(seen[2], (opened, Some(PointGesture::Opened(new))));
+    assert_eq!(seen[2], (opened, None));
     assert_eq!(seen[3].0, opened);
     assert_eq!(
         offered(&viewer),
@@ -531,7 +595,7 @@ fn a_right_click_waits_for_a_slow_read_and_then_opens_the_menu() {
         "the menu opened before its read: {seen:?}"
     );
     let opened = Some(MenuTarget::Point(PointSpot::centre(point)));
-    assert_eq!(seen[4], (opened, Some(PointGesture::Opened(point))));
+    assert_eq!(seen[4], (opened, None));
     assert_eq!(seen[5].0, opened);
     assert!(!viewer.awaits_menu_pick());
 }
@@ -2864,10 +2928,9 @@ fn settled_over(mut state: AppState) -> (Viewer3D, egui::Context, AppState) {
     (viewer, ctx, state)
 }
 
-/// With a measurement item focused, a right-click on a point still asks for
-/// the point to be selected and offers *Set Endpoint A Here* and *Set
-/// Endpoint B Here* after the point's own two; choosing one reports that
-/// endpoint and the point. With none focused the two are not offered.
+/// With a measurement item focused, a right-click on a point offers *Set
+/// Endpoint A Here* and *Set Endpoint B Here* after the point's own two;
+/// choosing one reports that endpoint and the point. With none focused the two are not offered.
 #[test]
 fn a_focused_measurement_adds_the_set_endpoint_entries_to_the_point_menu() {
     use crate::bench::measurement::set_endpoint_here_label;
@@ -2882,7 +2945,6 @@ fn a_focused_measurement_adds_the_set_endpoint_entries_to_the_point_menu() {
 
     viewer.endpoint_target = state.endpoint_target();
     right_click(&mut viewer, &ctx, &mut state, pick, None);
-    assert_eq!(viewer.point_menu, Some(PointGesture::Opened(point)));
     let offered: Vec<&str> = viewer.menu_entry_rects.iter().map(|(t, _)| *t).collect();
     assert_eq!(
         offered,
@@ -2918,7 +2980,6 @@ fn a_focused_measurement_adds_the_set_endpoint_entries_to_the_point_menu() {
     viewer.endpoint_target = None;
     viewer.point_menu = None;
     right_click(&mut viewer, &ctx, &mut state, pick, None);
-    assert_eq!(viewer.point_menu, Some(PointGesture::Opened(point)));
     let offered: Vec<&str> = viewer.menu_entry_rects.iter().map(|(t, _)| *t).collect();
     assert_eq!(
         offered,

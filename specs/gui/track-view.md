@@ -2557,7 +2557,9 @@ viewer's way to name a pixel is a right-click in **Image Detail**, so both are
 entries in that panel's context menu, *Start cluster on the bench here* and
 *Add observation to bench track here*
 ([`multi-panel-image-browser.md`](multi-panel-image-browser.md) § "Image Detail:
-the context menu"). *Start cluster* puts the cluster on the bench focused and
+the context menu"). The right-click selects nothing (G3 of
+[interaction-rules.md](interaction-rules.md)), so the focused item stays
+focused when the pixel is on another point's feature. *Start cluster* puts the cluster on the bench focused and
 raises Track View on it (`AppState::start_cluster_here`); its radius is the
 node's own default patch radius in that image (`AppState::default_patch_radius`),
 converted to the cluster stage's keypoint-frame units. *Add observation* adds

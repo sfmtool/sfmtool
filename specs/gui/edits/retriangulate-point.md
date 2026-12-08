@@ -55,9 +55,9 @@ of the two produced what they are looking at.
 
 **One point.** Right-click a point in the 3D viewport -- its dot or its patch,
 which the GPU pick decodes to the same point -- and choose `Retriangulate
-Point`. The right click selects the point as it opens the menu (G3 of the
-interaction rules, [../interaction-rules.md](../interaction-rules.md)), so the
-panels beside the viewport are describing the point the entry will act on. A right
+Point`. The right click selects nothing; while the menu is open the viewport
+draws the point it acts on with the hover highlight (G3 of the interaction
+rules, [../interaction-rules.md](../interaction-rules.md)). A right
 *drag* is the viewport's zoom and opens nothing;
 [../viewport-navigation.md](../viewport-navigation.md) § "The point context
 menu" carries that distinction and the menu's other entry, `Edit on Bench`.
@@ -236,12 +236,12 @@ what is tested here is the wrapping.
   entry carries, and the refusal quotes it.
 - **A node whose images are taken through two cameras is retriangulated**, from
   the state and over the wire.
-- **The menu's requests are carried out**: a menu that only opened selects the
-  point and edits nothing; `Retriangulate Point` selects and pushes its version;
+- **The menu's requests are carried out**: `Retriangulate Point` selects and
+  pushes its version;
   `Edit on Bench` stages the track and raises Track View, which is
   asserted against a dock the test closes that panel out of first.
-- **The viewport menu itself**, headless: a right click on a point opens it and
-  names the point, a right click on nothing opens nothing, a right drag past
+- **The viewport menu itself**, headless: a right click on a point opens it,
+  names the point and selects nothing, a right click on nothing opens nothing, a right drag past
   egui's threshold opens nothing, each entry reports the point the menu was
   opened on, and a busy node draws both entries and lets neither be chosen.
 - **The Scene tree entry** is live on a node with inline keypoints, drawn and

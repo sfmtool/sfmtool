@@ -3033,15 +3033,6 @@ fn deleting_an_image_keeps_the_decoded_photographs() {
 // ── The point gestures ──────────────────────────────────────────────────
 
 #[test]
-fn a_menu_that_only_opened_selects_the_point_and_edits_nothing() {
-    let (mut state, id) = nudged_point_state(11);
-    let point = PointRef::new(id, 11);
-    state.apply_point_gesture(PointGesture::Opened(point), crate::dock::Tab::Viewer3D);
-    assert_eq!(state.selected_point, Some(point));
-    assert_eq!(state.scene[0].history.versions().len(), 1);
-}
-
-#[test]
 fn choosing_retriangulate_selects_the_point_and_pushes_its_version() {
     let (mut state, id) = nudged_point_state(11);
     let point = PointRef::new(id, 11);

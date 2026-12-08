@@ -1392,6 +1392,17 @@ long it is held: like every menu in this window it is built from
 reaches egui as a touch contact
 ([scene-graph.md](scene-graph.md) § "Panel plumbing").
 
+The right-click selects nothing (G3 of
+[interaction-rules.md](interaction-rules.md)): the selected point stays, and a
+focused bench item stays focused, so *Add observation to bench track here* can
+name a pixel on another point's feature. The entries act at the pixel the menu
+was opened at, kept in `ImageDetail::menu_pixel`. While the menu is open and
+that pixel is on a feature that observes a point, hit-tested as *Edit on Bench*
+is, the panel draws that feature with the cyan hover highlight
+(`ImageDetailResponse::menu_point`), in place of a point hovered in another
+panel, unless its point is the selected one, and
+stops when the menu closes.
+
 Its five entries work through the node's **bench** ([`bench.md`](bench.md)),
 in this order:
 

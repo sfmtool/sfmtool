@@ -2402,7 +2402,9 @@ fn an_alt_click_on_a_surfel_moves_the_orbit_target_onto_it() {
 /// still names point 100. The view is put through point 275 in the same place,
 /// and a right `click` moves the pointer back to the middle and presses a
 /// frame later, which is too soon for the hover read to have caught up. The
-/// menu must open on point 275 and select it (G3).
+/// menu must open on point 275 and select nothing (G3), so point 100 stays
+/// selected; its *Edit on Bench* then puts point 275 on the bench, which
+/// selects it.
 #[test]
 fn a_right_click_opens_the_point_menu_on_the_point_under_the_click() {
     let viewer = seoul_bull_in_the_3d_viewer();
@@ -2426,8 +2428,8 @@ fn a_right_click_opens_the_point_menu_on_the_point_under_the_click() {
     }));
     let scene = viewer.ok("get_scene", json!({}));
     assert_eq!(
-        scene["selection"]["point"]["index"], POINT,
-        "the menu opened on another point than the one under the click: {scene}"
+        scene["selection"]["point"]["index"], BEFORE,
+        "the right-click changed the selection: {scene}"
     );
     let menus = reply["menus"].as_array().expect("a menus array");
     assert_eq!(menus.len(), 1, "{reply}");
@@ -2448,9 +2450,17 @@ fn a_right_click_opens_the_point_menu_on_the_point_under_the_click() {
         ],
     );
 
-    // File ▸ Save Patch... acts on the selected point, which the right-click
-    // selected, so with the menu closed it is enabled there too.
-    viewer.ok("press_key", json!({ "key": "Escape" }));
+    let edit = menu_item(&menus[0], "Edit on Bench")
+        .unwrap_or_else(|| panic!("no Edit on Bench in {reply}"));
+    viewer.click(json!({ "widget": edit["widget"] }));
+    let scene = viewer.ok("get_scene", json!({}));
+    assert_eq!(
+        scene["selection"]["point"]["index"], POINT,
+        "the menu opened on another point than the one under the click: {scene}"
+    );
+
+    // File ▸ Save Patch... acts on the selected point, so with the menu
+    // closed it is enabled there too.
     let file = viewer.open_menu("File");
     assert_menu(
         &file,

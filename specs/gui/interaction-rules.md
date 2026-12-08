@@ -89,12 +89,15 @@ first.** It is the click, then one action chosen by what the target denotes:
 A double-click raises a panel only through `AppState::show_panel_beside`, so
 the raised panel never covers the one the gesture was made in (G9).
 
-**G3. A right-click opens the target's menu.** On a point, a dot in the 3D
-view or a feature in Image Detail, it first selects the point, as a click
-would: a point is one of many small things close together, and the selection's
-highlight is what shows which of them the menu acts on. On anything else, a
-row, a thumbnail, a frustum or a patch square, which the pointer already names
-without doubt, it selects nothing. The menu's entries are the ones that fit
+**G3. A right-click opens the target's menu and selects nothing.** The menu
+acts on the target the right-click named, which the panel keeps while the menu
+is open, so the selection stays as it was, no Action Log row is written and a
+focused bench item stays focused. A point is one of many small things close
+together, so while a point's menu is open, the panel it was opened in draws
+that point with its hover highlight, the dot in the 3D view
+(`Viewer3D::menu_point`) and the feature in Image Detail
+(`ImageDetailResponse::menu_point`), and stops when the menu closes. The
+menu's entries are the ones that fit
 the target as it stands, and an entry that needs something the target lacks,
 or that cannot run for another reason, is drawn greyed with hover text that
 says why. Every menu is opened through `context_menu::on_secondary_click`, or

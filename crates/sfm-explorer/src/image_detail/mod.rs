@@ -328,6 +328,12 @@ pub(crate) struct ImageDetailResponse {
     /// the panel, because the menu's entries are drawn a frame later, by which
     /// time the pointer has moved.
     pub(crate) context_menu_pixel: Option<[f32; 2]>,
+    /// The point the context menu stands on, on a frame the menu is open: the
+    /// one the feature at the pixel the menu was opened at observes, hit-tested
+    /// as *Edit on Bench* is. The panel draws it with the hover highlight,
+    /// since a right-click selects nothing (G3). `None` while no menu is open,
+    /// and while the menu stands on no tracked feature.
+    pub(crate) menu_point: Option<usize>,
     /// The pixel the context menu's `Start cluster on the bench here` was
     /// clicked for: a cluster-stage track starts there, on the node's bench.
     ///
@@ -960,6 +966,7 @@ impl ImageDetail {
             hovered_point: None,
             has_pointer: false,
             context_menu_pixel: None,
+            menu_point: None,
             start_bench_cluster: None,
             add_bench_observation: None,
             set_endpoint_here: None,

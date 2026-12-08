@@ -387,15 +387,12 @@ pub(crate) struct Viewer3D {
     /// Where the viewport's context menu stands: the place of the secondary
     /// click that opened it.
     menu_at: Pos2,
-    /// What the menu asked of the app about a point, drained by `app.rs` after
-    /// the frame.
-    ///
-    /// A single slot, because the two things it carries happen on different
-    /// frames: a menu opens on the frame of the click and an entry is chosen on
-    /// a later one.
+    /// The entry chosen in the point menu, drained by `app.rs` after the
+    /// frame. Opening the menu asks for nothing: a right-click selects nothing
+    /// (G3 of the interaction rules).
     pub(crate) point_menu: Option<PointGesture>,
     /// Which reframe the patch menu asked for, and on which node, drained by
-    /// `app.rs` after the frame for the reason [`Self::point_menu`] is.
+    /// `app.rs` after the frame as [`Self::point_menu`] is.
     pub(crate) patch_menu: Option<(ReconId, crate::display_transform::PatchReframe)>,
     /// The figure the focused item draws in the scene, as of the last
     /// frame this panel was shown, or `None` when there is nothing to draw.
@@ -681,7 +678,9 @@ impl Viewer3D {
     /// The target is latched in [`Self::menu_target`] because the entries are
     /// laid out on later frames by which time the pointer has moved. A
     /// secondary click clears it, so a menu is never left up over the last
-    /// target, and no menu opens over empty space.
+    /// target, and no menu opens over empty space; so does the menu closing,
+    /// so a point is drawn as the menu's target ([`Self::menu_point`]) only
+    /// while its menu is open. Opening the menu selects nothing.
     fn show_viewport_menu(
         &mut self,
         ui: &egui::Ui,
@@ -743,15 +742,11 @@ impl Viewer3D {
                 }));
                 self.menu_at = pos;
                 open = true;
-                // Selecting on open rather than on choice: the menu is about
-                // this point, and the panels beside the viewport should be
-                // saying so while it stands open.
-                self.point_menu = Some(PointGesture::Opened(point));
             }
         }
         self.menu_entry_rects.clear();
-        match self.menu_target {
-            None => {}
+        let shown = match self.menu_target {
+            None => false,
             Some(MenuTarget::Point(spot)) => {
                 self.show_point_entries(response, open, spot, busy, scene)
             }
@@ -766,12 +761,43 @@ impl Viewer3D {
                         let refusal = busy.map(str::to_string).or_else(|| {
                             (patch_frame.w == 0.0).then(|| PATCH_AT_INFINITY_HINT.to_string())
                         });
-                        self.show_patch_entries(response, open, node, refusal.as_deref());
+                        self.show_patch_entries(response, open, node, refusal.as_deref())
                     }
-                    None => self.menu_target = None,
+                    None => false,
                 }
             }
+        };
+        // A menu that has closed, on a choice, a click elsewhere or Escape,
+        // stands on nothing, so its point is no longer drawn as its target.
+        if !shown {
+            self.menu_target = None;
         }
+    }
+
+    /// The point the viewport's context menu is open on, or `None` while no
+    /// point's menu is open.
+    ///
+    /// The viewport draws it with the hover highlight while the menu is open,
+    /// which is what shows which of many close points the entries act on: a
+    /// right-click selects nothing (G3 of the interaction rules).
+    pub(crate) fn menu_point(&self) -> Option<PointRef> {
+        match self.menu_target {
+            Some(MenuTarget::Point(spot)) => Some(spot.point),
+            Some(MenuTarget::Patch(_)) | None => None,
+        }
+    }
+
+    /// The point the scene pass draws with the hover highlight: the point the
+    /// open menu stands on ([`Self::menu_point`]), else `hovered`, and neither
+    /// when it is `selected`, which the selection highlight already marks.
+    pub(crate) fn hover_highlight(
+        &self,
+        hovered: Option<PointRef>,
+        selected: Option<PointRef>,
+    ) -> Option<PointRef> {
+        self.menu_point()
+            .or(hovered)
+            .filter(|point| selected != Some(*point))
     }
 
     /// The pixel the next frame's 5×5 depth and pick read is copied at: a
@@ -886,10 +912,10 @@ impl Viewer3D {
         open: bool,
         node: ReconId,
         refusal: Option<&str>,
-    ) {
+    ) -> bool {
         use crate::display_transform::PatchReframe;
         let mut rects = Vec::with_capacity(PatchReframe::ALL.len());
-        crate::context_menu::once_decided(response, open, self.menu_at).show(|ui| {
+        let shown = crate::context_menu::once_decided(response, open, self.menu_at).show(|ui| {
             for mode in PatchReframe::ALL {
                 let button = egui::Button::new(mode.label());
                 let entry = match refusal {
@@ -904,6 +930,7 @@ impl Viewer3D {
             }
         });
         self.menu_entry_rects = rects;
+        shown.is_some()
     }
 
     /// The point's entries: `Edit on Bench` and `Retriangulate Point`, then
@@ -927,7 +954,7 @@ impl Viewer3D {
         spot: crate::measurements::PointSpot,
         busy: Option<&str>,
         scene: &[SceneNode],
-    ) {
+    ) -> bool {
         let point = spot.point;
         let endpoint_refusal = self
             .endpoint_target
@@ -939,7 +966,7 @@ impl Viewer3D {
             .find(|node| node.id == point.recon)
             .and_then(|node| crate::save_patch::save_patch_refusal(node.edited(), point.point));
         let mut rects = Vec::with_capacity(6);
-        crate::context_menu::once_decided(response, open, self.menu_at).show(|ui| {
+        let shown = crate::context_menu::once_decided(response, open, self.menu_at).show(|ui| {
             let mut entry = |ui: &mut egui::Ui,
                              text: &'static str,
                              refusal: Option<&str>,
@@ -1022,6 +1049,7 @@ impl Viewer3D {
             }
         });
         self.menu_entry_rects = rects;
+        shown.is_some()
     }
 
     /// Shows the 3D viewer UI and renders the reconstruction.
