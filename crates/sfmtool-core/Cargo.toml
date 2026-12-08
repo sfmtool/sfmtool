@@ -71,7 +71,7 @@ bytemuck = { version = "1.25", features = ["derive"], optional = true }
 # model (`machine::cpu_model`). Both are already in the lockfile through other
 # crates of the workspace.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+windows-sys = { version = "0.101", features = ["Win32_System_SystemInformation"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "0.2"
