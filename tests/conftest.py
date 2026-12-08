@@ -387,7 +387,7 @@ def _solve_in_child(
 
 
 def _solve_with_retries(
-    solve_fn: Callable[[int | None], Path],
+    solve_fn: Callable[[int], Path],
     *,
     colmap_dir: Path,
     output_sfm_file: Path,
@@ -399,13 +399,16 @@ def _solve_with_retries(
 ):
     """Re-roll ``solve_fn`` until it yields an acceptable solve, keeping the best.
 
-    COLMAP's global mapper is not seed-deterministic, so a solve can come back
-    degenerate — every image registered but few or no points triangulated, a
-    ``RuntimeError`` ("No 3D points found"), or a COLMAP abort, which :func:`_solve_in_child`
-    turns into a ``RuntimeError``. The session-scoped fixtures re-roll
-    rather than flake the suite. Each attempt starts from a removed ``colmap_dir``
-    and no stale ``{stem}*.sfmr`` siblings; the first attempt uses ``random_seed``
-    for a reproducible result and the retries let the solver randomize.
+    A solve can come back degenerate for some seeds — every image registered
+    but few or no points triangulated, a ``RuntimeError`` ("No 3D points
+    found"), or a COLMAP abort, which :func:`_solve_in_child` turns into a
+    ``RuntimeError``. The session-scoped fixtures re-roll rather than flake the
+    suite. Each attempt starts from a removed ``colmap_dir`` and no stale
+    ``{stem}*.sfmr`` siblings, and attempt ``n`` (from 1) solves with seed
+    ``random_seed + n - 1``. Each retry needs a seed of its own: with no seed,
+    COLMAP does not draw a random one but starts every run from the same
+    default seed, so retries without one repeat the same solve, apart from
+    thread-scheduling noise, and cannot get past a degenerate one.
 
     ``solve_fn(seed)`` runs one solve and returns the ``.sfmr`` path it chose.
     ``rank`` maps that reconstruction to a sort key, or to ``None`` for an attempt
@@ -428,14 +431,12 @@ def _solve_with_retries(
             shutil.rmtree(colmap_dir)
         for stale in output_sfm_file.parent.glob(f"{output_sfm_file.stem}*.sfmr"):
             stale.unlink()
-        # First attempt uses the fixed seed for a reproducible result; retries
-        # let the solver randomize so a fresh split can register all images.
-        seed = random_seed if attempt == 1 else None
+        seed = random_seed + attempt - 1
         try:
             path = solve_fn(seed)
         except RuntimeError:
             # A degenerate solve is just another attempt to rank below the rest,
-            # not a fixture failure. Retry with fresh randomization.
+            # not a fixture failure. Retry with the next seed.
             continue
         recon = SfmrReconstruction.load(path)
         key = rank(recon)
@@ -575,9 +576,10 @@ def build_cluster_reconstruction(
     retried. Each solve can split
     into several sub-reconstructions, so the most complete one is selected and
     canonicalized to ``output_sfm_file``. When ``expected_image_count`` and/or
-    ``min_point_count`` are set the solve is re-run (with fresh randomization)
-    until that many images register *and* that many points triangulate, keeping
-    the best (most images, then most points) attempt seen. A complete-but-sparse
+    ``min_point_count`` are set the solve is re-run, with the next seed
+    (``random_seed``, ``random_seed + 1``, ...), for up to ``max_attempts``
+    attempts until that many images register *and* that many points
+    triangulate, keeping the best (most images, then most points) attempt seen. A complete-but-sparse
     solve — all images registered but few points — is a degenerate result, so
     ``min_point_count`` lets a caller insist on a substantive point cloud rather
     than accepting the first attempt that merely registers every image.
@@ -599,7 +601,7 @@ def build_cluster_reconstruction(
     colmap_dir = workspace_dir / "colmap"
     output_sfm_file = Path(output_sfm_file)
 
-    def _attempt(seed: int | None) -> Path:
+    def _attempt(seed: int) -> Path:
         _solve_in_child(
             "incremental" if incremental else "global",
             [],
@@ -1460,7 +1462,7 @@ def kerry_park_solve_once(tmp_path_factory) -> Path:
     ``kerry_park.camrig``. Read it; do not modify it.
 
     Mirrors ``scripts/init_dataset_kerry_park.sh``: sfmtool SIFT + track-cluster
-    matching + global SfM (COLMAP's global mapper) with a fixed seed, on the
+    matching + global SfM (COLMAP's global mapper) with fixed seeds, on the
     8-frame prefix (``KERRY_PARK_PREFIX_FRAME_COUNT`` x 2 sensors = 16
     images). Only the tests of the solve itself use this; everything else uses
     :func:`kerry_park_workspace`, which needs no solve. The fixture fails fast
@@ -1478,11 +1480,13 @@ def kerry_park_solve_once(tmp_path_factory) -> Path:
 
     expected_count = len(KERRY_PARK_SENSORS) * KERRY_PARK_PREFIX_FRAME_COUNT
     output_sfm_file = workspace_dir / "kerry_park.sfmr"
-    # The 8-frame back-to-back fisheye solve is sparse and non-deterministic: a
-    # single attempt can register all 16 images yet triangulate very few points
-    # (CI has seen ~80). Insist on a substantive point cloud (well above the
-    # test's >= 150 floor, leaving margin for the trailing camera-coincident
-    # point drop) and retry hard for it, keeping the densest complete attempt.
+    # The 8-frame back-to-back fisheye solve is sparse for some seeds: an
+    # attempt can register all 16 images yet triangulate very few points (CI
+    # has seen ~80), where most seeds give 200-300. Insist on a substantive
+    # point cloud (well above the test's >= 150 floor, leaving margin for the
+    # trailing camera-coincident point drop) and retry with seeds 42, 43, ...
+    # for it, keeping the densest complete attempt.
+    max_attempts = 10
     sfmr_path = build_cluster_reconstruction(
         workspace_dir,
         image_paths,
@@ -1491,7 +1495,7 @@ def kerry_park_solve_once(tmp_path_factory) -> Path:
         random_seed=42,
         expected_image_count=expected_count,
         min_point_count=200,
-        max_attempts=10,
+        max_attempts=max_attempts,
     )
 
     recon = SfmrReconstruction.load(sfmr_path)
@@ -1503,7 +1507,7 @@ def kerry_park_solve_once(tmp_path_factory) -> Path:
     if recon.point_count < 150:
         raise RuntimeError(
             f"kerry_park global solve triangulated only {recon.point_count} "
-            f"points after {10} attempts (>= 150 required); the back-to-back "
+            f"points after {max_attempts} attempts (>= 150 required); the back-to-back "
             f"fisheye geometry produced a degenerate, near-empty reconstruction."
         )
     return sfmr_path
@@ -1568,15 +1572,14 @@ def kerry_park_camrig_workspace_once(tmp_path_factory) -> Path:
         + KERRY_PARK_SOLO_FRAME_COUNT
     )
 
-    # COLMAP's global mapper is non-deterministic, and the back-to-back fisheye
-    # geometry occasionally yields a degenerate solve — all frames register but
-    # few/no points triangulate (``run_global_sfm`` raises "No 3D points found" in the
-    # extreme). Retry with a fresh randomization, keeping the densest complete
-    # result and holding out for a substantive point cloud, rather than flaking
-    # the suite. The first attempt stays reproducible (seed 42); retries randomize.
+    # For some seeds the back-to-back fisheye geometry yields a degenerate solve
+    # — all frames register but few/no points triangulate (``run_global_sfm``
+    # raises "No 3D points found" in the extreme). Retry with seeds 42, 43, ...,
+    # keeping the densest complete result and holding out for a substantive
+    # point cloud, rather than flaking the suite.
     max_attempts = 10
 
-    def _attempt(seed: int | None) -> Path:
+    def _attempt(seed: int) -> Path:
         _solve_in_child(
             "global",
             image_paths,
