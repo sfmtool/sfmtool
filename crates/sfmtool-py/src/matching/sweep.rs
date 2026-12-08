@@ -156,7 +156,8 @@ pub fn match_one_way_sweep_py(
 #[pyo3(signature = (sorted_kpts1, sorted_descs1, sorted_kpts2, sorted_descs2,
                      sorted_affines1, sorted_affines2,
                      k1, k2, r1, r2, t1, t2, window_size, threshold=None,
-                     max_angle_diff=15.0, min_tri_angle=5.0, size_ratio_min=0.8, size_ratio_max=1.25))]
+                     max_angle_difference=15.0, min_triangulation_angle=5.0,
+                     geometric_size_ratio_min=0.8, geometric_size_ratio_max=1.25))]
 #[allow(clippy::too_many_arguments)]
 pub fn match_one_way_sweep_geometric_py(
     sorted_kpts1: PyReadonlyArray2<f64>,
@@ -173,10 +174,10 @@ pub fn match_one_way_sweep_geometric_py(
     t2: PyReadonlyArray1<f64>,
     window_size: usize,
     threshold: Option<f64>,
-    max_angle_diff: f64,
-    min_tri_angle: f64,
-    size_ratio_min: f64,
-    size_ratio_max: f64,
+    max_angle_difference: f64,
+    min_triangulation_angle: f64,
+    geometric_size_ratio_min: f64,
+    geometric_size_ratio_max: f64,
 ) -> PyResult<Vec<(usize, usize, f64)>> {
     let geom = stereo_geometry(&k1, &k2, &r1, &r2, &t1, &t2)?;
     let (n1, n2, desc_len) = feature_counts(
@@ -199,10 +200,10 @@ pub fn match_one_way_sweep_geometric_py(
         n2,
     )?;
     let config = feature_match::GeometricFilterConfig {
-        max_angle_difference: max_angle_diff,
-        min_triangulation_angle: min_tri_angle,
-        geometric_size_ratio_min: size_ratio_min,
-        geometric_size_ratio_max: size_ratio_max,
+        max_angle_difference,
+        min_triangulation_angle,
+        geometric_size_ratio_min,
+        geometric_size_ratio_max,
     };
 
     let kp1_data = to_contiguous!(sorted_kpts1);
@@ -349,7 +350,8 @@ pub fn polar_mutual_best_match_py(
 #[pyo3(name = "mutual_best_match_sweep_geometric")]
 #[pyo3(signature = (keypoints1, descriptors1, keypoints2, descriptors2, affines1, affines2,
                      k1, k2, r1, r2, t1, t2, window_size, threshold=None,
-                     max_angle_diff=15.0, min_tri_angle=5.0, size_ratio_min=0.8, size_ratio_max=1.25))]
+                     max_angle_difference=15.0, min_triangulation_angle=5.0,
+                     geometric_size_ratio_min=0.8, geometric_size_ratio_max=1.25))]
 #[allow(clippy::too_many_arguments)]
 pub fn mutual_best_match_sweep_geometric_py(
     keypoints1: PyReadonlyArray2<f64>,
@@ -366,10 +368,10 @@ pub fn mutual_best_match_sweep_geometric_py(
     t2: PyReadonlyArray1<f64>,
     window_size: usize,
     threshold: Option<f64>,
-    max_angle_diff: f64,
-    min_tri_angle: f64,
-    size_ratio_min: f64,
-    size_ratio_max: f64,
+    max_angle_difference: f64,
+    min_triangulation_angle: f64,
+    geometric_size_ratio_min: f64,
+    geometric_size_ratio_max: f64,
 ) -> PyResult<Vec<(usize, usize, f64)>> {
     let geom = stereo_geometry(&k1, &k2, &r1, &r2, &t1, &t2)?;
     let (n1, n2, desc_len) = feature_counts(
@@ -381,10 +383,10 @@ pub fn mutual_best_match_sweep_geometric_py(
     )?;
     check_affines(["affines1", "affines2"], &affines1, &affines2, n1, n2)?;
     let config = feature_match::GeometricFilterConfig {
-        max_angle_difference: max_angle_diff,
-        min_triangulation_angle: min_tri_angle,
-        geometric_size_ratio_min: size_ratio_min,
-        geometric_size_ratio_max: size_ratio_max,
+        max_angle_difference,
+        min_triangulation_angle,
+        geometric_size_ratio_min,
+        geometric_size_ratio_max,
     };
 
     let kp1_data = to_contiguous!(keypoints1);
@@ -427,7 +429,8 @@ pub fn mutual_best_match_sweep_geometric_py(
 #[pyo3(name = "polar_mutual_best_match_geometric")]
 #[pyo3(signature = (positions1, descriptors1, positions2, descriptors2, affines1, affines2,
                      f_matrix, k1, k2, r1, r2, t1, t2, window_size, threshold=None, min_radius=10.0,
-                     max_angle_diff=15.0, min_tri_angle=5.0, size_ratio_min=0.8, size_ratio_max=1.25))]
+                     max_angle_difference=15.0, min_triangulation_angle=5.0,
+                     geometric_size_ratio_min=0.8, geometric_size_ratio_max=1.25))]
 #[allow(clippy::too_many_arguments)]
 pub fn polar_mutual_best_match_geometric_py(
     positions1: PyReadonlyArray2<f64>,
@@ -446,10 +449,10 @@ pub fn polar_mutual_best_match_geometric_py(
     window_size: usize,
     threshold: Option<f64>,
     min_radius: f64,
-    max_angle_diff: f64,
-    min_tri_angle: f64,
-    size_ratio_min: f64,
-    size_ratio_max: f64,
+    max_angle_difference: f64,
+    min_triangulation_angle: f64,
+    geometric_size_ratio_min: f64,
+    geometric_size_ratio_max: f64,
 ) -> PyResult<Option<Vec<(usize, usize, f64)>>> {
     let f_arr = fundamental_matrix(&f_matrix)?;
     let geom = stereo_geometry(&k1, &k2, &r1, &r2, &t1, &t2)?;
@@ -462,10 +465,10 @@ pub fn polar_mutual_best_match_geometric_py(
     )?;
     check_affines(["affines1", "affines2"], &affines1, &affines2, n1, n2)?;
     let config = feature_match::GeometricFilterConfig {
-        max_angle_difference: max_angle_diff,
-        min_triangulation_angle: min_tri_angle,
-        geometric_size_ratio_min: size_ratio_min,
-        geometric_size_ratio_max: size_ratio_max,
+        max_angle_difference,
+        min_triangulation_angle,
+        geometric_size_ratio_min,
+        geometric_size_ratio_max,
     };
 
     let p1_data = to_contiguous!(positions1);
