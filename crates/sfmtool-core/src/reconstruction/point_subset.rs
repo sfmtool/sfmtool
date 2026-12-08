@@ -263,7 +263,8 @@ impl std::fmt::Display for PointSubsetError {
                 image_indexes,
             } => write!(
                 f,
-                "point_indexes has {point_indexes} rows and image_indexes has {image_indexes};                  they need one entry per row each"
+                "point_indexes has {point_indexes} rows and image_indexes has {image_indexes}; \
+                 they need one entry per row each"
             ),
             Self::IndexOutOfRange {
                 array,
@@ -272,11 +273,13 @@ impl std::fmt::Display for PointSubsetError {
                 count,
             } => write!(
                 f,
-                "{array}[{row}] is {index}, and there are {count} to index (0 to {count}                  exclusive)"
+                "{array}[{row}] is {index}, and there are {count} to index (0 to {count} \
+                 exclusive)"
             ),
             Self::TracksNotSorted { row } => write!(
                 f,
-                "the rows are not sorted by point index: row {row} names a smaller point than                  row {}",
+                "the rows are not sorted by point index: row {row} names a smaller point than \
+                 row {}",
                 row - 1
             ),
             Self::PositionsLength { expected, got } => write!(

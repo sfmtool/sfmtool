@@ -922,14 +922,30 @@ fn bad_track_arrays_are_errors() {
             count: 3
         }
     ));
-    assert!(matches!(
+    assert_eq!(
         error(
             PointSubsetTracks {
-                point_indexes: &[0, 0, 2, 2, 1, 1],
+                image_indexes: &[0, 1, 1, 2, 0],
                 ..good
             },
             &random
-        ),
+        )
+        .to_string(),
+        "point_indexes has 6 rows and image_indexes has 5; they need one entry per row each"
+    );
+    let unsorted = error(
+        PointSubsetTracks {
+            point_indexes: &[0, 0, 2, 2, 1, 1],
+            ..good
+        },
+        &random,
+    );
+    assert_eq!(
+        unsorted.to_string(),
+        "the rows are not sorted by point index: row 4 names a smaller point than row 3"
+    );
+    assert!(matches!(
+        unsorted,
         PointSubsetError::TracksNotSorted { row: 4 }
     ));
     assert!(matches!(

@@ -181,7 +181,7 @@ zero (`ZeroMinTrackLength`), a per-image floor above the per-image cap
 keep a point with none of its observations (`PointWithoutObservations`), a
 `.sift` read that failed while scoring points again (`Reconstruction`), and a
 cancelled call
-(`Cancelled`). The binding raises `InterruptedError` for the last, `OSError`
+(`Cancelled`). The bindings raise `InterruptedError` for the last, `OSError`
 for a failed read and `ValueError` for the rest.
 
 ## Which order for which use
