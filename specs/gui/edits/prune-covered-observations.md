@@ -79,9 +79,10 @@ The viewer wraps it once, as a background job, in
 
 Per observation the operation projects its point's patch frame into the
 observing camera and reads two lengths off that one projection: the **radius**,
-the mean of the projected frame's two column norms, and the **footprint**, half
-of it. An observation is retired where another observation in the same image, on
-another point, sits inside that footprint with a radius at least twice smaller.
+the mean of the projected frame's two column norms, and the **footprint**, the
+whole of that radius at the operation's default. An observation is retired
+where another observation in the same image, on another point, sits inside
+that footprint with a radius at least twice smaller.
 The coarse side goes, never the fine one. A point left with fewer than two
 survivors is dropped and its survivors with it.
 

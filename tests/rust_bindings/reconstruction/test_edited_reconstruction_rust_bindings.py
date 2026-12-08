@@ -1068,6 +1068,17 @@ class TestPruneCoveredObservations:
             band["band"] for band in report["bands"]
         )
 
+    def test_the_default_footprint_is_the_whole_patch(self, embedded):
+        # The default reaches the whole projected patch: a call that names no
+        # fraction retires what fraction 1 retires, and more than a half does
+        # on this capture.
+        _a, default = embedded.prune_covered_observations()
+        _b, whole = embedded.prune_covered_observations(footprint_fraction=1.0)
+        _c, half = embedded.prune_covered_observations(footprint_fraction=0.5)
+        assert default["observations_after"] == whole["observations_after"]
+        assert default["points_after"] == whole["points_after"]
+        assert default["observations_after"] < half["observations_after"]
+
     def test_a_prune_that_retires_nothing_hands_the_value_back(self, embedded):
         # No feature is a billion times finer than another, so the scale test
         # passes no pair wherever the features sit. A small

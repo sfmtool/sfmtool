@@ -345,7 +345,7 @@ from ..xform._arg_parser import (
         "Retire every observation that a finer observation of another point "
         "covers in the same image, and drop the points left with fewer than "
         "min_observations. Optional comma-separated key=value params "
-        "(footprint_fraction=0.5, ratio=2, min_fine_radius_px=1, "
+        "(footprint_fraction=1, ratio=2, min_fine_radius_px=1, "
         "min_observations=2 by default). Requires patch frames (convert first "
         "with --to-embedded-patches). Moves no point and reads no files."
     ),

@@ -37,14 +37,13 @@ pub struct PruneCoveredOptions {
     /// The projected radius is the patch frame's own extent in that image, and
     /// a patch is embedded several feature sizes across: at the default patch
     /// size of 15 the frame's half-extent is 7.5 of them, and at a patch size
-    /// of 11 it is 5.5, so reading containment at the whole radius would ask
-    /// it over a disk several times the feature. The half-extent a keypoint's
-    /// support is stated at is 2.5 feature sizes, which is `2.5 / 7.5 = 0.333`
-    /// of the projected radius on a file embedded at 15 and
-    /// `2.5 / 5.5 = 0.4545` on one embedded at 11. The default of a half is
-    /// the second rounded up a little; it is not read off the file, because a
-    /// value carries no trustworthy statement of what it was embedded at and a
-    /// guess at one would retire evidence on a number nobody measured.
+    /// of 11 it is 5.5. The half-extent a keypoint's support is stated at is
+    /// 2.5 feature sizes, which is `2.5 / 7.5 = 0.333` of the projected radius
+    /// on a file embedded at 15 and `2.5 / 5.5 = 0.4545` on one embedded at
+    /// 11. The default of 1 reaches the whole projected patch instead: a coarse
+    /// patch averages over every finer structure inside it, so a finer feature
+    /// anywhere inside it hands it over. The core spec gives the measurements
+    /// behind it.
     pub footprint_fraction: f64,
     /// How many times finer the covering row has to be. `2.0` is one octave.
     pub ratio: f64,
@@ -60,7 +59,7 @@ pub struct PruneCoveredOptions {
 impl Default for PruneCoveredOptions {
     fn default() -> Self {
         Self {
-            footprint_fraction: 0.5,
+            footprint_fraction: 1.0,
             ratio: 2.0,
             min_fine_radius_px: 1.0,
             min_observations: 2,

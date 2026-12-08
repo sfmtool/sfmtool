@@ -333,6 +333,21 @@ fn a_protected_row_still_covers() {
 
 // ─── the options ──────────────────────────────────────────────────────────
 
+/// The defaults are the documented ones: containment over the whole projected
+/// patch, one octave finer, a one-pixel floor and two observations a point.
+#[test]
+fn the_defaults_are_the_documented_ones() {
+    assert_eq!(
+        PruneCoveredOptions::default(),
+        PruneCoveredOptions {
+            footprint_fraction: 1.0,
+            ratio: 2.0,
+            min_fine_radius_px: 1.0,
+            min_observations: 2,
+        }
+    );
+}
+
 /// The footprint fraction is what decides how far a row reaches: at a fraction
 /// small enough the hand-over stops firing, and at a large one the pair the
 /// default does not reach is retired too.
