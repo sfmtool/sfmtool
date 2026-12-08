@@ -426,7 +426,7 @@ The other fields are `key=value`:
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `coeffs` | `8` | Spline coefficients, for `SFMTOOL_FISHEYE` and `SFMTOOL_PINHOLE` only. |
+| `coeffs` | the camera's own count when it already has a spline of the target model; `8` otherwise | Spline coefficients, for `SFMTOOL_FISHEYE` and `SFMTOOL_PINHOLE` only. |
 | `fit_to` | the camera's trusted bound, else its observations' largest incidence angle; the whole spline domain for a spline refitted as its own model | The largest incidence angle, in degrees, the fit samples. A value past the trusted bound is refused. |
 | `spline_domain` | the far image corner; the camera's own domain end for a spline refitted as its own model | Where a spline target's domain ends, as an incidence angle in degrees. |
 | `cameras` | every camera | Camera indexes to switch, separated by `+`. |

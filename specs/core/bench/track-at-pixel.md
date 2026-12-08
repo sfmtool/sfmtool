@@ -38,8 +38,11 @@ this cascade first ran as a Python composition of the bench bindings
 same there. The Python candidates read a track with `evaluate(...,
 render_bitmap=True)`, as the Rust operation does, and take their medians of
 the blur-matched score against the stored bitmap (`blur_matched_zncc`), the
-reference row left out. What is still open about the operation, and the other candidates,
-is in [the draft](../../drafts/track-at-pixel.md).
+reference row left out. The harness's README describes the other candidates and
+says what is still open about the operation
+([§ "Open questions"](../../../scripts/track_at_pixel/README.md#open-questions)). SfM
+Explorer calls the operation for *Create Track Here* and the wire's
+`create_track_at_pixel` ([gui/bench.md](../../gui/bench.md)).
 
 ## Rust API
 

@@ -8,7 +8,8 @@ evidence for it, and the prototypes to build and measure in the
 leave-one-track-out harness
 ([`scripts/track_at_pixel/`](../../scripts/track_at_pixel/README.md)). It
 extends the open question "Framing a track" in
-[track-at-pixel.md](track-at-pixel.md), which links back here, and proposes a
+the harness README ([§ "Open questions"](../../scripts/track_at_pixel/README.md#open-questions)),
+which links back here, and proposes a
 second, related operation: filling a surface outward from a seed patch.
 Choosing one footprint for every patch of a surface, above the floor at which
 each anchor's cells localise, is proposed in
@@ -508,7 +509,8 @@ Two ground-truth normals rest on a prior no algorithm here will use: the house
 side (point 20) was matched knowing the front of the house, and the sign's
 vertical tilt was set by eye. The tables should be read with that in mind.
 
-An earlier attempt is recorded in [track-at-pixel.md](track-at-pixel.md):
+An earlier attempt is recorded in the harness README
+([§ "Open questions"](../../scripts/track_at_pixel/README.md#open-questions)):
 a plane through the depths of subpatches tiling the patch did not frame
 tracks better. The split patch differs in three ways: the halves are fitted,
 not read at a fixed depth; they are split across the one axis the other
@@ -561,7 +563,8 @@ track is weak, which only the harness will show.
   on a plane that the query's own sightings disagree with, the query may be
   at a depth edge. Whether to return the query's track, the grid's plane, or
   refuse is open. It meets the open question "Near a depth edge" in
-  [track-at-pixel.md](track-at-pixel.md).
+  the harness README
+  ([§ "Open questions"](../../scripts/track_at_pixel/README.md#open-questions)).
 - **Reporting an unresolved axis.** When neither positions nor photometry fix
   an axis, the normal could be reported with low confidence rather than
   guessed. The reconstruction has a `normal_confidence` column that could

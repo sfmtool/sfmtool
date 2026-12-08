@@ -40,7 +40,7 @@ class SwitchCameraModelTransform:
     ``theta_fit_deg``, is refitted over its whole spline domain: that is how a
     spline's coefficient count and domain change. Its domain end is kept
     exactly unless ``spline_domain_deg`` is given; its count is
-    ``coeff_count``, which defaults to 8 here as for any spline target. Where
+    ``coeff_count``, which defaults to the spline's own count. Where
     an ``SFMTOOL_PINHOLE`` camera's domain end moves, each image's radial
     correction is refitted to the new domain too.
     """
