@@ -105,7 +105,8 @@ pub(crate) struct IntrinsicsDetail {
 /// The panel is nearly read-only — it reports navigation, the clicks and
 /// double-click on the image name in the extrinsics header, and the one edit
 /// it offers: `Switch Model…`, which the dock turns into a camera model
-/// proposal, and the proposal's Apply and Cancel. A change of a proposal's controls is made on the proposal in place.
+/// proposal, and the proposal's Apply and Cancel. A change of a proposal's
+/// controls is made on the proposal in place.
 pub(crate) struct IntrinsicsDetailResponse {
     /// The user clicked the image name in the extrinsics header, or a bin of
     /// a per-image histogram, which selects one of the bin's images.
