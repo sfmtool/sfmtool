@@ -44,7 +44,7 @@ rand = "0.10"
 rand_distr = "0.6"
 # The range expressions of a workspace's named image lists, in the grammar the
 # CLI's `-r/--range` parses with (`workspace::named_image_lists`).
-openjd-expr = "0.13.0"
+openjd-expr = "0.18.1"
 # `serde` itself, beside `serde_json`, for the order-keeping JSON tree the
 # named image lists validator reads (`workspace/named_image_lists/json.rs`),
 # and its derive for the report `analysis::pick_images` returns, which a
@@ -71,7 +71,7 @@ bytemuck = { version = "1.25", features = ["derive"], optional = true }
 # model (`machine::cpu_model`). Both are already in the lockfile through other
 # crates of the workspace.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+windows-sys = { version = "0.101", features = ["Win32_System_SystemInformation"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "0.2"

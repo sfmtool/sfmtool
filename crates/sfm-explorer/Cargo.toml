@@ -105,9 +105,9 @@ ndarray = "0.17"
 rayon = "1.12"
 # The Action Log's timestamps and their local-time formatting. Over `chrono`
 # for a smaller dependency graph, and over `time` because `time`'s local-offset
-# lookup is unsound on Unix without an opt-in flag. Needs rustc 1.70, well
-# under the workspace MSRV.
-jiff = "0.2"
+# lookup is unsound on Unix without an opt-in flag. Declares rust-version
+# 1.85, well under the workspace MSRV.
+jiff = "1"
 # The layout file. Read and written through `serde_json::Value` rather than a
 # derive, because a `Deserialize` could not refuse an unknown key on an untagged
 # node (see `specs/gui/panel-layout.md`). Not behind the `mcp` feature: Panels >

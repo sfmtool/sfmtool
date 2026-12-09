@@ -105,11 +105,10 @@ its width and height the same way; both raise the reader's errors (core's
 [image.rs](../../../crates/sfmtool-core/src/camera/image.rs)). Both read a
 JPEG's markers up to its frame header with the decoder that reads its pixels,
 so they refuse the frame headers the reader refuses, and `image_dimensions`
-refuses a header that gives a side of 0, which the reader refuses too. A
-file whose frame header reads can still be refused by the reader, from a
-later segment (a damaged Huffman table, quantization table or scan header)
-or from its pixels, such as a 12-bit lossless JPEG: it has dimensions but
-cannot be read.
+refuses a header that gives a side of 0. A file whose frame header reads
+can still be refused by the reader, from a later segment (a damaged Huffman
+table, quantization table or scan header) or from its pixels, such as a
+12-bit lossless JPEG: it has dimensions but cannot be read.
 
 The writer errors, each naming the path: `TypeError` for an array that is not
 `uint8`; `ValueError` for an array of the wrong shape or with a side of 0, a
@@ -174,10 +173,8 @@ since OpenCV draws a tuple in whatever channel order the array has.
   RGB image of up to 1.4 gigapixels, while a header that names a larger
   image, such as the largest frame a JPEG can name (65535 x 65535, 12 GiB
   as RGB), is refused rather than allocated. The decoders have limits of
-  their own, each raised as `OSError`: the `image` crate refuses a lossless
-  WebP 16384 pixels wide or high, the largest WebP allows and one OpenCV
-  reads, because it reads that side from the header as 0, and
-  `image_dimensions` refuses it too. The writer writes such a file. The JPEG
+  their own, each raised as `OSError`. A WebP 16384 pixels wide or high,
+  the largest WebP allows, is written and read. The JPEG
   reader applies the 4 GiB limit from the frame header, before decoding any
   scan. Of the JPEG precisions it reads only 8 bits: it refuses every DCT
   frame (baseline, extended or progressive) of any other precision, among

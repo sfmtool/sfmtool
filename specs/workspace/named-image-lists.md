@@ -349,8 +349,8 @@ version, the lists and each entry's pattern and range are the whole of its
 content. Each existing range is written from its text in the file, never from
 its parsed form, so `1,2,3` stays `1,2,3` rather than becoming `1-3`. A new
 range is written as `RangeExpr`'s `Display` writes it, and that text must
-parse back as a range, so a range of more sub-ranges than a range expression
-may hold is refused rather than written.
+parse back as a range, so an empty range, whose text is empty, is refused
+rather than written.
 
 **A failed write leaves the old file.** The text is written to a temporary
 file beside the lists file and renamed over it, which replaces an existing file

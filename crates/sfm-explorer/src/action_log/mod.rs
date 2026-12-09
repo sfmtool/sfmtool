@@ -1249,7 +1249,9 @@ impl ActionLog {
 
     /// `at` in this log's zone, through `jiff`'s `strftime`.
     pub(crate) fn format(&self, at: Timestamp, fmt: &str) -> String {
-        at.to_zoned(self.zone.clone()).strftime(fmt).to_string()
+        at.to_zoned_datetime(self.zone.clone())
+            .strftime(fmt)
+            .to_string()
     }
 
     /// `at` as RFC 3339 in this log's zone, to the millisecond:

@@ -530,9 +530,9 @@ and `%d` otherwise. A sequence numbered `0001` to `9999` and then `10000`
 on is one sequence with `%04d`, and `8`, `9`, `10` get `%d`. The range is
 `RangeExpr.from_list` of the numbers, written as its `str`, which joins runs
 into `a-b` and `a-b:s` spans. A range
-expression holds at most 10,000 sub-ranges, so when the chosen numbers of one
+expression holds at most 50,000 sub-ranges, so when the chosen numbers of one
 sequence need more, the command splits them into halves, again until each
-half's range parses back from its text, and writes one entry of the same
+half makes a range, and writes one entry of the same
 pattern per part, in increasing order of number; the list's members are then
 the same, in the same order. Every sequence has an entry, since the walk
 chooses each sequence's first frame, a lone frame included.

@@ -548,36 +548,31 @@ fn write_refuses_a_floating_point_only_format_and_a_webp_over_16384() {
 }
 
 #[test]
-fn a_webp_16384_wide_is_written_but_refused_by_the_reader_and_the_header_read() {
-    // The `image` crate writes a lossless WebP 16384 pixels wide, but reads
-    // its width from the header as 0. The reader refuses it, and so does
-    // `image_dimensions`, rather than give a width of 0.
+fn a_webp_16384_wide_is_written_and_read() {
+    // 16384 is the widest a WebP may be. image-webp before 0.2.5 read that
+    // width from the header as 0.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wide.webp");
     ImageU8::from_channels(16384, 1, 3)
         .write(&path, &ImageEncodeOptions::default())
         .unwrap();
-    // When an `image` crate release reads this file, these two fail: then
-    // correct the spec's sentence on the 16384-wide WebP, the doc of
-    // `image_dimensions` and this test to say that it reads.
-    let read = ImageU8::read_rgb(&path);
-    assert!(
-        matches!(read, Err(::image::ImageError::Decoding(_))),
-        "the image crate now reads a 16384-wide WebP: {:?}",
-        read.map(|image| (image.width(), image.height()))
-    );
+    assert_eq!(image_dimensions(&path).unwrap(), (16384, 1));
+    let image = ImageU8::read_rgb(&path).unwrap();
+    assert_eq!((image.width(), image.height()), (16384, 1));
+}
+
+#[test]
+fn a_header_that_gives_a_side_of_0_is_refused_by_image_dimensions() {
+    // A PGM header the `image` crate reads as 0 x 1.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("zero.pgm");
+    std::fs::write(&path, b"P5\n0 1\n255\n").unwrap();
     let dimensions = image_dimensions(&path);
     assert!(
-        matches!(dimensions, Err(::image::ImageError::Decoding(_))),
+        matches!(&dimensions, Err(::image::ImageError::Decoding(e))
+            if e.to_string().contains("the header gives a 0 x 1 image, which has no pixels")),
         "{dimensions:?}"
     );
-    // One pixel narrower, both read it.
-    ImageU8::from_channels(16383, 1, 3)
-        .write(&path, &ImageEncodeOptions::default())
-        .unwrap();
-    assert_eq!(image_dimensions(&path).unwrap(), (16383, 1));
-    let image = ImageU8::read_rgb(&path).unwrap();
-    assert_eq!((image.width(), image.height()), (16383, 1));
 }
 
 #[test]

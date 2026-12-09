@@ -1343,10 +1343,6 @@ fn a_replaced_list_keeps_its_place_and_new_lists_follow_in_order() {
 #[test]
 fn new_lists_that_break_the_rules_are_refused_and_nothing_is_written() {
     let dir = workspace();
-    // Values whose gaps alternate between 1 and more than 1 make a range whose
-    // `Display` has more sub-ranges than a range expression may hold.
-    let squares: Vec<i64> = (0..30_000).map(|i: i64| i * i).collect();
-    let too_long = RangeExpr::from_values(squares).unwrap();
     let e = NamedImageLists::write_lists(
         dir.path(),
         &[
@@ -1359,10 +1355,6 @@ fn new_lists_that_break_the_rules_are_refused_and_nothing_is_written() {
                     "a_%d.jpg",
                     Some(RangeExpr::from_values(vec![]).unwrap()),
                 )],
-            ),
-            list(
-                "too_long",
-                vec![NamedImageListEntry::new("a_%d.jpg", Some(too_long))],
             ),
             list("good", vec![entry("a_%d.jpg", None)]),
             list("good", vec![entry("b_%d.jpg", None)]),
@@ -1380,18 +1372,12 @@ fn new_lists_that_break_the_rules_are_refused_and_nothing_is_written() {
     let NamedImageListsError::InvalidNewLists { problems, .. } = e else {
         panic!("expected InvalidNewLists, got: {e}");
     };
-    assert_eq!(problems.len(), 6, "{problems:#?}");
+    assert_eq!(problems.len(), 5, "{problems:#?}");
     assert!(problems[0].starts_with("the new list name '1-10' is not valid; "));
     assert!(problems[1].starts_with("new list 'bad_pattern' entry 1: "));
     assert!(problems[2].starts_with("new list 'no_field' entry 1: has a 'range'"));
     assert!(problems[3].starts_with("new list 'empty_range' entry 1: 'range' '' "));
-    assert!(problems[4].starts_with("new list 'too_long' entry 1: 'range' '0,1,4,9,"));
-    assert!(
-        problems[4].contains("too many sub-ranges"),
-        "{}",
-        &problems[4][problems[4].len() - 200..]
-    );
-    assert_eq!(problems[5], "the new list 'good' is given more than once");
+    assert_eq!(problems[4], "the new list 'good' is given more than once");
     assert!(!path.exists());
 
     // An existing file is left as it was.

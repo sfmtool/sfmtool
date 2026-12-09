@@ -44,7 +44,7 @@ nalgebra = "0.35"
 # Default features, so the `mcp` feature is on and `sfm explorer --mcp` works
 # from a wheel.
 sfm-explorer = { path = "../sfm-explorer" }
-openjd-expr = "0.13.0"
+openjd-expr = "0.18.1"
 # The extension's global allocator (`lib.rs`; `specs/python-bindings.md` §
 # "The global allocator"). It compiles mimalloc's C sources with the `cc`
 # crate, as `zstd-sys` and `libsqlite3-sys` already compile theirs.
