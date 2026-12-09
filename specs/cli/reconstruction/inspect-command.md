@@ -275,13 +275,12 @@ The default output is a compact label/value block. The fields per type:
 - **`.sift`** — format version, image name and dimensions, feature count,
   feature tool, the image readings, integrity. The readings are four lines,
   `Sharpness`, `Gradient structure tensor` (`Exx`, `Eyy`, `Exy`), `Axis
-  ratio` and `Coherence`; a version 1 file is refused with the reader's
-  message, which names sfmtool 0.4.1 as the last release that reads it, and a
-  file whose stored readings no
-  image reads (a value that is not finite, or a negative sharpness, `Exx` or
-  `Eyy`) one line `Image readings: invalid (<reason>)`. The writer refuses
-  such readings, so a file holds them only when it was changed after it was
-  written, which its integrity check reports separately.
+  ratio` and `Coherence`. A file the readers refuse is refused with the
+  reader's message: a version 1 file, with a message that names sfmtool 0.4.1
+  as the last release that reads it, and a file with no `image_to_gray` or
+  whose stored readings no image reads (a value that is not finite, or a
+  negative sharpness, `Exx` or `Eyy`)
+  ([sift-file-format.md § Implementations](../../formats/sift-file-format.md#implementations)).
 - **`.matches`** — format version, matching method (tool + version), image
   count, then for a pairwise file the image-pair and match counts, or for a
   file whose backbone is clusters a `Backbone` line reading `clusters`, the

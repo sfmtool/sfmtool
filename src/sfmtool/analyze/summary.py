@@ -290,14 +290,9 @@ def print_sift_summary(path: Path, verbose: bool = False) -> None:
         ("Features", f"{meta['feature_count']:,}"),
         ("Feature tool", tool_meta["feature_tool"]),
     ]
-    try:
-        readings = ImageReadings(
-            meta["sharpness"], meta["gradient_structure_tensor_xx_yy_xy"]
-        )
-    except ValueError as e:
-        rows.append(("Image readings", f"invalid ({e})"))
-    else:
-        rows += _image_reading_rows(readings)
+    rows += _image_reading_rows(
+        ImageReadings(meta["sharpness"], meta["gradient_structure_tensor_xx_yy_xy"])
+    )
     rows.append(("Integrity", "OK" if valid else "FAILED"))
     _print_block(rows)
 

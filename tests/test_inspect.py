@@ -329,9 +329,8 @@ def test_inspect_sift_derived_value_edge_cases(
 
 
 def test_inspect_sift_with_invalid_readings(sample_sift_data, tmp_path: Path):
-    """A .sift whose stored tensor no image reads says its readings are
-    invalid rather than deriving from them; changed after it was written, it
-    also fails its integrity check."""
+    """A .sift whose stored tensor no image reads is refused with the reader's
+    message rather than summarised."""
     import json
     import zipfile
     from compression import zstd
@@ -349,9 +348,10 @@ def test_inspect_sift_with_invalid_readings(sample_sift_data, tmp_path: Path):
     result = CliRunner().invoke(main, ["inspect", str(bad)])
     assert result.exit_code != 0
     out = result.output
-    assert _row_value(out, "Image readings").startswith("invalid (")
-    assert "must be finite" in _row_value(out, "Image readings")
-    assert _row_value(out, "Integrity") == "FAILED"
+    assert (
+        "gradient_structure_tensor_xx_yy_xy must be finite with Exx and Eyy "
+        "not negative" in out
+    ), out
     assert "Axis ratio" not in out
     assert "Coherence" not in out
 

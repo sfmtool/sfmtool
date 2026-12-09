@@ -36,7 +36,8 @@ pub fn write_sift(path: &Path, data: &SiftData, zstd_level: i32) -> Result<(), S
 /// [`FeatureToolMetadata::from_json_for_write`], which refuse a key the
 /// format does not define.
 ///
-/// The `image_to_gray` check is of the object's shape: a string `formula`, an
+/// The `image_to_gray` check is of the object's shape: a string `formula` that
+/// is not empty after trimming whitespace, an
 /// optional integer `quantize_bits` from 1 to [`MAX_QUANTIZE_BITS`], and no
 /// other key. Whether the formula follows the grammar is checked by the
 /// writer that evaluates it.
@@ -64,8 +65,8 @@ pub fn validate_sift_data(data: &SiftData) -> Result<(), SiftError> {
 
 /// The rules on `feature_options.image_to_gray` and the two readings: the
 /// object is required and valid, and the readings are finite, with the
-/// sharpness, `Exx` and `Eyy` not negative. [`validate_sift_data`] and
-/// [`crate::verify_sift`] apply them.
+/// sharpness, `Exx` and `Eyy` not negative. [`validate_sift_data`], every
+/// reader and [`crate::verify_sift`] apply them.
 pub(crate) fn check_content(
     feature_tool_metadata: &FeatureToolMetadata,
     metadata: &SiftMetadata,

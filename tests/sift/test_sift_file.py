@@ -802,3 +802,77 @@ def test_version_2_readings_round_trip_exactly(sample_sift_data, tmp_path):
             "quantize_bits": 8,
         }
     assert verify_sift(path) == (True, [])
+
+
+def _rewrite_sift_entry(path, name, change):
+    """Rewrite the entry ``name`` of the `.sift` file at ``path`` as
+    ``change`` returns it from the decompressed bytes, keeping the stored
+    content hashes as they are."""
+    import zipfile
+    from compression import zstd
+
+    with zipfile.ZipFile(path) as source:
+        entries = {entry: source.read(entry) for entry in source.namelist()}
+    entries[name] = zstd.compress(change(zstd.decompress(entries[name])))
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as out:
+        for entry, raw in entries.items():
+            out.writestr(entry, raw)
+
+
+def _without_image_to_gray(raw):
+    tool = json.loads(raw)
+    del tool["feature_options"]["image_to_gray"]
+    return json.dumps(tool).encode()
+
+
+def _with_negative_sharpness(raw):
+    metadata = json.loads(raw)
+    metadata["sharpness"] = -0.5
+    return json.dumps(metadata).encode()
+
+
+@pytest.mark.parametrize(
+    "entry, change, message",
+    [
+        (
+            "feature_tool_metadata.json.zst",
+            _without_image_to_gray,
+            "feature_options must carry 'image_to_gray'",
+        ),
+        (
+            "metadata.json.zst",
+            _with_negative_sharpness,
+            "sharpness must be finite and not negative",
+        ),
+    ],
+)
+def test_readers_refuse_content_that_breaks_the_rules(
+    sample_sift_data, tmp_path, entry, change, message
+):
+    """Every reader raises OSError for a version 2 file with no image_to_gray
+    or a negative sharpness, as the writer refuses to write one."""
+    from sfmtool.fileio import read_sift, read_sift_metadata, read_sift_partial
+
+    path = tmp_path / "bad.sift"
+    write_sift(path, _sift_data_dict(sample_sift_data))
+    _rewrite_sift_entry(path, entry, change)
+    for read in (read_sift, read_sift_metadata, lambda p: read_sift_partial(p, 5)):
+        with pytest.raises(OSError, match=message):
+            read(path)
+    with pytest.raises(OSError, match=message):
+        SiftFile(path)
+    valid, errors = verify_sift(path)
+    assert not valid
+    assert any(message in error for error in errors), errors
+
+
+def test_verify_sift_reports_an_entry_shorter_than_its_name(sample_sift_data, tmp_path):
+    """verify_sift reports a positions entry holding one row fewer than its
+    name gives."""
+    path = tmp_path / "short.sift"
+    write_sift(path, _sift_data_dict(sample_sift_data))
+    name = "features/positions_xy.100.2.float32.zst"
+    _rewrite_sift_entry(path, name, lambda raw: raw[:-8])
+    valid, errors = verify_sift(path)
+    assert not valid
+    assert f"{name} byte length 792 != expected 800" in errors, errors
