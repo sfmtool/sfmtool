@@ -24,7 +24,7 @@ whose queries and compact array serialization hang off the
 `ClusterCovisibility` pyclass
 ([cluster-covisibility.md](../features/cluster-covisibility.md)). The
 kernels build on homography estimation ([focal-vote.md](focal-vote.md)),
-batch registration ([reconstruction-growth.md](reconstruction-growth.md)),
+batch registration ([batch-resection.md](batch-resection.md)),
 and absolute-pose refinement ([absolute-pose.md](absolute-pose.md)).
 
 ```rust

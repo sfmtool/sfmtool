@@ -15,7 +15,7 @@ Related specs: [../scene-graph.md](../scene-graph.md) (nodes, context
 menus, `Align to…` as the template for a per-node action),
 [../index-files.md](../index-files.md) (the cluster-patches file and its
 none / current / stale state),
-[../../core/geometry/reconstruction-growth.md](../../core/geometry/reconstruction-growth.md)
+[../../core/geometry/batch-resection.md](../../core/geometry/batch-resection.md)
 (`resect_images_batch`, the registration primitive whose consensus floor,
 refinement schedule and 3 px bound the finite path shares),
 [../document-model.md](../document-model.md) and

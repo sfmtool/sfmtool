@@ -22,9 +22,9 @@ Consumers in the tree:
   runs `estimate_absolute_pose` and then `refine_absolute_pose` on the
   consensus, and when that finds no large enough consensus it runs
   `refine_absolute_pose` alone from each of its initial poses. It is the
-  single-image resection behind batch registration (`resect_images_batch`)
-  and next-best-view growth
-  ([reconstruction-growth.md](reconstruction-growth.md)), and
+  single-image resection behind batch registration (`resect_images_batch`,
+  [batch-resection.md](batch-resection.md)) and next-best-view growth
+  ([grow-reconstruction.md](grow-reconstruction.md)), and
   `resect_pose` is the same code as a public function
   (§ "Resect a pose" below).
 - `repair_poses` in
@@ -255,7 +255,7 @@ What it runs:
 `inlier_fraction` is the share of **all** the supplied correspondences within
 3 px of their observation under the returned pose. A correspondence behind the
 camera or outside the camera model's domain is not an inlier. `pose_inlier_fraction`
-([reconstruction-growth.md](reconstruction-growth.md) § "Steps") computes the
+([growth-steps.md](growth-steps.md)) computes the
 same score for any pose, which is how a caller reads it again after a bundle
 adjustment has moved the pose and the points.
 

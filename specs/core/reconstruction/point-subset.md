@@ -100,7 +100,7 @@ masks name and has no use for a second value. A caller that wants the smaller
 reconstruction, as `sfm xform --select-points` does, hands the masks to
 `filter_observations_by_mask`, which also takes masks from anywhere else.
 `bundle_adjust_point_subset`
-([reconstruction-growth.md § "The adjustment step"](../geometry/reconstruction-growth.md#the-adjustment-step))
+([point-subset-adjustment.md § "The adjustment step"](../geometry/point-subset-adjustment.md#the-adjustment-step))
 is the first of those as one call: it runs this selection on a growth loop's
 observation arrays, adjusts over the rows it keeps, and scores the result.
 
