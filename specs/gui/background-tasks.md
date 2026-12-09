@@ -1137,6 +1137,10 @@ The worker builds it over a collector the GUI thread shares, so the panel reads
 what has been reported by locking that collector each frame rather than by
 receiving it. Nothing about a phase or a message crosses the channel below; the
 channel carries only the fact that something changed, and at the end the value.
+The worker runs the job under `report_photograph_reads`, so with *Detailed
+timing* on, an operation that read photographs ends with what its reads cost,
+the rows `photograph reads` and `photograph cache`
+([operation-progress.md](operation-progress.md) § "A tally is not a phase").
 
 **How much a given kernel reports is its own business**, and a kernel that
 reports nothing still works: it is one phase, named by the caller, with the

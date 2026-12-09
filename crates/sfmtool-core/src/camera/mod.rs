@@ -17,6 +17,7 @@ pub mod image;
 pub mod intrinsics;
 pub mod mipmap;
 pub mod photograph_cache;
+pub mod photograph_read_totals;
 pub mod rectification;
 pub mod refit_intrinsics;
 pub mod remap;
@@ -42,6 +43,7 @@ pub use photograph_cache::{
     PeekedPhotograph, PeekedTile, PhotographCache, PhotographCacheOptions, PhotographCacheStats,
     PhotographLayout, TileError, TryDecode, COARSEST_PUBLISHED,
 };
+pub use photograph_read_totals::{report_photograph_reads, PhotographReadTotals};
 pub use tiled_photograph::{PhotographReadError, PhotographTile, TileKey, TiledPhotograph};
 pub use viewport::Camera;
 pub use warp_map::{WarpMap, WarpMapError};

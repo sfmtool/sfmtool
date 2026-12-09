@@ -2722,7 +2722,9 @@ impl Worker {
         // the viewer holds the task -- and a node locked by an operation
         // that will never answer is the worst outcome available.
         let finished = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            job(&progress)
+            // With Detailed timing on, the job's reads of photographs are
+            // summed and reported after its own phases.
+            sfmtool_core::camera::report_photograph_reads(&progress, |progress| job(progress))
         })) {
             Ok(finished) => finished,
             Err(_) => Finished::Failed(format!("{} stopped without an answer.", operation.name)),

@@ -65,11 +65,12 @@ panel can draw the same thing while it is still going, is
 /// What a long computation tells its caller, and how it is told to stop.
 ///
 /// `Copy`: a shared reference to the sink, a shared reference to the cancel
-/// flag, the detail bit, the phase depth, and the `(offset, extent)` of the
-/// range this call owns. It borrows nothing from the `Progress` it came from,
-/// which is what lets a child outlive the expression that made it.
+/// flag, a shared reference to the tally, the detail bit, the phase depth,
+/// and the `(offset, extent)` of the range this call owns. It borrows nothing
+/// from the `Progress` it came from, which is what lets a child outlive the
+/// expression that made it.
 #[derive(Clone, Copy)]
-pub struct Progress<'a> { /* sink, cancel, detail, depth, offset, extent */ }
+pub struct Progress<'a> { /* sink, cancel, tally, detail, depth, offset, extent */ }
 
 impl Progress<'static> {
     /// Reports nothing, cancels never, detail off. What every call site that
@@ -81,11 +82,17 @@ impl<'a> Progress<'a> {
     pub fn to(sink: &'a (dyn Fn(Event<'_>) + Sync)) -> Self;
     pub fn cancelled_by(self, flag: &'a AtomicBool) -> Self;
     pub fn detailed(self, on: bool) -> Self;
-    /// The same cancel flag and nothing else: reports nothing, detail off.
-    /// What a kernel hands a nested call whose reports it does not pass on,
-    /// such as each item of a parallel loop, so that the call still stops
-    /// when the kernel is cancelled.
+    /// The same cancel flag and tally and nothing else: reports nothing,
+    /// detail off. What a kernel hands a nested call whose reports it does
+    /// not pass on, such as each item of a parallel loop, so that the call
+    /// still stops when the kernel is cancelled.
     pub fn silenced(&self) -> Progress<'a>;
+    /// The same `Progress` carrying `tally`, the sums its operation keeps of
+    /// work done too often to open a phase for each time (§ "A tally is not
+    /// a phase").
+    pub fn tallying(self, tally: &'a (dyn Any + Sync)) -> Self;
+    /// The tally of type `T` it carries, if it carries one of that type.
+    pub fn tally<T: Any>(&self) -> Option<&'a T>;
 
     /// Has the caller asked this to stop? One relaxed atomic load.
     ///
@@ -131,6 +138,15 @@ impl<'a> Progress<'a> {
     pub fn phase(&self, name: &'a str) -> Phase<'a>;
     /// The same, recorded only when detail is on; inert otherwise.
     pub fn detail_phase(&self, name: &'a str) -> Phase<'a>;
+    /// Report a phase that has already run: its `Enter`, whatever `inside`
+    /// reports one depth deeper, and its `Leave` with `took` and `note`.
+    pub fn report_phase(
+        &self,
+        name: &str,
+        took: Duration,
+        note: Option<fmt::Arguments<'_>>,
+        inside: impl FnOnce(&Progress<'a>),
+    );
 
     /// Where this stands in its operation: its depth and its range.
     pub fn position(&self) -> Position;
@@ -567,6 +583,60 @@ its several dozen call sites. The viewer's
 collector and `PhaseLog` ignore values. With nothing listening, `value` is one
 branch on a null sink; its argument is evaluated either way, so a kernel reports
 only numbers it computes anyway.
+
+### A tally is not a phase
+
+Some work is done too often to open a phase for each time: a kernel reads a
+photograph thousands of times from inside its parallel loops, and a phase for
+each read would be thousands of rows opened at one depth from every worker
+thread, which `PhaseLog` cannot hold apart (§ "The parameter"). Such work
+is summed instead, and the sums reported once.
+
+`progress.tallying(&tally)` gives a `Progress` that carries a reference to
+the sums, and every `Progress` made from it carries the same one: a phase, a
+split, a `tapped` copy and a `silenced` one, since work done under a silenced
+`Progress` is still the operation's. The code that does the work asks
+`progress.tally::<T>()` for the sums by their type and adds to them. The type
+belongs to that code, so `sfmtool-progress` knows nothing of what it holds and
+stays `std` alone. When the operation ends, whoever attached the tally reads
+it and reports the sums as phases that have already run, with
+`report_phase(name, took, note, inside)`: a collector shows them as it shows
+any phase, nested where they are reported, with the summed time in the time
+column and the counts in the note.
+
+A tally is attached only where it will be read, which is a detailed run. With
+none attached the work's test for one is a branch on a null reference: no
+clock read, no allocation, no atomic write. The cost with one attached is the
+tally's own.
+
+The alternatives each put the sums somewhere the reads cannot attribute them
+from. A count in a process global cannot say what one operation cost. A
+thread-local sees a nondeterministic part of a rayon loop (§ "Why a
+parameter"). An event per read (a `value`, say) is a call into the sink per
+read, which in the viewer's collector and the Python one is a lock every
+worker thread takes thousands of times. A second parameter beside the
+`Progress` on every function between the operation and the read is what the
+`Progress` exists to avoid.
+
+The one tally there is sums an operation's reads of photographs,
+`PhotographReadTotals`: the render entry points' reads by how each reached its
+pixels, and the photograph cache's kept tiles, tile misses and whole decodes
+([../core/camera/photograph-cache.md](../core/camera/photograph-cache.md)
+§ "What an operation's reads cost" lists the rows, their notes and their
+units). `sfmtool_core::camera::report_photograph_reads` attaches it for a
+detailed `Progress` and reports it when the operation returns: `photograph
+reads` and `photograph cache`, after the operation's own phases and at their
+depth, behind an `Info` message saying that the times are wall times summed
+over every read on every worker thread. The viewer's worker runs every
+background operation under it ([background-tasks.md](background-tasks.md)),
+so with *Detailed timing* on the Action Log shows the two rows at the foot of
+any operation that read a photograph; the Python bindings run every call
+under it ([python-progress.md](../python-progress.md)). The times are sums
+over threads, as the stage totals of Refine All Normals are
+([../core/bench/refine-normals.md](../core/bench/refine-normals.md)
+§ "Stages and progress"): with reads on every thread at once they exceed the
+operation's own time, by up to the thread count, and `Collected.phases()`
+gives each row the `start_s` at which it was sent rather than a time it ran.
 
 ### Where a message ends up
 
@@ -1216,6 +1286,13 @@ pair exists for.
   stood.
 - `LiveState` drops the count of an abandoned stage once a sibling enters, and
   keeps the greatest fraction.
+- A tally is carried by every `Progress` made from the one it was attached to
+  (a phase, a detail phase, a split, a silenced copy, a tapped copy, one put
+  back with `at`), is found only by its own type, and is absent from a
+  `Progress` it was not attached to.
+- `report_phase` sends an `Enter` and a `Leave` at the reporting depth with the
+  time and the note it was given, and what is reported inside one depth
+  deeper; with no sink it sends nothing and does not call `inside`.
 
 `crates/sfm-explorer/src/scene_renderer/upload/tests.rs`, against the headless
 `noop` device:

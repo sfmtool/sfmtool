@@ -22,6 +22,8 @@ import pytest
 
 from sfmtool.bench import REFINE_NORMALS_METHODS, refine_normals
 from sfmtool.fileio import read_image_rgb, read_sfmr, verify_sfmr
+from sfmtool.patches import ImagePyramidSet
+from sfmtool.photographs import PhotographCache
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
 from tests.conftest import (
@@ -298,6 +300,91 @@ def test_the_progress_receives_the_stages_and_the_points_in_order(ground_truth, 
     assert message.text.startswith(f"{report['turned']} of 20 finite points turned")
     count = progress.collected().count()
     assert (count.done, count.total, count.unit) == (20, 20, "points")
+
+
+def test_a_detailed_run_reports_write_back_and_what_its_reads_cost(
+    ground_truth, tmp_path
+):
+    """With detail on, ``write back`` is one of the run's two stages in the
+    collected phases, the renders of the points it writes are summed under
+    it and none is reported at the top, and the run ends with what its reads
+    of the photographs cost. The value holds patch surfaces and the step is
+    the masked-plane normal, which measures them, so the write back renders
+    and reads the written points again. The photographs are read through
+    a cache: reading them decodes each one whole, and the run then reads the
+    tiles the cache kept and decodes nothing. Without detail a run reports
+    none of it, and writes the same value."""
+    surfaced = ground_truth.to_patch_surfaces()
+    cache = PhotographCache()
+    reading = Progress(detailed=True)
+    pyramids = ImagePyramidSet.read(ground_truth, cache=cache, progress=reading)
+    images = len(ground_truth.image_names)
+    read = {(p.name, p.depth): p for p in reading.collected().phases()}
+    assert read["photograph cache", 0].note == f"0 tile reads, {images} whole decodes"
+    assert read["whole decodes", 1].note.startswith(f"{images} photographs, ")
+    assert ("photograph reads", 0) not in read
+
+    finite = np.flatnonzero(~np.asarray(ground_truth.point_is_at_infinity))
+    points = finite[:20].tolist()
+    events = []
+    progress = Progress(detailed=True, on_event=events.append)
+    out, _ = refine_normals(surfaced, pyramids, point_indexes=points, progress=progress)
+    phases = progress.collected().phases()
+    top = [p.name for p in phases if p.depth == 0]
+    assert top == [
+        "refine normals",
+        "write back",
+        "photograph reads",
+        "photograph cache",
+    ]
+    assert not [p.name for p in phases if p.depth == 0 and "render" in p.name]
+    rows = {}
+    path = []
+    for p in phases:
+        path = path[: p.depth] + [p.name]
+        rows["/".join(path)] = p
+    # Each render phase of the write back is one row under it, with how many
+    # times it ran.
+    renders = [
+        row
+        for path, row in rows.items()
+        if path.startswith("write back/render ") and row.depth == 1
+    ]
+    assert renders
+    assert sum(int(row.note.split(" ")[0]) for row in renders) >= 20
+    reads = rows["photograph reads"]
+    kinds = ("reused regions", "assembled regions", "tile path")
+    inside = [
+        rows[f"photograph reads/{kind}"]
+        for kind in kinds
+        if f"photograph reads/{kind}" in rows
+    ]
+    counts = [int(p.note.split(" ")[0]) for p in inside]
+    assert reads.note == f"{sum(counts)} reads"
+    assert sum(counts) > 20
+    assert reads.duration_s == pytest.approx(sum(p.duration_s for p in inside))
+    # Every tile the run read was kept from the read of the photographs.
+    kept_reads = rows["photograph cache/kept tiles"].note.split(" reads, ")[0]
+    assert rows["photograph cache"].note == f"{kept_reads} tile reads, 0 whole decodes"
+    assert int(kept_reads) > 0
+    assert "photograph cache/whole decodes" not in rows
+    assert "photograph cache/tile misses" not in rows
+    assert cache.stats()["decodes"] == images
+    said = [e.text for e in events if isinstance(e, Event.Message)]
+    assert len([t for t in said if "summed over every read" in t]) == 1
+
+    plain = Progress()
+    same, _ = refine_normals(surfaced, pyramids, point_indexes=points, progress=plain)
+    assert [p.name for p in plain.collected().phases()] == [
+        "refine normals",
+        "write back",
+    ]
+
+    def saved_hash(recon, name):
+        recon.save(str(tmp_path / name), operation="test")
+        return SfmrReconstruction.load(str(tmp_path / name)).content_xxh128
+
+    assert saved_hash(same, "plain.sfmr") == saved_hash(out, "detailed.sfmr") != ""
 
 
 class _Interrupted(Exception):

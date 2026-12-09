@@ -395,6 +395,18 @@ Python one (its sink, its cancel flag, its position and its detail), or, for
 `Phase` that is not open and `InterruptedError` for a cancelled `Progress`
 before calling anything.
 
+**What a detailed call's reads of photographs cost.** `run` runs `call`
+under `sfmtool_core::camera::report_photograph_reads`, so a binding called
+with a detailed `Progress` also reports, when its call returns, the sums of
+its reads of photographs: an `Info` message, then `photograph reads` and
+`photograph cache` as phases that have already run, at the depth of the
+`Progress` it was given and after the call's own phases. `Collected.phases()`
+lists them with the rows inside them, each with its summed time as `duration_s`,
+its counts as `note`, and as `start_s` the time it was sent
+([core/camera/photograph-cache.md](core/camera/photograph-cache.md) § "What
+an operation's reads cost" lists the rows). A call that reads no photograph
+reports neither, and a `Progress` without detail none of it.
+
 **Which calls run on a thread of their own.** Starting a thread costs time a
 short call should not pay, so `run` starts one only when the call has something
 to deliver while it runs: when the `Progress` has a handler (`on_event`, or a

@@ -14,6 +14,12 @@
 //! closed phases under the loop's own, each with its summed time and how many
 //! times it ran.
 //!
+//! The run's `write back` stage sums the same way: the calls that carry the
+//! patch surfaces and render and read the written points again report
+//! through one [`PointStages`] tap, which keeps their phases, a `render …`
+//! for each view of each point among them, and passes every other event on,
+//! and the sums are sent under `write back` ([`StageTotals::report_as`]).
+//!
 //! The times are wall time on whichever worker thread the phase ran,
 //! summed: `std` reads no per-thread CPU clock, and this crate's progress
 //! depends on `std` alone. With the points' steps running on every thread at
@@ -148,6 +154,19 @@ impl StageTotals {
     /// the steps nested it, with its summed time and a note of how many times
     /// it ran. Nothing where no step opened a phase.
     pub(super) fn report(self, progress: &Progress<'_>) {
+        let points = match *self.points.lock().unwrap_or_else(|e| e.into_inner()) {
+            1 => "1 point".to_string(),
+            n => format!("{n} points"),
+        };
+        self.report_as(
+            progress,
+            format_args!("the points' steps' wall times summed over {points}"),
+        );
+    }
+
+    /// [`Self::report`] for totals that are `what`, which the message names:
+    /// `the stages below are {what} on every worker thread, …`.
+    pub(super) fn report_as(self, progress: &Progress<'_>, what: std::fmt::Arguments<'_>) {
         let stages = self
             .stages
             .into_inner()
@@ -156,14 +175,10 @@ impl StageTotals {
         if stages.is_empty() {
             return;
         }
-        let points = match self.points.into_inner().unwrap_or_else(|e| e.into_inner()) {
-            1 => "1 point".to_string(),
-            n => format!("{n} points"),
-        };
         progress_info!(
             progress,
-            "the stages below are the points' steps' wall times summed over {points} \
-             on every worker thread, so together they can exceed the run's own time"
+            "the stages below are {what} on every worker thread, so together they can exceed \
+             the run's own time"
         );
         let roots: Vec<usize> = (0..stages.len())
             .filter(|&i| stages[i].path.len() == 1)

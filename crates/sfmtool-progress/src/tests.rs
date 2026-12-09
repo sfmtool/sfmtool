@@ -964,3 +964,94 @@ fn live_state_drops_the_count_of_an_abandoned_stage() {
     progress_status!(progress, "{}", "reading");
     assert_eq!(live.lock().unwrap().status(), Some("reading"));
 }
+
+// ---------------------------------------------------------------------------
+// The tally
+// ---------------------------------------------------------------------------
+
+/// A tally rides on every `Progress` made from the one it was attached to, a
+/// silenced one and a tapped one included, is found only by its own type, and
+/// is absent from a `Progress` it was not attached to.
+#[test]
+fn a_tally_is_carried_by_every_progress_made_from_its_own() {
+    struct Sums(AtomicUsize);
+    struct Other;
+    let sums = Sums(AtomicUsize::new(0));
+    let add = |progress: &Progress<'_>| {
+        if let Some(sums) = progress.tally::<Sums>() {
+            sums.0.fetch_add(1, Ordering::Relaxed);
+        }
+    };
+    let collector = Collector::new();
+    let sink = |event: Event<'_>| collector.push(event);
+    let plain = Progress::to(&sink);
+    let progress = plain.tallying(&sums);
+    add(&progress);
+    add(&progress.phase("phase"));
+    add(&progress.detail_phase("detail"));
+    let [first, second] = progress.split([1.0, 1.0]);
+    add(&first);
+    add(&second);
+    add(&progress.silenced());
+    add(&progress.detailed(true));
+    let tap = |_: Event<'_>| {};
+    add(&progress.tapped(&tap));
+    add(&progress.at(first.position()));
+    assert_eq!(sums.0.load(Ordering::Relaxed), 9);
+
+    assert!(progress.tally::<Other>().is_none());
+    add(&plain);
+    add(&Progress::none());
+    assert_eq!(sums.0.load(Ordering::Relaxed), 9);
+    assert!(format!("{progress:?}").contains("tallying: true"));
+    assert!(format!("{plain:?}").contains("tallying: false"));
+}
+
+/// A phase reported after it ran arrives as an enter and a leave at the
+/// reporting depth with the given time and note, with what was reported
+/// inside it one deeper; with no sink nothing is reported and `inside` is
+/// not called.
+#[test]
+fn a_phase_reported_after_it_ran_nests_what_is_reported_inside_it() {
+    let times = Mutex::new(Vec::new());
+    let collector = Collector::new();
+    let sink = |event: Event<'_>| {
+        if let Event::Leave { phase, took, .. } = event {
+            times.lock().unwrap().push((phase.to_string(), took));
+        }
+        collector.push(event);
+    };
+    let progress = Progress::to(&sink);
+    let outer = progress.phase("outer");
+    let ms = Duration::from_millis;
+    outer.report_phase(
+        "sums",
+        ms(30),
+        Some(format_args!("{} reads", 7)),
+        |inside| {
+            inside.report_phase("decode", ms(20), None, |_| {});
+            progress_info!(inside, "said inside");
+        },
+    );
+    drop(outer);
+    assert_eq!(
+        collector.events(),
+        [
+            Owned::Enter("outer".into(), 0),
+            Owned::Enter("sums".into(), 1),
+            Owned::Enter("decode".into(), 2),
+            Owned::Leave("decode".into(), 2, None),
+            Owned::Message(Level::Info, 2, "said inside".into()),
+            Owned::Leave("sums".into(), 1, Some("7 reads".into())),
+            Owned::Leave("outer".into(), 0, None),
+        ]
+    );
+    assert_eq!(
+        times.lock().unwrap()[..2],
+        [("decode".to_string(), ms(20)), ("sums".to_string(), ms(30))]
+    );
+
+    let mut called = false;
+    Progress::none().report_phase("sums", ms(1), None, |_| called = true);
+    assert!(!called);
+}

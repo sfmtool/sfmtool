@@ -10,6 +10,7 @@ use std::time::Duration;
 use pyo3::exceptions::PyInterruptedError;
 use pyo3::prelude::*;
 
+use sfmtool_core::camera::report_photograph_reads;
 use sfmtool_core::progress::{Cancelled, Event, Progress};
 
 use super::event::PyEvent;
@@ -36,6 +37,12 @@ pub(crate) enum Watch {
 /// Run `call` with the GIL released, under a Rust `Progress` built from
 /// `progress` (its sink, its cancel flag, its position and its detail), or,
 /// for `None`, under one with a cancel flag of its own.
+///
+/// Under a detailed `Progress` the call's reads of photographs are summed
+/// and reported when it returns
+/// ([`sfmtool_core::camera::report_photograph_reads`]): `photograph reads`
+/// and `photograph cache`, as phases that have already run, after a message
+/// saying what they are. A call that reads no photograph reports neither.
 ///
 /// The call runs on a scoped thread of its own when `progress` has a handler
 /// (`on_event`, or a tapped child's function) or `watch` is
@@ -74,6 +81,9 @@ pub(crate) fn run<T: Send>(
     let cancel = progress.map_or(&private, PyProgress::cancel_flag);
     let at = progress.zip(position);
     let handler = progress.and_then(PyProgress::handler);
+    // A detailed `Progress` is also told what the call's reads of photographs
+    // cost, once, when the call returns.
+    let call = |progress: &Progress<'_>| report_photograph_reads(progress, call);
     if handler.is_some() || watch == Watch::Polled {
         on_a_thread_of_its_own(py, at, cancel, handler, call)
     } else {

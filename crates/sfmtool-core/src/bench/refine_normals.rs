@@ -749,7 +749,8 @@ impl From<RefitPointsError> for RefineNormalsError {
 /// [`Progress`] that carries the run's cancel flag and reports nothing; where
 /// `progress` is detailed, the steps' phases are instead summed by stage over
 /// the points and sent under `refine normals` after the loop, as wall times
-/// summed over the worker threads.
+/// summed over the worker threads, and the phases of the renders that write
+/// the points back are summed the same way and sent under `write back`.
 ///
 /// `progress` names the stages (`refine normals`, which counts the points
 /// about every hundredth of the way, the counts never decreasing whichever
@@ -896,7 +897,18 @@ pub(super) fn refine_normals_in(
     let mut out = Arc::unwrap_or_clone(base);
     let mut points = Vec::with_capacity(refined.len());
     {
-        let _phase = p_write.phase("write back");
+        let phase = p_write.phase("write back");
+        // The calls below render and read each written point's views in
+        // parallel loops, a detail phase for each render. A detailed run
+        // sums those by stage, as it does the points' steps', and reports the
+        // sums under `write back`; every other event goes on as it is.
+        let stages = phase.is_detailed().then(PointStages::default);
+        let tap = |event: Event<'_>| match (&stages, event) {
+            (Some(stages), Event::Enter { .. } | Event::Leave { .. }) => stages.record(event),
+            _ => phase.forward(event),
+        };
+        let write_progress = phase.tapped(&tap);
+        let progress = &write_progress;
         let mut writes = Vec::new();
         let mut surfaces = Vec::new();
         let mut flattened = Vec::new();
@@ -950,6 +962,14 @@ pub(super) fn refine_normals_in(
             options.step.fit().refine.sampler,
             progress,
         )?;
+        if let Some(stages) = stages {
+            let totals = StageTotals::default();
+            totals.add(stages);
+            totals.report_as(
+                &phase,
+                format_args!("the wall times of writing the points back, summed"),
+            );
+        }
     }
     let report = RefineNormalsReport { points };
     // Only a run that measures surfaces says how many it measured, and only

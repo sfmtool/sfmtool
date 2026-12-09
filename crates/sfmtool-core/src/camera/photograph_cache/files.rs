@@ -18,8 +18,9 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, MutexGuard};
+use std::time::Instant;
 
 use super::{
     file_stamp, has_key, tile_bytes, Asked, FileStamp, GetError, Got, Inner, Kept, PeekedLayout,
@@ -30,6 +31,7 @@ use crate::camera::mipmap::{
     mipmap_location, ExpectedMipLevel, MipLevelFile, MipLevelRecord, MipmapLocation, MipmapSource,
     OriginalRegions, PyramidLayout,
 };
+use crate::camera::photograph_read_totals::{Decoded, PhotographReadTotals};
 use crate::camera::tiled_photograph::{cut_level, tile_from_region, PhotographTile, TileKey};
 use crate::progress::{Cancelled, Progress};
 
@@ -285,11 +287,13 @@ fn every_key(layout: &PyramidLayout) -> Vec<TileKey> {
 /// The photograph tile `key` of `layout`, with its border, decoded from
 /// `source`, the file of its level: the tile's core and the border pixels
 /// inside the level, decoded together, and the edge pixel repeated at the
-/// level's edge.
+/// level's edge. The decode and the cutting are timed into `totals`, a
+/// detailed run's.
 fn tile_of(
     source: &LevelSource,
     layout: &PyramidLayout,
     key: TileKey,
+    totals: Option<&PhotographReadTotals>,
 ) -> Result<PhotographTile, String> {
     let ts = layout.tile_size();
     let (w, h) = layout.level_size(usize::from(key.level));
@@ -300,21 +304,37 @@ fn tile_of(
         (core[0] + size[0] + 1).min(w),
         (core[1] + size[1] + 1).min(h),
     );
+    let started = totals.map(|_| Instant::now());
     let region = source.decode_region(x0, y0, x1, y1)?;
-    Ok(tile_from_region(layout, key, &region, [x0, y0]))
+    let decoded = totals.zip(started).map(|(totals, started)| {
+        totals.region_decodes.add(started);
+        Instant::now()
+    });
+    let tile = tile_from_region(layout, key, &region, [x0, y0]);
+    if let Some((totals, decoded)) = totals.zip(decoded) {
+        totals.tile_cuts.add(decoded);
+    }
+    Ok(tile)
 }
 
 /// Every tile of level `K` of `layout` and of the levels below it, cut from a
 /// decode of `file`, level `K`'s mip level file, and the levels box-filtered
 /// from it, as [`ImageU8::downsample_2x`] makes them: the coarse tiles a slot
 /// reading its files keeps, and the ones a build publishes. `None` when the
-/// file does not decode to level `K`'s size.
+/// file does not decode to level `K`'s size. The decode and the cutting are
+/// timed into `totals`, a detailed run's, when a read asked for them.
 pub(super) fn cut_coarse(
     layout: &PyramidLayout,
     file: &MipLevelFile,
+    totals: Option<&PhotographReadTotals>,
 ) -> Option<HashMap<TileKey, Arc<PhotographTile>>> {
     let k = layout.stored_levels();
+    let started = totals.map(|_| Instant::now());
     let mut level = file.decode().ok()?;
+    let decoded = totals.zip(started).map(|(totals, started)| {
+        totals.region_decodes.add(started);
+        Instant::now()
+    });
     if (level.width(), level.height()) != layout.level_size(k) {
         return None;
     }
@@ -324,6 +344,9 @@ pub(super) fn cut_coarse(
         if l + 1 < layout.levels() {
             level = level.downsample_2x();
         }
+    }
+    if let Some((totals, decoded)) = totals.zip(decoded) {
+        totals.tile_cuts.add(decoded);
     }
     Some(tiles)
 }
@@ -646,6 +669,9 @@ impl PhotographCache {
         let changed = || Failure::Changed(path.to_path_buf());
         let files = slot.lock().tier.files().cloned().ok_or_else(changed)?;
         let layout = &files.layout;
+        // The operation's totals, for a detailed run: `None` otherwise, and
+        // then no clock is read.
+        let totals = PhotographReadTotals::start(progress);
         let keys: Vec<TileKey> = match asked {
             Asked::Photograph => {
                 self.shared.hits.fetch_add(1, Ordering::Relaxed);
@@ -691,6 +717,9 @@ impl PhotographCache {
         missing.dedup();
         if missing.is_empty() {
             self.shared.hits.fetch_add(1, Ordering::Relaxed);
+            if let Some((totals, started)) = totals {
+                totals.kept_read(started, keys.len());
+            }
         } else {
             self.shared.misses.fetch_add(1, Ordering::Relaxed);
             let decoded = self.decode_missing(path, slot, &files, &missing, may_build, progress);
@@ -709,6 +738,11 @@ impl PhotographCache {
             };
             if !self.keep_tiles(path, slot, &files, &made, &keys) {
                 return Err(changed());
+            }
+            if let Some((totals, started)) = totals {
+                totals.misses.add(started);
+                let bytes: u64 = made.values().map(|tile| tile_bytes(tile)).sum();
+                totals.miss_bytes.fetch_add(bytes, Ordering::Relaxed);
             }
             found.extend(made);
         }
@@ -737,9 +771,21 @@ impl PhotographCache {
         progress: &Progress<'_>,
     ) -> Result<HashMap<TileKey, Arc<PhotographTile>>, Failure> {
         let mut made = HashMap::new();
+        let totals = progress.tally::<PhotographReadTotals>();
+        let count = |what: Decoded, decoded: &AtomicU64| {
+            if let Some(totals) = totals {
+                decoded.fetch_add(1, Ordering::Relaxed);
+                if totals.seen_before(path, what) {
+                    totals.decoded_again.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        };
         if missing.iter().any(|&key| files.is_coarse(key)) {
             progress.check_cancel()?;
             made = self.coarse_tiles(path, slot, files, may_build, progress)?;
+            if let Some(totals) = totals {
+                count(Decoded::CoarseLevel, &totals.coarse_levels_decoded);
+            }
         }
         let mut level = None;
         let mut source = None;
@@ -753,8 +799,11 @@ impl PhotographCache {
             let Some(source) = &source else {
                 continue;
             };
-            let tile = tile_of(source, &files.layout, key)
+            let tile = tile_of(source, &files.layout, key, totals)
                 .map_err(|_| Failure::Changed(files.file_of(path, usize::from(key.level))))?;
+            if let Some(totals) = totals {
+                count(Decoded::Tile(key), &totals.tiles_decoded);
+            }
             made.insert(key, Arc::new(tile));
         }
         Ok(made)
@@ -845,6 +894,7 @@ impl PhotographCache {
         }
         let file = files.file_of(path, level);
         let changed = || Failure::Changed(file.clone());
+        let totals = PhotographReadTotals::start(progress);
         let source = if level == 0 && files.region_readable {
             let bytes = std::fs::read(path).map_err(|_| changed())?;
             if file_stamp(path) != slot.stamp {
@@ -870,6 +920,15 @@ impl PhotographCache {
             LevelSource::Mip(opened)
         };
         let source = Arc::new(source);
+        if let Some((totals, started)) = totals {
+            totals.files.add(started);
+            totals
+                .file_bytes
+                .fetch_add(source.held_bytes(), Ordering::Relaxed);
+            if totals.seen_before(path, Decoded::File(level)) {
+                totals.files_again.fetch_add(1, Ordering::Relaxed);
+            }
+        }
         self.keep_file(path, slot, files, level, &source);
         Ok(source)
     }
@@ -926,7 +985,7 @@ impl PhotographCache {
         let LevelSource::Mip(file) = &*source else {
             return Err(changed());
         };
-        cut_coarse(&files.layout, file).ok_or_else(changed)
+        cut_coarse(&files.layout, file, progress.tally()).ok_or_else(changed)
     }
 
     /// Mark `slot`'s mipmap not current, a read having found `file`, a file
