@@ -40,9 +40,10 @@ weight their rays by.
   seoul_bull files are the same 17 photographs. The older one, whose camera
   is a `SIMPLE_RADIAL` with no per-image adjustment, reads 0.218 px, two and
   a half times the newer one's 0.086: the difference is the lens and pose
-  error of the older solve, not the photographs. A bar read from the file would be loosest for the file
-  whose surfaces disagree most, so the value is an option the caller states,
-  and the default is not derived from the reconstruction.
+  error of the older solve, not the photographs. A bar read from the file
+  would be loosest for the file whose surfaces disagree most, so the value
+  is an option the caller states, and the default is not derived from the
+  reconstruction.
 
 The rule that would replace the constant is one a solve's pose error does
 not inflate; none is known.
@@ -107,8 +108,8 @@ texels on each side:
   list sorted by `worst_abs_z` worth reading: 28 of the 930 are over
   `|z| = 3` on a side. The worst is between points 124 and 125, 2.7 px from
   both on the side their normals point away from (`z` −19.0 and −18.6), which
-  points at the fill-in and not at a neighbour; the next is between 1110 and 1112, 1.5 px from one and 1.0 px from the
-  other.
+  points at the fill-in and not at a neighbour; the next is between 1110 and
+  1112, 1.5 px from one and 1.0 px from the other.
 
 ### Time
 
@@ -142,6 +143,7 @@ returned.
 filled pairs is a site again. A second run is not empty, though. Its new
 fill-ins are mostly between a patch and the fill-in beside it, pairs that are
 `min_separation` apart or a little more, and 60 of its 61 drops are sites
-the first run had dropped already. The spec's § "A second run" states this as the operation's behaviour, and whether a run should
-repeat itself until it adds nothing is left to its callers
+the first run had dropped already. The spec's § "A second run" states this
+as the operation's behaviour, and whether a run should repeat itself until
+it adds nothing is left to its callers
 ([`../../drafts/fill-surface-gaps-amendment.md`](../../drafts/fill-surface-gaps-amendment.md)).

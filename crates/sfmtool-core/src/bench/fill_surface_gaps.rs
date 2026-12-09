@@ -711,9 +711,10 @@ impl From<RefitPointsError> for FillSurfaceGapsError {
 /// images that observe both. It starts as one pixel seed per image at the
 /// projection of that place, its reference the image whose line of sight is
 /// nearest the mean viewing direction of those images, is triangulated and
-/// framed at that mean viewing direction ([`set_stage`]), and is then measured from the photographs as a
-/// track made on the bench by hand: the fit that step runs, the bars judging
-/// every observation, the geometry search for more images
+/// framed at that mean viewing direction ([`set_stage`]), and is then
+/// measured from the photographs as a track made on the bench by hand: the
+/// fit that step runs, the bars judging every observation, the geometry
+/// search for more images
 /// ([`search_geometry`]), the masked-plane normal, which measures its patch
 /// surface ([`masked_plane_normal`]), and the fit again until the centre
 /// settles ([`fit`]). Nothing of a neighbour's frame, normal, surface,
