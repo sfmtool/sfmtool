@@ -92,3 +92,21 @@ def test_xform_through_the_photograph_cache_writes_the_file_the_arrays_gave(
     assert "Photographs: 0 whole decodes" in from_arrays.output
 
     assert _entries(tmp_path / "cache.sfmr") == _entries(tmp_path / "arrays.sfmr")
+
+
+def test_xform_reads_out_of_core_photographs_from_their_mipmaps(
+    seoul_bull_out_of_core: Path,
+):
+    """Photographs over 1536 px in a workspace are out of core: the run makes
+    each one's mipmap once, for its first step that reads photographs, every
+    step reads it, and none is decoded whole. The workspace's 17 photographs
+    are enlarged to 1080 x 1920 for it."""
+    src = _subset(seoul_bull_out_of_core)
+    out = seoul_bull_out_of_core.parent / "out-of-core.sfmr"
+
+    result = CliRunner().invoke(main, ["xform", str(src), str(out), *_STEPS])
+
+    assert result.exit_code == 0, result.output
+    assert "Photographs: 0 whole decodes, 17 mipmaps made" in result.output
+    assert "The cache decoded" not in result.output
+    assert SfmrReconstruction.load(out).patch_bitmaps is not None

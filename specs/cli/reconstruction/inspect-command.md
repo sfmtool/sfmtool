@@ -517,7 +517,9 @@ sfm inspect --strips sfmr/solve_001.sfmr 0-9 pt3d_220747a8_96414 -o strips.png
   — the photographs read through the run's cache: every one for a
   `sift_files` reconstruction and only those its listed points are seen in
   for an `embedded_patches` one, each montage in core the one whole decoded
-  arrays render, byte for byte; and the same for `compare --strips`, both
+  arrays render, byte for byte, and, with the photographs enlarged to 1080 x
+  1920 so they are out of core, every mipmap made and no photograph decoded
+  whole; and the same for `compare --strips`, both
   reconstructions reading through the one cache, and the line counting the
   whole decodes of both workspaces' photographs when they are in two
   workspaces.

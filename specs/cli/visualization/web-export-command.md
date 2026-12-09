@@ -483,4 +483,8 @@ a tenth of the download (0.2 MB compressed against 1.6 MB).
   against the files written and the `.sfmr`, page sizes, the non-empty
   directory refusal and `--overwrite`, leaving out atlases, the start image,
   the single-file page and its 16 MB refusal, a `RuntimeError` from
-  `write_web_export` reported as the command's failure.
+  `write_web_export` reported as the command's failure, and, with the
+  photographs of a copy of the workspace enlarged to 1080 x 1920 so they are
+  out of core, the mipmaps the export makes counted in the cache passed to
+  `write_web_export`, nothing decoded whole, and `ImagePyramidSet.read`
+  through that cache making none.

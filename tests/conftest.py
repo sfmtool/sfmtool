@@ -1040,6 +1040,204 @@ def seoul_bull_workspace(seoul_bull_workspace_once: Path, tmp_path_factory) -> P
     return workspace_dir / seoul_bull_workspace_once.name
 
 
+# The factor the out-of-core fixtures enlarge the Seoul bull's 270 x 480
+# photographs by: 1080 x 1920, over the 1536 px side above which a photograph
+# in a workspace is read from its mipmap.
+OUT_OF_CORE_SCALE = 4
+
+
+def _scaled_cameras(cameras, factor: int) -> list:
+    """``cameras`` for photographs ``factor`` times larger: the size, the
+    focal lengths and the principal point scaled, every other parameter (the
+    distortion, which works on normalized coordinates) kept."""
+    from sfmtool.geometry import CameraIntrinsics
+
+    scaled = []
+    for camera in cameras:
+        d = camera.to_dict()
+        d["width"] *= factor
+        d["height"] *= factor
+        d["parameters"] = {
+            k: v * factor if k.startswith(("focal_length", "principal_point")) else v
+            for k, v in d["parameters"].items()
+        }
+        scaled.append(CameraIntrinsics.from_dict(d))
+    return scaled
+
+
+def _enlarge_photograph(path: Path, factor: int) -> None:
+    """Rewrite the photograph at ``path`` ``factor`` times larger on each
+    side, bilinearly."""
+    import cv2
+
+    image = cv2.imread(str(path))
+    height, width = image.shape[:2]
+    enlarged = cv2.resize(
+        image, (width * factor, height * factor), interpolation=cv2.INTER_LINEAR
+    )
+    cv2.imwrite(str(path), enlarged)
+
+
+def enlarge_embedded_reconstruction(sfmr_path: Path, factor: int) -> Path:
+    """Enlarge, in place, the photographs of the ``embedded_patches``
+    reconstruction at ``sfmr_path`` by ``factor``, and rewrite the file for
+    them: its cameras, its keypoints and its photographs' hashes. Its points
+    and patches, in world space, are unchanged."""
+    from sfmtool.reconstruction import SfmrReconstruction
+    from sfmtool.sift.file import xxh128_of_file
+
+    recon = SfmrReconstruction.load(sfmr_path)
+    paths = [Path(recon.workspace_dir) / name for name in recon.image_names]
+    for path in paths:
+        _enlarge_photograph(path, factor)
+    recon.clone_with_changes(
+        cameras=_scaled_cameras(recon.cameras, factor),
+        keypoints_xy=np.asarray(recon.keypoints_xy, dtype=np.float32) * factor,
+        image_file_hashes=[bytes.fromhex(xxh128_of_file(p)) for p in paths],
+    ).save(str(sfmr_path), operation="enlarge photographs")
+    return sfmr_path
+
+
+def enlarge_sift_workspace(sfmr_path: Path, factor: int) -> Path:
+    """Enlarge, in place, the photographs of the ``sift_files`` reconstruction
+    at ``sfmr_path``, a :func:`seoul_bull_workspace_once` copy, by ``factor``,
+    and rewrite what records them for the larger photographs: each ``.sift``
+    file (its keypoints, affine shapes, size, hash and readings), the
+    clusters ``.matches`` under ``matches/`` (its members' positions and
+    affine shapes, image sizes and ``.sift`` hashes), and the ``.sfmr`` (its
+    cameras, keypoints, ``.sift`` hashes and readings). Each feature keeps its
+    descriptor and its place, so every track stays the same."""
+    from sfmtool.fileio import (
+        SiftFile,
+        read_image_rgb,
+        read_matches,
+        read_sift,
+        write_matches,
+        write_sift,
+    )
+    from sfmtool.reconstruction import SfmrReconstruction
+    from sfmtool.sift import image_readings_from_rgb
+    from sfmtool.sift.file import xxh128_of_file
+    from sfmtool.workspace import recorded_image_to_gray
+
+    workspace_dir = sfmr_path.parent
+    recon = SfmrReconstruction.load(sfmr_path)
+    config = json.loads((workspace_dir / ".sfm-workspace.json").read_text())
+    image_to_gray = recorded_image_to_gray(
+        config["feature_tool"], config["feature_options"]
+    )
+    sift_hashes = {}
+    sharpness = []
+    tensors = []
+    for name in recon.image_names:
+        path = workspace_dir / name
+        _enlarge_photograph(path, factor)
+        readings = image_readings_from_rgb(read_image_rgb(path), image_to_gray)
+        sharpness.append(readings.sharpness)
+        tensors.append(list(readings.gradient_structure_tensor_xx_yy_xy))
+        sift_path = path.parent / config["feature_prefix_dir"] / (path.name + ".sift")
+        sift = read_sift(sift_path)
+        metadata = dict(sift["metadata"])
+        metadata.update(
+            image_file_xxh128=xxh128_of_file(path),
+            image_file_size=path.stat().st_size,
+            image_width=metadata["image_width"] * factor,
+            image_height=metadata["image_height"] * factor,
+            sharpness=readings.sharpness,
+            gradient_structure_tensor_xx_yy_xy=list(
+                readings.gradient_structure_tensor_xx_yy_xy
+            ),
+        )
+        write_sift(
+            sift_path,
+            {
+                "feature_tool_metadata": sift["feature_tool_metadata"],
+                "metadata": metadata,
+                "positions_xy": sift["positions_xy"] * factor,
+                "affine_shapes": sift["affine_shapes"] * factor,
+                "descriptors": sift["descriptors"],
+                "thumbnail_y_x_rgb": sift["thumbnail_y_x_rgb"],
+            },
+        )
+        with SiftFile(sift_path) as reader:
+            sift_hashes[name] = bytes.fromhex(reader.content_hash["content_xxh128"])
+
+    for matches_path in (workspace_dir / "matches").glob("*.matches"):
+        matches = read_matches(matches_path)
+        by_name = {Path(name).name: sift_hashes[name] for name in recon.image_names}
+        matches["sift_content_hashes"] = [
+            by_name[Path(name).name] for name in matches["image_names"]
+        ]
+        matches["image_dims"] = matches["image_dims"] * factor
+        matches["member_positions"] = matches["member_positions"] * factor
+        matches["member_affine_shapes"] = matches["member_affine_shapes"] * factor
+        write_matches(matches_path, matches)
+
+    recon.clone_with_changes(
+        cameras=_scaled_cameras(recon.cameras, factor),
+        keypoints_xy=np.asarray(recon.keypoints_xy, dtype=np.float32) * factor,
+        sift_content_hashes=[sift_hashes[name] for name in recon.image_names],
+        image_to_gray=image_to_gray.to_dict(),
+        sharpness=np.asarray(sharpness, dtype=np.float32),
+        gradient_structure_tensors_xx_yy_xy=np.asarray(tensors, dtype=np.float32),
+    ).save(str(sfmr_path), operation="enlarge photographs")
+    return sfmr_path
+
+
+@pytest.fixture(scope="session")
+def seoul_bull_out_of_core_once(
+    seoul_bull_workspace_once: Path, tmp_path_factory
+) -> Path:
+    """Session-scoped: :func:`seoul_bull_workspace_once` with its photographs
+    enlarged to 1080 x 1920 (:func:`enlarge_sift_workspace`), so every one is
+    out of core. Returns its ``seoul_bull.sfmr``."""
+    workspace_dir = tmp_path_factory.mktemp("seoul_bull_out_of_core")
+    shutil.copytree(seoul_bull_workspace_once.parent, workspace_dir, dirs_exist_ok=True)
+    return enlarge_sift_workspace(
+        workspace_dir / seoul_bull_workspace_once.name, OUT_OF_CORE_SCALE
+    )
+
+
+@pytest.fixture
+def seoul_bull_out_of_core(seoul_bull_out_of_core_once: Path, tmp_path_factory) -> Path:
+    """Per-test copy of :func:`seoul_bull_out_of_core_once`'s whole workspace,
+    which has no mipmap made yet."""
+    workspace_dir = tmp_path_factory.mktemp("seoul_bull_out_of_core")
+    shutil.copytree(
+        seoul_bull_out_of_core_once.parent, workspace_dir, dirs_exist_ok=True
+    )
+    return workspace_dir / seoul_bull_out_of_core_once.name
+
+
+@pytest.fixture(scope="session")
+def seoul_bull_ground_truth_out_of_core_once(tmp_path_factory) -> Path:
+    """Session-scoped: the checked-in seoul_bull ground truth with its
+    photographs enlarged to 1080 x 1920 (:func:`enlarge_embedded_reconstruction`),
+    so every one is out of core."""
+    workspace_dir = tmp_path_factory.mktemp("seoul_bull_ground_truth_out_of_core")
+    shutil.copy(SEOUL_BULL_GROUND_TRUTH, workspace_dir / SEOUL_BULL_GROUND_TRUTH.name)
+    shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", workspace_dir)
+    for image in SEOUL_BULL_DIR.glob("seoul_bull_sculpture_*.jpg"):
+        shutil.copy(image, workspace_dir / image.name)
+    return enlarge_embedded_reconstruction(
+        workspace_dir / SEOUL_BULL_GROUND_TRUTH.name, OUT_OF_CORE_SCALE
+    )
+
+
+@pytest.fixture
+def seoul_bull_ground_truth_out_of_core(
+    seoul_bull_ground_truth_out_of_core_once: Path, tmp_path_factory
+) -> Path:
+    """Per-test copy of :func:`seoul_bull_ground_truth_out_of_core_once`."""
+    workspace_dir = tmp_path_factory.mktemp("seoul_bull_ground_truth_out_of_core")
+    shutil.copytree(
+        seoul_bull_ground_truth_out_of_core_once.parent,
+        workspace_dir,
+        dirs_exist_ok=True,
+    )
+    return workspace_dir / seoul_bull_ground_truth_out_of_core_once.name
+
+
 @pytest.fixture
 def seoul_bull_sfmr_only(seoul_bull_workspace_once: Path, tmp_path_factory) -> Path:
     """Per-test copy of *only* :func:`seoul_bull_workspace_once`'s ``.sfmr``.

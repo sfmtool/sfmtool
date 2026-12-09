@@ -174,3 +174,19 @@ def test_compare_strips_say_when_they_decode_photographs_again(
 
     assert "--strips: The cache decoded 34 photographs whole" in output
     assert "a tile at a time" not in output
+
+
+def test_inspect_strips_read_out_of_core_photographs_from_their_mipmaps(
+    seoul_bull_out_of_core, tmp_path
+):
+    """Photographs over 1536 px in a workspace are out of core: the strips
+    make each one's mipmap and read it, decoding none whole. The workspace's
+    17 photographs are enlarged to 1080 x 1920 for it."""
+    out = tmp_path / "strips.png"
+
+    output = _invoke(
+        ["inspect", "--strips", str(seoul_bull_out_of_core), "0", "-o", str(out)]
+    )
+
+    assert "--strips: Photographs: 0 whole decodes, 17 mipmaps made" in output
+    assert out.is_file()

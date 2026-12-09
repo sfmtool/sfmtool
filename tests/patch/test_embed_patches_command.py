@@ -685,3 +685,21 @@ def test_embed_patches_self_similarity_cull_drops_flat_and_edge_points():
     for bar in (0.0, 3.0):
         kept, culled = ep._cull_by_zncc_self_similarity_radius(bitmaps, locs, bar)
         assert len(kept) == 4 and culled == 0, bar
+
+
+def test_embed_patches_reads_out_of_core_photographs_from_their_mipmaps(
+    monkeypatch, seoul_bull_out_of_core
+):
+    """Photographs over 1536 px in a workspace are out of core: the command
+    makes each one's mipmap once and reads it in every kernel call, decoding
+    none whole. The workspace's 17 photographs are enlarged to 1080 x 1920
+    for it."""
+    src = _subset_at_resolution_12(monkeypatch, seoul_bull_out_of_core)
+    out = seoul_bull_out_of_core.parent / "out-of-core.sfmr"
+
+    result = CliRunner().invoke(main, ["embed-patches", str(src), str(out)])
+
+    assert result.exit_code == 0, result.output
+    assert "Photographs: 0 whole decodes, 17 mipmaps made" in result.output
+    assert "The cache decoded" not in result.output
+    assert SfmrReconstruction.load(out).patch_bitmaps is not None
