@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The canonical member order and the admission rank.
+//! The canonical member order and the member-count rank.
 
 use super::*;
 
@@ -174,7 +174,7 @@ fn canonical_order_of_small_and_empty_inputs() {
     let empty = order_data(&[0], &[], &[]);
     assert_eq!(order_of(&empty), Vec::<u32>::new());
     assert_eq!(
-        empty.cluster_admission_rank().unwrap().to_vec(),
+        empty.cluster_member_count_rank().unwrap().to_vec(),
         Vec::<u32>::new()
     );
 
@@ -187,13 +187,13 @@ fn canonical_order_of_small_and_empty_inputs() {
     );
     assert_eq!(order_of(&data), vec![0, 1, 2]);
     assert_eq!(
-        data.cluster_admission_rank().unwrap().to_vec(),
+        data.cluster_member_count_rank().unwrap().to_vec(),
         vec![1, 2, 0]
     );
 }
 
 #[test]
-fn admission_rank_orders_by_member_count_then_cluster_index() {
+fn member_count_rank_orders_by_member_count_then_cluster_index() {
     // Member counts 2, 4, 2, 3, 4.
     let members = vec![(0, 0.0, 0.0); 15];
     let data = order_data(
@@ -202,13 +202,13 @@ fn admission_rank_orders_by_member_count_then_cluster_index() {
         &[CLUSTER_REFERENCE_UNREFINABLE; 5],
     );
     assert_eq!(
-        data.cluster_admission_rank().unwrap().to_vec(),
+        data.cluster_member_count_rank().unwrap().to_vec(),
         vec![3, 0, 4, 2, 1]
     );
     // The fixture's counts are 4, 2, 3, 3.
     assert_eq!(
         make_select_test_data()
-            .cluster_admission_rank()
+            .cluster_member_count_rank()
             .unwrap()
             .to_vec(),
         vec![0, 3, 1, 2]
@@ -229,10 +229,10 @@ fn orders_refuse_malformed_input() {
         assert!(err.contains(order_message), "{err}");
         match rank_message {
             Some(message) => {
-                let err = data.cluster_admission_rank().unwrap_err().to_string();
+                let err = data.cluster_member_count_rank().unwrap_err().to_string();
                 assert!(err.contains(message), "{err}");
             }
-            None => assert_eq!(data.cluster_admission_rank().unwrap().len(), 2),
+            None => assert_eq!(data.cluster_member_count_rank().unwrap().len(), 2),
         }
     };
 
@@ -240,7 +240,7 @@ fn orders_refuse_malformed_input() {
     expect(
         &pairwise,
         "canonical_member_order requires the cluster backbone",
-        Some("cluster_admission_rank requires the cluster backbone"),
+        Some("cluster_member_count_rank requires the cluster backbone"),
     );
 
     let with_starts = |starts: Vec<u32>| {

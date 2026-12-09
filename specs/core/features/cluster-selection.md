@@ -6,8 +6,8 @@ that pass a predicate on member status, image name, source cluster id and the
 number of distinct images a cluster spans. Consumers use it to get a smaller,
 self-contained working set, such as the clusters seen in a chosen group of
 images, without changing the source file. It is a filter: nothing is
-reordered or ranked. The two orders a consumer reads a selection in, the
-canonical member order and the admission rank, are accessors on the result
+reordered or ranked. Two orderings of a selection, the canonical member
+order and the member-count rank, are accessors on the result
 ([Orders](#orders)).
 
 The output is an ordinary `.matches` file whose file-level contract —
@@ -134,7 +134,8 @@ otherwise re-implement:
 ## Orders
 
 A selection keeps the order its source lists clusters and members in. Two
-accessors give the orders a consumer reads it in instead. Both are computed
+accessors give orderings that depend only on its content: a permutation of
+the members, and each cluster's rank by member count. Both are computed
 from the arrays the handle holds, change nothing the handle stores, and are
 available on any cluster-backbone `MatchesData`, a selection or a file as
 read.
@@ -142,12 +143,12 @@ read.
 ```rust
 impl MatchesData {
     pub fn canonical_member_order(&self) -> Result<Array1<u32>, MatchesError>;
-    pub fn cluster_admission_rank(&self) -> Result<Array1<u32>, MatchesError>;
+    pub fn cluster_member_count_rank(&self) -> Result<Array1<u32>, MatchesError>;
 }
 ```
 
 Python reaches them as `MatchesFile.canonical_member_order()` and
-`MatchesFile.cluster_admission_rank()`, which return `int64` arrays and raise
+`MatchesFile.cluster_member_count_rank()`, which return `int64` arrays and raise
 `ValueError` where the Rust returns an error.
 
 ```python
@@ -155,7 +156,7 @@ selection = MatchesFile(path).select_clusters(min_span=2)
 order = selection.canonical_member_order()
 images = selection.member_images[order]
 positions = selection.member_positions()[order]
-rank = selection.cluster_admission_rank()
+rank = selection.cluster_member_count_rank()
 ```
 
 ### Canonical member order
@@ -199,13 +200,14 @@ whichever cluster holds that member. A valid file names a member of the
 entry's own cluster, so the two readings differ only on arrays built in memory
 that no writer accepts.
 
-### Admission rank
+### Member-count rank
 
-`cluster_admission_rank` returns one rank per cluster: the cluster's place,
+`cluster_member_count_rank` returns one rank per cluster: the cluster's place,
 from 0, when the clusters are ordered by member count, largest first, with
 the lower cluster index first among clusters of equal count. A consumer with
-a budget of `N` clusters keeps those whose rank is below `N`, and one that
-truncates rows sorts them by their cluster's rank.
+a budget of `N` clusters takes clusters in this order: it keeps those whose
+rank is below `N`, and one that truncates rows sorts them by their cluster's
+rank.
 
 The rank reads the member count, not the number of distinct images. In a
 selection of `reference` and `kept` members of a cluster-patches file the two
@@ -220,7 +222,7 @@ The operation fails on a pairs-backbone source, on `min_span < 2`, on a
 `restrict_images` name absent from the source's image table, and on a
 `restrict_cluster_ids` id outside the source's cluster range.
 
-`canonical_member_order` and `cluster_admission_rank` fail on a
+`canonical_member_order` and `cluster_member_count_rank` fail on a
 pairs-backbone source and on `cluster_starts` that is not an offset array over
 the members; `canonical_member_order` also fails on a cluster backbone with no
 member positions.

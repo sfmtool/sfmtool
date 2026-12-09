@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""`MatchesFile.canonical_member_order` and `cluster_admission_rank` against
+"""`MatchesFile.canonical_member_order` and `cluster_member_count_rank` against
 the numpy rules they replace, on the cluster files of the seoul_bull
 workspace."""
 
@@ -35,8 +35,8 @@ def _reference_member_order(
     return np.lexsort((pos[:, 1], pos[:, 0], img, not_ref, cl))
 
 
-def _reference_admission_rank(cluster_starts):
-    """The numpy rule `cluster_admission_rank` reproduces: member count
+def _reference_member_count_rank(cluster_starts):
+    """The numpy rule `cluster_member_count_rank` reproduces: member count
     descending, cluster index ascending among equal counts."""
     sizes = np.diff(np.asarray(cluster_starts, dtype=np.int64))
     n = len(sizes)
@@ -64,8 +64,8 @@ def _assert_equals_reference(handle: MatchesFile) -> np.ndarray:
     assert order.dtype == expected_order.dtype == np.int64
     npt.assert_array_equal(order, expected_order)
 
-    expected_rank = _reference_admission_rank(handle.cluster_starts)
-    rank = handle.cluster_admission_rank()
+    expected_rank = _reference_member_count_rank(handle.cluster_starts)
+    rank = handle.cluster_member_count_rank()
     assert rank.dtype == expected_rank.dtype == np.int64
     npt.assert_array_equal(rank, expected_rank)
     return order
@@ -112,7 +112,7 @@ def test_orders_equal_the_numpy_rules_on_cluster_patches(cluster_patches_path):
     starts = np.asarray(selection.cluster_starts)[:-1]
     npt.assert_array_equal(order[starts], selection.reference_members)
     assert (order != np.arange(len(order))).any()
-    rank = selection.cluster_admission_rank()
+    rank = selection.cluster_member_count_rank()
     npt.assert_array_equal(np.sort(rank), np.arange(selection.cluster_count))
     assert (rank != np.arange(len(rank))).any()
 
@@ -220,7 +220,7 @@ def test_canonical_rows_do_not_depend_on_file_member_order(
         npt.assert_array_equal(read(original)[order_a], read(shuffled)[order_b])
     npt.assert_array_equal(original.cluster_starts, shuffled.cluster_starts)
     npt.assert_array_equal(
-        original.cluster_admission_rank(), shuffled.cluster_admission_rank()
+        original.cluster_member_count_rank(), shuffled.cluster_member_count_rank()
     )
 
 
@@ -266,5 +266,7 @@ def test_orders_reject_a_pairwise_file(tmp_path):
     mf = MatchesFile(path)
     with pytest.raises(ValueError, match="canonical_member_order requires the cluster"):
         mf.canonical_member_order()
-    with pytest.raises(ValueError, match="cluster_admission_rank requires the cluster"):
-        mf.cluster_admission_rank()
+    with pytest.raises(
+        ValueError, match="cluster_member_count_rank requires the cluster"
+    ):
+        mf.cluster_member_count_rank()

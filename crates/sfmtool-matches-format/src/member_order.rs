@@ -1,11 +1,10 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Two orders a consumer of a cluster file reads its clusters in, computed
-//! from the file's content: the canonical member order, a permutation of the
-//! members that does not depend on the order the file lists a cluster's
-//! members in, and the admission rank, each cluster's place among the
-//! clusters by member count.
+//! Two orderings of a cluster file, computed from the file's content: the
+//! canonical member order, a permutation of the members that does not depend
+//! on the order the file lists a cluster's members in, and the member-count
+//! rank, each cluster's place when the clusters are ordered by member count.
 //!
 //! Both are in-memory readings of a [`MatchesData`]; neither changes what
 //! the file stores or what any other accessor returns. They are specified in
@@ -144,22 +143,22 @@ impl MatchesData {
         Ok(Array1::from_vec(order))
     }
 
-    /// `(C,)` each cluster's admission rank: its place, from 0, when the
+    /// `(C,)` each cluster's member-count rank: its place, from 0, when the
     /// clusters are ordered by member count, largest first, with the lower
     /// cluster index first among clusters of equal count.
     ///
-    /// The rank is the order a consumer with a budget admits clusters in: it
-    /// keeps the clusters whose rank is below the budget. In a selection
-    /// that keeps at most one member per image per cluster, which the
-    /// default `reference` + `kept` selection of a cluster-patches file is,
-    /// the member count is the number of images the cluster spans, so the
+    /// A consumer with a budget of `N` clusters that takes the largest first
+    /// keeps the clusters whose rank is below `N`. In a selection that keeps
+    /// at most one member per image per cluster, which the default
+    /// `reference` + `kept` selection of a cluster-patches file is, the
+    /// member count is the number of images the cluster spans, so the
     /// widest-spanning clusters rank first. Where a cluster holds two
     /// members on one image the rank still reads the member count.
     ///
     /// Errors on a pairwise file and on offsets that are not a CSR array
     /// over the members.
-    pub fn cluster_admission_rank(&self) -> Result<Array1<u32>, MatchesError> {
-        let clusters = self.clusters_for_order("cluster_admission_rank")?;
+    pub fn cluster_member_count_rank(&self) -> Result<Array1<u32>, MatchesError> {
+        let clusters = self.clusters_for_order("cluster_member_count_rank")?;
         let starts = row_major_elements(&clusters.cluster_starts);
         check_cluster_starts(&starts, clusters.member_images.len())?;
         let sizes: Vec<u32> = starts.windows(2).map(|run| run[1] - run[0]).collect();

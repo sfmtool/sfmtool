@@ -461,14 +461,15 @@ describe them
 
 ## Orders of a cluster file
 
-The orders a consumer reads the clusters of a `.matches` file in, in
+The orderings of the members and clusters of a `.matches` file that are
+computed from its content, in
 `sfmtool-matches-format`, its binding and
 [core/features/cluster-selection.md](core/features/cluster-selection.md#orders).
 
 | Word | Means | Not | Why |
 |------|-------|-----|-----|
 | **canonical member order** | the order of a cluster's members that depends only on their content: the reference member first, then by image index, then by position `x` and `y`. `MatchesData::canonical_member_order` and `MatchesFile.canonical_member_order()` return it as a permutation of the member indexes | `sorted members`, `content order`, `reference-first order`; `member order` alone for this order | *canonical* says there is one such order for a given set of members, whichever order a file lists them in, which is the property its callers need. *Member order* alone is the order the file lists them in, which a selection preserves, so the two need different names |
-| **admission rank** | a cluster's place, from 0, when the clusters of a file or selection are ordered by member count, largest first, the lower cluster index first among equal counts: the order a consumer with a cluster budget admits clusters in. `MatchesData::cluster_admission_rank`, `MatchesFile.cluster_admission_rank()` | `span rank`, `quality rank`, `priority`; `admission order` for the array | the array holds each cluster's rank, not the clusters in order, so it is a rank. It is read from the member count, which equals the number of images spanned only where a cluster holds one member per image, so *span rank* would state more than it computes; *quality* belongs to the per-member readings such as `cluster_worst_consistency` |
+| **member-count rank** | a cluster's place, from 0, when the clusters of a file or selection are ordered by member count, largest first, the lower cluster index first among equal counts. `MatchesData::cluster_member_count_rank`, `MatchesFile.cluster_member_count_rank()` | `admission rank` for the format's array, `span rank`, `quality rank`, `priority`; `member-count order` for the array | the name says what the array is computed from, which holds for every reader of it. *Admission rank* names one caller's use: a consumer with a cluster budget takes clusters in this order, and the seed solver calls its copy of the array the admission rank. The array holds each cluster's rank, not the clusters in order, so it is a rank. The member count equals the number of images spanned only where a cluster holds one member per image, so *span rank* would state more than the array computes; *quality* belongs to the per-member readings such as `cluster_worst_consistency`. The identifier carries `cluster_` because a `member_` prefix in this crate marks an array with one entry per member |
 
 ## How the 3D view draws points
 

@@ -480,19 +480,19 @@ impl PyMatchesFile {
         Ok(order.mapv(i64::from).to_pyarray(py).into_any().unbind())
     }
 
-    /// `(C,)` int64 admission rank of each cluster: its place, from 0, when
-    /// the clusters are ordered by member count, largest first, the lower
-    /// cluster index first among equal counts. A consumer with a budget of N
-    /// clusters keeps those of rank below N.
+    /// `(C,)` int64 member-count rank of each cluster: its place, from 0,
+    /// when the clusters are ordered by member count, largest first, the
+    /// lower cluster index first among equal counts. A consumer with a budget
+    /// of N clusters that takes the largest first keeps those of rank below N.
     ///
     /// int64, signed, so that a rank negated for use as a descending sort key
     /// does not wrap.
     ///
     /// Raises ValueError on a pairwise file.
-    fn cluster_admission_rank<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
+    fn cluster_member_count_rank<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
         let rank = self
             .inner
-            .cluster_admission_rank()
+            .cluster_member_count_rank()
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
         Ok(rank.mapv(i64::from).to_pyarray(py).into_any().unbind())
     }
