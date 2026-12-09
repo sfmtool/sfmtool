@@ -31,6 +31,7 @@ from ._find_points_at_infinity import (
     ClassifyPointsAtInfinityTransform,
     FindPointsAtInfinityTransform,
 )
+from ._fill_surface_gaps import FillSurfaceGapsTransform
 from ._interface import Transform
 from ._localize_keypoints import LocalizeKeypointsTransform
 from ._patch_surfaces import DropPatchSurfacesTransform, ToPatchSurfacesTransform
@@ -76,6 +77,7 @@ __all__ = [
     "SelectByDistributionFilter",
     "SelectPointsFilter",
     "PruneCoveredObservationsTransform",
+    "FillSurfaceGapsTransform",
     "BundleAdjustTransform",
     "DropImageAdjustmentsTransform",
     "LocalizeKeypointsTransform",

@@ -41,6 +41,7 @@ from . import (
     DropThumbnailsTransform,
     ExcludeGlobFilter,
     ExcludeRangeFilter,
+    FillSurfaceGapsTransform,
     FilterByPatchSizeTransform,
     FilterByReprojectionErrorTransform,
     FilterByZnccSelfSimilarityRadiusTransform,
@@ -643,6 +644,46 @@ def parse_prune_covered_params(param: str) -> PruneCoveredObservationsTransform:
     return PruneCoveredObservationsTransform(**kwargs)
 
 
+# The --fill-surface-gaps keys, each with its caster. All but ``report`` are
+# keyword arguments of sfmtool.bench.fill_surface_gaps, which owns the
+# defaults and refuses a value outside its range; ``report`` is the path the
+# step writes the run's report to.
+_FILL_SURFACE_GAPS_KEYS: dict[str, Callable[[str], object]] = {
+    "keypoint_sigma_px": float,
+    "noise_bar_sigmas": float,
+    "max_size_ratio": float,
+    "min_separation": float,
+    "max_separation": float,
+    "min_shared_share": float,
+    "max_slope_difference": float,
+    "min_views": int,
+    "min_included_share": float,
+    "settled_half_extents": float,
+    "max_fits": int,
+    "report": str,
+}
+
+
+def parse_fill_surface_gaps_params(param: str) -> FillSurfaceGapsTransform:
+    """Parse a ``--fill-surface-gaps`` ``key=value`` string.
+
+    An empty string takes the binding's defaults and writes no report. A
+    negative ``min_views`` or ``max_fits``, which the binding's unsigned
+    counts could not take, and a ``report`` with no path are usage errors
+    here; any other value reaches the operation, which refuses one outside
+    its range.
+    """
+    option = "--fill-surface-gaps"
+    kwargs = _parse_kv_params(param, option, _FILL_SURFACE_GAPS_KEYS)
+    for name in ("min_views", "max_fits"):
+        count = kwargs.get(name)
+        if count is not None and count < 0:
+            raise click.UsageError(f"{option} {name} must not be negative, got {count}")
+    if kwargs.get("report") == "":
+        raise click.UsageError(f"{option} report needs a path, as in report=PATH")
+    return FillSurfaceGapsTransform(**kwargs)
+
+
 def _parse_find_points_at_infinity(param: str, max_features: int | None):
     parts = param.split(",")
     if not 1 <= len(parts) <= 4:
@@ -817,6 +858,12 @@ _TRANSFORM_OPTIONS: dict[str, tuple[str, Callable[[str, int | None], object]]] =
         "optional",
         lambda p, _: _parse_optional(
             p, "--prune-covered-observations", parse_prune_covered_params
+        ),
+    ),
+    "--fill-surface-gaps": (
+        "optional",
+        lambda p, _: _parse_optional(
+            p, "--fill-surface-gaps", parse_fill_surface_gaps_params
         ),
     ),
     "--camera-model": ("required", lambda p, _: parse_camera_model_params(p)),

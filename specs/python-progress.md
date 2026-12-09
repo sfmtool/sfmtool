@@ -342,7 +342,13 @@ that ends by an exception prints no time and no note, since it did not
 finish: its phase still reports its `Leave`, from the `with` block's exit
 while the exception is raised, so the handler tells that end by the
 exception being handled (`sys.exception()`) differing from the one at the
-stage's start. A command that calls one binding and prints its count on a timer reads
+stage's start. `sfm xform --fill-surface-gaps` prints its run's stages with
+the same handler, made with `own_units`, so that the count line names the unit
+the stage counts where `sfm embed-patches`' says `patches`; it ends the
+handler's count with `stop()` when the run ends, since a run that an exception
+ended reports no `Leave` of the stage it was in
+([fill-surface-gaps-command.md](cli/reconstruction/xform/fill-surface-gaps-command.md)).
+A command that calls one binding and prints its count on a timer reads
 `progress.collected()` from a thread instead (`_poll_count` in the same
 module), which starts no thread for a binding that runs on the calling thread.
 

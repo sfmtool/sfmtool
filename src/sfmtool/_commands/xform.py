@@ -101,6 +101,28 @@ from ..xform._arg_parser import (
     ),
 )
 @click.option(
+    "--fill-surface-gaps",
+    is_flag=False,
+    flag_value="",
+    multiple=True,
+    help=(
+        "Add a patch between each pair of neighbouring measured patches that "
+        "look like one surface and overlap little or not at all, measured "
+        "from the photographs as a point made by hand is, up to a second or so "
+        "of one thread per patch. One pass: repeat the option to fill the "
+        "gaps a pass leaves beside its own patches. Optional comma-separated "
+        "key=value params: keypoint_sigma_px=0.1, noise_bar_sigmas=3, "
+        "max_size_ratio=1.5, min_separation=1.5, max_separation=3, "
+        "min_shared_share=0.5, max_slope_difference=0.39, min_views=3, "
+        "min_included_share=0.5, settled_half_extents=0.05 and max_fits=3 by "
+        "default, and report=PATH, which writes the run's report as JSON. "
+        "Moves and removes nothing. Requires a reconstruction that holds "
+        "measured patch surfaces (--to-patch-surfaces, then --refine-normals); "
+        "reads the workspace source images, which must still be present where "
+        "it was created."
+    ),
+)
+@click.option(
     "--refine-keypoints",
     is_flag=False,
     flag_value="",
@@ -457,6 +479,7 @@ def xform(ctx, input_path, output_path, **kwargs):
       --refine-normals [method=NAME]      Turn each patch to its masked-plane, grown-plane or pairwise-flow normal (reads source images)
       --refine-keypoints [PARAMS]         Refine per-observation keypoints to sub-pixel (reads source images)
       --localize-keypoints [PARAMS]       Cross-view keypoint search; drops non-registering views (reads source images)
+      --fill-surface-gaps [PARAMS]        Add a measured patch between neighbouring patch surfaces (reads source images)
 
     \b
     Representation:
@@ -546,6 +569,12 @@ def xform(ctx, input_path, output_path, **kwargs):
         sfm xform in.sfmr out.sfmr --refine-normals method=grown_plane
 
     \b
+        # Measure every patch's surface, then fill the gaps between them in
+        # two passes, writing the second pass's report for review
+        sfm xform in.sfmr out.sfmr --to-patch-surfaces --refine-normals \\
+            --fill-surface-gaps --fill-surface-gaps report=fill-ins.json
+
+    \b
         # Search keypoints into the photometric basin (drops non-registering
         # views), then sharpen the survivors to sub-pixel
         sfm xform in.sfmr out.sfmr --localize-keypoints --refine-keypoints
@@ -612,7 +641,7 @@ def xform(ctx, input_path, output_path, **kwargs):
             "--include-by-distribution, --select-points, --prune-covered-observations, "
             "--find-points-at-infinity, --classify-points-at-infinity, "
             "--camera-model, --drop-image-adjustments, --bundle-adjust, --refine-normals, --refine-keypoints, "
-            "--localize-keypoints, --to-embedded-patches, --to-patch-surfaces, "
+            "--localize-keypoints, --fill-surface-gaps, --to-embedded-patches, --to-patch-surfaces, "
             "--drop-patch-surfaces, "
             "--drop-thumbnails, --drop-patch-bitmaps, --add-thumbnails, "
             "--add-patch-bitmaps, --minimal, "

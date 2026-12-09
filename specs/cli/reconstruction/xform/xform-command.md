@@ -35,8 +35,8 @@ sfm xform in.sfmr out.sfmr --translate 3,5,-2 --rotate 0,1,0,+25deg
 ### Photographs
 
 The steps that read photographs through pyramids (`--refine-normals`,
-`--refine-keypoints`, `--localize-keypoints`, `--add-patch-bitmaps` and
-`--drop-patch-surfaces`) read
+`--refine-keypoints`, `--localize-keypoints`, `--fill-surface-gaps`,
+`--add-patch-bitmaps` and `--drop-patch-surfaces`) read
 them with
 `ImagePyramidSet.read(recon, cache=…)`
 ([patch-cloud.md](../../../core/patch/patch-cloud.md#cameraviews)), the
@@ -862,6 +862,31 @@ for the full parameter list and semantics.
 --localize-keypoints search=8,min_views=3
 --to-embedded-patches --localize-keypoints --refine-keypoints
 ```
+
+#### `--fill-surface-gaps [keypoint_sigma_px=S][,report=PATH][,...]`
+
+Adds a patch between each pair of neighbouring measured patches that look
+like one surface and overlap little or not at all, measured from the
+workspace's photographs (§ "Photographs") as a point made on the bench by
+hand is, and prints how many it added and how many agree with both
+neighbours (`sfmtool.bench.fill_surface_gaps`,
+[fill-surface-gaps.md](../../../core/bench/fill-surface-gaps.md)). The new
+points follow the input's, and nothing else moves or is removed. It needs a
+reconstruction that holds measured patch surfaces, so the usual chain is
+`--to-patch-surfaces --refine-normals --fill-surface-gaps`; one that holds no
+patch surface is refused with a sentence naming those two steps. The option
+runs one pass, and giving it again fills the gaps the pass before left beside
+its own patches. Its keys are the operation's settings and `report=PATH`,
+which writes the run's report as JSON.
+
+```bash
+--to-patch-surfaces --refine-normals --fill-surface-gaps
+--fill-surface-gaps keypoint_sigma_px=0.05
+--fill-surface-gaps --fill-surface-gaps report=second-pass.json
+```
+
+See [fill-surface-gaps-command.md](fill-surface-gaps-command.md) for the
+keys, the output and the report file.
 
 ### Representation
 
