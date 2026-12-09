@@ -878,10 +878,13 @@ fn the_run_reports_its_stages_and_stops_when_cancelled() {
     let stop = AtomicBool::new(false);
     let sites_counted = AtomicU64::new(0);
     let sink = |event: Event<'_>| match event {
-        Event::Enter { phase, .. } if phase.to_string() == "measure fill-ins" => {
+        Event::Enter {
+            phase: "measure fill-ins",
+            ..
+        } => {
             stop.store(true, Ordering::Relaxed);
         }
-        Event::Count { unit, .. } if unit == "sites" => {
+        Event::Count { unit: "sites", .. } => {
             sites_counted.fetch_add(1, Ordering::Relaxed);
         }
         _ => {}
