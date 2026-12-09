@@ -374,7 +374,7 @@ const NEIGHBOUR_DENSITY: f64 = 20.0;
 
 /// A steady capture of 200 frames at [`NEIGHBOUR_DENSITY`] and its clean
 /// run, which the tests that change one frame of it read to choose the
-/// frame.
+/// frame, and the test of the walk's predictions reads as a steady walk.
 fn clean_steady() -> &'static (Synth, Run) {
     static CLEAN: OnceLock<(Synth, Run)> = OnceLock::new();
     CLEAN.get_or_init(|| {
@@ -645,15 +645,38 @@ fn with_floor(floor: usize) -> PickImagesOptions {
     }
 }
 
+/// A [`fading`] capture of 30 frames 3% apart and its walk with the floor
+/// at 140, which its next frames match below, shared by the tests that read
+/// it.
+fn below_the_floor() -> &'static (Synth, Run) {
+    static BELOW: OnceLock<(Synth, Run)> = OnceLock::new();
+    BELOW.get_or_init(|| {
+        let synth = fading(38, 30, 3.0 * ONE_PERCENT);
+        let run = run_with(&[&synth], &with_floor(140), Fault::None, None);
+        (synth, run)
+    })
+}
+
+/// A [`fading`] capture of 100 frames at 1% a frame and its walk with the
+/// floor at 85, which stops its steps short of the target, shared by the
+/// tests that read it.
+fn short_of_the_target() -> &'static (Synth, Run) {
+    static SHORT: OnceLock<(Synth, Run)> = OnceLock::new();
+    SHORT.get_or_init(|| {
+        let synth = fading(39, 100, ONE_PERCENT);
+        let run = run_with(&[&synth], &with_floor(85), Fault::None, None);
+        (synth, run)
+    })
+}
+
 #[test]
 fn a_capture_whose_neighbours_match_below_the_floor_keeps_every_frame() {
     // Frames 3% apart, a third of the target, whose next frames keep fewer
     // matches than a floor of 140: every step stops at the next frame, and
     // each is the only pair its step measures, since a step to the next
     // frame short of the floor leaves no rate to aim further with.
-    let synth = fading(38, 30, 3.0 * ONE_PERCENT);
+    let (_, run) = below_the_floor();
     let floor = 140;
-    let run = run_with(&[&synth], &with_floor(floor), Fault::None, None);
     let walk = run.walk(0);
     assert_eq!(walk.chosen, (0..30).collect::<Vec<usize>>());
     assert!(
@@ -670,7 +693,7 @@ fn a_capture_whose_neighbours_match_below_the_floor_keeps_every_frame() {
         .map(|p| (p.a.frame, p.b.frame))
         .collect();
     assert_eq!(pairs, (0..29).map(|t| (t, t + 1)).collect::<Vec<_>>());
-    assert_read_is_asked(&run);
+    assert_read_is_asked(run);
 }
 
 #[test]
@@ -679,18 +702,17 @@ fn the_floor_stops_a_step_short_of_the_target() {
     // fall to some 60. With the floor at 60 the walk steps at the target;
     // with it at 85 every step stops some 5 frames out, at the farthest
     // frame that keeps the floor.
-    let synth = fading(39, 100, ONE_PERCENT);
-    let at_target = run_with(&[&synth], &with_floor(60), Fault::None, None);
+    let (synth, run) = short_of_the_target();
+    let at_target = run_with(&[synth], &with_floor(60), Fault::None, None);
     let stride = median(&strides(at_target.walk(0), |_| true));
     assert!(stride >= 8.0, "median stride {stride}");
     assert_read_is_asked(&at_target);
 
     let floor = 85;
-    let run = run_with(&[&synth], &with_floor(floor), Fault::None, None);
     let walk = run.walk(0);
     let stride = median(&strides(walk, |_| true));
     assert!((3.0..=7.0).contains(&stride), "median stride {stride}");
-    assert_steps_keep_the_floor(&run, floor);
+    assert_steps_keep_the_floor(run, floor);
     let at_floor: Vec<&WalkStep> = walk
         .steps
         .iter()
@@ -705,10 +727,10 @@ fn the_floor_stops_a_step_short_of_the_target() {
     // A step at the floor is the farthest that keeps it: the frame after it
     // was measured short of the floor.
     for step in at_floor {
-        let next = measured(&run, step.from, step.to + 1).expect("the frame after was measured");
+        let next = measured(run, step.from, step.to + 1).expect("the frame after was measured");
         assert!(next.matches < floor, "{step:?} {next:?}");
     }
-    assert_read_is_asked(&run);
+    assert_read_is_asked(run);
 }
 
 #[test]
@@ -745,7 +767,7 @@ fn a_stretch_that_matches_nothing_is_walked_one_frame_at_a_time() {
 
 #[test]
 fn a_rig_takes_its_motion_from_the_reference_sensor_and_blur_from_either() {
-    let mut steady = Synth::steady_with_density(12, 200, ONE_PERCENT, NEIGHBOUR_DENSITY);
+    let mut steady = Synth::steady_with_density(12, 140, ONE_PERCENT, NEIGHBOUR_DENSITY);
     steady.sensors = 2;
     let first = run(&[&steady]);
     // The second sensor sees only random features of another size, so the
@@ -795,7 +817,7 @@ fn a_rig_takes_its_motion_from_the_reference_sensor_and_blur_from_either() {
     for n in guarded - 2..=guarded + 2 {
         steady.shots[n].readings = vec![sharp(n, 0), sharp(n, 1)];
     }
-    let (_, other) = step_in_band(&first, 130, None);
+    let (_, other) = step_in_band(&first, 100, None);
     steady.shots[other].readings[0].0 = 1.0;
     steady.shots[other].readings[1].0 = 3.6;
     steady.shots[other + 1].readings[0].0 = 1.12;
@@ -846,12 +868,14 @@ fn the_same_capture_gives_the_same_report() {
 /// frames blurred against their neighbours, a stretch whose matches fall
 /// fast with the distance, where steps stop at the floor, and a stretch that
 /// matches nothing. [`assert_eventful`] checks that a walk of it shows each.
+/// Its 100 frames are 2% apart up to frame 65 and 3.2% apart after it, so a
+/// step at the target is some 5 frames and then some 3.
 fn eventful() -> Synth {
     let mut x = 0.0;
-    let xs: Vec<f64> = (0..200)
+    let xs: Vec<f64> = (0..100)
         .map(|t| {
             let here = x;
-            x += if t < 130 { 1.0 } else { 1.6 } * ONE_PERCENT;
+            x += if t < 65 { 2.0 } else { 3.2 } * ONE_PERCENT;
             here
         })
         .collect();
@@ -859,16 +883,17 @@ fn eventful() -> Synth {
     let mut synth = Synth::wall(32, -12.0, length + 12.0, NEIGHBOUR_DENSITY).along(xs);
     // Two of every three frames soft, so a candidate that lands on one is
     // swapped for the sharp frame beside it.
-    for t in (20..=50).filter(|t| t % 3 != 1) {
+    for t in (10..=25).filter(|t| t % 3 != 1) {
         synth.shots[t].readings[0].0 = 0.7;
     }
-    for t in 70..=110 {
+    // Frames `k` apart share `(8 − k) / 20` of the points in view.
+    for t in 35..=55 {
         synth.shots[t].content = Content::Window {
-            period: 40,
-            lifetime: 12,
+            period: 20,
+            lifetime: 8,
         };
     }
-    for t in 160..=170 {
+    for t in 80..=85 {
         synth.shots[t].content = Content::Junk;
     }
     synth
@@ -893,25 +918,23 @@ fn eventful_events(run: &Run) -> Vec<(&'static str, bool)> {
     vec![
         (
             "the stride follows the change of speed",
-            rates(&|s| s.from >= 135 && s.to < 160) > 1.3 * rates(&|s| s.from >= 52 && s.to <= 68),
+            rates(&|s| s.from >= 67 && s.to < 80) > 1.3 * rates(&|s| s.from >= 26 && s.to <= 34),
         ),
         (
             "a frame blurred against its neighbours is swapped",
-            walk.swaps.iter().any(|s| (20..=50).contains(&s.candidate)),
+            walk.swaps.iter().any(|s| (10..=25).contains(&s.candidate)),
         ),
         (
             "a step beyond the next frame stops at the floor",
             walk.steps.iter().any(|s| {
-                s.kind == StepKind::AtFloor && s.to > s.from + 1 && (70..=110).contains(&s.from)
+                s.kind == StepKind::AtFloor && s.to > s.from + 1 && (35..=55).contains(&s.from)
             }),
         ),
         (
             "the junk frames are walked one frame at a time",
-            (160..=170).all(|t| walk.chosen.contains(&t))
+            (80..=85).all(|t| walk.chosen.contains(&t))
                 && walk.steps.iter().any(|s| {
-                    s.kind == StepKind::AtFloor
-                        && s.to == s.from + 1
-                        && (160..=169).contains(&s.from)
+                    s.kind == StepKind::AtFloor && s.to == s.from + 1 && (80..=84).contains(&s.from)
                 }),
         ),
     ]
@@ -968,23 +991,22 @@ fn tries(run: &Run, from: usize) -> Vec<usize> {
 fn the_walk_reads_ahead_and_a_frame_failing_unread_stops_nothing() {
     // A steady video: every step after the first starts at the candidate the
     // walk predicted while it judged the last candidate's neighbours.
-    let synth = Synth::steady(33, 200, ONE_PERCENT);
-    let steady = run(&[&synth]);
+    let (_, steady) = clean_steady();
     let walk = steady.walk(0);
     let id = |frame| FrameId { sequence: 0, frame };
+    assert!(walk.steps.len() > 10, "{} steps", walk.steps.len());
     for step in &walk.steps[1..] {
-        let first = tries(&steady, step.from)[0];
+        let first = tries(steady, step.from)[0];
         assert!(steady.prefetched.contains(&id(first)), "{step:?}");
     }
-    assert_read_is_asked(&steady);
+    assert_read_is_asked(steady);
 
     // Steps stopped by the floor: a try of the floor search after the first
     // was predicted.
-    let fades = fading(39, 100, ONE_PERCENT);
-    let run = run_with(&[&fades], &with_floor(85), Fault::None, None);
+    let (fades, run) = short_of_the_target();
     let walk = run.walk(0);
     assert!(
-        walk.steps.iter().any(|s| tries(&run, s.from)
+        walk.steps.iter().any(|s| tries(run, s.from)
             .iter()
             .skip(2)
             .any(|&t| run.prefetched.contains(&id(t)))),
@@ -992,37 +1014,36 @@ fn the_walk_reads_ahead_and_a_frame_failing_unread_stops_nothing() {
     );
     // At most the next candidate and its four neighbours per step, and one
     // try per step of the floor search, are predicted and not read.
-    let searched: usize = walk.steps.iter().map(|s| tries(&run, s.from).len()).sum();
+    let searched: usize = walk.steps.iter().map(|s| tries(run, s.from).len()).sum();
     assert!(
         run.report().frames_extracted_unread <= 5 * walk.steps.len() + searched,
         "{} extracted and never read",
         run.report().frames_extracted_unread
     );
-    assert_read_is_asked(&run);
+    assert_read_is_asked(run);
 
     // A capture whose neighbouring frames match below the floor, which the
     // walk reads frame by frame: every frame after the first step's was
     // predicted.
-    let below = fading(38, 30, 3.0 * ONE_PERCENT);
-    let every = run_with(&[&below], &with_floor(140), Fault::None, None);
+    let (_, every) = below_the_floor();
     for t in 2..30 {
         assert!(every.prefetched.contains(&id(t)), "{t} was not predicted");
     }
-    assert_read_is_asked(&every);
+    assert_read_is_asked(every);
 
     // A worker failing on a frame predicted and never read stops nothing.
     let never_read = *run
         .prefetched
         .iter()
-        .find(|id| !was_read(&run, id))
+        .find(|id| !was_read(run, id))
         .expect("a frame predicted and never read");
     let failing = run_with(
-        &[&fades],
+        &[fades],
         &with_floor(85),
         Fault::FailFrame(never_read.frame),
         None,
     );
-    assert_eq!(decisions(&failing), decisions(&run));
+    assert_eq!(decisions(&failing), decisions(run));
 }
 
 #[test]

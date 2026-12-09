@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use super::capture::FOCAL;
 use super::density::{
-    assert_splits_are_those_of_a_second_match, camera, choices, panning, run_camera,
+    assert_splits_are_those_of_a_second_match, camera, choices, panning, panning_at_size,
+    run_camera,
 };
 use super::*;
 use crate::analysis::pick_images::pilot::{
@@ -136,9 +137,9 @@ fn the_pilot_vote_s_time_leaves_out_the_extraction_of_its_frames() {
 fn a_camera_given_wins_and_a_gain_of_1_runs_no_pilot() {
     let (synth, off) = panning();
     let given = run_camera(synth, Some(camera(1.0)), &pilot_options());
-    let without = run_camera(synth, Some(camera(1.0)), &options());
+    let without = panning_at_size();
     assert!(given.walk(0).pilot_vote.is_none());
-    assert_eq!(decisions(&given), decisions(&without));
+    assert_eq!(decisions(&given), decisions(without));
     let one = PickImagesOptions {
         max_density_gain: 1.0,
         ..pilot_options()
@@ -170,12 +171,13 @@ fn unused_vote(synth: &Synth) -> PilotVote {
 #[test]
 fn a_vote_whose_pool_spreads_wide_is_not_used() {
     // A camera moving sideways with no turn: the epipolar votes of pure
-    // sideways motion do not observe the focal, and scatter. The walk
-    // chooses more than the pilot's frames, so the pilot walk stops short of
-    // the last frame.
-    let synth = Synth::steady(42, 150, 3.0 * ONE_PERCENT);
+    // sideways motion do not observe the focal, and scatter. At 5% a frame
+    // the walk steps about two frames at a time and chooses more than the
+    // pilot's frames, so the pilot walk stops short of the last frame.
+    let synth = Synth::steady(42, 80, 5.0 * ONE_PERCENT);
     let vote = unused_vote(&synth);
     assert_eq!(vote.frames.len(), 30);
+    assert!(vote.frames[29] < 70, "{:?}", vote.frames);
     assert_eq!(
         vote.outcome,
         PilotOutcome::WideSpread {

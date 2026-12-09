@@ -514,8 +514,10 @@ fn querying_back_only_the_kept_features_gives_the_same_matches_with_ties() {
     assert_same_as_querying_all_of_b(&a, &b);
 }
 
-/// The positions and descriptors of the default SIFT features of one
-/// seoul_bull image, with its size.
+/// The positions and descriptors of the SIFT features of one seoul_bull
+/// image, with its size: the default extraction capped at the 1,000
+/// largest-scale features, under half of the image's, since the matching the
+/// tests repeat costs in proportion to them.
 fn seoul_bull_features(number: usize) -> FrameFeatures {
     use crate::features::sift::{extract_sift, gray_from_rgb, SiftParams};
     let path = format!(
@@ -524,7 +526,10 @@ fn seoul_bull_features(number: usize) -> FrameFeatures {
     );
     let rgb = image::open(path).expect("the test image loads").to_rgb8();
     let (width, height) = (rgb.width(), rgb.height());
-    let params = SiftParams::default();
+    let params = SiftParams {
+        max_num_features: Some(1000),
+        ..SiftParams::default()
+    };
     let gray = gray_from_rgb(width, height, rgb.as_raw(), &params.image_to_gray);
     let features = extract_sift(&gray, &params);
     let positions = features.keypoints.iter().map(|k| [k.x, k.y]).collect();

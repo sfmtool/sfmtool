@@ -1207,7 +1207,7 @@ measured, each walked with the gain of the median of the last three
 measures before it, at a target that is the base over the gain and in its
 own band, each step in the band after the first is reached by its first
 try, every step after the first but the last is walked with a gain above 1
-(at the end of the capture a three-frame step's parallax P90 sits just
+(near the end of a capture a three-frame step's parallax P90 can sit just
 under the 0.2° its measure needs), and the walk
 takes over twice the frames it takes without a camera, with no split in the
 pairs it matched to decide, and each step's split equal to the one a second
@@ -1223,10 +1223,12 @@ step, or none, at the reference gate, and its measure is that pair's; a
 reference pair matched for the measure is matched after the step's own
 tries, and every reference pair's split, like the step's, is the one a
 second match measures at the focal the search kept. A capture whose near
-points keep their appearance over its first 30 frames and after that change
+points keep their appearance over its first 20 frames and after that change
 it every 8 frames, so that only a short pair matches them, is walked at a
-gain above 2 past frame 60 both from its first frame and from frame 40,
-where a walk measuring its own steps stays at a gain of 1.
+gain above 2 past frame 45 both from its first frame and from frame 30,
+where a walk measuring its own steps stays at a gain of 1: the walk from
+frame 30 reads its first step's measure from a reference pair, which finds
+the near foreground.
 [density/tests.rs](../../../crates/sfmtool-core/src/analysis/pick_images/density/tests.rs)
 checks the rule: each condition of the measure at its edge and past it,
 under both gates; the pair measured, the step itself up to 1.3 times the
