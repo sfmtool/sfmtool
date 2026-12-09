@@ -1436,7 +1436,9 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   a read the pool cannot hold is counted on the tile path and its tile as a
   kept-tile read; an out-of-core photograph's cold read of two tiles is one
   tile miss with two tiles decoded, their bytes, one file entry opened, two
-  decodes and two cuts, and the same tiles read again are kept; and under a
+  decodes and two cuts, the same tiles read again are kept, and a read of the
+  coarsest stored level is one tile miss with one coarse level decoded, the
+  bytes of every coarse tile, one decode, one cut and no file opened; and under a
   budget that keeps one tile, a tile read again after another pushed it out
   is counted as decoded again and its file entry as opened again.
 - [photograph_cache/tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/tests.rs):

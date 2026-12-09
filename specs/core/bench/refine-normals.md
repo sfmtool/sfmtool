@@ -870,10 +870,12 @@ turns about 56° is a weak turn and keeps its normal; a list of points gets
 the statuses a run over every point gives them, and the other points keep
 their normals and are `"not_asked"`. On all of its points: the refusals; a
 refused point's `error` and `reason`; the progress counter; that a detailed
-run over twenty points, its photographs read through a cache, collects
-`refine normals`, `write back`, `photograph reads` and `photograph cache` at
-the top and no render there, with the reads' rows adding up to the row above
-them, every tile read answered from the tiles the read of the photographs
+masked-plane run over twenty points of the value with patch surfaces, its
+photographs read through a cache, collects `refine normals`, `write back`,
+`photograph reads` and `photograph cache` at the top and no render there,
+with the renders of the written points as `render …` rows under `write back`
+whose runs add up to at least twenty, the reads' rows adding up to the row
+above them, every tile read answered from the tiles the read of the photographs
 kept (which reported the whole decodes, one for each image) and one message
 saying what the sums are, while a run without detail collects its two stages
 alone and saves a value with the same content hash; that a SIGINT raised from another thread 0.3 s into a

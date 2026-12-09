@@ -302,9 +302,7 @@ fn an_out_of_core_photograph_reports_its_tile_misses() {
     );
     assert_eq!(cold.note("photograph cache/whole decodes"), None);
 
-    // Warm: the same tiles are kept, and a tile of the coarsest stored level
-    // (4, 19 x 13) is cut from one decode of that level, whose file entry
-    // the cache kept when it checked the mipmap.
+    // Warm: the same tiles are kept.
     let ((), warm) = reported(true, |p| {
         let photograph = cache.get(&path, p).unwrap();
         top_row(&photograph, 1, 0, 2 * TILE, p);
@@ -315,6 +313,43 @@ fn an_out_of_core_photograph_reports_its_tile_misses() {
     );
     assert_eq!(warm.note("photograph cache/tile misses"), None);
     assert_eq!(cache.stats().decodes, 0);
+
+    // A read of the coarsest stored level (4, 18 x 12) finds its tile not
+    // kept and cuts every coarse tile, levels 4 to 7, from one decode of that
+    // level, whose file entry the cache kept when it checked the mipmap, so
+    // no file is opened.
+    let ((), coarse) = reported(true, |p| {
+        let photograph = cache.get(&path, p).unwrap();
+        let rect = LevelRect {
+            x0: 0,
+            y0: 0,
+            x1: 18,
+            y1: 12,
+        };
+        let pool = RegionPool::with_capacity(1 << 20);
+        read_source_rect(&photograph, &pool, 4, rect, p).unwrap();
+    });
+    // The tiles with their borders: 20 x 14, 11 x 8, 6 x 5 and 4 x 3, in RGB.
+    assert_eq!(
+        coarse.note("photograph cache/tile misses"),
+        Some(
+            format!(
+                "1 read, 0 tiles and 1 coarse level decoded, {} bytes",
+                (20 * 14 + 11 * 8 + 6 * 5 + 4 * 3) * 3
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(
+        coarse.note("photograph cache/tile misses/decode"),
+        Some("1 decode")
+    );
+    assert_eq!(
+        coarse.note("photograph cache/tile misses/cut tiles"),
+        Some("1 cut")
+    );
+    assert_eq!(coarse.note("photograph cache/tile misses/open files"), None);
+    assert_eq!(coarse.note("photograph cache/kept tiles"), None);
 }
 
 /// Under a budget that keeps one tile, a tile read again after another

@@ -306,11 +306,15 @@ def test_a_detailed_run_reports_write_back_and_what_its_reads_cost(
     ground_truth, tmp_path
 ):
     """With detail on, ``write back`` is one of the run's two stages in the
-    collected phases, no render is reported at the top, and the run ends with
-    what its reads of the photographs cost. The photographs are read through
+    collected phases, the renders of the points it writes are summed under
+    it and none is reported at the top, and the run ends with what its reads
+    of the photographs cost. The value holds patch surfaces and the step is
+    the masked-plane normal, which measures them, so the write back renders
+    and reads the written points again. The photographs are read through
     a cache: reading them decodes each one whole, and the run then reads the
     tiles the cache kept and decodes nothing. Without detail a run reports
     none of it, and writes the same value."""
+    surfaced = ground_truth.to_patch_surfaces()
     cache = PhotographCache()
     reading = Progress(detailed=True)
     pyramids = ImagePyramidSet.read(ground_truth, cache=cache, progress=reading)
@@ -324,13 +328,7 @@ def test_a_detailed_run_reports_write_back_and_what_its_reads_cost(
     points = finite[:20].tolist()
     events = []
     progress = Progress(detailed=True, on_event=events.append)
-    out, _ = refine_normals(
-        ground_truth,
-        pyramids,
-        method="grown_plane",
-        point_indexes=points,
-        progress=progress,
-    )
+    out, _ = refine_normals(surfaced, pyramids, point_indexes=points, progress=progress)
     phases = progress.collected().phases()
     top = [p.name for p in phases if p.depth == 0]
     assert top == [
@@ -345,6 +343,15 @@ def test_a_detailed_run_reports_write_back_and_what_its_reads_cost(
     for p in phases:
         path = path[: p.depth] + [p.name]
         rows["/".join(path)] = p
+    # Each render phase of the write back is one row under it, with how many
+    # times it ran.
+    renders = [
+        row
+        for path, row in rows.items()
+        if path.startswith("write back/render ") and row.depth == 1
+    ]
+    assert renders
+    assert sum(int(row.note.split(" ")[0]) for row in renders) >= 20
     reads = rows["photograph reads"]
     kinds = ("reused regions", "assembled regions", "tile path")
     inside = [
@@ -367,13 +374,7 @@ def test_a_detailed_run_reports_write_back_and_what_its_reads_cost(
     assert len([t for t in said if "summed over every read" in t]) == 1
 
     plain = Progress()
-    same, _ = refine_normals(
-        ground_truth,
-        pyramids,
-        method="grown_plane",
-        point_indexes=points,
-        progress=plain,
-    )
+    same, _ = refine_normals(surfaced, pyramids, point_indexes=points, progress=plain)
     assert [p.name for p in plain.collected().phases()] == [
         "refine normals",
         "write back",
