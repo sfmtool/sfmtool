@@ -144,6 +144,6 @@ filled pairs is a site again. A second run is not empty, though. Its new
 fill-ins are mostly between a patch and the fill-in beside it, pairs that are
 `min_separation` apart or a little more, and 60 of its 61 drops are sites
 the first run had dropped already. The spec's § "A second run" states this
-as the operation's behaviour, and whether a run should repeat itself until
-it adds nothing is left to its callers
-([`../../drafts/fill-surface-gaps-amendment.md`](../../drafts/fill-surface-gaps-amendment.md)).
+as the operation's behaviour, and the operation leaves repeating to its
+callers: `sfm xform --fill-surface-gaps` runs one pass each time it is given
+([`fill-surface-gaps-command.md`](../../cli/reconstruction/xform/fill-surface-gaps-command.md)).

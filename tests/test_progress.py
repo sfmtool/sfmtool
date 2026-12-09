@@ -150,6 +150,36 @@ def test_stage_echo_prints_stages_messages_and_the_stage_count():
     assert not any("kernel" in line or "refine normals" in line for line in log.lines)
 
 
+def test_stage_echo_with_own_units_names_the_unit_counted():
+    """With ``own_units`` the count line names the stage's unit in place of
+    ``patches``, each stage's own."""
+    log = _Lines()
+    progress = Progress(on_event=_StageEcho(log, interval=0.01, own_units=True))
+    with progress.phase("find sites") as stage:
+        stage.count(2, 4, "pairs")
+        assert log.next() == "    2/4 pairs (50%)"
+    with progress.phase("measure fill-ins") as stage:
+        stage.count(1, 3, "sites")
+        assert log.next() == "    1/3 sites (33%)"
+
+
+def test_stage_echo_stop_ends_the_count_of_a_stage_left_open():
+    """``stop`` ends the poller of a stage whose end was never reported, and
+    is harmless with no stage open."""
+    lines: list[str] = []
+    echo = _StageEcho(lines.append, interval=3600)
+    echo.stop()
+    progress = Progress(on_event=echo)
+    stage = progress.phase("stage").__enter__()
+    stage.count(1, 2, "patches")
+    poller = echo._poller
+    assert poller is not None and poller.is_alive()
+    echo.stop()
+    assert echo._poller is None
+    assert not poller.is_alive()
+    assert lines == ["  stage..."]
+
+
 def test_stage_echo_waits_an_interval_before_its_first_count_line():
     """A stage shorter than the interval prints no count line, and the
     poller stops with the stage."""

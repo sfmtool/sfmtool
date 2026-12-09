@@ -22,14 +22,15 @@ from typing import Any
 from sfmtool.progress import Event
 
 
-def _log_count(log: Any, done: int, total: int) -> None:
+def _log_count(log: Any, done: int, total: int, unit: str = "patches") -> None:
     """Echo ``done`` of ``total`` as ``    done/total patches (percent%)``,
-    whatever the unit counted, when it is strictly between 0 and ``total``.
+    with ``unit`` in place of ``patches`` where one is given, when it is
+    strictly between 0 and ``total``.
     A count can read 0 before the first item finishes and equal ``total``
     just as the pass ends; only genuine mid-pass progress is echoed, so no
     redundant 0%/100% line prints around a stage's done line."""
     if 0 < done < total:
-        log(f"    {done}/{total} patches ({100 * done // total}%)")
+        log(f"    {done}/{total} {unit} ({100 * done // total}%)")
 
 
 def _progress_poll_loop(
@@ -104,18 +105,21 @@ class _StageEcho:
       own, the newest count of the first unit counted in the stage, through
       :func:`_log_count`. A later count of another unit, such as a patch
       count a normal refinement reports after counting its points, does not
-      replace it.
+      replace it. The line says ``patches`` whatever the unit counted, or,
+      with ``own_units``, the unit's own name.
 
     Events deeper than the top, the phases and messages of the kernels a
     stage calls, print nothing. A stage that ends by an exception prints no
     done line and no note, since it did not finish. Its phase still reports
     its end, from the ``with`` block's exit while that exception is raised,
     so the handler tells such an end by the exception being handled
-    (``sys.exception()``) differing from the one at the stage's start."""
+    (``sys.exception()``) differing from the one at the stage's start, and
+    its caller ends that stage's count with :meth:`stop`."""
 
-    def __init__(self, log: Any, *, interval: float = 5.0):
+    def __init__(self, log: Any, *, interval: float = 5.0, own_units: bool = False):
         self._log = log
         self._interval = interval
+        self._own_units = own_units
         self._stop: threading.Event | None = None
         self._poller: threading.Thread | None = None
         self._unit: str | None = None
@@ -154,11 +158,17 @@ class _StageEcho:
             while not stop.wait(self._interval):
                 count = self._count
                 if count is not None:
-                    _log_count(self._log, *count)
+                    unit = self._unit if self._own_units else "patches"
+                    _log_count(self._log, *count, unit)
 
         self._stop = stop
         self._poller = threading.Thread(target=poll, daemon=True)
         self._poller.start()
+
+    def stop(self) -> None:
+        """End the count of a stage that is still open, for a caller whose
+        run may have ended without reporting the stage's end."""
+        self._end()
 
     def _end(self) -> None:
         """Stop the running stage's poller, if there is one."""

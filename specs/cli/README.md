@@ -264,6 +264,7 @@ naming each such image, the `.sift` path tried and the image path tried.
 | `--include-by-distribution` | [select-by-distribution-command.md](reconstruction/xform/select-by-distribution-command.md) |
 | `--select-points` | [select-points-command.md](reconstruction/xform/select-points-command.md) |
 | `--prune-covered-observations` | [prune-covered-observations-command.md](reconstruction/xform/prune-covered-observations-command.md) |
+| `--fill-surface-gaps` | [fill-surface-gaps-command.md](reconstruction/xform/fill-surface-gaps-command.md) |
 | `--find-points-at-infinity` | [find-points-at-infinity.md](reconstruction/xform/find-points-at-infinity.md) |
 | `--scale-to-median-measurement` | [scale-to-median-measurement-command.md](reconstruction/xform/scale-to-median-measurement-command.md) |
 
