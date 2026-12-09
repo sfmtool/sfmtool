@@ -14,7 +14,7 @@ use nalgebra::{Quaternion, UnitQuaternion, Vector3};
 use rayon::prelude::*;
 
 use crate::geometry::reconstruction_growth::{
-    build_covisibility, gather_rows, per_image_seed, resect_one,
+    build_covisibility, gather_rows, per_image_seed, resect_one, MAX_COUNTED_IMAGES,
 };
 use crate::geometry::resect_pose::ResectPoseOptions;
 use crate::CameraIntrinsics;
@@ -77,6 +77,22 @@ pub struct BatchResection {
 /// Each image's RANSAC is seeded as a pure function of `(seed, image index)`,
 /// so the parallel execution is deterministic and a one-image call matches
 /// its batch row bit for bit.
+///
+/// A `points` row whose first coordinate is finite and another is not, and an
+/// observation whose pixel is not finite, are read as they are: neither is
+/// within 3 px of anything, so each counts against its image's inlier
+/// fraction.
+///
+/// # Errors
+///
+/// A [`BatchResectionError`], before anything is computed, when
+/// `image_indexes` or `positions_xy` is not as long as `cluster_indexes`,
+/// `posed_quaternions_wxyz` or `posed_translations` is not as long as
+/// `posed_indexes`, `cluster_indexes` decreases or names a cluster `points`
+/// has no row for, an image index is [`MAX_COUNTED_IMAGES`] or more,
+/// `posed_indexes` names an image twice, a registered pose is not finite or
+/// its quaternion has zero norm, `camera` carries a rolling shutter the
+/// projection cannot apply, or `options.accept_gate` is not in `0..=1`.
 #[allow(clippy::too_many_arguments)]
 pub fn resect_images_batch(
     cluster_indexes: &[u32],
@@ -89,48 +105,314 @@ pub fn resect_images_batch(
     posed_translations: &[[f64; 3]],
     posed_indexes: &[u32],
     options: &ResectOptions,
-) -> BatchResection {
-    let n_obs = cluster_indexes.len();
-    assert_eq!(
-        image_indexes.len(),
-        n_obs,
-        "cluster_indexes and image_indexes length mismatch"
-    );
-    assert_eq!(
-        positions_xy.len(),
-        n_obs,
-        "cluster_indexes and positions_xy length mismatch"
-    );
-    let n_posed = posed_indexes.len();
-    assert_eq!(
-        posed_quaternions_wxyz.len(),
-        n_posed,
-        "posed_quaternions_wxyz and posed_indexes length mismatch"
-    );
-    assert_eq!(
-        posed_translations.len(),
-        n_posed,
-        "posed_translations and posed_indexes length mismatch"
-    );
-    assert!(
-        cluster_indexes.windows(2).all(|w| w[0] <= w[1]),
-        "cluster_indexes must be nondecreasing"
-    );
-    if let Some(&max_c) = cluster_indexes.iter().max() {
-        assert!(
-            (max_c as usize) < points.len(),
-            "cluster index {max_c} out of range for {} points",
-            points.len()
-        );
-    }
+) -> Result<BatchResection, BatchResectionError> {
+    check_fraction_option("accept_gate", options.accept_gate)?;
+    let n_img = check_resection_inputs(
+        cluster_indexes,
+        image_indexes,
+        positions_xy,
+        camera,
+        points,
+        image_list,
+        &PosedPoses {
+            quaternions_wxyz: ("posed_quaternions_wxyz", posed_quaternions_wxyz),
+            translations: ("posed_translations", posed_translations),
+            posed_indexes,
+        },
+    )?;
+    Ok(resect_checked_images(
+        cluster_indexes,
+        image_indexes,
+        positions_xy,
+        camera,
+        points,
+        image_list,
+        posed_quaternions_wxyz,
+        posed_translations,
+        posed_indexes,
+        options,
+        n_img,
+    ))
+}
 
+/// Input [`resect_images_batch`] refuses. `verify_poses` and `repair_poses`
+/// take the same observations, points and registered poses and refuse them by
+/// the same rules, inside their own
+/// [`PoseVerificationError`](crate::geometry::pose_verification::PoseVerificationError).
+#[derive(Debug, Clone, PartialEq)]
+pub enum BatchResectionError {
+    /// An array's length differs from that of `reference`, the array it is
+    /// parallel to.
+    Length {
+        /// The array whose length is wrong.
+        array: &'static str,
+        /// Its length.
+        len: usize,
+        /// The array it is parallel to.
+        reference: &'static str,
+        /// That array's length.
+        expected: usize,
+    },
+    /// `cluster_indexes[index]` is less than the entry before it, so the
+    /// clusters are not contiguous runs.
+    ClusterIndexesDecrease {
+        /// The first entry that decreases.
+        index: usize,
+    },
+    /// `cluster_indexes[index]` is not below the number of `points` rows.
+    ClusterIndex {
+        /// The first such observation.
+        index: usize,
+        /// The cluster it names.
+        cluster: u32,
+        /// The number of `points` rows.
+        point_count: usize,
+    },
+    /// `array[index]` is an image index of [`MAX_COUNTED_IMAGES`] or more.
+    /// The call keeps a few values for every image index up to the largest
+    /// one it is given, so it refuses an index that large rather than ask for
+    /// the memory.
+    ImageIndexTooLarge {
+        /// The array holding the index: `image_indexes`, `image_list` or
+        /// `posed_indexes`.
+        array: &'static str,
+        /// The first such entry.
+        index: usize,
+        /// The image it names.
+        image: u32,
+    },
+    /// `posed_indexes[index]` is an image an earlier entry already names, so
+    /// the image would have two poses.
+    PosedIndexRepeats {
+        /// The first entry that repeats an earlier one.
+        index: usize,
+        /// The image it names.
+        image: u32,
+    },
+    /// The registered pose at `index` is not a pose: a quaternion or
+    /// translation component is not finite, or the quaternion's norm is zero
+    /// or not finite.
+    InvalidPose {
+        /// The first such pose.
+        index: usize,
+    },
+    /// The camera carries a rolling shutter the projection cannot apply
+    /// (`CameraIntrinsics::check_rolling_shutter`), with the reason.
+    Camera(String),
+    /// The option named is an inlier fraction and its value is NaN or
+    /// outside `0..=1`.
+    FractionOption {
+        /// The option's field name.
+        option: &'static str,
+        /// Its value.
+        value: f64,
+    },
+}
+
+impl std::fmt::Display for BatchResectionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Length {
+                array,
+                len,
+                reference,
+                expected,
+            } => write!(
+                f,
+                "{array} has {len} entries but {reference} has {expected}"
+            ),
+            Self::ClusterIndexesDecrease { index } => write!(
+                f,
+                "cluster_indexes must be nondecreasing, and cluster_indexes[{index}] is less \
+                 than the entry before it"
+            ),
+            Self::ClusterIndex {
+                index,
+                cluster,
+                point_count,
+            } => write!(
+                f,
+                "cluster_indexes[{index}] is {cluster}, and there are {point_count} points"
+            ),
+            Self::ImageIndexTooLarge {
+                array,
+                index,
+                image,
+            } => write!(
+                f,
+                "{array}[{index}] is {image}, and an image index must be below \
+                 {MAX_COUNTED_IMAGES}"
+            ),
+            Self::PosedIndexRepeats { index, image } => write!(
+                f,
+                "posed_indexes[{index}] is {image}, which an earlier entry already names"
+            ),
+            Self::InvalidPose { index } => write!(
+                f,
+                "the registered pose {index} has a component that is not finite or a \
+                 quaternion of zero norm"
+            ),
+            Self::Camera(reason) => write!(f, "camera: {reason}"),
+            Self::FractionOption { option, value } => {
+                write!(f, "{option} is {value}, and must be between 0 and 1")
+            }
+        }
+    }
+}
+
+impl std::error::Error for BatchResectionError {}
+
+/// The registered poses of a call, with the names its two pose arrays have
+/// in that call's signature (`posed_indexes` has the same name in all three).
+pub(crate) struct PosedPoses<'a> {
+    /// `(name, rows)` of the world-to-camera rotations (WXYZ).
+    pub(crate) quaternions_wxyz: (&'static str, &'a [[f64; 4]]),
+    /// `(name, rows)` of the world-to-camera translations.
+    pub(crate) translations: (&'static str, &'a [[f64; 3]]),
+    /// The image each pose belongs to.
+    pub(crate) posed_indexes: &'a [u32],
+}
+
+/// `Err` when `value`, the inlier-fraction option `option`, is NaN or
+/// outside `0..=1`.
+pub(crate) fn check_fraction_option(
+    option: &'static str,
+    value: f64,
+) -> Result<(), BatchResectionError> {
+    if (0.0..=1.0).contains(&value) {
+        Ok(())
+    } else {
+        Err(BatchResectionError::FractionOption { option, value })
+    }
+}
+
+/// `Err` when an entry of `images`, the array named `array`, is
+/// [`MAX_COUNTED_IMAGES`] or more.
+fn check_image_indexes(array: &'static str, images: &[u32]) -> Result<(), BatchResectionError> {
+    match images
+        .iter()
+        .position(|&i| i as usize >= MAX_COUNTED_IMAGES)
+    {
+        Some(index) => Err(BatchResectionError::ImageIndexTooLarge {
+            array,
+            index,
+            image: images[index],
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The one check of the observations, points, camera and registered poses
+/// that [`resect_images_batch`], `verify_poses` and `repair_poses` share:
+/// every rule of [`BatchResectionError`] but the option's. Returns the image
+/// count, one more than the largest image index among the observations,
+/// `image_list` and the registered images (0 when there is none).
+pub(crate) fn check_resection_inputs(
+    cluster_indexes: &[u32],
+    image_indexes: &[u32],
+    positions_xy: &[[f64; 2]],
+    camera: &CameraIntrinsics,
+    points: &[[f64; 3]],
+    image_list: &[u32],
+    posed: &PosedPoses<'_>,
+) -> Result<usize, BatchResectionError> {
+    let n_obs = cluster_indexes.len();
+    let n_posed = posed.posed_indexes.len();
+    for (array, len, reference, expected) in [
+        (
+            "image_indexes",
+            image_indexes.len(),
+            "cluster_indexes",
+            n_obs,
+        ),
+        ("positions_xy", positions_xy.len(), "cluster_indexes", n_obs),
+        (
+            posed.quaternions_wxyz.0,
+            posed.quaternions_wxyz.1.len(),
+            "posed_indexes",
+            n_posed,
+        ),
+        (
+            posed.translations.0,
+            posed.translations.1.len(),
+            "posed_indexes",
+            n_posed,
+        ),
+    ] {
+        if len != expected {
+            return Err(BatchResectionError::Length {
+                array,
+                len,
+                reference,
+                expected,
+            });
+        }
+    }
+    if let Some(index) = cluster_indexes.windows(2).position(|w| w[0] > w[1]) {
+        return Err(BatchResectionError::ClusterIndexesDecrease { index: index + 1 });
+    }
+    if let Some(index) = cluster_indexes
+        .iter()
+        .position(|&c| c as usize >= points.len())
+    {
+        return Err(BatchResectionError::ClusterIndex {
+            index,
+            cluster: cluster_indexes[index],
+            point_count: points.len(),
+        });
+    }
+    check_image_indexes("image_indexes", image_indexes)?;
+    check_image_indexes("image_list", image_list)?;
+    check_image_indexes("posed_indexes", posed.posed_indexes)?;
     let n_img = image_indexes
         .iter()
         .chain(image_list)
-        .chain(posed_indexes)
+        .chain(posed.posed_indexes)
         .map(|&i| i as usize + 1)
         .max()
         .unwrap_or(0);
+
+    let mut seen = vec![false; n_img];
+    for (index, &image) in posed.posed_indexes.iter().enumerate() {
+        if std::mem::replace(&mut seen[image as usize], true) {
+            return Err(BatchResectionError::PosedIndexRepeats { index, image });
+        }
+    }
+    let is_pose = |q: &[f64; 4], t: &[f64; 3]| {
+        let norm = q.iter().map(|c| c * c).sum::<f64>().sqrt();
+        norm.is_finite() && norm > 0.0 && t.iter().all(|c| c.is_finite())
+    };
+    if let Some(index) = posed
+        .quaternions_wxyz
+        .1
+        .iter()
+        .zip(posed.translations.1)
+        .position(|(q, t)| !is_pose(q, t))
+    {
+        return Err(BatchResectionError::InvalidPose { index });
+    }
+    camera
+        .check_rolling_shutter()
+        .map_err(BatchResectionError::Camera)?;
+    Ok(n_img)
+}
+
+/// [`resect_images_batch`] on arrays and options already checked, with
+/// `n_img` the image count [`check_resection_inputs`] returned for them.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resect_checked_images(
+    cluster_indexes: &[u32],
+    image_indexes: &[u32],
+    positions_xy: &[[f64; 2]],
+    camera: &CameraIntrinsics,
+    points: &[[f64; 3]],
+    image_list: &[u32],
+    posed_quaternions_wxyz: &[[f64; 4]],
+    posed_translations: &[[f64; 3]],
+    posed_indexes: &[u32],
+    options: &ResectOptions,
+    n_img: usize,
+) -> BatchResection {
     let n_cl = points.len();
 
     let mut image_obs: Vec<Vec<usize>> = vec![Vec::new(); n_img];
@@ -231,3 +513,6 @@ pub fn resect_images_batch(
         accepted,
     }
 }
+
+#[cfg(test)]
+mod tests;

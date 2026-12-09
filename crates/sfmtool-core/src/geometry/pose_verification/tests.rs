@@ -249,6 +249,7 @@ fn verify(scene: &Scene, options: &VerifyOptions) -> PoseVerification {
         &scene.neighborhood(),
         options,
     )
+    .unwrap()
 }
 
 fn repair(scene: &Scene, points: &[[f64; 3]], options: &RepairOptions) -> PoseRepair {
@@ -265,6 +266,7 @@ fn repair(scene: &Scene, points: &[[f64; 3]], options: &RepairOptions) -> PoseRe
         &scene.neighborhood(),
         options,
     )
+    .unwrap()
 }
 
 // ── Screens ──────────────────────────────────────────────────────────────────
@@ -518,4 +520,289 @@ fn determinism_same_inputs() {
     let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
     assert_eq!(bits(&a.inlier_before), bits(&b.inlier_before));
     assert_eq!(bits(&a.inlier_after), bits(&b.inlier_after));
+}
+
+// ── Refused input ────────────────────────────────────────────────────────────
+
+/// Two clusters seen by two registered images, with a neighborhood over the
+/// two. Every field is valid, and each test changes one.
+struct Input {
+    cluster: Vec<u32>,
+    image: Vec<u32>,
+    pos: Vec<[f64; 2]>,
+    camera: CameraIntrinsics,
+    points: Vec<[f64; 3]>,
+    quats: Vec<[f64; 4]>,
+    trans: Vec<[f64; 3]>,
+    posed: Vec<u32>,
+    neighborhood: DisplacementNeighborhood,
+    options: RepairOptions,
+}
+
+impl Input {
+    fn valid() -> Self {
+        Self {
+            cluster: vec![0, 0, 1, 1],
+            image: vec![0, 1, 0, 1],
+            pos: vec![
+                [390.0, 400.0],
+                [410.0, 400.0],
+                [400.0, 380.0],
+                [400.0, 420.0],
+            ],
+            camera: test_cam(F0),
+            points: vec![[0.0, 0.0, -5.0], [0.1, 0.2, -6.0]],
+            quats: vec![[1.0, 0.0, 0.0, 0.0], [0.0, 2.0, 0.0, 0.0]],
+            trans: vec![[0.0; 3], [0.5, 0.0, 0.0]],
+            posed: vec![0, 1],
+            neighborhood: DisplacementNeighborhood::from_arrays(
+                &[0],
+                &[1],
+                &[100],
+                &[1.0],
+                None,
+                2,
+            )
+            .unwrap(),
+            options: RepairOptions::default(),
+        }
+    }
+
+    fn verify(&self) -> Result<PoseVerification, PoseVerificationError> {
+        verify_poses(
+            &self.cluster,
+            &self.image,
+            &self.pos,
+            &self.camera,
+            &self.points,
+            &self.quats,
+            &self.trans,
+            &self.posed,
+            &self.neighborhood,
+            &self.options.verify,
+        )
+    }
+
+    fn repair(&self) -> Result<PoseRepair, PoseVerificationError> {
+        repair_poses(
+            &self.cluster,
+            &self.image,
+            &self.pos,
+            &self.camera,
+            &self.points,
+            &self.quats,
+            &self.trans,
+            &self.posed,
+            &self.neighborhood,
+            &self.options,
+        )
+    }
+
+    /// The error both kernels return for the input `change` makes of the
+    /// valid one.
+    fn refused(change: impl FnOnce(&mut Self)) -> PoseVerificationError {
+        let mut input = Self::valid();
+        change(&mut input);
+        let error = input.verify().unwrap_err();
+        assert_eq!(input.repair().unwrap_err(), error);
+        error
+    }
+}
+
+/// The valid input of the refusal tests is accepted by both kernels: each
+/// image has two observations, below `resect_min_obs`, so both are flagged
+/// by screen A and neither is repaired.
+#[test]
+fn small_valid_input_is_verified_and_repaired() {
+    let input = Input::valid();
+    let verification = input.verify().unwrap();
+    assert_eq!(verification.resect_flags, [true, true]);
+    assert_eq!(verification.rotation_flags, [false, false]);
+    assert_eq!(verification.flagged, [true, true]);
+    let repair = input.repair().unwrap();
+    assert_eq!(repair.repaired, [false, false]);
+    assert_eq!(repair.quaternions_wxyz, input.quats);
+    assert_eq!(repair.translations, input.trans);
+}
+
+#[test]
+fn arrays_of_different_lengths_are_refused() {
+    let length = |array, len, reference, expected| {
+        PoseVerificationError::Input(BatchResectionError::Length {
+            array,
+            len,
+            reference,
+            expected,
+        })
+    };
+    assert_eq!(
+        Input::refused(|i| i.image.truncate(3)),
+        length("image_indexes", 3, "cluster_indexes", 4)
+    );
+    assert_eq!(
+        Input::refused(|i| i.pos.push([0.0; 2])),
+        length("positions_xy", 5, "cluster_indexes", 4)
+    );
+    assert_eq!(
+        Input::refused(|i| i.quats.truncate(1)),
+        length("quaternions_wxyz", 1, "posed_indexes", 2)
+    );
+    assert_eq!(
+        Input::refused(|i| i.trans.clear()),
+        length("translations", 0, "posed_indexes", 2)
+    );
+}
+
+#[test]
+fn indexes_out_of_order_or_range_are_refused() {
+    assert_eq!(
+        Input::refused(|i| i.cluster = vec![0, 1, 0, 1]),
+        PoseVerificationError::Input(BatchResectionError::ClusterIndexesDecrease { index: 2 })
+    );
+    assert_eq!(
+        Input::refused(|i| i.points.truncate(1)),
+        PoseVerificationError::Input(BatchResectionError::ClusterIndex {
+            index: 2,
+            cluster: 1,
+            point_count: 1
+        })
+    );
+    assert_eq!(
+        Input::refused(|i| i.image[3] = u32::MAX),
+        PoseVerificationError::Input(BatchResectionError::ImageIndexTooLarge {
+            array: "image_indexes",
+            index: 3,
+            image: u32::MAX
+        })
+    );
+    // Screen A resects the registered images, so a registered index that is
+    // too large is found first as one of the images to resect.
+    assert_eq!(
+        Input::refused(|i| i.posed[1] = u32::MAX),
+        PoseVerificationError::Input(BatchResectionError::ImageIndexTooLarge {
+            array: "image_list",
+            index: 1,
+            image: u32::MAX
+        })
+    );
+}
+
+#[test]
+fn poses_that_repeat_or_are_not_poses_are_refused() {
+    assert_eq!(
+        Input::refused(|i| i.posed = vec![1, 1]),
+        PoseVerificationError::Input(BatchResectionError::PosedIndexRepeats { index: 1, image: 1 })
+    );
+    let changes: [fn(&mut Input); 4] = [
+        |i| i.quats[1] = [0.0; 4],
+        |i| i.quats[1][2] = f64::NAN,
+        |i| i.trans[1][2] = f64::NAN,
+        |i| i.trans[1][0] = f64::INFINITY,
+    ];
+    for change in changes {
+        assert_eq!(
+            Input::refused(change),
+            PoseVerificationError::Input(BatchResectionError::InvalidPose { index: 1 })
+        );
+    }
+}
+
+#[test]
+fn a_camera_whose_rolling_shutter_cannot_be_applied_is_refused() {
+    let error = Input::refused(|i| {
+        i.camera.rolling_shutter = Some(crate::camera::RollingShutter {
+            scanlines: crate::camera::RollingShutterScanlines::Rows,
+            rates: [1e-3, 0.0, 0.0],
+        })
+    });
+    assert!(
+        matches!(
+            error,
+            PoseVerificationError::Input(BatchResectionError::Camera(_))
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_neighborhood_over_too_few_images_is_refused() {
+    assert_eq!(
+        Input::refused(|i| {
+            i.image[3] = 2;
+        }),
+        PoseVerificationError::NeighborhoodTooSmall {
+            num_images: 2,
+            image_count: 3
+        }
+    );
+    assert_eq!(
+        Input::refused(|i| i.posed[1] = 5),
+        PoseVerificationError::NeighborhoodTooSmall {
+            num_images: 2,
+            image_count: 6
+        }
+    );
+}
+
+/// A neighborhood can cover more images than the observations and poses
+/// name. A partner past the last of those has no pose, so neither screen B
+/// nor the repair's initial pose reads it.
+#[test]
+fn a_neighborhood_partner_past_the_named_images_has_no_pose() {
+    let mut input = Input::valid();
+    input.neighborhood = DisplacementNeighborhood::from_arrays(
+        &[0, 0, 1],
+        &[1, 4, 4],
+        &[100, 100, 100],
+        &[1.0, 0.5, 0.5],
+        None,
+        6,
+    )
+    .unwrap();
+    let small = Input::valid();
+    let verification = input.verify().unwrap();
+    assert_verification_bits_eq(&verification, &small.verify().unwrap());
+    let repair = input.repair().unwrap();
+    assert_eq!(repair.repaired, [false, false]);
+    assert_eq!(repair.quaternions_wxyz, input.quats);
+}
+
+#[test]
+fn options_out_of_range_are_refused() {
+    let fraction = |option, value| {
+        PoseVerificationError::Input(BatchResectionError::FractionOption { option, value })
+    };
+    for value in [-0.5, 1.5] {
+        assert_eq!(
+            Input::refused(|i| i.options.verify.resect_accept_gate = value),
+            fraction("resect_accept_gate", value)
+        );
+        // The repair's own options are not `verify_poses`' to refuse.
+        let mut input = Input::valid();
+        input.options.inlier_floor = value;
+        assert_eq!(input.repair().unwrap_err(), fraction("inlier_floor", value));
+        input.verify().unwrap();
+    }
+    assert_eq!(
+        Input::refused(|i| i.options.verify.rotation_threshold_deg = f64::NAN),
+        PoseVerificationError::NanOption {
+            option: "rotation_threshold_deg"
+        }
+    );
+    let mut input = Input::valid();
+    input.options.inlier_margin = f64::NAN;
+    assert_eq!(
+        input.repair().unwrap_err(),
+        PoseVerificationError::NanOption {
+            option: "inlier_margin"
+        }
+    );
+    input.options.inlier_floor = f64::NAN;
+    assert!(matches!(
+        input.repair().unwrap_err(),
+        PoseVerificationError::Input(BatchResectionError::FractionOption {
+            option: "inlier_floor",
+            value
+        }) if value.is_nan()
+    ));
 }

@@ -39,12 +39,12 @@ pub fn verify_poses(
     posed_indexes: &[u32],            // … and the images they belong to
     neighborhood: &DisplacementNeighborhood,
     options: &VerifyOptions,
-) -> PoseVerification;
+) -> Result<PoseVerification, PoseVerificationError>;
 
 pub fn repair_poses(
     /* the same nine inputs */
     options: &RepairOptions,          // carries a VerifyOptions
-) -> PoseRepair;
+) -> Result<PoseRepair, PoseVerificationError>;
 ```
 
 The caller supplies the substrate; neither kernel builds it. It is
@@ -60,6 +60,29 @@ verification plus the updated poses, a `repaired` mask, and the inlier
 fractions before and after each attempt. Every output array is aligned
 with `posed_indexes`. Both kernels are read-only on the observation data;
 images are independent in both screens and run in parallel.
+
+Both kernels check their input before computing anything and return a
+`PoseVerificationError` for what they refuse. The observations, the
+points, the camera and the poses are the input of batch registration, so
+one function checks them for all three
+(`check_resection_inputs` in
+[batch_resection.rs](../../../crates/sfmtool-core/src/geometry/batch_resection.rs)),
+and what it refuses is `PoseVerificationError::Input`, holding the
+`BatchResectionError` that
+[reconstruction-growth.md](reconstruction-growth.md#batch-registration)
+lists: arrays of different lengths, a cluster index that decreases or has
+no `points` row, an image index too large, an image `posed_indexes` names
+twice, a pose that is not finite or whose quaternion has zero norm, a
+camera whose rolling shutter the projection cannot apply, and an inlier
+fraction outside `0..=1` (`resect_accept_gate`, and `inlier_floor` in
+`repair_poses`). The other two variants are the kernels' own:
+`NeighborhoodTooSmall` when the substrate covers fewer images than the
+observations and poses name, and `NanOption` for a `NaN`
+`rotation_threshold_deg` or, in `repair_poses`, `inlier_margin`. A
+substrate that covers more images than they name is accepted: a partner
+past the last named image has no pose and is not a registered neighbour.
+A count option of zero is accepted and means no floor. The bindings raise
+every one of these as `ValueError`.
 
 ```python
 from sfmtool.geometry import verify_poses
@@ -278,6 +301,9 @@ a caller can do that without re-running either screen.
   within tight bounds of truth; a camera whose cluster points are
   corrupted is flagged but its repair is rejected and state unchanged.
 - Determinism: fixed seed reproduces flags, scores, and repairs bitwise.
+- Refused input: each `PoseVerificationError`, with the exact variant, from
+  both kernels; a substrate that covers images past the last named one
+  gives the same verification as one that covers the named images alone.
 
 ## Non-goals
 

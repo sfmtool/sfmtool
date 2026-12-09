@@ -27,7 +27,10 @@ use nalgebra::{Matrix3, Quaternion, UnitQuaternion, Vector3};
 use rayon::prelude::*;
 
 use crate::features::cluster_match::covisibility::DisplacementNeighborhood;
-use crate::geometry::batch_resection::{resect_images_batch, ResectOptions};
+use crate::geometry::batch_resection::{
+    check_fraction_option, check_resection_inputs, resect_checked_images, BatchResectionError,
+    PosedPoses, ResectOptions,
+};
 use crate::geometry::homography_estimation::{estimate_homography, HomographyOptions};
 use crate::geometry::pose_refine::refine_absolute_pose;
 use crate::geometry::reconstruction_growth::per_image_seed;
@@ -40,7 +43,7 @@ use crate::CameraIntrinsics;
 /// Final-inlier pixel bound of the repair's pose-only refinement and of the
 /// inlier fractions its acceptance compares (the same value as the growth
 /// kernel's). The screens do not read it: screen A scores at
-/// [`resect_images_batch`]'s own bound and screen B's homography uses
+/// `resect_images_batch`'s own bound and screen B's homography uses
 /// [`HomographyOptions`]' default.
 const INLIER_PX: f64 = 3.0;
 /// Trim rounds for the repair's pose-only refinement.
@@ -247,7 +250,11 @@ fn nearest_registered(
 ) -> Vec<u32> {
     let mut ranked: Vec<(f64, u32)> = neighborhood
         .neighbors_magnitude(subject)
-        .filter(|&(j, shared, _)| shared >= min_shared && j != subject && posed[j as usize])
+        // The substrate can cover images past the last one the observations
+        // and the poses name; such a partner has no pose.
+        .filter(|&(j, shared, _)| {
+            shared >= min_shared && j != subject && posed.get(j as usize) == Some(&true)
+        })
         .map(|(j, _, d)| (d, j))
         .collect();
     ranked.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -255,63 +262,61 @@ fn nearest_registered(
     ranked.into_iter().map(|(_, j)| j).collect()
 }
 
-/// Validated shared shape of the two kernels' inputs. Returns `n_img`.
-#[allow(clippy::too_many_arguments)]
-fn validate_inputs(
-    cluster_indexes: &[u32],
-    image_indexes: &[u32],
-    positions_xy: &[[f64; 2]],
-    points: &[[f64; 3]],
-    quaternions_wxyz: &[[f64; 4]],
-    translations: &[[f64; 3]],
-    posed_indexes: &[u32],
-    neighborhood: &DisplacementNeighborhood,
-) -> usize {
-    let n_obs = cluster_indexes.len();
-    assert_eq!(
-        image_indexes.len(),
-        n_obs,
-        "cluster_indexes and image_indexes length mismatch"
-    );
-    assert_eq!(
-        positions_xy.len(),
-        n_obs,
-        "cluster_indexes and positions_xy length mismatch"
-    );
-    assert!(
-        cluster_indexes.windows(2).all(|w| w[0] <= w[1]),
-        "cluster_indexes must be nondecreasing"
-    );
-    if let Some(&max_c) = cluster_indexes.iter().max() {
-        assert!(
-            (max_c as usize) < points.len(),
-            "cluster index {max_c} out of range for {} points",
-            points.len()
-        );
+/// Input [`verify_poses`] and [`repair_poses`] refuse.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PoseVerificationError {
+    /// The observations, the points, the camera, the registered poses or an
+    /// inlier-fraction option break a rule these functions share with
+    /// `resect_images_batch`.
+    Input(BatchResectionError),
+    /// `neighborhood` covers fewer images than the observations and the
+    /// registered poses name.
+    NeighborhoodTooSmall {
+        /// The number of images the neighborhood covers.
+        num_images: usize,
+        /// One more than the largest image index among `image_indexes` and
+        /// `posed_indexes`.
+        image_count: usize,
+    },
+    /// The option named is NaN.
+    NanOption {
+        /// The option's field name.
+        option: &'static str,
+    },
+}
+
+impl From<BatchResectionError> for PoseVerificationError {
+    fn from(e: BatchResectionError) -> Self {
+        Self::Input(e)
     }
-    let n_posed = posed_indexes.len();
-    assert_eq!(
-        quaternions_wxyz.len(),
-        n_posed,
-        "quaternions_wxyz and posed_indexes length mismatch"
-    );
-    assert_eq!(
-        translations.len(),
-        n_posed,
-        "translations and posed_indexes length mismatch"
-    );
-    let n_img = image_indexes
-        .iter()
-        .chain(posed_indexes)
-        .map(|&i| i as usize + 1)
-        .max()
-        .unwrap_or(0);
-    assert!(
-        neighborhood.num_images() >= n_img,
-        "neighborhood covers {} images but the observations reference {n_img}",
-        neighborhood.num_images()
-    );
-    n_img
+}
+
+impl std::fmt::Display for PoseVerificationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Input(e) => e.fmt(f),
+            Self::NeighborhoodTooSmall {
+                num_images,
+                image_count,
+            } => write!(
+                f,
+                "the neighborhood covers {num_images} images but the observations and poses \
+                 name {image_count}"
+            ),
+            Self::NanOption { option } => write!(f, "{option} is NaN"),
+        }
+    }
+}
+
+impl std::error::Error for PoseVerificationError {}
+
+/// `Err` when `value`, the option `option`, is NaN.
+fn check_not_nan(option: &'static str, value: f64) -> Result<(), PoseVerificationError> {
+    if value.is_nan() {
+        Err(PoseVerificationError::NanOption { option })
+    } else {
+        Ok(())
+    }
 }
 
 // ── Screen B ─────────────────────────────────────────────────────────────────
@@ -368,6 +373,23 @@ fn measured_relative_rotation(
 ///
 /// Both screens are read-only; cameras are independent and run in parallel;
 /// identical inputs and seed reproduce identical output bit for bit.
+///
+/// # Errors
+///
+/// A [`PoseVerificationError`], before anything is computed:
+/// [`Input`](PoseVerificationError::Input) when `image_indexes` or
+/// `positions_xy` is not as long as `cluster_indexes`, `quaternions_wxyz` or
+/// `translations` is not as long as `posed_indexes`, `cluster_indexes`
+/// decreases or names a cluster `points` has no row for, an image index is
+/// [`MAX_COUNTED_IMAGES`](crate::geometry::reconstruction_growth::MAX_COUNTED_IMAGES)
+/// or more, `posed_indexes` names an image twice, a pose is not finite or its
+/// quaternion has zero norm, `camera` carries a rolling shutter the
+/// projection cannot apply, or `options.resect_accept_gate` is not in
+/// `0..=1`;
+/// [`NeighborhoodTooSmall`](PoseVerificationError::NeighborhoodTooSmall) when
+/// `neighborhood` covers fewer images than the observations and poses name;
+/// [`NanOption`](PoseVerificationError::NanOption) when
+/// `options.rotation_threshold_deg` is NaN.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_poses(
     cluster_indexes: &[u32],
@@ -380,17 +402,30 @@ pub fn verify_poses(
     posed_indexes: &[u32],
     neighborhood: &DisplacementNeighborhood,
     options: &VerifyOptions,
-) -> PoseVerification {
-    let n_img = validate_inputs(
+) -> Result<PoseVerification, PoseVerificationError> {
+    check_fraction_option("resect_accept_gate", options.resect_accept_gate)?;
+    check_not_nan("rotation_threshold_deg", options.rotation_threshold_deg)?;
+    // Screen A resects the registered images themselves, so they are also
+    // the batch's image list.
+    let n_img = check_resection_inputs(
         cluster_indexes,
         image_indexes,
         positions_xy,
+        camera,
         points,
-        quaternions_wxyz,
-        translations,
         posed_indexes,
-        neighborhood,
-    );
+        &PosedPoses {
+            quaternions_wxyz: ("quaternions_wxyz", quaternions_wxyz),
+            translations: ("translations", translations),
+            posed_indexes,
+        },
+    )?;
+    if neighborhood.num_images() < n_img {
+        return Err(PoseVerificationError::NeighborhoodTooSmall {
+            num_images: neighborhood.num_images(),
+            image_count: n_img,
+        });
+    }
 
     // Screen A: batch self-resection of every registered camera against the
     // shared structure. The registered poses serve only as fallback inits
@@ -400,7 +435,7 @@ pub fn verify_poses(
     // `MAX_DENSE_IMAGES` there is no covisibility table and the fallback
     // takes the first registered poses in index order, which can include
     // the camera's own.
-    let resect = resect_images_batch(
+    let resect = resect_checked_images(
         cluster_indexes,
         image_indexes,
         positions_xy,
@@ -415,6 +450,7 @@ pub fn verify_poses(
             accept_gate: options.resect_accept_gate,
             seed: options.seed,
         },
+        n_img,
     );
     let resect_flags: Vec<bool> = resect.accepted.iter().map(|&a| !a).collect();
 
@@ -479,13 +515,13 @@ pub fn verify_poses(
         .zip(&rotation_flags)
         .map(|(&a, &b)| a || b)
         .collect();
-    PoseVerification {
+    Ok(PoseVerification {
         resect_flags,
         resect_inlier_fractions: resect.inlier_fractions,
         rotation_flags,
         rotation_scores_deg,
         flagged,
-    }
+    })
 }
 
 /// Verify, then repair the flagged cameras against the displacement
@@ -494,6 +530,14 @@ pub fn verify_poses(
 /// Runs [`verify_poses`], then attempts a pose-only repair of each flagged
 /// camera in ascending image order, as the spec's § Repair describes.
 /// Deterministic for identical inputs and seed.
+///
+/// # Errors
+///
+/// A [`PoseVerificationError`], before anything is computed, for everything
+/// [`verify_poses`] refuses, and also
+/// [`Input`](PoseVerificationError::Input) when `options.inlier_floor` is not
+/// in `0..=1` and [`NanOption`](PoseVerificationError::NanOption) when
+/// `options.inlier_margin` is NaN.
 #[allow(clippy::too_many_arguments)]
 pub fn repair_poses(
     cluster_indexes: &[u32],
@@ -506,7 +550,9 @@ pub fn repair_poses(
     posed_indexes: &[u32],
     neighborhood: &DisplacementNeighborhood,
     options: &RepairOptions,
-) -> PoseRepair {
+) -> Result<PoseRepair, PoseVerificationError> {
+    check_fraction_option("inlier_floor", options.inlier_floor)?;
+    check_not_nan("inlier_margin", options.inlier_margin)?;
     let verification = verify_poses(
         cluster_indexes,
         image_indexes,
@@ -518,7 +564,7 @@ pub fn repair_poses(
         posed_indexes,
         neighborhood,
         &options.verify,
-    );
+    )?;
 
     let n_posed = posed_indexes.len();
     let n_img = image_indexes
@@ -635,14 +681,14 @@ pub fn repair_poses(
         }
     }
 
-    PoseRepair {
+    Ok(PoseRepair {
         verification,
         quaternions_wxyz: quaternions_out,
         translations: translations_out,
         repaired,
         inlier_before,
         inlier_after,
-    }
+    })
 }
 
 #[cfg(test)]
