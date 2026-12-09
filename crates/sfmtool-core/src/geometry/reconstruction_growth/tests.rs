@@ -275,6 +275,7 @@ fn grow(
         &t,
         &idx,
         opts,
+        &Progress::none(),
     )
     .unwrap()
 }
@@ -957,6 +958,7 @@ fn no_seed_poses_returns_input_state() {
         &[],
         &[],
         &GrowOptions::default(),
+        &Progress::none(),
     )
     .unwrap();
     assert!(out.posed.iter().all(|&p| !p));
@@ -985,6 +987,7 @@ fn all_images_below_min_obs_returns_input_state() {
             min_obs: 100_000,
             ..Default::default()
         },
+        &Progress::none(),
     )
     .unwrap();
     // Seed poses pass through (quaternions modulo the input unit
@@ -1017,6 +1020,7 @@ fn no_triangulable_clusters_returns_input_state() {
         &t,
         &idx,
         &GrowOptions::default(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(out.posed.iter().filter(|&&p| p).count(), 1);
@@ -1039,6 +1043,7 @@ fn empty_inputs_return_empty_growth() {
         &[],
         &[],
         &GrowOptions::default(),
+        &Progress::none(),
     )
     .unwrap();
     assert!(out.posed.is_empty());
@@ -1218,7 +1223,7 @@ fn batch_resection_gates_junk_and_min_obs() {
 fn inputs_out_of_shape_are_refused() {
     let cam = test_cam(F0);
     let opts = GrowOptions::default();
-    let length = |array, len, reference, expected| GrowInputError::Length {
+    let length = |array, len, reference, expected| GrowError::Length {
         array,
         len,
         reference,
@@ -1226,7 +1231,18 @@ fn inputs_out_of_shape_are_refused() {
     };
     let pos = [[1.0, 2.0]; 3];
     assert_eq!(
-        grow_reconstruction(&[0, 0, 1], &[0, 1], &pos, &cam, &[], &[], &[], &opts).unwrap_err(),
+        grow_reconstruction(
+            &[0, 0, 1],
+            &[0, 1],
+            &pos,
+            &cam,
+            &[],
+            &[],
+            &[],
+            &opts,
+            &Progress::none()
+        )
+        .unwrap_err(),
         length("image_indexes", 2, "cluster_indexes", 3)
     );
     assert_eq!(
@@ -1238,7 +1254,8 @@ fn inputs_out_of_shape_are_refused() {
             &[],
             &[],
             &[],
-            &opts
+            &opts,
+            &Progress::none()
         )
         .unwrap_err(),
         length("positions_xy", 1, "cluster_indexes", 3)
@@ -1252,18 +1269,41 @@ fn inputs_out_of_shape_are_refused() {
             &[[1.0, 0.0, 0.0, 0.0]],
             &[],
             &[0],
-            &opts
+            &opts,
+            &Progress::none()
         )
         .unwrap_err(),
         length("translations", 0, "posed_indexes", 1)
     );
     assert_eq!(
-        grow_reconstruction(&[0, 0, 1], &[0, 1, 0], &pos, &cam, &[], &[], &[0], &opts).unwrap_err(),
+        grow_reconstruction(
+            &[0, 0, 1],
+            &[0, 1, 0],
+            &pos,
+            &cam,
+            &[],
+            &[],
+            &[0],
+            &opts,
+            &Progress::none()
+        )
+        .unwrap_err(),
         length("quaternions_wxyz", 0, "posed_indexes", 1)
     );
     assert_eq!(
-        grow_reconstruction(&[0, 1, 0], &[0, 1, 0], &pos, &cam, &[], &[], &[], &opts).unwrap_err(),
-        GrowInputError::ClusterIndexesDecrease { index: 2 }
+        grow_reconstruction(
+            &[0, 1, 0],
+            &[0, 1, 0],
+            &pos,
+            &cam,
+            &[],
+            &[],
+            &[],
+            &opts,
+            &Progress::none()
+        )
+        .unwrap_err(),
+        GrowError::ClusterIndexesDecrease { index: 2 }
     );
     let shutter = CameraIntrinsics {
         rolling_shutter: Some(crate::camera::RollingShutter {
@@ -1273,8 +1313,150 @@ fn inputs_out_of_shape_are_refused() {
         ..cam
     };
     assert!(matches!(
-        grow_reconstruction(&[0, 0, 1], &[0, 1, 0], &pos, &shutter, &[], &[], &[], &opts)
-            .unwrap_err(),
-        GrowInputError::Camera(_)
+        grow_reconstruction(
+            &[0, 0, 1],
+            &[0, 1, 0],
+            &pos,
+            &shutter,
+            &[],
+            &[],
+            &[],
+            &opts,
+            &Progress::none()
+        )
+        .unwrap_err(),
+        GrowError::Camera(_)
     ));
+}
+
+/// What a growth reported: the phases it entered, in order, and its counts
+/// of the unit `image`.
+#[derive(Default)]
+struct Reported {
+    phases: Vec<String>,
+    image_counts: Vec<(u64, Option<u64>)>,
+}
+
+/// A `Progress` reports the registration phase with a count of posed images,
+/// a phase per adjustment with the kernel's rounds under it, and the
+/// finishing phase; and reporting changes no bit of the result.
+#[test]
+fn growth_reports_its_phases_and_the_posed_count() {
+    use crate::progress::Event;
+    use std::sync::Mutex;
+
+    let mut rng = Lcg(11);
+    let scene = orbit_scene(12, 200, 0.2, 0.4, &mut rng);
+    let cam = test_cam(F0);
+    let opts = GrowOptions::default();
+    let (q, t, idx) = scene.seed(3);
+
+    let reported = Mutex::new(Reported::default());
+    let sink = |event: Event<'_>| {
+        let mut r = reported.lock().unwrap();
+        match event {
+            Event::Enter { phase, .. } => r.phases.push(phase.to_string()),
+            Event::Count {
+                done,
+                total,
+                unit: "image",
+            } => r.image_counts.push((done, total)),
+            _ => {}
+        }
+    };
+    let out = grow_reconstruction(
+        &scene.cluster,
+        &scene.image,
+        &scene.pos,
+        &cam,
+        &q,
+        &t,
+        &idx,
+        &opts,
+        &Progress::to(&sink),
+    )
+    .unwrap();
+    assert_growth_bits_eq(&out, &grow(&scene, &cam, 3, &opts));
+
+    let r = reported.into_inner().unwrap();
+    assert_eq!(r.phases[0], "Register images");
+    // 12 images with 3 seeded: the count starts at 3 and rises by one per
+    // registered image to 12.
+    let want: Vec<(u64, Option<u64>)> = (3..=12).map(|done| (done, Some(12))).collect();
+    assert_eq!(r.image_counts, want);
+    // Nine registrations at an adjustment every third give three growth
+    // adjustments, and the finishing adjustment is the last one entered.
+    let adjustments: Vec<&str> = r
+        .phases
+        .iter()
+        .map(String::as_str)
+        .filter(|name| name.ends_with("adjustment"))
+        .collect();
+    assert_eq!(
+        adjustments,
+        [
+            "Growth adjustment",
+            "Growth adjustment",
+            "Growth adjustment",
+            "Finishing adjustment"
+        ]
+    );
+    // The kernel's own phases are reported under each adjustment's.
+    assert!(r.phases.len() > 1 + adjustments.len(), "{:?}", r.phases);
+}
+
+/// A `Progress` cancelled before the call, or during an adjustment, stops the
+/// growth with `GrowError::Cancelled`.
+#[test]
+fn a_cancelled_growth_returns_cancelled() {
+    use crate::progress::Event;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let mut rng = Lcg(11);
+    let scene = orbit_scene(12, 200, 0.2, 0.4, &mut rng);
+    let cam = test_cam(F0);
+    let opts = GrowOptions::default();
+    let (q, t, idx) = scene.seed(3);
+    let run = |progress: &Progress<'_>| {
+        grow_reconstruction(
+            &scene.cluster,
+            &scene.image,
+            &scene.pos,
+            &cam,
+            &q,
+            &t,
+            &idx,
+            &opts,
+            progress,
+        )
+    };
+
+    let flag = AtomicBool::new(true);
+    assert_eq!(
+        run(&Progress::none().cancelled_by(&flag)).unwrap_err(),
+        GrowError::Cancelled
+    );
+
+    // Cancelled when the named phase is entered; the count of phases entered
+    // after it shows the growth went no further.
+    for stop_at in ["Growth adjustment", "Finishing adjustment"] {
+        let flag = AtomicBool::new(false);
+        let later = std::sync::atomic::AtomicUsize::new(0);
+        let sink = |event: Event<'_>| {
+            if let Event::Enter { phase, .. } = event {
+                if flag.load(Ordering::Relaxed) && phase.ends_with("adjustment") {
+                    later.fetch_add(1, Ordering::Relaxed);
+                }
+                if phase == stop_at {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            }
+        };
+        assert_eq!(
+            run(&Progress::to(&sink).cancelled_by(&flag)).unwrap_err(),
+            GrowError::Cancelled,
+            "{stop_at}"
+        );
+        assert_eq!(later.load(Ordering::Relaxed), 0, "{stop_at}");
+    }
 }

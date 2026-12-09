@@ -20,6 +20,7 @@ from sfmtool.geometry import (
     grow_reconstruction,
     resect_images_batch,
 )
+from sfmtool.progress import Event, Progress
 
 W, H = 800, 800
 F0 = 700.0
@@ -318,6 +319,44 @@ def test_grow_shape_validation():
     bad_cluster[0] = bad_cluster.max()
     with pytest.raises(ValueError):
         grow_reconstruction(bad_cluster, sc["image"], sc["pos"], cam, q, t, idx)
+
+
+def test_grow_reports_through_a_progress_and_gives_the_same_result():
+    sc = _orbit_scene(3)
+    plain = _grow(sc)
+    events = []
+    progress = Progress(on_event=events.append)
+    out = _grow(sc, progress=progress)
+    for key in GROW_KEYS:
+        assert np.asarray(out[key]).tobytes() == np.asarray(plain[key]).tobytes(), key
+
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered[0] == "Register images"
+    adjustments = [name for name in entered if name.endswith("adjustment")]
+    assert adjustments[-1] == "Finishing adjustment"
+    assert set(adjustments[:-1]) == {"Growth adjustment"}
+    # 12 images with 3 seeded: one count per posed image from 3 to 12.
+    counts = [
+        (e.done, e.total)
+        for e in events
+        if isinstance(e, Event.Count) and e.unit == "image"
+    ]
+    assert counts == [(done, 12) for done in range(3, 13)]
+    # The phase log holds the registration phase with its note.
+    log = {phase.name: phase for phase in progress.collected().phases()}
+    assert log["Register images"].note == "9 images registered"
+    assert log["Register images"].depth == 0
+    assert log["Growth adjustment"].depth == 1
+
+
+def test_grow_stops_when_its_progress_is_cancelled():
+    # A cancellation during an adjustment is tested in Rust, where the flag
+    # can be set at a known event.
+    sc = _orbit_scene(3)
+    progress = Progress()
+    progress.cancel()
+    with pytest.raises(InterruptedError):
+        _grow(sc, progress=progress)
 
 
 # ── resect_images_batch ────────────────────────────────────────────────────
