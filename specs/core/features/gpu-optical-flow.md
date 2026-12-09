@@ -1,14 +1,20 @@
 # GPU Compute Shaders for DIS Optical Flow
 
-The DIS optical flow in `sfmtool-core` ([optical-flow.md](optical-flow.md)) can run
-its stages (Gaussian pyramid, DIS inverse search, densification, variational
-refinement and 2x flow upsampling) as wgpu compute shaders on a GPU. A caller turns
-this on by passing a `GpuFlowContext` to `compute_optical_flow`. With the
-`high_quality` preset it makes flow on large images several times faster than the
-CPU path (5.0x at 2040×1536, 7.9x at 3840×3840); with the default preset every
-level is below the GPU threshold, so the speed is unchanged.
+Optical flow gives, for every pixel of one image, where that pixel moved to in a
+second image. sfmtool computes it between frames of an image sequence, usually a
+video, to match SIFT keypoints from one frame to the next, to find frames where the
+camera's motion changes abruptly, and to draw the motion between two images. The
+method is DIS (Dense Inverse Search) followed by variational refinement, implemented
+in `sfmtool-core` and specified in [optical-flow.md](optical-flow.md). This spec
+covers running that computation on a GPU instead of the CPU. A caller turns this on
+by passing a `GpuFlowContext` to `compute_optical_flow`. With the `high_quality`
+preset, flow on large images is then several times faster than on the CPU (5.0x at
+2040×1536, 7.9x at 3840×3840); with the default preset every pyramid level is below
+the size at which the GPU is used, so the speed is unchanged.
 
-Small pyramid levels gain nothing from the GPU, so levels below `gpu_min_pixels`
+The GPU runs each stage of the computation (Gaussian pyramid, DIS inverse search,
+densification, variational refinement and 2x flow upsampling) as a wgpu compute
+shader. Small pyramid levels gain nothing from the GPU, so levels below `gpu_min_pixels`
 (50,000 pixels by default) run on the CPU, and the coarsest level at or above that
 size and every finer level run on the GPU. With variational refinement on, the GPU
 builds the whole pyramid and runs the GPU levels in one submission through inverse
