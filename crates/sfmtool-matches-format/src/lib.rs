@@ -20,6 +20,7 @@ compile_error!(
 
 mod cells;
 mod entries;
+mod member_order;
 mod read;
 mod select;
 mod types;

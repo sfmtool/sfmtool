@@ -6,8 +6,9 @@ that pass a predicate on member status, image name, source cluster id and the
 number of distinct images a cluster spans. Consumers use it to get a smaller,
 self-contained working set, such as the clusters seen in a chosen group of
 images, without changing the source file. It is a filter: nothing is
-reordered or ranked, and a consumer that needs an admission order computes it
-from the selected arrays.
+reordered or ranked. The two orders a consumer reads a selection in, the
+canonical member order and the admission rank, are accessors on the result
+([Orders](#orders)).
 
 The output is an ordinary `.matches` file whose file-level contract —
 provenance record, sentinel scoping, verifiability — is specified in
@@ -23,7 +24,9 @@ source untouched; writing the result is the caller's choice. Python reaches it
 as `MatchesFile.select_clusters` in
 [`matches_file.rs`](../../../crates/sfmtool-py/src/fileio/matches_file.rs), which
 returns a new `MatchesFile` handle. `select.rs` also holds the decode
-accessors described [below](#decode-accessors).
+accessors described [below](#decode-accessors), and
+[`member_order.rs`](../../../crates/sfmtool-matches-format/src/member_order.rs)
+holds the two [orders](#orders).
 
 ## Options
 
@@ -128,8 +131,96 @@ otherwise re-implement:
   [`cluster_patches/metadata.json.zst`](../../formats/matches-file-format.md#cluster_patchesmetadatajsonzst);
   `None` when `refine_options` holds neither key as a number
 
+## Orders
+
+A selection keeps the order its source lists clusters and members in. Two
+accessors give the orders a consumer reads it in instead. Both are computed
+from the arrays the handle holds, change nothing the handle stores, and are
+available on any cluster-backbone `MatchesData`, a selection or a file as
+read.
+
+```rust
+impl MatchesData {
+    pub fn canonical_member_order(&self) -> Result<Array1<u32>, MatchesError>;
+    pub fn cluster_admission_rank(&self) -> Result<Array1<u32>, MatchesError>;
+}
+```
+
+Python reaches them as `MatchesFile.canonical_member_order()` and
+`MatchesFile.cluster_admission_rank()`, which return `int64` arrays and raise
+`ValueError` where the Rust returns an error.
+
+```python
+selection = MatchesFile(path).select_clusters(min_span=2)
+order = selection.canonical_member_order()
+images = selection.member_images[order]
+positions = selection.member_positions()[order]
+rank = selection.cluster_admission_rank()
+```
+
+### Canonical member order
+
+`canonical_member_order` returns a permutation of the member indexes, one
+entry per member: entry `k` is the index, in the handle's own member order, of
+the member that takes row `k`. A caller indexes every member-parallel array
+with it. Clusters keep their order and their member ranges, so
+`cluster_starts` describes the permuted rows unchanged.
+
+Within a cluster the members are ordered by these keys, each deciding only
+where the ones before it tie:
+
+1. the cluster's reference member first;
+2. image index, ascending;
+3. position `x`, ascending;
+4. position `y`, ascending;
+5. the handle's own member order.
+
+A cluster with no reference member (the `0xFFFFFFFF` sentinel, or a file with
+no `cluster_patches/` section) orders by keys 2 to 5. The positions compare
+as stored: `-0.0` equals `0.0`, and a `NaN`, which no written file holds,
+sorts after every number.
+
+The order is a function of the members' content. Two files that list the same
+members of a cluster in different orders give the same rows once each is read
+through its own permutation, except among members equal on keys 1 to 4, which
+a selection of `reference` and `kept` members never has, because it holds at
+most one member per image in a cluster. This matters to a consumer whose
+result depends on row order: one that takes each cluster's first row as its
+reference observation, or one that sums rows and stops at a cap. Read in this
+order, the first row of every cluster that has a reference is that reference.
+
+It is a permutation, not a reordered handle, so the handle's accessors and
+`reference_members`, which indexes the handle's own member order, keep their
+meaning, and a caller holding its own member-parallel array reorders it with
+the same index.
+
+A `reference_members` entry counts when it is a member index of the handle,
+whichever cluster holds that member. A valid file names a member of the
+entry's own cluster, so the two readings differ only on arrays built in memory
+that no writer accepts.
+
+### Admission rank
+
+`cluster_admission_rank` returns one rank per cluster: the cluster's place,
+from 0, when the clusters are ordered by member count, largest first, with
+the lower cluster index first among clusters of equal count. A consumer with
+a budget of `N` clusters keeps those whose rank is below `N`, and one that
+truncates rows sorts them by their cluster's rank.
+
+The rank reads the member count, not the number of distinct images. In a
+selection of `reference` and `kept` members of a cluster-patches file the two
+are equal, since such a cluster holds at most one of those members per image,
+and the rank then orders clusters by the number of images they span. In a
+handle that holds several members of a cluster on one image they differ, and
+the rank follows the member count.
+
 ## Errors
 
 The operation fails on a pairs-backbone source, on `min_span < 2`, on a
 `restrict_images` name absent from the source's image table, and on a
 `restrict_cluster_ids` id outside the source's cluster range.
+
+`canonical_member_order` and `cluster_admission_rank` fail on a
+pairs-backbone source and on `cluster_starts` that is not an offset array over
+the members; `canonical_member_order` also fails on a cluster backbone with no
+member positions.
