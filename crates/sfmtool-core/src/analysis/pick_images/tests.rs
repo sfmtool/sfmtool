@@ -49,6 +49,9 @@ struct Run {
     waits: Vec<Vec<FrameId>>,
     /// Every frame asked to be prefetched.
     prefetched: BTreeSet<FrameId>,
+    /// The frames of each prefetch, in order, each with how many waits came
+    /// before it.
+    prefetches: Vec<(usize, Vec<FrameId>)>,
     sequences: Vec<CaptureSequence>,
     dir: tempfile::TempDir,
 }
@@ -93,12 +96,17 @@ fn run_on(
     let progress = Progress::none().cancelled_by(flag);
     let mut source = SynthSource::new(synths, threads, fault).cancelled_by(flag);
     let result = pick_images(&sequences, &mut source, options, &progress);
-    let Asked { waits, prefetched } = source.into_asked();
+    let Asked {
+        waits,
+        prefetched,
+        prefetches,
+    } = source.into_asked();
     Run {
         result,
         asked: waits.iter().flatten().copied().collect(),
         waits,
         prefetched,
+        prefetches,
         sequences,
         dir,
     }
@@ -987,6 +995,45 @@ fn tries(run: &Run, from: usize) -> Vec<usize> {
         .collect()
 }
 
+/// The walk of `run`'s first sequence, at the match floor `floor`, predicts
+/// only where the spec lets it: once as each step settles, and once before
+/// each try of the floor search, a try made after a try short of the floor,
+/// and nothing ahead of a re-aim. Each prediction lists at most five frames,
+/// the next candidate and its neighbours, or as many as the source's
+/// [`THREADS`] workers after a step below the floor. So the frames predicted
+/// over the run are bounded too, and a prediction past the frames the walk is
+/// about to read, or an extra one, fails.
+fn assert_predictions_are_few_and_short(run: &Run, floor: usize) {
+    let walk = run.walk(0);
+    let searched: usize = walk
+        .steps
+        .iter()
+        .map(|step| {
+            let f = step.from;
+            let matches: Vec<(usize, usize)> = run
+                .report()
+                .pairs
+                .iter()
+                .filter(|p| p.a.frame == f)
+                .map(|p| (p.b.frame, p.stats.matches))
+                .collect();
+            matches
+                .windows(2)
+                .filter(|w| w[0].0 > f + 1 && w[0].1 < floor)
+                .count()
+        })
+        .sum();
+    assert!(
+        run.prefetches.len() <= walk.steps.len() + searched,
+        "{} predictions for {} steps and {searched} floor-search tries",
+        run.prefetches.len(),
+        walk.steps.len()
+    );
+    for (_, frames) in &run.prefetches {
+        assert!(frames.len() <= THREADS.max(5), "predicted {frames:?}");
+    }
+}
+
 #[test]
 fn the_walk_reads_ahead_and_a_frame_failing_unread_stops_nothing() {
     // A steady video: every step after the first starts at the candidate the
@@ -999,27 +1046,72 @@ fn the_walk_reads_ahead_and_a_frame_failing_unread_stops_nothing() {
         let first = tries(steady, step.from)[0];
         assert!(steady.prefetched.contains(&id(first)), "{step:?}");
     }
+    assert_predictions_are_few_and_short(steady, FLOOR);
     assert_read_is_asked(steady);
 
-    // Steps stopped by the floor: a try of the floor search after the first
-    // was predicted.
+    // Steps stopped by the floor. A try `b` made after a try short of the
+    // floor is the floor search's, which predicts the middles of the frames
+    // on either side of `b` just before it waits for `b`. When `b` is short
+    // of the floor too, the search's next try is the middle below it. So
+    // when `b` was read by that wait, after the neighbours of the step's start
+    // were read, and the next try was not read yet, the last prediction
+    // before the wait is the search's: at most two frames, the next try one
+    // of them. The settle step's prediction, of the next candidate and its
+    // neighbours, is not.
     let (fades, run) = short_of_the_target();
     let walk = run.walk(0);
-    assert!(
-        walk.steps.iter().any(|s| tries(run, s.from)
+    let floor = 85;
+    let last = fades.shots.len() - 1;
+    let read_in = |t: usize| {
+        run.waits
             .iter()
-            .skip(2)
-            .any(|&t| run.prefetched.contains(&id(t)))),
-        "no floor-search try was predicted"
-    );
-    // At most the next candidate and its four neighbours per step, and one
-    // try per step of the floor search, are predicted and not read.
-    let searched: usize = walk.steps.iter().map(|s| tries(run, s.from).len()).sum();
-    assert!(
-        run.report().frames_extracted_unread <= 5 * walk.steps.len() + searched,
-        "{} extracted and never read",
-        run.report().frames_extracted_unread
-    );
+            .position(|w| w.contains(&id(t)))
+            .expect("every try was read")
+    };
+    let mut followed = 0;
+    for step in &walk.steps {
+        let f = step.from;
+        // The wait that read the last of the frames around the candidate the
+        // step before settled on, which `f` is or was swapped in for.
+        let settled = walk
+            .swaps
+            .iter()
+            .find(|s| s.chosen == f)
+            .map_or(f, |s| s.candidate);
+        let started = (settled.saturating_sub(2)..=(settled + 2).min(last))
+            .map(read_in)
+            .max()
+            .expect("the frames around a candidate");
+        let measured: Vec<(usize, usize)> = run
+            .report()
+            .pairs
+            .iter()
+            .filter(|p| p.a.frame == f)
+            .map(|p| (p.b.frame, p.stats.matches))
+            .collect();
+        let short = |(t, matches): (usize, usize)| t > f + 1 && matches < floor;
+        for w in measured.windows(3) {
+            let (a, b, next) = (w[0], w[1], w[2].0);
+            let wait = read_in(b.0);
+            if !short(a) || !short(b) || wait <= started || read_in(next) <= wait {
+                continue;
+            }
+            let predicted = run
+                .prefetches
+                .iter()
+                .rev()
+                .find(|(waited, _)| *waited <= wait)
+                .map(|(_, frames)| frames);
+            assert!(
+                predicted.is_some_and(|frames| frames.contains(&id(next)) && frames.len() <= 2),
+                "from {f}, {} then {next}: last predicted {predicted:?}",
+                b.0
+            );
+            followed += 1;
+        }
+    }
+    assert!(followed >= 5, "{followed} floor-search tries checked");
+    assert_predictions_are_few_and_short(run, floor);
     assert_read_is_asked(run);
 
     // A capture whose neighbouring frames match below the floor, which the
@@ -1029,6 +1121,7 @@ fn the_walk_reads_ahead_and_a_frame_failing_unread_stops_nothing() {
     for t in 2..30 {
         assert!(every.prefetched.contains(&id(t)), "{t} was not predicted");
     }
+    assert_predictions_are_few_and_short(every, 140);
     assert_read_is_asked(every);
 
     // A worker failing on a frame predicted and never read stops nothing.
