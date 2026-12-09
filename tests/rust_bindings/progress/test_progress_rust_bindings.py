@@ -468,7 +468,8 @@ def test_cancel_stops_a_call_and_the_progress_stays_cancelled():
 
     def cancel_once_counting():
         # Cancel only once the call has reported a count, so the cancel
-        # arrives while the call runs however late this thread is scheduled.
+        # reaches a running call however late the call starts. With no count
+        # after 10 s it cancels anyway, and the test fails on the count.
         deadline = time.monotonic() + 10
         while other.collected().count() is None and time.monotonic() < deadline:
             time.sleep(0.001)
