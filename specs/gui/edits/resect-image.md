@@ -186,7 +186,7 @@ of the others.
     are sampled with the clusters rather than set aside. No pair is filtered
     for being a track.
   - **Refinement.** A best hypothesis with fewer than 8 inliers (the
-    batch-registration primitive's P3P consensus floor) refuses the estimate.
+    batch-resection primitive's P3P consensus floor) refuses the estimate.
     Otherwise its inliers are refit by trimmed Levenberg-Marquardt, five
     rounds each keeping the best-fitting 60% of them, and the result is refit
     once more on every pair within 3 px when at least six are. A bearing's

@@ -22,7 +22,7 @@ Consumers in the tree:
   runs `estimate_absolute_pose` and then `refine_absolute_pose` on the
   consensus, and when that finds no large enough consensus it runs
   `refine_absolute_pose` alone from each of its initial poses. It is the
-  single-image resection behind batch registration (`resect_images_batch`,
+  single-image resection behind batch resection (`resect_images_batch`,
   [batch-resection.md](batch-resection.md)) and next-best-view growth
   ([grow-reconstruction.md](grow-reconstruction.md)), and
   `resect_pose` is the same code as a public function
@@ -260,7 +260,7 @@ same score for any pose, which is how a caller reads it again after a bundle
 adjustment has moved the pose and the points.
 
 **Why one function.** Registering an image against structure is always these
-steps with these constants: next-best-view growth and batch registration run
+steps with these constants: next-best-view growth and batch resection run
 them through `resect_one`, and a caller outside the crate that composed the
 two public calls by hand would have to repeat the pixel threshold, the
 consensus floor, the trimming schedule and the scoring rule, and keep them
@@ -273,10 +273,10 @@ keep the image by how much of what it was given the pose explains. A fraction
 over the consensus alone would be near 1 for every image, including one whose
 consensus is 12 rows of 400. The function applies no acceptance bar itself:
 growth compares the fraction with the median of the images accepted so far,
-batch registration with a fixed gate.
+batch resection with a fixed gate.
 
 **Why the options are these three.** `min_consensus` differs between callers
-(growth uses 12, batch registration 8). The estimator's `min_inliers` of 6
+(growth uses 12, batch resection 8). The estimator's `min_inliers` of 6
 still applies, so a value below 6 acts as 6. `seed` lets a caller registering
 many images in parallel give each its own sampler. `refine_on_consensus:
 false` refines the RANSAC pose on every correspondence, which is what a

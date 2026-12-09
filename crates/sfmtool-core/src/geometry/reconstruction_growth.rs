@@ -12,7 +12,7 @@
 //! `specs/core/geometry/grow-reconstruction.md` for [`grow_reconstruction`],
 //! `specs/core/geometry/growth-steps.md` for the steps and
 //! `specs/core/geometry/point-subset-adjustment.md` for the adjustment step;
-//! the standalone batch registration primitive lives in
+//! the standalone batch resection primitive lives in
 //! [`super::batch_resection`].
 //!
 //! [`grow_reconstruction`] registers the un-posed images of a cluster-track
@@ -210,7 +210,7 @@ pub struct ReconstructionGrowth {
 // ── Small helpers ────────────────────────────────────────────────────────────
 
 /// Per-image RANSAC seed: a pure function of `(seed, image index)`, so the
-/// batch registration is order-free and parallel-deterministic.
+/// batch resection is order-free and parallel-deterministic.
 pub(crate) fn per_image_seed(seed: u64, image: u32) -> u64 {
     let mut s = seed ^ (image as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15);
     splitmix64(&mut s)

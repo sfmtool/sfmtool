@@ -12,7 +12,7 @@ registers one image at a time and adjusts as it goes, batch resection
 registers a set of images against structure that is already settled, and
 reports for each whether its pose cleared an acceptance gate.
 
-## Batch registration
+## Batch resection
 
 `resect_images_batch`, in
 [batch_resection.rs](../../../crates/sfmtool-core/src/geometry/batch_resection.rs),

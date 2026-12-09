@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Bindings for reconstruction growth, the steps it is built from and batch
-//! registration (``sfmtool._sfmtool.geometry.grow_reconstruction``,
+//! resection (``sfmtool._sfmtool.geometry.grow_reconstruction``,
 //! ``count_observations_of_finite_points``, ``gather_image_correspondences``,
 //! ``pose_inlier_fraction``, ``triangulate_unplaced_points`` and
 //! ``resect_images_batch``; see ``specs/core/geometry/reconstruction-growth.md``

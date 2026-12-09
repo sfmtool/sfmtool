@@ -82,7 +82,7 @@ const ROTATION_TRIM_ROUNDS: usize = 5;
 /// Fraction of the bearings the rotation-only fit keeps per trimming round.
 const ROTATION_KEEP_FRACTION: f64 = 0.6;
 
-/// Inlier bound on a pair's residual, in pixels: the batch-registration
+/// Inlier bound on a pair's residual, in pixels: the batch-resection
 /// primitive's own (`reconstruction_growth::INLIER_PX`). The reported inlier
 /// count and the fraction the gate is applied to are the same measurement.
 // This bound also decides which clusters count as inliers. Its use on clusters
@@ -127,7 +127,7 @@ impl ResectSource<'_> {
 /// Settings of [`resect_images`].
 #[derive(Clone, Debug)]
 pub struct ResectImageOptions {
-    /// The batch-registration primitive's options, read here as: the floor of
+    /// The batch-resection primitive's options, read here as: the floor of
     /// finite pairs below which the finite path is unavailable, the
     /// acceptance gate on the inlier fraction over all pairs, and the RANSAC
     /// seed.

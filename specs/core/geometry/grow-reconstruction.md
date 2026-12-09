@@ -89,7 +89,7 @@ Repeatedly pose the un-posed image with the most observations of finite
 points (`count_observations_of_finite_points` over the un-posed images that
 are not deferred) — at least `min_obs` of them, the same floor the batch
 primitive applies — by the same estimate-then-refine ladder as batch
-registration ([batch-resection.md](batch-resection.md); `resect_pose`'s, on
+resection ([batch-resection.md](batch-resection.md); `resect_pose`'s, on
 the image's gathered correspondences)
 with one coupling addition: an image whose inlier fraction falls below
 `accept_gate ×` the median accepted-so-far fraction is deferred rather

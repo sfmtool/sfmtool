@@ -19,9 +19,9 @@ use crate::geometry::reconstruction_growth::{
 use crate::geometry::resect_pose::ResectPoseOptions;
 use crate::CameraIntrinsics;
 
-/// Batch-registration P3P consensus floor.
+/// Batch-resection P3P consensus floor.
 const P3P_MIN_CONSENSUS_BATCH: usize = 8;
-/// Covisible-neighbour inits tried by the batch-registration fallback.
+/// Covisible-neighbour inits tried by the batch-resection fallback.
 const BATCH_FALLBACK_INITS: usize = 2;
 
 /// The most images [`resect_images_batch`], `verify_poses` and `repair_poses`
