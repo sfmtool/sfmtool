@@ -104,11 +104,16 @@ its width and height the same way; both raise the reader's errors (core's
 `image_has_alpha` and `image_dimensions` in
 [image.rs](../../../crates/sfmtool-core/src/camera/image.rs)). Both read a
 JPEG's markers up to its frame header with the decoder that reads its pixels,
-so they refuse the frame headers the reader refuses, and `image_dimensions`
-refuses a header that gives a side of 0. A file whose frame header reads
-can still be refused by the reader, from a later segment (a damaged Huffman
-table, quantization table or scan header) or from its pixels, such as a
-12-bit lossless JPEG: it has dimensions but cannot be read.
+so they refuse the frame headers the reader refuses. `image_dimensions`
+refuses a header that gives a side of 0, and the reader refuses such a file
+with the same `OSError` (in Rust the same `ImageError::Decoding`), checked on
+the decoded image: the JPEG decoders refuse a frame header with a side of 0
+themselves, while the `image` crate's PNM, farbfeld and Radiance HDR
+decoders decode one to an empty buffer, which the reader does not return. A
+file whose frame header reads can still be refused by the reader, from a
+later segment (a damaged Huffman table, quantization table or scan header)
+or from its pixels, such as a 12-bit lossless JPEG: it has dimensions but
+cannot be read.
 
 The writer errors, each naming the path: `TypeError` for an array that is not
 `uint8`; `ValueError` for an array of the wrong shape or with a side of 0, a

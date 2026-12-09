@@ -160,3 +160,21 @@ def test_an_undecodable_file_raises_oserror_naming_the_path(tmp_path):
     for reader in (read_image_rgb, read_image_rgba, image_has_alpha, image_dimensions):
         with pytest.raises(OSError, match="bad.jpg"):
             reader(bad)
+
+
+@pytest.mark.parametrize(
+    ("header", "size"), [(b"P5 0 1 255\n", "0 x 1"), (b"P5 1 0 255\n", "1 x 0")]
+)
+def test_an_image_with_a_side_of_0_raises_oserror_naming_the_path(
+    tmp_path, header, size
+):
+    # The PNM decoder reads this header as an image with no pixels; the
+    # readers refuse it as `image_dimensions` does, rather than return an
+    # empty array.
+    path = tmp_path / "empty.pgm"
+    path.write_bytes(header)
+    for reader in (read_image_rgb, read_image_rgba, image_dimensions):
+        with pytest.raises(
+            OSError, match=rf"empty\.pgm: .*gives a {size} image, which has no pixels"
+        ):
+            reader(path)
