@@ -10,6 +10,7 @@ mod cells;
 mod clusters_write;
 mod image_names;
 mod layout;
+mod malformed_values;
 mod member_order;
 mod validation;
 mod workspace;
@@ -2709,7 +2710,7 @@ fn test_cluster_patch_accessors() {
 
     // Per-cluster worst finite consistency residual; infinity when no
     // member has a finite value.
-    let worst = data.cluster_worst_consistency().unwrap();
+    let worst = data.cluster_worst_consistency().unwrap().unwrap();
     assert_eq!(worst.len(), 4);
     assert_eq!(worst[0], 0.30f32 as f64);
     assert_eq!(worst[1], f64::INFINITY);
@@ -2717,9 +2718,13 @@ fn test_cluster_patch_accessors() {
     assert_eq!(worst[3], 0.35f32 as f64);
 
     // Absent sections -> None.
-    assert!(make_test_data().cluster_worst_consistency().is_none());
+    assert!(make_test_data()
+        .cluster_worst_consistency()
+        .unwrap()
+        .is_none());
     assert!(make_cluster_test_data()
         .cluster_worst_consistency()
+        .unwrap()
         .is_none());
 }
 

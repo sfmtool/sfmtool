@@ -16,6 +16,7 @@
 use ndarray::{Array1, Array2, Array3};
 
 use crate::types::*;
+use crate::validate::validate_cluster_arrays;
 use sfmtool_archive_io::row_major_elements;
 
 /// Selection predicate for [`MatchesData::select_clusters`].
@@ -124,8 +125,14 @@ impl MatchesData {
     ///
     /// Errors when the source stores the pairwise backbone, when
     /// `min_span < 2`, when a restriction name is not in the source image
-    /// table, or when a requested cluster id is outside the source's cluster
-    /// range.
+    /// table, when a requested cluster id is outside the source's cluster
+    /// range, or when the source's arrays disagree with one another: the
+    /// image arrays differ in length, `cluster_starts` is not a CSR offset
+    /// array over the members, a cluster has fewer than two members, a
+    /// member-parallel or cluster-parallel array has another length, a
+    /// member's image or feature is out of range, or the members' geometry
+    /// holds a `NaN`. A value [`crate::read_matches`] returned has none of
+    /// these; one built in memory can.
     ///
     /// The steps, their order and the provenance record are specified in
     /// `specs/core/features/cluster-selection.md`.
@@ -142,6 +149,7 @@ impl MatchesData {
                 opts.min_span
             )));
         }
+        validate_cluster_arrays(self, clusters)?;
 
         let n_img = self.image_names.len();
 
@@ -454,9 +462,15 @@ impl MatchesData {
     /// each cluster's members, as `f64`; `f64::INFINITY` for clusters with
     /// no finite residual. `None` when the file lacks the cluster backbone
     /// or the `cluster_patches/` section.
-    pub fn cluster_worst_consistency(&self) -> Option<Array1<f64>> {
-        let clusters = self.clusters.as_ref()?;
-        let cp = self.cluster_patches.as_ref()?;
+    ///
+    /// Errors when the arrays disagree with one another, as
+    /// [`Self::select_clusters`] does.
+    pub fn cluster_worst_consistency(&self) -> Result<Option<Array1<f64>>, MatchesError> {
+        let (Some(clusters), Some(cp)) = (self.clusters.as_ref(), self.cluster_patches.as_ref())
+        else {
+            return Ok(None);
+        };
+        validate_cluster_arrays(self, clusters)?;
         let starts = row_major_elements(&clusters.cluster_starts);
         let mut out = Vec::with_capacity(starts.len() - 1);
         for c in 0..starts.len() - 1 {
@@ -471,7 +485,7 @@ impl MatchesData {
             }
             out.push(if any { worst } else { f64::INFINITY });
         }
-        Some(Array1::from_vec(out))
+        Ok(Some(Array1::from_vec(out)))
     }
 }
 

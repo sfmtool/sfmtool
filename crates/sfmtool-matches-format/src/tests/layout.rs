@@ -177,7 +177,7 @@ fn test_select_clusters_out_of_standard_layout() {
     assert_eq!(clusters.member_images, expected_clusters.member_images);
     assert_eq!(clusters.member_features, expected_clusters.member_features);
     assert_eq!(
-        altered.cluster_worst_consistency(),
-        data.cluster_worst_consistency()
+        altered.cluster_worst_consistency().unwrap(),
+        data.cluster_worst_consistency().unwrap()
     );
 }

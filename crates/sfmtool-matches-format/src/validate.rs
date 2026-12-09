@@ -501,41 +501,89 @@ pub(crate) fn content_errors(data: &MatchesData) -> Vec<String> {
     }
 
     if let Some(clusters) = &data.clusters {
-        let cluster_starts = row_major_elements(&clusters.cluster_starts);
-        let member_images = row_major_elements(&clusters.member_images);
-        let member_features = row_major_elements(&clusters.member_features);
-        let member_positions = clusters.member_positions.as_ref().map(row_major_elements);
-        let member_affine_shapes = clusters
-            .member_affine_shapes
-            .as_ref()
-            .map(row_major_elements);
-        let backbone = ClusterSlices {
-            cluster_starts: &cluster_starts,
-            member_images: &member_images,
-            member_features: &member_features,
-            member_positions: member_positions.as_deref(),
-            member_affine_shapes: member_affine_shapes.as_deref(),
-        };
-        let consistent = cluster_errors(&backbone, &feature_counts, image_count, &mut errors);
-        if let (true, Some(cp)) = (consistent, &data.cluster_patches) {
-            let member_status = row_major_elements(&cp.member_status);
-            cluster_patch_errors(
-                &backbone,
-                &row_major_elements(&cp.reference_members),
-                &member_status,
-                &mut errors,
-            );
-            if let Some(error) = cp
-                .member_cells
-                .as_ref()
-                .and_then(|cells| cells.validation_error(&member_status))
-            {
-                errors.push(error);
-            }
-        }
+        cluster_section_errors(data, clusters, image_count, true, &mut errors);
     }
 
     errors
+}
+
+/// The findings of the cluster checks on `clusters`, the backbone of `data`:
+/// [`cluster_errors`], then, with `check_patches`, [`cluster_patch_errors`]
+/// and the per-cell columns' own check on `data.cluster_patches`.
+fn cluster_section_errors(
+    data: &MatchesData,
+    clusters: &ClustersData,
+    image_count: usize,
+    check_patches: bool,
+    errors: &mut Vec<String>,
+) {
+    let feature_counts = row_major_elements(&data.feature_counts);
+    let cluster_starts = row_major_elements(&clusters.cluster_starts);
+    let member_images = row_major_elements(&clusters.member_images);
+    let member_features = row_major_elements(&clusters.member_features);
+    let member_positions = clusters.member_positions.as_ref().map(row_major_elements);
+    let member_affine_shapes = clusters
+        .member_affine_shapes
+        .as_ref()
+        .map(row_major_elements);
+    let backbone = ClusterSlices {
+        cluster_starts: &cluster_starts,
+        member_images: &member_images,
+        member_features: &member_features,
+        member_positions: member_positions.as_deref(),
+        member_affine_shapes: member_affine_shapes.as_deref(),
+    };
+    let consistent = cluster_errors(&backbone, &feature_counts, image_count, errors);
+    if let (true, true, Some(cp)) = (consistent, check_patches, &data.cluster_patches) {
+        let member_status = row_major_elements(&cp.member_status);
+        cluster_patch_errors(
+            &backbone,
+            &row_major_elements(&cp.reference_members),
+            &member_status,
+            errors,
+        );
+        if let Some(error) = cp
+            .member_cells
+            .as_ref()
+            .and_then(|cells| cells.validation_error(&member_status))
+        {
+            errors.push(error);
+        }
+    }
+}
+
+/// Check that the arrays of a cluster-backbone `data` agree with one another,
+/// so that code may index one by the values of another: the image arrays all
+/// sized by `image_names`, `cluster_starts` a CSR offset array over
+/// `member_images`, every member-parallel and cluster-parallel array of
+/// `clusters` and `cluster_patches` sized by those two, and the rest of what
+/// [`cluster_errors`] checks (every member's image and feature in range
+/// among them).
+///
+/// This is for a value that neither the reader nor the writer has checked: a
+/// [`MatchesData`] has public fields, so a caller can build one whose arrays
+/// disagree. The counts come from the arrays, not from `data.metadata`, and
+/// the members' geometry may be absent. The checks and their messages are the
+/// writer's ([`validate_dimensions`], [`cluster_errors`]), so a value the
+/// reader returned passes.
+pub(crate) fn validate_cluster_arrays(
+    data: &MatchesData,
+    clusters: &ClustersData,
+) -> Result<(), MatchesError> {
+    let image_count = data.image_names.len();
+    validate_image_dimensions(data, image_count)?;
+    validate_cluster_dimensions(
+        data,
+        clusters.cluster_starts.len().saturating_sub(1),
+        clusters.member_images.len(),
+        false,
+    )?;
+    let mut errors = Vec::new();
+    cluster_section_errors(data, clusters, image_count, false, &mut errors);
+    match errors.into_iter().next() {
+        Some(error) => Err(MatchesError::InvalidFormat(error)),
+        None => Ok(()),
+    }
 }
 
 /// Validate the backbone rule, section dependencies, and metadata flag /
@@ -604,56 +652,22 @@ pub(crate) fn validate_structure(data: &MatchesData) -> Result<(), MatchesError>
     Ok(())
 }
 
+/// Return a [`MatchesError::ShapeMismatch`] of `$msg` unless `$cond` holds.
+macro_rules! check {
+    ($cond:expr, $msg:expr) => {
+        if !($cond) {
+            return Err(MatchesError::ShapeMismatch($msg.into()));
+        }
+    };
+}
+
 /// Check that every array the writer is handed has the shape the metadata's
 /// counts declare, and that the arrays the format requires are present.
 pub(crate) fn validate_dimensions(
     data: &MatchesData,
     image_count: usize,
 ) -> Result<(), MatchesError> {
-    macro_rules! check {
-        ($cond:expr, $msg:expr) => {
-            if !($cond) {
-                return Err(MatchesError::ShapeMismatch($msg.into()));
-            }
-        };
-    }
-
-    // Images
-    check!(
-        data.image_names.len() == image_count,
-        format!(
-            "image_names count {} != image_count {image_count}",
-            data.image_names.len()
-        )
-    );
-    check!(
-        data.feature_tool_hashes.len() == image_count,
-        format!(
-            "feature_tool_hashes len {} != image_count {image_count}",
-            data.feature_tool_hashes.len()
-        )
-    );
-    check!(
-        data.sift_content_hashes.len() == image_count,
-        format!(
-            "sift_content_hashes len {} != image_count {image_count}",
-            data.sift_content_hashes.len()
-        )
-    );
-    check!(
-        data.feature_counts.len() == image_count,
-        format!(
-            "feature_counts len {} != image_count {image_count}",
-            data.feature_counts.len()
-        )
-    );
-    check!(
-        data.image_dims.shape() == [image_count, 2],
-        format!(
-            "image_dims shape {:?} != [{image_count}, 2]",
-            data.image_dims.shape()
-        )
-    );
+    validate_image_dimensions(data, image_count)?;
 
     // Image pairs
     if let Some(pairs) = &data.image_pairs {
@@ -690,133 +704,12 @@ pub(crate) fn validate_dimensions(
         );
     }
 
-    // Clusters
-    if let Some(clusters) = &data.clusters {
-        let cluster_count = data.metadata.cluster_count.unwrap_or(0) as usize;
-        let member_count = data.metadata.cluster_member_count.unwrap_or(0) as usize;
-
-        check!(
-            clusters.cluster_starts.len() == cluster_count + 1,
-            format!(
-                "cluster_starts len {} != cluster_count + 1 ({})",
-                clusters.cluster_starts.len(),
-                cluster_count + 1
-            )
-        );
-        check!(
-            clusters.member_images.len() == member_count,
-            format!(
-                "member_images len {} != cluster_member_count {member_count}",
-                clusters.member_images.len()
-            )
-        );
-        check!(
-            clusters.member_features.len() == member_count,
-            format!(
-                "member_features len {} != cluster_member_count {member_count}",
-                clusters.member_features.len()
-            )
-        );
-        // The members' geometry, required in a cluster file. A value without
-        // it cannot gain it here: the detections live in the `.sift` rows
-        // `member_features` names, which this crate never opens.
-        let (Some(member_positions), Some(member_affine_shapes)) =
-            (&clusters.member_positions, &clusters.member_affine_shapes)
-        else {
-            return Err(MatchesError::ShapeMismatch(
-                "clusters.member_positions and clusters.member_affine_shapes are required: \
-                 supply the members' detected keypoint positions (M, 2) and affine shapes \
-                 (M, 2, 2), copied from the referenced `.sift` files, or re-run \
-                 `sfm match --cluster` to regenerate the file"
-                    .into(),
-            ));
-        };
-        check!(
-            member_positions.shape() == [member_count, 2],
-            format!(
-                "member_positions shape {:?} != [{member_count}, 2]",
-                member_positions.shape()
-            )
-        );
-        check!(
-            member_affine_shapes.shape() == [member_count, 2, 2],
-            format!(
-                "member_affine_shapes shape {:?} != [{member_count}, 2, 2]",
-                member_affine_shapes.shape()
-            )
-        );
-    }
-
-    // Cluster patches
-    if let Some(cp) = &data.cluster_patches {
-        let cluster_count = data.metadata.cluster_count.unwrap_or(0) as usize;
-        let member_count = data.metadata.cluster_member_count.unwrap_or(0) as usize;
-
-        check!(
-            cp.reference_members.len() == cluster_count,
-            format!(
-                "reference_members len {} != cluster_count {cluster_count}",
-                cp.reference_members.len()
-            )
-        );
-        check!(
-            cp.member_status.len() == member_count,
-            format!(
-                "member_status len {} != cluster_member_count {member_count}",
-                cp.member_status.len()
-            )
-        );
-        check!(
-            cp.member_zncc.len() == member_count,
-            format!(
-                "member_zncc len {} != cluster_member_count {member_count}",
-                cp.member_zncc.len()
-            )
-        );
-        check!(
-            cp.member_consistency_residual.len() == member_count,
-            format!(
-                "member_consistency_residual len {} != cluster_member_count {member_count}",
-                cp.member_consistency_residual.len()
-            )
-        );
-        check!(
-            cp.member_shift_px.len() == member_count,
-            format!(
-                "member_shift_px len {} != cluster_member_count {member_count}",
-                cp.member_shift_px.len()
-            )
-        );
-        if let Some(cells) = &cp.member_cells {
-            for (name, shape, expected) in [
-                (
-                    "member_cell_shift_px",
-                    cells.shift_px.shape(),
-                    &[member_count, 3, 3, 2][..],
-                ),
-                (
-                    "member_cell_zncc",
-                    cells.zncc.shape(),
-                    &[member_count, 3, 3],
-                ),
-                (
-                    "member_cell_status",
-                    cells.status.shape(),
-                    &[member_count, 3, 3],
-                ),
-                (
-                    "member_cell_iterations",
-                    cells.iterations.shape(),
-                    &[member_count],
-                ),
-            ] {
-                check!(
-                    shape == expected,
-                    format!("{name} shape {shape:?} != {expected:?} (cluster_member_count {member_count})")
-                );
-            }
-        }
-    }
+    validate_cluster_dimensions(
+        data,
+        data.metadata.cluster_count.unwrap_or(0) as usize,
+        data.metadata.cluster_member_count.unwrap_or(0) as usize,
+        true,
+    )?;
 
     // TVG dimensions
     if let Some(tvg) = &data.two_view_geometries {
@@ -886,6 +779,186 @@ pub(crate) fn validate_dimensions(
                 tvg.translations_xyz.shape()
             )
         );
+    }
+
+    Ok(())
+}
+
+/// Check that each image array of `data` holds `image_count` images.
+fn validate_image_dimensions(data: &MatchesData, image_count: usize) -> Result<(), MatchesError> {
+    check!(
+        data.image_names.len() == image_count,
+        format!(
+            "image_names count {} != image_count {image_count}",
+            data.image_names.len()
+        )
+    );
+    check!(
+        data.feature_tool_hashes.len() == image_count,
+        format!(
+            "feature_tool_hashes len {} != image_count {image_count}",
+            data.feature_tool_hashes.len()
+        )
+    );
+    check!(
+        data.sift_content_hashes.len() == image_count,
+        format!(
+            "sift_content_hashes len {} != image_count {image_count}",
+            data.sift_content_hashes.len()
+        )
+    );
+    check!(
+        data.feature_counts.len() == image_count,
+        format!(
+            "feature_counts len {} != image_count {image_count}",
+            data.feature_counts.len()
+        )
+    );
+    check!(
+        data.image_dims.shape() == [image_count, 2],
+        format!(
+            "image_dims shape {:?} != [{image_count}, 2]",
+            data.image_dims.shape()
+        )
+    );
+
+    Ok(())
+}
+
+/// Check that the arrays of `data.clusters` and `data.cluster_patches` hold
+/// `cluster_count` clusters and `member_count` members. The members' geometry
+/// must be present when `require_member_geometry`, as it must in a file.
+fn validate_cluster_dimensions(
+    data: &MatchesData,
+    cluster_count: usize,
+    member_count: usize,
+    require_member_geometry: bool,
+) -> Result<(), MatchesError> {
+    // Clusters
+    if let Some(clusters) = &data.clusters {
+        check!(
+            clusters.cluster_starts.len() == cluster_count + 1,
+            format!(
+                "cluster_starts len {} != cluster_count + 1 ({})",
+                clusters.cluster_starts.len(),
+                cluster_count + 1
+            )
+        );
+        check!(
+            clusters.member_images.len() == member_count,
+            format!(
+                "member_images len {} != cluster_member_count {member_count}",
+                clusters.member_images.len()
+            )
+        );
+        check!(
+            clusters.member_features.len() == member_count,
+            format!(
+                "member_features len {} != cluster_member_count {member_count}",
+                clusters.member_features.len()
+            )
+        );
+        // The members' geometry, required in a cluster file. A value without
+        // it cannot gain it here: the detections live in the `.sift` rows
+        // `member_features` names, which this crate never opens.
+        let (member_positions, member_affine_shapes) =
+            (&clusters.member_positions, &clusters.member_affine_shapes);
+        if require_member_geometry && (member_positions.is_none() || member_affine_shapes.is_none())
+        {
+            return Err(MatchesError::ShapeMismatch(
+                "clusters.member_positions and clusters.member_affine_shapes are required: \
+                 supply the members' detected keypoint positions (M, 2) and affine shapes \
+                 (M, 2, 2), copied from the referenced `.sift` files, or re-run \
+                 `sfm match --cluster` to regenerate the file"
+                    .into(),
+            ));
+        }
+        if let Some(member_positions) = member_positions {
+            check!(
+                member_positions.shape() == [member_count, 2],
+                format!(
+                    "member_positions shape {:?} != [{member_count}, 2]",
+                    member_positions.shape()
+                )
+            );
+        }
+        if let Some(member_affine_shapes) = member_affine_shapes {
+            check!(
+                member_affine_shapes.shape() == [member_count, 2, 2],
+                format!(
+                    "member_affine_shapes shape {:?} != [{member_count}, 2, 2]",
+                    member_affine_shapes.shape()
+                )
+            );
+        }
+    }
+
+    // Cluster patches
+    if let Some(cp) = &data.cluster_patches {
+        check!(
+            cp.reference_members.len() == cluster_count,
+            format!(
+                "reference_members len {} != cluster_count {cluster_count}",
+                cp.reference_members.len()
+            )
+        );
+        check!(
+            cp.member_status.len() == member_count,
+            format!(
+                "member_status len {} != cluster_member_count {member_count}",
+                cp.member_status.len()
+            )
+        );
+        check!(
+            cp.member_zncc.len() == member_count,
+            format!(
+                "member_zncc len {} != cluster_member_count {member_count}",
+                cp.member_zncc.len()
+            )
+        );
+        check!(
+            cp.member_consistency_residual.len() == member_count,
+            format!(
+                "member_consistency_residual len {} != cluster_member_count {member_count}",
+                cp.member_consistency_residual.len()
+            )
+        );
+        check!(
+            cp.member_shift_px.len() == member_count,
+            format!(
+                "member_shift_px len {} != cluster_member_count {member_count}",
+                cp.member_shift_px.len()
+            )
+        );
+        if let Some(cells) = &cp.member_cells {
+            for (name, shape, expected) in [
+                (
+                    "member_cell_shift_px",
+                    cells.shift_px.shape(),
+                    &[member_count, 3, 3, 2][..],
+                ),
+                (
+                    "member_cell_zncc",
+                    cells.zncc.shape(),
+                    &[member_count, 3, 3],
+                ),
+                (
+                    "member_cell_status",
+                    cells.status.shape(),
+                    &[member_count, 3, 3],
+                ),
+                (
+                    "member_cell_iterations",
+                    cells.iterations.shape(),
+                    &[member_count],
+                ),
+            ] {
+                check!(
+                    shape == expected,
+                    format!("{name} shape {shape:?} != {expected:?} (cluster_member_count {member_count})")
+                );
+            }
+        }
     }
 
     Ok(())

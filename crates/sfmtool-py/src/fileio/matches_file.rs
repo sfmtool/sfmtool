@@ -449,6 +449,7 @@ impl PyMatchesFile {
         Ok(self
             .inner
             .cluster_worst_consistency()
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?
             .expect("sections checked above")
             .to_pyarray(py)
             .into_any()

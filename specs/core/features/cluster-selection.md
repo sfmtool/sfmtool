@@ -124,8 +124,8 @@ otherwise re-implement:
 - per-cluster worst consistency — the maximum finite
   `member_consistency_residual` over each cluster's members (`inf` when no
   member has a finite residual). The residuals live in `cluster_patches/`, so
-  a file without that section has none: the Rust accessor returns `None` and
-  the Python one raises `ValueError`
+  a file without that section has none: the Rust accessor returns `Ok(None)`
+  and the Python one raises `ValueError`
 - `refine_radius` — the refinement patch half-width, read from either
   `refine_options` key by the rule under
   [`cluster_patches/metadata.json.zst`](../../formats/matches-file-format.md#cluster_patchesmetadatajsonzst);
@@ -226,3 +226,17 @@ The operation fails on a pairs-backbone source, on `min_span < 2`, on a
 pairs-backbone source and on `cluster_starts` that is not an offset array over
 the members; `canonical_member_order` also fails on a cluster backbone with no
 member positions.
+
+`MatchesData` has public fields, so a Rust caller can build a source whose
+arrays disagree with one another. The operation and the per-cluster worst
+consistency accessor return `MatchesError` for such a source, with the
+writer's message for the same fault: image arrays of different lengths
+(`ShapeMismatch`), a `clusters` or `cluster_patches` array whose length is not
+the cluster or member count (`ShapeMismatch`), and, as `InvalidFormat`, a
+`cluster_starts` that is not a CSR offset array over the members, a cluster of
+fewer than two members, a member whose image or feature index is out of range,
+and a `NaN` in the members' positions or affine shapes. The counts are read
+from the arrays (`image_names`, `cluster_starts`, `member_images`), not from
+the metadata, and the members' positions and affine shapes may be absent. A
+source that `read_matches` returned passes these checks, so `MatchesFile`
+never raises for them.
