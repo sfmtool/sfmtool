@@ -238,5 +238,6 @@ fewer than two members, a member whose image or feature index is out of range,
 and a `NaN` in the members' positions or affine shapes. The counts are read
 from the arrays (`image_names`, `cluster_starts`, `member_images`), not from
 the metadata, and the members' positions and affine shapes may be absent. A
-source that `read_matches` returned passes these checks, so `MatchesFile`
-never raises for them.
+source that `read_matches` returned passes these checks, and so does every
+selection of a source that passes them, so `MatchesFile` never raises for
+them.

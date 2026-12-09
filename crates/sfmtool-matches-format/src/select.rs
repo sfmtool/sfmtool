@@ -132,7 +132,8 @@ impl MatchesData {
     /// member-parallel or cluster-parallel array has another length, a
     /// member's image or feature is out of range, or the members' geometry
     /// holds a `NaN`. A value [`crate::read_matches`] returned has none of
-    /// these; one built in memory can.
+    /// these, and neither has a selection of such a value; one built in
+    /// memory can.
     ///
     /// The steps, their order and the provenance record are specified in
     /// `specs/core/features/cluster-selection.md`.

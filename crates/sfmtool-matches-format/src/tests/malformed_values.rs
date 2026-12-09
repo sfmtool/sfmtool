@@ -100,6 +100,21 @@ const CASES: &[(&str, Mutation, &str)] = &[
         |d| d.feature_counts = Array1::from_vec(vec![100, 150]),
         "feature_counts len 2 != image_count 5",
     ),
+    (
+        "cluster of one member",
+        |d| clusters(d).cluster_starts[2] = 5,
+        "cluster 1 has 1 members; every cluster must have >= 2",
+    ),
+    (
+        "member feature past its image's features",
+        |d| clusters(d).member_features[0] = 100,
+        "member_features[0] = 100 >= feature_counts[0] = 100",
+    ),
+    (
+        "NaN member position",
+        |d| clusters(d).member_positions.as_mut().unwrap()[[3, 1]] = f32::NAN,
+        "member_positions[3] contains NaN",
+    ),
 ];
 
 #[test]
@@ -156,4 +171,82 @@ fn test_select_clusters_without_member_geometry() {
     assert!(out.member_positions.is_none());
     assert!(out.member_affine_shapes.is_none());
     assert_eq!(data.cluster_worst_consistency().unwrap().unwrap().len(), 4);
+}
+
+#[test]
+fn test_selection_output_passes_the_array_checks() {
+    // A selection is itself a source: callers select from a selection and
+    // read its per-cluster worst consistency. Every selection of a valid
+    // value, with any options, must pass the checks both functions make.
+    use ClusterMemberStatus::*;
+    let names = |ids: &[usize]| -> Option<Vec<String>> {
+        Some(ids.iter().map(|i| format!("frames/img{i}.jpg")).collect())
+    };
+    let image_sets = [
+        None,
+        names(&[]),
+        names(&[1]),
+        names(&[1, 2]),
+        names(&[0, 1, 2]),
+        names(&[4]),
+        names(&[3, 4, 0]),
+    ];
+    let status_sets: [Vec<ClusterMemberStatus>; 4] = [
+        vec![Reference, Kept],
+        vec![Kept],
+        vec![],
+        vec![
+            Reference,
+            Kept,
+            RejectedLowZncc,
+            RejectedShift,
+            DuplicateImage,
+            NotEvaluated,
+        ],
+    ];
+    let mut options = Vec::new();
+    for images in &image_sets {
+        for statuses in &status_sets {
+            for min_span in [2, 3] {
+                options.push(ClusterSelect {
+                    min_span,
+                    restrict_images: images.clone(),
+                    restrict_cluster_ids: None,
+                    accepted_statuses: statuses.clone(),
+                });
+            }
+        }
+    }
+    let mut bare = make_select_test_data();
+    bare.cluster_patches = None;
+    bare.metadata.has_cluster_patches = false;
+    let mut chained = 0;
+    for source in [make_select_test_data(), make_cell_test_data(), bare] {
+        for first in &options {
+            // The first selection keeps only names the source has.
+            let Ok(selection) = source.select_clusters(first) else {
+                continue;
+            };
+            selection.cluster_worst_consistency().unwrap();
+            let cluster_count = selection.clusters.as_ref().unwrap().cluster_starts.len() - 1;
+            for statuses in &status_sets {
+                for keep_first_image in [false, true] {
+                    for ids in [None, Some((0..cluster_count as u32).step_by(2).collect())] {
+                        let second = ClusterSelect {
+                            min_span: 2,
+                            restrict_images: keep_first_image
+                                .then(|| selection.image_names.iter().take(2).cloned().collect()),
+                            restrict_cluster_ids: ids,
+                            accepted_statuses: statuses.clone(),
+                        };
+                        let again = selection.select_clusters(&second).unwrap();
+                        again.cluster_worst_consistency().unwrap();
+                        again.select_clusters(&ClusterSelect::default()).unwrap();
+                        chained += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(chained > 1000, "{chained}");
 }
