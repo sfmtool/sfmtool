@@ -594,6 +594,12 @@ of gates (the `without_any` fallback no longer exists in the code).
   `geometry/reprojection.rs:100` has the public `inlier_fraction` over a
   residual array. Make one `pub(crate)` helper beside
   `reprojection::inlier_fraction` and have both modules call it. (update code)
+
+  > _Status (2026-12-08): **Partially done** — growth's copy is now
+  > `inlier_fraction_within` in `geometry/reconstruction_growth/steps.rs`, the
+  > unchecked function under the public `pose_inlier_fraction`, which takes the
+  > bound as an argument. `pose_verification.rs` still defines its own
+  > `inlier_fraction_of`, branch `growth-primitives`._
 - **The descriptor-matching bindings name the geometric filter's settings two
   ways.** `match_image_pair` and `match_image_pairs_batch`
   (`crates/sfmtool-py/src/matching/image.rs:34–35`, `:174–175`) take
