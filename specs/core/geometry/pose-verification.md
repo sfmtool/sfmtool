@@ -63,13 +63,13 @@ images are independent in both screens and run in parallel.
 
 Both kernels check their input before computing anything and return a
 `PoseVerificationError` for what they refuse. The observations, the
-points, the camera and the poses are the input of batch registration, so
+points, the camera and the poses are the input of batch resection, so
 one function checks them for all three
 (`check_resection_inputs` in
 [batch_resection.rs](../../../crates/sfmtool-core/src/geometry/batch_resection.rs)),
 and what it refuses is `PoseVerificationError::Input`, holding the
 `BatchResectionError` that
-[reconstruction-growth.md](reconstruction-growth.md#batch-registration)
+[batch-resection.md](batch-resection.md#batch-resection)
 lists: arrays of different lengths, a cluster index that decreases or has
 no `points` row, an image index of `MAX_RESECTION_IMAGES` (2²³) or more, an
 image `posed_indexes` names twice, a pose that is not finite or whose
