@@ -73,8 +73,9 @@ no comparison panics and the result does not depend on the input order. It
 places a positive NaN above every other value, `+∞` included, and a negative
 NaN (sign bit set) below every other value. A NaN therefore changes the result
 only when it lands at the rank the statistic reads: a minority of positive NaNs
-leaves the median finite, and a NaN result means a NaN reached that rank. `+∞`
-and `−∞` are ordinary extreme values.
+leaves the median finite. `+∞` and `−∞` are ordinary extreme values, so a NaN
+result means either that a NaN reached that rank or that `−∞` and `+∞` are the
+two values the statistic combines there, as in the median of `[−∞, +∞]`.
 
 ### Empty input
 
@@ -197,7 +198,8 @@ directories named `target` or `tests` and files named `tests.rs`:
 
 Each allowlist entry carries the reason it is not a second copy. The name
 allowlists hold the functions in `numeric.rs` themselves, helpers named for a
-statistic that call the shared function, operations that are not a median or
+statistic that call the shared function (with the viewer's edit, wire tool
+and menu entry named for the median one of them takes), operations that are not a median or
 quantile of a population (a weighted median, the KD-forest split pivot, an
 iteratively trimmed median), and the median in `sfmtool-sfmr-format`, a crate
 that `sfmtool-core` depends on, so it cannot call this module. The line
