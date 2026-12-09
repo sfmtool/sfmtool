@@ -1,14 +1,15 @@
 # Grown Plane Normal Measurements
 
-This file records the measurements behind
-[grown-plane-normal.md](grown-plane-normal.md), which specifies
-`grown_plane_normal`: the bench step that estimates which way a point's patch
-faces by fitting one plane directly to the photographs, growing a window from
-the point outward in each of a few picked views and combining the views' planes.
-The measurements bear on the step's design choices and defaults: growing every
-view from the shift its keypoint implies, with no search; judging an estimate by
-its distance from the combined plane scaled by precision; combining the planes
-of a selection of views rather than fitting the views together; the near-to-far
+These are the measurements behind the grown-plane normal, a step that
+estimates which way the small square patch at a reconstructed 3D point faces by
+fitting one plane directly to the photographs; they justify that step's design
+and default settings. The step is the bench step `grown_plane_normal`: it grows
+a window from the point outward in each of a few picked views and combines the
+views' planes; its design is in [grown-plane-normal.md](grown-plane-normal.md).
+The measurements bear on these design choices and defaults: growing every view
+from the shift its keypoint implies, with no search; judging an estimate by its
+distance from the combined plane scaled by precision; combining the planes of a
+selection of views rather than fitting the views together; the near-to-far
 ladder; the weak-turn rule; the optimiser's Sobel gradient, its damping tries
 and its relative stop; the early stop, the second growth on the second rung and
 the shift-only fit; the information read through the Sobel gradient with the σ

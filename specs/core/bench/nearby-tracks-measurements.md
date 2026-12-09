@@ -1,14 +1,16 @@
 # Nearby Tracks Measurements
 
-This file records the measurements behind [nearby-tracks.md](nearby-tracks.md),
-which specifies `find_nearby_tracks`: the operation that, for a pixel in one
-photograph, finds the 3D points near it that other photographs see, groups them
-into depth layers and builds a track for each one to put on the bench. The
-measurements bear on three things the spec states: that the track-at-pixel
-harness can call the operation in core in place of its own Python loop over the
-pieces' bindings, that a caller that only reads the layers turns the building
-of tracks off, and that the built tracks are compared so a duplicate is kept off
-the bench.
+These are the measurements behind finding the nearby tracks, the operation
+that, for a pixel in one photograph, finds the 3D points near it that other
+photographs see, groups them into depth layers and builds a track for each one
+to put on the bench, the list of items held beside a reconstruction to be
+judged and edited; they justify three things in that operation's design. The
+operation is `find_nearby_tracks`, and its design is in
+[nearby-tracks.md](nearby-tracks.md). The three things that spec states are:
+that the track-at-pixel harness can call the operation in core in place of its
+own Python loop over the pieces' bindings, that a caller that only reads the
+layers turns the building of tracks off, and that the built tracks are compared
+so a duplicate is kept off the bench.
 
 All three were taken with the track-at-pixel harness
 ([`scripts/track_at_pixel/harness.py`](../../../scripts/track_at_pixel/harness.py))
