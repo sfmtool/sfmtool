@@ -106,7 +106,7 @@ A `SphericalTileRig` is fully described by three knobs:
 |-------|---------|----------------|
 | `n` | Number of tiles in the rig (i.e. distinct look directions on the sphere). Picked once for the finest angular resolution needed; reused across all pyramid levels (see § Coarse-to-fine pyramids). | 80 (small) up to ~20 000 (high-res) |
 | `arc_per_pixel` | Angular size of one tile pixel, in radians. Chosen to match the target projected resolution: e.g. for an equirectangular width `W`, `arc_per_pixel = 2π/W`. | `2π/256` … `2π/4096` |
-| `overlap_factor` | How much each tile's FOV exceeds the worst-case nearest-neighbour angular gap between tile directions on the sphere. | `1.15` (default; ~15% safety margin) |
+| `overlap_factor` | How much each tile's half-FOV exceeds the measured worst-case coverage angle: the largest angle from any point on the sphere to its nearest tile direction. | `1.15` (default; ~15% safety margin) |
 
 From these, the half-FOV and patch grid size are derived from the
 **measured** worst-case Voronoi-cell radius across the sphere, not from a
@@ -259,9 +259,9 @@ pub enum SphericalTileRigError {
 
 impl SphericalTileRig {
     /// Build from explicit sizing parameters. Tile look directions come
-    /// from the sphere-point relaxer; `half_fov_rad` is derived from the
-    /// **measured** worst-case nearest-neighbour gap of the generated
-    /// directions and `overlap_factor`; `patch_size` is then
+    /// from the sphere-point relaxer; `half_fov_rad` is the **measured**
+    /// worst-case coverage angle of the generated directions times
+    /// `overlap_factor`; `patch_size` is then
     /// `max(MIN_PATCH_SIZE, ceil(2 · half_fov_rad / arc_per_pixel))`.
     ///
     /// Returns an error if any parameter fails the validity checks

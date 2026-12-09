@@ -609,6 +609,27 @@ fn read_rejects_non_unit_quaternion() {
     assert!(format!("{err}").contains("unit length"));
 }
 
+/// A quaternion with a NaN component has a NaN norm, which is not within
+/// `1e-6` of 1, so write and read refuse it.
+#[test]
+fn nan_quaternion_is_refused() {
+    let mut data = cubemap_rig(256);
+    data.quaternions_wxyz[[2, 1]] = f64::NAN;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("camrig_nan_quaternion.camrig");
+    let err = write_camrig(&path, &data, 3).unwrap_err();
+    assert!(
+        format!("{err}").contains("sensor 2 quaternion is not unit length"),
+        "{err}"
+    );
+    crate::write::write_camrig_unchecked(&path, &data, 3).unwrap();
+    let err = read_camrig(&path).unwrap_err();
+    assert!(
+        format!("{err}").contains("sensor 2 quaternion is not unit length"),
+        "{err}"
+    );
+}
+
 #[test]
 fn spherical_tiles_rig_requires_its_four_rig_attributes() {
     // Each required key, removed or given the wrong type, is refused by

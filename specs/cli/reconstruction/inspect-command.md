@@ -287,9 +287,13 @@ The default output is a compact label/value block. The fields per type:
   cluster and cluster-member counts and whether cluster patches are stored;
   then whether two-view geometries are present, and integrity.
 - **`.camrig`** — format version, name, rig type, sensor / camera counts,
-  integrity. A version 1 file is refused with the reader's message, which
-  names sfmtool 0.4.1 as the last release that reads it
-  ([camrig-file-format.md § Format versions](../../formats/camrig-file-format.md#format-versions)).
+  integrity. A file whose `metadata.json` the readers refuse is refused with
+  the reader's message: a version 1 file, with a message that names sfmtool
+  0.4.1 as the last release that reads it
+  ([camrig-file-format.md § Format versions](../../formats/camrig-file-format.md#format-versions)),
+  and a file with no sensors or no cameras, a `rig_attributes` that is not a
+  JSON object, or a `spherical_tiles` rig without its four keys
+  ([camrig-file-format.md § Implementations](../../formats/camrig-file-format.md#implementations)).
 - **image** — format, dimensions, file size.
 
 ## Verbose Output (`--verbose` / `-v`)

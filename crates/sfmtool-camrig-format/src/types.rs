@@ -376,7 +376,8 @@ impl CamRigData {
         for i in 0..s {
             let q = self.quaternions_wxyz.row(i);
             let norm = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
-            if (norm - 1.0).abs() > 1e-6 {
+            // A NaN norm compares false with anything, so it is checked on its own.
+            if norm.is_nan() || (norm - 1.0).abs() > 1e-6 {
                 return Err(CamRigError::InvalidFormat(format!(
                     "sensor {i} quaternion is not unit length (norm {norm})"
                 )));
