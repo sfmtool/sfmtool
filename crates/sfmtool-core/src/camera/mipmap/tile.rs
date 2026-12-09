@@ -147,6 +147,10 @@ pub(super) struct TileGeometry {
 /// the level's MCU count is not a multiple of `N`, is decoded in a frame of
 /// its own, as wide as it is. Each frame is decoded to its samples as coded
 /// and converted to RGB with [`ycbcr_to_rgb`], as the whole decode is.
+///
+/// An interval is at most 16 MCUs, so every frame is at most
+/// [`DECODED_ON_THE_CALLING_THREAD`] px wide and is decoded on the calling
+/// thread; a wider interval is an error.
 pub(super) fn decode_mip_level_region(
     index: &RestartIndex,
     geometry: &TileGeometry,
@@ -155,9 +159,9 @@ pub(super) fn decode_mip_level_region(
     let n = geometry.restart_interval;
     let per_row = geometry.width.div_ceil(8) as usize;
     let mcus = per_row * geometry.height.div_ceil(8) as usize;
-    if n == 0 || 8 * n > MAX_FRAME_SIDE {
+    if n == 0 || 8 * n > DECODED_ON_THE_CALLING_THREAD as usize {
         return Err(format!(
-            "a restart interval of {n} MCUs cannot be decoded alone"
+            "a restart interval of {n} MCUs is not decoded on the calling thread"
         ));
     }
     if index.len() != mcus.div_ceil(n) {
@@ -180,6 +184,8 @@ pub(super) fn decode_mip_level_region(
     let mut place = |chosen: &[usize], mcus_per_interval: usize| -> Result<(), String> {
         let frame_width = 8 * mcus_per_interval;
         let frame_height = 8 * chosen.len();
+        #[cfg(test)]
+        super::test_support::note_frame_width(frame_width as u32);
         let jpeg = index.assemble(frame_width as u16, frame_height as u16, chosen);
         let mut decoder = jpeg_decoder::Decoder::new(&jpeg[..]);
         decoder.set_color_transform(jpeg_decoder::ColorTransform::None);
@@ -451,7 +457,7 @@ impl OriginalRegions {
             })
             .collect();
         #[cfg(test)]
-        tests::note_frame_width(frame_width);
+        super::test_support::note_frame_width(frame_width);
         // Both sides are at most the original's, which fit a JPEG frame.
         let jpeg = self
             .index
@@ -519,7 +525,8 @@ impl Strip {
 /// every core busy those threads wait their turn to run, and the thread that
 /// asked for the decode waits for them: a tile of a 16320 x 12240 original
 /// that decodes in 3 ms alone took about 200 ms inside `sfm xform
-/// --refine-normals`.
+/// --refine-normals`. A mip level file's frames are never wider, and an
+/// original's are not when its restart interval allows.
 pub(crate) const DECODED_ON_THE_CALLING_THREAD: u32 = 128;
 
 #[cfg(test)]

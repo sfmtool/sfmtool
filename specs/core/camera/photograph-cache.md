@@ -982,7 +982,7 @@ request decides so from the files as they are.
 | Level | Read from |
 |-------|-----------|
 | 1 to `K - 1` | the level's mip level file: each tile with its border by `MipLevelFile::decode_region` |
-| `K` and below | one whole decode of level `K`'s file, each level below box-filtered from the one above as `ImageU8::downsample_2x` makes it, and every tile of them cut and kept together |
+| `K` and below | one decode of the whole of level `K`'s file by `MipLevelFile::decode_region`, on the calling thread ([mipmaps.md § "Strips no wider than 128 px"](mipmaps.md#a-region-of-a-region-readable-original)), each level below box-filtered from the one above as `ImageU8::downsample_2x` makes it, and every tile of them cut and kept together |
 | 0 | the original, by `OriginalRegions::decode_region`, when the coarsest record says it is region-readable, indexed when its first level-0 tile is asked for; the `-mip0` otherwise |
 
 A tile decode reads only the restart intervals that hold the tile and its
@@ -1518,8 +1518,10 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   to the same pixels of its files, a region-readable original's level 0 its
   region decode and a restartless one's its `-mip0`, with nothing decoded
   whole, with a budget and with a budget of 0, and the files counted as
-  entries; the coarse tiles outliving every other entry under a small
-  budget; a file replaced with another record after a kernel's read first
+  entries; the coarse tiles of a 600 x 400 photograph read with tiles of 256,
+  whose level `K` is 150 px wide, equal to those cut from `decode` of its
+  file, every frame decoded for them at most 128 px wide; the coarse tiles
+  outliving every other entry under a small budget; a file replaced with another record after a kernel's read first
   opened it failing `get_tile` and a read through the photograph `get`
   answered with `Changed` naming it, the next `get_tile` answering
   `Changed` naming the photograph until a `get` makes the mipmap again,

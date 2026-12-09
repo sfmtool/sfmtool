@@ -5,9 +5,34 @@
 //! tests of reading a mipmap: a few hundred pixels each, so no test reads or
 //! makes a large photograph.
 
+use std::cell::RefCell;
+
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 
 use crate::camera::image::ImageU8;
+
+thread_local! {
+    /// The width of each frame a tile decode of a mip level file or a region
+    /// read of an original decoded on this thread, while a test records them.
+    static FRAME_WIDTHS: RefCell<Option<Vec<u32>>> = const { RefCell::new(None) };
+}
+
+/// Note a frame of `width` px that a tile decode of a mip level file or a
+/// region read of an original decodes.
+pub(crate) fn note_frame_width(width: u32) {
+    FRAME_WIDTHS.with(|w| {
+        if let Some(widths) = w.borrow_mut().as_mut() {
+            widths.push(width);
+        }
+    });
+}
+
+/// The widths of the frames `read` decodes on this thread.
+pub(crate) fn frame_widths(read: impl FnOnce()) -> Vec<u32> {
+    FRAME_WIDTHS.with(|w| *w.borrow_mut() = Some(Vec::new()));
+    read();
+    FRAME_WIDTHS.with(|w| w.borrow_mut().take().unwrap_or_default())
+}
 
 /// A `width` x `height` RGB image with smooth gradients and some texture, the
 /// same for the same size.

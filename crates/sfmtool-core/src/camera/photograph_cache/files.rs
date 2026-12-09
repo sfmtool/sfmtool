@@ -321,8 +321,11 @@ fn tile_of(
 /// decode of `file`, level `K`'s mip level file, and the levels box-filtered
 /// from it, as [`ImageU8::downsample_2x`] makes them: the coarse tiles a slot
 /// reading its files keeps, and the ones a build publishes. `None` when the
-/// file does not decode to level `K`'s size. The decode and the cutting are
-/// timed into `totals`, a detailed run's, when a read asked for them.
+/// file does not decode to level `K`'s size. The level is decoded as one
+/// rectangle, whose frames the decoder decodes on the calling thread, rather
+/// than by `MipLevelFile::decode`, which starts threads of the decoder's own
+/// for a level over 128 px wide. The decode and the cutting are timed into
+/// `totals`, a detailed run's, when a read asked for them.
 pub(super) fn cut_coarse(
     layout: &PyramidLayout,
     file: &MipLevelFile,
@@ -330,7 +333,8 @@ pub(super) fn cut_coarse(
 ) -> Option<HashMap<TileKey, Arc<PhotographTile>>> {
     let k = layout.stored_levels();
     let started = totals.map(|_| Instant::now());
-    let mut level = file.decode().ok()?;
+    let (width, height) = (file.record().width, file.record().height);
+    let mut level = file.decode_region(0, 0, width, height).ok()?;
     let decoded = totals.zip(started).map(|(totals, started)| {
         totals.region_decodes.add(started);
         Instant::now()

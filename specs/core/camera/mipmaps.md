@@ -282,10 +282,15 @@ as `sfm undistort`, `sfm to-nerfstudio`, optical flow's grey decode, the
 drawing commands and `sfm xform --add-thumbnails`; and the display thumbnail
 of an in-core photograph. They run before the mip level files exist, or store
 what they compute from the exact pixels, and a lossy copy would change the
-features and readings every reconstruction is built from. So for an original
-that is not region-readable SIFT reads the original's pixels while the kernels
-read `-mip0`'s, which differ by 0.07 to 0.09 grey levels on average for a JPEG
-original (§ "Measurements"). A Python binding handed arrays instead of paths
+features and readings every reconstruction is built from. So SIFT reads the
+original's pixels while the kernels read an out-of-core photograph's lossy
+copies: levels 1 to `K` from their files, and, for an original that is not
+region-readable, level 0 from `-mip0`. On the four test datasets a value of
+level 0 read from `-mip0` differs from the original's decode by 0.2 to 1.7
+grey levels on average and by up to 24, and a value of level 1 by 1.0 to 2.1
+on average and by up to 24 (§ "Measurements", "What a reader of the files
+gets"). So a kernel's result for a photograph changes when the photograph
+goes out of core. A Python binding handed arrays instead of paths
 reads the arrays' exact levels, whatever the tier; that is the caller's choice
 of input.
 
@@ -381,8 +386,10 @@ tier, and the mipmap is made from the photograph, not the doubled image: the
 Rust `.sift` build makes it from its decode before the extraction
 ([sift.md § "Building `.sift` files"](../features/sift.md#building-sift-files)),
 and `sfm sift` decodes the original again once the files are written. Quality
-95 re-encodes a JPEG original's full-resolution copy closest to the original
-among the qualities measured (0.07 to 0.09 grey levels), and no quality
+95 re-encoded the full-resolution copies of two 200-megapixel JPEG originals
+closest to the originals among the qualities measured (0.07 to 0.09 grey
+levels on average; other originals come out further, § "Measurements"), and
+no quality
 depends on the original's format; a workspace of PNG or TIFF photographs can
 set `full_resolution_jpeg_quality` higher itself. Each workspace keeps the
 values in its own file, so a later change of these defaults does not change
@@ -450,8 +457,10 @@ all of these hold, in order, and stale naming the first that fails:
 
 1. It reads as a JPEG with a record of a known version, the record's `level`
    and `jpeg_quality` equal those in its name, its frame is the record's
-   `width` x `height` at 4:4:4 or grey with the record's restart interval, and
-   its scan indexes whole (a file cut short fails here).
+   `width` x `height` at 4:4:4 or grey with the record's restart interval,
+   which is at most 16 MCUs (128 px, so every frame a read decodes is decoded
+   on the calling thread, § "Strips no wider than 128 px"), and its scan
+   indexes whole (a file cut short fails here).
 2. Its `source` is the photograph's relative path, or differs from it only in
    letter case (both `str::to_lowercase`d compare equal), and its size is the
    level's size for the original's.
@@ -581,6 +590,19 @@ cover the columns with their margins (more than 64 px, with MCUs 8 or 16 px
 wide; rule 6 allows up to 1024 px), the region is one frame as wide as it
 needs.
 
+A mip level file needs no strips: its restart interval is at most 16 MCUs, so
+each frame a read of it decodes is at most 128 px wide (§ "A tile of a mip
+level file"). The photograph cache reads a mipmap's coarsest level whole the
+same way, as one rectangle the size of the level, rather than by `decode`,
+whose one frame up to 512 px wide starts the decoder's threads. Decoded by
+`decode`, the 510 x 384 coarsest level of a 2040 x 1536 photograph took about
+3 ms on one thread and about 20 ms inside a refinement on 32 busy threads, and
+a 3840 x 2160 frame's once took 883 ms. Read as a rectangle, a refinement of
+300 points of `dino_dog_toy` on 32 threads spent 6.0 s rather than 7.7 s
+decoding its tiles and its 80 coarsest levels (summed over the threads, the
+quickest of five runs each). On one thread, where the decoder's threads find
+free cores, the two take the same time.
+
 `OriginalRegions::from_bytes` runs the region test, so it is made only for a
 region-readable original and its `Err` names the rule failed. A rectangle that
 is empty or not inside the image is an `ImageError::Parameter`, and intervals
@@ -616,7 +638,11 @@ decodes.
   (§ "Reading a rectangle"). Converting outside the decoder costs time: a
   whole decode of a 4080 x 3060 level took 0.58 to 0.64 s, against 0.16 to
   0.45 s with the decoder's own SIMD conversion. The photograph cache
-  decodes only a mipmap's coarsest level whole.
+  never calls `decode`: it reads a mipmap's coarsest level whole with
+  `decode_region` over the whole level, which decodes it in frames 128 px
+  wide on the calling thread, where `decode`'s one frame as wide as the
+  level would start the decoder's own threads (§ "Strips no wider than
+  128 px"). The two give the same pixels.
 - **The marker walk** finds markers as `jpeg-decoder` does (bytes up to the
   next `FF` skipped, fill bytes skipped, `FF 00` not a marker), so the region
   test and the reader agree on which segments a file has.
@@ -654,16 +680,39 @@ pixel first, so the blocks no longer line up with the original's:
 | 100 | 61.6 MB, 0.053, 0.01% | 81.7 MB, 0.067, 0.01% | 72.9 MB, 0.085, 0.02% |
 
 Encoding took 1.4 to 2.1 s and decoding 0.5 to 1.1 s. The first two columns
-are the common case, a JPEG original that is not region-readable: the
-re-encode uses the original's 8 x 8 block grid, whose pixels are already the
-result of a quantised DCT on that grid, so quality 95 comes within 0.07 to
-0.09 grey levels, closer than 97 (the error is not monotonic in quality, since
-95's tables fall near the original's). The shifted column stands for an
+are JPEG originals that are not region-readable: the re-encode uses the
+original's 8 x 8 block grid, whose pixels are already the result of a
+quantised DCT on that grid, so for these two originals quality 95 comes
+within 0.07 to 0.09 grey levels, closer than 97 (the error is not monotonic
+in quality, since 95's tables fall near the original's). Other JPEG
+originals come out further from their decode (below). The shifted column stands for an
 original that has never been a JPEG, a PNG or a TIFF, where `-mip0` is the
 first loss; there 98 halves the error of 95 (0.19 against 0.32) for 41% more
 bytes, which is why such a workspace may set `full_resolution_jpeg_quality`
 higher. The reduced levels keep a key of their own because they are
 box-filtered, never on the original's grid, and small.
+
+**What a reader of the files gets.** The 200-megapixel figures above are the
+close end. Every photograph of the four test datasets, each a JPEG original
+that is not region-readable, was read through the photograph cache twice:
+whole, in core, and from its mip level files at the qualities `sfm ws init`
+writes, with the threshold lowered to 1 px for the three datasets whose
+photographs are in core by default. The share of values (every channel of
+every pixel) that differ, and the mean and largest absolute difference in
+grey levels:
+
+| Dataset | Photographs | Level 0, from `-mip0` | Level 1, from `-mip1` |
+|---------|-------------|-----------------------|-----------------------|
+| `seoul_bull_sculpture` | 17 of 270 x 480 | 18.8%, 0.21, 15 | 82.2%, 2.11, 21 |
+| `dino_dog_toy` | 85 of 2040 x 1536 | 18.3%, 0.23, 19 | 61.4%, 1.04, 15 |
+| `kerry_park` | 48 of 480 x 480 | 48.5%, 0.83, 16 | 61.4%, 1.15, 15 |
+| `seattle_backyard` | 26 of 360 x 640 | 75.5%, 1.70, 24 | 80.4%, 2.11, 24 |
+
+So a reader of an out-of-core photograph gets level 0 within 0.2 to 1.7 grey
+levels on average and level 1 within 1.0 to 2.1, with single values up to 24
+off, where the two 200-megapixel photographs' level 0 is within 0.07 to 0.09
+and the first's level 1 within 0.49. A region-readable original's level 0 is read from
+the original itself and is exact.
 
 **Disk per 200-megapixel photograph** at the qualities `sfm ws init` writes:
 
@@ -728,7 +777,10 @@ has the region test's cases, with a file made to break each rule alone,
 the rectangle decodes: every 32 px tile, corner pixel and small rectangle of
 synthetic levels of odd sizes, in colour and grey, with intervals of 2 and 16
 MCUs that cross MCU rows and leave a short last interval, equal to the same
-pixels of `decode`; `decode` within one grey level of the decoder's own RGB;
+pixels of `decode`; a whole level 301 px wide read as one rectangle in a
+frame of 128 px and one of its short last interval, equal to `decode`; a
+file with an interval of 17 MCUs stale; `decode` within one grey level of
+the decoder's own RGB;
 a damaged interval stale for the tiles that need it only; every region of
 synthetic originals of odd sizes at 4:2:0, 4:2:2, 4:4:0, 4:4:4 and grey equal
 to the same pixels of `read_rgb`; a 514 px tile, inside the image and at its

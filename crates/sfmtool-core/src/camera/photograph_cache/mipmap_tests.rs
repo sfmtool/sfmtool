@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use jpeg_encoder::SamplingFactor;
 
-use crate::camera::mipmap::test_support::{encode_jpeg, synthetic_rgb, JpegOptions};
+use crate::camera::mipmap::test_support::{encode_jpeg, frame_widths, synthetic_rgb, JpegOptions};
 use crate::camera::mipmap::{
     build_mipmaps, mipmap_location, ExpectedMipLevel, MipLevelFile, MipmapOptions, OriginalRegions,
     MIPMAP_DIR_NAME,
@@ -277,6 +277,51 @@ fn a_current_mipmap_is_read_from_its_files() {
             }
         }
     }
+}
+
+/// The coarse tiles of a photograph whose level `K` is over 128 px wide, read
+/// with tiles of 256, equal those cut from the whole decode of level `K`'s
+/// file and the levels box-filtered from it, and every frame decoded for
+/// them is at most 128 px wide, so the decoder starts no thread of its own.
+#[test]
+fn the_coarse_tiles_decode_on_the_calling_thread_to_the_whole_decode_s_pixels() {
+    let ws = Workspace::new();
+    let path = ws.photograph(
+        "a.jpg",
+        &encode_jpeg(&synthetic_rgb(600, 400), JpegOptions::default()),
+    );
+    let tile_size = 256;
+    build_mipmaps(
+        &path,
+        None,
+        &options(),
+        tile_size,
+        &Progress::none(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let layout = PyramidLayout::for_size(600, 400, Some(&options()), tile_size).unwrap();
+    let k = layout.stored_levels();
+    assert_eq!(layout.level_size(k), (150, 100));
+    let relative = mipmap_location(&path).unwrap().relative().to_string();
+    let expected = ExpectedMipLevel::new(&layout, &relative, k).unwrap();
+    let file = MipLevelFile::open(&level_file(&path, k), &expected).unwrap();
+
+    let mut reference = HashMap::new();
+    let mut level = file.decode().unwrap();
+    for l in k..layout.levels() {
+        cut_level(&layout, l, &level, &mut reference);
+        level = level.downsample_2x();
+    }
+    let mut cut = None;
+    let widths = frame_widths(|| cut = super::files::cut_coarse(&layout, &file, None));
+    let cut = cut.unwrap();
+    assert_eq!(cut.len(), reference.len());
+    for (key, tile) in &reference {
+        assert!(same_tile(&cut[key], tile), "{key:?}");
+    }
+    assert!(!widths.is_empty());
+    assert!(widths.iter().all(|&w| w <= 128), "{widths:?}");
 }
 
 /// Under a budget that holds the coarse tiles and little else, reading every
