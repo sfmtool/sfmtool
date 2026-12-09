@@ -14,7 +14,7 @@ use nalgebra::{Quaternion, UnitQuaternion, Vector3};
 use rayon::prelude::*;
 
 use crate::geometry::reconstruction_growth::{
-    build_covisibility, gather_rows, per_image_seed, resect_one, MAX_COUNTED_IMAGES,
+    build_covisibility, gather_rows, per_image_seed, resect_one,
 };
 use crate::geometry::resect_pose::ResectPoseOptions;
 use crate::CameraIntrinsics;
@@ -23,6 +23,37 @@ use crate::CameraIntrinsics;
 const P3P_MIN_CONSENSUS_BATCH: usize = 8;
 /// Covisible-neighbour inits tried by the batch-registration fallback.
 const BATCH_FALLBACK_INITS: usize = 2;
+
+/// The most images [`resect_images_batch`], `verify_poses` and `repair_poses`
+/// take: every image index they are given must be below 2²³ (8,388,608).
+///
+/// Each of the three keeps arrays with one entry for every image index up to
+/// the largest it is given, whether or not that image has an observation or
+/// a pose. One image costs:
+///
+/// - 81 bytes in [`resect_images_batch`]: the 24-byte header of its list of
+///   observations, a 32-byte rotation, a 24-byte translation and a 1-byte
+///   flag.
+/// - 97 bytes in `verify_poses`: a 72-byte rotation matrix, the 24-byte
+///   header of its list of clusters and a 1-byte flag. `verify_poses` runs
+///   the batch resection first and holds these after the resection's arrays
+///   are freed.
+/// - 89 bytes in `repair_poses`: a 32-byte rotation, a 24-byte translation,
+///   an 8-byte index, the 24-byte header of its list of observations and a
+///   1-byte flag. `repair_poses` runs `verify_poses` first and holds these
+///   after its arrays are freed.
+///
+/// The check of the input holds one more byte per image while it runs. At
+/// the bound the largest of these, the 97 bytes of `verify_poses`, is 776
+/// MiB, so the per-image arrays of a call stay under one GiB. The lists of
+/// observations themselves, the results and everything else these functions
+/// allocate are sized by the lengths of the caller's arrays.
+///
+/// The bound limits what a call asks for. It does not make the allocation
+/// succeed: per-image arrays the allocator refuses are
+/// [`BatchResectionError::OutOfMemory`], and an operating system that
+/// overcommits memory can grant an allocation it cannot back.
+pub const MAX_RESECTION_IMAGES: usize = 1 << 23;
 
 /// Options for [`resect_images_batch`].
 #[derive(Clone, Debug)]
@@ -89,10 +120,12 @@ pub struct BatchResection {
 /// `image_indexes` or `positions_xy` is not as long as `cluster_indexes`,
 /// `posed_quaternions_wxyz` or `posed_translations` is not as long as
 /// `posed_indexes`, `cluster_indexes` decreases or names a cluster `points`
-/// has no row for, an image index is [`MAX_COUNTED_IMAGES`] or more,
+/// has no row for, an image index is [`MAX_RESECTION_IMAGES`] or more,
 /// `posed_indexes` names an image twice, a registered pose is not finite or
 /// its quaternion has zero norm, `camera` carries a rolling shutter the
 /// projection cannot apply, or `options.accept_gate` is not in `0..=1`.
+/// [`BatchResectionError::OutOfMemory`] when the allocator refuses one of
+/// the arrays that hold an entry per image.
 #[allow(clippy::too_many_arguments)]
 pub fn resect_images_batch(
     cluster_indexes: &[u32],
@@ -120,7 +153,7 @@ pub fn resect_images_batch(
             posed_indexes,
         },
     )?;
-    Ok(resect_checked_images(
+    resect_checked_images(
         cluster_indexes,
         image_indexes,
         positions_xy,
@@ -132,10 +165,11 @@ pub fn resect_images_batch(
         posed_indexes,
         options,
         n_img,
-    ))
+    )
 }
 
-/// Input [`resect_images_batch`] refuses. `verify_poses` and `repair_poses`
+/// What [`resect_images_batch`] refuses: input that does not fit, or
+/// per-image arrays it cannot allocate. `verify_poses` and `repair_poses`
 /// take the same observations, points and registered poses and refuse them by
 /// the same rules, inside their own
 /// [`PoseVerificationError`](crate::geometry::pose_verification::PoseVerificationError).
@@ -168,10 +202,10 @@ pub enum BatchResectionError {
         /// The number of `points` rows.
         point_count: usize,
     },
-    /// `array[index]` is an image index of [`MAX_COUNTED_IMAGES`] or more.
-    /// The call keeps a few values for every image index up to the largest
-    /// one it is given, so it refuses an index that large rather than ask for
-    /// the memory.
+    /// `array[index]` is an image index of [`MAX_RESECTION_IMAGES`] or
+    /// more. The call keeps arrays with an entry for every image index up to
+    /// the largest one it is given, and that constant is the most entries it
+    /// asks for.
     ImageIndexTooLarge {
         /// The array holding the index: `image_indexes`, `image_list` or
         /// `posed_indexes`.
@@ -207,6 +241,12 @@ pub enum BatchResectionError {
         /// Its value.
         value: f64,
     },
+    /// An array with one entry for each of `image_count` images could not be
+    /// allocated.
+    OutOfMemory {
+        /// One more than the largest image index the call was given.
+        image_count: usize,
+    },
 }
 
 impl std::fmt::Display for BatchResectionError {
@@ -241,7 +281,7 @@ impl std::fmt::Display for BatchResectionError {
             } => write!(
                 f,
                 "{array}[{index}] is {image}, and an image index must be below \
-                 {MAX_COUNTED_IMAGES}"
+                 {MAX_RESECTION_IMAGES}"
             ),
             Self::PosedIndexRepeats { index, image } => write!(
                 f,
@@ -256,6 +296,10 @@ impl std::fmt::Display for BatchResectionError {
             Self::FractionOption { option, value } => {
                 write!(f, "{option} is {value}, and must be between 0 and 1")
             }
+            Self::OutOfMemory { image_count } => write!(
+                f,
+                "could not allocate the per-image arrays of {image_count} images"
+            ),
         }
     }
 }
@@ -286,12 +330,26 @@ pub(crate) fn check_fraction_option(
     }
 }
 
+/// A `Vec` of `image_count` copies of `value`, one for each image, or
+/// [`BatchResectionError::OutOfMemory`] when the allocator refuses it.
+pub(crate) fn per_image<T: Clone>(
+    value: T,
+    image_count: usize,
+) -> Result<Vec<T>, BatchResectionError> {
+    let mut values: Vec<T> = Vec::new();
+    values
+        .try_reserve_exact(image_count)
+        .map_err(|_| BatchResectionError::OutOfMemory { image_count })?;
+    values.resize(image_count, value);
+    Ok(values)
+}
+
 /// `Err` when an entry of `images`, the array named `array`, is
-/// [`MAX_COUNTED_IMAGES`] or more.
+/// [`MAX_RESECTION_IMAGES`] or more.
 fn check_image_indexes(array: &'static str, images: &[u32]) -> Result<(), BatchResectionError> {
     match images
         .iter()
-        .position(|&i| i as usize >= MAX_COUNTED_IMAGES)
+        .position(|&i| i as usize >= MAX_RESECTION_IMAGES)
     {
         Some(index) => Err(BatchResectionError::ImageIndexTooLarge {
             array,
@@ -306,7 +364,8 @@ fn check_image_indexes(array: &'static str, images: &[u32]) -> Result<(), BatchR
 /// that [`resect_images_batch`], `verify_poses` and `repair_poses` share:
 /// every rule of [`BatchResectionError`] but the option's. Returns the image
 /// count, one more than the largest image index among the observations,
-/// `image_list` and the registered images (0 when there is none).
+/// `image_list` and the registered images (0 when there is none), which is
+/// at most [`MAX_RESECTION_IMAGES`].
 pub(crate) fn check_resection_inputs(
     cluster_indexes: &[u32],
     image_indexes: &[u32],
@@ -374,7 +433,7 @@ pub(crate) fn check_resection_inputs(
         .max()
         .unwrap_or(0);
 
-    let mut seen = vec![false; n_img];
+    let mut seen = per_image(false, n_img)?;
     for (index, &image) in posed.posed_indexes.iter().enumerate() {
         if std::mem::replace(&mut seen[image as usize], true) {
             return Err(BatchResectionError::PosedIndexRepeats { index, image });
@@ -401,6 +460,7 @@ pub(crate) fn check_resection_inputs(
 
 /// [`resect_images_batch`] on arrays and options already checked, with
 /// `n_img` the image count [`check_resection_inputs`] returned for them.
+/// `Err` is [`BatchResectionError::OutOfMemory`] alone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resect_checked_images(
     cluster_indexes: &[u32],
@@ -414,18 +474,18 @@ pub(crate) fn resect_checked_images(
     posed_indexes: &[u32],
     options: &ResectOptions,
     n_img: usize,
-) -> BatchResection {
+) -> Result<BatchResection, BatchResectionError> {
     let n_cl = points.len();
 
-    let mut image_obs: Vec<Vec<usize>> = vec![Vec::new(); n_img];
+    let mut image_obs: Vec<Vec<usize>> = per_image(Vec::new(), n_img)?;
     for (k, &i) in image_indexes.iter().enumerate() {
         image_obs[i as usize].push(k);
     }
     let covis = build_covisibility(cluster_indexes, image_indexes, n_img, n_cl);
 
-    let mut posed = vec![false; n_img];
-    let mut posed_quats = vec![UnitQuaternion::identity(); n_img];
-    let mut posed_trans = vec![Vector3::zeros(); n_img];
+    let mut posed = per_image(false, n_img)?;
+    let mut posed_quats = per_image(UnitQuaternion::identity(), n_img)?;
+    let mut posed_trans = per_image(Vector3::zeros(), n_img)?;
     for (k, &i) in posed_indexes.iter().enumerate() {
         let q = posed_quaternions_wxyz[k];
         posed_quats[i as usize] =
@@ -508,12 +568,12 @@ pub(crate) fn resect_checked_images(
         inlier_fractions.push(inl);
         accepted.push(acc);
     }
-    BatchResection {
+    Ok(BatchResection {
         quaternions_wxyz,
         translations,
         inlier_fractions,
         accepted,
-    }
+    })
 }
 
 #[cfg(test)]

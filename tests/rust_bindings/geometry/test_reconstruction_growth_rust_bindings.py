@@ -512,8 +512,16 @@ def test_resect_batch_validation():
     with pytest.raises(ValueError, match="registered pose 0"):
         resect_images_batch(*obs, **posed(q * [[0.0], [1.0], [1.0]], t, idx))
     # An image index too large, and a gate that is not a fraction.
-    with pytest.raises(ValueError, match="image_list"):
-        resect_images_batch(*obs[:5], np.asarray([2**27], np.uint32))
+    with pytest.raises(
+        ValueError,
+        match=r"^image_list\[0\] is 8388608, and an image index must be below 8388608$",
+    ):
+        resect_images_batch(*obs[:5], np.asarray([2**23], np.uint32))
+    # An index far past the images observed, and below the bound, is a
+    # skipped row.
+    far = resect_images_batch(*obs[:5], np.asarray([1000], np.uint32))
+    assert far["accepted"].tolist() == [False]
+    assert far["inlier_fractions"].tolist() == [0.0]
     for gate in (-0.1, 1.1, np.nan):
         with pytest.raises(ValueError, match="accept_gate"):
             resect_images_batch(*obs, accept_gate=gate)

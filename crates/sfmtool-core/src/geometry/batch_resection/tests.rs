@@ -155,7 +155,7 @@ fn cluster_indexes_out_of_order_or_range_are_refused() {
 
 #[test]
 fn image_indexes_too_large_are_refused() {
-    let limit = MAX_COUNTED_IMAGES as u32;
+    let limit = MAX_RESECTION_IMAGES as u32;
     assert_eq!(
         Input::refused(|i| i.image[3] = u32::MAX),
         BatchResectionError::ImageIndexTooLarge {
@@ -179,6 +179,65 @@ fn image_indexes_too_large_are_refused() {
             index: 0,
             image: limit + 1
         }
+    );
+    assert_eq!(
+        Input::refused(|i| i.image_list[1] = limit).to_string(),
+        "image_list[1] is 8388608, and an image index must be below 8388608"
+    );
+}
+
+#[test]
+fn an_image_index_with_no_observation_or_pose_is_accepted() {
+    // Index 1000 is far past the two images the observations name. The call
+    // sizes its per-image arrays for it, gives it a skipped row, and leaves
+    // the rows of the other images as they are without it.
+    let base = Input::valid().run().unwrap();
+    let mut input = Input::valid();
+    input.image_list = vec![0, 1, 1000];
+    let out = input.run().unwrap();
+    assert_eq!(out.quaternions_wxyz[..2], base.quaternions_wxyz[..]);
+    assert_eq!(out.translations[..2], base.translations[..]);
+    assert_eq!(out.inlier_fractions[..2], base.inlier_fractions[..]);
+    assert_eq!(out.accepted, [false, false, false]);
+    assert_eq!(out.quaternions_wxyz[2], [1.0, 0.0, 0.0, 0.0]);
+}
+
+#[test]
+fn per_image_arrays_stay_under_one_gib_at_the_bound() {
+    use nalgebra::Matrix3;
+    use std::mem::size_of;
+    // The arrays each function holds with an entry per image, as
+    // `MAX_RESECTION_IMAGES` documents them.
+    let resect = size_of::<Vec<usize>>()
+        + size_of::<bool>()
+        + size_of::<UnitQuaternion<f64>>()
+        + size_of::<Vector3<f64>>();
+    let verify = size_of::<bool>() + size_of::<Matrix3<f64>>() + size_of::<Vec<(u32, usize)>>();
+    let repair = size_of::<bool>()
+        + size_of::<UnitQuaternion<f64>>()
+        + size_of::<Vector3<f64>>()
+        + size_of::<usize>()
+        + size_of::<Vec<usize>>();
+    assert_eq!([resect, verify, repair], [81, 97, 89]);
+    assert!(verify * MAX_RESECTION_IMAGES <= 1 << 30);
+    assert_eq!(verify * MAX_RESECTION_IMAGES / (1 << 20), 776);
+    assert_eq!(resect * MAX_RESECTION_IMAGES / (1 << 20), 648);
+}
+
+#[test]
+fn per_image_allocation_is_checked() {
+    assert_eq!(per_image(7u8, 3), Ok(vec![7, 7, 7]));
+    // More bytes than an allocation can have, refused without being asked
+    // of the allocator.
+    assert_eq!(
+        per_image(0u64, usize::MAX / 4),
+        Err(BatchResectionError::OutOfMemory {
+            image_count: usize::MAX / 4
+        })
+    );
+    assert_eq!(
+        BatchResectionError::OutOfMemory { image_count: 12 }.to_string(),
+        "could not allocate the per-image arrays of 12 images"
     );
 }
 

@@ -445,6 +445,26 @@ def test_verify_and_repair_refuse_poses_and_options():
                 np.array([9], np.uint32),
                 np.array([1.0]),
             )
+        # The first index refused is the bound itself, in a pair array and
+        # in the poses.
+        message = (
+            "^an image index is 8388608, and an image index must be below 8388608$"
+        )
+        with pytest.raises(ValueError, match=message):
+            call(
+                *obs,
+                q,
+                t,
+                idx,
+                np.array([0], np.uint32),
+                np.array([2**23], np.uint32),
+                np.array([9], np.uint32),
+                np.array([1.0]),
+            )
+        far = idx.copy()
+        far[-1] = 2**23
+        with pytest.raises(ValueError, match=message):
+            call(*obs, q, t, far, *nbr)
     with pytest.raises(ValueError, match="inlier_floor"):
         repair_poses(*obs, q, t, idx, *nbr, inlier_floor=-0.1)
     with pytest.raises(ValueError, match="inlier_margin"):

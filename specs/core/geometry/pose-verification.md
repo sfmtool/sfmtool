@@ -71,11 +71,14 @@ and what it refuses is `PoseVerificationError::Input`, holding the
 `BatchResectionError` that
 [reconstruction-growth.md](reconstruction-growth.md#batch-registration)
 lists: arrays of different lengths, a cluster index that decreases or has
-no `points` row, an image index too large, an image `posed_indexes` names
-twice, a pose that is not finite or whose quaternion has zero norm, a
-camera whose rolling shutter the projection cannot apply, and an inlier
-fraction outside `0..=1` (`resect_accept_gate`, and `inlier_floor` in
-`repair_poses`). The other two variants are the kernels' own:
+no `points` row, an image index of `MAX_RESECTION_IMAGES` (2²³) or more, an
+image `posed_indexes` names twice, a pose that is not finite or whose
+quaternion has zero norm, a camera whose rolling shutter the projection
+cannot apply, and an inlier fraction outside `0..=1` (`resect_accept_gate`,
+and `inlier_floor` in `repair_poses`). `Input` also holds that error's
+`OutOfMemory`, which either kernel returns when the allocator refuses one of
+its arrays with an entry per image; this one can come after screen A has
+run. The other two variants are the kernels' own:
 `NeighborhoodTooSmall` when the substrate covers fewer images than the
 observations and poses name, and `NanOption` for a `NaN`
 `rotation_threshold_deg` or, in `repair_poses`, `inlier_margin`. A

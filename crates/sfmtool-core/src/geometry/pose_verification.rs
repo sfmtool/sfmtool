@@ -28,8 +28,8 @@ use rayon::prelude::*;
 
 use crate::features::cluster_match::covisibility::DisplacementNeighborhood;
 use crate::geometry::batch_resection::{
-    check_fraction_option, check_resection_inputs, resect_checked_images, BatchResectionError,
-    PosedPoses, ResectOptions,
+    check_fraction_option, check_resection_inputs, per_image, resect_checked_images,
+    BatchResectionError, PosedPoses, ResectOptions,
 };
 use crate::geometry::homography_estimation::{estimate_homography, HomographyOptions};
 use crate::geometry::pose_refine::refine_absolute_pose;
@@ -200,13 +200,14 @@ fn inlier_fraction_of(
 // ── Shared assembly ──────────────────────────────────────────────────────────
 
 /// Per-image `(cluster id, observation row)` lists, sorted by cluster id with
-/// duplicate cluster observations deduplicated (last wins).
+/// duplicate cluster observations deduplicated (last wins). `Err` when the
+/// `n_img` list headers cannot be allocated.
 fn image_cluster_rows(
     cluster_indexes: &[u32],
     image_indexes: &[u32],
     n_img: usize,
-) -> Vec<Vec<(u32, usize)>> {
-    let mut lists: Vec<Vec<(u32, usize)>> = vec![Vec::new(); n_img];
+) -> Result<Vec<Vec<(u32, usize)>>, BatchResectionError> {
+    let mut lists: Vec<Vec<(u32, usize)>> = per_image(Vec::new(), n_img)?;
     // Cluster ids are nondecreasing, so per-image lists build sorted.
     for (k, (&c, &i)) in cluster_indexes.iter().zip(image_indexes).enumerate() {
         let list = &mut lists[i as usize];
@@ -215,7 +216,7 @@ fn image_cluster_rows(
             _ => list.push((c, k)),
         }
     }
-    lists
+    Ok(lists)
 }
 
 /// Merge-join of two images' cluster lists: the shared-cluster observation
@@ -262,12 +263,15 @@ fn nearest_registered(
     ranked.into_iter().map(|(_, j)| j).collect()
 }
 
-/// Input [`verify_poses`] and [`repair_poses`] refuse.
+/// What [`verify_poses`] and [`repair_poses`] refuse: input that does not
+/// fit, or per-image arrays they cannot allocate.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PoseVerificationError {
     /// The observations, the points, the camera, the registered poses or an
     /// inlier-fraction option break a rule these functions share with
-    /// `resect_images_batch`.
+    /// `resect_images_batch`, or an array with an entry per image could not
+    /// be allocated
+    /// ([`OutOfMemory`](BatchResectionError::OutOfMemory)).
     Input(BatchResectionError),
     /// `neighborhood` covers fewer images than the observations and the
     /// registered poses name.
@@ -381,7 +385,7 @@ fn measured_relative_rotation(
 /// `positions_xy` is not as long as `cluster_indexes`, `quaternions_wxyz` or
 /// `translations` is not as long as `posed_indexes`, `cluster_indexes`
 /// decreases or names a cluster `points` has no row for, an image index is
-/// [`MAX_COUNTED_IMAGES`](crate::geometry::reconstruction_growth::MAX_COUNTED_IMAGES)
+/// [`MAX_RESECTION_IMAGES`](crate::geometry::batch_resection::MAX_RESECTION_IMAGES)
 /// or more, `posed_indexes` names an image twice, a pose is not finite or its
 /// quaternion has zero norm, `camera` carries a rolling shutter the
 /// projection cannot apply, or `options.resect_accept_gate` is not in
@@ -390,6 +394,11 @@ fn measured_relative_rotation(
 /// `neighborhood` covers fewer images than the observations and poses name;
 /// [`NanOption`](PoseVerificationError::NanOption) when
 /// `options.rotation_threshold_deg` is NaN.
+///
+/// [`Input`](PoseVerificationError::Input) holding
+/// [`OutOfMemory`](BatchResectionError::OutOfMemory), from either screen,
+/// when the allocator refuses one of the arrays that hold an entry per
+/// image.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_poses(
     cluster_indexes: &[u32],
@@ -451,20 +460,20 @@ pub fn verify_poses(
             seed: options.seed,
         },
         n_img,
-    );
+    )?;
     let resect_flags: Vec<bool> = resect.accepted.iter().map(|&a| !a).collect();
 
     // Screen B: measured-versus-posed relative rotation over each camera's
     // lowest-displacement registered neighbours.
-    let mut posed = vec![false; n_img];
-    let mut rot_of_img = vec![Matrix3::<f64>::identity(); n_img];
+    let mut posed = per_image(false, n_img)?;
+    let mut rot_of_img = per_image(Matrix3::<f64>::identity(), n_img)?;
     for (k, &i) in posed_indexes.iter().enumerate() {
         posed[i as usize] = true;
         rot_of_img[i as usize] = quat_of(&quaternions_wxyz[k])
             .to_rotation_matrix()
             .into_inner();
     }
-    let lists = image_cluster_rows(cluster_indexes, image_indexes, n_img);
+    let lists = image_cluster_rows(cluster_indexes, image_indexes, n_img)?;
     let (fx, fy) = camera.focal_lengths();
     let (cx, cy) = camera.principal_point();
     let k_m = Matrix3::new(fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0);
@@ -538,6 +547,11 @@ pub fn verify_poses(
 /// [`Input`](PoseVerificationError::Input) when `options.inlier_floor` is not
 /// in `0..=1` and [`NanOption`](PoseVerificationError::NanOption) when
 /// `options.inlier_margin` is NaN.
+///
+/// [`Input`](PoseVerificationError::Input) holding
+/// [`OutOfMemory`](BatchResectionError::OutOfMemory), from the verification
+/// or before the first repair, when the allocator refuses one of the arrays
+/// that hold an entry per image.
 #[allow(clippy::too_many_arguments)]
 pub fn repair_poses(
     cluster_indexes: &[u32],
@@ -575,10 +589,10 @@ pub fn repair_poses(
         .unwrap_or(0);
 
     // Working per-image pose state (accepted repairs feed later inits).
-    let mut posed = vec![false; n_img];
-    let mut quats = vec![UnitQuaternion::identity(); n_img];
-    let mut trans = vec![Vector3::zeros(); n_img];
-    let mut slot_of_img = vec![usize::MAX; n_img];
+    let mut posed = per_image(false, n_img)?;
+    let mut quats = per_image(UnitQuaternion::identity(), n_img)?;
+    let mut trans = per_image(Vector3::zeros(), n_img)?;
+    let mut slot_of_img = per_image(usize::MAX, n_img)?;
     for (k, &i) in posed_indexes.iter().enumerate() {
         posed[i as usize] = true;
         quats[i as usize] = quat_of(&quaternions_wxyz[k]);
@@ -588,7 +602,7 @@ pub fn repair_poses(
     }
 
     // Per-image observation rows of valid points.
-    let mut image_obs: Vec<Vec<usize>> = vec![Vec::new(); n_img];
+    let mut image_obs: Vec<Vec<usize>> = per_image(Vec::new(), n_img)?;
     for (k, &i) in image_indexes.iter().enumerate() {
         if points[cluster_indexes[k] as usize][0].is_finite() {
             image_obs[i as usize].push(k);

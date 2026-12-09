@@ -305,13 +305,30 @@ It checks its input before computing anything and returns a
 `positions_xy` is not as long as `cluster_indexes`, or a pose array is not
 as long as `posed_indexes`; `ClusterIndexesDecrease`; `ClusterIndex` for a
 cluster `points` has no row for; `ImageIndexTooLarge` for an image index of
-`MAX_COUNTED_IMAGES` or more in `image_indexes`, `image_list` or
-`posed_indexes`, since the call keeps a few values for every image index up
-to the largest; `PosedIndexRepeats` when `posed_indexes` names an image
+`MAX_RESECTION_IMAGES` or more in `image_indexes`, `image_list` or
+`posed_indexes`; `PosedIndexRepeats` when `posed_indexes` names an image
 twice; `InvalidPose` for a registered pose with a component that is not
 finite or a quaternion of zero norm; `Camera` for a rolling shutter the
 projection cannot apply; and `FractionOption` for an `accept_gate` that is
 `NaN` or outside `0..=1`. A quaternion of another norm is normalised.
+
+The call keeps arrays with an entry for every image index up to the largest
+it is given, whether or not that image has an observation or a pose: 81
+bytes an image (the header of its list of observations, a rotation, a
+translation and a flag). `verify_poses` then keeps 97 bytes an image and
+`repair_poses` 89, each after the arrays of the step before it are freed.
+`MAX_RESECTION_IMAGES` (2²³, 8,388,608 images) is the bound all three put on
+an image index, chosen so that the largest of these, 97 bytes an image, is
+776 MiB at the bound and the per-image arrays of a call stay under one GiB.
+The bound limits what a call asks for and does not make the allocation
+succeed: each of these arrays is allocated with a checked reservation, and
+one the allocator refuses is `BatchResectionError::OutOfMemory`. An
+operating system that overcommits memory can still grant an allocation it
+cannot back. The other allocations of the three functions are sized by the
+lengths of the caller's arrays (the observations in each image's list, the
+rows of the result), or by `MAX_DENSE_IMAGES` for the covisibility counts,
+and are not checked.
+
 `image_list` can repeat an image, which gives equal rows, and can name an
 image with no observations, which is skipped. A `min_obs` of zero is
 accepted and means no floor. A `points` row whose first coordinate is finite

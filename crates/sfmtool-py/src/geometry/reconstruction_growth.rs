@@ -281,12 +281,14 @@ pub fn grow_reconstruction<'py>(
 /// Raises:
 ///     ValueError: When the arrays' shapes or lengths do not fit,
 ///         ``cluster_indexes`` decreases or names a cluster ``points`` has
-///         no row for, an image index is 2**27 or more, some but not all of
-///         the three ``posed_*`` arrays are given, ``posed_indexes`` names
-///         an image twice, a registered pose is not finite or its quaternion
-///         has zero norm, the camera carries a rolling shutter the
-///         projection cannot apply, or ``accept_gate`` is not between 0 and
-///         1.
+///         no row for, an image index is 2**23 (8,388,608) or more, some
+///         but not all of the three ``posed_*`` arrays are given,
+///         ``posed_indexes`` names an image twice, a registered pose is not
+///         finite or its quaternion has zero norm, the camera carries a
+///         rolling shutter the projection cannot apply, or ``accept_gate``
+///         is not between 0 and 1. Also when an array with an entry per
+///         image cannot be allocated: the call keeps 81 bytes for every
+///         image index up to the largest it is given, 648 MiB at the bound.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (cluster_indexes, image_indexes, positions_xy, camera, points, image_list, *, posed_quaternions_wxyz=None, posed_translations=None, posed_indexes=None, min_obs=8, accept_gate=0.30, seed=0))]

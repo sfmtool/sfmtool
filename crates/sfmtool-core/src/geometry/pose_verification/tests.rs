@@ -685,6 +685,22 @@ fn indexes_out_of_order_or_range_are_refused() {
             image: u32::MAX
         })
     );
+    // The bound is batch resection's, and the first index it refuses is the
+    // bound itself.
+    let limit = crate::geometry::MAX_RESECTION_IMAGES as u32;
+    let refused = Input::refused(|i| i.posed[1] = limit);
+    assert_eq!(
+        refused,
+        PoseVerificationError::Input(BatchResectionError::ImageIndexTooLarge {
+            array: "posed_indexes",
+            index: 1,
+            image: limit
+        })
+    );
+    assert_eq!(
+        refused.to_string(),
+        "posed_indexes[1] is 8388608, and an image index must be below 8388608"
+    );
 }
 
 #[test]

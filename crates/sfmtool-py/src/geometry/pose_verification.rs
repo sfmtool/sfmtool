@@ -21,7 +21,7 @@ use sfmtool_core::geometry::pose_verification::{
     repair_poses as core_repair, verify_poses as core_verify, PoseVerification, RepairOptions,
     VerifyOptions,
 };
-use sfmtool_core::geometry::MAX_COUNTED_IMAGES;
+use sfmtool_core::geometry::MAX_RESECTION_IMAGES;
 
 use crate::geometry::reconstruction_growth::{read_observations, read_rows};
 use crate::geometry::PyCameraIntrinsics;
@@ -74,11 +74,11 @@ fn read_verify_inputs(
         .max()
         .unwrap_or(0);
     // The substrate holds a row offset for every image up to the largest
-    // index, and the pair arrays are read here alone, so this is the check
-    // that bounds that allocation.
-    if n_img > MAX_COUNTED_IMAGES {
+    // index, and the pair arrays are read here alone, so this check is what
+    // limits the size of that allocation.
+    if n_img > MAX_RESECTION_IMAGES {
         return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "an image index is {}, and an image index must be below {MAX_COUNTED_IMAGES}",
+            "an image index is {}, and an image index must be below {MAX_RESECTION_IMAGES}",
             n_img - 1
         )));
     }
@@ -176,12 +176,16 @@ fn verification_dict<'py>(py: Python<'py>, out: &PoseVerification) -> PyResult<B
 /// Raises:
 ///     ValueError: When the arrays' shapes or lengths do not fit,
 ///         ``cluster_indexes`` decreases or names a cluster ``points`` has
-///         no row for, an image index is 2**27 or more, ``posed_indexes``
+///         no row for, an image index in the observations, the poses or
+///         the pair arrays is 2**23 (8,388,608) or more, ``posed_indexes``
 ///         names an image twice, a pose is not finite or its quaternion has
 ///         zero norm, the camera carries a rolling shutter the projection
 ///         cannot apply, the pair arrays are not a substrate (a pair of an
 ///         image with itself, a repeated pair), ``resect_accept_gate`` is
-///         not between 0 and 1, or ``rotation_threshold_deg`` is NaN.
+///         not between 0 and 1, or ``rotation_threshold_deg`` is NaN. Also
+///         when an array with an entry per image cannot be allocated: the
+///         call keeps up to 97 bytes for every image index up to the
+///         largest it is given, 776 MiB at the bound.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (cluster_indexes, image_indexes, positions_xy, camera, points, quaternions_wxyz, translations, posed_indexes, pair_i, pair_j, pair_count, pair_mean_magnitude, *, resect_min_obs=8, resect_accept_gate=0.30, max_neighbors=4, min_shared=50, min_pair_correspondences=30, min_h_inliers=20, min_rotation_measurements=2, rotation_threshold_deg=3.0, seed=0))]
