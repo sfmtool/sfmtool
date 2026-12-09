@@ -427,10 +427,11 @@ says, with or without a `Progress`:
   or patch, `sfmtool.patches.spawn_candidate_tracks`
   ([candidate-track-spawning.md](core/patch/candidate-track-spawning.md)),
   which reports nothing and checks for cancellation before each candidate
-  of its localization and its refinement, and a read of the photograph cache, `read_level`, `read_tile` or
-  `read_region`, that the cache cannot answer from what it holds: one that
-  may make a mipmap, decode the photograph whole, or wait while another
-  thread does either in the same cache. So do `DemoScene.render`,
+  of its localization and its refinement, and a read of the photograph
+  cache, `read_level`, `read_tile` or `read_region`, that the cache cannot
+  answer from what it holds: one that may make a mipmap, decode the
+  photograph whole, or wait while another thread does either in the same
+  cache. So do `DemoScene.render`,
   `reconstruction` and `write_workspace`, which render on the rayon pool,
   and `SfmrReconstruction.read_texel_agreement`, `render_patch_surfaces`,
   `drop_patch_surfaces` and `save`, which read, render or gather image
