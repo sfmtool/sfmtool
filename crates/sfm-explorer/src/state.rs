@@ -621,7 +621,8 @@ pub(crate) struct AppState {
     /// Transient hover state: the image under the pointer, in whichever panel
     /// has it. Written by [`Self::own_hover`], and cleared by
     /// [`Self::forget_unowned_hover`] once the pointer is in no panel that
-    /// produces a hover.
+    /// produces a hover. Which panels write and read the two hover fields is
+    /// in `specs/gui/cross-panel-hover.md`.
     pub(crate) hovered_image: Option<ImageRef>,
 
     /// Transient hover state: the 3D point under the pointer, written and

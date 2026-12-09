@@ -24,7 +24,9 @@ hovering over a thumbnail, the corresponding frustum highlights in the 3D view.
 
 ### Hover State
 
-Two fields on `AppState`:
+Two fields on `AppState`, in
+[state.rs](../../crates/sfm-explorer/src/state.rs) with the
+`AppState::own_hover` that writes them:
 
 ```rust
 pub(crate) hovered_image: Option<ImageRef>,  // the image under the pointer

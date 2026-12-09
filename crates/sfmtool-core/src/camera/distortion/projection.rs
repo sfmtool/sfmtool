@@ -7,7 +7,8 @@
 //! `distort_ray` / `undistort_to_ray` of [`CameraModel`] with the focal
 //! lengths and principal point, and speak the canonical y-up, −Z-forward
 //! camera frame described in the parent module. They also hold the pixel
-//! Jacobian of `ray_to_pixel` and the pixel-scale helpers built on it.
+//! Jacobian of `ray_to_pixel` and the pixel-scale helpers built on it; the
+//! Jacobian is specified in `specs/core/camera/projection-jacobian.md`.
 
 use rayon::prelude::*;
 

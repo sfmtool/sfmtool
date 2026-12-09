@@ -14,6 +14,8 @@ and advects all tracked keypoint positions one hop forward. This produces
 matches at multiple baselines in a single O(N) sweep with O(window_size *
 N_features) memory — much less than the previous approach of composing
 full-resolution flow fields.
+
+See ``specs/core/features/flow-based-matching.md``.
 """
 
 import json

@@ -3,8 +3,9 @@
 
 //! Read and write COLMAP binary reconstruction files.
 //!
-//! This module handles the three binary files that comprise a COLMAP reconstruction:
-//! `cameras.bin`, `images.bin`, and `points3D.bin`.
+//! This module handles the three binary files that comprise a COLMAP reconstruction,
+//! `cameras.bin`, `images.bin`, and `points3D.bin`, and the two rig files
+//! `rigs.bin` and `frames.bin`, read when present.
 
 mod read;
 mod types;

@@ -1,7 +1,10 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Shared utilities for finding corresponding 3D points between SfM reconstructions."""
+"""Shared utilities for finding corresponding 3D points between SfM reconstructions.
+
+See ``specs/core/reconstruction/point-correspondence.md``.
+"""
 
 import numpy as np
 

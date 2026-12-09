@@ -29,6 +29,8 @@
 //! Both estimators are seeded and deterministic: minimal samples are drawn
 //! from the caller's seed, so identical input plus identical seed gives a
 //! bit-identical answer.
+//!
+//! See `specs/core/geometry/relative-pose.md`.
 
 use nalgebra::{Matrix3, Vector3};
 use rayon::prelude::*;

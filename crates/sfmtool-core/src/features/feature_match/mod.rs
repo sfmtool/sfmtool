@@ -5,7 +5,8 @@
 //!
 //! This module provides descriptor distance computation, best-match
 //! search, and sort-and-sweep matching for SIFT features, and the image
-//! pairs sequential matching matches ([`sequential_image_pairs`]).
+//! pairs sequential matching matches ([`sequential_image_pairs`]). See
+//! `specs/core/features/descriptor-matching.md`.
 
 pub mod descriptor;
 mod gather;
