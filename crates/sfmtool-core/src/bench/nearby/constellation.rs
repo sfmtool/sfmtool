@@ -6,7 +6,7 @@
 //!
 //! `specs/core/bench/nearby-sources.md` is the design.
 
-use crate::bench::search::{search_descriptors, Found, SearchOptions};
+use crate::bench::search::{search_descriptors, Found, SearchError, SearchOptions};
 use crate::bench::steps::ClusterSeed;
 use crate::bench::track::Thresholds;
 use crate::bench::track_at_pixel::{seed_cluster_with, SiftIndexSource, ViewCamera};
@@ -111,16 +111,20 @@ const LATERAL_SKIP_PX: f64 = 1.0;
 /// position into its own frame by that warp ([`search_descriptors`], seeded
 /// with a one-sighting cluster there). Those seed positions and the query's
 /// own are triangulated, dropping the worst while three or more remain, until
-/// every one is within [`ConstellationSeedOptions::max_reproj_px`]. The
-/// cluster refinement is not used to read the seeds, since on a grazing
-/// surface it rejects the true matches. A query that finds no other image, or
-/// whose sightings do not meet, gives no candidate. The pixel's candidate has
-/// no [`NearbyCandidate::id`], and a keypoint's is named by its row.
+/// every one is within [`ConstellationSeedOptions::max_reproj_px`]. The seeds
+/// are read as the warp carries them, not refined
+/// (`specs/core/bench/nearby-sources.md` says why). A query whose radius holds
+/// no keypoint the index knows, that finds no other image, or whose sightings
+/// do not meet, gives no candidate. The pixel's candidate has no
+/// [`NearbyCandidate::id`], and a keypoint's is named by its row.
 ///
 /// `views` holds one entry per image of `edited`, and `index` the same
 /// images, its forest's corpus included: an input with another count is
 /// [`NearbySourceError::InputMismatch`], and a forest that records no source
-/// images counts as covering none. `edited` is read for the image's name only.
+/// images counts as covering none. A query that cannot be made, because the
+/// index cannot be read or [`ConstellationSeedOptions::seed_radius_px`] gives
+/// no patch shape, is [`NearbySourceError::ConstellationQuery`]. `edited` is
+/// read for the image's name only.
 pub fn constellation_seeds(
     edited: &EditedReconstruction,
     views: &[ProjectedImage<'_>],
@@ -173,18 +177,20 @@ pub fn constellation_seeds(
     let mut out = Vec::new();
     for (id, at) in from {
         let seed = ClusterSeed::from_pixel(image, stem.clone(), at, options.seed_radius_px);
-        let Ok(track) = seed_cluster_with(&seed, &Thresholds::default()) else {
-            continue;
-        };
-        let Ok((_, report)) = search_descriptors(
+        let track = seed_cluster_with(&seed, &Thresholds::default())
+            .map_err(NearbySourceError::ConstellationQuery)?;
+        let report = match search_descriptors(
             &track,
             0,
             keypoints,
             index.forest,
             &search,
             &Progress::none(),
-        ) else {
-            continue;
+        ) {
+            Ok((_, report)) => report,
+            // No keypoint the index knows within the radius: nothing to ask.
+            Err(SearchError::NoConstellation { .. }) => continue,
+            Err(e) => return Err(NearbySourceError::ConstellationQuery(e.to_string())),
         };
         let mut sightings = vec![(image, at)];
         sightings.extend(

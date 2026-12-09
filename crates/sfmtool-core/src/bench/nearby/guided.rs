@@ -88,11 +88,10 @@ impl ImageDescriptors {
 /// The ray through every keypoint of every image, in its camera's frame, each
 /// image's built the first time it is read.
 ///
-/// A ray in the camera's frame depends on the lens and the keypoint, not on
-/// the pose, so one set serves every version of a reconstruction that keeps
-/// its cameras; a query turns them into the world frame with the pose it
-/// holds. The cache is filled through a shared reference, so one set can be
-/// read from several threads.
+/// One set serves every version of a reconstruction that keeps its cameras,
+/// and a query turns the rays into the world frame with the pose it holds
+/// (`specs/core/bench/nearby-sources.md` says why). The cache is filled
+/// through a shared reference, so one set can be read from several threads.
 #[derive(Debug, Default)]
 pub struct KeypointRays {
     images: Vec<OnceLock<Vec<Vector3<f64>>>>,

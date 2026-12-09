@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use nalgebra::Point3;
+use nalgebra::{Point3, Vector3};
 
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -169,6 +169,44 @@ fn points_with_too_few_observations_are_left_out() {
     };
     let found = nearby_points(&edited, &views, 0, held_out_pixel(&scene), &options).expect("valid");
     assert!(found.is_empty());
+}
+
+#[test]
+fn a_point_at_infinity_is_found_as_a_bearing() {
+    let scene = Scene::new();
+    // One point, a direction every camera sees, observed where it projects.
+    let direction = Point3::from(Vector3::new(0.01, -0.02, 1.0).normalize());
+    let mut recon = fixture_points(&scene, &[direction]);
+    recon.point_set.points[0].w = 0.0;
+    recon.point_set.points[0].normal = Vector3::zeros();
+    let Some(keypoints_xy) = recon.point_set.keypoints_xy.as_mut() else {
+        unreachable!("the fixture embeds its keypoints");
+    };
+    for image in 0..scene.len() {
+        let p = scene.project_homogeneous(image, direction, 0.0);
+        keypoints_xy[[image, 0]] = p[0] as f32;
+        keypoints_xy[[image, 1]] = p[1] as f32;
+    }
+    recon.rebuild_derived_fields();
+    let edited = EditedReconstruction::new(Arc::new(recon));
+    let views = scene.views();
+    let pixel = scene.project_homogeneous(0, direction, 0.0);
+    let found = nearby_points(&edited, &views, 0, pixel, &PointsOptions::default())
+        .expect("the query is valid");
+
+    // Projected as a direction, it meets every observation, so it is kept,
+    // as a bearing.
+    assert_eq!(found.len(), 1);
+    let c = &found[0];
+    assert_eq!(c.point, Some(0));
+    assert!(c.at_infinity);
+    assert!((c.position - direction.coords).norm() < 1e-12);
+    assert_eq!(c.n_views(), 3);
+    assert_eq!(c.sightings[0].0, 0);
+    assert!(c.max_reproj_px < 1e-3);
+    assert_eq!(c.max_ray_angle_deg, 0.0);
+    assert_eq!(c.depth, f64::INFINITY);
+    assert_eq!(c.ray_distance(&views), Ok(f64::INFINITY));
 }
 
 #[test]
@@ -695,6 +733,59 @@ fn the_constellation_carries_the_pixel_into_every_image_it_matches() {
             .expect("valid")
             .is_empty()
     );
+}
+
+#[test]
+fn a_constellation_query_that_cannot_be_made_is_refused() {
+    let scene = Scene::from_centers(&FOUR, PLANE_Z);
+    let views = scene.views();
+    let edited = scene_edited(&scene, ON_PLANE);
+    let (dir, forest, keypoints) = constellation_index(&scene);
+    let index = SiftIndexSource {
+        forest: &forest,
+        keypoints: &keypoints,
+    };
+    let pixel = scene.project(0, ON_PLANE);
+
+    // A radius that holds no keypoint is nothing to ask, not a refusal.
+    let options = ConstellationSeedOptions {
+        target: 1,
+        ..ConstellationSeedOptions::default()
+    };
+    assert_eq!(
+        constellation_seeds(&edited, &views, &index, 0, [1.0, 1.0], &options),
+        Ok(Vec::new())
+    );
+
+    // A seed radius that gives no patch shape is refused.
+    let options = ConstellationSeedOptions {
+        seed_radius_px: 0.0,
+        ..ConstellationSeedOptions::default()
+    };
+    assert!(matches!(
+        constellation_seeds(&edited, &views, &index, 0, pixel, &options),
+        Err(NearbySourceError::ConstellationQuery(_))
+    ));
+
+    // An index whose file is cut short after it was opened cannot be read,
+    // and that is refused rather than taken for a pixel nothing matches.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(dir.path().join("index.kdf"))
+        .expect("the index file opens for writing")
+        .set_len(0)
+        .expect("the index file is cut short");
+    assert!(matches!(
+        constellation_seeds(
+            &edited,
+            &views,
+            &index,
+            0,
+            pixel,
+            &ConstellationSeedOptions::default()
+        ),
+        Err(NearbySourceError::ConstellationQuery(_))
+    ));
 }
 
 #[test]
