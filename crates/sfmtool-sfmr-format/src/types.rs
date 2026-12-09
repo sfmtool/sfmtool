@@ -72,15 +72,6 @@ pub enum SfmrError {
         /// Its `metadata.version`.
         version: u32,
     },
-
-    /// The data holds something the format allows but a reader of it cannot
-    /// apply: `SfmrReconstruction::from_sfmr_data` in `sfmtool-core` returns
-    /// it for an image whose adjustment its camera cannot take, such as a
-    /// radial correction on an `SFMTOOL_PINHOLE` camera whose spline has a
-    /// single coefficient, and for a value that holds the patch surface,
-    /// which a reconstruction does not carry.
-    #[error("Unsupported: {0}")]
-    Unsupported(String),
 }
 
 sfmtool_archive_io::impl_from_archive_io_error!(SfmrError);

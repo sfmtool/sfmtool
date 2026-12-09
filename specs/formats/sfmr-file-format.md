@@ -3901,14 +3901,13 @@ describes. Other parts of this spec are implemented by:
   or `None` per camera. The scanlines setting is `SfmrCamera::rolling_shutter_scanlines`,
   a `RollingShutterScanlines`. `SfmrReconstruction::from_sfmr_data` in
   [conversion.rs](../../crates/sfmtool-core/src/reconstruction/data/conversion.rs)
-  reads the corrections and the scanlines settings, refusing with
-  `SfmrError::Unsupported` an image whose adjustment its camera cannot take,
-  such as a radial correction on a camera whose spline has a single
-  coefficient. Non-zero rolling-shutter rates on a camera that is not
-  `SFMTOOL_PINHOLE` break a rule of the format, so
-  `validate_per_image_adjustments` refuses them in read, write and verify,
-  and `from_sfmr_data`, which runs it first, refuses them as
-  `SfmrError::InvalidFormat`. `read_sfmr` and `write_sfmr_with_options` read
+  reads the corrections and the scanlines settings. Every adjustment a
+  camera cannot take breaks a rule of the format or of the camera model, so
+  `validate_per_image_adjustments` (in read, write and verify) or the
+  camera's conversion refuses it, and `from_sfmr_data` returns
+  `SfmrError::InvalidFormat`; its own check that each camera can take its
+  images' adjustments (`CameraIntrinsics::check_adjustment`) is a guard
+  behind those. `read_sfmr` and `write_sfmr_with_options` read
   and write all four columns and the scanlines settings as stored, bit for
   bit. Every consumer in the core library, SfM Explorer
   ([../gui/camera-views.md](../gui/camera-views.md)) and the Python package

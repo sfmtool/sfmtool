@@ -526,9 +526,9 @@ impl SfmrReconstruction {
             })
             .collect::<Result<Vec<_>, _>>()?;
         // Every image's adjustment has to be one its camera can be read
-        // through: a radial correction needs a camera spline it can be added
-        // to. Non-zero rolling-shutter rates on a model other than
-        // `SFMTOOL_PINHOLE` were refused by the format's rules above.
+        // through. The format's rules above and the camera conversion refuse
+        // every adjustment `check_adjustment` would, so this is a guard that
+        // keeps a projection from panicking should the two ever disagree.
         for (i, image) in images.iter().enumerate() {
             let c = image.camera_index as usize;
             let (Some(camera), Some(sfmr_camera)) = (cameras.get(c), data.cameras.get(c)) else {
@@ -539,7 +539,9 @@ impl SfmrReconstruction {
                     &image.intrinsic_adjustment,
                     sfmr_camera.rolling_shutter_scanlines,
                 )
-                .map_err(|e| SfmrError::Unsupported(format!("image {i} ({}): {e}", image.name)))?;
+                .map_err(|e| {
+                    SfmrError::InvalidFormat(format!("image {i} ({}): {e}", image.name))
+                })?;
         }
 
         // Physical distance measurements, checked against the images and

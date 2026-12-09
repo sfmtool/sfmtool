@@ -93,8 +93,7 @@ macro_rules! impl_format_error {
 
 impl_format_error!(
     sfmtool_sfmr_format::SfmrError,
-    content: VersionNoLongerRead,
-    request: Unsupported
+    content: VersionNoLongerRead
 );
 impl_format_error!(
     sfmtool_sift_format::SiftError,
