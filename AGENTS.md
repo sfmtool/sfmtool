@@ -370,9 +370,10 @@ empty-handed". Name the thing and say what it does.
   Windows and macOS run the same suites without instrumentation, split across
   two matrix jobs that share nothing and so run in parallel — `test-os-rust`
   (`cargo test --workspace` without the doctests, which run only in
-  `test-linux-rust`; on Windows it is split again, into `core` for
-  sfmtool-core's tests and `rest` for every other crate's, because that
-  runner's build is CPU-bound) and `test-os-python` (`maturin develop
+  `test-linux-rust`; on each OS it is split again, into `core` for
+  sfmtool-core's tests and `rest` for every other crate's, because the
+  Windows and macOS runners' builds are CPU-bound) and `test-os-python`
+  (`maturin develop
   --release` then `pytest`); the windowed `ui_basic` suite gets a job per platform —
   `ui-test-windows`, `ui-test-macos`, `ui-test-linux`, each running
   `pixi run -e ui ui-test` (the Linux one apt-installs Xvfb and lavapipe
@@ -386,9 +387,9 @@ empty-handed". Name the thing and say what it does.
   different resolution, which is a full rebuild that the `cache-hit != 'true'`
   save guard then never replaces; and `test-os-rust` and `test-os-python` must
   keep *separate* target-cache prefixes because they build disjoint trees
-  (`target/debug` vs `target/release`), as must the two Windows halves of
-  `test-os-rust`, which build different sets of crates. A **cargo home**
-  stays keyed on `Cargo.lock` alone, so the two kinds are on different
+  (`target/debug` vs `target/release`), as must the two halves of
+  `test-os-rust` on each OS, which build different sets of crates. A
+  **cargo home** stays keyed on `Cargo.lock` alone, so the two kinds are on different
   generations and
   `ci_prune_caches.sh` takes one hash per call — prune them in separate
   invocations. pixi envs are not cached anywhere), `publish_to_pypi.yml`.

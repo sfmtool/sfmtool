@@ -8,9 +8,10 @@
 #
 # Every cargo cache key is `<prefix>-<Cargo.lock hash>`. KEEP_HASH is the
 # current generation's hash. With PREFIX arguments (e.g.
-# `Windows-cargo-test-target`) only those prefixes are considered -- that is how
-# each job prunes its own caches right after saving them; with none, every
-# `*-cargo-*` prefix is, which is the end-of-run sweep in the prune-caches job.
+# `Windows-cargo-test-rest-target`) only those prefixes are considered -- that
+# is how each job prunes its own caches right after saving them; with none,
+# every `*-cargo-*` prefix is, which is the end-of-run sweep in the
+# prune-caches job.
 #
 # Two guards keep this from eating anything load-bearing:
 #
