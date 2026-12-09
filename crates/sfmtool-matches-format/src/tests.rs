@@ -10,6 +10,7 @@ mod cells;
 mod clusters_write;
 mod image_names;
 mod layout;
+mod malformed_values;
 mod member_order;
 mod validation;
 mod workspace;
@@ -638,6 +639,85 @@ fn test_write_validation_inlier_not_subset() {
         &data,
         "not in candidate matches",
     );
+}
+
+/// The writer names each pair or two-view-geometry array whose shape differs
+/// from the metadata's counts. The source has 2 pairs, 5 matches and 3
+/// inliers; each case changes one array, or one count, of it.
+#[test]
+fn test_write_validation_pair_and_tvg_array_shapes() {
+    type Mutation = fn(&mut MatchesData);
+    fn pairs(data: &mut MatchesData) -> &mut PairsData {
+        data.image_pairs.as_mut().unwrap()
+    }
+    fn tvg(data: &mut MatchesData) -> &mut TwoViewGeometryData {
+        data.two_view_geometries.as_mut().unwrap()
+    }
+    let cases: &[(Mutation, &str)] = &[
+        (
+            |d| pairs(d).image_index_pairs = Array2::zeros((1, 2)),
+            "image_index_pairs shape [1, 2] != [2, 2]",
+        ),
+        (
+            |d| pairs(d).match_counts = Array1::zeros(3),
+            "match_counts len 3 != pair_count 2",
+        ),
+        (
+            |d| pairs(d).match_feature_indexes = Array2::zeros((4, 2)),
+            "match_feature_indexes shape [4, 2] != [5, 2]",
+        ),
+        (
+            |d| pairs(d).match_descriptor_distances = Array1::zeros(4),
+            "match_descriptor_distances len 4 != match_count 5",
+        ),
+        (
+            |d| tvg(d).metadata.image_pair_count = 7,
+            "TVG image_pair_count 7 != pair_count 2",
+        ),
+        (
+            |d| tvg(d).config_indexes = Array1::zeros(1),
+            "config_indexes len 1 != pair_count 2",
+        ),
+        (
+            |d| tvg(d).inlier_counts = Array1::zeros(1),
+            "inlier_counts len 1 != pair_count 2",
+        ),
+        (
+            |d| tvg(d).inlier_feature_indexes = Array2::zeros((2, 2)),
+            "inlier_feature_indexes shape [2, 2] != [3, 2]",
+        ),
+        (
+            |d| tvg(d).f_matrices = Array3::zeros((1, 3, 3)),
+            "f_matrices shape [1, 3, 3] != [2, 3, 3]",
+        ),
+        (
+            |d| tvg(d).e_matrices = Array3::zeros((1, 3, 3)),
+            "e_matrices shape [1, 3, 3] != [2, 3, 3]",
+        ),
+        (
+            |d| tvg(d).h_matrices = Array3::zeros((1, 3, 3)),
+            "h_matrices shape [1, 3, 3] != [2, 3, 3]",
+        ),
+        (
+            |d| tvg(d).quaternions_wxyz = Array2::zeros((1, 4)),
+            "quaternions_wxyz shape [1, 4] != [2, 4]",
+        ),
+        (
+            |d| tvg(d).translations_xyz = Array2::zeros((1, 3)),
+            "translations_xyz shape [1, 3] != [2, 3]",
+        ),
+    ];
+    let tmp = temp_dir_named("matches_test_pair_tvg_shapes");
+    let path = tmp.path().join("test.matches");
+    for (mutate, message) in cases {
+        let mut data = make_test_data_with_tvg();
+        mutate(&mut data);
+        match write_matches(&path, &data, 3) {
+            Err(MatchesError::ShapeMismatch(found)) => assert_eq!(&found, message),
+            other => panic!("{message}: expected a shape mismatch, got {other:?}"),
+        }
+        assert!(!path.exists(), "{message}: a refused write left a file");
+    }
 }
 
 #[test]
@@ -2709,7 +2789,7 @@ fn test_cluster_patch_accessors() {
 
     // Per-cluster worst finite consistency residual; infinity when no
     // member has a finite value.
-    let worst = data.cluster_worst_consistency().unwrap();
+    let worst = data.cluster_worst_consistency().unwrap().unwrap();
     assert_eq!(worst.len(), 4);
     assert_eq!(worst[0], 0.30f32 as f64);
     assert_eq!(worst[1], f64::INFINITY);
@@ -2717,9 +2797,13 @@ fn test_cluster_patch_accessors() {
     assert_eq!(worst[3], 0.35f32 as f64);
 
     // Absent sections -> None.
-    assert!(make_test_data().cluster_worst_consistency().is_none());
+    assert!(make_test_data()
+        .cluster_worst_consistency()
+        .unwrap()
+        .is_none());
     assert!(make_cluster_test_data()
         .cluster_worst_consistency()
+        .unwrap()
         .is_none());
 }
 
