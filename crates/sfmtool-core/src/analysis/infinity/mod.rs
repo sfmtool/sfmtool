@@ -18,5 +18,5 @@ mod discover;
 pub use convert::{camera_extents, InfinityReclassification, DEFAULT_MIN_DEPTH_FRACTION};
 pub use discover::{
     decide_candidate_tracks, find_infinity_tracks, CandidateDecision, InfinityDiscovery,
-    InfinityParams, InfinityTrack,
+    InfinityInputError, InfinityParams, InfinityTrack,
 };

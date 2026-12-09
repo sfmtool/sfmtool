@@ -10,14 +10,6 @@
 //! *reclassifies* points the reconstruction already has; here we *discover* new
 //! tracks the solve's parallax filters threw away.
 //!
-//! The geometric insight: a point at infinity is seen along the *same*
-//! world-space direction from every camera (its rays are parallel), so
-//! un-projecting every keypoint to a world direction makes the keypoints
-//! belonging to one infinite point land on the same spot on the unit sphere. A
-//! single nearest-neighbour query on the unit sphere replaces the per-pair
-//! epipolar search a finite point would need. Descriptor agreement then
-//! confirms co-directional keypoints are the same physical feature.
-//!
 //! [`find_infinity_tracks`] assembles the candidate tracks, and
 //! [`decide_candidate_tracks`] decides each one with the point-or-bearing test,
 //! as reclassification decides a stored point. Only the bearings are appended:
@@ -34,6 +26,8 @@ use crate::analysis::point_or_bearing::{
 };
 use crate::analysis::reprojection_noise::ReprojectionNoise;
 use crate::features::feature_match::descriptor::descriptor_distance_l2_squared;
+use crate::progress::Progress;
+use crate::readable::Readable;
 use crate::reconstruction::data::observation_reprojection_error;
 use crate::reconstruction::triangulation::PointBearingInputError;
 use crate::reconstruction::triangulation::{
@@ -60,6 +54,75 @@ pub struct InfinityParams {
     /// A surviving track must span at least this many distinct images.
     pub min_views: usize,
 }
+
+impl InfinityParams {
+    /// The first field outside the range the search needs, as an error.
+    fn check(&self) -> Result<(), InfinityInputError> {
+        let p = self;
+        if !(p.eps_deg.is_finite() && p.eps_deg > 0.0 && p.eps_deg <= 180.0) {
+            return Err(InfinityInputError::EpsDeg(p.eps_deg));
+        }
+        if !(p.desc_thresh.is_finite() && p.desc_thresh > 0.0) {
+            return Err(InfinityInputError::DescThresh(p.desc_thresh));
+        }
+        if !(p.ratio.is_finite() && p.ratio > 0.0) {
+            return Err(InfinityInputError::Ratio(p.ratio));
+        }
+        if p.min_views < 2 {
+            return Err(InfinityInputError::MinViews(p.min_views));
+        }
+        Ok(())
+    }
+}
+
+/// Why [`find_infinity_tracks`] or
+/// [`SfmrReconstruction::find_points_at_infinity`] refused its input.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InfinityInputError {
+    /// A per-keypoint slice is not as long as `dirs`.
+    Length {
+        /// The slice's name: `descriptors`, `image_index` or `feature_index`.
+        name: &'static str,
+        /// Its length.
+        len: usize,
+        /// `dirs.len()`.
+        dirs: usize,
+    },
+    /// `eps_deg` is not finite, or not in `(0, 180]`: an angle between two
+    /// directions is at most 180°.
+    EpsDeg(f64),
+    /// `desc_thresh` is not finite and positive.
+    DescThresh(f64),
+    /// `ratio` is not finite and positive.
+    Ratio(f64),
+    /// `min_views` is under 2: a track needs two images.
+    MinViews(usize),
+}
+
+impl std::fmt::Display for InfinityInputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Length { name, len, dirs } => write!(
+                f,
+                "{name} holds {len} entries, but dirs holds {dirs}; there must be one per keypoint"
+            ),
+            Self::EpsDeg(v) => write!(
+                f,
+                "eps_deg must be finite, positive and at most 180, got {}",
+                Readable(*v)
+            ),
+            Self::DescThresh(v) => write!(
+                f,
+                "desc_thresh must be finite and positive, got {}",
+                Readable(*v)
+            ),
+            Self::Ratio(v) => write!(f, "ratio must be finite and positive, got {}", Readable(*v)),
+            Self::MinViews(v) => write!(f, "min_views must be at least 2, got {v}"),
+        }
+    }
+}
+
+impl std::error::Error for InfinityInputError {}
 
 /// A candidate track: its member observations, one per distinct image.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,23 +184,34 @@ pub struct InfinityDiscovery {
 ///
 /// All slices have the same length `T`, one entry per keypoint. The result is
 /// sorted by its members, so it does not depend on hashing order.
+///
+/// # Errors
+///
+/// [`InfinityInputError::Length`] when `descriptors`, `image_index` or
+/// `feature_index` is not as long as `dirs`, and the other variants of
+/// [`InfinityInputError`] for a field of `params` out of range: an `eps_deg`
+/// that is not finite or not in `(0, 180]`, a `desc_thresh` or `ratio` that is
+/// not finite and positive, or a `min_views` under 2.
 pub fn find_infinity_tracks(
     dirs: &[Vector3<f64>],
     descriptors: &[[u8; 128]],
     image_index: &[u32],
     feature_index: &[u32],
     params: &InfinityParams,
-) -> Vec<InfinityTrack> {
+) -> Result<Vec<InfinityTrack>, InfinityInputError> {
     let t = dirs.len();
-    assert_eq!(descriptors.len(), t, "descriptors length must equal dirs");
-    assert_eq!(image_index.len(), t, "image_index length must equal dirs");
-    assert_eq!(
-        feature_index.len(),
-        t,
-        "feature_index length must equal dirs"
-    );
+    for (name, len) in [
+        ("descriptors", descriptors.len()),
+        ("image_index", image_index.len()),
+        ("feature_index", feature_index.len()),
+    ] {
+        if len != t {
+            return Err(InfinityInputError::Length { name, len, dirs: t });
+        }
+    }
+    params.check()?;
     if t == 0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
     // 1. Build the direction KD-tree and query each point's neighbours within
@@ -294,7 +368,7 @@ pub fn find_infinity_tracks(
         tracks.push(InfinityTrack { members: chosen });
     }
     tracks.sort_unstable_by(|a, b| a.members.cmp(&b.members));
-    tracks
+    Ok(tracks)
 }
 
 /// Decide each candidate track of `rays` with the point-or-bearing test, the
@@ -495,12 +569,22 @@ impl SfmrReconstruction {
     /// is the reconstruction unchanged, with a summary whose `sigma_px` is
     /// `None`.
     ///
+    /// `progress` receives the phases `reading keypoints`, with a count of
+    /// `images` read, `clustering directions` and `deciding tracks`. It is
+    /// checked for cancellation before each image is read and between the
+    /// phases.
+    ///
     /// # Errors
     ///
-    /// [`PointOrBearingError::InvalidNoiseLevel`] for a `sigma_px` that is not
-    /// finite and positive, and [`PointOrBearingError::Reconstruction`] for an
-    /// `embedded_patches` reconstruction (which has no `.sift` files to search)
-    /// or a `.sift` file that cannot be read.
+    /// [`PointOrBearingError::Discovery`] for an `eps_deg`, `desc_thresh`,
+    /// `ratio` or `min_views` out of the range [`find_infinity_tracks`]
+    /// accepts, [`PointOrBearingError::InvalidNoiseLevel`] for a `sigma_px`
+    /// that is not finite and positive, and
+    /// [`PointOrBearingError::Reconstruction`] for an `embedded_patches`
+    /// reconstruction (which has no `.sift` files to search), a `.sift` file
+    /// that cannot be read, or a cancelled `progress`
+    /// ([`ReconstructionError::Cancelled`]).
+    #[allow(clippy::too_many_arguments)]
     pub fn find_points_at_infinity(
         &self,
         eps_deg: f64,
@@ -509,7 +593,16 @@ impl SfmrReconstruction {
         min_views: usize,
         max_features: Option<usize>,
         sigma_px: Option<f64>,
+        progress: &Progress<'_>,
     ) -> Result<(Self, InfinityDiscovery), PointOrBearingError> {
+        let cancelled = |p: &Progress<'_>| p.check_cancel().map_err(ReconstructionError::from);
+        let params = InfinityParams {
+            eps_deg,
+            desc_thresh,
+            ratio,
+            min_views,
+        };
+        params.check()?;
         if let Some(s) = sigma_px {
             if !(s.is_finite() && s > 0.0) {
                 return Err(PointOrBearingError::InvalidNoiseLevel(s));
@@ -556,7 +649,11 @@ impl SfmrReconstruction {
         // Every image's intrinsics, built once: the keypoints' rays below and
         // the appended bearings' errors are both read through them.
         let intrinsics = self.image_set.all_image_intrinsics();
+        let image_count = self.image_set.images.len();
+        let reading = progress.phase("reading keypoints");
         for (img_idx, image) in self.image_set.images.iter().enumerate() {
+            cancelled(progress)?;
+            progress.count(img_idx as u64, Some(image_count as u64), "images");
             let camera = &intrinsics[img_idx];
             let sift_path = self.sift_path_for_image(img_idx);
             let sift =
@@ -600,17 +697,19 @@ impl SfmrReconstruction {
                 feature_index.push(f as u32);
             }
         }
+        progress.count(image_count as u64, Some(image_count as u64), "images");
+        drop(reading);
 
-        let params = InfinityParams {
-            eps_deg,
-            desc_thresh,
-            ratio,
-            min_views,
+        cancelled(progress)?;
+        let found = {
+            let _phase = progress.phase("clustering directions");
+            find_infinity_tracks(&dirs, &descriptors, &image_index, &feature_index, &params)
+                .expect("each slice has one entry per keypoint, and params were checked on entry")
         };
-        let found =
-            find_infinity_tracks(&dirs, &descriptors, &image_index, &feature_index, &params);
         summary.candidates = found.len();
 
+        cancelled(progress)?;
+        let deciding = progress.phase("deciding tracks");
         let CandidateRays {
             rays,
             ray_images,
@@ -639,6 +738,8 @@ impl SfmrReconstruction {
                 .iter()
                 .map(|du| du.resolvable_distance)
                 .collect();
+        drop(deciding);
+        cancelled(progress)?;
 
         // Root-mean-square reprojection error (pixels) of a discovered bearing against the
         // features it was built from, via the shared single-observation helper.

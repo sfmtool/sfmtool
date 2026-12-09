@@ -24,7 +24,9 @@ class FindPointsAtInfinityTransform:
     out. ``sigma_px``
     overrides the measured reprojection noise the rays are weighted by. Reads
     the workspace ``.sift`` files, so they must still be present where the
-    reconstruction was created.
+    reconstruction was created. The binding checks the search parameters
+    when the step runs, and the step raises its ``ValueError`` naming the
+    option.
     """
 
     def __init__(
@@ -36,10 +38,6 @@ class FindPointsAtInfinityTransform:
         ratio: float = 0.8,
         sigma_px: float | None = None,
     ):
-        if eps_deg <= 0:
-            raise ValueError(f"eps_deg must be positive, got {eps_deg}")
-        if min_views < 2:
-            raise ValueError(f"min_views must be >= 2, got {min_views}")
         if sigma_px is not None and not (np.isfinite(sigma_px) and sigma_px > 0):
             raise ValueError(f"sigma_px must be finite and positive, got {sigma_px}")
         self.eps_deg = eps_deg
@@ -50,14 +48,28 @@ class FindPointsAtInfinityTransform:
         self.sigma_px = sigma_px
 
     def apply(self, recon: SfmrReconstruction) -> SfmrReconstruction:
-        result, summary = recon.find_points_at_infinity(
-            self.eps_deg,
-            self.desc_thresh,
-            self.ratio,
-            self.min_views,
-            self.max_features,
-            self.sigma_px,
-        )
+        from .._progress import _StageEcho
+        from ..progress import Progress
+
+        # The search's phases are printed as they start and end, with the
+        # count of images read every few seconds. Ctrl-C stops it: the binding
+        # runs Python's signal handlers while it waits.
+        echo = _StageEcho(print, own_units=True)
+        try:
+            result, summary = recon.find_points_at_infinity(
+                self.eps_deg,
+                self.desc_thresh,
+                self.ratio,
+                self.min_views,
+                self.max_features,
+                self.sigma_px,
+                progress=Progress(on_event=echo),
+            )
+        except (ValueError, OverflowError) as e:
+            # OverflowError is a negative count for the binding's unsigned one.
+            raise ValueError(f"--find-points-at-infinity: {e}") from e
+        finally:
+            echo.stop()
         for line in find_summary_lines(summary, recon):
             print(f"    {line}")
         return result

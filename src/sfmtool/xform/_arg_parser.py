@@ -685,6 +685,12 @@ def parse_fill_surface_gaps_params(param: str) -> FillSurfaceGapsTransform:
 
 
 def _parse_find_points_at_infinity(param: str, max_features: int | None):
+    """Parse ``eps_deg[,desc_thresh[,min_views[,sigma_px]]]``.
+
+    A negative ``min_views``, which the binding's unsigned count could not
+    take, is a usage error here; any other value reaches the operation, which
+    refuses one outside its range.
+    """
     parts = param.split(",")
     if not 1 <= len(parts) <= 4:
         raise click.UsageError(
@@ -700,6 +706,10 @@ def _parse_find_points_at_infinity(param: str, max_features: int | None):
     except ValueError as e:
         raise click.UsageError(
             f"Invalid --find-points-at-infinity parameter '{param}': {e}"
+        )
+    if min_views < 0:
+        raise click.UsageError(
+            f"--find-points-at-infinity min_views must not be negative, got {min_views}"
         )
     try:
         return FindPointsAtInfinityTransform(

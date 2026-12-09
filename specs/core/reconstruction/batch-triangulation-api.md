@@ -977,9 +977,9 @@ out = recon.point_or_bearing_scores(point_indexes=None, sigma_px=None, fit=False
 reclassified, summary = recon.classify_points_at_infinity(sigma_px=None)
 #   summary: sigma_px (float or None), noise (reprojection_noise()'s dict when
 #   measured, else None), promoted, demoted, kept, refitted,
-#   bearing_behind_camera, no_usable_point, unscored
+#   bearing_behind_camera, no_usable_point, left_unusable, unscored
 found, summary = recon.find_points_at_infinity(eps_deg, desc_thresh=200.0,
-    ratio=0.8, min_views=2, max_features=None, sigma_px=None)
+    ratio=0.8, min_views=2, max_features=None, sigma_px=None, *, progress=None)
 #   summary: sigma_px, noise as above, candidates, bearings, short_baseline,
 #   finite, bearing_behind_camera, unscored
 ```
@@ -989,7 +989,11 @@ as `REPROJECTION_NOISE_OUTLIER_GATE` and `DEFAULT_MIN_DEPTH_FRACTION`.
 `classify_points_at_infinity` and `find_points_at_infinity` raise `ValueError`
 for a `sigma_px` that is not finite and positive and `OSError` when the pixels
 cannot be read (and `find_points_at_infinity` for an `embedded_patches`
-reconstruction, which has no `.sift` files to search).
+reconstruction, which has no `.sift` files to search). `find_points_at_infinity`
+also raises `ValueError` for a search parameter out of range and
+`InterruptedError` for a cancelled `progress`, as
+[find-points-at-infinity.md](../../cli/reconstruction/xform/find-points-at-infinity.md#cli-surface)
+says.
 
 - **Keys are the Rust field names**, `bearing_in_front_of_all_cameras` and
   `in_front_of_all_cameras` included, as `triangulate_batch`'s are, so a

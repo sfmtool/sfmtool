@@ -16,6 +16,7 @@ from click.testing import CliRunner
 
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.cli import main
+from sfmtool.progress import Event, Progress
 from sfmtool.xform import (
     BundleAdjustTransform,
     ClassifyPointsAtInfinityTransform,
@@ -24,16 +25,96 @@ from sfmtool.xform import (
 
 
 def test_constructor_validation():
-    """eps_deg <= 0 and min_views < 2 are rejected."""
-    with pytest.raises(ValueError):
-        FindPointsAtInfinityTransform(0.0, 300.0, 2)
-    with pytest.raises(ValueError):
-        FindPointsAtInfinityTransform(-1.0, 300.0, 2)
-    with pytest.raises(ValueError):
-        FindPointsAtInfinityTransform(0.1, 300.0, 1)
+    """A sigma_px that is not finite and positive is rejected."""
     for sigma in (0.0, -1.0, float("nan"), float("inf")):
         with pytest.raises(ValueError):
             FindPointsAtInfinityTransform(0.1, 300.0, 2, sigma_px=sigma)
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        (
+            {"eps_deg": float("nan")},
+            "eps_deg must be finite, positive and at most 180, got NaN",
+        ),
+        ({"eps_deg": 0.0}, "eps_deg must be finite, positive and at most 180, got 0"),
+        (
+            {"eps_deg": 180.5},
+            "eps_deg must be finite, positive and at most 180, got 180.5",
+        ),
+        (
+            {"eps_deg": 0.1, "desc_thresh": -200.0},
+            "desc_thresh must be finite and positive, got -200",
+        ),
+        (
+            {"eps_deg": 0.1, "ratio": float("inf")},
+            "ratio must be finite and positive, got inf",
+        ),
+        ({"eps_deg": 0.1, "min_views": 1}, "min_views must be at least 2, got 1"),
+    ],
+)
+def test_the_binding_refuses_a_parameter_out_of_range(
+    seoul_bull_ground_truth_sfmr, kwargs, message
+):
+    """The parameters are checked before anything else: this reconstruction
+    is embedded_patches, which the search would refuse with an OSError."""
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    with pytest.raises(ValueError) as raised:
+        recon.find_points_at_infinity(**kwargs)
+    assert str(raised.value) == message
+    # The transform names its option.
+    transform = FindPointsAtInfinityTransform(
+        kwargs["eps_deg"],
+        kwargs.get("desc_thresh", 200.0),
+        kwargs.get("min_views", 2),
+        ratio=kwargs.get("ratio", 0.8),
+    )
+    with pytest.raises(ValueError) as raised:
+        transform.apply(recon)
+    assert str(raised.value) == f"--find-points-at-infinity: {message}"
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        (
+            "nan",
+            "Error: --find-points-at-infinity: eps_deg must be finite, positive "
+            "and at most 180, got NaN",
+        ),
+        (
+            "0",
+            "Error: --find-points-at-infinity: eps_deg must be finite, positive "
+            "and at most 180, got 0",
+        ),
+        (
+            "0.1,200,1",
+            "Error: --find-points-at-infinity: min_views must be at least 2, got 1",
+        ),
+        (
+            "0.1,200,-1",
+            "Error: --find-points-at-infinity min_views must not be negative, got -1",
+        ),
+    ],
+)
+def test_cli_refuses_a_parameter_out_of_range(
+    seoul_bull_ground_truth_sfmr, value, message
+):
+    out_path = seoul_bull_ground_truth_sfmr.parent / "out.sfmr"
+    result = CliRunner().invoke(
+        main,
+        [
+            "xform",
+            str(seoul_bull_ground_truth_sfmr),
+            str(out_path),
+            "--find-points-at-infinity",
+            value,
+        ],
+    )
+    assert result.exit_code != 0
+    assert message in result.output
+    assert not out_path.exists()
 
 
 def test_find_is_additive_and_consistent(seoul_bull_workspace):
@@ -110,9 +191,18 @@ def test_find_decides_on_the_point_or_bearing_test(seoul_bull_workspace):
     bearings, and the reclassification pass that follows agrees with it."""
     original = SfmrReconstruction.load(seoul_bull_workspace)
     n0 = original.point_count
+    events = []
     result, summary = original.find_points_at_infinity(
-        0.5, 300.0, 0.8, 2, max_features=1500
+        0.5, 300.0, 0.8, 2, max_features=1500, progress=Progress(on_event=events.append)
     )
+
+    # The progress receives the three phases in order, and a count of the
+    # images read that climbs to every image.
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered == ["reading keypoints", "clustering directions", "deciding tracks"]
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    n_images = original.image_count
+    assert counts == [(i, n_images, "images") for i in range(n_images + 1)]
 
     assert summary["sigma_px"] == pytest.approx(original.reprojection_noise_px())
     assert summary["noise"]["observation_count"] > 0
@@ -156,6 +246,31 @@ def test_find_takes_a_noise_level(seoul_bull_workspace):
     assert strict["finite"] >= measured["finite"]
     with pytest.raises(ValueError):
         original.find_points_at_infinity(0.5, sigma_px=-1.0)
+
+
+def test_cancelling_the_progress_stops_the_search(seoul_bull_workspace):
+    """A cancel as the keypoints start to be read stops the search between
+    two images, before it reads them all or clusters them. Each image's
+    whole ``.sift`` file is read, which takes longer than the cancel takes
+    to arrive."""
+    original = SfmrReconstruction.load(seoul_bull_workspace)
+    progress = None
+
+    def on_event(event):
+        if isinstance(event, Event.Enter):
+            progress.cancel()
+
+    progress = Progress(on_event=on_event)
+    with pytest.raises(InterruptedError):
+        original.find_points_at_infinity(0.5, progress=progress)
+    assert progress.is_cancelled
+    collected = progress.collected()
+    assert [p.name for p in collected.phases()] == ["reading keypoints"]
+    # No count when the cancel arrives before the first image.
+    count = collected.count()
+    assert count is None or (
+        count.unit == "images" and count.done < original.image_count
+    )
 
 
 def test_find_refuses_an_embedded_patches_reconstruction(

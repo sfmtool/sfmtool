@@ -23,6 +23,7 @@ use nalgebra::{Matrix2x3, Point3, Vector3};
 use ndarray::Array2;
 use rayon::prelude::*;
 
+use crate::analysis::infinity::InfinityInputError;
 use crate::readable::Readable;
 use crate::reconstruction::triangulation::point_or_bearing::{
     bearing_score_batch, check_options, fit_point_and_bearing, fit_point_and_bearing_batch,
@@ -302,6 +303,10 @@ pub enum PointOrBearingError {
     /// The fit options were refused: a `soft_l1_scale` that is not finite and
     /// positive.
     Fit(PointBearingInputError),
+    /// The search options of
+    /// [`find_points_at_infinity`](SfmrReconstruction::find_points_at_infinity)
+    /// were refused.
+    Discovery(InfinityInputError),
 }
 
 impl std::fmt::Display for PointOrBearingError {
@@ -325,6 +330,7 @@ impl std::fmt::Display for PointOrBearingError {
             ),
             Self::Reconstruction(e) => write!(f, "{e}"),
             Self::Fit(e) => write!(f, "{e}"),
+            Self::Discovery(e) => write!(f, "{e}"),
         }
     }
 }
@@ -340,6 +346,12 @@ impl From<ReconstructionError> for PointOrBearingError {
 impl From<PointBearingInputError> for PointOrBearingError {
     fn from(e: PointBearingInputError) -> Self {
         Self::Fit(e)
+    }
+}
+
+impl From<InfinityInputError> for PointOrBearingError {
+    fn from(e: InfinityInputError) -> Self {
+        Self::Discovery(e)
     }
 }
 

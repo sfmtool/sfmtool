@@ -28,8 +28,8 @@ infinity, even outdoors where sky, ridgelines, and far rooflines clearly exist.
 But that same near-constant direction makes a distant point a strong constraint
 on the **relative rotation** between camera poses. A point at infinity is *pure*
 rotational information: it has no depth to estimate, so it constrains
-orientation without the position/scale coupling a finite point brings, the way
-distant stars anchor a sextant. Near points fix translation and scale; far
+orientation without the position/scale coupling a finite point brings. Near
+points fix translation and scale; far
 points stiffen rotation. Recovering the far points lets them **complement** the
 well-triangulated near ones.
 
@@ -62,7 +62,7 @@ tightly on the unit sphere are infinite-point candidates. Descriptor distance
 then confirms that co-directional keypoints are the *same* physical feature
 rather than two unrelated things that happen to align.
 
-### The `sfmtool-core` crate already implements un-projection
+### Un-projecting a keypoint
 
 For image *i* with world→camera rotation `R_i` (from `quaternion_wxyz`) and a
 keypoint at pixel `(u, v)`:
@@ -73,16 +73,14 @@ dir_world = R_iᵀ · ray_cam                # camera→world; unit because R is
 ```
 
 `CameraIntrinsics::pixel_to_ray` handles every camera model including fisheye
-beyond 180° (needed for the kerry_park rig), and `pixel_to_ray_batch` is the
-vectorised form; `KdTree3d` is exposed to Python. The un-projection is therefore
-shared machinery, and what is particular to this operation is the clustering
-policy on top of it.
+beyond 180° (needed for the kerry_park rig). What is particular to this
+operation is the clustering policy on top of it.
 
 ### "Distant" is the same query with a looser radius
 
 The angular radius `ε` the operation clusters within is not numerical slack. It
-is a
-**physical knob for how distant a point must be to count as "at infinity."** A
+sets
+**how distant a point must be to count as "at infinity."** A
 finite point at distance `d`, viewed by two cameras separated by baseline `B`,
 has parallax `≈ B/d`. Clustering directions within `ε` therefore captures the
 points with parallax `≤ ε`, i.e. `d ≳ B/ε`. Tightening `ε` raises the distance
@@ -111,7 +109,7 @@ test's closed-form bearing, with a new track.
 
 That needs one global structure, `O(N log N)` to build and near-linear to query,
 with no image-pair enumeration, and it naturally finds tracks spanning many
-images at once. It reuses `pixel_to_ray_batch`, `KdTree3d`, the descriptor L2 in
+images at once. It uses `pixel_to_ray`, the k-d tree `PointCloud3`, the descriptor L2 in
 `features/feature_match/descriptor.rs`, and the point-or-bearing test of
 [batch-triangulation-api.md](../../../core/reconstruction/batch-triangulation-api.md).
 
@@ -123,24 +121,31 @@ unrelated keypoints into runaway mega-clusters — measured below.
 
 ## Algorithm
 
-1. **Un-project.** For every image, load its keypoints from the `.sift` file
-   (`get_sift_path_for_image` + `sfmtool.fileio.SiftFile`), optionally capped to the largest
-   `--max-features` per image, **skipping any keypoint already assigned to an
-   existing 3D point** — discovery operates only on the features the solve left
-   untracked. Batch-un-project the rest with `pixel_to_ray_batch` and rotate to
-   world with `R_iᵀ`. Accumulate `dirs (T,3)`, `descriptors (T,128)`, and the
-   back-index `(image_index, feature_index)`.
-2. **Build** one `KdTree3d` over `dirs`.
-3. **Neighbour query** within chord radius `r = √(2(1−cos ε))` (this is the
-   Euclidean distance on the unit sphere that corresponds to angular distance
-   `ε`). Cap `k` per query.
-4. **Pairwise confirm.** Keep a neighbour pair only if the two features come
-   from different images, are **mutual** best descriptor matches within that
-   image-to-image neighbourhood, and pass an L2 descriptor threshold (and
-   ideally a Lowe ratio test against the second-best in the other image).
-5. **Assemble tracks** from confirmed pairs with the **one-feature-per-image**
-   constraint; drop tracks seen in fewer than `min_views` images (default 2,
-   raise to 3 to suppress false positives).
+1. **Un-project.** For every image, read its keypoints and descriptors from
+   its `.sift` file with `read_sift_partial`, capped to the largest
+   `--max-features` per image when one is given, **skipping any keypoint
+   already assigned to an existing 3D point** — discovery operates only on the
+   features the solve left untracked. Un-project each of the rest with
+   `pixel_to_ray` and rotate it to world with `R_iᵀ`. Accumulate `dirs`,
+   `descriptors`, and the back-index `(image_index, feature_index)`, one entry
+   per keypoint.
+2. **Build** one `PointCloud3` k-d tree over `dirs`.
+3. **Neighbour query.** `within_radius` returns, for every direction, every
+   direction within the chord radius `r = √(2(1−cos ε))` (the Euclidean
+   distance on the unit sphere that corresponds to angular distance `ε`), with
+   no cap on the count.
+4. **Pairwise confirm.** For each keypoint and each other image among its
+   neighbours, take the neighbour in that image with the smallest descriptor
+   L2 distance. The pair is an edge when that distance is under the descriptor
+   threshold and passes the Lowe ratio test against the second-best neighbour
+   in the same image (it passes when there is no second-best). An edge is kept
+   only when it is **mutual**: each keypoint is the other's best in its image.
+5. **Assemble tracks** as the connected components of the mutual edges, with
+   the **one-feature-per-image** constraint: where an image contributes more
+   than one feature to a component, keep the one with the smallest sum of
+   descriptor distances to its mutual neighbours in it. Drop tracks seen in
+   fewer than `min_views` images (default 2, raise to 3 to suppress false
+   positives).
 6. **Decide.** Each member keypoint's pixel becomes a ray and a 2×3 noise
    weight through `observation_ray`, at the per-axis pixel noise `σ`: the
    reconstruction's `reprojection_noise_px` (the RMS reprojection residual over
@@ -156,7 +161,11 @@ unrelated keypoints into runaway mega-clusters — measured below.
    observing camera is kept; a finite verdict and a bearing behind a camera
    are dropped.
 7. **Emit.** Each kept track becomes a new `w = 0` point at the score's
-   closed-form bearing, plus its observations, appended to the reconstruction.
+   closed-form bearing, plus its observations, appended to a copy of the
+   reconstruction made by `clone_for_edit`, with a row in every per-point and
+   per-observation column it holds; `rebuild_derived_fields` then rebuilds the
+   observation offsets, the feature-to-point maps and the count of points at
+   infinity from the tracks.
    Each new point is assigned its root-mean-square reprojection error, measured inline
    against the member keypoints it was built from: the bearing projects
    through rotation + intrinsics only, so downstream filters (e.g.
@@ -165,12 +174,11 @@ unrelated keypoints into runaway mega-clusters — measured below.
    reuses a feature an existing point already owns — a 2D feature still observes
    exactly one 3D point, which COLMAP export and bundle adjustment require.
 
-Steps 2–6 run in `sfmtool-core` behind a PyO3 entry point rather than in Python.
-The policy is expressible in vectorised NumPy — the calibration below was
-measured that way — but the per-image-pair mutual matching is easier to get right
-and to parallelise in Rust next to the existing descriptor matchers, and Rust
-avoids the memory-hungry global edge arrays a NumPy form needs on larger
-solves.
+All seven steps run in `sfmtool-core`, behind one PyO3 method. Steps 2–5 are
+`find_infinity_tracks`, step 6 is `decide_candidate_tracks`, and
+`SfmrReconstruction::find_points_at_infinity` runs them between the `.sift`
+reads of step 1 and the appending of step 7. The calibration below was
+measured with a NumPy form of the same policy.
 
 ## CLI surface
 
@@ -186,7 +194,14 @@ pub struct InfinityTrack { pub members: Vec<(u32, u32)> }   // (image, feature),
 
 /// The candidate tracks, sorted by members. Pure: no .sift reads.
 pub fn find_infinity_tracks(dirs: &[Vector3<f64>], descriptors: &[[u8; 128]],
-    image_index: &[u32], feature_index: &[u32], params: &InfinityParams) -> Vec<InfinityTrack>;
+    image_index: &[u32], feature_index: &[u32], params: &InfinityParams)
+    -> Result<Vec<InfinityTrack>, InfinityInputError>;
+
+/// A slice not as long as `dirs`, or a field of `InfinityParams` out of range.
+pub enum InfinityInputError {
+    Length { name: &'static str, len: usize, dirs: usize },
+    EpsDeg(f64), DescThresh(f64), Ratio(f64), MinViews(usize),
+}
 
 pub enum CandidateDecision { Bearing(Vector3<f64>), Finite, BearingBehindCamera, Unscored }
 /// One decision per track of `rays`, from bearing_score_batch and is_finite;
@@ -208,13 +223,15 @@ pub struct InfinityDiscovery {
 
 impl SfmrReconstruction {
     pub fn find_points_at_infinity(&self, eps_deg: f64, desc_thresh: f64, ratio: f64,
-        min_views: usize, max_features: Option<usize>, sigma_px: Option<f64>)
+        min_views: usize, max_features: Option<usize>, sigma_px: Option<f64>,
+        progress: &Progress<'_>)
         -> Result<(Self, InfinityDiscovery), PointOrBearingError>;
 }
 ```
 
 ```rust
-let (found, summary) = recon.find_points_at_infinity(0.1, 200.0, 0.8, 2, None, None)?;
+let (found, summary) =
+    recon.find_points_at_infinity(0.1, 200.0, 0.8, 2, None, None, &Progress::none())?;
 println!("{} of {} candidates appended at {:?} px", summary.bearings,
     summary.candidates, summary.sigma_px);
 ```
@@ -223,13 +240,27 @@ The clustering is a function of its own so it can be tested without `.sift`
 files, and the decision is one so that a caller holding rays from elsewhere
 reads the same verdicts. With no `sigma_px` and no observation of a finite
 point to measure one from, nothing is searched and the reconstruction comes
-back unchanged with `sigma_px: None`, as reclassification does. A `sigma_px`
-that is not finite and positive is `InvalidNoiseLevel`, and an
-`embedded_patches` reconstruction (no `.sift` files to search) or an
-unreadable `.sift` file is `Reconstruction`. The binding returns
-`(reconstruction, summary)`, the summary a dict of the same fields
-(`noise` as `reprojection_noise()`'s dict), and raises `ValueError` and
-`OSError` for the two errors.
+back unchanged with `sigma_px: None`, as reclassification does.
+
+Both `find_infinity_tracks` and `find_points_at_infinity` refuse an
+`eps_deg` that is not finite or not in `(0, 180]` (an angle between two
+directions is at most 180°), a `desc_thresh` or `ratio` that is not finite
+and positive, and a `min_views` under 2, since a track needs two images;
+`find_infinity_tracks` also refuses a slice not as long as `dirs`.
+`find_points_at_infinity` checks them first, before it reads anything, and
+returns them as `PointOrBearingError::Discovery`. A `sigma_px` that is not
+finite and positive is `InvalidNoiseLevel`, and an `embedded_patches`
+reconstruction (no `.sift` files to search), an unreadable `.sift` file or a
+cancelled `progress` is `Reconstruction`. `progress` receives the phases
+`reading keypoints`, with a count of `images` read, `clustering directions`
+and `deciding tracks`; it is checked for cancellation before each image is
+read and between the phases.
+
+The binding takes `progress` as a keyword, `progress=None`, and returns
+`(reconstruction, summary)`, the summary a dict of the same fields (`noise`
+as `reprojection_noise()`'s dict). It raises `ValueError` for a refused
+parameter or `sigma_px`, `InterruptedError` for a cancelled `progress`, and
+`OSError` for the other `Reconstruction` errors.
 
 It is an ordered `sfm xform` operation, consistent with the existing
 filtering and optimisation ops:
@@ -239,11 +270,18 @@ sfm xform in.sfmr out.sfmr --find-points-at-infinity <eps_deg>[,<desc_thresh>[,<
 ```
 
 e.g. `--find-points-at-infinity 0.1,200,2` (defaults: `desc_thresh` 200,
-`min_views` 2, `sigma_px` measured from the reconstruction; a value given must
-be finite and positive). A fourth component written for older versions, which
-read it as a keypoint noise floor for the inverse-depth z rule, is read as `σ`:
-on the kerry_park solve, `0.5,300,2,1.0` weights the rays at 1 px instead of
-the measured 0.231 px and appends 3,067 bearings instead of 2,829. The operation prints the noise level and where it
+`min_views` 2, `sigma_px` measured from the reconstruction). The fourth
+component is `σ`: on the kerry_park solve, `0.5,300,2,1.0` weights the rays
+at 1 px instead of the measured 0.231 px and appends 3,067 bearings instead
+of 2,829. A `sigma_px` that is not finite and positive, and a negative
+`min_views`, are usage errors when the command line is read. The other
+values reach the operation, which refuses those out of the ranges above
+before it reads any `.sift` file, with the message
+`--find-points-at-infinity: <reason>`, as in
+`--find-points-at-infinity: eps_deg must be finite, positive and at most 180,
+got NaN`. While it runs the operation prints each phase as it starts and the
+time it took, with the count of images read every 5 s. It then prints the
+noise level and where it
 came from, the candidate and appended counts, the `short_baseline` count when it
 is not zero, and each kind of drop that occurred. The Lowe ratio of the pairwise
 confirm step is fixed at 0.8 by the Python transform and is not exposed on the
@@ -276,7 +314,7 @@ their cost was measured by running both head to head over the four in-tree
 datasets:
 
 - **NAIVE**: every cross-image neighbour pair under the descriptor threshold is
-  an edge; transitive union-find. The strawman.
+  an edge; transitive union-find. The baseline for comparison.
 - **REFINED**: the shipped policy — per-image descriptor-best, Lowe ratio test,
   **mutual** match, **one-feature-per-image** tracks.
 
@@ -285,8 +323,8 @@ and cross-check candidates against the existing solve: **%new** = tracks with no
 member in any existing track (content the solve discarded); **%consistent** = of
 tracks touching existing tracks, the fraction whose tracked members all belong
 to a single existing point (agreement with COLMAP); **dirty%** = tracks with a
-repeated image, which is impossible for one infinite point and so a pure-noise
-tell.
+repeated image, which is impossible for one infinite point and so shows the
+track is noise.
 
 Head-to-head (sweeping `ε` ∈ {0.1°, 0.5°}, descriptor threshold ∈ {200, 300}):
 
@@ -321,12 +359,12 @@ What the numbers say:
   cases: seoul 65 to 81%, dino 63 to 76%, kerry 73 to 85% at `ε=0.5°, descT=300`.
   The effect is structural, not cosmetic: on the turntable the naive policy's
   "biggest track" is a **61–69-image** mega-cluster (a single
-  descriptor-near-duplicate chain swallowing dozens of real tracks), which
-  refined collapses to a sane **≤16 images**. The naive low candidate count at
-  loose `ε` is an *artifact* of that swallowing: refined reports *more*
+  descriptor-near-duplicate chain merging dozens of real tracks), which
+  refined splits into tracks of at most **16 images**. The naive low candidate
+  count at loose `ε` is an *artifact* of that merging: refined reports *more*
   candidates there because it splits the mega-clusters back into many clean,
   separate tracks.
-- **Distant-content scenes are the sweet spot.** `kerry_park` (a scenic fisheye
+- **Distant-content scenes work best.** `kerry_park` (a scenic fisheye
   overlook of the Seattle skyline, genuinely distant content, scene radius p95
   ≈ 166) and `seattle_backyard` (outdoor) hold **95–97% consistency** with
   hundreds of multi-image tracks: distant landmarks tracked across many frames.
@@ -343,7 +381,7 @@ What the numbers say:
   argument — and this is why: on a scene with no genuinely distant content, a
   **tight `ε`** (≈0.05–0.1°) together with `min_views ≥ 3` is what suppresses the
   residual false positives.
-- **`ε` is a distance dial, as predicted.** `~min dist = B_max/ε`: ≈5500–10000
+- **`ε` sets the distance cutoff, as predicted.** `~min dist = B_max/ε`: ≈5500–10000
   world units at `ε = 0.1°` (effectively infinite) down to ~1100–2000 at
   `ε = 0.5°` (merely "distant"). Loosening this one parameter brings in the
   "finite but distant" candidates, and the point-or-bearing test decides which
@@ -364,11 +402,7 @@ What the numbers say:
 - **Decide on the point-or-bearing test, at the measured noise.** The verdict
   is the one reclassification reads, with the rays weighted at the
   reconstruction's `reprojection_noise_px`, so discovery and reclassification
-  agree on every track they both see. (Before, discovery decided on the
-  inverse-depth z rule at a 1 px noise floor and dropped an *indeterminate*
-  middle; on a `sift_files` solve of seoul bull at `0.5,300,2`, 56 of the 505
-  points at infinity it appended had finite verdicts at the measured 0.36 px,
-  which a reclassification pass then promoted.)
+  agree on every track they both see.
 - **Append bearings only.** A finite verdict means the rays ask for a depth,
   which is a finite point, and finite points are the solve's: discovery leaves
   them out. Appending them was measured to disturb the noise level every later
@@ -397,19 +431,13 @@ What the numbers say:
   is a bearing. Discovery appends it. The direction explains every sighting to
   within the noise, which is all a bearing claims; reclassification stores such
   a track as a bearing, so dropping it here would make the two passes disagree
-  about what one set of rays earns; and the reason the z rule dropped these
-  tracks was that `inverse_depth_z` divides by a solved depth that is noise
-  when the rays are near-parallel, so it could call a near short-baseline
-  track finite, which the score cannot do. Such a bearing describes the
+  about what one set of rays earns. Such a bearing describes the
   sightings that exist; a later image from a camera further to the side would
   show its depth, and reclassification would then promote it. The summary
   counts these bearings as `short_baseline`. On the kerry_park solve at
-  `0.1,200,2`, the z rule dropped 174 tracks as indeterminate; the test appends 172 of them as bearings (the
-  other 2 have too few usable rays), and at the measured 0.231 px only 17 of
-  the 683 bearings appended are under the capture-scale gate (172 at 1 px: the
-  floor overstated the noise 4.3-fold). At `0.5,300,2`, 484 of 493 are
-  appended and 56 of 2,829 bearings are under the gate. The seoul bull solve
-  has none.
+  `0.1,200,2` and the measured 0.231 px, 17 of the 683 bearings appended are
+  under the capture-scale gate, and 172 at a given 1 px. At `0.5,300,2`, 56 of
+  2,829 bearings are under the gate. The seoul bull solve has none.
 - **A member without a ray is not appended.** The test reads only the members
   whose pixel gives a ray, so those are the members the appended track holds.
   On kerry_park the pixels that give none are keypoints more than about
@@ -427,30 +455,15 @@ What the numbers say:
   observations of the tracks appended.
 - **Mutual-match scope.** Per-image descriptor-best + ratio test + mutual edge,
   then transitive closure through mutual edges with a one-per-image constraint
-  (0 dirty tracks and higher consistency, measured below). When closure
+  (0 dirty tracks and higher consistency, measured in § "Calibration"). When closure
   pulls two same-image features into one component via a chain, **split** rather
   than drop: keep the best feature per image, so a near miss does not discard an
   otherwise-good track.
 - **Implementation.** The clustering, matching, and classification live in
-  `sfmtool-core` Rust behind a PyO3 entry point, next to the existing descriptor
-  matchers; the `xform` is a thin Python wrapper.
+  `sfmtool-core` Rust behind one PyO3 method, using the descriptor distance of
+  the existing descriptor matchers; the `xform` is a thin Python wrapper.
 - **Out of `solve`.** It is an `xform`-only operation. Running it as a
   supplementary augmentation pass inside `solve`, to recover the low-parallax
   tracks the solve's own filters dropped, would be a larger change: `solve`
   drives pycolmap, and the discovery would have to fit between the mapper's
   passes rather than after them.
-
-## Reuse map
-
-| Need | Existing piece |
-|---|---|
-| pixel → camera-frame unit ray (all models, fisheye) | `CameraIntrinsics::pixel_to_ray[_batch]` |
-| camera → world rotation | `quaternion_wxyz`, `R_iᵀ` (`camera_to_world_rotation_flat`) |
-| direction KD-tree, radius query | `KdTree3d` (PyO3) / `spatial.rs` `PointCloud3` |
-| descriptor L2 / best-match | `features/feature_match/descriptor.rs` |
-| all keypoints + descriptors per image | `get_sift_path_for_image` + `sfmtool.fileio.SiftFile` |
-| a candidate's rays and weights | `analysis/point_or_bearing.rs` (`observation_ray`) |
-| the verdict and the bearing | `bearing_score_batch`, `is_finite` |
-| the noise level | `SfmrReconstruction::reprojection_noise` |
-| emit new points/tracks | `SfmrReconstruction.clone_with_changes` |
-| reclassify existing points | `classify_points_at_infinity` |

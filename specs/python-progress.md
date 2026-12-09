@@ -25,7 +25,7 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `reconstruction` and `write_workspace`, `SfmrReconstruction`'s
 `read_texel_agreement`, `render_patch_surfaces`, `to_patch_surfaces`,
 `drop_patch_surfaces`, `select_point_subset`, `filter_observations_by_mask`,
-`save` and `find_image_file_hashes`,
+`save`, `find_image_file_hashes` and `find_points_at_infinity`,
 `sfmtool.reconstruction.select_point_subset_of_tracks`,
 `sfmtool.geometry.grow_reconstruction`
 ([core/geometry/grow-reconstruction.md](core/geometry/grow-reconstruction.md)),

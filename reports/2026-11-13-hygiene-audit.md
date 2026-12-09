@@ -435,6 +435,8 @@ Each finding here comes from a kept hit of a mechanical check, confirmed by read
 
 > _Status (2026-12-08): **Partially done** — `grow_reconstruction` takes a `&Progress`, reports its registration phase, the count of posed images and a phase per adjustment, passes the phase to each bundle adjustment and returns `GrowError::Cancelled` when cancelled; its binding takes `progress`. `rotation_init` and the other functions the finding lists are unchanged, branch `growth-primitives`._
 
+> _Status (2026-12-09): **Partially done** — `find_points_at_infinity` takes a `&Progress`, reports the phases `reading keypoints` (with a count of `images` read), `clustering directions` and `deciding tracks`, checks for cancellation before each `.sift` read and between the phases, and returns `ReconstructionError::Cancelled` inside `PointOrBearingError::Reconstruction` when cancelled; its binding takes `progress`. The other functions the finding lists are unchanged, branch `fix-1208-08-find-infinity-tracks-input`._
+
 **Merge the progress-variant pairs the check-11 suffixes miss**
 - Location (check 11): `kdforest/persistent.rs:619/638` (`self_join_with_distances` / `self_join_with_distances_progress`); the patch pairs are in "Let Python cancel the patch kernels" below.
 - Problem: the named suffixes (`_with_progress`, `_without_progress`, `_no_progress`, `_silent`, `Option<&Progress`, `verbose: bool`, `show_progress`) count 0 in library code, and `_quiet` 2 (the viewer's `show_quiet`, a false positive). The pairs use `_progress` and `_reporting`, which the list does not catch. [One interface, no progress variants](../specs/STANDARDS.md#one-interface-no-progress-variants).
