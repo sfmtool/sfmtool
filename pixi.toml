@@ -14,8 +14,8 @@ name = "sfmtool"
 # `osx-arm64` entry is not used because it declares macOS 13.0, below that
 # minimum; at 13.0 the solver also picks pycolmap 4.1.1, whose builds do not
 # pin the libopenimageio version they were built against. The `*-cuda` named
-# platforms attach the `__cuda` virtual package and are opted into only by the `cuda`
-# feature/environment. Named platforms are Pixi's replacement for the
+# platforms attach the `__cuda` virtual package and are opted into only by the
+# `cuda` feature/environment. Named platforms are Pixi's replacement for the
 # deprecated `[system-requirements]` table, and a name must differ from its
 # subdir. Non-CUDA environments pin the CUDA-free platforms via the `cpu`
 # feature so the named CUDA platforms never leak a `cuda*` pycolmap build into
