@@ -334,6 +334,13 @@ fn a_flat_plane_is_undetermined_and_keeps_its_normal() {
         assert!(report
             .to_string()
             .contains("normal left unchanged: undetermined"));
+        // Each says why in its own rule's words.
+        let reason = if views.len() == 2 {
+            "1 pair, no determined fit at 1 half-extents"
+        } else {
+            "6 pairs, no radius with two determined pairs"
+        };
+        assert!(report.to_string().contains(reason), "{report}");
         if views.len() == 2 {
             assert_eq!(rounds.rounds.len(), 1, "{detail}");
         }

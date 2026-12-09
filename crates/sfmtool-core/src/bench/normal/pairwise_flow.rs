@@ -84,8 +84,8 @@ const MAX_GRID_NORMALS: f64 = 4096.0;
 #[derive(Debug, Clone)]
 pub struct PairwiseFlowNormalOptions {
     /// How many rounds the step runs, each rendering on the plane the last
-    /// found, the first on the given normal. A point with exactly two
-    /// observations, one pair, runs one round. 3.
+    /// found, the first on the given normal. A point with two observations the
+    /// step renders, one pair, runs one round. 3.
     pub rounds: u32,
     /// A view more than this from the round's plane normal, at the point, is
     /// left out of that round, degrees. 80.
@@ -155,8 +155,8 @@ pub struct PairwiseFlowNormalOptions {
     pub agreement_margin_deg: f64,
     /// The pairs agree at a radius when their mean χ² is at most this. 2.
     pub max_mean_chi2: f64,
-    /// The radius a point with exactly two observations is read at, where
-    /// there is no agreement to test, in patch half-extents; one of
+    /// The radius a point with two observations the step renders is read at,
+    /// where there is no agreement to test, in patch half-extents; one of
     /// [`Self::radii`]. 1.
     pub single_pair_radius: f64,
     /// The reading the step ends with, as for the other normal steps.
@@ -338,8 +338,8 @@ impl PairwiseFlowNormalOptions {
 /// The first round renders on the given normal, each later round on the
 /// answer of the round before, or where it had none on its fallback, the
 /// combination at [`PairwiseFlowNormalOptions::fallback_radius`] over every
-/// pair with a finite σ. A point with exactly two observations runs one round
-/// and reads its one pair at
+/// pair with a finite σ. A point with two observations the step renders runs
+/// one round and reads its one pair at
 /// [`PairwiseFlowNormalOptions::single_pair_radius`]. An answer more than
 /// [`PairwiseFlowNormalOptions::max_normal_from_mean_view_deg`] from the mean
 /// viewing direction ends the step as [`PairwiseFlowOutcome::Unstable`].

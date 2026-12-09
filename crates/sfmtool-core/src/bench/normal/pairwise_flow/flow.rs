@@ -5,11 +5,9 @@
 //!
 //! The flow is DIS ([`compute_optical_flow`]) at the level's full resolution:
 //! `DisFlowParams::high_quality` with `finest_scale` `Some(0)` and
-//! `patch_stride` 1. `high_quality` alone fixes `finest_scale` at 1, so on
-//! crops this small it solves the whole flow at half resolution and
-//! upsamples it, which the prototype measured at 0.093 px median flow error
-//! against 0.040 px at full resolution
-//! (`specs/core/bench/pairwise-flow-normal-measurements.md` § "Flow settings").
+//! `patch_stride` 1. `high_quality` alone fixes `finest_scale` at 1, so it
+//! never solves at full resolution; why full resolution is worth its cost is
+//! in `specs/core/bench/pairwise-flow-normal.md` § "Flow".
 //!
 //! The flow runs on the CPU. A crop under 224 samples a side is below the
 //! presets' `gpu_min_pixels` of 50,000, where the GPU path would run on the

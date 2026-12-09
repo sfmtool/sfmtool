@@ -190,7 +190,8 @@ pub(crate) fn choose_support(combinations: &[Combination], max_mean_chi2: f64) -
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Decision {
     pub(crate) outcome: PairwiseFlowOutcome,
-    /// The index of the radius the answer was read at.
+    /// The index of the radius the answer was read at, or a single pair's
+    /// radius where its fit there is not determined.
     pub(crate) chosen: Option<usize>,
     /// The answer, facing the views.
     pub(crate) normal: Option<Vector3<f64>>,
@@ -204,8 +205,9 @@ pub(crate) struct Decision {
 
 /// How a round is read.
 pub(crate) enum RoundKind<'a> {
-    /// A point with exactly two observations: its one pair's fit at each
-    /// radius, read at the radius of index `radius` with no agreement test.
+    /// A point with two observations the step renders: its one pair's fit at
+    /// each radius, read at the radius of index `radius` with no agreement
+    /// test.
     SinglePair {
         fits: &'a [Option<PairNormal>],
         radius: usize,
@@ -263,7 +265,12 @@ pub(crate) fn decide(
             Some((normal, sigma)) if sigma.is_finite() && sigma <= options.max_sigma_deg => {
                 answer(radius, normal, sigma, PairwiseFlowOutcome::SinglePair)
             }
-            _ => nothing(PairwiseFlowOutcome::Undetermined, None),
+            // The radius the pair was read at, so the report can say where
+            // it had no determined fit; none where there was no pair.
+            _ => Decision {
+                chosen: (!fits.is_empty()).then_some(radius),
+                ..nothing(PairwiseFlowOutcome::Undetermined, None)
+            },
         },
         RoundKind::Several { fallback } => {
             let outcome = match choose_support(combinations, options.max_mean_chi2) {

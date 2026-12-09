@@ -34,7 +34,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use crate::features::optical_flow::{FlowField, GrayImage, ImagePyramid};
-use crate::numeric::quantile_in_place;
+use crate::numeric::{quantile_in_place, splitmix64};
 
 use super::crops::PairLevel;
 
@@ -322,7 +322,7 @@ pub(super) fn simulate_noise_threshold(
             field,
         ]
         .iter()
-        .fold(0x5EED_F10E_u64, |h, &v| splitmix(h ^ v));
+        .fold(0x5EED_F10E_u64, |h, &v| splitmix64(&mut (h ^ v)));
         let mut normal = Gaussian::new(seed);
         let data: Vec<f32> = if k_quarters > 4 {
             // Photograph pixels under the grid, with a pixel of margin.
@@ -385,17 +385,9 @@ fn field_variance(data: &[f32], width: usize) -> f32 {
     squares / n
 }
 
-/// SplitMix64's output function: a fixed scramble of one 64-bit state, so the
-/// simulation draws the same numbers on every platform and with every
-/// version of the `rand` crate.
-fn splitmix(state: u64) -> u64 {
-    let mut z = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
-/// Standard normal draws by Box–Muller on a SplitMix64 sequence.
+/// Standard normal draws by Box–Muller on the [`splitmix64`] sequence from a
+/// seed, so the simulation draws the same numbers on every platform and with
+/// every version of the `rand` crate.
 pub(super) struct Gaussian {
     state: u64,
     spare: Option<f64>,
@@ -403,16 +395,16 @@ pub(super) struct Gaussian {
 
 impl Gaussian {
     pub(super) fn new(seed: u64) -> Self {
-        Self {
-            state: seed,
-            spare: None,
-        }
+        // The sequence starts one step past the seed, so every threshold and
+        // test scene keeps the draws it was first made with.
+        let mut state = seed;
+        splitmix64(&mut state);
+        Self { state, spare: None }
     }
 
     fn uniform(&mut self) -> f64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         // 53 random bits in (0, 1]: never 0, so the logarithm is finite.
-        ((splitmix(self.state) >> 11) as f64 + 1.0) / (1u64 << 53) as f64
+        ((splitmix64(&mut self.state) >> 11) as f64 + 1.0) / (1u64 << 53) as f64
     }
 
     pub(super) fn next(&mut self) -> f64 {

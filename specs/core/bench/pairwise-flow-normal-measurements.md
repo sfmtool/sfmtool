@@ -1,14 +1,15 @@
 # Pairwise Flow Normal Measurements
 
-This file records the measurements behind
-[pairwise-flow-normal.md](pairwise-flow-normal.md), which specifies
-`pairwise_flow_normal`: the bench step that estimates which way a point's patch
-faces by rendering every view of the point on one plane through it, reading the
-optical flow between pairs of those renders, fitting the plane to each pair's
-flow over discs of several radii, and choosing the largest disc on which the
-pairs agree. Most of the measurements were made with Python prototypes outside
-the repository, whose scripts are not checked in; § "The Rust step on real
-points" measures the step itself, with the example program
+These are the measurements behind the pairwise-flow normal, a step that
+estimates which way the small square patch at a reconstructed 3D point faces
+from the optical flow between pairs of its photographs; they justify that
+step's design and default settings. The step renders every photograph of the
+point on one plane through it, reads the optical flow between pairs of those
+renders, fits the plane to each pair's flow over discs of several radii, and
+chooses the largest disc on which the pairs agree; its design is in
+[pairwise-flow-normal.md](pairwise-flow-normal.md). Most of the measurements
+were made with Python prototypes outside the repository, whose scripts are not checked in; § "The Rust step on real
+points (2026-11-13)" measures the step itself, with the example program
 [pairwise_flow_measure.rs](../../../crates/sfmtool-core/examples/pairwise_flow_measure.rs).
 
 The measurements bear on the step's choices: the flow settings, the crop's
@@ -66,9 +67,9 @@ photographs, in pixels, which bounds what a support of one patch can see:
 
 The first prototype's runs on real photographs used two crop designs, neither
 of them the one the step uses; the later runs of the revised design are
-described in § "Real points with the revised design". (The runs on synthetic
-scenes, § "Synthetic scenes", rendered their crops by casting rays onto the
-true surface and test the σ and outcome rules, not the crops.)
+described in § "Real points with the revised design (2026-11-13)". (The runs
+on synthetic scenes, § "Synthetic scenes", rendered their crops by casting rays
+onto the true surface and test the σ and outcome rules, not the crops.)
 
 - **The runs against the grown plane** (§ "Fresh solves against the grown
   plane", made with the prototype's `pairflow.py` and scripts like it): each
@@ -86,9 +87,9 @@ the finest view within 24 to 128 samples per patch side, views finer than the
 grid prefiltered through their photographs' pyramids, a crop floor in pixels
 of the finest view, each pair read at the pyramid level of its coarser view,
 radii in patch half-extents, and σ the larger of a texture σ and a residual σ.
-§ "Real points with the revised design" measures the common plane, the rounds,
-the grid, the σ and the crop floor, and records the other settings those runs
-used; those were not measured against other values.
+§ "Real points with the revised design (2026-11-13)" measures the common
+plane, the rounds, the grid, the σ and the crop floor, and records the other
+settings those runs used; those were not measured against other values.
 
 ## Flow settings
 
@@ -107,9 +108,9 @@ and variational refinement on.
 | `high_quality` | 0.093 px | 2.0° |
 | full resolution, stride 1, variational | 0.040 px | 0.9° |
 
-`high_quality` fixes `finest_scale` at 1, and on crops this small the automatic
-coarsest scale is 0 or 1, so it solves the whole flow at half resolution and
-upsamples it.
+`high_quality` fixes `finest_scale` at 1, and on the prototype's crops of 96
+samples a side the automatic coarsest scale is 1, so it solves the whole flow
+at half resolution and upsamples it.
 
 **Geometry check.** Fitting the pair model to the exact predicted flow of a
 known plane, with no flow computed, recovered the normal to 0.00°.
@@ -171,9 +172,12 @@ The χ² rule has the lowest mean and is within 1.1° of the best rule on every
 set. Fixed sizes in units of the patch do well on dino, whose patches are large,
 and badly on seoul_bull and kerry_park. The radius of smallest σ picks large
 discs, since one pair's σ keeps falling as the radius grows, across a fold
-as well. The χ² threshold and the radius list were tuned on these references.
+as well. The χ² threshold and the radius list were tuned on these references,
+under this σ with no texture term. Under the step's σ the threshold was
+measured again only at 1 and 2 (§ "Real points with the revised design
+(2026-11-13)" and § "The Rust step on real points (2026-11-13)").
 
-## Real points with the revised design
+## Real points with the revised design (2026-11-13)
 
 **Question.** On real points, how do the revised grid, the common plane and its
 rounds, and the revised σ compare with the first prototype, and what outcomes
@@ -199,6 +203,8 @@ row says otherwise:
 - each pair read at level `floor(log2 k)` of its coarser view;
 - at most 10 pairs per point, chosen at random;
 - `flow_floor_px` 0.03;
+- `max_sigma_deg` 10° in every run recorded here: no run with another σ bar is
+  recorded, so the step's default is not measured against other values;
 - the correlated square 8 px of the coarser view at the pair's level;
 - the noise threshold at the 0.999 quantile.
 
@@ -449,6 +455,9 @@ global rayon pool or on a pool of one thread.
   prototype's own results file, so the lists are the same.
 - **Spread:** 40 finite points with three or more observations, evenly spaced
   through each file's point order, with no curation.
+
+The seoul_bull points, curated or spread, were not run with the Rust step; the
+runs do not record why.
 
 **Result.** The median angle is over the points turned, `SinglePair`
 included. The prototype's row is the run after the two changes of § "The crop

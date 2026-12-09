@@ -199,3 +199,21 @@ fn the_noise_estimate_reads_white_noise_on_a_slope() {
         .collect();
     assert_eq!(immerkaer_sigma(&image, &ring), None);
 }
+
+/// The noise draws are a fixed sequence: these are the first uniform draws
+/// from seed 77, so a change to the sequence, which would change every
+/// simulated threshold, fails here.
+#[test]
+fn the_noise_draws_are_a_fixed_sequence() {
+    let mut normal = Gaussian::new(77);
+    let draws: Vec<u64> = (0..4).map(|_| normal.uniform().to_bits()).collect();
+    assert_eq!(
+        draws,
+        [
+            4602561348093519272,
+            4603111299898216105,
+            4596264096733888824,
+            4605326362428984861
+        ]
+    );
+}

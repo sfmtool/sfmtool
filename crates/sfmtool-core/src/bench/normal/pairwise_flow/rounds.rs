@@ -64,8 +64,8 @@ pub(super) struct Point<'a, 'v> {
 }
 
 impl Point<'_, '_> {
-    /// Whether the point has exactly two observations, one pair, and so runs
-    /// one round read at the single pair's radius.
+    /// Whether the point has two observations the step renders, one pair, and
+    /// so runs one round read at the single pair's radius.
     pub(super) fn single_pair(&self) -> bool {
         self.attempted.len() == 2
     }
