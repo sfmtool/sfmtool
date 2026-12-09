@@ -465,11 +465,21 @@ def test_cancel_stops_a_call_and_the_progress_stays_cancelled():
 
     other = Progress()
     other.check_cancel()
-    timer = threading.Timer(0.05, other.cancel)
-    timer.start()
+
+    def cancel_once_counting():
+        # Cancel only once the call has reported a count, so the cancel
+        # reaches a running call however late the call starts. With no count
+        # after 10 s it cancels anyway, and the test fails on the count.
+        deadline = time.monotonic() + 10
+        while other.collected().count() is None and time.monotonic() < deadline:
+            time.sleep(0.001)
+        other.cancel()
+
+    canceller = threading.Thread(target=cancel_once_counting)
+    canceller.start()
     with pytest.raises(InterruptedError):
         _replay([_counting(2000)], other, on_pool=True)
-    _join(timer)
+    _join(canceller)
     assert other.collected().count().done < 2000
 
 
