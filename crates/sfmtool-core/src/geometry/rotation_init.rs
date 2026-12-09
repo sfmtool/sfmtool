@@ -468,7 +468,8 @@ fn triangulate_two_view(
         centers.push(center_b);
     }
     offsets.push(dirs.len());
-    let tris = triangulate_batch(&dirs, &centers, &offsets);
+    let tris = triangulate_batch(&dirs, &centers, &offsets)
+        .expect("a direction and a centre pushed together, offsets ascending over them");
     let in_front = tris.iter().filter(|t| t.in_front_of_all_cameras).count();
     (tris, in_front)
 }
@@ -616,7 +617,8 @@ fn retriangulate_posed(
     for p in points.iter_mut() {
         *p = [f64::NAN; 3];
     }
-    let tris = triangulate_batch(&dirs, &centers, &offsets);
+    let tris = triangulate_batch(&dirs, &centers, &offsets)
+        .expect("a direction and a centre pushed together, offsets ascending over them");
     for (t, tri) in tris.iter().enumerate() {
         if offsets[t + 1] - offsets[t] >= 2 {
             points[track_cid[t] as usize] = [tri.point.x, tri.point.y, tri.point.z];

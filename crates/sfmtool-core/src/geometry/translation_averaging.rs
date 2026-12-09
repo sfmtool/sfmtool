@@ -940,7 +940,8 @@ pub fn orientation_reading(rays: OrientationRays<'_>, angular_bound: f64) -> Ori
         }
     }
     offsets.push(dirs.len());
-    let tris = triangulate_batch(&dirs, &cs, &offsets);
+    let tris = triangulate_batch(&dirs, &cs, &offsets)
+        .expect("a direction and a centre pushed together, offsets ascending over them");
 
     let mut angw = 0.0f64;
     let mut obs_front = 0usize;

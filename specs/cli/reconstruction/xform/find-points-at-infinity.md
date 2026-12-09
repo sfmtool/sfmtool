@@ -189,8 +189,11 @@ pub fn find_infinity_tracks(dirs: &[Vector3<f64>], descriptors: &[[u8; 128]],
     image_index: &[u32], feature_index: &[u32], params: &InfinityParams) -> Vec<InfinityTrack>;
 
 pub enum CandidateDecision { Bearing(Vector3<f64>), Finite, BearingBehindCamera, Unscored }
-/// One decision per track of `rays`, from bearing_score_batch and is_finite.
-pub fn decide_candidate_tracks(rays: &RayBatch) -> Vec<CandidateDecision>;
+/// One decision per track of `rays`, from bearing_score_batch and is_finite;
+/// a batch whose centres, weights or offsets do not fit its rays is refused
+/// with bearing_score_batch's error.
+pub fn decide_candidate_tracks(rays: &RayBatch)
+    -> Result<Vec<CandidateDecision>, PointBearingInputError>;
 
 pub struct InfinityDiscovery {
     pub sigma_px: Option<f64>,            // the caller's, or measured; None: nothing searched

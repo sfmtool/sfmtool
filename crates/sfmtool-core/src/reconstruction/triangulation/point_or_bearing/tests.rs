@@ -89,7 +89,9 @@ fn far_bearing() -> Vector3<f64> {
 }
 
 fn score(dirs: &[Vector3<f64>], centers: &[Point3<f64>], sigma: f64) -> BearingScore {
-    bearing_score(dirs, centers, &iso(dirs, sigma)).unwrap()
+    bearing_score(dirs, centers, &iso(dirs, sigma))
+        .unwrap()
+        .unwrap()
 }
 
 fn fit(
@@ -99,7 +101,9 @@ fn fit(
     start: Option<Point3<f64>>,
     options: &PointBearingFitOptions,
 ) -> PointBearingFit {
-    fit_point_and_bearing(dirs, centers, &iso(dirs, sigma), start, None, options).unwrap()
+    fit_point_and_bearing(dirs, centers, &iso(dirs, sigma), start, None, options)
+        .unwrap()
+        .unwrap()
 }
 
 /// For any track the point fit costs no more than the bearing, and rays exactly
@@ -356,8 +360,10 @@ fn score_agrees_with_likelihood_ratio_where_the_decision_is_close() {
             .map(|(c, &s)| perturb(&(target - c).normalize(), s, &mut rng))
             .collect();
         let weights = isotropic_ray_weights(&dirs, &sigma);
-        let s = bearing_score(&dirs, &centers, &weights).unwrap();
-        let f = fit_point_and_bearing(&dirs, &centers, &weights, None, None, &PLAIN).unwrap();
+        let s = bearing_score(&dirs, &centers, &weights).unwrap().unwrap();
+        let f = fit_point_and_bearing(&dirs, &centers, &weights, None, None, &PLAIN)
+            .unwrap()
+            .unwrap();
         let lr = f.depth_likelihood_ratio;
         let ctx = format!("trial {trial} ({geometry}, k {k}, target {target:?})");
         assert!(
@@ -568,8 +574,9 @@ fn warm_start_and_anchor_reach_the_cold_fit() {
     assert!((warm.point.unwrap() - cold.point.unwrap()).norm() < 1e-5);
 
     let anchor = Point3::new(-3.0, 4.0, 1.0);
-    let anchored =
-        fit_point_and_bearing(&dirs, &centers, &weights, None, Some(anchor), &PLAIN).unwrap();
+    let anchored = fit_point_and_bearing(&dirs, &centers, &weights, None, Some(anchor), &PLAIN)
+        .unwrap()
+        .unwrap();
     assert_eq!(anchored.anchor, anchor);
     assert!(
         (anchored.depth_likelihood_ratio - cold.depth_likelihood_ratio).abs()
@@ -598,8 +605,8 @@ fn isotropic_weights_are_the_scalar_noise_form() {
         .map(|w| Rotation2::new(rng.random_range(0.0..std::f64::consts::TAU)).into_inner() * w)
         .collect();
 
-    let a = bearing_score(&dirs, &centers, &weights).unwrap();
-    let b = bearing_score(&dirs, &centers, &turned).unwrap();
+    let a = bearing_score(&dirs, &centers, &weights).unwrap().unwrap();
+    let b = bearing_score(&dirs, &centers, &turned).unwrap().unwrap();
     let scalar: f64 = dirs
         .iter()
         .zip(&sigma)
@@ -610,8 +617,12 @@ fn isotropic_weights_are_the_scalar_noise_form() {
     assert!((a.depth_score - b.depth_score).abs() < 1e-6 * a.depth_score.max(1.0));
     assert!((a.bearing - b.bearing).norm() < 1e-9);
 
-    let fa = fit_point_and_bearing(&dirs, &centers, &weights, None, None, &PLAIN).unwrap();
-    let fb = fit_point_and_bearing(&dirs, &centers, &turned, None, None, &PLAIN).unwrap();
+    let fa = fit_point_and_bearing(&dirs, &centers, &weights, None, None, &PLAIN)
+        .unwrap()
+        .unwrap();
+    let fb = fit_point_and_bearing(&dirs, &centers, &turned, None, None, &PLAIN)
+        .unwrap()
+        .unwrap();
     assert!(
         (fa.depth_likelihood_ratio - fb.depth_likelihood_ratio).abs()
             < 1e-6 * fa.depth_likelihood_ratio.max(1.0)
@@ -668,9 +679,16 @@ fn anisotropic_noise_is_calibrated_and_recovered() {
     for i in 0..30000 {
         let dirs = noisy(&truth, &mut rng);
         let w = weights_for(&dirs);
-        scores.push(bearing_score(&dirs, &centers, &w).unwrap().depth_score);
+        scores.push(
+            bearing_score(&dirs, &centers, &w)
+                .unwrap()
+                .unwrap()
+                .depth_score,
+        );
         if i < 10000 {
-            let f = fit_point_and_bearing(&dirs, &centers, &w, None, None, &PLAIN).unwrap();
+            let f = fit_point_and_bearing(&dirs, &centers, &w, None, None, &PLAIN)
+                .unwrap()
+                .unwrap();
             ratios.push(f.depth_likelihood_ratio);
         }
     }
@@ -681,9 +699,11 @@ fn anisotropic_noise_is_calibrated_and_recovered() {
     let truth: Vec<Vector3<f64>> = centers.iter().map(|c| (target - c).normalize()).collect();
     let dirs = noisy(&truth, &mut rng);
     let w = weights_for(&dirs);
-    let s = bearing_score(&dirs, &centers, &w).unwrap();
+    let s = bearing_score(&dirs, &centers, &w).unwrap().unwrap();
     assert!(is_finite(&s, T));
-    let f = fit_point_and_bearing(&dirs, &centers, &w, None, None, &PLAIN).unwrap();
+    let f = fit_point_and_bearing(&dirs, &centers, &w, None, None, &PLAIN)
+        .unwrap()
+        .unwrap();
     // The depth error at 10 units is about 0.1 here.
     assert!((f.point.unwrap() - target).norm() < 0.5, "{:?}", f.point);
 }
@@ -823,9 +843,10 @@ fn batch_matches_single_track_and_skips_short_tracks() {
         });
     }
 
-    let scores = bearing_score_batch(&dirs, &centers, &offsets, &weights);
+    let scores = bearing_score_batch(&dirs, &centers, &offsets, &weights).unwrap();
     let fits =
-        fit_point_and_bearing_batch(&dirs, &centers, &offsets, &weights, None, None, &ROBUST);
+        fit_point_and_bearing_batch(&dirs, &centers, &offsets, &weights, None, None, &ROBUST)
+            .unwrap();
     let warm = fit_point_and_bearing_batch(
         &dirs,
         &centers,
@@ -834,22 +855,23 @@ fn batch_matches_single_track_and_skips_short_tracks() {
         Some(&starts),
         Some(&anchors),
         &PLAIN,
-    );
+    )
+    .unwrap();
     assert_eq!(scores.len(), 40);
     for t in 0..40 {
         let r = offsets[t]..offsets[t + 1];
         let (d, c, w) = (&dirs[r.clone()], &centers[r.clone()], &weights[r]);
-        assert_eq!(scores[t], bearing_score(d, c, w), "track {t}");
+        assert_eq!(scores[t], bearing_score(d, c, w).unwrap(), "track {t}");
         assert_eq!(
             fits[t],
-            fit_point_and_bearing(d, c, w, None, None, &ROBUST),
+            fit_point_and_bearing(d, c, w, None, None, &ROBUST).unwrap(),
             "track {t}"
         );
         let start = Some(starts[t]).filter(|p| p.x.is_finite());
         let anchor = Some(anchors[t]).filter(|p| p.x.is_finite());
         assert_eq!(
             warm[t],
-            fit_point_and_bearing(d, c, w, start, anchor, &PLAIN),
+            fit_point_and_bearing(d, c, w, start, anchor, &PLAIN).unwrap(),
             "track {t}"
         );
 
@@ -948,7 +970,7 @@ fn warm_started_fit_never_falls_below_the_midpoint_bound() {
             );
             let dirs = rays_to(&target, &centers, 2e-3, &mut rng);
             let weights = iso(&dirs, 2e-3);
-            let s = bearing_score(&dirs, &centers, &weights).unwrap();
+            let s = bearing_score(&dirs, &centers, &weights).unwrap().unwrap();
             for spread in [0.5, 2.0, 4.0] {
                 let start = target
                     + Vector3::new(
@@ -965,6 +987,7 @@ fn warm_started_fit_never_falls_below_the_midpoint_bound() {
                         None,
                         &options,
                     )
+                    .unwrap()
                     .unwrap();
                     assert!(
                         f.depth_likelihood_ratio >= s.midpoint_bound * (1.0 - 1e-9) - 1e-9,
@@ -1003,8 +1026,12 @@ fn overflowing_weights_are_unusable() {
     let centers = spread_centers(4);
     let dirs = rays_along(&far_bearing(), &centers, 1e-3, &mut rng);
     let weights = iso(&dirs, 1e-300);
-    assert!(bearing_score(&dirs, &centers, &weights).is_none());
-    assert!(fit_point_and_bearing(&dirs, &centers, &weights, None, None, &PLAIN).is_none());
+    assert!(bearing_score(&dirs, &centers, &weights).unwrap().is_none());
+    assert!(
+        fit_point_and_bearing(&dirs, &centers, &weights, None, None, &PLAIN)
+            .unwrap()
+            .is_none()
+    );
 }
 
 /// [`observed_ray`] declines a noise level that is not finite and positive,
@@ -1073,7 +1100,7 @@ fn a_camera_close_to_the_point_keeps_the_bound() {
         for trial in 0..500 {
             let dirs = rays_to(&target, &centers, sigma, &mut rng);
             let weights = iso(&dirs, sigma);
-            let s = bearing_score(&dirs, &centers, &weights).unwrap();
+            let s = bearing_score(&dirs, &centers, &weights).unwrap().unwrap();
             for start in [None, Some(target)] {
                 for max_iterations in [0, 2, 3, 20, 50] {
                     let options = PointBearingFitOptions {
@@ -1081,6 +1108,7 @@ fn a_camera_close_to_the_point_keeps_the_bound() {
                         max_iterations,
                     };
                     let f = fit_point_and_bearing(&dirs, &centers, &weights, start, None, &options)
+                        .unwrap()
                         .unwrap();
                     assert!(
                         f.depth_likelihood_ratio >= s.midpoint_bound * (1.0 - 1e-9) - 1e-9,
@@ -1135,11 +1163,13 @@ fn a_near_camera_with_a_wide_spread_gets_a_point_in_front() {
         let sigma = [1e-4, 1e-3, 1e-2][trial % 3];
         let dirs = rays_to(&target, &centers, sigma, &mut rng);
         let weights = iso(&dirs, sigma);
-        let s = bearing_score(&dirs, &centers, &weights).unwrap();
+        let s = bearing_score(&dirs, &centers, &weights).unwrap().unwrap();
         if !is_finite(&s, T) {
             continue;
         }
-        let f = fit_point_and_bearing(&dirs, &centers, &weights, None, None, &PLAIN).unwrap();
+        let f = fit_point_and_bearing(&dirs, &centers, &weights, None, None, &PLAIN)
+            .unwrap()
+            .unwrap();
         let ctx = format!("trial {trial}, k {k}, σ {sigma}");
         assert!(
             f.point.is_some() && f.in_front_of_all_cameras,
@@ -1156,4 +1186,108 @@ fn a_near_camera_with_a_wide_spread_gets_a_point_in_front() {
         }
     }
     assert!(no_ordinary_start > 0, "no trial lacked an ordinary start");
+}
+
+/// Rays, offsets, per-track points and options that do not fit together are
+/// refused with the variant that names the mismatch, by the single-track and
+/// the batch functions alike.
+#[test]
+fn mismatched_input_is_refused() {
+    let centers = spread_centers(3);
+    let dirs: Vec<Vector3<f64>> = centers
+        .iter()
+        .map(|c| (Point3::new(0.0, 0.0, 5.0) - c).normalize())
+        .collect();
+    let weights = iso(&dirs, 1e-3);
+
+    let centers_length = PointBearingInputError::CentersLength {
+        dirs: 3,
+        centers: 2,
+    };
+    let weights_length = PointBearingInputError::WeightsLength {
+        weights: 2,
+        rays: 3,
+    };
+    assert_eq!(
+        bearing_score(&dirs, &centers[..2], &weights).unwrap_err(),
+        centers_length
+    );
+    assert_eq!(
+        bearing_score(&dirs, &centers, &weights[..2]).unwrap_err(),
+        weights_length
+    );
+    assert_eq!(
+        fit_point_and_bearing(&dirs, &centers[..2], &weights, None, None, &PLAIN).unwrap_err(),
+        centers_length
+    );
+    assert_eq!(
+        fit_point_and_bearing(&dirs, &centers, &weights[..2], None, None, &PLAIN).unwrap_err(),
+        weights_length
+    );
+    assert_eq!(
+        bearing_score_batch(&dirs, &centers[..2], &[0, 3], &weights).unwrap_err(),
+        centers_length
+    );
+    assert_eq!(
+        bearing_score_batch(&dirs, &centers, &[0, 3], &weights[..2]).unwrap_err(),
+        weights_length
+    );
+
+    let decreasing = PointBearingInputError::OffsetsDecreasing {
+        index: 2,
+        value: 1,
+        previous: 3,
+    };
+    let past = PointBearingInputError::OffsetsPastRays { last: 4, rays: 3 };
+    assert_eq!(
+        bearing_score_batch(&dirs, &centers, &[0, 3, 1], &weights).unwrap_err(),
+        decreasing
+    );
+    assert_eq!(
+        bearing_score_batch(&dirs, &centers, &[0, 4], &weights).unwrap_err(),
+        past
+    );
+    let fit_batch = |offsets: &[usize],
+                     starts: Option<&[Point3<f64>]>,
+                     anchors: Option<&[Point3<f64>]>,
+                     options: &PointBearingFitOptions| {
+        fit_point_and_bearing_batch(&dirs, &centers, offsets, &weights, starts, anchors, options)
+    };
+    assert_eq!(
+        fit_batch(&[0, 3, 1], None, None, &PLAIN).unwrap_err(),
+        decreasing
+    );
+    assert_eq!(fit_batch(&[0, 4], None, None, &PLAIN).unwrap_err(), past);
+    let two = [Point3::origin(); 2];
+    assert_eq!(
+        fit_batch(&[0, 3], Some(&two), None, &PLAIN).unwrap_err(),
+        PointBearingInputError::StartsLength {
+            starts: 2,
+            tracks: 1
+        }
+    );
+    assert_eq!(
+        fit_batch(&[0, 3], None, Some(&two), &PLAIN).unwrap_err(),
+        PointBearingInputError::AnchorsLength {
+            anchors: 2,
+            tracks: 1
+        }
+    );
+
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let options = PointBearingFitOptions {
+            soft_l1_scale: Some(bad),
+            ..PLAIN
+        };
+        let single = fit_point_and_bearing(&dirs, &centers, &weights, None, None, &options);
+        let batch = fit_batch(&[0, 3], None, None, &options);
+        for err in [single.unwrap_err(), batch.unwrap_err()] {
+            assert!(
+                matches!(err, PointBearingInputError::SoftL1Scale(s) if s.to_bits() == bad.to_bits()),
+                "{bad}: {err:?}"
+            );
+        }
+    }
+    // The input that was refused above, made to fit, is accepted.
+    assert!(fit_batch(&[0, 3], Some(&two[..1]), Some(&two[..1]), &ROBUST).is_ok());
 }

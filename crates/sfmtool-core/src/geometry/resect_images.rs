@@ -1010,6 +1010,7 @@ fn triangulate_groups(
     }
 
     triangulate_batch(&dirs, &centers, &offsets)
+        .expect("a direction and a centre pushed together, offsets ascending over them")
         .into_iter()
         .enumerate()
         .map(|(t, tri)| {

@@ -158,8 +158,10 @@ impl SfmrReconstruction {
         let finite_horizon = camera_extents(&centers_all);
 
         let offsets = [0usize, dirs.len()];
-        let tri = triangulate_batch(&dirs, &centers, &offsets)[0];
-        let du = depth_uncertainty_batch(&[tri], &dirs, &centers, &offsets, &sigma_rad)[0];
+        let tri = triangulate_batch(&dirs, &centers, &offsets)
+            .expect("a direction, a centre and a noise pushed together per observation")[0];
+        let du = depth_uncertainty_batch(&[tri], &dirs, &centers, &offsets, &sigma_rad)
+            .expect("a direction, a centre and a noise pushed together per observation")[0];
         // The test reads the observations' own pixels and the measured noise,
         // as reclassification does; a point without either is reported without
         // a verdict rather than refused, since the diagnostics above stand.

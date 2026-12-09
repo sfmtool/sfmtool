@@ -54,11 +54,14 @@ fn matches_the_primitives_called_by_hand() {
     let fits = result.fits.as_ref().unwrap();
     for (p, fit) in fits.iter().enumerate() {
         let (dirs, centers, weights) = rays_by_hand(&recon, p, sigma);
-        assert_eq!(result.scores[p], bearing_score(&dirs, &centers, &weights));
+        assert_eq!(
+            result.scores[p],
+            bearing_score(&dirs, &centers, &weights).unwrap()
+        );
         let start = Some(recon.point_set.points[p].position);
         assert_eq!(
             *fit,
-            fit_point_and_bearing(&dirs, &centers, &weights, start, None, &options)
+            fit_point_and_bearing(&dirs, &centers, &weights, start, None, &options).unwrap()
         );
     }
 }
@@ -133,11 +136,14 @@ fn points_at_infinity_are_scored() {
     // Its keypoints still say where the finite point was, so it is scored, and
     // its fit has no stored position to start from.
     let (dirs, centers, weights) = rays_by_hand(&recon, 4, 0.5);
-    assert_eq!(result.scores[4], bearing_score(&dirs, &centers, &weights));
+    assert_eq!(
+        result.scores[4],
+        bearing_score(&dirs, &centers, &weights).unwrap()
+    );
     assert!(result.scores[4].is_some());
     assert_eq!(
         result.fits.unwrap()[4],
-        fit_point_and_bearing(&dirs, &centers, &weights, None, None, &options)
+        fit_point_and_bearing(&dirs, &centers, &weights, None, None, &options).unwrap()
     );
 }
 
@@ -225,7 +231,8 @@ fn track_rays_keeps_one_track_per_input_track() {
         (rays.dirs[2], rays.centers[2], rays.weights[2]),
         (last.dir, last.center, last.weight)
     );
-    let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights);
+    let scores =
+        bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights).unwrap();
     assert!(scores[0].is_some());
     assert_eq!(scores[1], None);
     assert_eq!(scores[2], None);
@@ -265,23 +272,53 @@ fn a_usable_point_is_in_front_and_beyond_the_minimum_depth() {
 fn the_usable_fit_keeps_only_a_point_that_clears_the_rule() {
     let target = Point3::new(0.0, 0.0, 10.0);
     let (dirs, centers, weights) = rays_to_target(target);
-    let placed = fit_usable_point(&dirs, &centers, &weights, None, 0.1, 25.0);
+    let placed = fit_usable_point(&dirs, &centers, &weights, None, 0.1, 25.0).unwrap();
     let fit = placed.fit.expect("three rays fit");
     assert!(fit.depth_likelihood_ratio >= 25.0);
     assert!((placed.point.expect("a usable point") - target).norm() < 1e-6);
 
     // The same fit, refused by the minimum depth and by a threshold above its
     // likelihood ratio.
-    let deep = fit_usable_point(&dirs, &centers, &weights, None, 50.0, 25.0);
+    let deep = fit_usable_point(&dirs, &centers, &weights, None, 50.0, 25.0).unwrap();
     assert_eq!(deep.fit, placed.fit);
     assert_eq!(deep.point, None);
     let high = fit.depth_likelihood_ratio * 2.0;
     assert_eq!(
-        fit_usable_point(&dirs, &centers, &weights, None, 0.1, high).point,
+        fit_usable_point(&dirs, &centers, &weights, None, 0.1, high)
+            .unwrap()
+            .point,
         None
     );
     // A threshold of 0 asks nothing of the likelihood ratio.
     assert!(fit_usable_point(&dirs, &centers, &weights, None, 0.1, 0.0)
+        .unwrap()
         .point
         .is_some());
+}
+
+/// A soft-L1 scale the fit cannot use is refused through the reconstruction's
+/// test, and rays that do not fit together through the usable-point fit.
+#[test]
+fn bad_fit_input_is_refused() {
+    let recon = noisy_demo(5, [0.5, 0.5], 17);
+    let bad = PointBearingFitOptions {
+        soft_l1_scale: Some(-1.0),
+        ..PointBearingFitOptions::default()
+    };
+    let err = recon
+        .point_or_bearing_scores(None, Some(0.5), Some(&bad))
+        .unwrap_err();
+    assert!(
+        matches!(err, PointOrBearingError::Fit(PointBearingInputError::SoftL1Scale(s)) if s == -1.0),
+        "{err:?}"
+    );
+
+    let (dirs, centers, weights) = rays_to_target(Point3::new(0.0, 0.0, 10.0));
+    assert_eq!(
+        fit_usable_point(&dirs, &centers, &weights[..2], None, 0.1, 25.0).unwrap_err(),
+        PointBearingInputError::WeightsLength {
+            weights: 2,
+            rays: 3
+        }
+    );
 }

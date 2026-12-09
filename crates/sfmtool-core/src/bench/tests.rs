@@ -7606,6 +7606,7 @@ fn classify_at(
         min_depth,
         crate::reconstruction::triangulation::DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
     )
+    .unwrap()
     .expect("enough rays for the test");
     (call, built)
 }
@@ -7624,10 +7625,10 @@ fn classify_over(
 fn z_at_one_px(views: &[crate::patch::normal_refine::ProjectedImage<'_>], rays: &TrackRays) -> f64 {
     use crate::reconstruction::triangulation::{depth_uncertainty_batch, triangulate_batch};
     let offsets = [0, rays.len()];
-    let tri = triangulate_batch(&rays.dirs, &rays.centers, &offsets);
+    let tri = triangulate_batch(&rays.dirs, &rays.centers, &offsets).unwrap();
     let (fx, fy) = views[0].camera.focal_lengths();
     let sigma_rad = vec![1.0 / fx.max(fy); rays.len()];
-    depth_uncertainty_batch(&tri, &rays.dirs, &rays.centers, &offsets, &sigma_rad)[0]
+    depth_uncertainty_batch(&tri, &rays.dirs, &rays.centers, &offsets, &sigma_rad).unwrap()[0]
         .inverse_depth_z
 }
 
@@ -7766,7 +7767,9 @@ fn rays_spread_over_a_wide_angle_are_a_point_on_the_midpoint_bound() {
     let target = Point3::new(0.5, 0.0, 0.2);
     let dirs: Vec<Vector3<f64>> = centers.iter().map(|c| target - c).collect();
     let rays = hand_rays(&dirs, &centers, 0.04);
-    let call = classify_track_rays(&rays, None, 0.05, 25.0).expect("five rays");
+    let call = classify_track_rays(&rays, None, 0.05, 25.0)
+        .unwrap()
+        .expect("five rays");
     assert!(!call.at_infinity, "{call}");
     assert_eq!(
         call.reason,
@@ -7779,6 +7782,26 @@ fn rays_spread_over_a_wide_angle_are_a_point_on_the_midpoint_bound() {
     assert!(call.to_string().contains("midpoint bound"), "{call}");
 }
 
+/// Rays built by hand with a weight missing are refused rather than indexed
+/// past the weights.
+#[test]
+fn rays_without_a_weight_each_are_refused() {
+    let centers = [Point3::new(-1.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)];
+    let dirs: Vec<Vector3<f64>> = centers
+        .iter()
+        .map(|c| Point3::new(0.0, 0.0, 5.0) - c)
+        .collect();
+    let mut rays = hand_rays(&dirs, &centers, 1e-3);
+    rays.weights.pop();
+    assert_eq!(
+        classify_track_rays(&rays, None, 0.05, 25.0).unwrap_err(),
+        crate::reconstruction::triangulation::PointBearingInputError::WeightsLength {
+            weights: 1,
+            rays: 2
+        }
+    );
+}
+
 /// Parallel rays: the bearing fits them exactly, so its cost is under any
 /// threshold and no depth can clear it.
 #[test]
@@ -7789,7 +7812,9 @@ fn parallel_rays_are_a_bearing_on_the_bearing_cost() {
         Point3::new(1.0, 0.0, 0.0),
     ];
     let rays = hand_rays(&[Vector3::z(); 3], &centers, 1e-3);
-    let call = classify_track_rays(&rays, None, 0.01, 25.0).expect("three rays");
+    let call = classify_track_rays(&rays, None, 0.01, 25.0)
+        .unwrap()
+        .expect("three rays");
     assert!(call.at_infinity, "{call}");
     assert_eq!(call.reason, ClassificationReason::BearingCostBelowThreshold);
     assert!(
@@ -7814,12 +7839,16 @@ fn a_finite_verdict_with_no_usable_point_is_written_as_the_bearing() {
     let dirs: Vec<Vector3<f64>> = centers.iter().map(|c| target - c).collect();
     let rays = hand_rays(&dirs, &centers, 1e-3);
 
-    let placed = classify_track_rays(&rays, None, 0.1, 25.0).expect("three rays");
+    let placed = classify_track_rays(&rays, None, 0.1, 25.0)
+        .unwrap()
+        .expect("three rays");
     assert!(!placed.at_infinity, "{placed}");
     assert!((placed.coordinate - target).norm() < 1e-6, "{placed}");
 
     // The same rays, with a minimum depth past the point.
-    let call = classify_track_rays(&rays, None, 50.0, 25.0).expect("three rays");
+    let call = classify_track_rays(&rays, None, 50.0, 25.0)
+        .unwrap()
+        .expect("three rays");
     assert!(call.at_infinity, "{call}");
     assert_eq!(call.reason, ClassificationReason::NoUsablePoint);
     assert!(call.depth_score >= call.threshold, "{call}");
@@ -7830,12 +7859,16 @@ fn a_finite_verdict_with_no_usable_point_is_written_as_the_bearing() {
     // keeps a usable stored point: the minimum depth rules out the fitted
     // point, ten units out, and not the held one, sixty units out.
     let held = Point3::new(0.0, 0.0, 60.0);
-    let kept = classify_track_rays(&rays, Some((held, false)), 30.0, 25.0).expect("three rays");
+    let kept = classify_track_rays(&rays, Some((held, false)), 30.0, 25.0)
+        .unwrap()
+        .expect("three rays");
     assert!(!kept.at_infinity, "{kept}");
     assert_eq!(kept.reason, ClassificationReason::HeldPointKept);
     assert_eq!(kept.coordinate, held);
     // A held place inside the minimum depth is not kept either.
-    let near = classify_track_rays(&rays, Some((target, false)), 30.0, 25.0).expect("three rays");
+    let near = classify_track_rays(&rays, Some((target, false)), 30.0, 25.0)
+        .unwrap()
+        .expect("three rays");
     assert_eq!(near.reason, ClassificationReason::NoUsablePoint);
     assert!(near.at_infinity, "{near}");
 }
@@ -7859,7 +7892,9 @@ fn the_point_fit_starts_from_the_held_position() {
     let rays = hand_rays(&dirs, &centers, 1e-3);
     let held = Point3::new(0.29, -0.21, 9.9);
 
-    let call = classify_track_rays(&rays, Some((held, false)), 0.1, 25.0).expect("three rays");
+    let call = classify_track_rays(&rays, Some((held, false)), 0.1, 25.0)
+        .unwrap()
+        .expect("three rays");
     let expected = crate::analysis::point_or_bearing::fit_usable_point(
         &rays.dirs,
         &rays.centers,
@@ -7867,7 +7902,8 @@ fn the_point_fit_starts_from_the_held_position() {
         Some(held),
         0.1,
         25.0,
-    );
+    )
+    .unwrap();
     assert_eq!(Some(call.coordinate), expected.point, "{call}");
     assert_eq!(
         call.depth_likelihood_ratio,
@@ -7877,8 +7913,11 @@ fn the_point_fit_starts_from_the_held_position() {
     // A held bearing is a direction, not a place to start from.
     let from_bearing =
         classify_track_rays(&rays, Some((Point3::from(Vector3::z()), true)), 0.1, 25.0)
+            .unwrap()
             .expect("three rays");
-    let from_nothing = classify_track_rays(&rays, None, 0.1, 25.0).expect("three rays");
+    let from_nothing = classify_track_rays(&rays, None, 0.1, 25.0)
+        .unwrap()
+        .expect("three rays");
     assert_eq!(from_bearing, from_nothing);
 }
 
@@ -7894,8 +7933,9 @@ fn facing_rays() -> TrackRays {
 #[test]
 fn a_bearing_behind_a_camera_is_placed_by_the_point_fit() {
     let rays = facing_rays();
-    let call =
-        classify_track_rays(&rays, Some((Point3::origin(), false)), 0.1, 25.0).expect("two rays");
+    let call = classify_track_rays(&rays, Some((Point3::origin(), false)), 0.1, 25.0)
+        .unwrap()
+        .expect("two rays");
     assert!(call.bearing_cost < call.threshold, "{call}");
     assert!(!call.at_infinity, "{call}");
     assert_eq!(call.reason, ClassificationReason::BearingBehindCamera);
@@ -7917,12 +7957,16 @@ fn a_bearing_behind_a_camera_is_placed_by_the_point_fit() {
 fn a_track_nothing_describes_keeps_what_it_held() {
     let rays = facing_rays();
     let held = Point3::new(0.5, 0.0, 0.0);
-    let call = classify_track_rays(&rays, Some((held, false)), 100.0, 25.0).expect("two rays");
+    let call = classify_track_rays(&rays, Some((held, false)), 100.0, 25.0)
+        .unwrap()
+        .expect("two rays");
     assert_eq!(call.reason, ClassificationReason::LeftUnusable);
     assert!(!call.at_infinity);
     assert_eq!(call.coordinate, held);
 
-    let call = classify_track_rays(&rays, None, 100.0, 25.0).expect("two rays");
+    let call = classify_track_rays(&rays, None, 100.0, 25.0)
+        .unwrap()
+        .expect("two rays");
     assert_eq!(call.reason, ClassificationReason::LeftUnusable);
     assert!(call.at_infinity, "{call}");
     assert!(!call.to_string().contains("NaN"), "{call}");

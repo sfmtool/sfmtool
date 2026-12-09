@@ -29,7 +29,9 @@ use nalgebra::{Matrix2x3, Point3, Vector3};
 use crate::analysis::point_or_bearing::{fit_usable_point, is_usable_point};
 use crate::patch::normal_refine::ProjectedImage;
 use crate::readable::Readable;
-use crate::reconstruction::triangulation::{bearing_score, is_finite, observed_ray};
+use crate::reconstruction::triangulation::{
+    bearing_score, is_finite, observed_ray, PointBearingInputError,
+};
 
 /// Which outcome of the test settled a track, and so what the sentence beside
 /// the verdict says.
@@ -309,6 +311,11 @@ impl TrackRays {
 /// `None` when the rays are too few for the test (fewer than two, or weights
 /// so large the bearing's cost overflows).
 ///
+/// # Errors
+///
+/// What [`bearing_score`] refuses: `rays.centers` or `rays.weights` that do
+/// not hold one entry per ray.
+///
 /// # Example
 ///
 /// ```no_run
@@ -326,7 +333,9 @@ impl TrackRays {
 ///     None,
 ///     edited.base_min_point_depth(),
 ///     DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
-/// ) {
+/// )
+/// .map_err(|e| e.to_string())?
+/// {
 ///     println!("{call}"); // "finite at (…): depth score 132.0 over the 25 threshold, …"
 /// }
 /// # Ok(())
@@ -337,8 +346,10 @@ pub fn classify_track_rays(
     held: Option<(Point3<f64>, bool)>,
     min_depth: f64,
     threshold: f64,
-) -> Option<TrackClassification> {
-    let score = bearing_score(&rays.dirs, &rays.centers, &rays.weights)?;
+) -> Result<Option<TrackClassification>, PointBearingInputError> {
+    let Some(score) = bearing_score(&rays.dirs, &rays.centers, &rays.weights)? else {
+        return Ok(None);
+    };
     let bearing = Point3::from(score.bearing);
     let held_point = held
         .filter(|&(x, at_infinity)| !at_infinity && x.coords.iter().all(|c| c.is_finite()))
@@ -356,7 +367,7 @@ pub fn classify_track_rays(
 
     let mut likelihood_ratio = f64::NAN;
     let (at_infinity, coordinate, reason) = if is_finite(&score, threshold) {
-        let placed = fit_from_held(threshold);
+        let placed = fit_from_held(threshold)?;
         likelihood_ratio = placed.fit.map_or(f64::NAN, |f| f.depth_likelihood_ratio);
         match placed.point {
             Some(x) => (
@@ -395,7 +406,7 @@ pub fn classify_track_rays(
             },
         )
     } else {
-        let placed = fit_from_held(0.0);
+        let placed = fit_from_held(0.0)?;
         likelihood_ratio = placed.fit.map_or(f64::NAN, |f| f.depth_likelihood_ratio);
         match placed.point {
             Some(x) => (false, x, ClassificationReason::BearingBehindCamera),
@@ -412,7 +423,7 @@ pub fn classify_track_rays(
         }
         (coordinate.coords - sum / rays.centers.len() as f64).norm()
     };
-    Some(TrackClassification {
+    Ok(Some(TrackClassification {
         at_infinity,
         coordinate,
         reason,
@@ -426,7 +437,7 @@ pub fn classify_track_rays(
         min_depth,
         num_views: score.num_views,
         max_pair_angle_deg: max_pair_angle_deg(&rays.dirs),
-    })
+    }))
 }
 
 /// What a track with no representation that describes every sighting writes:

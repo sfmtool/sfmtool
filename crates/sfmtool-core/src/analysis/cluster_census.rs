@@ -693,7 +693,9 @@ fn measure_clusters(
     } = obs;
     let n_seg = obs.n_seg();
 
-    let tris = triangulate_batch(dirs, obs_center, seg_offsets);
+    let tris = triangulate_batch(dirs, obs_center, seg_offsets).expect(
+        "PosedObservations holds a direction and a centre per observation, segments over them",
+    );
 
     let mut points_flat = vec![0.0f64; n_seg * 3];
     for (s, tri) in tris.iter().enumerate() {

@@ -49,6 +49,8 @@ pub use ray_weight::{isotropic_ray_weight, isotropic_ray_weights, observed_ray, 
 use nalgebra::{Matrix2, Matrix2x3, Matrix3, Point3, SymmetricEigen, Vector2, Vector3};
 use rayon::prelude::*;
 
+use super::{check_offsets, OffsetsFault};
+
 /// The value of `depth_score` (and of `Λ`) above which [`is_finite`] calls a
 /// track a finite point. Under the half-χ²₁ law of a true bearing, a 1 in 3.5
 /// million chance of calling it finite.
@@ -150,6 +152,100 @@ pub struct PointBearingFit {
     pub num_views: usize,
 }
 
+/// What the functions of this module refuse: rays, offsets, per-track points
+/// or fit options that do not fit together.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PointBearingInputError {
+    /// `dirs` and `centers` differ in length.
+    CentersLength {
+        /// `dirs.len()`.
+        dirs: usize,
+        /// `centers.len()`.
+        centers: usize,
+    },
+    /// `weights` does not hold one weight per ray.
+    WeightsLength {
+        /// `weights.len()`.
+        weights: usize,
+        /// The number of rays.
+        rays: usize,
+    },
+    /// `offsets` decreases.
+    OffsetsDecreasing {
+        /// The position of the first offset below its predecessor.
+        index: usize,
+        /// That offset.
+        value: usize,
+        /// The offset before it.
+        previous: usize,
+    },
+    /// The last offset is past the rays.
+    OffsetsPastRays {
+        /// The last offset.
+        last: usize,
+        /// The number of rays.
+        rays: usize,
+    },
+    /// `starts` does not hold one entry per track.
+    StartsLength {
+        /// `starts.len()`.
+        starts: usize,
+        /// The number of tracks `offsets` delimits.
+        tracks: usize,
+    },
+    /// `anchors` does not hold one entry per track.
+    AnchorsLength {
+        /// `anchors.len()`.
+        anchors: usize,
+        /// The number of tracks `offsets` delimits.
+        tracks: usize,
+    },
+    /// [`PointBearingFitOptions::soft_l1_scale`] is set but not finite and
+    /// positive.
+    SoftL1Scale(f64),
+}
+
+impl std::fmt::Display for PointBearingInputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CentersLength { dirs, centers } => write!(
+                f,
+                "dirs and centers must have the same length, got {dirs} and {centers}"
+            ),
+            Self::WeightsLength { weights, rays } => write!(
+                f,
+                "weights must have one 2x3 weight per ray, got {weights} for {rays} rays"
+            ),
+            Self::OffsetsDecreasing {
+                index,
+                value,
+                previous,
+            } => write!(
+                f,
+                "offsets must be non-decreasing, got {value} after {previous} at index {index}"
+            ),
+            Self::OffsetsPastRays { last, rays } => {
+                write!(f, "offsets[-1] = {last} exceeds the number of rays {rays}")
+            }
+            Self::StartsLength { starts, tracks } => write!(
+                f,
+                "starts must have one row per track ({tracks}), got {starts}"
+            ),
+            Self::AnchorsLength { anchors, tracks } => write!(
+                f,
+                "anchors must have one row per track ({tracks}), got {anchors}"
+            ),
+            Self::SoftL1Scale(scale) => write!(
+                f,
+                "soft_l1_scale must be finite and positive, or None, got {}",
+                crate::readable::Readable(*scale)
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PointBearingInputError {}
+
 /// How [`fit_point_and_bearing`] fits.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PointBearingFitOptions {
@@ -183,12 +279,27 @@ pub fn is_finite(score: &BearingScore, threshold: f64) -> bool {
 /// `weights` the per-ray 2×3 noise weights (see [`observed_ray`] and
 /// [`isotropic_ray_weight`]). `None` when fewer than two rays are usable, or
 /// when the weights are so large that the bearing's cost overflows.
+///
+/// # Errors
+///
+/// [`PointBearingInputError::CentersLength`] or
+/// [`PointBearingInputError::WeightsLength`] when `centers` or `weights` does
+/// not hold one entry per ray.
 pub fn bearing_score(
     dirs: &[Vector3<f64>],
     centers: &[Point3<f64>],
     weights: &[Matrix2x3<f64>],
+) -> Result<Option<BearingScore>, PointBearingInputError> {
+    check_lengths(dirs, centers, weights)?;
+    Ok(score_track(dirs, centers, weights))
+}
+
+/// [`bearing_score`] on rays already checked.
+fn score_track(
+    dirs: &[Vector3<f64>],
+    centers: &[Point3<f64>],
+    weights: &[Matrix2x3<f64>],
 ) -> Option<BearingScore> {
-    check_lengths(dirs, centers, weights);
     let track = Track::new(dirs, centers, weights, None)?;
     let (bearing, bearing_cost) = track.closed_form_bearing();
     if !bearing_cost.is_finite() {
@@ -212,21 +323,30 @@ pub fn bearing_score(
 /// [`bearing_score`] over a batch of tracks, CSR-style: track `t` owns
 /// `dirs[offsets[t]..offsets[t+1]]` and the matching `centers` and `weights`.
 /// Each entry is bit-identical to the single-track call.
+///
+/// # Errors
+///
+/// What [`bearing_score`] refuses, and
+/// [`PointBearingInputError::OffsetsDecreasing`] or
+/// [`PointBearingInputError::OffsetsPastRays`] when `offsets` decreases or
+/// ends past the rays. Offsets need not start at 0 nor end at the last ray:
+/// the rays outside every track are not read.
 pub fn bearing_score_batch(
     dirs: &[Vector3<f64>],
     centers: &[Point3<f64>],
     offsets: &[usize],
     weights: &[Matrix2x3<f64>],
-) -> Vec<Option<BearingScore>> {
-    check_lengths(dirs, centers, weights);
+) -> Result<Vec<Option<BearingScore>>, PointBearingInputError> {
+    check_lengths(dirs, centers, weights)?;
+    check_batch_offsets(offsets, dirs.len())?;
     let m = offsets.len().saturating_sub(1);
-    (0..m)
+    Ok((0..m)
         .into_par_iter()
         .map(|t| {
             let r = offsets[t]..offsets[t + 1];
-            bearing_score(&dirs[r.clone()], &centers[r.clone()], &weights[r])
+            score_track(&dirs[r.clone()], &centers[r.clone()], &weights[r])
         })
-        .collect()
+        .collect())
 }
 
 /// Fit both models to one track and compare them. Inputs as for
@@ -266,6 +386,12 @@ pub fn bearing_score_batch(
 /// on a near camera's centre: that is the sine cost's genuine minimum in
 /// front of every camera, but a point at almost zero depth from a camera is
 /// not one to store, and a consumer applies a minimum depth of its own.
+///
+/// # Errors
+///
+/// What [`bearing_score`] refuses, and
+/// [`PointBearingInputError::SoftL1Scale`] when `options.soft_l1_scale` is set
+/// but not finite and positive.
 pub fn fit_point_and_bearing(
     dirs: &[Vector3<f64>],
     centers: &[Point3<f64>],
@@ -273,8 +399,21 @@ pub fn fit_point_and_bearing(
     start: Option<Point3<f64>>,
     anchor: Option<Point3<f64>>,
     options: &PointBearingFitOptions,
+) -> Result<Option<PointBearingFit>, PointBearingInputError> {
+    check_lengths(dirs, centers, weights)?;
+    check_options(options)?;
+    Ok(fit_track(dirs, centers, weights, start, anchor, options))
+}
+
+/// [`fit_point_and_bearing`] on rays and options already checked.
+fn fit_track(
+    dirs: &[Vector3<f64>],
+    centers: &[Point3<f64>],
+    weights: &[Matrix2x3<f64>],
+    start: Option<Point3<f64>>,
+    anchor: Option<Point3<f64>>,
+    options: &PointBearingFitOptions,
 ) -> Option<PointBearingFit> {
-    check_lengths(dirs, centers, weights);
     let track = Track::new(dirs, centers, weights, anchor)?;
     let scale = options.soft_l1_scale;
     let max_iter = options.max_iterations;
@@ -361,6 +500,13 @@ pub fn fit_point_and_bearing(
 /// [`bearing_score_batch`]. `starts` and `anchors`, when given, have one entry
 /// per track; a non-finite entry means none for that track. Each entry is
 /// bit-identical to the single-track call.
+///
+/// # Errors
+///
+/// What [`fit_point_and_bearing`] and [`bearing_score_batch`] refuse, and
+/// [`PointBearingInputError::StartsLength`] or
+/// [`PointBearingInputError::AnchorsLength`] when `starts` or `anchors` does
+/// not hold one entry per track.
 pub fn fit_point_and_bearing_batch(
     dirs: &[Vector3<f64>],
     centers: &[Point3<f64>],
@@ -369,23 +515,35 @@ pub fn fit_point_and_bearing_batch(
     starts: Option<&[Point3<f64>]>,
     anchors: Option<&[Point3<f64>]>,
     options: &PointBearingFitOptions,
-) -> Vec<Option<PointBearingFit>> {
-    check_lengths(dirs, centers, weights);
+) -> Result<Vec<Option<PointBearingFit>>, PointBearingInputError> {
+    check_lengths(dirs, centers, weights)?;
+    check_batch_offsets(offsets, dirs.len())?;
+    check_options(options)?;
     let m = offsets.len().saturating_sub(1);
     if let Some(s) = starts {
-        assert_eq!(s.len(), m, "starts must have one entry per track");
+        if s.len() != m {
+            return Err(PointBearingInputError::StartsLength {
+                starts: s.len(),
+                tracks: m,
+            });
+        }
     }
     if let Some(a) = anchors {
-        assert_eq!(a.len(), m, "anchors must have one entry per track");
+        if a.len() != m {
+            return Err(PointBearingInputError::AnchorsLength {
+                anchors: a.len(),
+                tracks: m,
+            });
+        }
     }
     let finite = |p: &Point3<f64>| p.coords.iter().all(|c| c.is_finite());
-    (0..m)
+    Ok((0..m)
         .into_par_iter()
         .map(|t| {
             let r = offsets[t]..offsets[t + 1];
             let start = starts.map(|s| s[t]).filter(finite);
             let anchor = anchors.map(|a| a[t]).filter(finite);
-            fit_point_and_bearing(
+            fit_track(
                 &dirs[r.clone()],
                 &centers[r.clone()],
                 &weights[r],
@@ -394,20 +552,54 @@ pub fn fit_point_and_bearing_batch(
                 options,
             )
         })
-        .collect()
+        .collect())
 }
 
-fn check_lengths(dirs: &[Vector3<f64>], centers: &[Point3<f64>], weights: &[Matrix2x3<f64>]) {
-    assert_eq!(
-        dirs.len(),
-        centers.len(),
-        "dirs and centers must have equal length"
-    );
-    assert_eq!(
-        weights.len(),
-        dirs.len(),
-        "weights must have one entry per ray"
-    );
+/// Refuse `centers` or `weights` that do not hold one entry per ray.
+fn check_lengths(
+    dirs: &[Vector3<f64>],
+    centers: &[Point3<f64>],
+    weights: &[Matrix2x3<f64>],
+) -> Result<(), PointBearingInputError> {
+    if centers.len() != dirs.len() {
+        return Err(PointBearingInputError::CentersLength {
+            dirs: dirs.len(),
+            centers: centers.len(),
+        });
+    }
+    if weights.len() != dirs.len() {
+        return Err(PointBearingInputError::WeightsLength {
+            weights: weights.len(),
+            rays: dirs.len(),
+        });
+    }
+    Ok(())
+}
+
+/// Refuse CSR `offsets` that decrease or end past the `rays` rays.
+fn check_batch_offsets(offsets: &[usize], rays: usize) -> Result<(), PointBearingInputError> {
+    check_offsets(offsets, rays).map_err(|fault| match fault {
+        OffsetsFault::Decreasing {
+            index,
+            value,
+            previous,
+        } => PointBearingInputError::OffsetsDecreasing {
+            index,
+            value,
+            previous,
+        },
+        OffsetsFault::PastRays { last } => PointBearingInputError::OffsetsPastRays { last, rays },
+    })
+}
+
+/// Refuse a soft-L1 scale the fit cannot use.
+pub(crate) fn check_options(
+    options: &PointBearingFitOptions,
+) -> Result<(), PointBearingInputError> {
+    match options.soft_l1_scale {
+        Some(s) if !(s.is_finite() && s > 0.0) => Err(PointBearingInputError::SoftL1Scale(s)),
+        _ => Ok(()),
+    }
 }
 
 /// A fit has converged when a step would lower the cost by no more than this

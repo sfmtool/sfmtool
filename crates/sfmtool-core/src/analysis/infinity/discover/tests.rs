@@ -156,7 +156,7 @@ fn parallel_rays_are_a_bearing() {
             Point3::new(2.0, 0.0, 0.0),
         ],
     );
-    match decide_candidate_tracks(&rays)[0] {
+    match decide_candidate_tracks(&rays).unwrap()[0] {
         CandidateDecision::Bearing(b) => assert!((b - dir).norm() < 1e-9, "bearing {b:?}"),
         other => panic!("parallel rays → bearing, got {other:?}"),
     }
@@ -175,7 +175,7 @@ fn wide_parallax_track_is_finite() {
     ];
     let rays = one_track(rays_to(point, &centers), centers);
     assert_eq!(
-        decide_candidate_tracks(&rays),
+        decide_candidate_tracks(&rays).unwrap(),
         vec![CandidateDecision::Finite]
     );
 }
@@ -193,7 +193,7 @@ fn a_near_point_seen_across_a_short_baseline_is_a_bearing() {
         Point3::new(0.0, 1e-4, 0.0),
     ];
     let rays = one_track(rays_to(point, &centers), centers);
-    match decide_candidate_tracks(&rays)[0] {
+    match decide_candidate_tracks(&rays).unwrap()[0] {
         CandidateDecision::Bearing(b) => {
             let expected = point.coords.normalize();
             assert!((b - expected).norm() < 1e-4, "bearing {b:?}");
@@ -212,7 +212,7 @@ fn a_bearing_behind_a_camera_is_dropped() {
         vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)],
     );
     assert_eq!(
-        decide_candidate_tracks(&rays),
+        decide_candidate_tracks(&rays).unwrap(),
         vec![CandidateDecision::BearingBehindCamera]
     );
 }
@@ -221,7 +221,7 @@ fn a_bearing_behind_a_camera_is_dropped() {
 fn a_track_with_one_usable_ray_is_unscored() {
     let rays = one_track(vec![Vector3::z()], vec![Point3::origin()]);
     assert_eq!(
-        decide_candidate_tracks(&rays),
+        decide_candidate_tracks(&rays).unwrap(),
         vec![CandidateDecision::Unscored]
     );
 }
@@ -245,7 +245,7 @@ fn decisions_follow_the_tracks_in_order() {
         centers,
         offsets: vec![0, 2, 5],
     };
-    let decisions = decide_candidate_tracks(&rays);
+    let decisions = decide_candidate_tracks(&rays).unwrap();
     assert!(matches!(decisions[0], CandidateDecision::Bearing(_)));
     assert_eq!(decisions[1], CandidateDecision::Finite);
 }
@@ -297,7 +297,7 @@ fn a_member_whose_pixel_gives_no_ray_is_left_out() {
     assert_eq!(short.members, vec![Vec::new()]);
     assert_eq!(short.rays.offsets, vec![0, 0]);
     assert_eq!(
-        decide_candidate_tracks(&short.rays),
+        decide_candidate_tracks(&short.rays).unwrap(),
         vec![CandidateDecision::Unscored]
     );
 }
@@ -332,5 +332,19 @@ fn every_candidate_is_counted_once() {
     assert_eq!(
         summary.bearings + summary.finite + summary.bearing_behind_camera + summary.unscored,
         summary.candidates
+    );
+}
+
+/// A ray batch whose offsets run past its rays is refused, not indexed.
+#[test]
+fn a_batch_that_does_not_fit_together_is_refused() {
+    let mut rays = one_track(
+        vec![Vector3::z(); 2],
+        vec![Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
+    );
+    rays.offsets = vec![0, 3];
+    assert_eq!(
+        decide_candidate_tracks(&rays).unwrap_err(),
+        PointBearingInputError::OffsetsPastRays { last: 3, rays: 2 }
     );
 }

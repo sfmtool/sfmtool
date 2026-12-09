@@ -4853,7 +4853,9 @@ fn the_storage_decision_measures_its_noise_and_decides_on_the_test() {
             )));
             weights.push(r.weight);
         }
-        let score = bearing_score(&dirs, &centres, &weights).expect("a score");
+        let score = bearing_score(&dirs, &centres, &weights)
+            .unwrap()
+            .expect("a score");
         let bearing = !is_finite(&score, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD);
         assert_eq!(
             out.point_at_infinity[p], bearing,

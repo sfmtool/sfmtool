@@ -1881,8 +1881,10 @@ impl PySfmrReconstruction {
             point_of_track.push(pidx);
         }
 
-        let tris = triangulate_batch(&dirs, &ray_centers, &offsets);
-        let dus = depth_uncertainty_batch(&tris, &dirs, &ray_centers, &offsets, &sigma_rad);
+        let tris = triangulate_batch(&dirs, &ray_centers, &offsets)
+            .expect("a direction, a centre and a noise pushed together per ray");
+        let dus = depth_uncertainty_batch(&tris, &dirs, &ray_centers, &offsets, &sigma_rad)
+            .expect("a direction, a centre and a noise pushed together per ray");
         for (track, &pidx) in point_of_track.iter().enumerate() {
             condition_number[pidx] = tris[track].condition_number;
             depth_sigma[pidx] = dus[track].sigma;
@@ -1963,7 +1965,8 @@ impl PySfmrReconstruction {
     /// Raises:
     ///     IndexError: A point index is out of range.
     ///     ValueError: ``sigma_px`` is not finite and positive, or is not given
-    ///         and the reconstruction has no observation of a finite point.
+    ///         and the reconstruction has no observation of a finite point; or
+    ///         ``fit`` is true and ``soft_l1_scale`` is not finite and positive.
     ///     IOError: A ``.sift`` file could not be read.
     #[pyo3(signature = (
         point_indexes=None,
@@ -1991,8 +1994,10 @@ impl PySfmrReconstruction {
             .as_ref()
             .map(crate::analysis::point_or_bearing::point_index_list)
             .transpose()?;
-        let options =
-            crate::analysis::point_or_bearing::fit_options(soft_l1_scale, max_iterations)?;
+        let options = sfmtool_core::reconstruction::triangulation::PointBearingFitOptions {
+            soft_l1_scale,
+            max_iterations,
+        };
         let recon = &self.inner;
         let result = py
             .detach(|| {

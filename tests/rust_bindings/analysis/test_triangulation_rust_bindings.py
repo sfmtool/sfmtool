@@ -71,16 +71,22 @@ def test_triangulate_batch_rejects_bad_offsets():
     centers = np.array([[0.0, 0, 0], [1, 0, 0]])
 
     # Out of range: last offset exceeds the ray count.
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError, match=r"offsets\[-1\] = 5 exceeds the number of rays 2"
+    ):
         triangulate_batch(dirs, centers, np.array([0, 5], dtype=np.int64))
 
     # Negative offset.
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="non-negative"):
         triangulate_batch(dirs, centers, np.array([-1, 2], dtype=np.int64))
 
     # Non-monotonic offsets.
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="non-decreasing, got 1 after 2 at index 2"):
         triangulate_batch(dirs, centers, np.array([0, 2, 1], dtype=np.int64))
+
+    # One centre for two rays.
+    with pytest.raises(ValueError, match="same length, got 2 and 1"):
+        triangulate_batch(dirs, centers[:1], np.array([0, 2], dtype=np.int64))
 
 
 def test_triangulate_batch_rejects_rays_without_three_columns():

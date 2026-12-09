@@ -12,6 +12,8 @@ use pyo3::types::PyDict;
 
 use sfmtool_core::reconstruction::triangulation::triangulate_batch as core_triangulate_batch;
 
+use crate::helpers::value_err;
+
 /// The rows of an `(N, 3)` float64 array as vectors. `name` is the argument's
 /// name, for the error.
 pub(super) fn vec3_rows(name: &str, a: &PyReadonlyArray2<f64>) -> PyResult<Vec<Vector3<f64>>> {
@@ -35,35 +37,20 @@ pub(super) fn point3_rows(name: &str, a: &PyReadonlyArray2<f64>) -> PyResult<Vec
     Ok(vec3_rows(name, a)?.into_iter().map(Point3::from).collect())
 }
 
-/// CSR track boundaries over `t` rays, validated up front: non-negative,
-/// non-decreasing, and ending within the ray count. Otherwise the core would
-/// index the rays out of bounds and panic on user input.
-pub(super) fn csr_offsets(offsets: &PyReadonlyArray1<i64>, t: usize) -> PyResult<Vec<usize>> {
-    let offsets_data = to_contiguous!(offsets);
-    let mut offsets_vec: Vec<usize> = Vec::with_capacity(offsets_data.len());
-    let mut prev: i64 = 0;
-    for (k, &o) in offsets_data.iter().enumerate() {
-        if o < 0 {
-            return Err(PyValueError::new_err(format!(
-                "offsets must be non-negative, got {o} at index {k}"
-            )));
-        }
-        if o < prev {
-            return Err(PyValueError::new_err(format!(
-                "offsets must be non-decreasing, got {o} after {prev} at index {k}"
-            )));
-        }
-        prev = o;
-        offsets_vec.push(o as usize);
-    }
-    if let Some(&last) = offsets_vec.last() {
-        if last > t {
-            return Err(PyValueError::new_err(format!(
-                "offsets[-1] = {last} exceeds the number of rays {t}"
-            )));
-        }
-    }
-    Ok(offsets_vec)
+/// CSR track boundaries as indexes, refusing a negative one. The core checks
+/// that they are non-decreasing and end within the rays.
+pub(super) fn csr_offsets(offsets: &PyReadonlyArray1<i64>) -> PyResult<Vec<usize>> {
+    to_contiguous!(offsets)
+        .iter()
+        .enumerate()
+        .map(|(k, &o)| {
+            usize::try_from(o).map_err(|_| {
+                PyValueError::new_err(format!(
+                    "offsets must be non-negative, got {o} at index {k}"
+                ))
+            })
+        })
+        .collect()
 }
 
 /// Triangulate a batch of tracks from world-space rays, returning each track's
@@ -89,18 +76,11 @@ pub fn triangulate_batch(
     centers: PyReadonlyArray2<f64>,
     offsets: PyReadonlyArray1<i64>,
 ) -> PyResult<Py<PyAny>> {
-    let t = dirs.shape()[0];
-    if centers.shape()[0] != t {
-        return Err(PyValueError::new_err(
-            "dirs and centers must have the same length",
-        ));
-    }
-
     let dirs_vec = vec3_rows("dirs", &dirs)?;
     let centers_vec = point3_rows("centers", &centers)?;
-    let offsets_vec = csr_offsets(&offsets, t)?;
+    let offsets_vec = csr_offsets(&offsets)?;
 
-    let tris = core_triangulate_batch(&dirs_vec, &centers_vec, &offsets_vec);
+    let tris = core_triangulate_batch(&dirs_vec, &centers_vec, &offsets_vec).map_err(value_err)?;
 
     let points: Vec<Vec<f64>> = tris
         .iter()

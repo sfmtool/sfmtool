@@ -120,13 +120,15 @@ def test_bearing_score_batch_unscored_track():
 
 def test_bearing_score_batch_rejects_bad_input():
     _, dirs, centers, offsets, weights = _two_tracks()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="exceeds the number of rays"):
         bearing_score_batch(dirs, centers, np.array([0, 9], dtype=np.int64), weights)
+    with pytest.raises(ValueError, match="non-decreasing"):
+        bearing_score_batch(dirs, centers, offsets[::-1].copy(), weights)
     with pytest.raises(ValueError):
         bearing_score_batch(dirs, centers, offsets, weights[:, :, :2].copy())
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="one 2x3 weight per ray"):
         bearing_score_batch(dirs, centers, offsets, weights[:4].copy())
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="same length"):
         bearing_score_batch(dirs, centers[:4], offsets, weights)
     with pytest.raises(ValueError):
         bearing_score_batch(dirs[:, :2].copy(), centers, offsets, weights)
@@ -167,16 +169,26 @@ def test_fit_point_and_bearing_batch():
 
 def test_fit_point_and_bearing_batch_rejects_bad_input():
     _, dirs, centers, offsets, weights = _two_tracks()
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError, match=r"starts must have one row per track \(2\), got 3"
+    ):
         fit_point_and_bearing_batch(
             dirs, centers, offsets, weights, starts=np.zeros((3, 3))
+        )
+    with pytest.raises(ValueError, match="anchors must have one row per track"):
+        fit_point_and_bearing_batch(
+            dirs, centers, offsets, weights, anchors=np.zeros((3, 3))
         )
     with pytest.raises(ValueError):
         fit_point_and_bearing_batch(
             dirs, centers, offsets, weights, anchors=np.zeros((2, 2))
         )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="soft_l1_scale must be finite and positive"):
         fit_point_and_bearing_batch(dirs, centers, offsets, weights, soft_l1_scale=-1)
+    with pytest.raises(ValueError, match="exceeds the number of rays"):
+        fit_point_and_bearing_batch(
+            dirs, centers, np.array([0, 9], dtype=np.int64), weights
+        )
 
 
 def _pinhole():
@@ -352,7 +364,7 @@ def test_point_or_bearing_scores_subset_and_options(seoul_bull_ground_truth_sfmr
         recon.point_or_bearing_scores(point_indexes=np.array([-1]))
     with pytest.raises(ValueError):
         recon.point_or_bearing_scores(sigma_px=0.0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="soft_l1_scale must be finite and positive"):
         recon.point_or_bearing_scores(fit=True, soft_l1_scale=-2.0)
 
 

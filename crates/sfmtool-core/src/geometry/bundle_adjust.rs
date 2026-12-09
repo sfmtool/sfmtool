@@ -4886,13 +4886,18 @@ fn decide_free_points(
                     weights.push(r.weight);
                 }
             }
-            let Some(score) = bearing_score(&dirs, &cs, &weights) else {
+            let Some(score) = bearing_score(&dirs, &cs, &weights)
+                .expect("a direction, a centre and a weight pushed together per ray")
+            else {
                 return (None, true);
             };
             let finite = is_finite(&score, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD);
             let stored = match (finite, is_dir[p]) {
                 (true, true) => {
                     fit_point_and_bearing(&dirs, &cs, &weights, None, None, &fit_options)
+                        .expect(
+                            "a direction, a centre and a weight per ray, and the default options",
+                        )
                         .and_then(|fit| fit.point.filter(|_| fit.in_front_of_all_cameras))
                         .map(|x| ([x.x, x.y, x.z], false))
                 }

@@ -267,7 +267,8 @@ impl<'a> Solver<'a> {
             runs.push(dirs.len());
         }
 
-        let tris = triangulate_batch(&dirs, &centers, &runs);
+        let tris = triangulate_batch(&dirs, &centers, &runs)
+            .expect("a direction and a centre pushed together, runs closed after each segment");
         let mut buf: Vec<f64> = Vec::new();
         for (i, &s) in segs.iter().enumerate() {
             let (lo, hi) = (self.offsets[s], self.offsets[s + 1]);

@@ -490,7 +490,8 @@ pub(super) fn fill_unplaced_points(
     }
     offsets.push(dirs.len());
 
-    let tris = triangulate_batch(&dirs, &centers, &offsets);
+    let tris = triangulate_batch(&dirs, &centers, &offsets)
+        .expect("a direction and a centre pushed together, offsets ascending over them");
     let mut placed = 0;
     for (t, tri) in tris.iter().enumerate() {
         if offsets[t + 1] - offsets[t] >= 2 {

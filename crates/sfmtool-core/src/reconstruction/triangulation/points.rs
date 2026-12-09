@@ -634,7 +634,8 @@ fn no_depth_bearing(
         Some(ix) => ix.iter().for_each(|&i| push(i)),
         None => (0..n).for_each(push),
     }
-    let score = bearing_score(&dirs, &centres, &weights)?;
+    let score = bearing_score(&dirs, &centres, &weights)
+        .expect("a direction, a centre and a weight pushed together per ray")?;
     (!is_finite(&score, rule.threshold) && score.bearing_in_front_of_all_cameras)
         .then_some(score.bearing)
 }
@@ -701,7 +702,8 @@ fn decide(
         centres.extend_from_slice(&tracks[k].centres);
     }
     offsets.push(dirs.len());
-    let tris = triangulate_batch(&dirs, &centres, &offsets);
+    let tris = triangulate_batch(&dirs, &centres, &offsets)
+        .expect("every Track holds one centre per direction, offsets ascending over them");
 
     let solved: Vec<Solved> = open
         .par_iter()
@@ -1077,7 +1079,8 @@ fn prune_behind(
             return None;
         }
     }
-    let tri = triangulate_batch(&dirs, &centres, &[0, dirs.len()]);
+    let tri = triangulate_batch(&dirs, &centres, &[0, dirs.len()])
+        .expect("the kept directions and centres are taken at the same rows");
     let q = tri[0].point.coords;
     if !tri[0].in_front_of_all_cameras {
         return None;

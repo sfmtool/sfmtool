@@ -26,6 +26,7 @@ use sfmtool_core::reconstruction::triangulation::{
 };
 
 use super::triangulation::{csr_offsets, point3_rows, vec3_rows};
+use crate::helpers::value_err;
 use crate::PyCameraIntrinsics;
 
 /// `(N, 3)` float64 from rows.
@@ -249,26 +250,8 @@ pub(crate) fn point_index_list(obj: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
         .collect()
 }
 
-/// Fit options from the Python keywords, refusing a scale or an iteration
-/// count the fit cannot use.
-pub(crate) fn fit_options(
-    soft_l1_scale: Option<f64>,
-    max_iterations: usize,
-) -> PyResult<PointBearingFitOptions> {
-    if let Some(s) = soft_l1_scale {
-        if !(s.is_finite() && s > 0.0) {
-            return Err(PyValueError::new_err(format!(
-                "soft_l1_scale must be finite and positive, or None, got {s}"
-            )));
-        }
-    }
-    Ok(PointBearingFitOptions {
-        soft_l1_scale,
-        max_iterations,
-    })
-}
-
-/// The rays, centres, offsets and weights of a batch call, validated.
+/// The rays, centres, offsets and weights of a batch call, as the core takes
+/// them. The core checks that they fit together.
 struct BatchRays {
     dirs: Vec<nalgebra::Vector3<f64>>,
     centers: Vec<Point3<f64>>,
@@ -282,16 +265,10 @@ fn batch_rays(
     offsets: &PyReadonlyArray1<i64>,
     weights: &PyReadonlyArray3<f64>,
 ) -> PyResult<BatchRays> {
-    let t = dirs.shape()[0];
-    if centers.shape()[0] != t {
-        return Err(PyValueError::new_err(
-            "dirs and centers must have the same length",
-        ));
-    }
     let ws = weights.shape();
-    if ws[0] != t || ws[1] != 2 || ws[2] != 3 {
+    if ws[1] != 2 || ws[2] != 3 {
         return Err(PyValueError::new_err(format!(
-            "weights must have shape ({t}, 2, 3), one 2x3 weight per ray, got ({}, {}, {})",
+            "weights must have shape (T, 2, 3), one 2x3 weight per ray, got ({}, {}, {})",
             ws[0], ws[1], ws[2]
         )));
     }
@@ -299,7 +276,7 @@ fn batch_rays(
     Ok(BatchRays {
         dirs: vec3_rows("dirs", dirs)?,
         centers: point3_rows("centers", centers)?,
-        offsets: csr_offsets(offsets, t)?,
+        offsets: csr_offsets(offsets)?,
         weights: w
             .as_chunks::<6>()
             .0
@@ -309,21 +286,13 @@ fn batch_rays(
     })
 }
 
-/// Optional per-track points (starts or anchors), one row per track; NaN rows
-/// mean none for that track.
+/// Optional per-track points (starts or anchors); NaN rows mean none for that
+/// track. The core checks that there is one row per track.
 fn per_track_points(
     name: &str,
     a: Option<&PyReadonlyArray2<f64>>,
-    m: usize,
 ) -> PyResult<Option<Vec<Point3<f64>>>> {
-    let Some(a) = a else { return Ok(None) };
-    if a.shape()[0] != m {
-        return Err(PyValueError::new_err(format!(
-            "{name} must have one row per track ({m}), got {}",
-            a.shape()[0]
-        )));
-    }
-    point3_rows(name, a).map(Some)
+    a.map(|a| point3_rows(name, a)).transpose()
 }
 
 /// Score a batch of tracks: the bearing that best explains each track's rays,
@@ -364,9 +333,11 @@ pub fn bearing_score_batch<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     check_threshold(threshold)?;
     let rays = batch_rays(&dirs, &centers, &offsets, &weights)?;
-    let scores = py.detach(|| {
-        core_bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)
-    });
+    let scores = py
+        .detach(|| {
+            core_bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)
+        })
+        .map_err(value_err)?;
     scores_to_dict(py, &scores, threshold)
 }
 
@@ -418,21 +389,25 @@ pub fn fit_point_and_bearing_batch<'py>(
     max_iterations: usize,
 ) -> PyResult<Bound<'py, PyDict>> {
     let rays = batch_rays(&dirs, &centers, &offsets, &weights)?;
-    let m = rays.offsets.len().saturating_sub(1);
-    let starts = per_track_points("starts", starts.as_ref(), m)?;
-    let anchors = per_track_points("anchors", anchors.as_ref(), m)?;
-    let options = fit_options(soft_l1_scale, max_iterations)?;
-    let fits = py.detach(|| {
-        core_fit_point_and_bearing_batch(
-            &rays.dirs,
-            &rays.centers,
-            &rays.offsets,
-            &rays.weights,
-            starts.as_deref(),
-            anchors.as_deref(),
-            &options,
-        )
-    });
+    let starts = per_track_points("starts", starts.as_ref())?;
+    let anchors = per_track_points("anchors", anchors.as_ref())?;
+    let options = PointBearingFitOptions {
+        soft_l1_scale,
+        max_iterations,
+    };
+    let fits = py
+        .detach(|| {
+            core_fit_point_and_bearing_batch(
+                &rays.dirs,
+                &rays.centers,
+                &rays.offsets,
+                &rays.weights,
+                starts.as_deref(),
+                anchors.as_deref(),
+                &options,
+            )
+        })
+        .map_err(value_err)?;
     fits_to_dict(py, &fits)
 }
 

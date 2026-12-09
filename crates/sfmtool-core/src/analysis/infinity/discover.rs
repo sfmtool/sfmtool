@@ -35,6 +35,7 @@ use crate::analysis::point_or_bearing::{
 use crate::analysis::reprojection_noise::ReprojectionNoise;
 use crate::features::feature_match::descriptor::descriptor_distance_l2_squared;
 use crate::reconstruction::data::observation_reprojection_error;
+use crate::reconstruction::triangulation::PointBearingInputError;
 use crate::reconstruction::triangulation::{
     bearing_score_batch, depth_uncertainty_batch, is_finite, triangulate_batch,
     DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
@@ -304,6 +305,11 @@ pub fn find_infinity_tracks(
 /// verdict is the score's closed-form bearing when that is in front of every
 /// observing camera. One decision per track of `rays`, in order.
 ///
+/// # Errors
+///
+/// What [`bearing_score_batch`] refuses: `rays` whose centres, weights or
+/// offsets do not fit its directions.
+///
 /// # Example
 ///
 /// ```
@@ -320,23 +326,27 @@ pub fn find_infinity_tracks(
 ///     centers: (0..3).map(|i| Point3::new(i as f64, 0.0, 0.0)).collect(),
 ///     offsets: vec![0, 3],
 /// };
-/// let decisions = decide_candidate_tracks(&rays);
+/// let decisions = decide_candidate_tracks(&rays).unwrap();
 /// assert!(matches!(decisions[0], CandidateDecision::Bearing(_)));
 /// ```
-pub fn decide_candidate_tracks(rays: &RayBatch) -> Vec<CandidateDecision> {
-    bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)
-        .iter()
-        .map(|score| match score {
-            None => CandidateDecision::Unscored,
-            Some(s) if is_finite(s, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD) => {
-                CandidateDecision::Finite
-            }
-            Some(s) if s.bearing_in_front_of_all_cameras => {
-                CandidateDecision::Bearing(s.bearing.normalize())
-            }
-            Some(_) => CandidateDecision::BearingBehindCamera,
-        })
-        .collect()
+pub fn decide_candidate_tracks(
+    rays: &RayBatch,
+) -> Result<Vec<CandidateDecision>, PointBearingInputError> {
+    Ok(
+        bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)?
+            .iter()
+            .map(|score| match score {
+                None => CandidateDecision::Unscored,
+                Some(s) if is_finite(s, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD) => {
+                    CandidateDecision::Finite
+                }
+                Some(s) if s.bearing_in_front_of_all_cameras => {
+                    CandidateDecision::Bearing(s.bearing.normalize())
+                }
+                Some(_) => CandidateDecision::BearingBehindCamera,
+            })
+            .collect(),
+    )
 }
 
 /// The rays of a set of candidate tracks, and the members they came from.
@@ -606,7 +616,7 @@ impl SfmrReconstruction {
             ray_images,
             members: kept_members,
         } = candidate_rays(&self.image_set, &found, &obs_xy, sigma, min_views);
-        let decisions = decide_candidate_tracks(&rays);
+        let decisions = decide_candidate_tracks(&rays)?;
 
         // How far each track's cameras can tell a point from infinity, at the
         // same noise as an angle (σ_px over the focal length), against the
@@ -621,9 +631,11 @@ impl SfmrReconstruction {
         let capture_scale = camera_extents(&camera_centers);
         let focal_max = per_image_focal_max(self);
         let sigma_rad: Vec<f64> = ray_images.iter().map(|&i| sigma / focal_max[i]).collect();
-        let tris = triangulate_batch(&rays.dirs, &rays.centers, &rays.offsets);
+        let tris = triangulate_batch(&rays.dirs, &rays.centers, &rays.offsets)
+            .expect("candidate_rays builds a direction, a centre and an image per ray");
         let resolvable: Vec<f64> =
             depth_uncertainty_batch(&tris, &rays.dirs, &rays.centers, &rays.offsets, &sigma_rad)
+                .expect("candidate_rays builds a direction, a centre and an image per ray")
                 .iter()
                 .map(|du| du.resolvable_distance)
                 .collect();

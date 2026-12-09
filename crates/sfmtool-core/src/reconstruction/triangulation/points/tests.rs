@@ -111,7 +111,8 @@ fn every_rule_off_is_the_batch_triangulation_solve() {
             .map(|c| Point3::new(c[0], c[1], c[2]))
             .collect::<Vec<_>>(),
         &offsets,
-    );
+    )
+    .unwrap();
     let got = triangulate_points_from_rays(
         RaySet {
             dirs: &unit_dirs,
@@ -1176,7 +1177,7 @@ fn the_likelihood_rule_is_the_point_or_bearing_test_on_the_rays() {
             cs.push(Point3::from(centres[img[k] as usize]));
             ws.push(r.weight);
         }
-        let score = bearing_score(&dirs, &cs, &ws).expect("a score");
+        let score = bearing_score(&dirs, &cs, &ws).unwrap().expect("a score");
         if is_finite(&score, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD) {
             assert_eq!(out.verdicts[p], PointVerdict::Finite, "track {p}");
             assert_eq!(out.xyzw[p][3], 1.0);
@@ -1289,6 +1290,7 @@ fn a_bearing_behind_a_camera_is_not_stored_and_goes_to_the_solve() {
         &[Point3::origin(), Point3::new(0.0, 0.0, -10.0)],
         &[rays[0].weight, rays[1].weight],
     )
+    .unwrap()
     .expect("a score");
     assert!(!is_finite(&score, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD));
     assert!(!score.bearing_in_front_of_all_cameras);

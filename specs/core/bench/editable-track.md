@@ -989,7 +989,9 @@ pub fn classify_track_rays(
     held: Option<(Point3<f64>, bool)>,
     min_depth: f64,                      // the reconstruction's min_point_depth
     threshold: f64,                      // DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD
-) -> Option<TrackClassification>;        // None: too few rays for the test
+) -> Result<Option<TrackClassification>, PointBearingInputError>;
+                                         // None: too few rays for the test;
+                                         // Err: centres or weights not one per ray
 
 pub struct TrackClassification {
     pub at_infinity: bool,
