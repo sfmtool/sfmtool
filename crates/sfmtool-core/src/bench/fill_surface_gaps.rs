@@ -23,6 +23,7 @@ use rayon::prelude::*;
 use crate::camera::sampler::RegionPool;
 use crate::camera::PhotographReadError;
 use crate::numeric::median;
+use crate::patch::cloud::mean_viewing_normal;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::PatchCounter;
 use crate::progress::{Cancelled, Progress};
@@ -708,8 +709,9 @@ impl From<RefitPointsError> for FillSurfaceGapsError {
 /// **Measurement.** A site's fill-in takes three things from its neighbours:
 /// the place where their surfaces meet, their mean half-extent, and the
 /// images that observe both. It starts as one pixel seed per image at the
-/// projection of that place, is triangulated and framed at the mean viewing
-/// direction ([`set_stage`]), and is then measured from the photographs as a
+/// projection of that place, its reference the image whose line of sight is
+/// nearest the mean viewing direction of those images, is triangulated and
+/// framed at that mean viewing direction ([`set_stage`]), and is then measured from the photographs as a
 /// track made on the bench by hand: the fit that step runs, the bars judging
 /// every observation, the geometry search for more images
 /// ([`search_geometry`]), the masked-plane normal, which measures its patch
@@ -899,6 +901,20 @@ pub fn fill_surface_gaps(
     Ok((out, report))
 }
 
+/// The acceptance test that a fill-in is on its site: how far `centre`, where
+/// the fill-in's centre settled, is from where the site placed it, in the
+/// site's half-extents, or [`FillInDrop::MovedOffSite`] where it is not in
+/// the site's gap (`covers`). The site's normal, the mean of the neighbours',
+/// is read here and by the site search only, never by a step that measures
+/// the fill-in.
+fn on_its_site(centre: &Vector3<f64>, site: &Site) -> Result<f64, FillInDrop> {
+    let moved_half_extents = (centre - site.centre).norm() / site.half_extent;
+    if !covers(centre, &site.centre, &site.normal, site.half_extent) {
+        return Err(FillInDrop::MovedOffSite { moved_half_extents });
+    }
+    Ok(moved_half_extents)
+}
+
 /// A fill-in measured and accepted, before it has an index.
 struct Measured {
     /// The record a commit of its track writes.
@@ -999,16 +1015,23 @@ impl Measure<'_> {
             }
             .into());
         }
-        // The reference is the image that sees the place most squarely, the
-        // lower index of two that see it alike.
-        let frontal = |image: u32| {
-            let eye = self.images[image as usize]
+        // The reference is the seed's image whose line of sight is nearest
+        // the mean viewing direction of the seeds' images, which is the
+        // normal the track is framed with, the lower index of two alike. The
+        // neighbours' normals are not read: the site's normal is their mean.
+        let eye = |image: u32| {
+            self.images[image as usize]
                 .cam_from_world
                 .inverse_translation_origin()
-                .coords;
-            (eye - site.centre)
+        };
+        let place = nalgebra::Point3::from(site.centre);
+        let eyes: Vec<nalgebra::Point3<f64>> =
+            seeds.iter().map(|&(image, _, _)| eye(image)).collect();
+        let mean_view = mean_viewing_normal(&place, &eyes);
+        let frontal = |image: u32| {
+            (eye(image) - place)
                 .try_normalize(0.0)
-                .map_or(0.0, |ray| ray.dot(&site.normal).abs())
+                .map_or(f64::NEG_INFINITY, |ray| ray.dot(&mean_view))
         };
         let mut reference = 0;
         for k in 1..seeds.len() {
@@ -1198,10 +1221,7 @@ impl Measure<'_> {
         let Some(surface) = surface.filter(|_| included_share >= options.min_included_share) else {
             return Err(FillInDrop::MaskTooSmall { included_share }.into());
         };
-        let moved_half_extents = (centre - site.centre).norm() / site.half_extent;
-        if !covers(&centre, &site.centre, &site.normal, site.half_extent) {
-            return Err(FillInDrop::MovedOffSite { moved_half_extents }.into());
-        }
+        let moved_half_extents = on_its_site(&centre, site)?;
         let record = point_record(self.edited, &track).map_err(|e| match e {
             CommitError::TooFewObservations(views) => {
                 Stop::Drop(FillInDrop::TooFewViews { views, needed })

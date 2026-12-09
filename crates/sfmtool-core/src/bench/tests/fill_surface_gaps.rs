@@ -425,6 +425,23 @@ fn a_crease_is_refused() {
     let recon = value_of(scene(), &[tile(-HALF), away]);
     let report = assert_nothing_filled(&recon);
     assert_eq!(report.refusals.crease, 1, "{report:?}");
+
+    // A roof whose halves are 100 degrees apart, with the slope test given a
+    // bend no pair reaches: the two planes meet at the midpoint, so only the
+    // rule that two patches more than 90 degrees apart bound no common
+    // surface refuses the pair.
+    let recon = value_of(scene(), &[roof(-HALF, 50.0), roof(HALF, -50.0)]);
+    let (out, report) = run_with(
+        scene(),
+        &recon,
+        &FillSurfaceGapsOptions {
+            max_slope_difference: 1e6,
+            ..FillSurfaceGapsOptions::default()
+        },
+    );
+    assert!(report.sites.is_empty(), "{report:?}");
+    assert_eq!(report.refusals.crease, 1, "{report:?}");
+    assert_eq!(out.point_count(), 2);
 }
 
 /// A gap that already holds a patch is not filled, the pairs that overlap

@@ -8,9 +8,9 @@
 
 use nalgebra::Vector3;
 
-use super::sites::{covers, shared, texel_coordinates};
+use super::sites::{covers, shared, texel_coordinates, Site};
 use super::{
-    FillIn, FillInDrop, FillOutcome, FillSite, FillSurfaceGapsReport, SiteRefusals,
+    on_its_site, FillIn, FillInDrop, FillOutcome, FillSite, FillSurfaceGapsReport, SiteRefusals,
     SurfaceAgreement,
 };
 
@@ -39,6 +39,40 @@ fn a_centre_covers_a_site_inside_its_gap_only() {
         &site,
         &normal,
         half
+    ));
+}
+
+/// A fill-in whose centre settled in its site's gap is accepted with how far
+/// it moved, and one that settled a half-extent across the site's normal, or
+/// two along it, is dropped as moved off its site.
+#[test]
+fn a_fill_in_that_settled_outside_its_gap_is_dropped() {
+    let site = Site {
+        neighbours: [0, 1],
+        centre: Vector3::new(1.0, 2.0, 3.0),
+        normal: Vector3::z(),
+        half_extent: 0.5,
+        images: vec![0, 1],
+        gap_px: 0.0,
+    };
+    let settled = |across: f64, along: f64| {
+        on_its_site(
+            &(site.centre + Vector3::new(across * 0.5, 0.0, along * 0.5)),
+            &site,
+        )
+    };
+    assert_eq!(settled(0.0, 0.0), Ok(0.0));
+    let moved = settled(0.6, 0.8).expect("in the gap");
+    assert!((moved - 1.0).abs() < 1e-12, "{moved}");
+    assert_eq!(
+        settled(1.5, 0.0),
+        Err(FillInDrop::MovedOffSite {
+            moved_half_extents: 1.5
+        })
+    );
+    assert!(matches!(
+        settled(0.0, -2.5),
+        Err(FillInDrop::MovedOffSite { moved_half_extents }) if (moved_half_extents - 2.5).abs() < 1e-12
     ));
 }
 

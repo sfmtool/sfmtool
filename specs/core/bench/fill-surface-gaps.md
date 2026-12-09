@@ -364,8 +364,9 @@ Mode"):
 1. **Seeds.** One pixel seed per image that observes both neighbours and
    sees the placed centre inside its photograph: the centre's projection,
    with the radius in pixels a patch of half-extent `e_m` facing that camera
-   has there. The reference is the image that sees the place most squarely
-   against the site's normal. Every seed is `in`.
+   has there. The reference is the seed's image whose line of sight is
+   nearest the mean viewing direction of the seeds' images, the normal the
+   next step frames the patch with. Every seed is `in`.
 2. **`set_stage` to the track stage** triangulates the seeds, frames the
    patch from the reference seed's size with **the mean viewing direction as
    its normal**, and runs the fit: every view is localized against the
@@ -388,7 +389,8 @@ evaluation options.
 centre, which reaches the steps only as the seeds' pixels; the half-extent,
 as the seeds' radius; and the list of images. **What it does not take:** the
 neighbours' frames and normals, since its normal starts at the mean viewing
-direction; their height fields, since the track carries no patch surface
+direction and its reference is chosen against that direction; their height
+fields, since the track carries no patch surface
 until the masked-plane normal measures one; and their keypoints, bitmaps,
 verdicts and observations, since every seed's provenance is a pixel.
 
@@ -424,7 +426,10 @@ own self-similarity radius is over the bar, so a fill-in whose content does
 not say where it is usually drops for too few views. The test stands for the
 fill-in none of whose `in` observations has a reading.
 
-**On its site** makes a second run safe (§ "A second run").
+**On its site** makes a second run safe (§ "A second run"). It reads the
+site's normal, the mean of the neighbours' normals, to say which way is
+across the gap. That is a test of where the measured fill-in ended, made
+after the measurement; no step that measures the fill-in reads it.
 
 ### Agreement
 
@@ -491,8 +496,8 @@ A later run can still add points, at other places:
   as those on opposite sides of a square of four patches, whose midpoint is
   the square's centre.
 
-On the dino ground truth the first run wrote 927 fill-ins and a second run
-over its answer 186 more, none at a site of the first
+On the dino ground truth the first run wrote 930 fill-ins and a second run
+over its answer 183 more, none at a site of the first
 ([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md)
 § "A second run"). Runs repeated until one adds no point leave every pair of
 neighbouring patches closer than `min_separation`, covered, or refused.
@@ -596,8 +601,8 @@ parallel loop, and read the run's cancel flag. A cancelled run returns
 message: the fill-ins written, the sites, the pairs, and how many fill-ins
 agree with both neighbours.
 
-Measured on the dino ground truth, a fill-in costs at most 2.5 seconds of
-one core, and the site search is 0.1 s of a run of five minutes
+Measured on the dino ground truth, a fill-in costs at most 1.4 seconds of
+one core, and the site search is 0.1 s of a run of three minutes
 ([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md)
 § "The dino ground truth").
 
@@ -662,7 +667,9 @@ photograph, and only a site's fill-in is measured:
 - a depth edge is refused at the default noise and is a site at ten times
   it, where the fill-in lands on the plane the photographs show, agrees with
   the neighbour on it and stands off the other by the gap;
-- a roof and two patches facing apart are creases;
+- a roof and two patches facing apart are creases, and a roof whose halves
+  are 100° apart is refused by the facing rule with the slope test turned
+  off;
 - a gap holding a patch, measured or not, is covered; overlapping pairs are
   too close; patches of dissimilar size, with too few shared images or with
   no texels facing the other are refused;
@@ -676,7 +683,8 @@ photograph, and only a site's fill-in is measured:
 
 Each test checks that the report's counts add up.
 [`fill_surface_gaps/tests.rs`](../../../crates/sfmtool-core/src/bench/fill_surface_gaps/tests.rs)
-tests the gap rule, the shared images, a texel's place, and the drops' names
+tests the gap rule, the on-its-site acceptance test with centres in and out
+of a site's gap, the shared images, a texel's place, and the drops' names
 and counts. The drops `Step`, `NoFinitePosition`, `NotLocalizable` and
 `MovedOffSite` have no test that reaches them through a run: each needs a
 fit that fails in one particular way, which no small scene gives.
