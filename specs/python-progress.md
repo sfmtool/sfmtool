@@ -16,7 +16,10 @@ viewer's collector keeps.
 The bindings that take one, each as `progress: Progress | None = None`, are
 `sfmtool.analysis.pick_images`
 ([core/analysis/pick-images.md § Python bindings](core/analysis/pick-images.md#python-bindings)),
-`sfmtool.bench.refine_normals`, `PhotographCache.read_level`, `read_tile`,
+`sfmtool.bench.refine_normals`, `find_nearby_tracks`, `nearby_points`,
+`nearby_cluster_tracks`, `guided_matches` and `constellation_seeds`
+([core/bench/nearby-sources.md](core/bench/nearby-sources.md)),
+`PhotographCache.read_level`, `read_tile`,
 `read_region` and `build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
 `ImagePyramidSet.read`, `upgrade_workspace`, `DemoScene.render`,
 `reconstruction` and `write_workspace`, `SfmrReconstruction`'s
@@ -412,7 +415,7 @@ nothing: the `Progress` reports nothing, as Rust's `silenced` does, but the
 signal check is the binding's rather than a report. A panic on the call's
 thread is resumed on the calling thread.
 
-The bindings that pass `Watch::Polled` are `refine_normals`,
+The bindings that pass `Watch::Polled` are `refine_normals`, `find_nearby_tracks`,
 `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
 `ImagePyramidSet.read`, `refine_cluster_patches`, `PatchCloud`'s
 `select_views`, `localize_keypoints`, `refine_keypoints`,

@@ -12,6 +12,7 @@ use crate::bench::track_at_pixel::{
     STATUS_REJECTED_UNLOCALIZABLE_REFINED,
 };
 use crate::patch::normal_refine::ProjectedImage;
+use crate::progress::Progress;
 
 use super::candidate::{candidate, check_query, NearbyCandidate, NearbySource, NearbySourceError};
 use super::triangulate::meet_dropping_worst;
@@ -115,12 +116,16 @@ impl Default for ClusterTracksOptions {
 ///
 /// `views` holds one entry per image of the reconstruction, and `clusters` is
 /// indexed onto the same images; only the views' cameras are read.
+///
+/// `progress` is checked for cancellation before each cluster is tried; a
+/// cancelled query is [`NearbySourceError::Cancelled`].
 pub fn nearby_cluster_tracks(
     views: &[ProjectedImage<'_>],
     clusters: &MatchesClusters,
     image: u32,
     pixel: [f64; 2],
     options: &ClusterTracksOptions,
+    progress: &Progress<'_>,
 ) -> Result<Vec<NearbyCandidate>, NearbySourceError> {
     check_query(
         views.len(),
@@ -137,6 +142,7 @@ pub fn nearby_cluster_tracks(
         .into_iter()
         .take(options.max_clusters)
     {
+        progress.check_cancel()?;
         if !policy.admits(clusters.member(near.member).status) {
             continue;
         }

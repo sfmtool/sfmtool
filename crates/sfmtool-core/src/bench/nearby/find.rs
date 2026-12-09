@@ -580,6 +580,7 @@ impl From<NearbySourceError> for NearbyTracksError {
                 descriptors,
             },
             NearbySourceError::ConstellationQuery(message) => Self::ConstellationQuery(message),
+            NearbySourceError::Cancelled => Self::Cancelled,
         }
     }
 }
@@ -758,7 +759,7 @@ pub fn find_nearby_tracks(
 
     for &source in &options.sources {
         progress.check_cancel().map_err(cancelled)?;
-        let _phase = progress.phase(source.name());
+        let phase = progress.phase(source.name());
         let start = Instant::now();
         if let Some(missing) = sources.missing(source) {
             report.sources.push(SourceReport {
@@ -769,7 +770,9 @@ pub fn find_nearby_tracks(
                 range_seconds: 0.0,
             });
         } else {
-            let found = run_source(edited, views, sources, source, image, pixel, options)?;
+            let found = run_source(
+                edited, views, sources, source, image, pixel, options, &phase,
+            )?;
             let ranged = Instant::now();
             let n = found.len();
             for c in found {
@@ -870,7 +873,7 @@ pub fn find_nearby_tracks(
     progress.check_cancel().map_err(cancelled)?;
     let start = Instant::now();
     let found = {
-        let _phase = progress.phase("depth layers");
+        let phase = progress.phase("depth layers");
         let candidates: Vec<LayerCandidate<'_>> =
             tracks.iter().map(NearbyTrack::layer_candidate).collect();
         depth_layers(
@@ -880,7 +883,7 @@ pub fn find_nearby_tracks(
             pixel,
             &candidates,
             &options.layers,
-            progress,
+            &phase,
         )?
     };
     report.layers_seconds = start.elapsed().as_secs_f64();
@@ -908,7 +911,7 @@ pub fn find_nearby_tracks(
     let start = Instant::now();
     if options.tracks.build {
         let failure = ReadFailure::default();
-        let _phase = progress.phase("bench tracks");
+        let phase = progress.phase("bench tracks");
         let stem = image_stem(edited, image);
         let todo: Vec<usize> = (0..tracks.len())
             .filter(|&k| tracks[k].layer.is_some() && tracks[k].point.is_none())
@@ -930,7 +933,7 @@ pub fn find_nearby_tracks(
                     &stem,
                     tracks[k].sightings(),
                     options.tracks.radius_px,
-                    progress,
+                    &phase,
                 )
             })
             .collect();
@@ -1063,7 +1066,9 @@ fn in_sightings(track: &EditableTrack) -> Option<Sightings> {
         .collect()
 }
 
-/// Run the matching source `source`, whose inputs are all present.
+/// Run the matching source `source`, whose inputs are all present, under
+/// `progress`, the phase the caller opened for it.
+#[allow(clippy::too_many_arguments)]
 fn run_source(
     edited: &EditedReconstruction,
     views: &[ProjectedImage<'_>],
@@ -1072,15 +1077,19 @@ fn run_source(
     image: u32,
     pixel: [f64; 2],
     options: &NearbyTrackOptions,
+    progress: &Progress<'_>,
 ) -> Result<Vec<NearbyCandidate>, NearbySourceError> {
     match source {
-        NearbySource::Points => nearby_points(edited, views, image, pixel, &options.points),
+        NearbySource::Points => {
+            nearby_points(edited, views, image, pixel, &options.points, progress)
+        }
         NearbySource::Clusters => nearby_cluster_tracks(
             views,
             sources.clusters.expect("checked by `missing`"),
             image,
             pixel,
             &options.clusters,
+            progress,
         ),
         NearbySource::Guided => guided_matches(
             views,
@@ -1088,6 +1097,7 @@ fn run_source(
             image,
             pixel,
             &options.guided,
+            progress,
         ),
         NearbySource::Constellation => constellation_seeds(
             edited,
@@ -1096,6 +1106,7 @@ fn run_source(
             image,
             pixel,
             &options.constellation,
+            progress,
         ),
         NearbySource::FarField => unreachable!("refused before the sources run"),
     }

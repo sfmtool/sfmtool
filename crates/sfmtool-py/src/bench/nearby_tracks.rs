@@ -10,17 +10,16 @@
 
 use std::sync::Arc;
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::bench::{
     commit as core_commit, find_nearby_tracks as core_find_nearby_tracks, FarFieldTrigger,
     FarFieldWhen, LayerRankBy, NearbyFinding, NearbySource, NearbyTrackOptions, NearbyTrackSources,
-    NearbyTracks, SiftIndexSource, SourceReport, StopRule,
+    NearbyTracks, NearbyTracksError, SiftIndexSource, SourceReport, StopRule,
 };
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::progress::Progress;
 
 use super::far_field::{reading_dict, set_option as set_far_field_option};
 use super::layers::{layer_dict, source_named};
@@ -31,6 +30,7 @@ use super::nearby::{
 use super::{views_of, PyEditableTrack};
 use crate::helpers::kernel_err;
 use crate::patches::views::{resolve_pyramids, PosedViews};
+use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::PyEditedReconstruction;
 
 /// The matching source `word` names: its name (`points`, `clusters`,
@@ -171,6 +171,13 @@ fn set_option(
 ///         ``<stem>@<x>,<y>``.
 ///     commit: Commit every track that is not an existing point and was
 ///         built, in label order, and return the version with them.
+///     progress: A :class:`sfmtool.progress.Progress` that receives one phase
+///         per matching source run, named as in ``sources``, then the
+///         far-field sweep's, ``depth layers`` and ``bench tracks``; the result
+///         is the same either way. Cancelling it stops the query, inside each
+///         source, the sweep, the layers and the track builds too. The query
+///         runs on a thread of its own, and Ctrl+C, or an exception
+///         ``on_event`` raises, stops it and is raised from the call.
 ///
 /// Returns:
 ///     A dict, or with ``commit`` ``(EditedReconstruction, dict)``. The dict
@@ -198,10 +205,12 @@ fn set_option(
 ///         match the reconstruction, an option is unknown, ``label`` is
 ///         empty, all whitespace or holds a control character, or the
 ///         constellation query could not be made.
+///     RuntimeError: a photograph could not be read.
+///     InterruptedError: when ``progress`` was cancelled.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (edited, images, sources, image, pixel, *, options = None, label = None,
-                    commit = false))]
+                    commit = false, progress = None))]
 pub(super) fn find_nearby_tracks(
     py: Python<'_>,
     edited: &PyEditedReconstruction,
@@ -212,6 +221,7 @@ pub(super) fn find_nearby_tracks(
     options: Option<&Bound<'_, PyDict>>,
     label: Option<String>,
     commit: bool,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<Py<PyAny>> {
     let overrides = options;
     let mut options = NearbyTrackOptions::default();
@@ -234,20 +244,25 @@ pub(super) fn find_nearby_tracks(
             keypoints,
         }),
     };
-    let found = py
-        .detach(|| {
-            core_find_nearby_tracks(
-                &edited.inner,
-                &views,
-                &RegionPool::for_kernel_call(),
-                &core_sources,
-                image,
-                pixel,
-                &options,
-                &Progress::none(),
-            )
-        })
-        .map_err(kernel_err)?;
+    // The tracks are built on the rayon pool, whose workers cannot run
+    // Python's signal handlers, so the query goes on a thread of its own while
+    // the calling thread runs them every 50 ms.
+    let found = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        core_find_nearby_tracks(
+            &edited.inner,
+            &views,
+            &RegionPool::for_kernel_call(),
+            &core_sources,
+            image,
+            pixel,
+            &options,
+            progress,
+        )
+    })?
+    .map_err(|e| match e {
+        NearbyTracksError::Cancelled => PyInterruptedError::new_err(e.to_string()),
+        other => kernel_err(other),
+    })?;
 
     let out = result_dict(py, &found, options.layers.evidence)?;
     if !commit {

@@ -309,6 +309,7 @@ The reach of "at the pixel" in the far-field trigger is the depth layers'
 result = bench.find_nearby_tracks(edited, images, sources, image, pixel,
                                   options={"stop": "never"}, label=None)
 edited, result = bench.find_nearby_tracks(..., commit=True)
+result = bench.find_nearby_tracks(..., progress=Progress())
 ```
 
 `sources` is the `bench.NearbyTrackSources` the matching sources' bindings
@@ -322,6 +323,13 @@ place and a `label` the core refuses (empty, all whitespace, or holding a
 control character). A read of a photograph that fails, which a photograph in memory never
 does, raises `RuntimeError` with the step's sentence, which names the
 photograph, or says it is one in memory and carries the read's message.
+`progress`, a `sfmtool.progress.Progress` (default `None`), receives the
+query's phases, one per source run named as in `sources`, the far-field
+sweep's, `depth layers` and `bench tracks`, with what each step reports
+nested one level below its phase; cancelling it raises `InterruptedError`.
+The query runs on a thread of its own (`Watch::Polled`), since the tracks
+are built on the rayon pool
+([python-progress.md](../../python-progress.md)).
 
 The result is a dict. `tracks` holds the labelled tracks in label order, each
 with `label`, `source`, `found` (its index into `found`), `layer`, `rank`,
@@ -375,7 +383,10 @@ support; the labels, their order and the caller's label, and that a
 duplicate names a labelled track and is left out; that `commit=True`
 adds every built track as a point and leaves the given version alone; the
 skipped sources; and the refusals of the options and of a label that is
-all whitespace or holds a control character.
+all whitespace or holds a control character; and that `progress` receives a
+phase per source, then the depth layers, with guided matching's image count
+and the index search's phase inside them, and that cancelling it, before
+the query or as its first phase opens, raises `InterruptedError`.
 
 **Parity with the harness.** The harness run with `finder_impl=rust` and with
 `finder_impl=python` returns the same anchors, layers and summaries over both

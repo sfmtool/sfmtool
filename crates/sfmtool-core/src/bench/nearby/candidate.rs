@@ -11,6 +11,7 @@ use nalgebra::Vector3;
 use crate::analysis::track_table::compute_max_pairwise_angle;
 use crate::bench::track_at_pixel::ViewCamera;
 use crate::patch::normal_refine::ProjectedImage;
+use crate::progress::Cancelled;
 
 use super::range::{distance_range, DistanceRangeError};
 
@@ -204,6 +205,8 @@ pub enum NearbySourceError {
     /// The constellation query could not be made: the SIFT index could not be
     /// read, or the seed's radius gives no patch shape. Its message says which.
     ConstellationQuery(String),
+    /// The progress handle was cancelled.
+    Cancelled,
 }
 
 impl std::fmt::Display for NearbySourceError {
@@ -241,11 +244,18 @@ impl std::fmt::Display for NearbySourceError {
             Self::ConstellationQuery(message) => {
                 write!(f, "the constellation query could not be made: {message}")
             }
+            Self::Cancelled => write!(f, "the matching source was cancelled"),
         }
     }
 }
 
 impl std::error::Error for NearbySourceError {}
+
+impl From<Cancelled> for NearbySourceError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
 
 /// Check that every input has one entry per image, that `image` is one of
 /// them and that `pixel` is on its photograph.

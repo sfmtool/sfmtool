@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from sfmtool import bench
+from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import EditedReconstruction
 
 from .test_bench_rust_bindings import (  # noqa: F401 (fixtures)
@@ -267,3 +268,67 @@ def test_the_options_and_the_query_are_checked(
     assert got["found"] == got["tracks"] == got["layers"] == []
     assert got["report"]["far_field"] is None
     assert np.isfinite(got["report"]["layers_seconds"])
+
+
+def test_a_progress_receives_each_source_and_step(
+    pyramids,  # noqa: F811
+    query,  # noqa: F811
+    sources,  # noqa: F811
+):
+    edited, image, pixel = query
+    events = []
+    progress = Progress(on_event=events.append)
+    got = bench.find_nearby_tracks(
+        edited,
+        pyramids,
+        sources,
+        image,
+        pixel,
+        options={"stop": "never", "far_field_when": "never", "tracks.build": False},
+        progress=progress,
+    )
+
+    # One phase per source, in order, then the depth layers.
+    top = [e.phase for e in events if isinstance(e, Event.Enter) and e.depth == 0]
+    assert top == ["points", "clusters", "guided", "constellation", "depth layers"]
+    # Inside them, guided matching counts the other images and the
+    # constellation query runs the index search under its own phase.
+    others = edited.image_count - 1
+    counted = [e for e in events if isinstance(e, Event.Count) and e.unit == "image"]
+    assert counted[-1].done == counted[-1].total == others
+    searched = [
+        e
+        for e in events
+        if isinstance(e, Event.Enter) and e.phase == "query index" and e.depth == 1
+    ]
+    assert searched
+    assert got["report"]["stopped_after"] is None
+
+
+def test_a_cancelled_progress_stops_the_query(
+    pyramids,  # noqa: F811
+    query,  # noqa: F811
+    sources,  # noqa: F811
+):
+    edited, image, pixel = query
+    stopped = Progress()
+    stopped.cancel()
+    with pytest.raises(InterruptedError):
+        bench.find_nearby_tracks(
+            edited, pyramids, sources, image, pixel, progress=stopped
+        )
+    assert stopped.collected().phases() == []
+
+    # A cancel as the first source opens reaches the query while it runs.
+    progress = None
+
+    def on_event(event):
+        if isinstance(event, Event.Enter):
+            progress.cancel()
+
+    progress = Progress(on_event=on_event)
+    with pytest.raises(InterruptedError):
+        bench.find_nearby_tracks(
+            edited, pyramids, sources, image, pixel, progress=progress
+        )
+    assert progress.is_cancelled

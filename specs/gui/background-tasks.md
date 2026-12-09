@@ -1213,11 +1213,13 @@ runs to its end. Its phases are `decode images`, `read keypoints`, `read
 cluster patches`, one per member tried, and `read regions`. A cancelled run
 puts nothing on the bench and commits nothing. `Find nearby tracks` polls in
 the same places, around the decode and its reads of the `.sift` files and the
-cluster patches, and core's search polls in front of each source, in the
-far-field sweep and in front of building the tracks, and hands back
+cluster patches, and core's search polls in front of each source and inside
+it, in the far-field sweep and in front of building the tracks, and hands back
 `NearbyTracksError::Cancelled`. Its phases are `decode images`, `read .sift
-files`, `read cluster patches`, one per source run, and `read regions`. It too
-puts nothing on the bench when cancelled.
+files`, `read cluster patches`, one per source run, with guided matching's
+count of the other images and the index search's `query index` phases inside
+theirs, then core's `far-field sweep` when it runs, `depth layers` and `bench
+tracks`, and `read regions`. It too puts nothing on the bench when cancelled.
 
 Every `decode images` phase reads through the viewer's photograph cache
 ([../core/camera/photograph-cache.md](../core/camera/photograph-cache.md)),
