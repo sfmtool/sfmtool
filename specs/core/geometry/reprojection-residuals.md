@@ -42,8 +42,18 @@ pub fn reprojection_residuals(
     obs_img: &[u32],         // n_obs, image index per observation
     obs_pt: &[u32],          // n_obs, point index per observation
     invalid_residual: f64,
-) -> Vec<f64>;               // n_obs * 2, (dx, dy) per observation
+) -> Result<Vec<f64>, ReprojectionInputError>; // n_obs * 2, (dx, dy) per obs.
 ```
+
+The arrays are checked against each other before anything is computed. The
+image count is `quats_wxyz.len() / 4` and the point count `points.len() / 3`,
+and the function returns a `ReprojectionInputError` when the length of
+`quats_wxyz` is not a multiple of four (`QuaternionsLength`), `translations` is
+not three values per image (`TranslationsLength`), the length of `points` is not
+a multiple of three (`PointsLength`), `obs_pt` is not one entry per observation
+(`ObsPointLength`), `uv` is not two values per observation (`UvLength`), or an
+observation's image or point index is past the images or the points
+(`ImageIndex`, `PointIndex`).
 
 The poses, points and pixels are flat slices in row-major `(n, k)` order,
 not slices of `UnitQuaternion` or `[f64; 3]`, so a caller passes the arrays it
@@ -92,7 +102,7 @@ let obs_pt = [0, 0];
 
 let res = reprojection_residuals(
     &cam, &quats_wxyz, &translations, &points, &uv, &obs_img, &obs_pt, f64::INFINITY,
-);
+)?;
 assert_eq!(res, [0.0, 0.0, -0.5, 0.0]);
 assert_eq!(inlier_fraction(&res, 1.0), 1.0);
 ```
@@ -157,13 +167,12 @@ reprojection_residuals(
 inlier_fraction(residuals, threshold_px) -> float   # residuals: (n_obs, 2)
 ```
 
-The binding validates its inputs and raises `ValueError` on any mismatch:
-`quaternions_wxyz` must be `(n_img, 4)`, `translations` `(n_img, 3)` with the
-same row count, `points` `(n_pt, 3)`, `uv` `(n_obs, 2)`, `obs_image` /
-`obs_point` / `uv` the same length, every `obs_image` entry below `n_img`, and
-every `obs_point` entry below `n_pt`. The Rust function checks only the
-observation lengths, by assertion, and panics on an out-of-range index, so the
-binding checks the indexes before calling it. The result is always
+The binding raises `ValueError` when `quaternions_wxyz` does not have four
+columns, `translations` or `points` three, or `uv` two, and with the message of
+each `ReprojectionInputError` the Rust function returns: `translations` with a
+row count other than `quaternions_wxyz`'s, `obs_image`, `obs_point` and `uv` of
+different lengths, an `obs_image` entry not below `n_img` or an `obs_point`
+entry not below `n_pt`. The result is always
 `(n_obs, 2)`, including `(0, 2)` for zero observations, which `inlier_fraction`
 accepts and scores as `0.0`.
 
@@ -177,6 +186,8 @@ accepts and scores as `0.0`.
   `(invalid_residual, 0)`, and `inlier_fraction` counts both as outliers.
 - **Multi-image indexing**: observations spanning several images each pick up
   the correct per-image pose.
+- **Refusals**: each `ReprojectionInputError` variant is returned for the
+  arrays it names, and the binding raises `ValueError` for them.
 
 ## Non-goals
 

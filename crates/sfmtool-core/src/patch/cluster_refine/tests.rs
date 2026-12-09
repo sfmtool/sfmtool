@@ -593,6 +593,7 @@ fn the_member_gate_reads_the_zncc_self_similarity_radius() {
         [0, 0, r, r],
         &SelfSimilarityParams::default(),
     )
+    .unwrap()
     .radius;
     assert_eq!(textured.to_bits(), want.to_bits());
 }
@@ -645,6 +646,7 @@ fn the_member_gate_reads_no_pixel_outside_the_member_grid() {
         [r, r, resolution, resolution],
         &SelfSimilarityParams::default(),
     )
+    .unwrap()
     .radius;
     assert!(ringed < 3.0, "a ringed reading: {ringed}");
 }
@@ -2027,4 +2029,21 @@ fn the_counts_of_clusters_arrive_in_order_from_parallel_workers() {
         "counts out of order: {counts:?}"
     );
     assert_eq!(counts.last(), Some(&8));
+}
+
+#[test]
+fn a_member_grid_under_three_samples_a_side_has_no_parts() {
+    let pyr = pyramid(&make_image(128, 128, |x, y| {
+        128.0 + 60.0 * (x * 0.7).sin() * (y * 0.5).cos()
+    }));
+    let a = [[2.5, 0.0], [0.0, 2.5]];
+    let at = |resolution: u32| {
+        let params = ClusterRefineParams {
+            resolution,
+            ..ClusterRefineParams::default()
+        };
+        member_zncc_self_similarity_parts(&pyr, [64.0, 64.0], a, &params)
+    };
+    assert!(at(3).is_some());
+    assert_eq!(at(2), None);
 }

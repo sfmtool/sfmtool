@@ -14,6 +14,7 @@ use sfmtool_core::geometry::{
 };
 
 use crate::geometry::PyCameraIntrinsics;
+use crate::helpers::value_err;
 
 /// Per-observation reprojection residual `(proj − observed)` in pixels.
 ///
@@ -72,19 +73,6 @@ pub fn reprojection_residuals<'py>(
             "uv must have shape (n_obs, 2)",
         ));
     }
-    if obs_image.shape()[0] != obs_point.shape()[0] || obs_image.shape()[0] != uv.shape()[0] {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "obs_image, obs_point, and uv must share the same length",
-        ));
-    }
-    let n_img = quaternions_wxyz.shape()[0];
-    if translations.shape()[0] != n_img {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "translations has {} rows but quaternions_wxyz has {n_img}",
-            translations.shape()[0]
-        )));
-    }
-    let n_pt = points.shape()[0];
     let n_obs = uv.shape()[0];
 
     let q = to_contiguous!(quaternions_wxyz);
@@ -93,25 +81,12 @@ pub fn reprojection_residuals<'py>(
     let uvd = to_contiguous!(uv);
     let oi = to_contiguous!(obs_image);
     let op = to_contiguous!(obs_point);
-    check_indexes("obs_image", &oi, n_img, "quaternions_wxyz")?;
-    check_indexes("obs_point", &op, n_pt, "points")?;
 
     let res =
-        core_reprojection_residuals(&camera.inner, &q, &t, &p, &uvd, &oi, &op, invalid_residual);
+        core_reprojection_residuals(&camera.inner, &q, &t, &p, &uvd, &oi, &op, invalid_residual)
+            .map_err(value_err)?;
     // Reshape the flat result so zero observations still give shape (0, 2).
     PyArray1::from_vec(py, res).reshape([n_obs, 2])
-}
-
-/// Return a `ValueError` naming the first index in `indexes` that is not
-/// below `n`, the row count of the array named `target`.
-fn check_indexes(name: &str, indexes: &[u32], n: usize, target: &str) -> PyResult<()> {
-    match indexes.iter().position(|&i| i as usize >= n) {
-        Some(k) => Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "{name}[{k}] = {} is out of range for {target} with {n} rows",
-            indexes[k]
-        ))),
-        None => Ok(()),
-    }
 }
 
 /// Fraction of observations whose reprojection residual norm is below

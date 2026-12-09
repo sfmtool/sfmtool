@@ -87,7 +87,8 @@ impl TilePlanes {
 /// The whole-tile self-similarity ellipse matrix of the planar tile `values`
 /// (`channels` colour planes of `side × side`), read the overlap way over the
 /// samples `data` marks, with the default parameters; `None` where the
-/// reading has no finite axes. The bench and the bindings read each view's
+/// reading has no finite axes, or where `values` and `data` do not form that
+/// tile ([`SelfSimilarityInputError`](crate::patch::self_similarity::SelfSimilarityInputError)). The bench and the bindings read each view's
 /// tile with it, and assess its blur ([`assess_blur`](super::assess_blur))
 /// with it, so the lengths compared are of one reading.
 pub fn read_tile_ellipse(
@@ -106,7 +107,8 @@ pub fn read_tile_ellipse(
         Some(data),
         [0, 0, side, side],
         &SelfSimilarityParams::default(),
-    );
+    )
+    .ok()?;
     let e = reading.ellipse;
     e.axes.iter().all(|a| a.is_finite()).then_some(e.matrix)
 }

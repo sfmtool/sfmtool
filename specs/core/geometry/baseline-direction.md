@@ -49,7 +49,7 @@ pub fn baseline_directions(
     rays_j: &[f64],
     offsets: &[usize],
     trim: BaselineTrim,
-) -> Vec<Option<BaselineDirection>>;
+) -> Result<Vec<Option<BaselineDirection>>, BaselineInputError>;
 ```
 
 `rays_i` and `rays_j` hold the two frames' unit world rays, three components
@@ -58,9 +58,12 @@ per row and one row per shared point, with every edge's rows concatenated.
 `offsets[e]..offsets[e + 1]`. The graph is passed in this flattened form so
 that a whole covisibility graph is one call whose edges are solved in
 parallel, and so that the same arrays cross the Python boundary without a
-per-edge list. The function panics when the two ray arrays differ in length,
-when their length is not a multiple of three, when `offsets` decreases, or when
-its last entry exceeds the row count.
+per-edge list. The function returns a `BaselineInputError`, before solving any
+edge, when the two ray arrays differ in length (`RaysLength`), when their length
+is not a multiple of three (`RaysNotTriples`), when `offsets` decreases
+(`OffsetsDecreasing`), or when its last entry exceeds the row count
+(`OffsetsPastRows`). The offsets need not start at 0 nor end at the last row:
+the rows outside every edge are not read.
 
 The result has one entry per edge, in input order. An edge with fewer than
 three rows past the parallax bound comes back `None`.
@@ -69,7 +72,7 @@ three rows past the parallax bound comes back `None`.
 use sfmtool_core::geometry::baseline_direction::{baseline_directions, BaselineTrim};
 
 let trim = BaselineTrim { tol_rad: 0.05_f64.to_radians(), rounds: 5, keep_fraction: 0.6 };
-let out = baseline_directions(&rays_i, &rays_j, &[0, n_ab, n_ab + n_bc], trim);
+let out = baseline_directions(&rays_i, &rays_j, &[0, n_ab, n_ab + n_bc], trim)?;
 if let Some(edge) = out[0] {
     let d = edge.direction; // unit vector from c_a towards c_b
 }
@@ -114,8 +117,10 @@ Per edge:
 takes `(n_row, 3)` float64 ray arrays and `(n_edge + 1,)` int64 offsets, and
 returns a dict of per-edge arrays with the fields above plus `stated`, a bool
 that is False for an edge Rust returned `None` for. On such an edge `n_rows` is
-still the edge's row count, `n_used` is 0 and the float fields are NaN. Where
-the Rust function panics on malformed input, the binding raises `ValueError`.
+still the edge's row count, `n_used` is 0 and the float fields are NaN. The
+binding raises `ValueError` for a ray array that is not `(n_row, 3)`, for a
+negative offset, and with the message of each `BaselineInputError` the Rust
+function returns.
 
 ## Rows are selected by parallax
 
@@ -195,4 +200,5 @@ and the binding tests in
 They check that the direction matches synthetic centres, that the sign follows
 cheirality, that rows inside the bound are dropped, that an edge without
 parallax states nothing, that a whole graph is one call, that the output is
-bit-for-bit repeatable, and that malformed offsets are refused.
+bit-for-bit repeatable, and that ray arrays and offsets that do not fit
+together are refused with an error.

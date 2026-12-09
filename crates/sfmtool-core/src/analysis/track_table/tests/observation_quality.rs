@@ -324,6 +324,7 @@ fn bitmap_ellipse(b: &Array4<u8>, p: usize) -> SelfSimilarityEllipse {
         [0, 0, side, side],
         &SelfSimilarityParams::default(),
     )
+    .unwrap()
     .ellipse
 }
 

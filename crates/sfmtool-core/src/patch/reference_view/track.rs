@@ -107,7 +107,8 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes> {
         &planes.tile(),
         planes.data(),
         &SelfSimilarityParams::default(),
-    );
+    )
+    .expect("an InterleavedTile is well formed, and this one is square and at least 3 x 3");
     Some(TileSemiAxes {
         whole: parts.whole.ellipse.axes,
         grid: parts

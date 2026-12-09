@@ -256,7 +256,8 @@ fn the_shared_tile_leaves_the_self_similarity_readings_as_a_direct_render_gives_
         let tile =
             InterleavedTile::new(&values, resolution, resolution, channels, Some(&valid)).unwrap();
         let parts =
-            zncc_self_similarity_parts(&tile.tile(), tile.data(), &SelfSimilarityParams::default());
+            zncc_self_similarity_parts(&tile.tile(), tile.data(), &SelfSimilarityParams::default())
+                .unwrap();
         let ellipse = SelfSimilarityEllipseUnits::read(
             &parts.whole,
             jacobian,

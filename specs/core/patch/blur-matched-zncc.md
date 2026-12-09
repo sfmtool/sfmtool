@@ -74,7 +74,8 @@ impl TilePlanes {
     pub fn from_interleaved(samples: &[u8], side: usize, stride: usize, data: &[bool]) -> Self;
     pub fn blurred(&self, sigma: f64, scratch: &mut BlurScratch) -> Self;
 }
-// The whole-tile self-similarity reading over the samples with data.
+// The whole-tile self-similarity reading over the samples with data; None
+// where its axes are not finite or the planes and flags do not form the tile.
 pub fn read_tile_ellipse(values: &[f32], channels: usize, side: usize, data: &[bool])
     -> Option<[[f64; 2]; 2]>;
 pub fn semi_axes(e: &[[f64; 2]; 2]) -> [f64; 2]; // [major, minor], grid px; NaN if E is not finite

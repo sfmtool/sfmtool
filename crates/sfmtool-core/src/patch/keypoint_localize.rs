@@ -608,6 +608,10 @@ fn member_self_similarity_radius(
         [0, 0, resolution, resolution],
         &SelfSimilarityParams::default(),
     )
+    .expect(
+        "the core holds a value per sample of each kept colour plane and a flag per sample, \
+         and the template is the whole core",
+    )
     .radius
 }
 

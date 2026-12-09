@@ -518,8 +518,8 @@ pub fn member_zncc_self_similarity_radius(
 /// `whole` is the template [`member_zncc_self_similarity_radius`] reads, read
 /// with the parts' shared sums, so the two can differ in the last bits; the
 /// gates judge the whole grid by [`member_zncc_self_similarity_radius`]'s
-/// reading. `None` where the grid cannot be sampled, or has a channel count
-/// [`InterleavedTile`] refuses.
+/// reading. `None` where the grid cannot be sampled, is under `3 × 3`, or has
+/// a channel count [`InterleavedTile`] refuses.
 pub fn member_zncc_self_similarity_parts(
     pyramid: &ImageU8Pyramid,
     position: [f64; 2],
@@ -540,14 +540,11 @@ fn grid_tile(samples: &[f32], resolution: usize) -> Option<InterleavedTile> {
 
 /// The overlap reading of an interleaved `R×R×C` grid from
 /// [`sample_member_grid`] as a whole, its middle and its nine cells; `None`
-/// for a grid of a channel count [`InterleavedTile`] refuses.
+/// for a grid under `3 × 3` or of a channel count [`InterleavedTile`]
+/// refuses.
 fn grid_self_similarity_parts(samples: &[f32], resolution: usize) -> Option<SelfSimilarityParts> {
     let tile = grid_tile(samples, resolution)?;
-    Some(zncc_self_similarity_parts(
-        &tile.tile(),
-        tile.data(),
-        &SelfSimilarityParams::default(),
-    ))
+    zncc_self_similarity_parts(&tile.tile(), tile.data(), &SelfSimilarityParams::default()).ok()
 }
 
 /// The overlap reading's ZNCC self-similarity radius of an interleaved
@@ -563,6 +560,7 @@ fn grid_self_similarity_radius(samples: &[f32], resolution: usize) -> f64 {
         [0, 0, resolution, resolution],
         &SelfSimilarityParams::default(),
     )
+    .expect("an InterleavedTile is well formed, and the template is the whole tile")
     .radius
 }
 

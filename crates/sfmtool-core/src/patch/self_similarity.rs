@@ -285,24 +285,92 @@ impl InterleavedTile {
 impl PatchTile<'_> {
     /// Check the tile's own shape: one to three channels and a value for
     /// every pixel of every channel.
-    fn validate(&self) {
-        assert!(
-            (1..=3).contains(&self.channels),
-            "PatchTile: {} channels, expected 1 to 3 colour channels",
-            self.channels
-        );
-        assert_eq!(
-            self.values.len(),
-            self.channels * self.width * self.height,
-            "PatchTile: a {}×{}×{} tile has {} values, not {}",
-            self.width,
-            self.height,
-            self.channels,
-            self.channels * self.width * self.height,
-            self.values.len()
-        );
+    fn validate(&self) -> Result<(), SelfSimilarityInputError> {
+        if !(1..=3).contains(&self.channels) {
+            return Err(SelfSimilarityInputError::Channels {
+                channels: self.channels,
+            });
+        }
+        if self.values.len() != self.channels * self.width * self.height {
+            return Err(SelfSimilarityInputError::Values {
+                width: self.width,
+                height: self.height,
+                channels: self.channels,
+                len: self.values.len(),
+            });
+        }
+        Ok(())
     }
 }
+
+/// Why [`zncc_self_similarity_radius`] or [`zncc_self_similarity_parts`]
+/// refused its input. Each names the sizes it found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SelfSimilarityInputError {
+    /// The [`PatchTile`] has `channels` colour channels; one to three are read.
+    Channels { channels: usize },
+    /// The tile's values do not cover a `width × height × channels` tile:
+    /// there are `len` of them.
+    Values {
+        width: usize,
+        height: usize,
+        channels: usize,
+        len: usize,
+    },
+    /// `data` holds `len` flags, not one per sample of the `samples`-sample
+    /// tile.
+    DataFlags { samples: usize, len: usize },
+    /// The template `[x, y, w, h]` does not lie inside the `width × height`
+    /// tile.
+    TemplateOutside {
+        template: [usize; 4],
+        width: usize,
+        height: usize,
+    },
+    /// The parts bitmap is `width × height`; it must be square and at least
+    /// `3 × 3`.
+    PartsBitmap { width: usize, height: usize },
+}
+
+impl std::fmt::Display for SelfSimilarityInputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Channels { channels } => write!(
+                f,
+                "a self-similarity tile must have 1 to 3 colour channels, got {channels}"
+            ),
+            Self::Values {
+                width,
+                height,
+                channels,
+                len,
+            } => write!(
+                f,
+                "a {width} x {height} x {channels} self-similarity tile has {} values, got {len}",
+                width * height * channels
+            ),
+            Self::DataFlags { samples, len } => write!(
+                f,
+                "a self-similarity tile of {samples} samples needs {samples} data flags, got {len}"
+            ),
+            Self::TemplateOutside {
+                template: [x, y, w, h],
+                width,
+                height,
+            } => write!(
+                f,
+                "the {w} x {h} template at ({x}, {y}) does not fit in the {width} x {height} tile"
+            ),
+            Self::PartsBitmap { width, height } => write!(
+                f,
+                "the self-similarity parts bitmap is {width} x {height}; it must be square and at \
+                 least 3 x 3"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SelfSimilarityInputError {}
 
 /// Which cross-sum kernel the dense route runs: the dispatching one, or the
 /// scalar reference (for the equivalence test).

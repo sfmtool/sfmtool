@@ -552,7 +552,11 @@ fn member_ellipse(
             [0, 0, r, r],
             &SelfSimilarityParams::default(),
         ),
-    };
+    }
+    .expect(
+        "the crop and the render hold a value per sample of each colour plane, the support a \
+         flag per sample, and the template is the whole tile",
+    );
     let e = reading.ellipse;
     e.axes.iter().all(|a| a.is_finite()).then_some(e.matrix)
 }

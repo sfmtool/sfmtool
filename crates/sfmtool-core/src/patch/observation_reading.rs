@@ -138,6 +138,7 @@ pub fn view_tile_ellipse(tile: &ViewTile) -> SelfSimilarityEllipse {
         [0, 0, side, side],
         &SelfSimilarityParams::default(),
     )
+    .expect("a tile's planes are well formed, and the template is the whole tile")
     .ellipse
 }
 

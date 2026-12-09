@@ -169,6 +169,10 @@ pub(super) fn reference_self_similarity_axes(view: &PointView<'_>) -> Axes {
                     [0, 0, side, side],
                     &SelfSimilarityParams::default(),
                 )
+                .expect(
+                    "stored_bitmap_planes gives a value per sample of each of its one or three \
+                     colour planes and a data flag per sample, and the template is the whole tile",
+                )
                 .ellipse;
                 Axes {
                     lengths: ellipse.axes,

@@ -110,7 +110,8 @@ pub(crate) fn ellipse_of(tile: &TilePlanes) -> [[f64; 2]; 2] {
         },
         Some(&tile.data),
         &SelfSimilarityParams::default(),
-    );
+    )
+    .unwrap();
     parts.whole.ellipse.matrix
 }
 
