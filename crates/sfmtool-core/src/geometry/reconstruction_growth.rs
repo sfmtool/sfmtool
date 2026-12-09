@@ -4,9 +4,10 @@
 //! Reconstruction growth ([`grow_reconstruction`]) and the steps it is built
 //! from ([`count_observations_of_finite_points`],
 //! [`gather_image_correspondences`], [`pose_inlier_fraction`],
-//! [`triangulate_unplaced_points`]), which a caller writing its own growth loop
-//! calls directly. See `specs/core/geometry/reconstruction-growth.md`; the
-//! standalone batch registration primitive lives in [`super::batch_resection`].
+//! [`triangulate_unplaced_points`], [`bundle_adjust_point_subset`]), which a
+//! caller writing its own growth loop calls directly. See
+//! `specs/core/geometry/reconstruction-growth.md`; the standalone batch
+//! registration primitive lives in [`super::batch_resection`].
 //!
 //! [`grow_reconstruction`] registers the un-posed images of a cluster-track
 //! set against a seeded reconstruction: repeatedly pose the un-posed image
@@ -48,17 +49,23 @@ use nalgebra::{Point3, Quaternion, UnitQuaternion, Vector3};
 use crate::features::cluster_match::covisibility::ClusterCovisibility;
 use crate::geometry::absolute_pose::{estimate_absolute_pose, AbsolutePoseOptions};
 use crate::geometry::bundle_adjust::{
-    bundle_adjust, BaCameras, BaSchedule, FreePointPolicy, DEFAULT_PROTECTED_LOSS_SCALE,
-    DEFAULT_SCHEDULE,
+    focal_is_releasable, BaSchedule, CameraRelease, FreePointPolicy, DEFAULT_SCHEDULE,
 };
 use crate::geometry::pose_refine::refine_absolute_pose;
 use crate::geometry::resect_pose::{PoseResection, ResectPoseOptions};
 use crate::numeric::{median, splitmix64};
 use crate::progress::{Cancelled, Progress};
 use crate::progress_note;
+use crate::reconstruction::point_subset::{PointOrder, PointSubsetOptions};
 use crate::CameraIntrinsics;
 
+mod point_subset_adjustment;
 mod steps;
+
+pub use point_subset_adjustment::{
+    bundle_adjust_point_subset, PointSubsetAdjustment, PointSubsetAdjustmentError,
+    PointSubsetAdjustmentOptions,
+};
 
 pub(crate) use steps::gather_rows;
 #[cfg(test)]
@@ -517,15 +524,6 @@ impl Rollback {
     }
 }
 
-/// Take each point's representation from an adjustment's result. A row the
-/// adjustment left non-finite (a cluster outside its observation set) is
-/// marked a position, which is what the refill that follows writes there.
-fn take_representation(is_dir: &mut [bool], point_at_infinity: &[bool], points: &[[f64; 3]]) {
-    for ((d, &at_infinity), row) in is_dir.iter_mut().zip(point_at_infinity).zip(points) {
-        *d = at_infinity && row[0].is_finite();
-    }
-}
-
 /// Pack the final state into the result struct, computing per-observation
 /// residual norms from the FULL observation set at the final camera.
 #[allow(clippy::too_many_arguments)]
@@ -687,6 +685,7 @@ pub fn grow_reconstruction(
         image_obs,
         covis,
         bearings,
+        equal_rank: PointOrder::Rank(vec![0.0; n_cl]),
     };
 
     let mut st = seed_state(&inp, quaternions_wxyz, translations, posed_indexes);
@@ -833,6 +832,10 @@ struct GrowInputs<'a> {
     covis: Option<ClusterCovisibility>,
     /// Per observation, its bearing at the input focal.
     bearings: Vec<Vector3<f64>>,
+    /// Every cluster at the same rank: the order the adjustments' point
+    /// subsets are taken in. They run with no cap, so the order decides
+    /// nothing.
+    equal_rank: PointOrder,
 }
 
 /// The state growth changes as it registers images.
@@ -882,7 +885,7 @@ impl GrowState {
             inp.n_img.saturating_sub(n_posed + 1) as f32,
         ]);
         let phase = share.phase("Growth adjustment");
-        run_grow_ba(
+        let adjusted = run_grow_ba(
             inp.camera,
             inp.cluster_indexes,
             inp.image_indexes,
@@ -895,12 +898,13 @@ impl GrowState {
             &self.posed_order,
             &self.ba_mask,
             inp.covis.as_ref(),
+            &inp.equal_rank,
             inp.options,
             &mut self.ba_calls,
             &phase,
         );
         drop(phase);
-        progress.check_cancel()
+        adjusted
     }
 
     /// Triangulate every cluster that lacks a finite point but has posed
@@ -1243,13 +1247,82 @@ fn register_candidate(
     Ok(())
 }
 
-/// Why the growth's adjustments never see input the kernel refuses: one
-/// camera, whose rolling shutter [`grow_reconstruction`] checked, a pose per
-/// image and a point per cluster sized from the indexes, and observations
-/// gathered from those indexes.
-const CONSISTENT_BA_INPUT: &str = "the gathered kernel input is consistent";
+/// Why the growth's adjustments never see input the adjustment step refuses:
+/// one camera, whose rolling shutter [`grow_reconstruction`] checked, a pose
+/// per image and a point per cluster sized from the indexes, observation
+/// arrays whose lengths and order it checked, and a release decided by the
+/// camera's model.
+const CONSISTENT_BA_INPUT: &str = "the adjustment's input is consistent";
+
+/// One of growth's adjustments: [`bundle_adjust_point_subset`] over every
+/// observation the adjustment-set mask `ba_mask` keeps of a placed cluster in
+/// `images`. The point subset runs with no cap and a minimum track length of
+/// 1, so it keeps every such observation and its order decides nothing.
+///
+/// # Errors
+///
+/// [`Cancelled`] when `progress` was cancelled; the state is then the one
+/// the stopped adjustment reached.
+#[allow(clippy::too_many_arguments)]
+fn adjust_images(
+    camera: &CameraIntrinsics,
+    cluster_indexes: &[u32],
+    image_indexes: &[u32],
+    positions_xy: &[[f64; 2]],
+    quats: &mut [UnitQuaternion<f64>],
+    trans: &mut [Vector3<f64>],
+    points: &mut [[f64; 3]],
+    is_dir: &[bool],
+    ba_mask: &[bool],
+    images: Vec<bool>,
+    equal_rank: &PointOrder,
+    release: CameraRelease,
+    schedule: &[BaSchedule],
+    free_points: FreePointPolicy,
+    progress: &Progress<'_>,
+) -> Result<PointSubsetAdjustment, Cancelled> {
+    let adjusted = bundle_adjust_point_subset(
+        camera,
+        cluster_indexes,
+        image_indexes,
+        positions_xy,
+        Some(ba_mask),
+        quats,
+        trans,
+        points,
+        Some(is_dir),
+        equal_rank,
+        &PointSubsetOptions {
+            max_points: None,
+            max_observations_per_image: None,
+            min_observations_per_image: 0,
+            min_track_length: 1,
+            images: Some(images),
+        },
+        &PointSubsetAdjustmentOptions {
+            release,
+            free_points,
+            schedule,
+            max_iters: BA_MAX_ITERS,
+            min_track: BA_MIN_TRACK,
+            min_obs: BA_MIN_OBS,
+            inlier_px: INLIER_PX,
+        },
+        progress,
+    );
+    match adjusted {
+        Ok(adjusted) => Ok(adjusted),
+        Err(PointSubsetAdjustmentError::Cancelled) => Err(Cancelled),
+        Err(refused) => panic!("{CONSISTENT_BA_INPUT}: {refused}"),
+    }
+}
 
 /// One bounded growth adjustment + the full-set refill.
+///
+/// # Errors
+///
+/// [`Cancelled`] when `progress` was cancelled before the adjustment
+/// returned.
 #[allow(clippy::too_many_arguments)]
 fn run_grow_ba(
     camera: &CameraIntrinsics,
@@ -1264,61 +1337,33 @@ fn run_grow_ba(
     posed_order: &[usize],
     ba_mask: &[bool],
     covis: Option<&ClusterCovisibility>,
+    equal_rank: &PointOrder,
     options: &GrowOptions,
     ba_calls: &mut usize,
     progress: &Progress<'_>,
-) {
+) -> Result<(), Cancelled> {
     *ba_calls += 1;
-    let win = grow_ba_window(posed, posed_order, covis, options, *ba_calls);
-
-    let mut obs_img: Vec<u32> = Vec::new();
-    let mut obs_pt: Vec<u32> = Vec::new();
-    let mut uv: Vec<[f64; 2]> = Vec::new();
-    for k in 0..cluster_indexes.len() {
-        let i = image_indexes[k] as usize;
-        let c = cluster_indexes[k] as usize;
-        if !posed[i] || !points[c][0].is_finite() || !ba_mask[k] {
-            continue;
-        }
-        if let Some(win) = &win {
-            if !win[i] {
-                continue;
-            }
-        }
-        obs_img.push(i as u32);
-        obs_pt.push(c as u32);
-        uv.push(positions_xy[k]);
-    }
-    let ba = bundle_adjust(
-        &BaCameras::shared(camera, quats.len()),
+    // The frontier window or the anchor subset, or every posed camera.
+    let images = grow_ba_window(posed, posed_order, covis, options, *ba_calls)
+        .unwrap_or_else(|| posed.to_vec());
+    let adjusted = adjust_images(
+        camera,
+        cluster_indexes,
+        image_indexes,
+        positions_xy,
         quats,
         trans,
         points,
-        &uv,
-        &obs_img,
-        &obs_pt,
-        Some(is_dir),
-        None,
-        options.free_points,
-        None,
-        DEFAULT_PROTECTED_LOSS_SCALE,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        None,
+        is_dir,
+        ba_mask,
+        images,
+        equal_rank,
+        CameraRelease::HELD,
         &GROW_SCHEDULE,
-        BA_MAX_ITERS,
-        BA_MIN_TRACK,
-        BA_MIN_OBS,
+        options.free_points,
         progress,
-    )
-    .expect(CONSISTENT_BA_INPUT);
-    take_representation(is_dir, &ba.point_at_infinity, points);
+    )?;
+    is_dir.copy_from_slice(&adjusted.point_at_infinity);
     // The adjustment re-triangulates only the observations it was given,
     // wiping every other cluster's point — refill from the full
     // observation set at the updated poses, or the next-best-view count
@@ -1335,6 +1380,7 @@ fn run_grow_ba(
         points,
         |c| is_dir[c] = false,
     );
+    Ok(())
 }
 
 /// The camera subset growth adjustment number `ba_calls` refines, as a
@@ -1393,7 +1439,6 @@ fn finish(
     let image_indexes = inp.image_indexes;
     let positions_xy = inp.positions_xy;
     let n_img = inp.n_img;
-    let n_obs = cluster_indexes.len();
     let posed = &st.posed;
 
     let n_posed = posed.iter().filter(|&&p| p).count();
@@ -1409,52 +1454,35 @@ fn finish(
         }
         _ => posed.clone(),
     };
-    let mut obs_img: Vec<u32> = Vec::new();
-    let mut obs_pt: Vec<u32> = Vec::new();
-    let mut uv: Vec<[f64; 2]> = Vec::new();
-    for k in 0..n_obs {
-        let i = image_indexes[k] as usize;
-        let c = cluster_indexes[k] as usize;
-        if sub[i] && st.points[c][0].is_finite() && st.ba_mask[k] {
-            obs_img.push(i as u32);
-            obs_pt.push(c as u32);
-            uv.push(positions_xy[k]);
-        }
-    }
+    // The focal is released where the kernel's focal column is exact for the
+    // camera's model, and held otherwise.
+    let release = if focal_is_releasable(&camera.model) {
+        CameraRelease::FOCAL
+    } else {
+        CameraRelease::HELD
+    };
     let phase = progress.phase("Finishing adjustment");
-    let ba = bundle_adjust(
-        &BaCameras::shared(camera, st.quats.len()),
+    let adjusted = adjust_images(
+        camera,
+        cluster_indexes,
+        image_indexes,
+        positions_xy,
         &mut st.quats,
         &mut st.trans,
         &mut st.points,
-        &uv,
-        &obs_img,
-        &obs_pt,
-        Some(&st.is_dir),
-        None,
-        inp.options.free_points,
-        None,
-        DEFAULT_PROTECTED_LOSS_SCALE,
-        true,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        None,
+        &st.is_dir,
+        &st.ba_mask,
+        sub,
+        &inp.equal_rank,
+        release,
         &DEFAULT_SCHEDULE,
-        BA_MAX_ITERS,
-        BA_MIN_TRACK,
-        BA_MIN_OBS,
+        inp.options.free_points,
         &phase,
-    )
-    .expect(CONSISTENT_BA_INPUT);
+    );
     drop(phase);
-    progress.check_cancel()?;
-    take_representation(&mut st.is_dir, &ba.point_at_infinity, &st.points);
-    let cam_final = ba.cameras[0].clone();
+    let adjusted = adjusted?;
+    st.is_dir = adjusted.point_at_infinity;
+    let cam_final = adjusted.camera;
     let focal = cam_final.focal_lengths().0;
     // Re-triangulation at the released focal (the finishing adjustment wiped
     // every cluster outside its observation set).

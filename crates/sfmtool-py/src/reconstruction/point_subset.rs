@@ -47,7 +47,7 @@ fn flags(array: &PyReadonlyArray1<'_, bool>, name: &str) -> PyResult<Vec<bool>> 
 /// The keyword arguments the selection's two bindings share, as the core's
 /// order and options.
 #[allow(clippy::too_many_arguments)]
-fn order_and_options(
+pub(crate) fn order_and_options(
     max_points: Option<usize>,
     max_observations_per_image: Option<usize>,
     min_observations_per_image: usize,
