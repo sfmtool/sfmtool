@@ -24,7 +24,9 @@ Consumers in the tree:
   `refine_absolute_pose` alone from each of its initial poses. It is the
   single-image resection behind batch registration (`resect_images_batch`)
   and next-best-view growth
-  ([reconstruction-growth.md](reconstruction-growth.md)).
+  ([reconstruction-growth.md](reconstruction-growth.md)), and
+  `resect_pose` is the same code as a public function
+  (§ "Resect a pose" below).
 - `repair_poses` in
   [pose_verification.rs](../../../crates/sfmtool-core/src/geometry/pose_verification.rs)
   calls `refine_absolute_pose` alone, starting a flagged image from the mean
@@ -187,6 +189,121 @@ if let Some(est) = estimate_absolute_pose(&bearings, &points, &options) {
         cam, &uv_c, &world_c, &est.rotation, &est.translation, 5, 0.6, 3.0,
     );
     // refined.rotation, refined.translation: the world-to-camera pose.
+}
+```
+
+### Resect a pose
+
+`resect_pose`, in
+[resect_pose.rs](../../../crates/sfmtool-core/src/geometry/resect_pose.rs)
+(re-exported from `sfmtool_core::geometry`), resects one image's pose against
+correspondences the caller supplies: it does the composition above in one call
+and adds the score a caller gates on. It is bound as
+`sfmtool.geometry.resect_pose` by
+[resect_pose.rs](../../../crates/sfmtool-py/src/geometry/resect_pose.rs). The
+resection of a translation alone, with the rotation known, is
+`resect_translation`
+([rotation-locked-resection.md](rotation-locked-resection.md)).
+
+```rust
+pub struct ResectPoseOptions {
+    /// A RANSAC consensus smaller than this is not used.
+    pub min_consensus: usize,          // default 12
+    /// Seed of the RANSAC sampler.
+    pub seed: u64,                     // default 0
+    /// Refine on the consensus correspondences (true) or on all of them.
+    pub refine_on_consensus: bool,     // default true
+}
+
+pub struct PoseResection {
+    pub rotation: UnitQuaternion<f64>,   // world-to-camera, canonical
+    pub translation: Vector3<f64>,
+    pub inlier_fraction: f64,            // within 3 px, over all inputs
+    pub consensus: Option<Vec<usize>>,   // RANSAC consensus rows, ascending
+}
+
+pub enum ResectPoseError {
+    Length { uv: usize, points: usize },
+    NonFiniteObservation { index: usize },
+    NonFinitePoint { index: usize },
+    NonFiniteInitPose { index: usize },
+}
+
+pub fn resect_pose(
+    camera: &CameraIntrinsics,
+    uv: &[[f64; 2]],                     // observed pixels, one per point
+    points: &[[f64; 3]],                 // world points (canonical frame)
+    init_poses: &[(UnitQuaternion<f64>, Vector3<f64>)],
+    options: &ResectPoseOptions,
+) -> Result<Option<PoseResection>, ResectPoseError>;
+```
+
+What it runs:
+
+1. `estimate_absolute_pose` on the bearings `pixel_to_ray_batch` gives for `uv`,
+   with `max_angular_error = atan(4 px / f)` for `f` the mean of the camera's
+   two focal lengths, `options.seed`, and the estimator's other defaults.
+2. When the consensus has at least `min_consensus` correspondences,
+   `refine_absolute_pose` from the RANSAC pose with 5 trim rounds keeping 0.6
+   and a 3 px inlier bound, on the consensus correspondences, or on all of
+   them when `refine_on_consensus` is `false`. `consensus` is `Some`.
+3. Otherwise the same refinement on all the correspondences from each of
+   `init_poses` in turn, stopping after the first whose inlier fraction is
+   above 0.4. The pose with the highest inlier fraction is returned, and
+   `consensus` is `None`.
+
+`inlier_fraction` is the share of **all** the supplied correspondences within
+3 px of their observation under the returned pose. A correspondence behind the
+camera or outside the camera model's domain is not an inlier.
+
+**Why one function.** Registering an image against structure is always these
+steps with these constants: next-best-view growth and batch registration run
+them through `resect_one`, and a caller outside the crate that composed the
+two public calls by hand would have to repeat the pixel threshold, the
+consensus floor, the trimming schedule and the scoring rule, and keep them
+equal to growth's. The function takes pixels and a camera, unlike the
+estimator, because the refinement and the score both need the projection.
+
+**Why the score is over all the correspondences.** The pose is refined on the
+consensus, where nearly every row is correct, but a caller decides whether to
+keep the image by how much of what it was given the pose explains. A fraction
+over the consensus alone would be near 1 for every image, including one whose
+consensus is 12 rows of 400. The function applies no acceptance bar itself:
+growth compares the fraction with the median of the images accepted so far,
+batch registration with a fixed gate.
+
+**Why the options are these three.** `min_consensus` differs between callers
+(growth uses 12, batch registration 8). The estimator's `min_inliers` of 6
+still applies, so a value below 6 acts as 6. `seed` lets a caller registering
+many images in parallel give each its own sampler. `refine_on_consensus:
+false` refines the RANSAC pose on every correspondence, which is what a
+caller measuring how far the trimmed refinement moves under the wrong matches
+needs. The pixel threshold, the trimming schedule and the inlier bound are not
+options: they define what an inlier fraction means, and two callers comparing
+fractions need the same definition.
+
+**Why no pose is `Ok(None)` and bad input is an error.** Fewer than three
+correspondences, or no consensus of `min_consensus`, with no initial pose to
+fall back on, is an image that cannot be registered yet, which a caller
+registering many images expects. `uv` and `points` of different lengths, or a
+non-finite pixel, point or initial pose, is a mistake in the call, and returns
+a `ResectPoseError` before anything is computed. A caller holding
+points that are `NaN` where a track has no position leaves those rows out.
+
+```rust
+use sfmtool_core::geometry::{
+    resect_pose, ResectPoseOptions,
+};
+
+// cam: &CameraIntrinsics, uv: &[[f64; 2]], world: &[[f64; 3]].
+let found = resect_pose(
+    cam, uv, world, &[], &ResectPoseOptions::default(),
+)?;
+if let Some(pose) = found {
+    if pose.inlier_fraction >= 0.3 {
+        // pose.rotation, pose.translation: the world-to-camera pose;
+        // pose.consensus: the rows the RANSAC pose was supported by.
+    }
 }
 ```
 
@@ -353,6 +470,29 @@ refine_absolute_pose(
 # {"quaternion_wxyz", "translation", "inlier_fraction"}
 ```
 
+`sfmtool.geometry.resect_pose`:
+
+```python
+resect_pose(
+    camera,                       # CameraIntrinsics for the observations
+    uv,                           # (N, 2) observed pixels
+    points,                       # (N, 3) world points (canonical frame)
+    *,
+    init_quaternions_wxyz=None,   # (M, 4) initial rotations (WXYZ), with
+    init_translations=None,       # (M, 3) their translations
+    min_consensus=12,
+    seed=0,
+    refine_on_consensus=True,
+) -> dict | None
+# {"quaternion_wxyz", "translation", "inlier_fraction", "consensus"}
+```
+
+`consensus` is the `(N,)` bool mask of the RANSAC consensus, or `None` when
+the pose came from an initial pose. The function returns `None` when there is
+no pose. It raises `ValueError` for an array of the wrong shape, for one of
+the two initial-pose arrays without the other or of a different length, and
+for each `ResectPoseError`.
+
 ## Testing requirements
 
 - **Exactness**: for random non-degenerate poses and points, the
@@ -378,6 +518,18 @@ refine_absolute_pose(
   `refine_absolute_pose` recovers the generating pose and reports a high
   `inlier_fraction`; the trim rounds reject planted outliers a plain L2 fit
   would follow.
+
+- **Resect a pose**: on a synthetic set with a quarter of the
+  pixels moved at least 60 px, `resect_pose` recovers
+  the generating pose, its consensus is exactly the unmoved rows and its
+  inlier fraction their share; its result equals, bit for bit, the estimator
+  and the refiner composed by hand with the same constants, for both settings
+  of `refine_on_consensus`; a `min_consensus` above the consensus gives no
+  pose without an initial pose and the refinement from the initial pose with
+  one; fewer than three correspondences give no pose; each input error is
+  returned. The binding gives the same consensus and inlier fraction as the
+  hand-composed binding calls, and the same pose within 1e-10, on a pinhole
+  and on a fisheye ground truth.
 
 ## Non-goals
 

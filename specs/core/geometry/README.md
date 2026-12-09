@@ -5,7 +5,7 @@ Pose estimation, epipolar geometry, and optimization. Implemented in
 
 | Document | Description |
 |----------|-------------|
-| [absolute-pose.md](absolute-pose.md) | Camera pose from 2D-3D correspondences: P3P plus RANSAC. |
+| [absolute-pose.md](absolute-pose.md) | Camera pose from 2D-3D correspondences: P3P plus RANSAC, pose refinement, and `resect_pose`, which runs both and scores the pose. |
 | [relative-pose.md](relative-pose.md) | Relative pose between two cameras from ray correspondences. |
 | [baseline-direction.md](baseline-direction.md) | The direction between two centres from ray coplanarity, with the rotations held, batched over a graph. |
 | [translation-averaging.md](translation-averaging.md) | Camera centres from pairwise baseline directions and relative lengths, read off the null space of the angular form; the orientation bit from cheirality. |

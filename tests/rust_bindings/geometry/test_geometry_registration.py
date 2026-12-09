@@ -25,6 +25,7 @@ def test_all_geometry_bindings_registered():
 
 _EXPECTED_FUNCTIONS = (
     "estimate_absolute_pose",
+    "resect_pose",
     "p3p_solve",
     "reprojection_residuals",
     "inlier_fraction",

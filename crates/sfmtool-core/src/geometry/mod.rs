@@ -22,6 +22,7 @@ pub mod reconstruction_growth;
 pub mod relative_pose;
 pub mod reprojection;
 pub mod resect_images;
+pub mod resect_pose;
 pub mod resect_translation;
 pub mod rigid_transform;
 pub mod rot_quaternion;
@@ -61,6 +62,7 @@ pub use resect_images::{
     ResectInPlaceError, ResectSource, ResectTotals, ResectedImages,
     DEFAULT_MAX_CLUSTER_RESIDUAL_PX, MIN_BEARINGS, MIN_OTHER_POSED_IMAGES,
 };
+pub use resect_pose::{resect_pose, PoseResection, ResectPoseError, ResectPoseOptions};
 pub use resect_translation::{resect_translation, TranslationResection};
 pub use rigid_transform::RigidTransform;
 pub use rot_quaternion::RotQuaternion;

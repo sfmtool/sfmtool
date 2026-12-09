@@ -530,6 +530,7 @@ Paths in the *Source* column are relative to
 | [geometry/homography_estimation.rs](../crates/sfmtool-py/src/geometry/homography_estimation.rs), [focal_vote.rs](../crates/sfmtool-py/src/geometry/focal_vote.rs) | `estimate_homography`, `focal_vote` | [focal-vote.md](core/geometry/focal-vote.md) |
 | [geometry/estimate_intrinsics.rs](../crates/sfmtool-py/src/geometry/estimate_intrinsics.rs) | `estimate_intrinsics` | [estimate-intrinsics.md](core/geometry/estimate-intrinsics.md) |
 | [geometry/reprojection.rs](../crates/sfmtool-py/src/geometry/reprojection.rs) | `reprojection_residuals`, `inlier_fraction` | [reprojection-residuals.md](core/geometry/reprojection-residuals.md) |
+| [geometry/resect_pose.rs](../crates/sfmtool-py/src/geometry/resect_pose.rs) | `resect_pose` | [absolute-pose.md](core/geometry/absolute-pose.md) § "Resect a pose" |
 | [geometry/resect_translation.rs](../crates/sfmtool-py/src/geometry/resect_translation.rs) | `resect_translation` | [rotation-locked-resection.md](core/geometry/rotation-locked-resection.md) |
 | [geometry/rotation_init.rs](../crates/sfmtool-py/src/geometry/rotation_init.rs) | `rotation_init` | [rotation-init.md](core/geometry/rotation-init.md) |
 | [geometry/bundle_adjust.rs](../crates/sfmtool-py/src/geometry/bundle_adjust.rs) | `bundle_adjust` | [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
