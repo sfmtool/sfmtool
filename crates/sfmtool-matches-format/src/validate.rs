@@ -275,6 +275,48 @@ pub(crate) struct ClusterSlices<'a> {
     pub(crate) member_affine_shapes: Option<&'a [f32]>,
 }
 
+/// The first way `cluster_starts` fails to be a CSR offset array over
+/// `member_count` members, or `None` when it is one: it starts at 0, never
+/// decreases, and ends at the member count. Each cluster must also hold at
+/// least `min_cluster_members` members, which a file requires to be 2 and an
+/// in-memory value read by the orderings of `member_order.rs` leaves at 0.
+///
+/// An empty `cluster_starts` describes no clusters, and passes only with no
+/// members. That a file holds `cluster_count + 1` offsets, so at least one,
+/// is a rule about the array's length, which the reader, the verifier,
+/// [`validate_dimensions`] and [`validate_cluster_arrays`] each check before
+/// the offsets are read.
+pub(crate) fn cluster_starts_error(
+    cluster_starts: &[u32],
+    member_count: usize,
+    min_cluster_members: u32,
+) -> Option<String> {
+    let Some((&first, _)) = cluster_starts.split_first() else {
+        return (member_count != 0)
+            .then(|| format!("cluster_starts is empty but the file has {member_count} members"));
+    };
+    if first != 0 {
+        return Some(format!("cluster_starts[0] = {first} != 0"));
+    }
+    for (c, run) in cluster_starts.windows(2).enumerate() {
+        let (start, end) = (run[0], run[1]);
+        if end < start {
+            return Some(format!(
+                "cluster_starts not non-decreasing at cluster {c}: {start} > {end}"
+            ));
+        }
+        if end - start < min_cluster_members {
+            return Some(format!(
+                "cluster {c} has {} members; every cluster must have >= {min_cluster_members}",
+                end - start
+            ));
+        }
+    }
+    let last = cluster_starts[cluster_starts.len() - 1];
+    (last as usize != member_count)
+        .then(|| format!("cluster_starts final value {last} != member count {member_count}"))
+}
+
 /// Check the cluster backbone: `cluster_starts` a CSR offset array over the
 /// members (leading 0, non-decreasing, every cluster of at least 2 members,
 /// ending at the member count), then each member's image within
@@ -298,35 +340,8 @@ pub(crate) fn cluster_errors(
         member_affine_shapes,
     } = *backbone;
     let member_count = member_images.len();
-    let Some((&first, _)) = cluster_starts.split_first() else {
-        errors.push("cluster_starts is empty (it holds cluster_count + 1 offsets)".into());
-        return false;
-    };
-    if first != 0 {
-        errors.push(format!("cluster_starts[0] = {first} != 0"));
-        return false;
-    }
-    for (c, run) in cluster_starts.windows(2).enumerate() {
-        let (start, end) = (run[0], run[1]);
-        if end < start {
-            errors.push(format!(
-                "cluster_starts not non-decreasing at cluster {c}: {start} > {end}"
-            ));
-            return false;
-        }
-        if end - start < 2 {
-            errors.push(format!(
-                "cluster {c} has {} members; every cluster must have >= 2",
-                end - start
-            ));
-            return false;
-        }
-    }
-    let last = cluster_starts[cluster_starts.len() - 1];
-    if last as usize != member_count {
-        errors.push(format!(
-            "cluster_starts final value {last} != member count {member_count}"
-        ));
+    if let Some(error) = cluster_starts_error(cluster_starts, member_count, 2) {
+        errors.push(error);
         return false;
     }
 

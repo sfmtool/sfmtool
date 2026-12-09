@@ -222,11 +222,6 @@ The operation fails on a pairs-backbone source, on `min_span < 2`, on a
 `restrict_images` name absent from the source's image table, and on a
 `restrict_cluster_ids` id outside the source's cluster range.
 
-`canonical_member_order` and `cluster_member_count_rank` fail on a
-pairs-backbone source and on `cluster_starts` that is not an offset array over
-the members; `canonical_member_order` also fails on a cluster backbone with no
-member positions.
-
 `MatchesData` has public fields, so a Rust caller can build a source whose
 arrays disagree with one another. The operation and the per-cluster worst
 consistency accessor return `MatchesError` for such a source, with the
@@ -241,3 +236,14 @@ the metadata, and the members' positions and affine shapes may be absent. A
 source that `read_matches` returned passes these checks, and so does every
 selection of a source that passes them, so `MatchesFile` never raises for
 them.
+
+`canonical_member_order` and `cluster_member_count_rank` fail on a
+pairs-backbone source and on `cluster_starts` that is not an offset array over
+the members; `canonical_member_order` also fails on a cluster backbone with no
+member positions. Their `cluster_starts` check is the one the reader, the
+writer and the selection apply (`cluster_starts_error` in
+[`validate.rs`](../../../crates/sfmtool-matches-format/src/validate.rs)), with
+the same messages, but without the two-member minimum and without the other
+checks of the selection: the two orders read only the offsets, the members'
+images and positions and the reference members, so they accept an in-memory
+source that holds a cluster of one member or of none, or a `NaN` position.

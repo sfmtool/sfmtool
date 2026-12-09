@@ -19,41 +19,8 @@ use std::cmp::Ordering;
 use ndarray::Array1;
 
 use crate::types::*;
+use crate::validate::cluster_starts_error;
 use sfmtool_archive_io::row_major_elements;
-
-/// Check that `starts` is a CSR offset array over `member_count` members:
-/// a leading 0, non-decreasing, ending at the member count. An empty
-/// `starts` describes no clusters and passes only with no members.
-fn check_cluster_starts(starts: &[u32], member_count: usize) -> Result<(), MatchesError> {
-    let Some((&first, _)) = starts.split_first() else {
-        if member_count == 0 {
-            return Ok(());
-        }
-        return Err(MatchesError::InvalidFormat(format!(
-            "cluster_starts is empty but the file has {member_count} members"
-        )));
-    };
-    if first != 0 {
-        return Err(MatchesError::InvalidFormat(format!(
-            "cluster_starts[0] = {first} != 0"
-        )));
-    }
-    for (c, run) in starts.windows(2).enumerate() {
-        if run[1] < run[0] {
-            return Err(MatchesError::InvalidFormat(format!(
-                "cluster_starts not non-decreasing at cluster {c}: {} > {}",
-                run[0], run[1]
-            )));
-        }
-    }
-    let last = starts[starts.len() - 1];
-    if last as usize != member_count {
-        return Err(MatchesError::InvalidFormat(format!(
-            "cluster_starts final value {last} != member count {member_count}"
-        )));
-    }
-    Ok(())
-}
 
 /// Order two position coordinates as a numpy sort orders floats: by value,
 /// with `-0.0` equal to `0.0`, every `NaN` after every number, and two `NaN`s
@@ -106,7 +73,9 @@ impl MatchesData {
         let starts = row_major_elements(&clusters.cluster_starts);
         let member_images = row_major_elements(&clusters.member_images);
         let member_count = member_images.len();
-        check_cluster_starts(&starts, member_count)?;
+        if let Some(error) = cluster_starts_error(&starts, member_count, 0) {
+            return Err(MatchesError::InvalidFormat(error));
+        }
         let positions = clusters.member_positions.as_ref().ok_or_else(|| {
             MatchesError::InvalidFormat(
                 "canonical_member_order requires member_positions; this file has none".into(),
@@ -160,7 +129,9 @@ impl MatchesData {
     pub fn cluster_member_count_rank(&self) -> Result<Array1<u32>, MatchesError> {
         let clusters = self.clusters_for_order("cluster_member_count_rank")?;
         let starts = row_major_elements(&clusters.cluster_starts);
-        check_cluster_starts(&starts, clusters.member_images.len())?;
+        if let Some(error) = cluster_starts_error(&starts, clusters.member_images.len(), 0) {
+            return Err(MatchesError::InvalidFormat(error));
+        }
         let sizes: Vec<u32> = starts.windows(2).map(|run| run[1] - run[0]).collect();
         let mut order: Vec<u32> = (0..sizes.len() as u32).collect();
         // Stable, so equal counts keep ascending cluster index.

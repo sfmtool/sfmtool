@@ -251,3 +251,40 @@ fn inliers_in_another_order_than_their_candidates_are_accepted() {
     );
     assert_eq!(verify_matches(&path).unwrap(), (true, vec![]));
 }
+
+#[test]
+fn cluster_starts_error_checks_the_offsets_with_an_optional_member_minimum() {
+    use crate::validate::cluster_starts_error;
+
+    // Three clusters of 2, 1 and 0 members over 3 members: an offset array,
+    // which the orders accept and a file does not.
+    let starts = [0, 2, 3, 3];
+    assert_eq!(cluster_starts_error(&starts, 3, 0), None);
+    assert_eq!(
+        cluster_starts_error(&starts, 3, 2).as_deref(),
+        Some("cluster 1 has 1 members; every cluster must have >= 2")
+    );
+    assert_eq!(cluster_starts_error(&[0, 2, 4], 4, 2), None);
+
+    // The three parts of the rule, which hold whatever the minimum is.
+    for minimum in [0, 2] {
+        assert_eq!(
+            cluster_starts_error(&[1, 3, 5], 5, minimum).as_deref(),
+            Some("cluster_starts[0] = 1 != 0")
+        );
+        assert_eq!(
+            cluster_starts_error(&[0, 4, 2, 6], 6, minimum).as_deref(),
+            Some("cluster_starts not non-decreasing at cluster 1: 4 > 2")
+        );
+        assert_eq!(
+            cluster_starts_error(&[0, 2, 4], 5, minimum).as_deref(),
+            Some("cluster_starts final value 4 != member count 5")
+        );
+        // No offsets describe no clusters, so they fit only no members.
+        assert_eq!(cluster_starts_error(&[], 0, minimum), None);
+        assert_eq!(
+            cluster_starts_error(&[], 4, minimum).as_deref(),
+            Some("cluster_starts is empty but the file has 4 members")
+        );
+    }
+}
