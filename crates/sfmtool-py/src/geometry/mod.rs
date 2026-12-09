@@ -18,6 +18,7 @@ pub mod estimate_intrinsics;
 pub mod focal_vote;
 pub mod homography_estimation;
 pub mod point_subset_adjustment;
+pub mod point_subset_adjustment_at_focals;
 pub mod pose_refine;
 pub mod pose_verification;
 pub mod reconstruction_growth;
@@ -58,6 +59,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     baseline_direction::register(m)?;
     reconstruction_growth::register(m)?;
     point_subset_adjustment::register(m)?;
+    point_subset_adjustment_at_focals::register(m)?;
     pose_verification::register(m)?;
     relative_pose::register(m)?;
     resect_images::register(m)?;

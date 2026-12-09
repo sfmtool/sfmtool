@@ -197,7 +197,7 @@ impl From<Cancelled> for PointSubsetAdjustmentError {
 }
 
 /// `Err` unless `len` is `expected`.
-fn check_length(
+pub(super) fn check_length(
     array: &'static str,
     len: usize,
     reference: &'static str,
@@ -215,10 +215,44 @@ fn check_length(
     }
 }
 
+/// `Err` unless `options` are ones the adjustment runs on `camera`: a usable
+/// schedule, a positive inlier bound, and a release the camera's model takes.
+pub(super) fn check_options(
+    camera: &CameraIntrinsics,
+    options: &PointSubsetAdjustmentOptions<'_>,
+) -> Result<(), PointSubsetAdjustmentError> {
+    check_schedule(options.schedule)
+        .map_err(|e| PointSubsetAdjustmentError::Schedule(e.to_string()))?;
+    if options.inlier_px.is_nan() || options.inlier_px <= 0.0 {
+        return Err(PointSubsetAdjustmentError::InlierBound {
+            inlier_px: options.inlier_px,
+        });
+    }
+    let release = options.release;
+    if release.image_focal
+        || release.image_principal_point
+        || release.image_radial_bspline
+        || release.image_rolling_shutter
+    {
+        return Err(PointSubsetAdjustmentError::PerImageRelease);
+    }
+    if release.focal && !focal_is_releasable(&camera.model) {
+        return Err(PointSubsetAdjustmentError::FocalNotReleasable {
+            camera_model: camera.model_name(),
+        });
+    }
+    if release.distortion && !distortion_is_releasable(camera) {
+        return Err(PointSubsetAdjustmentError::DistortionNotReleasable {
+            camera_model: camera.model_name(),
+        });
+    }
+    Ok(())
+}
+
 /// The point subset of the observations `rows` names, as the indexes of the
 /// observations it keeps, ascending. `rows` is ascending.
 #[allow(clippy::too_many_arguments)]
-fn select_rows(
+pub(super) fn select_rows(
     rows: &[usize],
     point_indexes: &[u32],
     image_indexes: &[u32],
@@ -404,31 +438,8 @@ pub fn bundle_adjust_point_subset(
     if let Some(mask) = point_at_infinity {
         check_length("point_at_infinity", mask.len(), "points", n_pt)?;
     }
-    check_schedule(options.schedule)
-        .map_err(|e| PointSubsetAdjustmentError::Schedule(e.to_string()))?;
-    if options.inlier_px.is_nan() || options.inlier_px <= 0.0 {
-        return Err(PointSubsetAdjustmentError::InlierBound {
-            inlier_px: options.inlier_px,
-        });
-    }
+    check_options(camera, options)?;
     let release = options.release;
-    if release.image_focal
-        || release.image_principal_point
-        || release.image_radial_bspline
-        || release.image_rolling_shutter
-    {
-        return Err(PointSubsetAdjustmentError::PerImageRelease);
-    }
-    if release.focal && !focal_is_releasable(&camera.model) {
-        return Err(PointSubsetAdjustmentError::FocalNotReleasable {
-            camera_model: camera.model_name(),
-        });
-    }
-    if release.distortion && !distortion_is_releasable(camera) {
-        return Err(PointSubsetAdjustmentError::DistortionNotReleasable {
-            camera_model: camera.model_name(),
-        });
-    }
     progress.check_cancel()?;
 
     let [select_progress, adjust_progress] = progress.split([0.05, 0.95]);

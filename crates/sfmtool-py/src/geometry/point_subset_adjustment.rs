@@ -13,8 +13,8 @@ use pyo3::types::PyDict;
 
 use sfmtool_core::geometry::bundle_adjust::{BaSchedule, CameraRelease, FreePointPolicy};
 use sfmtool_core::geometry::reconstruction_growth::{
-    bundle_adjust_point_subset as core_bundle_adjust_point_subset, PointSubsetAdjustmentError,
-    PointSubsetAdjustmentOptions,
+    bundle_adjust_point_subset as core_bundle_adjust_point_subset, PointSubsetAdjustment,
+    PointSubsetAdjustmentError, PointSubsetAdjustmentOptions,
 };
 use sfmtool_core::reconstruction::point_subset::DEFAULT_MIN_OBSERVATIONS_PER_IMAGE;
 
@@ -26,7 +26,7 @@ use crate::reconstruction::point_subset::order_and_options;
 
 /// The Python exception for an adjustment that returned no result:
 /// `InterruptedError` for a cancellation, `ValueError` for refused input.
-fn adjustment_err(e: PointSubsetAdjustmentError) -> PyErr {
+pub(crate) fn adjustment_err(e: PointSubsetAdjustmentError) -> PyErr {
     let message = e.to_string();
     match e {
         PointSubsetAdjustmentError::Cancelled => PyInterruptedError::new_err(message),
@@ -268,7 +268,18 @@ pub fn bundle_adjust_point_subset<'py>(
             (out, quats, trans, pts)
         })?;
     let out = out.map_err(adjustment_err)?;
+    adjustment_to_py(py, out, &quats, &trans, &pts)
+}
 
+/// The dict both adjustment bindings return for one adjustment: its camera,
+/// the poses and points it ended with, and its score.
+pub(crate) fn adjustment_to_py<'py>(
+    py: Python<'py>,
+    out: PointSubsetAdjustment,
+    quats: &[UnitQuaternion<f64>],
+    trans: &[Vector3<f64>],
+    pts: &[[f64; 3]],
+) -> PyResult<Bound<'py, PyDict>> {
     let q_rows: Vec<[f64; 4]> = quats
         .iter()
         .map(|q| {
@@ -281,7 +292,7 @@ pub fn bundle_adjust_point_subset<'py>(
     d.set_item("camera", PyCameraIntrinsics { inner: out.camera })?;
     d.set_item("quaternions_wxyz", rows_to_py(py, &q_rows)?)?;
     d.set_item("translations", rows_to_py(py, &t_rows)?)?;
-    d.set_item("points", rows_to_py(py, &pts)?)?;
+    d.set_item("points", rows_to_py(py, pts)?)?;
     d.set_item(
         "point_at_infinity",
         PyArray1::from_vec(py, out.point_at_infinity),
