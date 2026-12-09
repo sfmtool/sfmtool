@@ -419,14 +419,14 @@ pub fn photograph_thumbnail_row(
             // original, decoded whole.
             Ok(None) | Err(_) => {}
         }
+        // The reader refuses an image with a side of 0, which gets the
+        // placeholder below like any other image it cannot read.
         if let Ok(image) = crate::camera::image::ImageU8::read_rgb(path) {
             let (width, height) = (image.width() as usize, image.height() as usize);
-            if width > 0 && height > 0 {
-                return Ok((
-                    thumbnail_from_rgb(image.data(), width, height),
-                    ThumbnailSource::Photograph,
-                ));
-            }
+            return Ok((
+                thumbnail_from_rgb(image.data(), width, height),
+                ThumbnailSource::Photograph,
+            ));
         }
     }
     Ok((grey(), ThumbnailSource::Placeholder))

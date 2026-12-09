@@ -152,7 +152,9 @@ impl ImageU8 {
     /// the pixels line up with the keypoints and with the camera's width and
     /// height. A grey image has its value repeated in the three channels, an
     /// alpha channel is dropped, and a 16-bit image is scaled to 8 bits. The
-    /// file's contents, not its extension, choose the decoder.
+    /// file's contents, not its extension, choose the decoder. An image with
+    /// a side of 0 is refused with the error [`image_dimensions`] gives for
+    /// its header.
     pub fn read_rgb(path: &std::path::Path) -> Result<Self, ::image::ImageError> {
         let rgb = Self::decode(path)?.into_rgb8();
         Ok(Self::new(rgb.width(), rgb.height(), 3, rgb.into_raw())
@@ -163,15 +165,9 @@ impl ImageU8 {
     /// [`read_rgb`](Self::read_rgb) gives for a file holding `bytes`, read by
     /// the same decoders under the same limits.
     pub fn decode_rgb(bytes: &[u8]) -> Result<Self, ::image::ImageError> {
-        let mut reader =
+        let reader =
             ::image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
-        reader.limits(decode_limits());
-        let image = if reader.format() == Some(::image::ImageFormat::Jpeg) {
-            decode_jpeg(reader.into_inner())?
-        } else {
-            reader.decode()?
-        };
-        let rgb = image.into_rgb8();
+        let rgb = decode_with_guessed_format(reader)?.into_rgb8();
         Ok(Self::new(rgb.width(), rgb.height(), 3, rgb.into_raw())
             .expect("the image crate holds one byte per channel of every pixel"))
     }
@@ -197,15 +193,10 @@ impl ImageU8 {
     /// reads a JPEG".
     ///
     /// Every decoder refuses an image whose decoded buffer would exceed
-    /// [`MAX_DECODED_BYTES`].
+    /// [`MAX_DECODED_BYTES`], and an image with a side of 0 is refused with
+    /// the error [`image_dimensions`] gives for its header.
     fn decode(path: &std::path::Path) -> Result<::image::DynamicImage, ::image::ImageError> {
-        let mut reader = ::image::ImageReader::open(path)?.with_guessed_format()?;
-        reader.limits(decode_limits());
-        if reader.format() == Some(::image::ImageFormat::Jpeg) {
-            decode_jpeg(reader.into_inner())
-        } else {
-            reader.decode()
-        }
+        decode_with_guessed_format(::image::ImageReader::open(path)?.with_guessed_format()?)
     }
 
     /// Encode the image to the file at `path`, in the format the path's
@@ -545,7 +536,9 @@ pub fn image_has_alpha(path: &std::path::Path) -> Result<bool, ::image::ImageErr
 /// reads its pixels. The EXIF orientation is not applied.
 ///
 /// A header that gives a side of 0 is refused with
-/// [`ImageError::Decoding`](::image::ImageError::Decoding).
+/// [`ImageError::Decoding`](::image::ImageError::Decoding), and the readers
+/// ([`ImageU8::read_rgb`], [`ImageU8::read_rgba`] and
+/// [`ImageU8::decode_rgb`]) refuse such a file with the same error.
 pub fn image_dimensions(path: &std::path::Path) -> Result<(u32, u32), ::image::ImageError> {
     let reader = ::image::ImageReader::open(path)?.with_guessed_format()?;
     if reader.format() == Some(::image::ImageFormat::Jpeg) {
@@ -554,6 +547,41 @@ pub fn image_dimensions(path: &std::path::Path) -> Result<(u32, u32), ::image::I
     }
     let format = reader.format();
     let (width, height) = reader.into_dimensions()?;
+    refuse_no_pixels(format, width, height)?;
+    Ok((width, height))
+}
+
+/// Decode what `reader` holds, under [`decode_limits`], with the decoder its
+/// guessed format names: [`decode_jpeg`] for a JPEG and the `image` crate for
+/// every other format.
+///
+/// An image with a side of 0 is refused by [`refuse_no_pixels`]. The JPEG
+/// decoders refuse a frame header with one themselves, but some of the
+/// `image` crate's (PNM, farbfeld and Radiance HDR among them) decode it to
+/// an empty buffer.
+fn decode_with_guessed_format<R: std::io::BufRead + std::io::Seek>(
+    mut reader: ::image::ImageReader<R>,
+) -> Result<::image::DynamicImage, ::image::ImageError> {
+    reader.limits(decode_limits());
+    let format = reader.format();
+    let image = if format == Some(::image::ImageFormat::Jpeg) {
+        decode_jpeg(reader.into_inner())?
+    } else {
+        reader.decode()?
+    };
+    refuse_no_pixels(format, image.width(), image.height())?;
+    Ok(image)
+}
+
+/// Refuse an image `width` by `height` with a side of 0, which has no pixels,
+/// with [`ImageError::Decoding`](::image::ImageError::Decoding) naming
+/// `format`: the error [`image_dimensions`] gives for such a header and the
+/// readers give for such a file.
+fn refuse_no_pixels(
+    format: Option<::image::ImageFormat>,
+    width: u32,
+    height: u32,
+) -> Result<(), ::image::ImageError> {
     if width == 0 || height == 0 {
         use ::image::error::{DecodingError, ImageFormatHint};
         return Err(::image::ImageError::Decoding(DecodingError::new(
@@ -561,7 +589,7 @@ pub fn image_dimensions(path: &std::path::Path) -> Result<(u32, u32), ::image::I
             format!("the header gives a {width} x {height} image, which has no pixels"),
         )));
     }
-    Ok((width, height))
+    Ok(())
 }
 
 /// Read a JPEG's header with the `jpeg-decoder` crate, up to its frame header.

@@ -57,7 +57,8 @@ pub fn image_has_alpha(path: PathBuf) -> PyResult<bool> {
 /// a 16-bit image is scaled to 8 bits. The GIL is released while decoding.
 ///
 /// Raises `FileNotFoundError` when the file does not exist and `OSError`
-/// when it cannot be read or decoded; both messages name the path.
+/// when it cannot be read or decoded or its image has a side of 0, as
+/// `image_dimensions` does; both messages name the path.
 #[pyfunction]
 pub fn read_image_rgb<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Bound<'py, PyArray3<u8>>> {
     let image = py.detach(|| ImageU8::read_rgb(&path));

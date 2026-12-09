@@ -576,6 +576,57 @@ fn a_header_that_gives_a_side_of_0_is_refused_by_image_dimensions() {
 }
 
 #[test]
+fn an_image_with_a_side_of_0_is_refused_by_the_readers_and_the_header_read() {
+    // The PNM, farbfeld and Radiance HDR decoders of the `image` crate
+    // decode a header with a side of 0 to an empty buffer. The readers refuse
+    // it with the error `image_dimensions` gives for the header.
+    let farbfeld = |width: u32, height: u32| {
+        let mut bytes = b"farbfeld".to_vec();
+        bytes.extend_from_slice(&width.to_be_bytes());
+        bytes.extend_from_slice(&height.to_be_bytes());
+        bytes
+    };
+    let cases: [(&str, Vec<u8>, &str); 5] = [
+        ("0x1.pgm", b"P5 0 1 255\n".to_vec(), "0 x 1"),
+        ("1x0.pgm", b"P5 1 0 255\n".to_vec(), "1 x 0"),
+        ("0x1.ff", farbfeld(0, 1), "0 x 1"),
+        (
+            "1x0.hdr",
+            b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 0 +X 1\n".to_vec(),
+            "1 x 0",
+        ),
+        (
+            "0x1.hdr",
+            b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 0\n".to_vec(),
+            "0 x 1",
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    for (name, bytes, size) in cases {
+        let path = dir.path().join(name);
+        std::fs::write(&path, &bytes).unwrap();
+        let expected = format!("the header gives a {size} image, which has no pixels");
+        let dimensions = image_dimensions(&path);
+        let rgb = ImageU8::read_rgb(&path).map(|i| (i.width(), i.height()));
+        let rgba = ImageU8::read_rgba(&path).map(|i| (i.width(), i.height()));
+        let in_memory = ImageU8::decode_rgb(&bytes).map(|i| (i.width(), i.height()));
+        for (reader, result) in [
+            ("image_dimensions", dimensions),
+            ("read_rgb", rgb),
+            ("read_rgba", rgba),
+            ("decode_rgb", in_memory),
+        ] {
+            match result {
+                Err(e @ ::image::ImageError::Decoding(_)) => {
+                    assert!(e.to_string().contains(&expected), "{name} {reader}: {e}")
+                }
+                other => panic!("{name} {reader}: {other:?}"),
+            }
+        }
+    }
+}
+
+#[test]
 fn a_failed_write_leaves_no_temporary_file_and_a_good_one_replaces_the_old() {
     let dir = tempfile::tempdir().unwrap();
     // A directory where the file should go: the rename into place fails.
