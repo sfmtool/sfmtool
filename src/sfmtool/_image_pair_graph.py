@@ -1,7 +1,10 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Image pair graph utilities for computing covisibility and frustum intersection pairs."""
+"""Image pair graph utilities for computing covisibility and frustum intersection pairs.
+
+See ``specs/core/analysis/image-pair-graph.md``.
+"""
 
 import numpy as np
 

@@ -4,13 +4,15 @@
 //! SfM Explorer GUI application.
 //!
 //! A viewer for SfM reconstructions with 3D point cloud visualization,
-//! camera frustums, and image browsing capabilities.
+//! camera frustums, and image browsing capabilities. What a user sees and
+//! does in it, and the principles behind that, are in
+//! `specs/gui/user-experience.md`.
 //!
 //! Uses winit + wgpu directly with egui as an embedded UI renderer,
 //! bypassing eframe. Windows DirectManipulation (precision touchpad
 //! gestures) could not be made to work through eframe's event loop
 //! and window management layers, but works when we own the event loop
-//! and window creation directly.
+//! and window creation directly (`specs/gui/windows-precision-touchpad.md`).
 
 // specs/STANDARDS.md § "Viewer items are no more visible than their users
 // need": an item reachable only inside the crate is `pub(crate)` or narrower,

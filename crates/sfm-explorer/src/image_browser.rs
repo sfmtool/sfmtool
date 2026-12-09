@@ -15,6 +15,9 @@
 //! Each thumbnail is labelled with its image's name less the start every name
 //! shares ([`label`]), and hovering one names the image in full: its name, the
 //! path it is read from, its index and its camera.
+//!
+//! The strip also plays the images in sequence, like video
+//! (`specs/gui/image-animation.md`).
 
 use std::collections::HashMap;
 

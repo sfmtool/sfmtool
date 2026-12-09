@@ -10,7 +10,8 @@
 //! camera model instead of scanned over candidate focals. Inputs are unit rays
 //! (e.g. from ``CameraIntrinsics.pixel_to_ray_batch``), so a field of view past
 //! 180° is ordinary input: rays with a non-positive ``z`` participate like any
-//! others, and residual bounds are angles.
+//! others, and residual bounds are angles. See
+//! `specs/core/geometry/relative-pose.md`.
 
 use numpy::{PyArray1, PyArray2, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::prelude::*;

@@ -5,7 +5,8 @@
 //!
 //! This module provides precision touchpad gesture support on Windows by using
 //! the DirectManipulation API, the same approach used by Blender for smooth,
-//! hardware-accelerated gesture recognition with inertia support.
+//! hardware-accelerated gesture recognition with inertia support. See
+//! `specs/gui/windows-precision-touchpad.md`.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};

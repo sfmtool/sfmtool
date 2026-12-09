@@ -1,7 +1,10 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Find and group corresponding 3D points across multiple reconstructions."""
+"""Find and group corresponding 3D points across multiple reconstructions.
+
+See ``specs/core/reconstruction/point-correspondence.md``.
+"""
 
 import click
 import numpy as np

@@ -6,7 +6,9 @@
 //! Finds corresponding 3D points between two reconstructions by analyzing
 //! shared feature observations across images: by feature index with
 //! [`find_point_correspondences`], or by keypoint position with
-//! [`find_point_correspondences_by_coordinate`].
+//! [`find_point_correspondences_by_coordinate`]. [`merge_points_and_tracks`]
+//! merges the corresponding points of several reconstructions into one. See
+//! `specs/core/reconstruction/point-correspondence.md`.
 
 use std::collections::{HashMap, HashSet};
 

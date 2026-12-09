@@ -7,7 +7,8 @@ docked panels, and edits a reconstruction and saves it back to disk. This
 spec sets the design principles that experience is built on and summarizes what
 a user sees and does: the controls, overlays and panel layout. It is the
 starting point for the other viewer specs, which it links for the details of
-each part.
+each part. The viewer is the `sfm-explorer` crate, whose root is
+[lib.rs](../../crates/sfm-explorer/src/lib.rs).
 
 ## Vision
 

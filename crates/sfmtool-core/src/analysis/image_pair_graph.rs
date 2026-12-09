@@ -7,6 +7,8 @@
 //! matched based on either:
 //! 1. Covisibility - images that share 3D points in the reconstruction
 //! 2. Frustum intersection - images whose view frustums overlap in 3D space
+//!
+//! See `specs/core/analysis/image-pair-graph.md`.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;

@@ -9,6 +9,12 @@
 //! functions in [`remap`](super::remap) read and write them, and the patch,
 //! spherical-tile, bench and photograph-cache code hold them.
 //! [`area_resize`] is sfmtool's area-average resampler.
+//!
+//! [`ImageU8::read_rgb`], [`ImageU8::read_rgba`] and [`ImageU8::write`] are
+//! sfmtool's one image reader and writer, for Rust and Python alike. Their
+//! rules (orientation, bit depth, alpha, formats, JPEG quality), which decoder
+//! reads a JPEG and why, and the code that reads and writes through them are
+//! in `specs/core/camera/reading-and-writing-images.md`.
 
 pub mod area_resize;
 pub mod hdr_to_srgb;
@@ -631,14 +637,10 @@ fn decode_jpeg<R: std::io::Read>(reader: R) -> Result<::image::DynamicImage, ::i
 
 /// The largest decoded buffer [`ImageU8::read_rgb`] and
 /// [`ImageU8::read_rgba`] allow a file's decoder, 4 GiB, in place of the
-/// `image` crate's default of 512 MiB.
-///
-/// A 200-megapixel phone photograph (16320 x 12240) decodes to 571 MiB of
-/// RGB, more than that default, and the same photograph as 16-bit RGBA to
-/// 1.5 GiB. 4 GiB holds those and an 8-bit RGB image of up to 1.4
-/// gigapixels, and still refuses a header that names a larger image, such as
-/// the largest frame a JPEG can name (65535 x 65535, 12 GiB as RGB), before
-/// the buffer is allocated.
+/// `image` crate's default of 512 MiB, which a 200-megapixel photograph
+/// exceeds. A header naming a larger image is refused before the buffer is
+/// allocated. Why 4 GiB is in `specs/core/camera/reading-and-writing-images.md`
+/// § "Rules", "Formats, reading".
 const MAX_DECODED_BYTES: u64 = 4 << 30;
 
 /// The `image` crate's limits with its allocation limit set to
