@@ -101,7 +101,8 @@ class FillSurfaceGapsTransform:
             out, report = fill_surface_gaps(
                 recon, images, **self.options, progress=Progress(on_event=on_event)
             )
-        except ValueError as e:
+        except (ValueError, OverflowError) as e:
+            # OverflowError is a count too large for the binding's integer.
             raise ValueError(f"--fill-surface-gaps: {e}") from e
         finally:
             echo.stop()

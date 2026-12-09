@@ -372,6 +372,21 @@ def test_a_setting_the_operation_refuses_fails_with_its_message(workspace):
     assert not (workspace / "refused.json").exists()
 
 
+@pytest.mark.parametrize(
+    "setting", ["max_fits=5000000000", "min_views=99999999999999999999999"]
+)
+def test_a_count_too_large_for_the_binding_fails_with_the_options_name(
+    workspace, setting
+):
+    result = _xform(
+        workspace, "surfaced.sfmr", "too_large.sfmr", "--fill-surface-gaps", setting
+    )
+    assert result.exit_code == 1
+    assert "Error: --fill-surface-gaps: " in result.output
+    assert "find sites" not in result.output
+    assert not (workspace / "too_large.sfmr").exists()
+
+
 def test_a_bad_key_is_refused_before_loading(workspace):
     result = _xform(
         workspace, "surfaced.sfmr", "bad_key.sfmr", "--fill-surface-gaps", "sigma=1"

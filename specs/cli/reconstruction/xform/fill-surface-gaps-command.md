@@ -57,6 +57,9 @@ after `--fill-surface-gaps:`, and the command writes nothing:
 Error: --fill-surface-gaps: max_separation is 1, and it must be min_separation or more
 ```
 
+A `min_views` or `max_fits` too large for the binding's integer fails at the
+same point, with the conversion's message after the same prefix.
+
 A `report` path is the text up to the next comma, so a path that contains a
 comma cannot be given.
 
@@ -237,7 +240,8 @@ after the points before it, the second filling no gap the first filled and
 having a fill-in of the first among its sites' neighbours; that each pass
 prints its stages and then the summary its report gives; the report file's
 shape; that a setting reaches the run; that a reconstruction without patch
-surfaces, a setting the operation refuses and a `sift_files` reconstruction
+surfaces, a setting the operation refuses, a count too large for the binding
+and a `sift_files` reconstruction
 are each refused with nothing written; and that an interrupt during a stage
 ends the command with nothing written and the count's thread stopped.
 [tests/test_progress.py](../../../../tests/test_progress.py) checks the count
