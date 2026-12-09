@@ -72,7 +72,10 @@ pub fn read_camrig(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
 ///         quaternions.
 ///     translations_xyz: `(S, 3)` float64 array of `sensor_from_rig`
 ///         translations.
-///     rig_attributes: Optional free-form `rig_type`-specific dict.
+///     rig_attributes: Optional `rig_type`-specific dict. A
+///         `"spherical_tiles"` rig must carry `centre`,
+///         `measured_max_nn_angle`, `measured_max_coverage_angle` and
+///         `atlas_cols`.
 ///     zstd_level: zstd compression level (default 3).
 #[pyfunction]
 #[pyo3(signature = (

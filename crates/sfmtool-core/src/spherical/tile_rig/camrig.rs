@@ -22,6 +22,7 @@ use nalgebra::{Matrix3, Quaternion, Rotation3, UnitQuaternion};
 use ndarray::Array2;
 use sfmtool_camrig_format::{
     CamRigCamera, CamRigContentHash, CamRigData, CamRigError, CamRigMetadata,
+    SphericalTilesAttributes, SPHERICAL_TILES_RIG_TYPE,
 };
 use sfmtool_sfmr_format::SfmrCamera;
 
@@ -40,12 +41,11 @@ pub enum CamRigConversionError {
     /// The `.camrig` data has a `rig_type` other than `"spherical_tiles"`.
     NotSphericalTiles(String),
     /// The `.camrig` data is structurally inconsistent with a
-    /// `spherical_tiles` rig (failed [`CamRigData::validate`], or violates a
+    /// `spherical_tiles` rig (failed [`CamRigData::validate`], which also
+    /// refuses missing or mistyped `rig_attributes` keys, or violates a
     /// rig-specific invariant: not a single shared camera, not co-centric, or
     /// a shared camera that is not a square centred pinhole tile camera).
     Invalid(String),
-    /// A required `rig_attributes` field is missing or has the wrong type.
-    BadAttribute(String),
     /// Reconstructing the rig from its parts failed.
     Rig(SphericalTileRigError),
     /// Reading or writing the `.camrig` file failed.
@@ -59,7 +59,6 @@ impl std::fmt::Display for CamRigConversionError {
                 write!(f, "rig_type is {t:?}, expected \"spherical_tiles\"")
             }
             Self::Invalid(m) => write!(f, "invalid spherical_tiles .camrig data: {m}"),
-            Self::BadAttribute(m) => write!(f, "bad rig_attributes: {m}"),
             Self::Rig(e) => write!(f, "{e}"),
             Self::File(e) => write!(f, "{e}"),
         }
@@ -126,7 +125,7 @@ impl SphericalTileRig {
                 name: name.to_string(),
                 sensor_count: n as u32,
                 camera_count: 1,
-                rig_type: "spherical_tiles".to_string(),
+                rig_type: SPHERICAL_TILES_RIG_TYPE.to_string(),
                 rig_attributes,
             },
             content_hash: CamRigContentHash::default(),
@@ -152,7 +151,7 @@ impl SphericalTileRig {
     /// camera that is not a square centred pinhole — rather than silently
     /// dropping the divergent values.
     pub fn from_camrig(data: &CamRigData) -> Result<Self, CamRigConversionError> {
-        if data.metadata.rig_type != "spherical_tiles" {
+        if data.metadata.rig_type != SPHERICAL_TILES_RIG_TYPE {
             return Err(CamRigConversionError::NotSphericalTiles(
                 data.metadata.rig_type.clone(),
             ));
@@ -192,11 +191,14 @@ impl SphericalTileRig {
         // rig_attributes copies.
         let (patch_size, half_fov_rad) = tile_params_from_camera(&data.cameras[0])?;
 
-        let attrs = &data.metadata.rig_attributes;
-        let centre = attr_vec3(attrs, "centre")?;
-        let measured_max_nn_angle = attr_f64(attrs, "measured_max_nn_angle")?;
-        let measured_max_coverage_angle = attr_f64(attrs, "measured_max_coverage_angle")?;
-        let atlas_cols = attr_u32(attrs, "atlas_cols")?;
+        // `validate` above has already refused missing or mistyped keys.
+        let SphericalTilesAttributes {
+            centre,
+            measured_max_nn_angle,
+            measured_max_coverage_angle,
+            atlas_cols,
+        } = SphericalTilesAttributes::from_rig_attributes(&data.metadata.rig_attributes)
+            .map_err(|e| CamRigConversionError::Invalid(e.to_string()))?;
 
         let n = data.quaternions_wxyz.nrows();
         let mut directions = Vec::with_capacity(n);
@@ -347,45 +349,6 @@ fn world_from_tile_parts(wxyz: &[f64; 4]) -> ([f64; 3], [f64; 6]) {
             e_right[0], e_right[1], e_right[2], e_up[0], e_up[1], e_up[2],
         ],
     )
-}
-
-fn attr_f64(attrs: &serde_json::Value, key: &str) -> Result<f64, CamRigConversionError> {
-    attrs
-        .get(key)
-        .and_then(serde_json::Value::as_f64)
-        .ok_or_else(|| {
-            CamRigConversionError::BadAttribute(format!("missing or non-numeric {key:?}"))
-        })
-}
-
-fn attr_u32(attrs: &serde_json::Value, key: &str) -> Result<u32, CamRigConversionError> {
-    attrs
-        .get(key)
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|v| u32::try_from(v).ok())
-        .ok_or_else(|| {
-            CamRigConversionError::BadAttribute(format!("missing or out-of-range {key:?}"))
-        })
-}
-
-fn attr_vec3(attrs: &serde_json::Value, key: &str) -> Result<[f64; 3], CamRigConversionError> {
-    let arr = attrs
-        .get(key)
-        .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| CamRigConversionError::BadAttribute(format!("missing array {key:?}")))?;
-    if arr.len() != 3 {
-        return Err(CamRigConversionError::BadAttribute(format!(
-            "{key:?} must have 3 elements, got {}",
-            arr.len()
-        )));
-    }
-    let mut out = [0.0; 3];
-    for (i, e) in arr.iter().enumerate() {
-        out[i] = e.as_f64().ok_or_else(|| {
-            CamRigConversionError::BadAttribute(format!("{key:?}[{i}] is non-numeric"))
-        })?;
-    }
-    Ok(out)
 }
 
 #[cfg(test)]

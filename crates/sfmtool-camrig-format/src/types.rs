@@ -103,8 +103,95 @@ pub struct CamRigMetadata {
     /// Hint describing how the rig was generated, e.g. `"generic"`,
     /// `"spherical_tiles"`, `"cubemap"`, `"fisheye_360"`, `"stereo_pair"`.
     pub rig_type: String,
-    /// Free-form, `rig_type`-specific attributes. Not load-bearing.
+    /// `rig_type`-specific attributes. The sensor and camera tables describe
+    /// the rig without them; a `spherical_tiles` rig carries the keys
+    /// [`SphericalTilesAttributes`] reads.
     pub rig_attributes: serde_json::Value,
+}
+
+/// The `rig_type` of a spherical tile rig, whose `rig_attributes` carry the
+/// keys [`SphericalTilesAttributes`] reads.
+pub const SPHERICAL_TILES_RIG_TYPE: &str = "spherical_tiles";
+
+/// The four `rig_attributes` keys a `spherical_tiles` rig carries
+/// (`specs/formats/camrig-file-format.md` § "`spherical_tiles` rigs").
+///
+/// Every number is finite, since a JSON number cannot be anything else.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SphericalTilesAttributes {
+    /// The rig's optical centre in the world frame the rig is used in.
+    pub centre: [f64; 3],
+    /// The largest angle, in radians, from a tile's look direction to the
+    /// nearest other tile's.
+    pub measured_max_nn_angle: f64,
+    /// The largest angle, in radians, from any direction on the sphere to the
+    /// nearest tile look direction.
+    pub measured_max_coverage_angle: f64,
+    /// The number of tile columns in the atlas, at least 1.
+    pub atlas_cols: u32,
+}
+
+impl SphericalTilesAttributes {
+    /// Read the four keys from a `spherical_tiles` rig's `rig_attributes`,
+    /// refusing a missing key or one of the wrong type with an
+    /// [`CamRigError::InvalidFormat`] that names it. Other keys are ignored.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use sfmtool_camrig_format::SphericalTilesAttributes;
+    /// let attrs = serde_json::json!({
+    ///     "centre": [0.0, 0.0, 0.0],
+    ///     "measured_max_nn_angle": 0.2,
+    ///     "measured_max_coverage_angle": 0.15,
+    ///     "atlas_cols": 9,
+    /// });
+    /// let parsed = SphericalTilesAttributes::from_rig_attributes(&attrs)?;
+    /// assert_eq!(parsed.atlas_cols, 9);
+    /// # Ok::<(), sfmtool_camrig_format::CamRigError>(())
+    /// ```
+    pub fn from_rig_attributes(attrs: &serde_json::Value) -> Result<Self, CamRigError> {
+        let bad = |key: &str, what: &str| {
+            CamRigError::InvalidFormat(format!("spherical_tiles rig_attributes key {key:?} {what}"))
+        };
+        let number = |key: &str| {
+            attrs
+                .get(key)
+                .ok_or_else(|| bad(key, "is missing"))?
+                .as_f64()
+                .ok_or_else(|| bad(key, "is not a number"))
+        };
+
+        let centre_values = attrs
+            .get("centre")
+            .ok_or_else(|| bad("centre", "is missing"))?
+            .as_array()
+            .filter(|a| a.len() == 3)
+            .ok_or_else(|| bad("centre", "is not an array of 3 numbers"))?;
+        let mut centre = [0.0; 3];
+        for (out, value) in centre.iter_mut().zip(centre_values) {
+            *out = value
+                .as_f64()
+                .ok_or_else(|| bad("centre", "is not an array of 3 numbers"))?;
+        }
+
+        let measured_max_nn_angle = number("measured_max_nn_angle")?;
+        let measured_max_coverage_angle = number("measured_max_coverage_angle")?;
+        let atlas_cols = attrs
+            .get("atlas_cols")
+            .ok_or_else(|| bad("atlas_cols", "is missing"))?
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|&v| v >= 1)
+            .ok_or_else(|| bad("atlas_cols", "is not an integer from 1 to 2^32 - 1"))?;
+
+        Ok(Self {
+            centre,
+            measured_max_nn_angle,
+            measured_max_coverage_angle,
+            atlas_cols,
+        })
+    }
 }
 
 /// Content integrity hashes from `content_hash.json.zst`.
@@ -162,7 +249,9 @@ impl CamRigData {
     /// Run on both write and read: a file whose content hashes are valid but
     /// whose tables are inconsistent — an out-of-range camera index, a
     /// non-unit quaternion, a count that disagrees with a table length —
-    /// must be rejected before a downstream consumer can panic on it.
+    /// must be rejected before a downstream consumer can panic on it. A
+    /// `spherical_tiles` rig must also carry the `rig_attributes` keys
+    /// [`SphericalTilesAttributes`] reads.
     pub fn validate(&self) -> Result<(), CamRigError> {
         let m = &self.metadata;
         let s = self.camera_indexes.len();
@@ -262,6 +351,9 @@ impl CamRigData {
                     "sensor {i} quaternion is not unit length (norm {norm})"
                 )));
             }
+        }
+        if m.rig_type == SPHERICAL_TILES_RIG_TYPE {
+            SphericalTilesAttributes::from_rig_attributes(&m.rig_attributes)?;
         }
 
         Ok(())
