@@ -24,6 +24,8 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `drop_patch_surfaces`, `select_point_subset`, `filter_observations_by_mask`,
 `save` and `find_image_file_hashes`,
 `sfmtool.reconstruction.select_point_subset_of_tracks`,
+`sfmtool.geometry.grow_reconstruction`
+([core/geometry/reconstruction-growth.md](core/geometry/reconstruction-growth.md)),
 `NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal`,
 `pairwise_flow_normal` and `masked_plane_normal`,
 `sfmtool.matching.refine_cluster_patches`, and `PatchCloud`'s

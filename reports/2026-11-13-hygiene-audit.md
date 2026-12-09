@@ -427,6 +427,8 @@ Each finding here comes from a kept hit of a mechanical check, confirmed by read
 
 > _Status (2026-12-06): **Superseded** for the binding half — `ProgressCounter` and `py_progress.rs` are removed; a binding takes a `sfmtool.progress.Progress` through `progress::run` instead ([Long-running functions take a Progress](../specs/STANDARDS.md#long-running-functions-take-a-progress)). The core and format-crate half is not changed by that, branch `progress-final-step`._
 
+> _Status (2026-12-08): **Partially done** — `grow_reconstruction` takes a `&Progress`, reports its registration phase, the count of posed images and a phase per adjustment, passes the phase to each bundle adjustment and returns `GrowError::Cancelled` when cancelled; its binding takes `progress`. `rotation_init` and the other functions the finding lists are unchanged, branch `growth-primitives`._
+
 **Merge the progress-variant pairs the check-11 suffixes miss**
 - Location (check 11): `kdforest/persistent.rs:619/638` (`self_join_with_distances` / `self_join_with_distances_progress`); the patch pairs are in "Let Python cancel the patch kernels" below.
 - Problem: the named suffixes (`_with_progress`, `_without_progress`, `_no_progress`, `_silent`, `Option<&Progress`, `verbose: bool`, `show_progress`) count 0 in library code, and `_quiet` 2 (the viewer's `show_quiet`, a false positive). The pairs use `_progress` and `_reporting`, which the list does not catch. [One interface, no progress variants](../specs/STANDARDS.md#one-interface-no-progress-variants).
