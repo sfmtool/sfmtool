@@ -33,8 +33,9 @@ sfm ws mipmaps PATHS... [--check | --prune]
 | (none) | Make the mipmap of each out-of-core photograph among the images under `PATHS` whose mip level files are missing or stale. |
 | `--check` | Write nothing. Report the out-of-core photographs among the images under `PATHS` whose mipmaps are missing or stale, and the files `--prune` would delete; exit with status 1 when there is any. |
 | `--prune` | Delete the orphan files of the part of each workspace's mipmap directory that mirrors `PATHS` ([Orphans](#orphans)), and make no mipmap. |
-`--check` and `--prune` together are a usage error. `PATHS` is required: a prune deletes
-files, so it searches only where it is told to.
+
+`--check` and `--prune` together are a usage error. `PATHS` is required: a
+prune deletes files, so it searches only where it is told to.
 
 ## Which photographs
 
@@ -50,9 +51,10 @@ nested workspace's own mipmap directory.
 
 Each photograph's header and its workspace's `mipmap_options` are read
 first, and a photograph in core is read no further: one outside every
-workspace, or with no side over 1536 px. A photograph with a side over 65535 px, one whose file cannot be
-read, and every photograph of a workspace whose `mipmap_options` is invalid
-is a failure, named in a warning; it does not stop the others.
+workspace, or with no side over 1536 px. A photograph with a side over 65535
+px, one whose file cannot be read, and every photograph of a workspace whose
+`mipmap_options` is invalid is a failure, named in a warning; it does not stop
+the others.
 
 ## Making the mipmaps
 
@@ -286,8 +288,8 @@ temporary file) beside current files, a stopped build's current finer files,
 a new temporary file, files whose names are not a mip level file's, and a file
 named like one outside the mipmap directory; a prune deletes exactly the
 orphans and a dry run deletes nothing. Further tests: in a workspace without
-the object the files at quality 90 are orphans and those at 95 kept; a path searches only its mirror, a
-directory's and a deleted photograph's; a path in no workspace; an invalid
+the object the files at quality 90 are orphans and those at 95 kept; a path
+searches only its mirror, a directory's and a deleted photograph's; a path in no workspace; an invalid
 object searches nothing; a nested workspace's files; a junction (Windows) or
 symbolic link (elsewhere) in a mipmap directory, or a mipmap directory that is
 one, is not entered and what it leads to stays; a symbolic link to a file is

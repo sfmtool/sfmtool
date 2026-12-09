@@ -262,8 +262,9 @@ impl From<Cancelled> for BuildSiftFilesError {
 /// decode, which equals OpenCV's for any photograph at least
 /// [`THUMBNAIL_SIZE`] on each side.
 ///
-/// In a workspace, each image it decodes that is out of core and whose mipmap is not current gets its
-/// mipmap made from that decode ([`build_mipmaps`]), before the extraction.
+/// In a workspace, each image it decodes that is out of core and whose
+/// mipmap is not current gets its mipmap made from that decode
+/// ([`build_mipmaps`]), before the extraction.
 /// A mipmap that cannot be made is a warning through `progress` naming the
 /// image, and the `.sift` file is still written.
 ///

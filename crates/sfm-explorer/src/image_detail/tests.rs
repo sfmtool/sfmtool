@@ -4932,9 +4932,9 @@ fn a_photograph_without_a_mipmap_draws_a_spinner_until_build_mipmaps_has_made_it
 }
 
 /// A 1920 x 1080 grey PNG with no mipmap, in a temporary workspace, out of
-/// core since a side is over 1536 px: with the cache's 512 px tiles its mipmap stores levels 1 and 2, level 2,
-/// 480 x 270, the coarsest, so a build publishes one tile of each of levels
-/// 2 to 10.
+/// core since a side is over 1536 px: with the cache's 512 px tiles its
+/// mipmap stores levels 1 and 2, level 2, 480 x 270, the coarsest, so a
+/// build publishes one tile of each of levels 2 to 10.
 fn large_out_of_core_photo() -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(

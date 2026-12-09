@@ -491,7 +491,8 @@ fn a_reading_that_is_not_finite_fails_naming_the_image_and_the_conversion() {
 
 /// A temporary workspace whose file holds `mipmap_options` (none when it is
 /// `None`), with a 1600 x 64 photograph, over the 1536 px threshold, and a
-/// 60 x 40 one under `images/`, JPEGs without restart markers. Returns the directory and the two paths.
+/// 60 x 40 one under `images/`, JPEGs without restart markers. Returns the
+/// directory and the two paths.
 fn mipmap_workspace(mipmap_options: Option<&str>) -> (tempfile::TempDir, [PathBuf; 2]) {
     use crate::camera::mipmap::test_support::{encode_jpeg, synthetic_rgb, JpegOptions};
     let dir = tempfile::tempdir().unwrap();

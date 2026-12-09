@@ -164,8 +164,9 @@ impl LevelSource {
 
 /// What [`PhotographCache::check_files`] found for a photograph.
 pub(super) enum Checked {
-    /// Read in core: outside every workspace, under the threshold, too thin to store a reduced level, or with a header that
-    /// cannot be read (whose decode then reports it).
+    /// Read in core: outside every workspace, under the threshold, too thin
+    /// to store a reduced level, or with a header that cannot be read (whose
+    /// decode then reports it).
     InCore,
     /// Out of core, and its coarsest mip level file missing or stale, or a
     /// file of its mipmap found not current by a read ([`Stale`]).

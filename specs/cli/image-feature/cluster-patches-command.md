@@ -139,8 +139,9 @@ consumer reads the cells.
    photographs, which are in core in every workspace.
    For photographs over the threshold the budget alone does not bound the
    cost, which is why they are out of core: on 8 photographs of 16320 x
-   12240 with the 24,805 clusters among them, the refinement in core decoded each photograph once in 5.3 s under
-   the default budget of 15.9 GiB, 65 times in 36 s under 3.3 GiB and 408
+   12240 with the 24,805 clusters among them, the refinement in core
+   decoded each photograph once in 5.3 s under the default budget of
+   15.9 GiB, 65 times in 36 s under 3.3 GiB and 408
    times in 188 s under 0.9 GiB, its peak working set about 9 GB at every
    budget, since the build budget, not the cache's, bounds the decodes in
    progress; from current mipmaps it decoded none, in 4.4 s and 2.3 GB under

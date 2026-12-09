@@ -30,8 +30,8 @@ pub(crate) fn mipmap_options() -> MipmapOptions {
 }
 
 /// A temporary workspace holding `n` 1600 x 200 PNGs, `0.png` on, each out
-/// of core since its long side is over 1536 px, none of which has a mipmap. A PNG is not region-readable, so a mipmap of
-/// one has a `-mip0`.
+/// of core since its long side is over 1536 px, none of which has a mipmap.
+/// A PNG is not region-readable, so a mipmap of one has a `-mip0`.
 pub(crate) fn out_of_core_workspace(n: usize) -> (tempfile::TempDir, Vec<PathBuf>) {
     let dir = tempfile::tempdir().unwrap();
     write_out_of_core_workspace_file(dir.path());

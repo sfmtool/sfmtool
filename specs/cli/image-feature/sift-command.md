@@ -139,12 +139,12 @@ New mipmaps: 2 / 2 out-of-core image(s)
 
 the first number the mipmaps made, the second the out-of-core photographs
 extracted whose mipmaps are now current, made or found so. A photograph whose
-mipmap could not be made, such as
-every photograph of a workspace whose `mipmap_options` is invalid, is a line
-`Warning: no mipmap was made: <why>` on standard error, naming it, and its
-`.sift` file is still written. For an image in core, and for every image
-outside every workspace, the header is read and nothing is written; when no
-image is out of core, nothing is printed. Images skipped as up to date are not looked at. The same happens
+mipmap could not be made, such as every photograph of a workspace whose
+`mipmap_options` is invalid, is a line `Warning: no mipmap was made: <why>`
+on standard error, naming it, and its `.sift` file is still written. For an
+image in core, and for every image outside every workspace, the header is
+read and nothing is written; when no image is out of core, nothing is
+printed. Images skipped as up to date are not looked at. The same happens
 where `sfm solve`, `sfm match`, `sfm to-colmap-db` and, for the `colmap` and
 `opencv` tools, `sfm pick-images` extract missing features, since they extract
 through `image_files_to_sift_files`.
