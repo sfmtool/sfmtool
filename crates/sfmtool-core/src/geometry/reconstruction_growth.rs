@@ -8,8 +8,12 @@
 //! [`bundle_adjust_point_subset_at_focals`], which runs the last of them from
 //! the same poses at several focal lengths), which a
 //! caller writing its own growth loop calls directly. See
-//! `specs/core/geometry/reconstruction-growth.md`; the standalone batch
-//! registration primitive lives in [`super::batch_resection`].
+//! `specs/core/geometry/reconstruction-growth.md` for how they fit together,
+//! `specs/core/geometry/grow-reconstruction.md` for [`grow_reconstruction`],
+//! `specs/core/geometry/growth-steps.md` for the steps and
+//! `specs/core/geometry/point-subset-adjustment.md` for the adjustment step;
+//! the standalone batch registration primitive lives in
+//! [`super::batch_resection`].
 //!
 //! [`grow_reconstruction`] registers the un-posed images of a cluster-track
 //! set against a seeded reconstruction: repeatedly pose the un-posed image
@@ -589,7 +593,7 @@ fn build_result(
 
 /// Grow a seeded reconstruction to full registration by next-best-view
 /// resection, incremental triangulation, and bounded staged adjustments. See
-/// `specs/core/geometry/reconstruction-growth.md` and the module docs for the
+/// `specs/core/geometry/grow-reconstruction.md` and the module docs for the
 /// mechanism.
 ///
 /// `cluster_indexes` must be nondecreasing (each distinct cluster is a

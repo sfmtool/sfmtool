@@ -5,7 +5,9 @@
 //! registration (``sfmtool._sfmtool.geometry.grow_reconstruction``,
 //! ``count_observations_of_finite_points``, ``gather_image_correspondences``,
 //! ``pose_inlier_fraction``, ``triangulate_unplaced_points`` and
-//! ``resect_images_batch``; see ``specs/core/geometry/reconstruction-growth.md``).
+//! ``resect_images_batch``; see ``specs/core/geometry/reconstruction-growth.md``
+//! and the specs it links: ``grow-reconstruction.md``, ``growth-steps.md`` and
+//! ``batch-resection.md``).
 
 use nalgebra::{Quaternion, UnitQuaternion, Vector3};
 use numpy::{PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
@@ -94,7 +96,7 @@ pub(crate) fn read_observations(
 }
 
 /// Grow a seeded reconstruction to full registration
-/// (see ``specs/core/geometry/reconstruction-growth.md``).
+/// (see ``specs/core/geometry/grow-reconstruction.md``).
 ///
 /// Registers the un-posed images of a cluster-track set against the seed
 /// poses: next-best-view resection (RANSAC P3P polished by trimmed pose-only
@@ -238,7 +240,7 @@ pub fn grow_reconstruction<'py>(
 }
 
 /// Pose-only resection of many images against fixed structure
-/// (see ``specs/core/geometry/reconstruction-growth.md``).
+/// (see ``specs/core/geometry/batch-resection.md``).
 ///
 /// Each requested image is registered independently — no adjustment, no
 /// cross-image coupling — and the images run in parallel. Per image: gather
@@ -380,7 +382,7 @@ pub fn resect_images_batch<'py>(
 }
 
 /// Count, for each image, its observations of finite points
-/// (see ``specs/core/geometry/reconstruction-growth.md`` § "Steps").
+/// (see ``specs/core/geometry/growth-steps.md``).
 ///
 /// An observation is counted when its point's ``points`` row is placed (its
 /// first coordinate is finite, neither NaN nor infinite) and
@@ -442,7 +444,7 @@ pub fn count_observations_of_finite_points<'py>(
 
 /// Gather one image's 2D-3D correspondences: its observations of finite
 /// points, each with its pixel and its point's position
-/// (see ``specs/core/geometry/reconstruction-growth.md`` § "Steps").
+/// (see ``specs/core/geometry/growth-steps.md``).
 ///
 /// The ``uv`` and ``points`` it returns are what ``resect_pose`` and
 /// ``pose_inlier_fraction`` take.
@@ -501,7 +503,7 @@ pub fn gather_image_correspondences<'py>(
 
 /// The fraction of 2D-3D correspondences that reproject within
 /// ``threshold_px`` of their observed pixel under one world-to-camera pose
-/// (see ``specs/core/geometry/reconstruction-growth.md`` § "Steps").
+/// (see ``specs/core/geometry/growth-steps.md``).
 ///
 /// A correspondence whose point is not finite, is behind the camera or is
 /// outside the camera model's domain is counted and is not an inlier. At
@@ -548,7 +550,7 @@ pub fn pose_inlier_fraction(
 
 /// Triangulate the unplaced points that have two or more observations in
 /// posed images, leaving every placed row as it is
-/// (see ``specs/core/geometry/reconstruction-growth.md`` § "Steps").
+/// (see ``specs/core/geometry/growth-steps.md``).
 ///
 /// An unplaced point (a ``points`` row whose first coordinate is not finite:
 /// NaN or infinite) is given the least-squares point of the rays of its

@@ -3,7 +3,7 @@
 
 //! Binding for the adjustment step of a growth loop
 //! (``sfmtool._sfmtool.geometry.bundle_adjust_point_subset``; see
-//! ``specs/core/geometry/reconstruction-growth.md`` § "The adjustment step").
+//! ``specs/core/geometry/point-subset-adjustment.md``).
 
 use nalgebra::{Quaternion, UnitQuaternion, Vector3};
 use numpy::{PyArray1, PyReadonlyArray1, PyReadonlyArray2};
@@ -36,8 +36,7 @@ pub(crate) fn adjustment_err(e: PointSubsetAdjustmentError) -> PyErr {
 
 /// Choose a bundle adjustment's observations as a point subset, adjust the
 /// poses, the points and the released camera parameters over them, and count
-/// the inliers (see ``specs/core/geometry/reconstruction-growth.md`` § "The
-/// adjustment step").
+/// the inliers (see ``specs/core/geometry/point-subset-adjustment.md``).
 ///
 /// The adjustment is given the point subset
 /// (``sfmtool.reconstruction.select_point_subset_of_tracks``) of the

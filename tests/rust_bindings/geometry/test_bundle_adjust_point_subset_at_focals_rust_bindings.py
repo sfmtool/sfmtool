@@ -3,7 +3,7 @@
 
 """The adjustment step at several focal lengths
 (``sfmtool.geometry.bundle_adjust_point_subset_at_focals``; see
-``specs/core/geometry/reconstruction-growth.md`` § "The adjustment step at
+``specs/core/geometry/point-subset-adjustment.md`` § "The adjustment step at
 several focals").
 
 The binding is compared, bit for bit, with the lines it replaces in a solver
