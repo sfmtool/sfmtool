@@ -10,6 +10,7 @@ mod cells;
 mod clusters_write;
 mod image_names;
 mod layout;
+mod member_order;
 mod validation;
 mod workspace;
 

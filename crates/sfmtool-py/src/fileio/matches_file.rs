@@ -455,6 +455,48 @@ impl PyMatchesFile {
             .unbind())
     }
 
+    /// `(M,)` int64 permutation that puts every cluster's members in the
+    /// canonical member order: index a member-parallel array with it
+    /// (`member_images[order]`) to read that array's rows in the order.
+    /// `cluster_starts` describes the permuted rows too.
+    ///
+    /// Within a cluster the reference member comes first, then the others by
+    /// image index, then by position x, then by position y; members equal on
+    /// all of those keep file order. A cluster with no reference member, and
+    /// every cluster of a file with no cluster_patches/ section, orders by
+    /// image and position alone. The order depends only on the members'
+    /// content, never on the order the file lists them in
+    /// (`specs/core/features/cluster-selection.md`, "Orders").
+    ///
+    /// int64 because it is numpy's own index type, the one `np.lexsort`
+    /// returns.
+    ///
+    /// Raises ValueError on a pairwise file or one with no member positions.
+    fn canonical_member_order<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
+        let order = self
+            .inner
+            .canonical_member_order()
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        Ok(order.mapv(i64::from).to_pyarray(py).into_any().unbind())
+    }
+
+    /// `(C,)` int64 member-count rank of each cluster: its place, from 0,
+    /// when the clusters are ordered by member count, largest first, the
+    /// lower cluster index first among equal counts. A consumer with a budget
+    /// of N clusters that takes the largest first keeps those of rank below N.
+    ///
+    /// int64, signed, so that a rank negated for use as a descending sort key
+    /// does not wrap.
+    ///
+    /// Raises ValueError on a pairwise file.
+    fn cluster_member_count_rank<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
+        let rank = self
+            .inner
+            .cluster_member_count_rank()
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        Ok(rank.mapv(i64::from).to_pyarray(py).into_any().unbind())
+    }
+
     /// Derive a new handle holding only the clusters and members that pass
     /// the selection, densely renumbered. This handle is left unchanged and
     /// nothing is written; call `save` to write the result. The steps, the
