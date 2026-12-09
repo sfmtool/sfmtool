@@ -122,15 +122,14 @@ def get_sift_path_for_image(
 ) -> Path:
     """Determine the .sift file path for a given image filename.
 
-    When ``image_filename`` lies inside an SfM workspace whose config has
-    ``feature_prefix_dir``, that prefix is used directly — explicit
+    When ``image_filename`` lies inside an SfM workspace, the
+    ``feature_prefix_dir`` its config records is used directly — explicit
     ``feature_tool`` / ``feature_options`` arguments are ignored. The
     workspace's stored prefix is the source of truth and avoids re-hashing
     options that may have drifted from what was used at extraction time.
 
-    For images outside a workspace (or in a workspace missing
-    ``feature_prefix_dir``), or when ``ignore_workspace`` is true, the path is
-    recomputed from the supplied ``feature_tool`` / ``feature_options``,
+    For images outside a workspace, or when ``ignore_workspace`` is true, the
+    path is recomputed from the supplied ``feature_tool`` / ``feature_options``,
     defaulting to colmap with default options. ``ignore_workspace`` is for a
     caller whose tool overrides the workspace's, as ``sfm sift --tool`` does,
     so it finds the files that extraction with the same tool wrote.
@@ -148,10 +147,8 @@ def get_sift_path_for_image(
         None if ignore_workspace else find_workspace_for_path(image_filename)
     )
     if workspace_dir is not None:
-        workspace_config = load_workspace_config(workspace_dir)
-        prefix = workspace_config.get("feature_prefix_dir")
-        if prefix:
-            return image_filename.parent / prefix / (image_filename.name + ".sift")
+        prefix = load_workspace_config(workspace_dir)["feature_prefix_dir"]
+        return image_filename.parent / prefix / (image_filename.name + ".sift")
 
     if feature_tool is None:
         feature_tool = "colmap"
