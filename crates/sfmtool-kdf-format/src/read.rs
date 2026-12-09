@@ -38,6 +38,20 @@ fn decode_frame(frame: &[u8], limit: usize) -> Result<Vec<u8>, std::io::Error> {
     })
 }
 
+/// The error for a zstd frame that does not decode, named by `what`: a
+/// single-frame `.zst` entry, or one block of a `.frames` corpus entry.
+///
+/// Both are a [`KdfError::Io`] error of kind `InvalidData`, so a verifier
+/// treats every undecodable frame alike: as a file it cannot read, as the
+/// other formats' verifiers treat an entry that does not decode, rather than
+/// as one whose decoded bytes break a rule of the format.
+pub(crate) fn frame_decode_error(what: &str, e: std::io::Error) -> KdfError {
+    KdfError::Io(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        format!("zstd decode failed for {what}: {e}"),
+    ))
+}
+
 /// Reopen the same Windows file object with independent synchronous I/O state.
 /// `try_clone` duplicates the handle but shares that state; reopening by path
 /// could attach to a replacement file after an atomic rename.
@@ -1183,7 +1197,8 @@ impl<S: KdfScalar> KdfFile<S> {
         // Bound the decode by what the caller declared: a frame that expands
         // beyond its block's row count is malformed, and refusing it here keeps
         // the cache's reservation honest.
-        let raw = decode_frame(&frame, declared)?;
+        let raw = decode_frame(&frame, declared)
+            .map_err(|e| frame_decode_error(&format!("{label} block {block}"), e))?;
         if raw.len() != declared {
             return Err(KdfError::ShapeMismatch(format!(
                 "{label} block {block} decoded to {} bytes, expected {declared}",
@@ -1328,30 +1343,45 @@ fn central_directory_entry_count(mut file: std::fs::File, start: u64) -> Result<
     Ok(count)
 }
 
+/// Parse `metadata.json` after refusing a version this build does not read.
+///
+/// The version is read from the JSON before any other field is parsed, so a
+/// file of another version is refused for its version even when that version
+/// gives a required field another type or drops it. A version this build
+/// neither writes nor reads is refused in either direction, with a message
+/// that names the remedy, because an index is derived from the `.sift` files
+/// it was built from and rebuilding it is the whole fix. A `version` that is
+/// absent or not an unsigned integer is left to the typed parse, which
+/// refuses it.
+pub(crate) fn parse_metadata_of_a_read_version(raw: &[u8]) -> Result<Metadata, KdfError> {
+    let value: serde_json::Value = serde_json::from_slice(raw)?;
+    if let Some(version) = value.get("version").and_then(serde_json::Value::as_u64) {
+        let read = u64::from(KDF_OLDEST_READ_VERSION)..=u64::from(KDF_FORMAT_VERSION);
+        if !read.contains(&version) {
+            return Err(KdfError::InvalidFormat(format!(
+                "this is a version {version} index and this build reads versions \
+                 {KDF_OLDEST_READ_VERSION} to {KDF_FORMAT_VERSION}; rebuild the index"
+            )));
+        }
+    }
+    Ok(serde_json::from_value(value)?)
+}
+
 /// Parse `metadata.json`, refuse a file this build does not read, and bring
 /// an older version's metadata to the current form.
 ///
-/// The format and version are checked before anything else is decoded. A
-/// version this build neither writes nor reads is refused in either
-/// direction, with a message that names the remedy, because an index is
-/// derived from the `.sift` files it was built from and rebuilding it is the
-/// whole fix. From version 4 the `chunk_layout` legend must be exactly the
-/// one [`chunk_layout`] gives for the file's scalar type; a version 3 file has
-/// none, and is given that one. Everything else in a version 3 file's
-/// metadata means what it means in version 4, and its digests are verified
-/// against its own stored bytes.
+/// The version is checked first, by [`parse_metadata_of_a_read_version`],
+/// then the format and metric. From version 4 the `chunk_layout` legend must
+/// be exactly the one [`chunk_layout`] gives for the file's scalar type; a
+/// version 3 file has none, and is given that one. Everything else in a
+/// version 3 file's metadata means what it means in version 4, and its
+/// digests are verified against its own stored bytes.
 pub(crate) fn parse_metadata(raw: &[u8]) -> Result<Metadata, KdfError> {
-    let mut m: Metadata = serde_json::from_slice(raw)?;
+    let mut m = parse_metadata_of_a_read_version(raw)?;
     if m.format != "kdf" || m.metric != "squared_l2" {
         return Err(KdfError::InvalidFormat(
             "unsupported format or metric".into(),
         ));
-    }
-    if !(KDF_OLDEST_READ_VERSION..=KDF_FORMAT_VERSION).contains(&m.version) {
-        return Err(KdfError::InvalidFormat(format!(
-            "this is a version {} index and this build reads versions {} to {}; rebuild the index",
-            m.version, KDF_OLDEST_READ_VERSION, KDF_FORMAT_VERSION
-        )));
     }
     let legend = chunk_layout(&m.scalar_type);
     if m.version < CHUNK_LAYOUT_VERSION {
@@ -1397,6 +1427,11 @@ fn validate_metadata<S: KdfScalar>(
     if m.descriptor_block_rows == 0 {
         return Err(KdfError::InvalidFormat(
             "descriptor_block_rows must be positive".into(),
+        ));
+    }
+    if m.target_chunk_bytes == 0 {
+        return Err(KdfError::InvalidFormat(
+            "target_chunk_bytes must be positive".into(),
         ));
     }
     if (m.feature_source == "sift_files")
@@ -1721,7 +1756,7 @@ fn read_exact_or_bounded(
     entry.read_to_end(&mut compressed)?;
     let decode_limit = expected.unwrap_or(limit);
     let raw = zstd::bulk::decompress(&compressed, decode_limit)
-        .map_err(|e| KdfError::InvalidFormat(format!("zstd decode failed for {name}: {e}")))?;
+        .map_err(|e| frame_decode_error(name, e))?;
     if let Some(expected) = expected {
         if raw.len() != expected {
             return Err(KdfError::ShapeMismatch(format!(

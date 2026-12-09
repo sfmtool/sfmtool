@@ -43,20 +43,14 @@ to 4; rebuild the index
 ```
 
 An index is derived from the `.sift` files it was built over, so rebuilding it
-from them is the whole remedy, and the message names no release.
-`KdfFile::open`, `read_kdf_workspace`, `read_kdf_version`, `upgrade_kdf` and
-`verify_kdf_counts` return it as `KdfError::InvalidFormat`, which the Python
-bindings raise as `OSError` (opening a `LazyKdForest` too), and `verify_kdf`
-reports it as `(false, [message])`. The version is checked as
-soon as `metadata.json.zst` is decoded, before the integrity directory is parsed,
-since that directory's layout differs between versions.
+from them is the whole remedy, and the message names no release. A reader
+reads `version` as soon as `metadata.json.zst` is decoded, before it parses
+any other field of the metadata or the integrity directory, since another
+version may give a field another type and the directory's layout differs
+between versions; a verifier reports the refusal as the file's one error.
+[Implementations](#implementations) names the functions that refuse it.
 
-The format crate holds the current version as `KDF_FORMAT_VERSION` and the
-oldest version read as `KDF_OLDEST_READ_VERSION`
-([`types.rs`](../../crates/sfmtool-kdf-format/src/types.rs)). Because no
-release has read a version below 3, it holds no constant for the last release
-reading older versions, which the `.sfmr`, `.matches`, `.sift` and `.camrig`
-crates hold. A writer always writes the current version. How the version
+A writer always writes the current version. How the version
 changes, which older versions a reader keeps reading, and how one stops being
 read are in [format-versions.md](format-versions.md).
 [Version History](#version-history) at the end of this spec lists what each
@@ -469,10 +463,9 @@ the same vectors. It necessarily reads the whole file. The digest check runs
 first, then the structural checks.
 
 All size arithmetic is checked before allocation, and readers may reject files
-exceeding explicit resource limits. The ZIP dependency indexes the central
-directory by filename, so opening separately counts its raw file records and
-rejects a count greater than the unique-name index; otherwise a duplicate name
-would be collapsed before entry-set validation could see it.
+exceeding explicit resource limits. A reader rejects a central directory that
+names an entry twice, so that no entry can hide behind another of the same
+name from the entry-set check.
 
 ## How this format meets the container rules
 
@@ -604,6 +597,22 @@ file is rewritten as version 4 by
 [`upgrade_kdf`](../../crates/sfmtool-kdf-format/src/upgrade.rs), which takes a
 `Progress` and writes through a temporary sibling as the writer does.
 
+The crate holds the current version as `KDF_FORMAT_VERSION` and the oldest
+version read as `KDF_OLDEST_READ_VERSION`
+([`types.rs`](../../crates/sfmtool-kdf-format/src/types.rs)). Because no
+release has read a version below 3, it holds no constant for the last release
+reading older versions, which the `.sfmr`, `.matches`, `.sift` and `.camrig`
+crates hold. `KdfFile::open`, `read_kdf_workspace`, `read_kdf_version`,
+`kdf_summary`, `upgrade_kdf` and `verify_kdf_counts` return the refusal of a
+version this build does not read ([Format versions](#format-versions)) as
+`KdfError::InvalidFormat`, which the Python bindings raise as `OSError`
+(opening a `LazyKdForest` too), and `verify_kdf` reports it as
+`(false, [message])`. Each reads `version` from the decoded JSON before the
+typed parse of the metadata. The ZIP dependency indexes the central directory
+by filename, so `KdfFile::open` also counts the directory's raw file records
+and rejects a count greater than that index's; otherwise a duplicate name would
+be collapsed before the entry-set check could see it.
+
 Full verification is
 [`verify_kdf_counts`](../../crates/sfmtool-kdf-format/src/verify.rs), generic
 over the scalar type, which first calls
@@ -615,9 +624,12 @@ in the shape every format crate has: it takes a path alone, reads the scalar
 type from the metadata, runs `verify_kdf_counts` under the default open
 options and returns `(true, [])`, or `(false, [message])` for an
 `InvalidFormat`, `ShapeMismatch` or `Integrity` failure; a file it cannot read
-at all (`Io`, `Zip`, `Json`, `ResourceLimit`) is an error. A damaged frame that
-no longer decodes is such an `Io` error, as an undecodable entry is for the
-other formats' verifiers.
+at all (`Io`, `Zip`, `Json`, `ResourceLimit`) is an error. A zstd frame that
+does not decode, whether a single-frame `.zst` entry or one block of a
+`.frames` corpus entry, is such an `Io` error, of kind `InvalidData` and naming
+the entry or the block, as an entry that does not decode is an error for the
+other formats' verifiers
+([python-bindings.md § Format errors](../python-bindings.md#format-errors)).
 
 The writer streams descriptor and geometry frames into their ZIP entries and
 retains the offsets and hashes; it does not buffer the complete compressed corpus.
@@ -632,8 +644,8 @@ in [KDF layout measurements](../core/features/kdf-layout-measurements.md).
 
 ## Version History
 
-One line per version, newest first. This build writes version 4 and reads
-versions 3 and 4 ([Format versions](#format-versions)).
+One line per version, newest first. A writer writes version 4 and a reader
+reads versions 3 and 4 ([Format versions](#format-versions)).
 
 - **Version 4**: the current version. It adds the required `chunk_layout`
   field to `metadata.json`, which describes the chunk entry's three arrays and
