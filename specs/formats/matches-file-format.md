@@ -15,13 +15,13 @@ can tell whether they have changed since.
 
 The `.sift` format lets us extract features once and experiment with subsets. The `.sfmr` format
 stores reconstructions at every stage — initial solves, filtered subsets, aligned and merged
-results. The intermediate matching step — the bridge between features and reconstruction —
+results. The intermediate matching step — the step between features and reconstruction —
 also needs a persistent format. Matches are otherwise ephemeral, temporarily stored in a
 COLMAP SQLite database.
 
 There are many matching strategies — COLMAP includes exhaustive, sequential, vocabulary tree,
 and spatial matching. Many are costly to compute, and needing to recompute them each time
-attempting a solve makes working with the pipeline less fun. It also is harder to inspect
+attempting a solve slows down repeated solves. It also is harder to inspect
 matches independently, combine matches from multiple strategies before solving, or reuse
 the same matches across different solves with different solvers or solver options.
 
@@ -114,7 +114,7 @@ version changed.
 
 ## Coordinate Conventions
 
-Match data (feature indexes, descriptor distances) lives in pixel space and carries no
+Match data (feature indexes, descriptor distances) is in pixel space and carries no
 camera-frame convention. The only convention-bearing data in a `.matches` file is the
 pair of relative-pose arrays in the optional two-view geometries section:
 
@@ -572,7 +572,7 @@ refinement-stage file.
 row holds a real position and a real shape, so a consumer that only wants
 geometry needs no join; a consumer that wants to know which reading a row
 carries, or which members the vet admitted, reads
-`cluster_patches/member_status`. The members whose rows the cascade measured
+`cluster_patches/member_status`. The members whose rows the refiner measured
 are those with status `reference`, `kept`, `rejected_low_zncc`,
 `rejected_shift`, `rejected_unlocalizable_refined` or
 `rejected_unlocalizable_cells` — the four rejected ones keep their measurement
@@ -799,9 +799,9 @@ refinement measured and which members stand.
   not_evaluated, `6` rejected_unlocalizable, `7`
   rejected_unlocalizable_refined, `8` rejected_unlocalizable_cells. A reader
   accepts any legend, in any
-  order and naming any subset of the defined names, and **normalises the column
-  onto the canonical order as it loads**, so a file's own numbering stops at the
-  I/O boundary.
+  order and naming any non-empty subset of the defined names, each once, and
+  **normalises the column onto the canonical order as it loads**, so a caller
+  of the reader never sees the file's own numbering.
 - A patch cluster = the reference plus its `kept` members; statuses preserve the
   rejected members so consumers can re-gate without re-running (the ZNCC/shift arrays
   are the signals, mirroring how `match_descriptor_distances` enables descriptor
@@ -813,7 +813,7 @@ refinement measured and which members stand.
   its entries
 - **Constraint**: At most one member with status `reference` or `kept` per
   (cluster, image)
-- **Integrity**: the legend lives in `cluster_patches/metadata.json`, which is
+- **Integrity**: the legend is stored in `cluster_patches/metadata.json`, which is
   hashed into `cluster_patches_xxh128` with the section's other files, so it
   needs no hash slot of its own: an edited legend changes the section digest
   exactly as an edited column does
@@ -988,7 +988,7 @@ every other member's row is `NaN` displacements, `NaN` ZNCCs,
 
 **Integrity.** The four entries are files of the `cluster_patches/` section,
 hashed into `cluster_patches_xxh128` in the section's lexicographic order (they
-sort before `member_consistency_residual`), and the legend rides inside
+sort before `member_consistency_residual`), and the legend is stored in
 `metadata.json`, which the same digest covers.
 
 ### 7. Two-View Geometries (Optional Section)
@@ -1271,7 +1271,7 @@ keeps the chain naming the archive it started from; nesting repeats to any
 depth, and the innermost `source_content_xxh128` names that archive. The key is
 absent whenever the source is an ordinary file.
 
-**Versions.** The record lives in `matching_options`, so adding it and its
+**Versions.** The record is stored in `matching_options`, so adding it and its
 keys changed no stored layout and no format version. Every cluster file may
 carry the record, with or without `restrict_cluster_ids` and
 `source_selection`, which were first written after the record itself. A

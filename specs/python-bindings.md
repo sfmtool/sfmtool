@@ -481,7 +481,7 @@ shared ones to the same table. The split is by who is at fault:
 | A filesystem call failed (`Io`, `IoPath`) | `OSError`, as the subclass for its kind: `FileNotFoundError` for a missing file, `PermissionError`, `FileExistsError`, `NotADirectoryError`, … | the same |
 | The ZIP container or a JSON entry could not be parsed or written (`Zip`, `Json`) | `OSError` | `OSError` |
 | The data breaks a rule of the format (`InvalidFormat`, `ShapeMismatch`, `.sift`'s `InvalidMetadata`, the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`, `.kdf`'s `Integrity`) | `OSError`: the file is damaged | `ValueError`: the caller's data cannot be stored |
-| The call asks for something the data cannot give (`.sfmr`'s `Unsupported`, `.kdf`'s `InvalidQuery` and `ScalarType`) | `ValueError` | `ValueError` |
+| The call asks for something the data cannot give (`.kdf`'s `InvalidQuery` and `ScalarType`) | `ValueError` | `ValueError` |
 
 Every format's verifier, `verify_<fmt>`, returns `(is_valid, errors)`:
 `(True, [])` for a file that passes, and `(False, [reason, …])` for one whose

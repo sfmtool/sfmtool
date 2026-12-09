@@ -338,22 +338,43 @@ def test_a_missing_reconstruction_is_a_file_not_found_error(tmp_path):
         SfmrReconstruction.load(str(tmp_path / "missing.sfmr"))
 
 
-def test_a_reconstruction_this_build_cannot_apply_is_a_value_error(tmp_path):
-    # The format allows rolling-shutter rates on any camera model, but a
-    # reconstruction applies them on SFMTOOL_PINHOLE alone, so loading a
-    # SIMPLE_RADIAL one with rates is `Unsupported`.
+def test_rolling_shutter_rates_on_another_model_break_a_format_rule(tmp_path):
+    # The format defines rolling-shutter rates on SFMTOOL_PINHOLE alone, so
+    # non-zero rates on the ground truth's SIMPLE_RADIAL camera break one of
+    # its rules: data a writer cannot store is a `ValueError`, and a file
+    # that holds them is an `OSError`, as for any other broken rule.
     shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", tmp_path)
     data = _sfmr_dict()
+    assert {camera.model for camera in data["cameras"]} == {"SIMPLE_RADIAL"}
+    image_count = len(data["image_names"])
     data["per_image_adjustments"] = [["rolling_shutter"] for _ in data["cameras"]]
-    data["rolling_shutter_rates_xyz"] = np.full((len(data["image_names"]), 3), 1e-3)
     data["rolling_shutter_scanlines"] = ["ROWS"] * len(data["cameras"])
-    path = tmp_path / "rolling.sfmr"
-    write_sfmr(str(path), data, skip_recompute_depth_stats=True)
-
-    with pytest.raises(ValueError, match="Unsupported"):
-        SfmrReconstruction.load(str(path))
-    with pytest.raises(ValueError, match="Unsupported"):
+    data["rolling_shutter_rates_xyz"] = np.full((image_count, 3), 1e-3)
+    message = "only an SFMTOOL_PINHOLE camera's images may carry non-zero"
+    with pytest.raises(ValueError, match=message) as info:
+        write_sfmr(
+            str(tmp_path / "rolling.sfmr"), data, skip_recompute_depth_stats=True
+        )
+    assert type(info.value) is ValueError
+    with pytest.raises(ValueError, match=message):
         SfmrReconstruction.from_data(tmp_path, data)
+
+    # Zero rates there are no rolling shutter and are written; the same file
+    # with non-zero rates put into its column is refused when read.
+    data["rolling_shutter_rates_xyz"] = np.zeros((image_count, 3))
+    good = tmp_path / "zero.sfmr"
+    write_sfmr(str(good), data, skip_recompute_depth_stats=True)
+    bad = tmp_path / "rates.sfmr"
+    rates = np.full((image_count, 3), 1e-3, dtype="<f8").tobytes()
+    with zipfile.ZipFile(good) as src, zipfile.ZipFile(bad, "w") as dst:
+        for entry in src.infolist():
+            raw = src.read(entry)
+            if entry.filename.startswith("images/rolling_shutter_rates_xyz."):
+                raw = zstd.compress(rates)
+            dst.writestr(entry, raw)
+    with pytest.raises(OSError, match=message) as info:
+        read_sfmr(str(bad))
+    assert type(info.value) is OSError
 
 
 def test_a_save_the_filesystem_refuses_is_an_os_error(tmp_path):

@@ -225,8 +225,9 @@ camera-space axes differ.
   agree. Making the format match means a reconstruction loads "right side up"
   with a meaningful X-Y ground plane.
 - **−Z-forward, Y-up cameras**: the standard rendering-side (OpenGL, Blender,
-  Nerfstudio) camera frame. Camera "up" is +Y instead of −Y, and camera
-  frames compose with the Z-up world without a handedness bridge.
+  Nerfstudio) camera frame. Camera "up" is +Y instead of −Y, and the camera
+  frames and the Z-up world are both right-handed, so a pose maps one into
+  the other with no change of handedness.
 - **One canonical convention, converted at the boundary**: mixing conventions
   per file or per field is the classic source of silent mirror-image and
   upside-down bugs. Keeping every in-memory and on-disk `.sfmr` in a single
@@ -476,7 +477,7 @@ JSON structure describing the reconstruction:
     - `feature_type`: The workspace's feature type, which names the tool and any option that changes the output (e.g. `"sift-colmap"`, `"sift-sfmtool"`; see [`../workspace/workspace.md` § File Format](../workspace/workspace.md#file-format)). It is the start of the last component of `feature_prefix_dir`
     - `feature_options`: Feature extraction options (see `.sift` format spec for details)
     - `feature_prefix_dir`: Relative path from each image's parent directory to the features subdirectory (e.g., `"features/sift-colmap-d1245b460906df27ee4730273e0aba41"`). Used to locate `.sift` files.
-- There is no `timestamp` key: the write timestamp lives in
+- There is no `timestamp` key: the write timestamp is stored in
   [`written.json.zst`](#3-write-record-writtenjsonzst), outside the content
   digest.
 - `image_count`: Number of registered images in reconstruction
@@ -1059,10 +1060,10 @@ lens whose focal and principal point move a little between photographs: a phone
 camera's autofocus changes its focal with the focus distance, and its optical
 image stabilisation shifts the lens sideways
 ([bundle-adjustment-measurements.md](../core/geometry/bundle-adjustment-measurements.md#per-image-intrinsic-adjustments)).
-The bundle adjustment solves them under a prior centred on the mean of each
-camera's images, the camera holding that mean
-([bundle-adjustment.md](../core/geometry/bundle-adjustment.md#the-per-image-release)),
-and records a solved parameter in its camera's `per_image_adjustments`.
+A camera lists a parameter in its
+[`per_image_adjustments`](#4-cameras-camerasmetadatajsonzst) when its images
+carry their own values of it; every image of a camera that does not list it
+reads the camera's own value.
 
 **Why a relative focal scale.** The scale is dimensionless, so it means the
 same at any resolution: a camera resized by a factor `k` has its focal
@@ -1073,9 +1074,8 @@ originals by resizing the shared camera, and keep every adjustment as it is.
 as "this image's focal is 1.3% longer", and because over the 1 to 2% range the
 adjustments take the two differ by less than `s²/2`, 0.02% at most. The one
 thing `exp(s)` gives that `(1 + s)` does not, a focal that cannot reach zero, is
-the rule above that a focal adjustment is above `−1`, and the bundle
-adjustment's step guard. On a two-focal model the one scale moves `fx` and `fy`
-together, which keeps the aspect ratio the shared camera holds.
+the rule below that a focal adjustment is above `−1`. On a two-focal model
+the one scale moves `fx` and `fy` together, which keeps the aspect ratio the shared camera holds.
 
 **Why a fraction of the short side, on both axes.** A resize maps a pixel
 coordinate as `x' = x·w'/w` and `y' = y·h'/h`, exactly under the pixel
@@ -1121,9 +1121,10 @@ steps. The map is that of an `SFMTOOL_PINHOLE` camera. The format lets a camera
 of any model list `"rolling_shutter"`, but this format defines what the rates
 mean on `SFMTOOL_PINHOLE` alone: the tangent-plane velocity below does not
 carry over to a camera whose field reaches 90°, such as an `SFMTOOL_FISHEYE`
-one, and sfmtool refuses a reconstruction with non-zero rates on any other
-model when it reads one. Whether the fisheye gets a form of its own is an open
-question
+one. So only the images of an `SFMTOOL_PINHOLE` camera carry non-zero rates,
+one of the validity rules below: a camera of another model may list
+`"rolling_shutter"` and carry a scanlines setting, but its images' rates are
+zero. Whether the fisheye gets a form of its own is an open question
 ([../core/camera/sfmtool-pinhole-kernels.md § Open
 questions](../core/camera/sfmtool-pinhole-kernels.md#open-questions)).
 
@@ -1189,12 +1190,12 @@ stored value unchanged. The four units are not the same, on purpose:
 
 | Term | Unit | Why |
 |---|---|---|
-| focal scale `s` | dimensionless: the image's focal is its camera's times `1 + s`; the bundle adjustment solves it as `ln(1 + s)` | a scale of the focal is a ratio, so it is the same at any resolution and reads directly as "this image's focal is 1.3% longer"; the log makes a focal `k` times longer and one `k` times shorter equally far from the camera's |
+| focal scale `s` | dimensionless: the image's focal is its camera's times `1 + s` | a scale of the focal is a ratio, so it is the same at any resolution and reads directly as "this image's focal is 1.3% longer" |
 | principal-point offset `a` | a fraction of the image's short side, `min(width, height)`, the same unit on both axes: the image's principal point is its camera's plus `a·min(width, height)` | it moves the pixel grid after the focal is applied, so it is measured across the image; the short side is one length in x and y, so one offset means the same number of pixels whichever way the lens shifts; it is not a fraction of the focal, which the solve can release, so that an offset does not change in pixels when the focal moves |
 | radial B-spline correction `e` | units of `ρ`, the radius in focal units, on the spline's domain `[0, bspline_rho_max]` | it is added to the camera's `δ`, which is in units of `ρ`, before the focal is applied; `e_1` is the correction's value at `ρ_max` |
 | rolling-shutter rates `ω` | radians of rotation per short side of readout: the camera's angular velocity in the `.sfmr` camera frame times the time to read `min(width, height)` scanlines; the readout position `t` is the pixel distance from the principal point's scanline in short-side units | a sensor reads its scanlines, which are pixel rows or columns, at a fixed time per scanline, so the time a pixel is read follows its pixel distance, and the readout position is measured across the image like the principal-point offset; the focal then drops out of the rates, and a uniform resize scales the scanline count and the time per scanline inversely; with `t` in focal units the stored rate would be the angular velocity times `f_i` times the time per scanline, so each image's own focal scale (focus breathing) would change what its stored rates mean. The rates are not radians per second: the images cannot tell the readout time apart from the rotation |
 
-The units mean that prior widths of different terms cannot be compared as
+The units mean that values of different terms cannot be compared as
 numbers. On a 2040×1536 image with a 1447.8 px focal read by rows, a rate `ωx`
 of 2·10⁻³ moves the centre of the bottom edge by about 1.9 px (`t ≈ 0.5`,
 `y ≈ −0.53`, so `t·ωx·(1 + y²)·f ≈ 0.5 × 2·10⁻³ × 1.28 × 1447.8`), while a
@@ -1212,40 +1213,35 @@ a reader refuses a file that breaks any of these rules:
   `"radial_bspline"` and `"rolling_shutter"`, each at most once, in that order;
 - only an `SFMTOOL_PINHOLE` camera lists `"radial_bspline"`, and a camera that
   lists `"rolling_shutter"` has a `rolling_shutter_scanlines` setting, which is
-  `"ROWS"` or `"COLUMNS"`.
+  `"ROWS"` or `"COLUMNS"`;
+- a rolling-shutter row of an image whose camera is not `SFMTOOL_PINHOLE`
+  holds exactly `0`.
 
-Among the reconstruction edits, the bundle adjustment sets a camera's flag,
-since it solves the parameter
-([../core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)),
-and `drop_image_adjustments` clears one, folding the images' mean into the
-camera and keeping its scanlines setting
-([../core/reconstruction/drop-image-adjustments.md](../core/reconstruction/drop-image-adjustments.md)).
+The last rule came with no version change. Since the rates were added in
+version 14, every writer that builds the file from a reconstruction has
+refused rates on any other model, so only a file built column by column can
+break the rule, and a reader that does not check it misreads no file that
+keeps it.
 
-`read_sfmr` and `write_sfmr_with_options` read and write all four columns
-and the scanlines settings as stored, bit for bit. Every consumer that reads
-one image's camera reads it with the image's adjustment applied, through
-`image_intrinsics(i)`: its focal scale, its principal-point offset, and its
-radial B-spline correction and rolling-shutter rates
-([../core/camera/sfmtool-pinhole-kernels.md § Per-image
-corrections](../core/camera/sfmtool-pinhole-kernels.md#per-image-corrections)),
-the rates applied on `SFMTOOL_PINHOLE` alone. The core library, SfM Explorer
-([../gui/camera-views.md](../gui/camera-views.md)) and the Python package all
-do. A format with no per-image intrinsics receives each image's focal and
-principal point on export: a COLMAP export writes a camera with a non-zero
-adjustment on any of its images as one COLMAP camera per image of it
-([to-colmap-bin-command.md](../cli/colmap-interop/to-colmap-bin-command.md)).
-Neither COLMAP nor nerfstudio holds the radial correction or the rolling
-shutter, so each COLMAP export and `sfm to-nerfstudio` refuse a reconstruction
-whose images carry either, naming the camera and the correction, before they
-write anything; `sfm undistort` removes
-both with the distortion
-([undistort-command.md](../cli/image-processing/undistort-command.md)). The
-bundle adjustment that solves the two corrections is specified in
-[../core/geometry/bundle-adjustment.md § The per-image
-corrections](../core/geometry/bundle-adjustment.md#the-per-image-corrections),
-and the choice of a camera's scanlines in
-[../core/reconstruction/bundle-adjust.md § The rolling-shutter
-scanlines](../core/reconstruction/bundle-adjust.md#the-rolling-shutter-scanlines).
+A consumer of the file holds to two rules:
+
+- **Apply the formulas.** A reader that maps points through an image's camera
+  maps them through the camera with the image's adjustments applied as the
+  formulas above give them: its focal scale and principal-point offset, and,
+  on an `SFMTOOL_PINHOLE` camera, its radial correction and rolling-shutter
+  rates. The camera without them is the camera of an image only where every
+  adjustment of that image is zero.
+- **Convert without dropping them.** A writer that converts the file to
+  another format writes each image's focal and principal point with the
+  image's adjustments applied. Where the target format has no per-image
+  intrinsics, it writes a camera of its own for each image of a camera whose
+  images carry a non-zero focal scale or principal-point offset, that image's
+  camera with its adjustments applied, and writes every other camera once.
+  Where the target format cannot hold an image's adjustments, such as a
+  radial correction or rolling-shutter rates, or a camera written once per
+  image where the target needs one camera, the writer refuses the file before
+  it writes anything, naming the camera and what the target cannot hold,
+  rather than drop them.
 
 ##### `images/focal_adjustments.{N}.float64.zst` (Optional)
 
@@ -1457,7 +1453,7 @@ image's colour samples to the grey samples both columns were computed from:
 
 No other key is defined. One conversion covers every row of the file, because
 readings computed through different conversions are in different grey units
-and do not compare. The key rides inside `images/metadata.json`, which
+and do not compare. The key is stored in `images/metadata.json`, which
 `images_xxh128` covers.
 
 **Inputs.** `R`, `G` and `B` are the image's red, green and blue samples, each
@@ -1957,48 +1953,11 @@ Reprojection errors:
   point's projection into that image. A point with no observation that
   projects stores `0.0`. A `w = 0` point still projects
   (rotation + intrinsics only), so its reprojection error stays well-defined —
-  consumers (e.g. the reprojection-error point filter) score points at infinity
-  by it like any finite point.
+  a reader can judge points at infinity by it like any finite point.
 
 The value is the RMS for the keypoints, tracks, cameras and poses the file
 holds. A writer that changes any of those for a point scores that point again;
-one that changes none of them for a point keeps its stored value. Which writer
-does which:
-
-- **Every point scored from the observations.**
-  `SfmrReconstruction::recompute_point_errors`, which the Python
-  `SfmrReconstruction.from_data` runs, so every `sfm solve` (incremental,
-  global and rig), `sfm from-colmap-bin`, `sfm densify` and `sfm undistort`
-  stores the RMS. A COLMAP import does not keep COLMAP's per-point error,
-  which is the mean of the observation errors: `colmap_binary_to_rust_sfmr` and
-  `pycolmap_to_rust_sfmr` pass zeros, and `from_data` scores every point.
-  Both then drop the repeat observations of each point and score the points
-  that lost one again over the observations they keep
-  ([drop-repeat-observations.md](../core/reconstruction/drop-repeat-observations.md)).
-  `sfm xform --bundle-adjust` through pycolmap recomputes every point after the
-  solve. `sfm embed-patches` and `sfm xform --localize-keypoints` score every
-  point on the keypoints written, in `compact_to_embedded_patches`, and so does
-  `sfm xform --refine-keypoints` once it moves the keypoints. `sfm merge`
-  scores every point once the merged poses are refined, replacing the average
-  of the merged points' stored errors that the point merge carries.
-- **The points an edit touches, scored again.** The points that
-  `classify_points_at_infinity` changes and the bearings `find_points_at_infinity`
-  adds; `materialize_points_at_infinity`, for the bearings it places; the
-  bench's commit, Refit All Points and Refine All Normals; Switch Camera Model,
-  for the points its cameras see; sfmtool's own bundle adjustment, for the
-  points it solves; Move
-  Camera, for every track the moved image observes, moved or kept; Resect
-  Image, for every point a target image observes; Retriangulate, for the points
-  it moves; Add Image to Tracks, for the points that gain an observation; Prune
-  Covered Observations and an image subset (`sfm xform`'s image filters, the
-  `--range` options, Delete Image), for the points that lose one. Each scores
-  from the inline `keypoints_xy` column; a `sift_files` value without that
-  column keeps the errors it had, since these edits read no `.sift` file.
-- **Nothing a point's error depends on changes, so it is kept.** A similarity
-  transform of the whole reconstruction (`sfm xform`'s rotate, scale,
-  translate and alignment operations, `sfm align`) moves points and cameras
-  together. A point filter or a delete removes whole points with their tracks.
-  `to_embedded_patches` and `to_minimal` carry the keypoints as they are.
+one that changes none of them for a point keeps its stored value.
 
 An observation the camera cannot image, such as a point behind it, is left
 out of its point's RMS, and a point with no observation left stores `0.0`.
@@ -2010,26 +1969,6 @@ since, what an older writer stored, which for most writers before version 13
 was the mean of the per-observation errors rather than the RMS; a reader cannot
 rule out a mean on such a point. A reader does not recompute the errors on
 open.
-
-The names this column goes by outside the file. The entry's name, and the
-keys that copy it field for field, stay `reprojection_errors`, because the
-format above already says which statistic the column holds. The names a caller
-reads one point's value by carry `rms_`, because nothing beside them does:
-
-- `reprojection_errors`: `SfmrData::reprojection_errors` in
-  `sfmtool-sfmr-format`, the key of the dict `read_sfmr` returns and
-  `write_sfmr` takes, and the key of the dict `SfmrReconstruction.from_data`
-  takes.
-- `Point3D::rms_reprojection_error`, one per entry of `PointSet::points` in
-  `sfmtool-core`.
-- In Python, `SfmrReconstruction.rms_reprojection_errors`, the
-  `clone_with_changes(rms_reprojection_errors=...)` keyword, and the
-  `rms_reprojection_error` key of an `EditedReconstruction` point record.
-- `rms_error_px` in the viewer's MCP `get_point` reply.
-
-`analysis::inspect_point` copies the value into `PointInspection::error`, and
-`SfmrReconstruction.inspect_point` returns it under the dict key `error`; those
-keep the bare name.
 
 #### `points3d/normals_xyz.{N}.3.float32.zst` (Optional)
 
@@ -2122,10 +2061,10 @@ re-estimates the reconstruction is free to change. They annotate
 - **Canonical order**: a writer always states the whole legend in the order
   `["free", "ranged", "held"]`, so a conforming writer stores `0` free, `1`
   ranged, `2` held. A reader accepts any legend, in any order and naming any
-  subset of the defined names (a file with no ranged point may carry
-  `["held", "free"]`), and **normalises the column onto the canonical order as
-  it loads**, so a file's own numbering stops at the I/O boundary and
-  everything above it holds one numbering.
+  non-empty subset of the defined names, each once (a file with no ranged
+  point may carry `["held", "free"]`), and **normalises the column onto the
+  canonical order as it loads**, so a caller of the reader never sees the
+  file's own numbering, only the canonical one.
 
 ##### `points3d/constraint_distances.{N}.float64.zst`
 
@@ -2173,7 +2112,7 @@ per-column formats above, a valid set satisfies:
   infinite -- a ranged point is a direction precisely at an infinite distance.
 
 A reader and a writer both enforce all of these, and a verifier checks them off
-the archive bytes. The legend lives in `points3d/metadata.json`, which is
+the archive bytes. The legend is stored in `points3d/metadata.json`, which is
 already hashed into `points3d_xxh128` in its own lexicographic slot, so it needs
 no hash slot of its own: an edited legend changes the section digest exactly as
 an edited column does.
@@ -2198,7 +2137,7 @@ rules follow from what each column claims:
 
 - **Dropping or reordering points** selects the three rows the same way it
   selects `colors_rgb` and `normal_confidence`. A constraint describes its own
-  point, so a surviving row travels verbatim.
+  point, so a surviving row is copied unchanged.
 - **Dropping or reindexing images** moves every `constraint_reference_images`
   row onto the new
   image indices. A point whose reference image is gone becomes **free** --
@@ -2428,10 +2367,9 @@ decide what a reader and a verifier look at: an optional entry whose flag is
   that is an excluded texel, an included texel whose visibility bit in the
   reference observation's row is `0` (the reference's photograph does not
   show the patch's surface there), and a texel whose place is off the
-  photograph. The writers in this repository store `0` in the colour bytes of
-  every texel whose alpha is `0`; that is their convention, not a rule of the
-  format, and no reader or verifier checks it, as the bitmap's bytes are not
-  checked against the patch surface. A bitmap written by rendering a measured
+  photograph. A writer may store any value in the colour bytes of a texel
+  whose alpha is `0`, and no reader or verifier checks them, as the bitmap's
+  bytes are not checked against the patch surface. A bitmap written by rendering a measured
   point through the flat square is an approximation of its surface's colour,
   and may carry colour (alpha above `0`) at texels the surface excludes or the
   reference observation does not see: the height codes and the visibility
@@ -2447,10 +2385,8 @@ decide what a reader and a verifier look at: an optional entry whose flag is
   written before the stored bitmap stopped being a mean can hold, and which a
   reader treats as any bitmap beside `-1`; or the render of an observation that
   a later edit removed from the point, which keeps the bitmap (§ 9, "Keeping it
-  true"); or a zero row. A writer that renders a point the reference-view rule
-  finds no eligible view for writes a zero row and `-1`
-  ([../core/patch/reference-view.md](../core/patch/reference-view.md) § "The
-  stored bitmap").
+  true"); or a zero row. A writer that renders the bitmaps and finds no
+  observation of a point that it can render writes a zero row and `-1`.
 
 #### Patch surface (Optional, version 18+)
 
@@ -2856,9 +2792,10 @@ alone, which the file holds.
   and required with it, every key required: what the readings were taken
   with, so a reader can tell whether the stored readings are comparable with
   its own. `resolution` is the patch resolution `R` of the renders, in grid
-  px; `sampler` the sampler they were made with, `per_view` for the sampler
+  px; `sampler` the sampler they were made with, `per_view` for the per-view
   rule or `bilinear`, `bilinear_mip` or `anisotropic` for one sampler for
-  every view; `score_window` (`uniform`, `gaussian` or `gaussian_disk`) and
+  every view ([The sampler of a render](#the-sampler-of-a-render));
+  `score_window` (`uniform`, `gaussian` or `gaussian_disk`) and
   `score_window_sigma` (`null` for `uniform`) the window the scores were read
   over. `max_radius` is
   the self-similarity reading's `r` in grid px, the largest shift searched and
@@ -2867,10 +2804,10 @@ alone, which the file holds.
   views, in grey levels; `relative_tolerance` the deficit `ε` two views of the
   same surface show
   ([zncc-self-similarity-radius.md](../core/patch/zncc-self-similarity-radius.md)).
-  `anisotropic_threshold` is the sampler rule's `a` the renders were made under
-  ([image-warping.md](../core/camera/image-warping.md) § "Choosing the sampler
-  per view"), from which a reader works out each render's sampler from its
-  stored zoom; `null` where every render used one sampler whatever its zoom.
+  `anisotropic_threshold` is the threshold `a` of the per-view rule the renders
+  were made under, from which a reader works out each render's sampler from
+  its stored zoom ([The sampler of a render](#the-sampler-of-a-render));
+  `null` where every render used one sampler whatever its zoom.
   `tool_options` records `anisotropic_threshold` for one tool run only, so the
   readings carry their own record.
 
@@ -2943,19 +2880,16 @@ appearance: the observation's **blur-matched ZNCC against the point's stored
 patch bitmap**, the render of its reference observation
 (`reference_observations` below), read at the observation's keypoint, the
 bitmap alone blurred to the observation's sharpness where it is sharper along
-every direction ([blur-matched-zncc.md](../core/patch/blur-matched-zncc.md)
-§ "Scores against the stored bitmap"). It is the score the bench's bars judge
-the observation by. The reference observation itself scores `1.0`. It holds
-this score until the per-observation keypoint covariance replaces it as the
-confidence bundle adjustment weighs observations by.
+every direction, as [The samples a reading
+covers](#the-samples-a-reading-covers) defines the score. The reference
+observation itself scores `1.0`.
 
-The column passes through every writer but the two that measure it. A file
-saved from a file of an older version can therefore still hold, in a row
-neither of those writers has written since, a score an older writer stored:
-before version 13 the bench's commit and Add Image to Tracks stored other
-scores (a leave-one-out ZNCC against the mean of the track's other views, or a
-ZNCC against the template a search used), and nothing in the file tells them
-apart.
+A writer that does not score an observation carries its row unchanged. A
+file saved from a file of an older version can therefore still hold, in a row
+no writer has scored since, a score an older writer stored: before version 13
+the writers of this column stored other scores (a leave-one-out ZNCC against
+the mean of the track's other views, or a ZNCC against the template a search
+used), and nothing in the file tells them apart.
 
 - **Shape**: `(M,)` where M = observation_count
 - **Data type**: `uint8` (little-endian)
@@ -2963,11 +2897,11 @@ apart.
   writer measured it. It is *not* a claim that the observation is poor, and a
   reader must not treat it as the bottom of the scale. A measured ZNCC `z` is
   stored as `round(255 · clamp(z, 0, 1))`, so measured values occupy
-  `1..=255`, with `255` for the reference observation. The bench commit writes
-  `0` for a row it has no score for, and both it and Add Image to Tracks raise
-  a measured score that would round to `0` to `1`; the bench reads a `0` back
-  as a row with no score. Consumers must treat the value monotonically (higher = agrees
-  better), never switch on exact codes.
+  `1..=255`, with `255` for the reference observation. A writer stores `0`
+  for a row it has no score for, and stores a measured score that would round
+  to `0` as `1`; a reader reads a `0` as a row with no score. Consumers must
+  treat the value monotonically (higher = agrees better), never switch on
+  exact codes.
 - **Constraint**: parallel to the other `tracks/*` arrays, so it follows the same
   lexicographic `(point_indexes[j], image_indexes[j])` order and is permuted in
   lockstep when the writer sorts.
@@ -2979,18 +2913,15 @@ apart.
   writer that appends observations and also supplies this column is responsible for
   extending it — a newly created observation nothing has measured takes `0`.
 
-- **Writers**: the bench's commit and Add Image to Tracks fill it for the
-  observations they write, where the file has the column.
 - **Beside the readings**: the blur-matched score of the
   [observation readings](#observation-readings-optional)
   (`tracks/blur_matched_bitmap_zncc_deficit`, `1 −` the score in `float16`)
-  holds the same score, except on rows Add Image to Tracks wrote while
-  searching against the render of the point's reference observation rather
-  than the stored bitmap: there this column holds the score against that render and
-  the reading the score against the stored bitmap. A reader that has
-  both reads the reading's score;
-  this column stays, since it is present without the readings and the bench
-  reads it back into a track put on the bench where they are absent.
+  holds the same score, except on a row whose writer scored the observation
+  against the render of the point's reference observation, which it searched
+  with, rather than against the stored bitmap: there this column holds the
+  score against that render and the reading the score against the stored
+  bitmap. A reader that has both reads the reading's score; this column
+  stays, since it is present without the readings.
 
 **Why it exists**: an observation that matches its point's appearance well and
 one that matches it poorly are indistinguishable in `keypoints_xy`, which records
@@ -3042,24 +2973,25 @@ Which observation each point's patch bitmap is, or is to be, rendered from:
   contiguous run). It names the observation the point's bitmap is, or is to
   be, rendered from. Where the file stores `patch_bitmaps_y_x_rgba`, the
   point's row is that observation's `R×R` render: through the point's patch
-  re-anchored on that observation's keypoint, and, for a point the [patch
-  surface](#patch-surface-optional-version-18) states measured, through its
-  surface, with no colour at the texels that observation's visibility bits
-  mark unseen
+  re-anchored on that observation's keypoint ([The embedded-patch feature
+  relationship](#the-embedded-patch-feature-relationship)), and, for a point
+  the [patch surface](#patch-surface-optional-version-18) states measured,
+  through its surface, with no colour at the texels that observation's
+  visibility bits mark unseen
   ([`patch_bitmaps_y_x_rgba`](#points3dpatch_bitmaps_y_x_rgbanrr4uint8zst-optional)),
-  at `R`, with the sampler the sampler rule picks for that view
-  ([../core/patch/reference-view.md](../core/patch/reference-view.md) § "The
-  stored bitmap"). Where the file stores no bitmaps, a later render (`sfm
-  xform --add-patch-bitmaps`, SfM Explorer's display bitmaps, `sfm
-  web-export`) renders the point from this observation, so dropping the
-  bitmaps and adding them again gives the same bitmaps. `-1` where the point has
-  no reference observation in use: none in its track, or, after a writer that
-  aligns keypoints and renders bitmaps, a stored one that writer could no longer
-  render usefully and no pick to replace it (see "Keeping it true"). A stored
-  bitmap is then not the render of one of its observations -- a fused mean, or
-  the render of an observation that has since been removed from the point -- and
-  a later render runs the reference-view rule for the point and records its
-  pick.
+  at `R`, with the sampler [The sampler of a render](#the-sampler-of-a-render)
+  gives for that view. Where the file stores no bitmaps, a writer that later
+  renders them renders the point from this observation, so dropping the
+  bitmaps and adding them again gives the same bitmaps. A writer picks a
+  point's reference observation, where it has to pick one, by a rule of its
+  choosing; a reader needs only the index. `-1` where the point has no
+  reference observation in use: none in its track, or, after a writer that
+  aligns keypoints and renders bitmaps, a stored one that writer could no
+  longer render usefully and no observation to replace it (see "Keeping it
+  true"). A stored bitmap is then not the render of one of its observations
+  -- a fused mean, or the render of an observation that has since been
+  removed from the point -- and a writer that later renders the point picks
+  one of its observations and records it here.
 - **Presence**: required in a file whose `points3d/metadata.json` has
   `has_uv_frames: true`, and absent otherwise, so it needs no flag of its own.
   It is present with the patch frame, not with the bitmaps: a file without
@@ -3070,79 +3002,93 @@ Which observation each point's patch bitmap is, or is to be, rendered from:
   column missing beside a patch frame, present without one, or out of range. All
   three accept a reference other than `-1` in a file without bitmaps.
 - **Keeping it true**: where a stored bitmap and a reference `≥ 0` are both
-  present, the bitmap is that observation's render as of the last render. A
-  writer that removes a point removes its row, so a point filter leaves every
-  surviving point's index unchanged. A writer that removes or reorders a
-  point's observations moves the index with the reference observation, and
-  writes `-1` where it removes the reference observation itself; it keeps the
-  point's bitmap, which is then the render of an observation the point no
-  longer has, until a later render replaces it from a reference the rule
-  picks. A writer that moves geometry (a bundle adjustment, a similarity, moved keypoints, a refit
-  normal or a new patch frame) keeps the index: the bitmap rendered after it
-  is rendered from the same observation. The exception is a writer that
-  aligns keypoints and renders the bitmaps from them (`--refine-keypoints`
-  with `bitmaps`, and `sfm embed-patches`, whose compaction re-renders an
-  `embedded_patches` input): it records the reference the views were aligned
-  to, so the keypoints, the bitmap and the reference name the same
-  observation. Where the stored reference can no longer be rendered usefully
-  -- its core does not render at its keypoint (out of frame), or it is past
-  the obliquity cut (`embed-patches`' `--max-obliquity-deg`, or the
-  localizer's grazing pre-filter) -- it is replaced by the reference-view
-  rule's pick over the views kept, which is recorded, or by `-1` with no
-  bitmap (a zero row) where the rule finds no eligible view; the
-  stored observation can stay in the track. That includes a writer that zeroes a
-  point's patch frame (`--convert-infinity` where a point's patch has no extent
-  to keep): the point then has no patch and a zero bitmap row, and keeps its
-  reference, since the observation is still in its track, so a render after a
-  later writer gives it a frame again renders from it. A writer that drops the bitmaps, or
-  writes none, keeps each stored reference `≥ 0`, even one it could not align
-  to, since no bitmap is written for it to disagree with: `--minimal`,
-  `--drop-patch-bitmaps`, `--localize-keypoints` (which carries each point's
-  reference to the observation of the same image in its new track, and
-  records the reference its views were aligned to only where the point
-  stored none or the stored image left its track), and `--refine-keypoints`
-  without `bitmaps` (which records, for a point at `-1`, the rule's pick its
-  views were aligned to). A writer that
-  renders the bitmaps renders each point that has a reference from that
-  observation, and runs the reference-view rule only for a point at `-1`,
-  writing the observation it picks: `--add-patch-bitmaps`, `--refine-keypoints`
-  with `bitmaps`, and `sfm embed-patches` on an input
-  that is already `embedded_patches`, with the replacement above for the
-  writers that align keypoints. `--refine-normals` writes, for each point it
-  turns, the commit's reference, which is the stored one or, for a point at
-  `-1`, the rule's pick, and the bitmap rendered from it where the file stores
-  bitmaps; every other point keeps its entry. In memory,
-  `SfmrReconstruction::to_sfmr_data` writes the column as the reconstruction
-  holds it, except that a pick only SfM Explorer's display render made is
-  written as `-1` (`PointSet::saved_reference_observations`) unless a bench
-  commit has made it the point's own, and
-  `validate_point_columns` checks the range and refuses the column without
-  patch frames. Python `clone_with_changes` keeps the old references unless
-  new ones are passed, whether it keeps, replaces or drops the bitmaps or
-  passes `patches` for the same points; it moves each reference with its
-  image where the tracks are replaced (the image at the same index when the
-  image set is unchanged, the same names in the same order, and otherwise
-  the image matched by name), and gives every row `-1` where the frame is
-  new. A call that has patch frames and changes the point count, or replaces
-  the tracks and changes the image set while an image a reference is in no
-  longer has its name on exactly one image, has no way to carry the references
-  and is refused unless it passes the column, where the input names any
-  reference. A call that changes the point count and keeps the input's patch
-  frames is refused for the frames first.
+  present, the bitmap is that observation's render as of the last render.
+  - A writer that removes a point removes its row, so a point filter leaves
+    every surviving point's index unchanged.
+  - A writer that removes or reorders a point's observations moves the index
+    with the reference observation, and writes `-1` where it removes the
+    reference observation itself; it keeps the point's bitmap, which is then
+    the render of an observation the point no longer has, until a later
+    render replaces it. A writer that replaces a point's track moves the index
+    to the observation of the same image in the new track, where it has one.
+  - A writer that moves geometry (the poses, a similarity, the keypoints, a
+    normal or the patch frame) keeps the index, so the bitmap rendered after
+    it is rendered from the same observation. That includes a writer that
+    zeroes a point's patch frame: the point then has no patch and a zero
+    bitmap row, and keeps its reference, since the observation is still in
+    its track, so a later render that gives it a frame again renders from it.
+  - A writer that renders the bitmaps renders each point that has a reference
+    from that observation. For a point at `-1` it picks an observation and
+    records it, or, where it finds none it can render, writes a zero row and
+    keeps `-1`.
+  - The exception is a writer that aligns the keypoints of a point's
+    observations to one of them and renders the bitmaps from them: it records
+    the observation the views were aligned to, so the keypoints, the bitmap
+    and the reference name the same observation. Where the stored reference
+    can no longer be rendered usefully (the centre of its render does not
+    land on its photograph at its keypoint, or it sees the patch more
+    obliquely than the writer's limit), the writer replaces it with another
+    observation, or with `-1` and a zero bitmap row where it finds none; the
+    stored observation can stay in the track.
+  - A writer that drops the bitmaps, or writes none, keeps each stored
+    reference `≥ 0`, even one it could not align to, since no bitmap is
+    written for it to disagree with. Where a point is at `-1`, or its
+    reference observation left its track, it may record the observation it
+    aligned the point's views to.
+
+#### The sampler of a render
+
+A render of an observation, a stored bitmap or the tile the [observation
+readings](#observation-readings-optional) are read on, samples the photograph
+where the map from the patch grid lands. Let `σ_major ≥ σ_minor` be the
+singular values of that map's Jacobian, in photograph px per grid px. The
+photograph's **pyramid** has the photograph as level 0, and each level above
+is the one below halved, each pixel the rounded mean of a 2×2 block, with an
+odd last row or column dropped. The file names three samplers, each of which
+reads, at each grid sample, the singular values of the Jacobian at that
+sample:
+
+- `bilinear`: one bilinear sample of level 0 per grid sample.
+- `bilinear_mip`: one bilinear sample of level
+  `l = round(log2 max(σ_major, 1))`, capped at the pyramid's top level, per
+  grid sample, so the level is chosen by the more compressed axis.
+- `anisotropic`: the mean of `N = ceil(σ_major / max(σ_minor, 1))` bilinear
+  samples, at most 16, spread over one grid px along the more compressed
+  direction, each blended between the two levels around
+  `log2 max(σ_minor, 1)`, so the level is chosen by the less compressed axis.
+
+The **per-view rule** with threshold `a` (`per_view` in
+`observation_reading_options`, with `a` its `anisotropic_threshold`) picks
+one sampler for the whole render from the singular values at the patch
+centre alone, which are the reciprocals of the render's zoom as
+`tracks/zncc_self_similarity_zoom` stores it, `σ_major = 1/least` and
+`σ_minor = 1/most`. It renders a view with `anisotropic` when
+`σ_major ≥ √2` and
+
+```
+L = 2^l / max(σ_minor, 1) ≥ a,    l = round(log2 max(σ_major, 1)), not capped
+```
+
+and with `bilinear_mip` otherwise, which includes a view whose Jacobian has
+no value because its patch centre does not project. `L` is how many times
+coarser `bilinear_mip` reads the less compressed axis than that axis's own
+compression needs. So a reader that has a render's stored zoom and `a` knows
+the render's sampler, except within the `float16` rounding of the stored zoom
+of a boundary of the rule.
+
 #### Observation readings (Optional)
 
 Each observation's readings on its own `R×R` render: the render through the
 point's patch re-anchored on the observation's keypoint, at the point's patch
 resolution `R` (`points3d/metadata.json`'s `patch_bitmap_resolution`, or the
-writer's resolution where the file stores no bitmaps), with the sampler the
-sampler rule picks for that view. For a point whose [patch
+writer's resolution where the file stores no bitmaps), with the sampler
+`observation_reading_options` names, by the per-view rule or one for every
+view ([The sampler of a render](#the-sampler-of-a-render)). For a point whose [patch
 surface](#patch-surface-optional-version-18) is measured the render follows
 its surface ([A measured point](#a-measured-point)). That render is the tile
-the bench reads and the stored bitmap is rendered as, and it is never stored,
-so reading it again needs the photograph. The file stores the readings, and an operation without
-the photographs reads them here: bundle adjustment's per-observation weight,
-the self-similarity culls, the ellipse as a bound on the point on its patch,
-and Track View before a committed track's first evaluation.
+the stored bitmap is rendered as, and it is never stored, so reading it again
+needs the photograph; the file stores the readings so that a consumer without
+the photographs can use them.
 
 Eight columns, parallel to the other `tracks/*` arrays (sorted by
 `(point_indexes, image_indexes)` and permuted in lockstep by a writer that
@@ -3203,12 +3149,7 @@ The entries:
   factor, where an absolute error of at most `2^-12 ≈ 2.4 · 10^-4` is
   negligible. The angle it implies is coarse near head on: the stored values
   below 1 start at `1 − 2^-11`, about 1.8°, so a view within about 1.3° of
-  head on reads back as 0°. Of the readers in this repository only the bench
-  turns it into an angle (`stored_measurement`), to show in Track View and
-  over MCP, and a commit of the untouched row writes the same `float16` back;
-  the Python bindings and MCP `get_point` pass `cos θ` on as it is. No
-  decision reads the stored angle: the reference-view rule reads the angle of
-  the tile it renders. The sign, which says whether the patch faces the
+  head on reads back as 0°. The sign, which says whether the patch faces the
   camera, survives rounding, and the tilt column, not `cos θ`, says whether
   the view faces the patch head on.
   `NaN` and `±∞` are `float16` values, so a row with nothing measured and an
@@ -3241,16 +3182,9 @@ The entries:
   way; it folds the stored bytes into `tracks_xxh128`. A reader widens each
   value back to `f32`, which is exact, and reads each score as `1 − w` in
   `f32`. Once `w` is a `float16` in `[0, 2]`, `1 − w` and `1 − (1 − w)` are
-  exact in `f32`, so a score read back is stored again as the same `w`. The
-  writer rounds the value it is handed in place as well, a score `z` to
-  `1 − w`, so after a write that
-  value is what a reader of the file gets back, a load followed by a save
-  writes the same bytes and the same content hash, and the hash of a value
-  computed before it is written (`content_hash_of`) is the one the write
-  stores. The same holds for the sharpness. A reconstruction that saves a
-  copy of itself (`SfmrReconstruction::save` in `sfmtool-core`) keeps its
-  unrounded values, and its `content_xxh128` is still the hash of the file a
-  save writes, since that hash runs the same rounding.
+  exact in `f32`, so a score read back is stored again as the same `w`, and a
+  file read and written again stores the same bytes and the same content
+  hash. The same holds for the sharpness.
 - **Keeping the readings true.** A writer that renders an observation's tile
   reads it again and writes the row; a writer without the photographs carries
   each row with its observation; a writer that replaces an observation's
@@ -3269,60 +3203,12 @@ The entries:
   stored options are its own. **Bitmaps at another resolution or from another
   sampler drop the readings**: once the file's bitmaps are renders at another
   `R`, or made with another sampler, than the readings record, no row
-  describes a render the file names, scores or radii, so the columns go. The
-  resolution half of that rule is checked wherever bitmaps are set, since a
-  bitmap column states its `R`; the sampler half belongs to the writers that
-  render the bitmaps, since nothing in the file, and so nothing in
-  `clone_with_changes`, records which sampler made a bitmap. A writer that
-  only reads rows (a bench commit whose tiles were read with another sampler)
-  marks its own rows as not measured and leaves the others. Passing readings
-  to `clone_with_changes` at another resolution than the stored bitmaps' is
-  refused. In
-  the writers this repository has:
-  - the bench's commit writes each `in` row's readings from its evaluation,
-    under the options its tile was rendered and read with, with the scores
-    where it writes the bitmap they were read against
-    ([../core/bench/editable-track.md](../core/bench/editable-track.md) §
-    "Commit"), so Track at Pixel's tracks, which reach a file through a commit,
-    are written that way too. The evaluation reads a measured point's tiles
-    through its surface, over the texels each observation sees, as [A
-    measured point](#a-measured-point) defines its rows;
-    `--refine-normals`,
-    Refine All Normals and `refit_points`, which hold the photographs, read
-    each measured point they write again through its surface once the carry
-    rule has put the surface in its new frame, and render its bitmap again
-    with it. Add Image to Tracks writes the new view's readings
-    from its tile at the new keypoint, at the stored bitmaps' resolution where
-    there are bitmaps and the localizer's otherwise, under the localizer's
-    sampler and window, with its scores against the point's stored bitmap
-    whichever template it searched with, `NaN` where it stores none, and for
-    a measured point on its tile through the surface over the included
-    texels, the default visibility row the new observation gets;
-  - `sfm embed-patches` (after its last round, against the bitmaps it stores),
-    `sfm xform --localize-keypoints` and `--refine-keypoints` read every
-    observation again on its render, under their own resolution and sampler
-    (`PatchCloud.read_observations`), with `NaN` scores where they store no
-    bitmap;
-  - `sfm xform --refine-normals` writes the commit's rows for each point it
-    turns, and carries every other row; where the file has no readings it adds
-    the columns, with the rows it does not write not measured
-    ([../core/bench/refit-points.md](../core/bench/refit-points.md) § "Writing
-    the answers");
-  - bundle adjustment (Rust and Python), the similarity transforms, point and
-    image filters, the covered-observation prune, the viewer's edits and every
-    other writer that copies, removes or reorders observations carry the rows;
-    a discovered bearing's new observations are not measured; `sfm merge`
-    carries each row to the merged observation of the same image name and
-    feature index with its scores cleared, since the merged file stores none
-    of the source points' bitmaps;
-  - `clone_with_changes` clears the scores of each point whose reference
-    observation is another observation than before (compared by image name,
-    whether or not the tracks were replaced), and drops the columns where the
-    bitmaps it leaves are at another resolution than the readings;
-    `--add-patch-bitmaps` renders through it, and also drops the columns when
-    it renders with another sampler than the readings were taken with;
-  - `sfm undistort`, the one writer that replaces the photographs, writes a
-    new reconstruction with no readings.
+  describes a render the file names, scores or radii, so the columns go. A
+  bitmap column states its `R`, so the resolution half of that rule can be
+  checked wherever bitmaps are set; nothing in the file records which sampler
+  made a bitmap, so the sampler half falls to the writer that renders the
+  bitmaps. A writer that only reads rows under other options than the stored
+  ones marks its own rows as not measured and leaves the others.
 - **Absent.** A file without the flag reads with no readings.
 
 ##### The samples a reading covers
@@ -3345,13 +3231,26 @@ every reading, so no reading depends on what a writer puts in it:
   over the samples that carry data in the render and colour in the bitmap
   (alpha above `0`), weighted by the score window, and `NaN` where fewer than
   eight such samples have weight in the window or no colour channel is
-  textured over them. The blur-matched score's choice of whether and how far
-  to blur the bitmap compares the two tiles' ellipses, each read over its own
-  samples that carry data, and the bitmap is blurred over its samples with
-  colour ([blur-matched-zncc.md](../core/patch/blur-matched-zncc.md) §
-  "Scores against the stored bitmap").
+  textured over them. The **blur-matched** score is the same ZNCC with the
+  bitmap alone blurred first where it is the sharper of the two, and the
+  plain score elsewhere. With `M_b` the semi-major axis of the bitmap's
+  self-similarity ellipse and `m_o` the semi-minor axis of the render's, each
+  read over its own samples that carry data (the bitmap's: those with
+  colour), the bitmap is blurred when `M_b < m_o` and the target
+  `t = min(m_o, 2)` grid px is at least `1.25 · max(M_b, 0.05)`. The blur is
+  an isotropic Gaussian applied by normalized convolution over the bitmap's
+  samples with colour, so a sample without colour neither gives nor receives
+  a value; its `σ`, at most 3 grid px, is the width at which the bitmap's
+  semi-major axis reaches `t`, with `M_b²` read again on the bitmap blurred by
+  `σ` = 0.4 and 1 grid px and taken as piecewise linear in `σ²` through
+  those readings, a reading shorter than the one before it passed over, and
+  extended past the last along its last piece that grew
+  ([blur-matched-zncc.md](../core/patch/blur-matched-zncc.md) § "Scores
+  against the stored bitmap" says why). Where either ellipse has no reading,
+  or the blurred readings do not grow, the blur-matched score is the plain
+  one.
 
-These are the samples every writer of the readings in this repository has
+These are the samples every writer of the readings has
 read since the readings were first stored, so the rule holds for the readings
 of a version 16 or 17 file as for those of a version 18 one.
 
@@ -3486,8 +3385,8 @@ Physical length unit per measurement:
 - **Format**: An index into `measurements/distance/metadata.json`'s `unit_names` legend.
   A writer emits the canonical codes (`0` = `"mm"`, `1` = `"cm"`, `2` = `"m"`,
   `3` = `"in"`, `4` = `"ft"`). A reader resolves every code through the file's
-  `unit_names` legend and hands back the canonical numbering, so a file's own
-  numbering stops at the I/O boundary. Required on every row: on a row that
+  `unit_names` legend and hands back the canonical numbering, so a caller of
+  the reader never sees the file's own numbering. Required on every row: on a row that
   states no distance it is the unit the distance is to be given in, so a
   writer that later states one keeps the row's unit.
 
@@ -4017,8 +3916,98 @@ describes. Other parts of this spec are implemented by:
   or `None` per camera. The scanlines setting is `SfmrCamera::rolling_shutter_scanlines`,
   a `RollingShutterScanlines`. `SfmrReconstruction::from_sfmr_data` in
   [conversion.rs](../../crates/sfmtool-core/src/reconstruction/data/conversion.rs)
-  reads the corrections and the scanlines settings, refusing with
-  `SfmrError::Unsupported` an image whose adjustment its camera cannot take.
+  reads the corrections and the scanlines settings. Every adjustment a
+  camera cannot take breaks a rule of the format or of the camera model, so
+  `validate_per_image_adjustments` (in read, write and verify) or the
+  camera's conversion refuses it, and `from_sfmr_data` returns
+  `SfmrError::InvalidFormat`; its own check that each camera can take its
+  images' adjustments (`CameraIntrinsics::check_adjustment`) is a guard
+  behind those. `read_sfmr` and `write_sfmr_with_options` read
+  and write all four columns and the scanlines settings as stored, bit for
+  bit. Every consumer in the core library, SfM Explorer
+  ([../gui/camera-views.md](../gui/camera-views.md)) and the Python package
+  reads one image's camera through `image_intrinsics(i)`, with the image's
+  adjustment applied
+  ([../core/camera/sfmtool-pinhole-kernels.md § Per-image
+  corrections](../core/camera/sfmtool-pinhole-kernels.md#per-image-corrections)).
+  Among the reconstruction edits, the bundle adjustment lists a parameter in
+  a camera's `per_image_adjustments` when it solves it, under a prior centred
+  on the mean of the camera's images
+  ([../core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md),
+  [../core/geometry/bundle-adjustment.md § The per-image
+  corrections](../core/geometry/bundle-adjustment.md#the-per-image-corrections),
+  and for the choice of a camera's scanlines
+  [../core/reconstruction/bundle-adjust.md § The rolling-shutter
+  scanlines](../core/reconstruction/bundle-adjust.md#the-rolling-shutter-scanlines)),
+  and `drop_image_adjustments` removes one, folding the images' mean into the
+  camera and keeping its scanlines setting
+  ([../core/reconstruction/drop-image-adjustments.md](../core/reconstruction/drop-image-adjustments.md)).
+  The converters: each COLMAP export writes a camera with a non-zero
+  adjustment on any of its images as one COLMAP camera per image of it
+  ([to-colmap-bin-command.md](../cli/colmap-interop/to-colmap-bin-command.md)),
+  and the binary export refuses such a camera where it is a rig sensor's,
+  since a COLMAP rig sensor holds one camera. `sfm to-nerfstudio` writes each
+  frame's own intrinsics. Each COLMAP export and `sfm to-nerfstudio` refuse a
+  reconstruction whose images carry a radial correction or rolling-shutter
+  rates, which neither COLMAP nor nerfstudio holds; `sfm undistort` removes
+  both with the distortion
+  ([undistort-command.md](../cli/image-processing/undistort-command.md)).
+- The reprojection errors: which writer scores which points.
+
+  - **Every point scored from the observations.**
+    `SfmrReconstruction::recompute_point_errors`, which the Python
+    `SfmrReconstruction.from_data` runs, so every `sfm solve` (incremental,
+    global and rig), `sfm from-colmap-bin`, `sfm densify` and `sfm undistort`
+    stores the RMS. A COLMAP import does not keep COLMAP's per-point error,
+    which is the mean of the observation errors: `colmap_binary_to_rust_sfmr` and
+    `pycolmap_to_rust_sfmr` pass zeros, and `from_data` scores every point.
+    Both then drop the repeat observations of each point and score the points
+    that lost one again over the observations they keep
+    ([drop-repeat-observations.md](../core/reconstruction/drop-repeat-observations.md)).
+    `sfm xform --bundle-adjust` through pycolmap recomputes every point after the
+    solve. `sfm embed-patches` and `sfm xform --localize-keypoints` score every
+    point on the keypoints written, in `compact_to_embedded_patches`, and so does
+    `sfm xform --refine-keypoints` once it moves the keypoints. `sfm merge`
+    scores every point once the merged poses are refined, replacing the average
+    of the merged points' stored errors that the point merge carries.
+  - **The points an edit touches, scored again.** The points that
+    `classify_points_at_infinity` changes and the bearings `find_points_at_infinity`
+    adds; `materialize_points_at_infinity`, for the bearings it places; the
+    bench's commit, Refit All Points and Refine All Normals; Switch Camera Model,
+    for the points its cameras see; sfmtool's own bundle adjustment, for the
+    points it solves; Move
+    Camera, for every track the moved image observes, moved or kept; Resect
+    Image, for every point a target image observes; Retriangulate, for the points
+    it moves; Add Image to Tracks, for the points that gain an observation; Prune
+    Covered Observations and an image subset (`sfm xform`'s image filters, the
+    `--range` options, Delete Image), for the points that lose one. Each scores
+    from the inline `keypoints_xy` column; a `sift_files` value without that
+    column keeps the errors it had, since these edits read no `.sift` file.
+  - **Nothing a point's error depends on changes, so it is kept.** A similarity
+    transform of the whole reconstruction (`sfm xform`'s rotate, scale,
+    translate and alignment operations, `sfm align`) moves points and cameras
+    together. A point filter or a delete removes whole points with their tracks.
+    `to_embedded_patches` and `to_minimal` carry the keypoints as they are.
+
+  The names the column goes by outside the file. The entry's name, and the
+  keys that copy it field for field, stay `reprojection_errors`, because the
+  format already says which statistic the column holds. The names a caller
+  reads one point's value by carry `rms_`, because nothing beside them does:
+
+  - `reprojection_errors`: `SfmrData::reprojection_errors` in
+    `sfmtool-sfmr-format`, the key of the dict `read_sfmr` returns and
+    `write_sfmr` takes, and the key of the dict `SfmrReconstruction.from_data`
+    takes.
+  - `Point3D::rms_reprojection_error`, one per entry of `PointSet::points` in
+    `sfmtool-core`.
+  - In Python, `SfmrReconstruction.rms_reprojection_errors`, the
+    `clone_with_changes(rms_reprojection_errors=...)` keyword, and the
+    `rms_reprojection_error` key of an `EditedReconstruction` point record.
+  - `rms_error_px` in the viewer's MCP `get_point` reply.
+
+  `analysis::inspect_point` copies the value into `PointInspection::error`, and
+  `SfmrReconstruction.inspect_point` returns it under the dict key `error`; those
+  keep the bare name.
 - Points at infinity: `SfmrReconstruction::classify_points_at_infinity` applies
   the point-or-bearing test and stores each scored point as finite or at
   `w = 0` as the test decides, and `materialize_points_at_infinity` places
@@ -4056,6 +4045,130 @@ describes. Other parts of this spec are implemented by:
   their column names with an `"options"` dict: `read_sfmr`'s
   `observation_readings`, `SfmrReconstruction.observation_readings` and
   `clone_with_changes(observation_readings=...)`.
+- The observation confidence: the bench's commit and Add Image to Tracks fill
+  `tracks/observation_confidence` for the observations they write, where the
+  file has the column, and every other writer carries it. It is the score the
+  bench's bars judge an observation by, and the bench reads a `0` back as a
+  row with no score and reads the column back into a track put on the bench
+  where the readings are absent. Add Image to Tracks is the writer that can
+  store, in this column, the score against the render of the point's
+  reference observation it searched with.
+- The reference observations: the pick a writer makes is the reference-view
+  rule's ([../core/patch/reference-view.md](../core/patch/reference-view.md)
+  § "The stored bitmap"), and each writer keeps the column true as follows.
+  `sfm xform --refine-keypoints` with `bitmaps`, and `sfm embed-patches`,
+  whose compaction renders an `embedded_patches` input again, are the writers
+  that align keypoints and render the bitmaps from them; a reference that can
+  no longer be rendered usefully is one whose core does not render at its
+  keypoint (out of frame) or is past the obliquity cut (`embed-patches`'
+  `--max-obliquity-deg`, or the localizer's grazing pre-filter), and it is
+  replaced by the rule's pick over the views kept. `--convert-infinity`
+  zeroes a point's patch frame where the point's patch has no extent to keep.
+  The writers that drop the bitmaps or write none are `--minimal`,
+  `--drop-patch-bitmaps`, `--localize-keypoints` (which carries each point's
+  reference to the observation of the same image in its new track, and
+  records the reference its views were aligned to only where the point
+  stored none or the stored image left its track), and `--refine-keypoints`
+  without `bitmaps` (which records, for a point at `-1`, the rule's pick its
+  views were aligned to). The writers that render the bitmaps are
+  `--add-patch-bitmaps`, `--refine-keypoints` with `bitmaps`, and
+  `sfm embed-patches` on an input that is already `embedded_patches`; SfM
+  Explorer's display bitmaps and `sfm web-export` render from the stored
+  reference too. `--refine-normals` writes, for each point it turns, the
+  commit's reference, which is the stored one or, for a point at `-1`, the
+  rule's pick, and the bitmap rendered from it where the file stores bitmaps;
+  every other point keeps its entry. In memory,
+  `SfmrReconstruction::to_sfmr_data` writes the column as the reconstruction
+  holds it, except that a pick only SfM Explorer's display render made is
+  written as `-1` (`PointSet::saved_reference_observations`) unless a bench
+  commit has made it the point's own, and `validate_point_columns` checks the
+  range and refuses the column without patch frames. Python
+  `clone_with_changes` keeps the old references unless new ones are passed,
+  whether it keeps, replaces or drops the bitmaps or passes `patches` for the
+  same points; it moves each reference with its image where the tracks are
+  replaced (the image at the same index when the image set is unchanged, the
+  same names in the same order, and otherwise the image matched by name), and
+  gives every row `-1` where the frame is new. A call that has patch frames
+  and changes the point count, or replaces the tracks and changes the image
+  set while an image a reference is in no longer has its name on exactly one
+  image, has no way to carry the references and is refused unless it passes
+  the column, where the input names any reference. A call that changes the
+  point count and keeps the input's patch frames is refused for the frames
+  first.
+- The sampler of a render: `Sampler`, `SamplerChoice` (the per-view rule is
+  `SamplerChoice::PerView`, its default threshold
+  `DEFAULT_ANISOTROPIC_THRESHOLD`, 1.5), `rule_sampler`, `minor_axis_loss` and
+  `bilinear_mip_level` in
+  [`camera/sampler.rs`](../../crates/sfmtool-core/src/camera/sampler.rs),
+  with `MAX_ANISOTROPY` the anisotropic sampler's cap of 16 samples; why the
+  rule has its two tests, and how `a = 1.5` was set, is in
+  [image-warping.md § Choosing the sampler per
+  view](../core/camera/image-warping.md#choosing-the-sampler-per-view). The
+  blur-matched score is `BitmapScorer` and `score_against_bitmap`
+  ([blur-matched-zncc.md](../core/patch/blur-matched-zncc.md)).
+- Who writes and reads the observation readings. The bench reads the tile
+  the readings are taken on, and the operations that work without the
+  photographs read the stored rows: bundle adjustment's per-observation
+  weight, the self-similarity culls, the ellipse as a bound on the point on
+  its patch, and Track View before a committed track's first evaluation. Of
+  the readers, only the bench turns the stored `cos θ` into an angle
+  (`stored_measurement`), to show in Track View and over MCP, and a commit of
+  the untouched row writes the same `float16` back; the Python bindings and
+  MCP `get_point` pass `cos θ` on as it is. No decision reads the stored
+  angle: the reference-view rule reads the angle of the tile it renders. The
+  writer rounds the value it is handed in place, a score `z` to `1 − w`, so
+  the hash of a value computed before it is written (`content_hash_of`) is
+  the one the write stores; a reconstruction that saves a copy of itself
+  (`SfmrReconstruction::save` in `sfmtool-core`) keeps its unrounded values,
+  and its `content_xxh128` is still the hash of the file a save writes, since
+  that hash runs the same rounding. Passing readings to `clone_with_changes`
+  at another resolution than the stored bitmaps' is refused, and since
+  nothing in the file records which sampler made a bitmap,
+  `clone_with_changes` cannot check the sampler. The writers:
+  - the bench's commit writes each `in` row's readings from its evaluation,
+    under the options its tile was rendered and read with, with the scores
+    where it writes the bitmap they were read against
+    ([../core/bench/editable-track.md](../core/bench/editable-track.md) §
+    "Commit"), so Track at Pixel's tracks, which reach a file through a commit,
+    are written that way too. The evaluation reads a measured point's tiles
+    through its surface, over the texels each observation sees, as [A
+    measured point](#a-measured-point) defines its rows;
+    `--refine-normals`,
+    Refine All Normals and `refit_points`, which hold the photographs, read
+    each measured point they write again through its surface once the carry
+    rule has put the surface in its new frame, and render its bitmap again
+    with it. Add Image to Tracks writes the new view's readings
+    from its tile at the new keypoint, at the stored bitmaps' resolution where
+    there are bitmaps and the localizer's otherwise, under the localizer's
+    sampler and window, with its scores against the point's stored bitmap
+    whichever template it searched with, `NaN` where it stores none, and for
+    a measured point on its tile through the surface over the included
+    texels, the default visibility row the new observation gets;
+  - `sfm embed-patches` (after its last round, against the bitmaps it stores),
+    `sfm xform --localize-keypoints` and `--refine-keypoints` read every
+    observation again on its render, under their own resolution and sampler
+    (`PatchCloud.read_observations`), with `NaN` scores where they store no
+    bitmap;
+  - `sfm xform --refine-normals` writes the commit's rows for each point it
+    turns, and carries every other row; where the file has no readings it adds
+    the columns, with the rows it does not write not measured
+    ([../core/bench/refit-points.md](../core/bench/refit-points.md) § "Writing
+    the answers");
+  - bundle adjustment (Rust and Python), the similarity transforms, point and
+    image filters, the covered-observation prune, the viewer's edits and every
+    other writer that copies, removes or reorders observations carry the rows;
+    a discovered bearing's new observations are not measured; `sfm merge`
+    carries each row to the merged observation of the same image name and
+    feature index with its scores cleared, since the merged file stores none
+    of the source points' bitmaps;
+  - `clone_with_changes` clears the scores of each point whose reference
+    observation is another observation than before (compared by image name,
+    whether or not the tracks were replaced), and drops the columns where the
+    bitmaps it leaves are at another resolution than the readings;
+    `--add-patch-bitmaps` renders through it, and also drops the columns when
+    it renders with another sampler than the readings were taken with;
+  - `sfm undistort`, the one writer that replaces the photographs, writes a
+    new reconstruction with no readings.
 - Normals and their confidence: `write_sfmr` sets the normal of each finite
   point with a patch whose frame gives one to `normalize(u × v)`
   ([Derived normals](#derived-normals)), and, in a file with the

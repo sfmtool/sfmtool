@@ -455,8 +455,8 @@ fn a_scanlines_setting_alone_is_kept() {
 #[test]
 fn rates_on_another_model_are_refused_and_a_save_keeps_both_corrections() {
     use sfmtool_sfmr_format::{RollingShutterScanlines, SfmrError};
-    // Rolling-shutter rates on the demo's PINHOLE camera: the format allows
-    // them, and this build applies them on SFMTOOL_PINHOLE alone.
+    // Rolling-shutter rates on the demo's PINHOLE camera: the format defines
+    // them on SFMTOOL_PINHOLE alone, so its rules refuse them.
     let mut data = SfmrReconstruction::demo(16).to_sfmr_data();
     let image_count = data.image_names.len();
     data.cameras[0].per_image_adjustments = vec!["rolling_shutter".into()];
@@ -465,9 +465,11 @@ fn rates_on_another_model_are_refused_and_a_save_keeps_both_corrections() {
     rates[[2, 1]] = 1e-3;
     data.rolling_shutter_rates_xyz = Some(rates);
     match SfmrReconstruction::from_sfmr_data(data) {
-        Err(SfmrError::Unsupported(e)) => {
+        Err(SfmrError::InvalidFormat(e)) => {
             assert!(
-                e.contains("image 2") && e.contains("SFMTOOL_PINHOLE"),
+                e.contains("row 2")
+                    && e.contains("PINHOLE camera")
+                    && e.contains("SFMTOOL_PINHOLE"),
                 "{e}"
             )
         }

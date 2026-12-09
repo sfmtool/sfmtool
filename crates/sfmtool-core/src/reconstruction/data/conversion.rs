@@ -526,11 +526,9 @@ impl SfmrReconstruction {
             })
             .collect::<Result<Vec<_>, _>>()?;
         // Every image's adjustment has to be one its camera can be read
-        // through. The format allows rolling-shutter rates on any camera model,
-        // and this build applies them on `SFMTOOL_PINHOLE` alone, the one model
-        // whose image plane the rolling-shutter step is defined on, so non-zero
-        // rates on another model are refused rather than projected without
-        // them.
+        // through. The format's rules above and the camera conversion refuse
+        // every adjustment `check_adjustment` would, so this is a guard that
+        // keeps a projection from panicking should the two ever disagree.
         for (i, image) in images.iter().enumerate() {
             let c = image.camera_index as usize;
             let (Some(camera), Some(sfmr_camera)) = (cameras.get(c), data.cameras.get(c)) else {
@@ -541,7 +539,9 @@ impl SfmrReconstruction {
                     &image.intrinsic_adjustment,
                     sfmr_camera.rolling_shutter_scanlines,
                 )
-                .map_err(|e| SfmrError::Unsupported(format!("image {i} ({}): {e}", image.name)))?;
+                .map_err(|e| {
+                    SfmrError::InvalidFormat(format!("image {i} ({}): {e}", image.name))
+                })?;
         }
 
         // Physical distance measurements, checked against the images and
