@@ -29,9 +29,9 @@ use crate::camera::sampler::{RegionPool, ViewRegions};
 use crate::camera::PhotographReadError;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::keypoint_localize::{
-    try_localize_patch_keypoints, KeypointLocalizeParams, LocalizeError,
+    localize_patch_keypoints, KeypointLocalizeParams, LocalizeError,
 };
-use crate::patch::keypoint_subpixel::{refine_patch_keypoints_reporting, KeypointSubpixelParams};
+use crate::patch::keypoint_subpixel::{refine_patch_keypoints, KeypointSubpixelParams};
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::stored_bitmap::{
     bitmap_from_tile, render_observation_tile, render_patch_bitmap, BitmapSurface,
@@ -1338,7 +1338,7 @@ fn fit_round(
             .iter()
             .map(|&image| tile_surface(surfaces.localize, image))
             .collect();
-        let localized = try_localize_patch_keypoints(
+        let localized = localize_patch_keypoints(
             patch_frame,
             images,
             pool,
@@ -1359,7 +1359,7 @@ fn fit_round(
             .iter()
             .map(|&image| tile_surface(surfaces.refine, image))
             .collect();
-        let refined = refine_patch_keypoints_reporting(
+        let refined = refine_patch_keypoints(
             patch_frame,
             images,
             pool,

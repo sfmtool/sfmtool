@@ -8,15 +8,14 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use super::cloud::PyPatchCloud;
+use super::views::{resolve_pyramids, resolve_scene};
+use crate::helpers::{kernel_err, value_err};
+use crate::progress::{run, PyProgress, Watch};
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::patch::spawn::{
     check_spawn_requests, spawn_candidate_tracks as core_spawn, SpawnParams,
 };
-use sfmtool_core::progress::Progress;
-
-use super::cloud::PyPatchCloud;
-use super::views::{resolve_pyramids, resolve_scene};
-use crate::helpers::value_err;
 
 /// Localize a new candidate track at an in-plane offset from each parent patch.
 ///
@@ -54,6 +53,11 @@ use crate::helpers::value_err;
 ///     min_views: Surviving-view floor.
 ///     max_reproj_rms_px: Acceptance gate on the RMS reprojection error of the
 ///         triangulated position against the refined keypoints.
+///     progress: A ``sfmtool.progress.Progress`` whose cancellation stops the
+///         call with ``InterruptedError``; nothing is reported through it. The
+///         work runs with the GIL released on a thread of its own, so Ctrl+C
+///         stops it within about 50 ms, raising the signal handler's
+///         exception (``KeyboardInterrupt``), with or without a ``progress``.
 ///
 /// Returns:
 ///     A dict of per-candidate arrays plus the surviving observations in CSR
@@ -82,6 +86,7 @@ use crate::helpers::value_err;
     refine_subpixel = true,
     min_views = 3,
     max_reproj_rms_px = 2.0,
+    progress = None,
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_candidate_tracks(
@@ -98,6 +103,7 @@ pub fn spawn_candidate_tracks(
     refine_subpixel: bool,
     min_views: u32,
     max_reproj_rms_px: f64,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<Py<PyAny>> {
     let n = parents.shape()[0];
     if offsets_uv.shape()[1] != 2 {
@@ -140,20 +146,19 @@ pub fn spawn_candidate_tracks(
         })
         .collect();
 
-    let out = py
-        .detach(|| {
-            core_spawn(
-                &projected,
-                &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
-                &cloud.inner,
-                &parent_data,
-                &offsets,
-                &patch_views,
-                &params,
-                &Progress::none(),
-            )
-        })
-        .map_err(crate::helpers::kernel_err)?;
+    let out = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        core_spawn(
+            &projected,
+            &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
+            &cloud.inner,
+            &parent_data,
+            &offsets,
+            &patch_views,
+            &params,
+            progress,
+        )
+    })?
+    .map_err(kernel_err)?;
 
     // Flat + reshape so an empty batch still yields clean `(0, 3)` / `(0, 2)`.
     let n_obs = out.obs_view_indexes.len();

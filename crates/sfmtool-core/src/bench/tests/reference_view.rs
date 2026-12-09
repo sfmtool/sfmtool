@@ -26,7 +26,7 @@ use crate::geometry::RigidTransform;
 use crate::patch::cloud::{OrientedPatch, PatchCloud};
 use crate::patch::keypoint_localize::{localize_patch_keypoints, KeypointLocalizeParams};
 use crate::patch::keypoint_subpixel::{refine_patch_keypoints, KeypointSubpixelParams};
-use crate::patch::member_coherence::{member_zncc_matrix, MemberCoherenceParams};
+use crate::patch::member_coherence::{member_regions, member_zncc_matrix, MemberCoherenceParams};
 use crate::patch::normal_refine::{PatchWindow, ProjectedImage};
 use crate::patch::reference_view::{
     finite_middle, render_view_tile, ReferenceExclusion, ReferenceViewOptions, ViewTile,
@@ -311,10 +311,11 @@ fn the_pair_zncc_is_the_median_of_member_coherence_s_row_called_directly() {
     let matrix = member_zncc_matrix(
         &patch_frame,
         &views,
-        crate::camera::sampler::test_pool(),
-        &members,
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &members),
         Some(&keypoints),
+        |_| None,
         &params,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(matrix.members, members);
@@ -760,7 +761,9 @@ fn the_sub_pixel_refiner_names_a_reference_for_a_point_no_view_covers_whole() {
         &images,
         Some(&anchors(&keypoints)),
         None,
+        |_| None,
         &params,
+        &Progress::none(),
     )
     .unwrap();
     let reference = out.reference.expect("a reference view");
@@ -786,7 +789,9 @@ fn the_localizer_aligns_to_a_view_for_a_point_no_view_covers_whole() {
         &images,
         Some(&anchors(&keypoints)),
         None,
+        |_| None,
         &params,
+        &Progress::none(),
     )
     .unwrap();
     let reference = out.reference.expect("a reference view");

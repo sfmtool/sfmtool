@@ -22,7 +22,7 @@
 //! At the **cluster stage** the reading is the `.matches` refinement kernel over
 //! an in-memory cluster, whose `member_status` is its own account of every
 //! member; at the **track stage** it is one round of
-//! [`try_localize_patch_keypoints`] over the observations where they sit, which
+//! [`localize_patch_keypoints`] over the observations where they sit, which
 //! aligns each one to the render of the track's reference observation and
 //! finds its correlation peak without moving it there. Each row's score, the
 //! reading the bars judge, is then its tile at its keypoint against the
@@ -42,7 +42,7 @@ use crate::patch::cluster_refine::{
     FeatureGeometry, CELL_COUNT, MAX_PATCH_ELONGATION, REFERENCE_UNREFINABLE,
 };
 use crate::patch::keypoint_localize::{
-    keypoint_grid_offset, project_unclipped, try_localize_patch_keypoints, view_cache_bytes,
+    keypoint_grid_offset, localize_patch_keypoints, project_unclipped, view_cache_bytes,
     KeypointLocalizeParams, LocalizeError,
 };
 use crate::patch::member_coherence::MemberCoherenceParams;
@@ -1974,7 +1974,7 @@ fn read_round(
         .iter()
         .map(|&image| tile_surface(surface, image))
         .collect();
-    let localized = try_localize_patch_keypoints(
+    let localized = localize_patch_keypoints(
         patch_frame,
         images,
         pool,

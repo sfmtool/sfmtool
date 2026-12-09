@@ -24,7 +24,7 @@
 //! by a quadratic fit over the 3×3 neighbourhood of the integer peak. The
 //! search reads the flat square; for a measured point the 3×3 scores the
 //! quadratic is fitted to are read through the patch's surface
-//! ([`try_localize_patch_keypoints`]). Views
+//! ([`localize_patch_keypoints`]). Views
 //! whose tile does not fix a 2D position of its own, move too far from
 //! the point's projection, leave the frame, or match the template too poorly
 //! are dropped. Nothing is iterated: the template does not change while the
@@ -740,63 +740,12 @@ fn subpixel_peak(peak: f64, py: i64, px: i64, nb: impl Fn(i64, i64) -> Option<f6
 /// pre-filter turns away, has the reference-view rule pick one from the renders
 /// at the starting keypoints. Returns the kept views, their keypoints and their
 /// scores against the template; see [`KeypointLocalization`] and
-/// `specs/core/patch/patch-keypoint-localization.md`. Every view is read on
-/// the flat square: this is [`try_localize_patch_keypoints`] for a patch with
-/// no measured surface.
+/// `specs/core/patch/patch-keypoint-localization.md`.
 ///
 /// The views' photographs are read through `pool`, the region pool the caller
 /// made for this call, with one
 /// [`ViewRegions`] per view, which every
 /// read of that view shares.
-///
-/// # Errors
-///
-/// The [`PhotographReadError`] of a read of a view's photograph that failed.
-///
-/// # Panics
-///
-/// Panics if a search buffer cannot be allocated, which a `search` radius wide
-/// enough to size the per-view tile past the machine's memory can do. A caller
-/// whose radius is the person's rather than a constant runs
-/// [`try_localize_patch_keypoints`] and reports the [`LocalizeError`] instead.
-pub fn localize_patch_keypoints(
-    patch: &OrientedPatch,
-    views: &[ProjectedImage<'_>],
-    pool: &RegionPool,
-    patch_views: &[u32],
-    patch_keypoints: Option<&[Option<[f64; 2]>]>,
-    reference: Option<usize>,
-    params: &KeypointLocalizeParams,
-) -> Result<KeypointLocalization, PhotographReadError> {
-    match try_localize_patch_keypoints(
-        patch,
-        views,
-        pool,
-        patch_views,
-        patch_keypoints,
-        reference,
-        |_| None,
-        params,
-        &Progress::none(),
-    ) {
-        Ok(localized) => Ok(localized),
-        Err(LocalizeError::Photograph(e)) => Err(e),
-        Err(e) => panic!("the localizer's buffers fit and nothing cancels it: {e}"),
-    }
-}
-
-/// [`localize_patch_keypoints`] as a fallible call: the same localization, with
-/// everything that can stop it reported rather than raised.
-///
-/// The buffers the search reads from are sized by
-/// [`search`](KeypointLocalizeParams::search) and grow as its square, so a
-/// caller that takes that radius from a person can ask for a tile no machine
-/// can hold; an allocation the global allocator refuses **aborts the process**,
-/// and this is the entry point that hands back
-/// [`LocalizeError::OutOfMemory`] instead. `progress` is polled between views,
-/// so a caller that can be cancelled gets [`LocalizeError::Cancelled`] rather
-/// than running the whole set out. A read of a photograph through `pool` that
-/// fails is [`LocalizeError::Photograph`].
 ///
 /// `surface` gives, for the view at a position in `patch_views`, the patch's
 /// measured surface as that observation sees it
@@ -813,12 +762,24 @@ pub fn localize_patch_keypoints(
 /// See `specs/core/patch/patch-keypoint-localization.md` § "Through a measured
 /// patch surface".
 ///
+/// # Errors
+///
+/// [`LocalizeError::OutOfMemory`] when a search buffer cannot be allocated.
+/// The buffers are sized by [`search`](KeypointLocalizeParams::search) and
+/// grow as its square, so a caller that takes that radius from a person can
+/// ask for a tile no machine can hold, and an allocation the global allocator
+/// refused would **abort the process**; this call returns the error instead.
+/// [`LocalizeError::Cancelled`] when `progress`, which is polled between
+/// views, was cancelled, rather than running the whole set out.
+/// [`LocalizeError::Photograph`] when a read of a photograph through `pool`
+/// failed.
+///
 /// # Example
 ///
 /// ```no_run
 /// # use sfmtool_core::camera::sampler::RegionPool;
 /// # use sfmtool_core::patch::keypoint_localize::{
-/// #     try_localize_patch_keypoints, KeypointLocalizeParams,
+/// #     localize_patch_keypoints, KeypointLocalizeParams,
 /// # };
 /// # use sfmtool_core::patch::cloud::OrientedPatch;
 /// # use sfmtool_core::patch::normal_refine::ProjectedImage;
@@ -831,7 +792,7 @@ pub fn localize_patch_keypoints(
 /// // The first view of the set is the point's reference observation. It is
 /// // the reference reported unless the grazing pre-filter turns it away or its
 /// // tile cannot be rendered at its keypoint.
-/// let localized = try_localize_patch_keypoints(
+/// let localized = localize_patch_keypoints(
 ///     patch,
 ///     views,
 ///     &RegionPool::for_kernel_call(),
@@ -850,7 +811,7 @@ pub fn localize_patch_keypoints(
 /// # }
 /// ```
 #[allow(clippy::too_many_arguments)]
-pub fn try_localize_patch_keypoints<'s>(
+pub fn localize_patch_keypoints<'s>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     pool: &RegionPool,
@@ -889,7 +850,7 @@ pub fn try_localize_patch_keypoints<'s>(
 /// patch, with the patch's position in the cloud, as that patch is localized,
 /// and gives one entry per patch view: the patch's measured surface as that
 /// observation sees it, or `None` for the flat square, as
-/// [`try_localize_patch_keypoints`] reads it. A view past the end of the list
+/// [`localize_patch_keypoints`] reads it. A view past the end of the list
 /// it gives is read on the flat square. Results are returned in cloud order.
 ///
 /// The photographs are read through `pool`, the region pool the caller made
@@ -962,7 +923,7 @@ pub fn localize_patch_cloud_keypoints(
                 .filter(|s| !s.is_empty());
             let reference = references.and_then(|r| r[i]);
             let patch_surfaces = surfaces.map(|surfaces| surfaces(i)).unwrap_or_default();
-            let out = try_localize_patch_keypoints(
+            let out = localize_patch_keypoints(
                 patch,
                 views,
                 pool,

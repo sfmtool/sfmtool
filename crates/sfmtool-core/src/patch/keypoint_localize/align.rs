@@ -211,7 +211,7 @@ impl Template {
 
 /// Align every view of `patch_views` to the point's reference render, once.
 ///
-/// See [`super::try_localize_patch_keypoints`], which this is the body of.
+/// See [`super::localize_patch_keypoints`], which this is the body of.
 /// Each view kept past the pre-filter is read through one [`ViewRegions`]
 /// made from `pool`, which every read of it shares.
 #[allow(clippy::too_many_arguments)]

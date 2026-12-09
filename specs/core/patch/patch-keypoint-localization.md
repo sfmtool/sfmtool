@@ -42,23 +42,13 @@ and the keypoint-to-grid mapping in
 [keypoint_localize/seed.rs](../../../crates/sfmtool-core/src/patch/keypoint_localize/seed.rs).
 
 ```rust
-pub fn localize_patch_keypoints(
+pub fn localize_patch_keypoints<'s>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],          // one per reconstruction image
     pool: &RegionPool,                     // the caller's, for this call
     patch_views: &[u32],                   // the views to localize
     patch_keypoints: Option<&[Option<[f64; 2]>]>, // parallel to patch_views
     reference: Option<usize>,              // position in patch_views of the reference
-    params: &KeypointLocalizeParams,
-) -> Result<KeypointLocalization, PhotographReadError>;
-
-pub fn try_localize_patch_keypoints<'s>(
-    patch: &OrientedPatch,
-    views: &[ProjectedImage<'_>],
-    pool: &RegionPool,
-    patch_views: &[u32],
-    patch_keypoints: Option<&[Option<[f64; 2]>]>,
-    reference: Option<usize>,
     surface: impl Fn(usize) -> Option<&'s BitmapSurface>, // per position in patch_views
     params: &KeypointLocalizeParams,
     progress: &Progress<'_>,
@@ -101,12 +91,12 @@ pub fn view_cache_bytes(params: &KeypointLocalizeParams, channels: usize) -> usi
   observes nothing, so it has no keypoint); `None` starts that view at the
   point's projection `project_i(X_p)`. An all-`None` list is the same as no
   list.
-- **The fallible entry point exists because the buffers are the caller's to
-  size.** The context tile grows as the square of `search` (below), so a caller
-  that takes the radius from a person runs `try_localize_patch_keypoints`, which
-  reports `LocalizeError::OutOfMemory` and `LocalizeError::Cancelled` instead of
-  aborting the process. `localize_patch_keypoints` is the same call for callers
-  whose radius is a constant, on the flat square.
+- **The call is fallible because the buffers are the caller's to size.** The
+  context tile grows as the square of `search` (below), so a caller that takes
+  the radius from a person can ask for more than the machine holds;
+  `localize_patch_keypoints` reports `LocalizeError::OutOfMemory` instead of
+  aborting the process, and `LocalizeError::Cancelled` when its `Progress` is
+  cancelled.
 - **The surface is per view, from the caller.** A measured point's surface is
   one height field, but each observation sees its own texels of it (its
   visibility bits), and only the caller knows which observation a view is:
@@ -122,9 +112,8 @@ pub fn view_cache_bytes(params: &KeypointLocalizeParams, channels: usize) -> usi
   found keypoint and its blur-matched score share
   ([view-region-pyramids.md](../camera/view-region-pyramids.md)). The result is
   the same, bit for bit, whichever way a read reaches its pixels. A read that
-  fails is `LocalizeError::Photograph` from `try_localize_patch_keypoints`, the
-  `PhotographReadError` itself from `localize_patch_keypoints`, and the first
-  patch's that failed from the batch, which returns
+  fails is `LocalizeError::Photograph` from `localize_patch_keypoints`, and the
+  first patch's `PhotographReadError` from the batch, which returns
   `PhotographReadError::Cancelled` for a cancelled batch.
 - **The batch form is parallel over points** (rayon) and takes a `Progress`
   that counts `patches` about every hundredth of the way, in order whichever
@@ -141,13 +130,14 @@ It is the reference reported unless the grazing pre-filter turns it away or its
 tile cannot be rendered at its keypoint:
 
 ```rust
-let localized = try_localize_patch_keypoints(
+let localized = localize_patch_keypoints(
     patch,
     views,
     &RegionPool::for_kernel_call(),
     patch_views,
     None,      // every view starts at the point's projection
     Some(0),   // patch_views[0] is the reference observation
+    |_| None,  // the flat square: no measured surface
     &KeypointLocalizeParams::default(),
     &Progress::none(),
 )?;
@@ -975,17 +965,15 @@ square of that radius, and an allocation the global allocator cannot make
 `view_cache_bytes(params, channels)` is what one view's tile and the render
 scratch behind it cost, so a caller can decide before it asks; the views are
 searched one after another, so one tile is held at a time.
-`try_localize_patch_keypoints` reserves the tile planes and the shift grids
+`localize_patch_keypoints` reserves the tile planes and the shift grids
 through `try_reserve_exact`, and probes the render scratch at its own size
 before a tile over 16 MB is built, reporting `LocalizeError::OutOfMemory` with
 the size it asked for.
 
-**The fallible call is also the cancellable one.** `try_localize_patch_keypoints`
+**Cancellation is polled where the time goes.** `localize_patch_keypoints`
 polls its `Progress` after resolving the reference and before each view's
 render, which is where a widened search spends its time, and reports
-`LocalizeError::Cancelled`. Nothing else about the two paths differs: with an
-uncancelled `Progress::none()` and buffers that fit, they compute the same
-numbers.
+`LocalizeError::Cancelled`.
 
 **Profiling.** [`SFMTOOL_PROFILE=1`](../README.md#phase-timing-with-sfmtool_profile) times the reference resolution, the renders,
 the searches and their sub-phases, and counts the views each gate drops

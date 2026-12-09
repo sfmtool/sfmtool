@@ -69,9 +69,31 @@ photograph_variant!(
     sfmtool_core::bench::refit_points::RefitPointsError,
     sfmtool_core::bench::track_at_pixel::TrackAtPixelError,
     sfmtool_core::patch::keypoint_localize::LocalizeError,
-    sfmtool_core::patch::spawn::SpawnError,
     sfmtool_core::reconstruction::add_image_to_tracks::AddImageToTracksError,
 );
+
+impl PhotographFailure for sfmtool_core::patch::spawn::SpawnError {
+    fn photograph(&self) -> Option<&PhotographReadError> {
+        match self {
+            Self::Photograph(e) => e.photograph(),
+            _ => None,
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        matches!(self, Self::Photograph(PhotographReadError::Cancelled))
+    }
+}
+
+impl PhotographFailure for sfmtool_core::patch::cloud::PatchCloudError {
+    fn photograph(&self) -> Option<&PhotographReadError> {
+        None
+    }
+
+    fn cancelled(&self) -> bool {
+        matches!(self, Self::Cancelled)
+    }
+}
 
 impl PhotographFailure for sfmtool_core::patch::stored_bitmap::CloudRenderError {
     fn photograph(&self) -> Option<&PhotographReadError> {

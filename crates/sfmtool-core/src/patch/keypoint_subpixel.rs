@@ -173,37 +173,7 @@ struct ViewState<'s> {
 /// made for this call, with one [`ViewRegions`] per view, which every read of
 /// that view shares.
 ///
-/// Every view is rendered through the flat square: this is
-/// [`refine_patch_keypoints_reporting`] for a patch with no measured surface,
-/// reporting to no `progress`.
-///
-/// # Errors
-///
-/// The [`PhotographReadError`] of a read of a view's photograph that failed.
-pub fn refine_patch_keypoints(
-    patch: &OrientedPatch,
-    views: &[ProjectedImage<'_>],
-    pool: &RegionPool,
-    patch_views: &[u32],
-    patch_keypoints: Option<&[Option<[f64; 2]>]>,
-    reference: Option<usize>,
-    params: &KeypointSubpixelParams,
-) -> Result<KeypointRefinement, PhotographReadError> {
-    refine_patch_keypoints_reporting(
-        patch,
-        views,
-        pool,
-        patch_views,
-        patch_keypoints,
-        reference,
-        |_| None,
-        params,
-        &Progress::none(),
-    )
-}
-
-/// [`refine_patch_keypoints`] through the patch's measured surface, reporting
-/// to `progress`.
+/// # Through a measured patch surface
 ///
 /// `surface` gives, for the view at a position in `patch_views`, the surface
 /// its renders follow ([`BitmapSurface::of_observation`] for a stored point),
@@ -217,21 +187,23 @@ pub fn refine_patch_keypoints(
 /// by that observation), with the template z-normalized again over them; a
 /// view where fewer than eight such texels remain keeps its seed, unscored.
 /// Where neither the reference nor a view has a surface, the view is refined
-/// exactly as [`refine_patch_keypoints`] refines it. The stored bitmap, with
-/// [`KeypointSubpixelParams::render_bitmaps`], is the reference's tile through
-/// its surface ([`render_observation_tile`]). See
+/// on the flat square, as every view is under `|_| None`. The stored
+/// bitmap, with [`KeypointSubpixelParams::render_bitmaps`], is the reference's
+/// tile through its surface ([`render_observation_tile`]). See
 /// `specs/core/patch/keypoint-subpixel-refinement.md` § "Through a measured
 /// patch surface".
 ///
 /// A detailed `progress` times the renders of each sampler in its own detail
-/// phase ([`crate::camera::sampler::render_phase`]). Nothing here polls for
-/// cancellation; the batch callers do, between patches.
+/// phase ([`crate::camera::sampler::render_phase`]). A read of a photograph
+/// polls `progress` for cancellation, as the render entry points of
+/// [`sampler`](crate::camera::sampler) do; the batch callers also poll it
+/// between patches.
 ///
 /// # Errors
 ///
-/// As [`refine_patch_keypoints`].
+/// The [`PhotographReadError`] of a read of a view's photograph that failed.
 #[allow(clippy::too_many_arguments)]
-pub fn refine_patch_keypoints_reporting<'s>(
+pub fn refine_patch_keypoints<'s>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     pool: &RegionPool,
@@ -257,7 +229,7 @@ pub fn refine_patch_keypoints_reporting<'s>(
     })
 }
 
-/// Untimed body of [`refine_patch_keypoints_reporting`] (split so the enclosing
+/// Untimed body of [`refine_patch_keypoints`] (split so the enclosing
 /// [`prof::TOTAL`] phase is a single wrap covering every entry).
 #[allow(clippy::too_many_arguments)]
 fn refine_patch_keypoints_impl<'s>(
@@ -1063,7 +1035,7 @@ pub enum ReferenceTemplate<'a> {
 /// them, so a texel of the template with no colour takes no part, whatever
 /// its colour bytes hold. A target with a surface is rendered at every
 /// offset through its surface carried by its frame as it slides, as
-/// [`refine_patch_keypoints_reporting`] does. Otherwise the target is refined
+/// [`refine_patch_keypoints`] does. Otherwise the target is refined
 /// on the flat square against the template over the whole window.
 ///
 /// `Ok(None)` when the template is not on the refinement's grid or its
@@ -1287,7 +1259,7 @@ pub fn refine_view_against_reference(
     Ok(project(target_view, &center, patch.w).map(|(x, y)| ([x, y], state.score)))
 }
 
-/// Batch [`refine_patch_keypoints_reporting`] over a [`PatchCloud`], parallel
+/// Batch [`refine_patch_keypoints`] over a [`PatchCloud`], parallel
 /// across patches (rayon). `patch_views[i]` lists, for patch `i`, the views to
 /// refine. `patch_keypoints`, when given, is parallel to `patch_views` (one
 /// seed per view); `None` seeds every view at the point's projection.
@@ -1362,7 +1334,7 @@ pub fn refine_patch_cloud_keypoints(
             }
             let seeds = patch_keypoints.map(|s| s[i].as_slice());
             let patch_surfaces = surfaces.map(|surfaces| surfaces(i)).unwrap_or_default();
-            let out = refine_patch_keypoints_reporting(
+            let out = refine_patch_keypoints(
                 patch,
                 views,
                 pool,

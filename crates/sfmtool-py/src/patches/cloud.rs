@@ -11,11 +11,11 @@ use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 
-use sfmtool_core::patch::cloud::{PatchCloud, PatchExtent, PatchNormal};
-use sfmtool_core::progress::Progress;
-
 use super::args::{parse_extent, parse_normal};
+use crate::helpers::kernel_err;
+use crate::progress::{run, PyProgress, Watch};
 use crate::PySfmrReconstruction;
+use sfmtool_core::patch::cloud::{PatchCloud, PatchExtent, PatchNormal};
 
 use super::oriented_patch::PyOrientedPatch;
 use super::views::PyCameraViews;
@@ -60,15 +60,23 @@ impl PyPatchCloud {
     ///         direction; every patch operation handles these. Pass ``True`` to
     ///         emit patches for finite points only (e.g. an operation that scatters
     ///         per-point results back and must leave infinity points untouched).
+    ///     progress: A ``sfmtool.progress.Progress`` the build reports through:
+    ///         the phase ``read feature scales``, with the count of ``image``
+    ///         files read, for ``extent="feature_size"``, then the phases
+    ///         :meth:`from_tracks` names. Cancelling it stops the build with
+    ///         ``InterruptedError``, and Ctrl+C stops it at the next of those
+    ///         reports, raising the signal handler's exception
+    ///         (``KeyboardInterrupt``), with or without a ``progress``.
     #[staticmethod]
     #[pyo3(signature = (
         recon, normal="stored", k_neighbors=12,
         extent="feature_size", extent_value=2.5,
         pixel_reduce="min", feature_reduce="median",
-        exclude_points_at_infinity=false
+        exclude_points_at_infinity=false, progress=None
     ))]
     #[allow(clippy::too_many_arguments)]
     fn from_reconstruction(
+        py: Python<'_>,
         recon: &PySfmrReconstruction,
         normal: &str,
         k_neighbors: usize,
@@ -77,20 +85,21 @@ impl PyPatchCloud {
         pixel_reduce: &str,
         feature_reduce: &str,
         exclude_points_at_infinity: bool,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Self> {
         let normal = parse_normal(normal, k_neighbors)?;
         let extent = parse_extent(extent, extent_value, pixel_reduce, feature_reduce)?;
-        // Nothing here is listening and nothing can ask this to stop, so the
-        // build reports into the null sink: the Python signature is the same
-        // one it has always had.
-        let inner = PatchCloud::from_reconstruction(
-            recon.inner(),
-            normal,
-            extent,
-            exclude_points_at_infinity,
-            &Progress::none(),
-        )
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let recon = recon.inner();
+        let inner = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+            PatchCloud::from_reconstruction(
+                recon,
+                normal,
+                extent,
+                exclude_points_at_infinity,
+                progress,
+            )
+        })?
+        .map_err(kernel_err)?;
         Ok(Self { inner })
     }
 
@@ -123,6 +132,16 @@ impl PyPatchCloud {
     ///     exclude_points_at_infinity: As in :meth:`from_reconstruction`
     ///         (``extent`` defaults to ``"feature_size"``, ``extent_value`` to
     ///         ``2.5``).
+    ///     progress: A ``sfmtool.progress.Progress`` the build reports through:
+    ///         a phase for each pass it makes over the points, ``patch spatial
+    ///         index`` (for ``normal="geometric"`` and
+    ///         ``extent="relative_spacing"``), ``patch sizes`` (for
+    ///         ``extent="feature_size"``), ``finite patch frames``, and
+    ///         ``infinity patch frames`` where a point is at infinity.
+    ///         Cancelling it stops the build with ``InterruptedError``, and
+    ///         Ctrl+C stops it at the next of its reports, raising the signal
+    ///         handler's exception (``KeyboardInterrupt``), with or without a
+    ///         ``progress``.
     ///
     /// The resulting patches' ``point_indexes`` are row indexes into
     /// ``positions_xyzw``.
@@ -131,10 +150,11 @@ impl PyPatchCloud {
         views, positions_xyzw, track_point_indexes, track_image_indexes,
         keypoint_scales=None, normals=None, normal="mean_viewing", k_neighbors=12,
         extent="feature_size", extent_value=2.5, pixel_reduce="min",
-        feature_reduce="median", exclude_points_at_infinity=false
+        feature_reduce="median", exclude_points_at_infinity=false, progress=None
     ))]
     #[allow(clippy::too_many_arguments)]
     fn from_tracks(
+        py: Python<'_>,
         views: &PyCameraViews,
         positions_xyzw: PyReadonlyArray2<'_, f64>,
         track_point_indexes: PyReadonlyArray1<'_, u32>,
@@ -148,6 +168,7 @@ impl PyPatchCloud {
         pixel_reduce: &str,
         feature_reduce: &str,
         exclude_points_at_infinity: bool,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Self> {
         let normal_policy = parse_normal(normal, k_neighbors)?;
         let extent_policy = parse_extent(extent, extent_value, pixel_reduce, feature_reduce)?;
@@ -253,22 +274,24 @@ impl PyPatchCloud {
         // sizes a finite point through the view camera's own pixel Jacobian, so
         // the projection family and the distortion both come with it -- and so that
         // this entry point agrees with `from_reconstruction` on the same geometry.
-        let inner = PatchCloud::from_tracks(
-            &positions,
-            &weights,
-            stored_vec.as_deref(),
-            &obs_offsets,
-            &obs_images,
-            scales_vec.as_deref(),
-            &views.quaternions,
-            &views.translations,
-            &views.cameras,
-            normal_policy,
-            extent_policy,
-            exclude_points_at_infinity,
-            &Progress::none(),
-        )
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let inner = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+            PatchCloud::from_tracks(
+                &positions,
+                &weights,
+                stored_vec.as_deref(),
+                &obs_offsets,
+                &obs_images,
+                scales_vec.as_deref(),
+                &views.quaternions,
+                &views.translations,
+                &views.cameras,
+                normal_policy,
+                extent_policy,
+                exclude_points_at_infinity,
+                progress,
+            )
+        })?
+        .map_err(kernel_err)?;
         Ok(Self { inner })
     }
 

@@ -12,7 +12,7 @@ use super::{choose_reference_view, ReferenceChoice, ReferenceReadings, Reference
 use crate::camera::sampler::{SamplerChoice, ViewRegions};
 use crate::camera::PhotographReadError;
 use crate::patch::cloud::OrientedPatch;
-use crate::patch::member_coherence::{member_zncc_matrix_reporting, MemberCoherenceParams};
+use crate::patch::member_coherence::{member_zncc_matrix, MemberCoherenceParams};
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::self_similarity::{
     zncc_self_similarity_parts, InterleavedTile, SelfSimilarityParams,
@@ -132,7 +132,7 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes> {
 /// what the tiles read.
 ///
 /// The pair ZNCC is the median of the view's row of member coherence's matrix
-/// ([`member_zncc_matrix_reporting`]), rendered over the views' common support
+/// ([`member_zncc_matrix`]), rendered over the views' common support
 /// with member coherence's window at the tiles' resolution `R` and with
 /// `sampler`, anchored at each view's keypoint, and each view through its
 /// surface, `surface(v)`, where it has one, so the pair term reads the same
@@ -182,7 +182,7 @@ pub fn read_track<'r, 's>(
         sampler,
         ..MemberCoherenceParams::default()
     };
-    let matrix = member_zncc_matrix_reporting(
+    let matrix = member_zncc_matrix(
         patch,
         views,
         members,

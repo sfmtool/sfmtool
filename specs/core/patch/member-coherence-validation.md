@@ -201,7 +201,7 @@ without a re-check is a bar whose operating point has moved.
 A track whose patch is measured has a surface its stored bitmap and its
 observations' readings are rendered through
 ([../../formats/sfmr-file-format.md § A measured point](../../formats/sfmr-file-format.md#a-measured-point)).
-`member_zncc_matrix_reporting` takes a function from a member's position to
+`member_zncc_matrix` takes a function from a member's position to
 the surface that member's render follows (`BitmapSurface`: the patch's height field and that
 member's visibility bits), and renders a member with one through it: the
 keypoint-anchored patch's map through the heights
@@ -668,23 +668,20 @@ pub fn coarse_factors_for(resolution: u32) -> Vec<u32>;
 // Matrix and decision are separate so a caller can inspect or supply either.
 // `member_keypoints` is parallel to the INPUT `members` slice (deduplicated
 // alongside it); `None` — for the slice or for one member — anchors at the
-// projection. Each member's photograph is read through one `ViewRegions` made
-// from `pool`, the caller's region pool for this call.
-pub fn member_zncc_matrix(
-    patch, views, pool: &RegionPool, members: &[u32],
-    member_keypoints: Option<&[Option<[f64; 2]>]>, params,
-) -> Result<MemberMatrix, PhotographReadError>;
-// The same with each member's regions given beside its image (a `ViewRegions`
-// or a mutable reference to one; a member listed twice reads through its first
-// listing's), so the reference-view rule's renders reuse what its tiles read.
-// `member_surface(i)` is the measured patch surface member `i` renders
-// through; `|_| None` renders every member on the flat square.
-pub fn member_zncc_matrix_reporting<'r, 's>(
+// projection. Each member's regions are given beside its image (a
+// `ViewRegions` or a mutable reference to one; a member listed twice reads
+// through its first listing's), so the reference-view rule's renders reuse
+// what its tiles read. `member_surface(i)` is the measured patch surface
+// member `i` renders through; `|_| None` renders every member on the flat
+// square. A detailed `progress` times the renders under each sampler.
+pub fn member_zncc_matrix<'r, 's>(
     patch, views, members: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
     member_keypoints: Option<&[Option<[f64; 2]>]>,
     member_surface: impl Fn(usize) -> Option<&'s BitmapSurface>, params, progress: &Progress<'_>,
 ) -> Result<MemberMatrix, PhotographReadError>;
 pub fn decide_member_coherence(matrix: &MemberMatrix, params) -> MemberDecision;
+// The matrix and its verdict for one track, each member read through a
+// `ViewRegions` of its own from `pool`, every member on the flat square.
 pub fn validate_member_coherence(
     patch, views, pool: &RegionPool, members, member_keypoints, params,
 ) -> Result<MemberCoherence, PhotographReadError>;

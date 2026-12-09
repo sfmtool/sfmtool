@@ -60,9 +60,12 @@ use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::patch::cloud::OrientedPatch;
 #[cfg(not(congeal))]
 use sfmtool_core::patch::keypoint_localize::SearchStrategy;
-use sfmtool_core::patch::keypoint_localize::{
-    try_localize_patch_keypoints, KeypointLocalization, KeypointLocalizeParams,
-};
+// The congealing commit names its localizer `try_localize_patch_keypoints`.
+#[cfg(not(congeal))]
+use sfmtool_core::patch::keypoint_localize::localize_patch_keypoints;
+#[cfg(congeal)]
+use sfmtool_core::patch::keypoint_localize::try_localize_patch_keypoints as localize_patch_keypoints;
+use sfmtool_core::patch::keypoint_localize::{KeypointLocalization, KeypointLocalizeParams};
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 #[cfg(not(congeal))]
 use sfmtool_core::patch::reference_view::render_view_tile;
@@ -89,7 +92,7 @@ fn run_method(
     _reference: Option<usize>,
     base: &KeypointLocalizeParams,
 ) -> (KeypointLocalization, Vec<f64>) {
-    let loc = try_localize_patch_keypoints(
+    let loc = localize_patch_keypoints(
         patch,
         views,
         &RegionPool::for_kernel_call(),
@@ -119,7 +122,7 @@ fn run_method(
         "ex" => SearchStrategy::Exhaustive,
         _ => SearchStrategy::PlusDescent,
     };
-    let loc = try_localize_patch_keypoints(
+    let loc = localize_patch_keypoints(
         patch,
         views,
         &RegionPool::for_kernel_call(),
@@ -189,7 +192,7 @@ fn rule_pick(
     seeds: &[Option<[f64; 2]>],
     base: &KeypointLocalizeParams,
 ) -> Option<usize> {
-    let loc = try_localize_patch_keypoints(
+    let loc = localize_patch_keypoints(
         patch,
         views,
         &RegionPool::for_kernel_call(),

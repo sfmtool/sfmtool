@@ -512,12 +512,14 @@ mod decide;
 mod matrix;
 
 pub use decide::{core_coherence, core_deficit, decide_member_coherence};
-pub use matrix::{coarse_factors_for, member_zncc_matrix, member_zncc_matrix_reporting};
+pub(crate) use matrix::member_regions;
+pub use matrix::{coarse_factors_for, member_zncc_matrix};
 
 /// Validate one point's track: build its pairwise member matrix and read the
-/// verdict off it. `member_keypoints` anchors the members' renders, and the
-/// members' photographs are read through `pool`, the region pool the caller
-/// made for this call — see [`member_zncc_matrix`].
+/// verdict off it. `member_keypoints` anchors the members' renders, and each
+/// member's photograph is read through a [`ViewRegions`](crate::camera::sampler::ViewRegions)
+/// of its own over `pool`, the region pool the caller made for this call, with
+/// every member on the flat square — see [`member_zncc_matrix`].
 ///
 /// # Errors
 ///
@@ -530,7 +532,15 @@ pub fn validate_member_coherence(
     member_keypoints: Option<&[Option<[f64; 2]>]>,
     params: &MemberCoherenceParams,
 ) -> Result<MemberCoherence, PhotographReadError> {
-    let matrix = member_zncc_matrix(patch, views, pool, members, member_keypoints, params)?;
+    let matrix = member_zncc_matrix(
+        patch,
+        views,
+        &mut member_regions(views, pool, members),
+        member_keypoints,
+        |_| None,
+        params,
+        &Progress::none(),
+    )?;
     let decision = decide_member_coherence(&matrix, params);
     Ok(MemberCoherence { matrix, decision })
 }
@@ -598,28 +608,13 @@ pub fn validate_patch_cloud_member_coherence(
                 return None;
             }
             let kps = patch_keypoints.map(|k| k[i].as_slice());
-            let mut members: Vec<_> = pv
-                .iter()
-                .map(|&m| {
-                    (
-                        m,
-                        crate::camera::sampler::ViewRegions::new(views[m as usize].source, pool),
-                    )
-                })
-                .collect();
-            let out = member_zncc_matrix_reporting(
-                patch,
-                views,
-                &mut members,
-                kps,
-                |_| None,
-                params,
-                progress,
-            )
-            .map(|matrix| {
-                let decision = decide_member_coherence(&matrix, params);
-                MemberCoherence { matrix, decision }
-            });
+            let mut members = member_regions(views, pool, pv);
+            let out =
+                member_zncc_matrix(patch, views, &mut members, kps, |_| None, params, progress)
+                    .map(|matrix| {
+                        let decision = decide_member_coherence(&matrix, params);
+                        MemberCoherence { matrix, decision }
+                    });
             counter.finished();
             Some(out)
         })

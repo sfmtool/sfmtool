@@ -49,7 +49,7 @@ fn localize_views<'s>(
             })
         })
         .collect();
-    try_localize_patch_keypoints(
+    localize_patch_keypoints(
         &crate::patch::relief_scene::patch(),
         &views,
         crate::camera::sampler::test_pool(),

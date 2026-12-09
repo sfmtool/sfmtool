@@ -29,6 +29,20 @@ use crate::patch::stored_bitmap::BitmapSurface;
 use crate::progress::Progress;
 use crate::progress_note;
 
+/// One entry per member for [`member_zncc_matrix`]: its image index with a
+/// [`ViewRegions`] of its own over `pool`, for a caller that has read none of
+/// the members yet.
+pub(crate) fn member_regions<'a>(
+    views: &[ProjectedImage<'a>],
+    pool: &'a RegionPool,
+    members: &[u32],
+) -> Vec<(u32, ViewRegions<'a>)> {
+    members
+        .iter()
+        .map(|&m| (m, ViewRegions::new(views[m as usize].source, pool)))
+        .collect()
+}
+
 /// The pairwise windowed-ZNCC matrix of one point's members.
 ///
 /// `views` is one [`ProjectedImage`] per reconstruction image (indexed by image
@@ -82,49 +96,11 @@ use crate::progress_note;
 ///
 /// # Reading the photographs
 ///
-/// Each member's photograph is read through the render entry points, with one
-/// [`ViewRegions`] per member made from `pool`, the region pool the caller
-/// made for this call. [`member_zncc_matrix_reporting`] takes the members'
-/// regions from its caller instead, so a caller that has already read the
-/// members, as the reference-view rule has their tiles, reuses what it read.
-///
-/// # Errors
-///
-/// The [`PhotographReadError`] of a read of a member's photograph that failed.
-///
-/// # Panics
-///
-/// Panics if `member_keypoints` is given and is not parallel to `members`.
-pub fn member_zncc_matrix(
-    patch: &OrientedPatch,
-    views: &[ProjectedImage<'_>],
-    pool: &RegionPool,
-    members: &[u32],
-    member_keypoints: Option<&[Option<[f64; 2]>]>,
-    params: &MemberCoherenceParams,
-) -> Result<MemberMatrix, PhotographReadError> {
-    let mut members: Vec<(u32, ViewRegions<'_>)> = members
-        .iter()
-        .map(|&m| (m, ViewRegions::new(views[m as usize].source, pool)))
-        .collect();
-    member_zncc_matrix_reporting(
-        patch,
-        views,
-        &mut members,
-        member_keypoints,
-        |_| None,
-        params,
-        &Progress::none(),
-    )
-}
-
-/// [`member_zncc_matrix`] with the members' regions given and reporting to
-/// `progress`: each entry of `members` is a member's image index with what
-/// reads its photograph (a [`ViewRegions`] or a mutable reference to one), and
-/// a detailed `progress` times the members' renders under each sampler in its
-/// own detail phase. A member listed twice is read through the regions of its
-/// first listing, as the matrix counts it once. `member_keypoints`, when
-/// given, is parallel to `members`.
+/// Each entry of `members` is a member's image index with what reads its
+/// photograph (a [`ViewRegions`] or a mutable reference to one), so a caller
+/// that has already read the members, as the reference-view rule has their
+/// tiles, reuses what it read. A member listed twice is read through the
+/// regions of its first listing, as the matrix counts it once.
 ///
 /// # Through a measured patch surface
 ///
@@ -140,17 +116,20 @@ pub fn member_zncc_matrix(
 /// support is the intersection of those masks, so every pair is scored over
 /// texels that both members see on the surface. A member with no surface
 /// renders the flat square exactly as it does without surfaces, so passing
-/// `|_| None` gives [`member_zncc_matrix`]'s matrix. `member_surface` is
+/// `|_| None` scores every member on the flat square. `member_surface` is
 /// asked only about the positions of `members`.
+///
+/// A detailed `progress` times the members' renders under each sampler in its
+/// own detail phase.
 ///
 /// # Errors
 ///
-/// As [`member_zncc_matrix`].
+/// The [`PhotographReadError`] of a read of a member's photograph that failed.
 ///
 /// # Panics
 ///
-/// As [`member_zncc_matrix`].
-pub fn member_zncc_matrix_reporting<'r, 's>(
+/// Panics if `member_keypoints` is given and is not parallel to `members`.
+pub fn member_zncc_matrix<'r, 's>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     members: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],

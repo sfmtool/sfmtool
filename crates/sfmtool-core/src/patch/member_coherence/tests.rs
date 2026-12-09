@@ -545,10 +545,11 @@ fn rendered_matrix_is_symmetric_and_separates_the_odd_member_out() {
     let m = member_zncc_matrix(
         &plane_patch(),
         &views,
-        crate::camera::sampler::test_pool(),
-        &[0, 1, 2, 3],
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &[0, 1, 2, 3]),
         None,
+        |_| None,
         &render_params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -682,10 +683,11 @@ fn the_common_support_is_reported_and_min_support_pixels_gates_on_it() {
     let m = member_zncc_matrix(
         &plane_patch(),
         &views,
-        crate::camera::sampler::test_pool(),
-        &[0, 1, 2],
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &[0, 1, 2]),
         None,
+        |_| None,
         &params,
+        &Progress::none(),
     )
     .unwrap();
     let n = m.n_support;
@@ -704,10 +706,11 @@ fn the_common_support_is_reported_and_min_support_pixels_gates_on_it() {
     let gated = member_zncc_matrix(
         &plane_patch(),
         &views,
-        crate::camera::sampler::test_pool(),
-        &[0, 1, 2],
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &[0, 1, 2]),
         None,
+        |_| None,
         &strict,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(gated.n_support, n);
@@ -726,10 +729,11 @@ fn duplicate_members_are_deduplicated_before_the_matrix() {
     let m = member_zncc_matrix(
         &plane_patch(),
         &views,
-        crate::camera::sampler::test_pool(),
-        &[1, 0, 1, 0],
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &[1, 0, 1, 0]),
         None,
+        |_| None,
         &render_params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(m.members, vec![1, 0]);
@@ -770,19 +774,21 @@ fn keypoints_at_the_projections_reproduce_the_unanchored_matrix() {
     let plain = member_zncc_matrix(
         &patch,
         &views,
-        crate::camera::sampler::test_pool(),
-        &members,
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &members),
         None,
+        |_| None,
         &render_params(),
+        &Progress::none(),
     )
     .unwrap();
     let anchored = member_zncc_matrix(
         &patch,
         &views,
-        crate::camera::sampler::test_pool(),
-        &members,
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &members),
         Some(&kps),
+        |_| None,
         &render_params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(anchored.n_support, plain.n_support);
@@ -832,20 +838,22 @@ fn a_member_with_a_reprojection_residual_recovers_when_anchored_at_its_keypoint(
     let plain = member_zncc_matrix(
         &patch,
         &views,
-        crate::camera::sampler::test_pool(),
-        &members,
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &members),
         None,
+        |_| None,
         &render_params(),
+        &Progress::none(),
     )
     .unwrap();
     let kps = [None, None, Some(kp2)];
     let anchored = member_zncc_matrix(
         &patch,
         &views,
-        crate::camera::sampler::test_pool(),
-        &members,
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &members),
         Some(&kps),
+        |_| None,
         &render_params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -904,19 +912,21 @@ fn member_keypoints_are_deduplicated_alongside_their_members() {
     let dup = member_zncc_matrix(
         &patch,
         &views,
-        crate::camera::sampler::test_pool(),
-        &[1, 0, 1, 0],
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &[1, 0, 1, 0]),
         Some(&[k1, k0, k1, k0]),
+        |_| None,
         &render_params(),
+        &Progress::none(),
     )
     .unwrap();
     let plain = member_zncc_matrix(
         &patch,
         &views,
-        crate::camera::sampler::test_pool(),
-        &[1, 0],
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &[1, 0]),
         Some(&[k1, k0]),
+        |_| None,
         &render_params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(dup.members, vec![1, 0]);
@@ -1509,10 +1519,15 @@ fn the_coarse_scales_are_rendered_from_the_same_stack_and_agree_with_the_full_on
     let m = member_zncc_matrix(
         &plane_patch(),
         &scene.views(),
-        crate::camera::sampler::test_pool(),
-        &[0, 1, 2, 3],
+        &mut member_regions(
+            &scene.views(),
+            crate::camera::sampler::test_pool(),
+            &[0, 1, 2, 3],
+        ),
         None,
+        |_| None,
         &params,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(m.coarse_factors, coarse_factors_for(params.resolution));
@@ -1630,10 +1645,11 @@ fn blur_matching_lifts_a_blurred_member_and_leaves_the_plain_tables_alone() {
     let plain = member_zncc_matrix(
         &plane_patch(),
         &views,
-        crate::camera::sampler::test_pool(),
-        &members,
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &members),
         None,
+        |_| None,
         &render_params(),
+        &Progress::none(),
     )
     .unwrap();
     assert!(plain.blur_matched_zncc.is_empty());
@@ -1646,10 +1662,11 @@ fn blur_matching_lifts_a_blurred_member_and_leaves_the_plain_tables_alone() {
     let matched = member_zncc_matrix(
         &plane_patch(),
         &views,
-        crate::camera::sampler::test_pool(),
-        &members,
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &members),
         None,
+        |_| None,
         &params,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(matched.zncc, plain.zncc, "the plain table is unchanged");
@@ -1694,10 +1711,11 @@ fn blur_matching_lifts_a_blurred_member_and_leaves_the_plain_tables_alone() {
     let above = member_zncc_matrix(
         &plane_patch(),
         &views,
-        crate::camera::sampler::test_pool(),
-        &members,
+        &mut member_regions(&views, crate::camera::sampler::test_pool(), &members),
         None,
+        |_| None,
         &params,
+        &Progress::none(),
     )
     .unwrap();
     for (i, j) in [(0, 1), (0, 2), (1, 2)] {
