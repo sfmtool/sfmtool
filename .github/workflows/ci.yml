@@ -548,13 +548,44 @@ jobs:
   # two keys rather than adding a second copy. Dropping the docs workflow's
   # 1828 MB pixi env cache in the same change left the budget clearly better
   # off either way. See "Rust caches" above prune-caches for the budget rules.
+  #
+  # On Windows test-os-rust is itself split in two jobs, `core` and `rest`.
+  # The 4-CPU Windows runner was busy at 97-100% for the whole 16 min build of
+  # the Rust tests, then ran them one at a time for another ~7 min (~300 s of
+  # it sfmtool-core's lib tests), which made this CI's slowest job at a median
+  # of ~24.5 min. Only a second machine shortens a build that is CPU-bound, so
+  # `core` builds and runs sfmtool-core's tests and `rest` every other crate's.
+  # `rest` still builds sfmtool-core's library, as a dependency, but not its
+  # test build. macOS stays one job (`all`).
   test-os-rust:
+    # Without a name GitHub would list every matrix value, the cargo arguments
+    # included, in the job's name.
+    name: test-os-rust (${{ matrix.os }}, ${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        # `cargo` is what follows `cargo test` in the "Rust tests" step.
+        # `cache` names the target cache: each Windows half builds a different
+        # set of artifacts, so each has its own. `save-home` marks the one job
+        # per OS that saves the cargo home (see "Save cargo home").
+        include:
+          - os: windows-latest
+            part: core
+            cargo: -p sfmtool-core --tests --examples
+            cache: cargo-test-core-target
+            save-home: false
+          - os: windows-latest
+            part: rest
+            cargo: --workspace --exclude sfmtool-core --tests --examples
+            cache: cargo-test-rest-target
+            save-home: true
+          - os: macos-latest
+            part: all
+            cargo: --workspace --tests --examples
+            cache: cargo-test-target
+            save-home: true
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -565,8 +596,8 @@ jobs:
       # `test-ci` is used rather than `test` because the latter's editable
       # sfmtool install would compile the PyO3 extension this job has no use
       # for. Restore the cache first so the test build is incremental instead
-      # of cold. The key is namespaced by runner.os, so each matrix OS keeps
-      # its own cache.
+      # of cold. The keys are namespaced by runner.os, and the target key also
+      # by the matrix entry's `cache`, so each job keeps its own target cache.
       - name: Restore cargo home
         id: home-cache
         uses: actions/cache/restore@v6
@@ -593,9 +624,11 @@ jobs:
           # hits outright whenever neither has moved, and the Save step below
           # then leaves the existing entry alone. The prefix fallback warms a
           # pull request whose key has moved; main does without it, so each
-          # generation it saves holds only what that key builds.
-          key: ${{ runner.os }}-cargo-test-target-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
-          restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-cargo-test-target-', runner.os) || '' }}
+          # generation it saves holds only what that key builds. The prefix
+          # comes from the matrix entry, so the two Windows halves never
+          # restore or overwrite each other's tree.
+          key: ${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-{1}-', runner.os, matrix.cache) || '' }}
       - uses: prefix-dev/setup-pixi@v0.11.2
         with:
           environments: test-ci
@@ -609,13 +642,25 @@ jobs:
           # `false` (24s to install, 20s to restore). See the lint job.
           cache: false
 
-      # One invocation, covering every crate including sfm-explorer's lib
-      # tests. Its windowed `ui_basic` suite sits behind the non-default
-      # `ui-tests` feature (see its Cargo.toml), so the command builds and
-      # runs everything but that and the doctests. A second invocation for
-      # sfm-explorer alone would resolve features differently over the
-      # wgpu/winit/accesskit subtree, and the two would rebuild each other's
-      # artifacts.
+      # One invocation per job. On macOS it covers every crate including
+      # sfm-explorer's lib tests. Its windowed `ui_basic` suite sits behind
+      # the non-default `ui-tests` feature (see its Cargo.toml), so the
+      # command builds and runs everything but that and the doctests. A
+      # second invocation in the same job, for sfm-explorer alone, would
+      # resolve features differently over the wgpu/winit/accesskit subtree,
+      # and the two would rebuild each other's artifacts in one target dir.
+      #
+      # On Windows the same targets are divided between two jobs, with none
+      # left out and none run twice. `core` passes `-p sfmtool-core`, which
+      # selects sfmtool-core's lib unit tests, its integration tests and its
+      # examples. `rest` passes `--workspace --exclude sfmtool-core`, which
+      # selects every other package's targets: the libraries' unit tests and
+      # sfm-explorer's binary's. sfm-explorer's examples need the
+      # `directmanipulation` feature, so `--examples` skips them in every
+      # job; the check step below builds them. Selecting fewer packages
+      # changes feature resolution: `core` builds sfmtool-core's
+      # dependencies without the features sfm-explorer and sfmtool-py turn
+      # on. That is safe because each job has a target cache of its own.
       #
       # `--tests --examples` is a plain `cargo test`'s target set without the
       # doctests. `--tests` takes every target whose `test` flag is on: the
@@ -655,21 +700,23 @@ jobs:
         shell: bash
         run: |
           rm -rf target/cargo-timings
-          pixi run -e test-ci cargo test --workspace --tests --examples --timings
+          pixi run -e test-ci cargo test ${{ matrix.cargo }} --timings
 
       - name: Upload cargo build timings
         # Also when the build or a test fails: cargo writes the report, partial
         # if the build failed, before the tests run. Not when the step above
-        # was skipped, since it then did not delete the restored report.
+        # was skipped, since it then did not delete the restored report. The
+        # name carries the part, since two Windows jobs upload one each.
         if: ${{ always() && steps.rust-tests.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
-          name: cargo-timings-${{ runner.os }}
+          name: cargo-timings-${{ runner.os }}-${{ matrix.part }}
           path: target/cargo-timings/cargo-timing.html
           if-no-files-found: ignore
 
       - name: Check DirectManipulation examples
-        if: runner.os == 'Windows'
+        # In `rest`, the Windows job that already builds sfm-explorer.
+        if: runner.os == 'Windows' && matrix.part == 'rest'
         run: pixi run -e test-ci cargo check -p sfm-explorer --features directmanipulation --examples
 
       - name: Save Rust target
@@ -692,17 +739,19 @@ jobs:
         # saved cargo home lacks the other platforms' crates (210 of them on
         # each OS) and that job downloads them on every run. `cargo fetch` with
         # no `--target` fetches all of them. Only when the save below runs.
-        if: ${{ github.ref == 'refs/heads/main' && steps.home-cache.outputs.cache-hit != 'true' }}
+        if: ${{ matrix.save-home && github.ref == 'refs/heads/main' && steps.home-cache.outputs.cache-hit != 'true' }}
         run: pixi run -e test-ci cargo fetch --locked
 
       - name: Save cargo home
-        # This half of the split saves the shared cargo home, since `cargo
-        # test --workspace` and the fetch step above leave it holding every
-        # crate in Cargo.lock; test-os-python builds only the extension.
-        # Success only, as the old combined actions/cache did: a half-fetched
-        # registry saved under the exact key would be restored as-is for the
-        # whole generation.
-        if: ${{ github.ref == 'refs/heads/main' && steps.home-cache.outputs.cache-hit != 'true' }}
+        # One job per OS saves the shared cargo home, the matrix entry with
+        # `save-home`: `all` on macOS, `rest` on Windows. The fetch step above
+        # leaves it holding every crate in Cargo.lock, whichever crates the
+        # job built; test-os-python builds only the extension, and on Windows
+        # `core` leaves the save to `rest`, so that two jobs never save the
+        # same key. Success only, as the old combined actions/cache did: a
+        # half-fetched registry saved under the exact key would be restored
+        # as-is for the whole generation.
+        if: ${{ matrix.save-home && github.ref == 'refs/heads/main' && steps.home-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -720,6 +769,7 @@ jobs:
         # target hash for the cargo-home prefix would find no entry at it and
         # silently prune nothing, letting the homes accumulate. Each key
         # supplies its own hash, taken from the key the restore step computed.
+        # Only the job that saves the cargo home prunes it.
         if: ${{ always() && github.ref == 'refs/heads/main' }}
         continue-on-error: true
         shell: bash
@@ -728,9 +778,12 @@ jobs:
           REPO: ${{ github.repository }}
           KEY: ${{ steps.target-cache.outputs.cache-primary-key }}
           HOME_KEY: ${{ steps.home-cache.outputs.cache-primary-key }}
+          SAVE_HOME: ${{ matrix.save-home }}
         run: |
           bash scripts/ci_prune_caches.sh "${KEY##*-}" "${KEY%-*}"
-          bash scripts/ci_prune_caches.sh "${HOME_KEY##*-}" "${HOME_KEY%-*}"
+          if [ "$SAVE_HOME" = true ]; then
+            bash scripts/ci_prune_caches.sh "${HOME_KEY##*-}" "${HOME_KEY%-*}"
+          fi
 
   # The Python half of the non-Linux check: build the extension, run pytest.
   # See test-os-rust above for why the two are separate jobs.
@@ -1113,7 +1166,8 @@ jobs:
   # so a generation is written once and PRs restore main's copy (a PR's own
   # entry would be scoped to its merge ref, where nothing else can read it). The
   # cargo home is saved by the one job per OS that fetches every crate: lint on
-  # Linux, test-os-rust elsewhere. Their builds download only the crates for
+  # Linux, test-os-rust's `all` on macOS and its `rest` on Windows. Their
+  # builds download only the crates for
   # their own OS, so each runs `cargo fetch` (no `--target`, so every platform)
   # before saving: `maturin develop` runs `cargo metadata`, which needs every
   # crate in Cargo.lock, and would otherwise download the rest on every run.
@@ -1181,6 +1235,15 @@ jobs:
   # entry goes only once its prefix has an entry at this run's lockfile hash (so
   # a failed or skipped save leaves the old generation as the PR fallback), and
   # never when it is newer than that replacement.
+  #
+  # On Windows two test-os-rust target caches, `Windows-cargo-test-core-target`
+  # and `Windows-cargo-test-rest-target`, replace the one
+  # `Windows-cargo-test-target` (~1.3 GB), which held both halves' artifacts.
+  # The split mostly divides that entry, but the total grows somewhat: each
+  # half holds its own build of the shared dependencies and of sfmtool-core's
+  # library. The old prefix never gets an entry at a new generation, so the
+  # script keeps its last entry; nothing restores it any more, and GitHub
+  # deletes it once it has gone 7 days unused.
   prune-caches:
     needs:
       [

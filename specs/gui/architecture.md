@@ -1085,6 +1085,7 @@ In CI the three suites are three jobs — `ui-test-windows`, `ui-test-macos`,
 `ui-test-linux` — each running `pixi run -e ui ui-test`, which passes
 `--features ui-tests`, and separate from the coverage job, which excludes
 `sfm-explorer` entirely so that uninstrumented artifacts never land in its
-target directory. The lib tests run instead in `test-os-rust`, whose single
-`cargo test --workspace --tests --examples` reaches them precisely because
-`ui_basic` is gated out of it.
+target directory. The lib tests run instead in `test-os-rust`: on macOS its
+`cargo test --workspace --tests --examples`, and on Windows its `rest` job's
+`cargo test --workspace --exclude sfmtool-core --tests --examples`, reach them
+precisely because `ui_basic` is gated out of both.
