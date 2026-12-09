@@ -9,7 +9,7 @@ correspondences are clusters of matched features, each cluster a group of
 feature positions in several images that likely show the same surface point
 (a candidate track, such as the clusters stored in a `.matches` file). The
 caller supplies poses for a few seed images and a focal length. Growth then
-repeats three steps until no remaining image passes its acceptance check:
+repeats three operations until no remaining image passes its acceptance check:
 it finds the pose of a new camera from the 3D points already in the
 reconstruction (resection), triangulates a point for each cluster once two
 or more posed cameras see it, and every few images runs a bundle adjustment
@@ -18,6 +18,243 @@ of those adjustments refines a bounded subset of the posed cameras (the most
 recently posed ones, or periodically a subset spread over all of them), so
 growth over thousands of images costs the same per image however many
 images are already posed.
+
+This spec covers three things in `sfmtool-core`'s
+`geometry::reconstruction_growth` and `geometry::batch_resection`:
+
+- **The growth steps**, four public functions of the observation arrays and
+  the current points that a loop calls around its resections and bundle
+  adjustments: they count each image's observations of points that have a
+  position, gather one image's 2D-3D correspondences, score a pose against
+  correspondences and triangulate the points that have no estimate yet. With
+  them a caller can write its own loop with its own order, gates and
+  adjustment cadence (§ "Steps").
+- **`grow_reconstruction`**, one such loop, built from those steps: the caller
+  supplies poses for a few images and a focal, and it grows the reconstruction
+  image by image until no further image clears its acceptance gate
+  (§ "`grow_reconstruction`").
+- **`resect_images_batch`**, the registration of many images against fixed
+  points, each independently (§ "Batch registration").
+
+## Steps
+
+A growth loop holds observations and points in the same form throughout, and
+every step reads that form:
+
+- **Observations** are parallel arrays with one entry per observation:
+  `point_indexes` (the point observed), `image_indexes` (the image observing
+  it) and `uv` (the observed pixel, full image coordinates). A cluster of
+  matched features is a point here, whether or not it has been triangulated.
+- **Points** are one `[f64; 3]` row per point. A row whose first coordinate is
+  not finite (NaN, or positive or negative infinity) is **unplaced**: the
+  point has no estimate yet. Any other row is
+  **placed**, and is a position, or a unit world-frame direction where the
+  `point_at_infinity` flags mark it (a point at infinity, `w = 0`). A placed
+  position is a **finite point**. This is the form the bundle adjustment
+  kernel takes and returns (`points` with `point_at_infinity`), so a loop
+  passes the same arrays to every call.
+- **Poses** are world-to-camera in the canonical frame, `x_cam = R·X + t`.
+
+The four steps are in
+[steps.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/steps.rs),
+re-exported from `sfmtool_core::geometry`, and bound in `sfmtool.geometry` by
+[reconstruction_growth.rs](../../../crates/sfmtool-py/src/geometry/reconstruction_growth.rs).
+The other calls a loop makes are specified elsewhere: `resect_pose`
+([absolute-pose.md](absolute-pose.md) § "Resect a pose"),
+`select_point_subset_of_tracks`, which chooses a bundle adjustment's
+observations ([point-subset.md](../reconstruction/point-subset.md)), and
+`bundle_adjust` ([bundle-adjustment.md](bundle-adjustment.md)).
+
+```rust
+pub enum GrowthStepError {
+    Length { array: &'static str, len: usize, reference: &'static str, expected: usize },
+    PointIndex { index: usize, point: u32, point_count: usize },
+    ImageIndex { index: usize, image: u32, image_count: usize },
+    PointIndexesDecrease { index: usize },
+    Camera(String),
+    ImageCountTooLarge { image_count: usize },
+    OutOfMemory { image_count: usize },
+}
+
+/// The most images `count_observations_of_finite_points` counts.
+pub const MAX_COUNTED_IMAGES: usize = 1 << 27;
+
+/// Per image, its observations of finite points; 0 for an image `images`
+/// leaves out.
+pub fn count_observations_of_finite_points(
+    point_indexes: &[u32],
+    image_indexes: &[u32],
+    points: &[[f64; 3]],
+    point_at_infinity: Option<&[bool]>,
+    images: Option<&[bool]>,
+    image_count: usize,
+) -> Result<Vec<usize>, GrowthStepError>;
+
+pub struct ImageCorrespondences {
+    pub observation_indexes: Vec<usize>,   // ascending
+    pub uv: Vec<[f64; 2]>,
+    pub points: Vec<[f64; 3]>,
+}
+
+/// One image's observations of finite points, with pixel and position.
+pub fn gather_image_correspondences(
+    image: u32,
+    point_indexes: &[u32],
+    image_indexes: &[u32],
+    uv: &[[f64; 2]],
+    points: &[[f64; 3]],
+    point_at_infinity: Option<&[bool]>,
+) -> Result<ImageCorrespondences, GrowthStepError>;
+
+/// The fraction of correspondences within `threshold_px` under a pose.
+pub fn pose_inlier_fraction(
+    camera: &CameraIntrinsics,
+    rotation: &UnitQuaternion<f64>,
+    translation: &Vector3<f64>,
+    uv: &[[f64; 2]],
+    points: &[[f64; 3]],
+    threshold_px: f64,
+) -> Result<f64, GrowthStepError>;
+
+/// Triangulate the unplaced points seen by two or more posed images, in
+/// place; returns how many points it placed.
+pub fn triangulate_unplaced_points(
+    camera: &CameraIntrinsics,
+    point_indexes: &[u32],               // nondecreasing
+    image_indexes: &[u32],
+    uv: &[[f64; 2]],
+    quaternions: &[UnitQuaternion<f64>], // one pose per image
+    translations: &[Vector3<f64>],
+    posed: &[bool],
+    points: &mut [[f64; 3]],
+    point_at_infinity: Option<&mut [bool]>,
+) -> Result<usize, GrowthStepError>;
+```
+
+One round of a loop, registering the image with the most correspondences:
+
+```rust
+let unposed: Vec<bool> = posed.iter().map(|&p| !p).collect();
+let counts = count_observations_of_finite_points(
+    &point_indexes, &image_indexes, &points, Some(&at_infinity), Some(&unposed), posed.len(),
+)?;
+let image = (0..counts.len()).max_by_key(|&i| counts[i]).unwrap();
+let found = gather_image_correspondences(
+    image as u32, &point_indexes, &image_indexes, &uv, &points, Some(&at_infinity),
+)?;
+if let Some(pose) = resect_pose(&camera, &found.uv, &found.points, &[], &ResectPoseOptions::default())? {
+    quaternions[image] = pose.rotation;
+    translations[image] = pose.translation;
+    posed[image] = true;
+    triangulate_unplaced_points(
+        &camera, &point_indexes, &image_indexes, &uv,
+        &quaternions, &translations, &posed, &mut points, Some(&mut at_infinity),
+    )?;
+}
+// ... after a bundle adjustment has moved the pose and the points:
+let found = gather_image_correspondences(
+    image as u32, &point_indexes, &image_indexes, &uv, &points, Some(&at_infinity),
+)?;
+let fraction = pose_inlier_fraction(
+    &camera, &quaternions[image], &translations[image], &found.uv, &found.points, 3.0,
+)?;
+```
+
+The same round in Python, on NumPy arrays:
+
+```python
+counts = count_observations_of_finite_points(
+    point_indexes, image_indexes, points, image_count, images=~posed)
+image = int(np.argmax(counts))
+found = gather_image_correspondences(image, point_indexes, image_indexes, uv, points)
+pose = resect_pose(camera, found["uv"], found["points"])
+if pose is not None:
+    quaternions[image], translations[image] = pose["quaternion_wxyz"], pose["translation"]
+    posed[image] = True
+    points = triangulate_unplaced_points(
+        camera, point_indexes, image_indexes, uv, quaternions, translations, posed, points
+    )["points"]
+```
+
+**What a step reads as a correspondence.** The count, the gathering and
+through it the inlier fraction all apply one rule: an observation is a 2D-3D
+correspondence when its point is a finite point. An unplaced point has no
+position, and a direction has no position for a camera centre to be solved
+against, so neither can constrain a resection. `point_at_infinity` is `None`
+for a caller that keeps no such flags, and every placed row is then read as a
+position.
+
+**`count_observations_of_finite_points`.** The count is how a loop ranks the
+images it could resect next, and how it tells that none is left. It takes the
+images to count as a mask rather than taking the posed images, because which
+images are candidates is the caller's decision: the images with no pose, or
+those minus the ones it has deferred, or a pool another stage nominated. The
+count needs no order of the observations. `image_count` is the one size in
+the steps that is the caller's number rather than the length of an array, so
+the function bounds it: more than `MAX_COUNTED_IMAGES` (2²⁷, one GiB of
+counts, the size `MAX_GRID_CELLS` allows one grid in
+[observation-coverage.md](../analysis/observation-coverage.md)) is
+`GrowthStepError::ImageCountTooLarge`, and counts the allocator refuses are
+`GrowthStepError::OutOfMemory`. The cap is there as well as the checked
+allocation because an operating system that overcommits memory grants an
+allocation it cannot back.
+
+**`gather_image_correspondences`.** It returns the pixels and positions that
+`resect_pose` and `pose_inlier_fraction` take, with the observation index of
+each, so that a caller can map a resection's consensus back to its
+observations. Its length for an image is that image's count.
+
+**`pose_inlier_fraction`.** At 3 px it is the score `resect_pose` returns,
+for any pose and any correspondences. A loop reads it after a bundle
+adjustment has moved a newly registered image and the points, to decide
+whether the image stays: the correspondences are gathered again, because the
+adjustment changes which points are placed. A correspondence whose point is
+not finite, is behind the camera or is outside the camera model's domain is
+counted and is not an inlier, and the bound is strict. It takes the pose and
+the gathered correspondences rather than an image index and the observation
+arrays, so that it also scores a pose against correspondences the caller
+chose some other way.
+
+**`triangulate_unplaced_points`.** It writes only unplaced rows: a placed
+position or direction is left bit for bit as it is. An unplaced point with
+two or more observations in posed images gets the least-squares point of
+their rays ([batch-triangulation-api.md](../reconstruction/batch-triangulation-api.md)),
+as a position with its `point_at_infinity` flag cleared, with no cheirality,
+angle or reprojection test; with fewer it stays unplaced. Where the solve
+gives no finite point, as with a posed image whose translation is not finite,
+the row is written with values that are not finite, so the point stays
+unplaced. The function returns how many points it placed: the rows that were
+unplaced before the call and are placed after it. The pose of an image
+that is not posed is not read. A loop calls it after each resection, when the
+new image gives more points a second view, and after each bundle adjustment
+given a subset of the observations, because the adjustment returns every
+point outside that subset unplaced. It is a function of its own, beside
+`triangulate_points`
+([triangulation-rules.md](../reconstruction/triangulation-rules.md)), because
+that operation estimates every track afresh into a new homogeneous array and
+this one reads and writes the loop's own point rows and flags, choosing the
+points by their rows and the observations by which images are posed; both end
+in the same batch solve, and with every rule off `triangulate_points` on the
+unplaced points' observations in posed images gives the same rows bit for
+bit. `point_indexes` must be nondecreasing so that each point's observations
+are one run.
+
+**Errors and cost.** Each step checks its arrays before computing anything
+and returns a `GrowthStepError` naming the array whose length differs
+from the one it is parallel to, the first index that is not below its count,
+the first point index that decreases, the reason a camera's rolling
+shutter cannot be applied, or the image count it will not allocate counts
+for; the bindings raise each as `ValueError`. A step is
+one pass over the observations, a few milliseconds on a reconstruction of
+tens of thousands of observations, so none takes a `Progress`.
+
+`grow_reconstruction` and `resect_images_batch` run the same loops as these
+functions, through the unchecked functions beside them in `steps.rs`, on
+arrays they check once: `grow_reconstruction` keeps each image's observation
+rows and each observation's bearing from its start, and gathers and resects
+through those instead of scanning the arrays and converting the pixels again.
+
+## Batch registration
 
 `resect_images_batch` is the standalone registration primitive: pose-only
 resection of many images against fixed structure, each image independent
@@ -34,7 +271,33 @@ estimator keeps this primitive's P3P consensus floor (8), its trimmed
 refinement schedule (five rounds keeping 60%) and its 3 px inlier bound, so an
 inlier means the same thing in both.
 
-## Inputs
+For each requested image independently: gather its observations of
+clusters that currently have a finite point; below `min_obs` skip.
+Estimate the pose by RANSAC P3P over the 2D–3D candidates and polish by
+trimmed pose-only refinement on the consensus subset; if the minimal
+estimate fails, fall back to trimmed refinement initialized from the
+poses of the image's most-covisible registered neighbours. Those
+neighbour poses are an input — the all-or-none `posed_quaternions_wxyz` /
+`posed_translations` / `posed_indexes` triple — and with them omitted the
+primitive is P3P-only, since the fallback has nothing to initialize from.
+Score the result by the all-observation inlier fraction at 3 px; accept
+at or above the gate. Images are independent — the kernel runs them in
+parallel and returns poses, per-image inlier fractions, and the accepted
+mask.
+
+## `grow_reconstruction`
+
+`grow_reconstruction`, in
+[reconstruction_growth.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs),
+is a growth loop with its own policy for the choices the steps leave open:
+which image to resect next (the one with the largest count), what to do with
+an image whose resection is weak (defer it, then try it under a verification
+adjustment and undo that if it fails), when to adjust and over which cameras
+and points, and how to finish (release the focal). The policy's own state,
+the deferred and tried sets, the adjustment-set mask and the saved state a
+rejected force-accept restores, is private to it.
+
+### Inputs
 
 Flat cluster-observation arrays (`cluster_indexes`, `image_indexes`,
 `positions_xy` in full pixels), the shared camera intrinsics at a fixed
@@ -66,35 +329,32 @@ index list), and options:
   inverse depth and the storage decision"). `FreePointPolicy::NO_CROSS` keeps every
   triangulated point a position.
 
-`grow_reconstruction` returns a `GrowInputError` before it computes anything
+`grow_reconstruction` returns a `GrowError` before it computes anything
 when `image_indexes` or `positions_xy` is not as long as `cluster_indexes`,
 `quaternions_wxyz` or `translations` is not as long as `posed_indexes`,
 `cluster_indexes` decreases, or the camera carries a rolling shutter the
 projection cannot apply. The binding raises each as `ValueError`.
 
-## Mechanism
+Its last argument is a `&Progress`
+([python-progress.md](../../python-progress.md)). It reports a `Register
+images` phase, with a count of posed images in the unit `image` that starts at
+the seed count and a note of how many images were registered; under it a
+`Growth adjustment` phase for each bundle adjustment; and then a `Finishing
+adjustment` phase. Each adjustment is passed its phase, so the kernel's
+rounds and iterations are reported under it. The registration takes the
+first 0.9 of the fraction, by posed images over all images, and the finishing
+adjustment the rest. A cancelled `Progress` stops the call with
+`GrowError::Cancelled`: it is checked before each candidate, and the
+adjustment under way stops between its iterations. The binding raises that as
+`InterruptedError`. Reporting changes no bit of the result.
 
-### 1. Batch registration (`resect_images_batch`)
+### Next-best-view growth
 
-For each requested image independently: gather its observations of
-clusters that currently have a finite point; below `min_obs` skip.
-Estimate the pose by RANSAC P3P over the 2D–3D candidates and polish by
-trimmed pose-only refinement on the consensus subset; if the minimal
-estimate fails, fall back to trimmed refinement initialized from the
-poses of the image's most-covisible registered neighbours. Those
-neighbour poses are an input — the all-or-none `posed_quaternions_wxyz` /
-`posed_translations` / `posed_indexes` triple — and with them omitted the
-primitive is P3P-only, since the fallback has nothing to initialize from.
-Score the result by the all-observation inlier fraction at 3 px; accept
-at or above the gate. Images are independent — the kernel runs them in
-parallel and returns poses, per-image inlier fractions, and the accepted
-mask.
-
-### 2. Next-best-view growth (`grow_reconstruction`)
-
-Repeatedly pose the un-posed image with the most observations of valid
-points — at least `min_obs` of them, the same floor the batch primitive
-applies — by the same estimate-then-refine ladder as batch registration
+Repeatedly pose the un-posed image with the most observations of finite
+points (`count_observations_of_finite_points` over the un-posed images that
+are not deferred) — at least `min_obs` of them, the same floor the batch
+primitive applies — by the same estimate-then-refine ladder as batch
+registration (`resect_pose`'s, on the image's gathered correspondences)
 with one coupling addition: an image whose inlier fraction falls below
 `accept_gate ×` the median accepted-so-far fraction is deferred rather
 than rejected. That bar is a median over the growth images accepted so
@@ -117,9 +377,11 @@ verification adjustment leaves nothing behind — and the image stays
 un-posed for good.
 
 After each accepted image, clusters that now have two or more posed views
-are triangulated in.
+are triangulated in (`triangulate_unplaced_points`). The inlier fraction a
+force-accepted image is judged by is `pose_inlier_fraction` at 3 px over its
+correspondences gathered after the adjustment.
 
-### 3. Bounded adjustments
+### Bounded adjustments
 
 A growth adjustment runs every few accepted images (staged robust
 schedule, fixed focal). Its camera set is bounded:
@@ -176,7 +438,7 @@ for the resection fallback falls back to the first posed image, the
 anchor subset to the frontier window, and the finishing subset to every
 posed camera.
 
-### 4. Finishing
+### Finishing
 
 A final adjustment releases the focal on a covisibility-spread subset of
 the posed cameras (capped at 120; the focal is a single global parameter,
@@ -187,7 +449,7 @@ the released focal: only the clusters the finishing adjustment wiped are
 re-triangulated, and the clusters inside its observation set keep the
 positions it refined. Outputs are computed from the full observation set.
 
-## Output
+### Output
 
 `quaternions_wxyz`, `translations`, the posed mask, `points` (NaN rows
 for never-triangulated clusters), `point_at_infinity` (which rows are unit
@@ -197,9 +459,9 @@ returns per-image poses, inlier fractions, and the accepted mask.
 
 ## Binding
 
-`grow_reconstruction` lives in
+`grow_reconstruction` and the steps live in
 [reconstruction_growth.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs)
-and `resect_images_batch` in
+and the `steps.rs` under it, and `resect_images_batch` in
 [batch_resection.rs](../../../crates/sfmtool-core/src/geometry/batch_resection.rs),
 bound by
 [reconstruction_growth.rs](../../../crates/sfmtool-py/src/geometry/reconstruction_growth.rs).
@@ -213,8 +475,18 @@ and cluster covisibility
 `sfmtool.geometry.grow_reconstruction(cluster_indexes,
 image_indexes, positions_xy, camera, quaternions_wxyz, translations,
 posed_indexes, *, ba_window=0, anchor_every=0, ba_cluster_cap=0,
-min_obs=8, accept_gate=0.35, seed=0, free_points_cross=True)` (its dict
-carrying `point_at_infinity`) and
+min_obs=8, accept_gate=0.35, seed=0, free_points_cross=True,
+progress=None)` (its dict carrying `point_at_infinity`),
+`count_observations_of_finite_points(point_indexes, image_indexes, points,
+image_count, *, point_at_infinity=None, images=None)` (an `int64` array),
+`gather_image_correspondences(image, point_indexes, image_indexes, uv,
+points, *, point_at_infinity=None)` (a dict of `observation_indexes`, `uv`
+and `points`), `pose_inlier_fraction(camera, quaternion_wxyz, translation,
+uv, points, threshold_px)`, `triangulate_unplaced_points(camera,
+point_indexes, image_indexes, uv, quaternions_wxyz, translations, posed,
+points, *, point_at_infinity=None)` (a dict of `points`,
+`point_at_infinity` and `placed`; it returns copies and changes no argument)
+and
 `resect_images_batch(cluster_indexes, image_indexes, positions_xy,
 camera, points, image_list, *, posed_quaternions_wxyz=None,
 posed_translations=None, posed_indexes=None, min_obs=8,
@@ -224,8 +496,36 @@ passing some but not all of them is a `ValueError`. `resect_images_batch`
 reads every finite `points` row as a position, so a caller passing growth's
 `points` to it sets the rows `point_at_infinity` marks to `NaN` first.
 
+`pose_inlier_fraction` normalises the quaternion it is given, as
+`reprojection_residuals` does. `triangulate_unplaced_points` takes a posed
+image's quaternion as given and refuses one whose norm is not 1 within
+`1e-9`, as `triangulate_points` does, so that it reproduces that operation's
+rows bit for bit; the quaternion of an image that is not posed is not read
+and can hold anything.
+
 ## Testing requirements
 
+- Each step, in Rust: a position, a direction and an unplaced row are told
+  apart, with and without `point_at_infinity`; empty inputs; each
+  `GrowthStepError`, with an `image_count` above the cap refused without
+  an allocation; `triangulate_unplaced_points` changes no placed
+  row, clears the flag of a row it writes, writes nothing on an error,
+  does not read the pose of an image that is not posed, and leaves out of
+  its count a row it writes that is not finite.
+- Each step's binding equals, bit for bit, the NumPy a Python growth loop
+  runs for that step (a `bincount` of the un-posed images' observations of
+  placed points, a boolean-mask row gather, `reprojection_residuals` then
+  `inlier_fraction`, and `triangulate_points` on the unplaced points'
+  observations in posed images), on the seoul bull and Kerry Park ground
+  truths, whose points hold no infinite value, so that NumPy's `isnan` and
+  the steps' "not finite" choose the same rows; a row whose first coordinate
+  is infinite is unplaced; an `image_count` above the cap raises
+  `ValueError`; and a loop written on the bindings registers the same images in the
+  same order with the same poses and points as the loop written on NumPy.
+- `grow_reconstruction` reports the phases and the count above, gives the
+  same bits with and without a `Progress`, and returns `GrowError::Cancelled`
+  for a `Progress` cancelled before the call, at a growth adjustment or at
+  the finishing adjustment.
 - Synthetic orbit (known poses, known focal): a small seed grows to full
   registration; camera errors under similarity alignment within tight
   bounds; released focal near truth.

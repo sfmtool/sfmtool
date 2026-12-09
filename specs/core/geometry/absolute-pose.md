@@ -254,7 +254,10 @@ What it runs:
 
 `inlier_fraction` is the share of **all** the supplied correspondences within
 3 px of their observation under the returned pose. A correspondence behind the
-camera or outside the camera model's domain is not an inlier.
+camera or outside the camera model's domain is not an inlier. `pose_inlier_fraction`
+([reconstruction-growth.md](reconstruction-growth.md) § "Steps") computes the
+same score for any pose, which is how a caller reads it again after a bundle
+adjustment has moved the pose and the points.
 
 **Why one function.** Registering an image against structure is always these
 steps with these constants: next-best-view growth and batch registration run

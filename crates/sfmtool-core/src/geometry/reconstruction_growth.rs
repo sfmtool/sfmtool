@@ -1,9 +1,12 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Reconstruction growth ([`grow_reconstruction`]). See
-//! `specs/core/geometry/reconstruction-growth.md`; the standalone batch registration
-//! primitive lives in [`super::batch_resection`].
+//! Reconstruction growth ([`grow_reconstruction`]) and the steps it is built
+//! from ([`count_observations_of_finite_points`],
+//! [`gather_image_correspondences`], [`pose_inlier_fraction`],
+//! [`triangulate_unplaced_points`]), which a caller writing its own growth loop
+//! calls directly. See `specs/core/geometry/reconstruction-growth.md`; the
+//! standalone batch registration primitive lives in [`super::batch_resection`].
 //!
 //! [`grow_reconstruction`] registers the un-posed images of a cluster-track
 //! set against a seeded reconstruction: repeatedly pose the un-posed image
@@ -51,9 +54,20 @@ use crate::geometry::bundle_adjust::{
 use crate::geometry::pose_refine::refine_absolute_pose;
 use crate::geometry::resect_pose::{PoseResection, ResectPoseOptions};
 use crate::numeric::{median, splitmix64};
-use crate::progress::Progress;
-use crate::reconstruction::triangulation::triangulate_batch;
+use crate::progress::{Cancelled, Progress};
+use crate::progress_note;
 use crate::CameraIntrinsics;
+
+mod steps;
+
+pub(crate) use steps::gather_rows;
+#[cfg(test)]
+use steps::usable_for_resection;
+use steps::{count_finite_point_observations, fill_unplaced_points, inlier_fraction_within};
+pub use steps::{
+    count_observations_of_finite_points, gather_image_correspondences, pose_inlier_fraction,
+    triangulate_unplaced_points, GrowthStepError, ImageCorrespondences, MAX_COUNTED_IMAGES,
+};
 
 // ── Tuning (see the spec) ────────────────────────────────────────────────────
 
@@ -209,25 +223,6 @@ fn residual_norm(
     Some((u - uv[0]).hypot(v - uv[1]))
 }
 
-/// Fraction of the given observations within [`INLIER_PX`] under `(r, t)`.
-fn inlier_fraction_of(
-    cam: &CameraIntrinsics,
-    r: &UnitQuaternion<f64>,
-    t: &Vector3<f64>,
-    world: &[[f64; 3]],
-    uv: &[[f64; 2]],
-) -> f64 {
-    if uv.is_empty() {
-        return 0.0;
-    }
-    let n_in = uv
-        .iter()
-        .zip(world)
-        .filter(|(o, x)| residual_norm(cam, r, t, x, false, o).is_some_and(|rn| rn < INLIER_PX))
-        .count();
-    n_in as f64 / uv.len() as f64
-}
-
 /// One image's gathered 2D-3D candidates: observation row indexes, observed
 /// pixels, world points, and unit bearings.
 type Gathered = (Vec<usize>, Vec<[f64; 2]>, Vec<[f64; 3]>, Vec<Vector3<f64>>);
@@ -285,8 +280,14 @@ pub(crate) fn resect_one(
                         INLIER_PX,
                     )
                 };
-                let inl =
-                    inlier_fraction_of(cam, &refined.rotation, &refined.translation, world, uv);
+                let inl = inlier_fraction_within(
+                    cam,
+                    &refined.rotation,
+                    &refined.translation,
+                    uv,
+                    world,
+                    INLIER_PX,
+                );
                 return Some(PoseResection {
                     rotation: refined.rotation,
                     translation: refined.translation,
@@ -323,58 +324,6 @@ pub(crate) fn resect_one(
         }
     }
     best
-}
-
-/// Triangulate every cluster that lacks a finite point but has posed
-/// observations (ray-midpoint batch triangulation; fewer than two posed
-/// observations leave the row `NaN`). Existing finite rows, positions and
-/// directions alike, are untouched — this is the post-adjustment refill: the
-/// adjustment re-triangulates only the observations it was given, wiping every
-/// other cluster's point. A row it writes is a position.
-#[allow(clippy::too_many_arguments)]
-fn fill_new_points(
-    cam: &CameraIntrinsics,
-    cluster_indexes: &[u32],
-    image_indexes: &[u32],
-    positions_xy: &[[f64; 2]],
-    posed: &[bool],
-    quats: &[UnitQuaternion<f64>],
-    trans: &[Vector3<f64>],
-    points: &mut [[f64; 3]],
-    is_dir: &mut [bool],
-) {
-    let mut dirs = Vec::new();
-    let mut centers = Vec::new();
-    let mut offsets = Vec::new();
-    let mut track_cid: Vec<usize> = Vec::new();
-    // Cluster ids are nondecreasing, so a linear scan groups the rows.
-    for (k, &cid) in cluster_indexes.iter().enumerate() {
-        let cid = cid as usize;
-        if points[cid][0].is_finite() {
-            continue;
-        }
-        let i = image_indexes[k] as usize;
-        if !posed[i] {
-            continue;
-        }
-        if track_cid.last() != Some(&cid) {
-            offsets.push(dirs.len());
-            track_cid.push(cid);
-        }
-        let r_inv = quats[i].inverse();
-        let d = cam.pixel_to_ray(positions_xy[k][0], positions_xy[k][1]);
-        dirs.push(r_inv * Vector3::new(d[0], d[1], d[2]));
-        centers.push(Point3::from(-(r_inv * trans[i])));
-    }
-    offsets.push(dirs.len());
-
-    let tris = triangulate_batch(&dirs, &centers, &offsets);
-    for (t, tri) in tris.iter().enumerate() {
-        if offsets[t + 1] - offsets[t] >= 2 {
-            points[track_cid[t]] = [tri.point.x, tri.point.y, tri.point.z];
-            is_dir[track_cid[t]] = false;
-        }
-    }
 }
 
 /// The dense covisibility over the cluster runs, when the image count fits
@@ -437,15 +386,9 @@ fn ba_cluster_mask(
         .collect()
 }
 
-/// Whether a cluster's row can stand as a 2D-3D correspondence in a
-/// resection: a position. A `NaN` row has no point yet, and a direction has
-/// no position for a camera centre to be solved against, so neither is one.
-fn usable_for_resection(row: &[f64; 3], is_dir: bool) -> bool {
-    row[0].is_finite() && !is_dir
-}
-
 /// One image's gathered 2D-3D candidates: those of its observation `rows`
-/// whose cluster is [`usable_for_resection`].
+/// whose cluster is a finite point ([`gather_image_correspondences`] over the
+/// image's rows), with the bearing of each.
 fn gather_correspondences(
     rows: &[usize],
     cluster_indexes: &[u32],
@@ -454,25 +397,30 @@ fn gather_correspondences(
     points: &[[f64; 3]],
     is_dir: &[bool],
 ) -> Gathered {
-    let mut kept = Vec::new();
-    let mut uv = Vec::new();
-    let mut world = Vec::new();
-    let mut brs = Vec::new();
-    for &k in rows {
-        let c = cluster_indexes[k] as usize;
-        if usable_for_resection(&points[c], is_dir[c]) {
-            kept.push(k);
-            uv.push(positions_xy[k]);
-            world.push(points[c]);
-            brs.push(bearings[k]);
-        }
-    }
-    (kept, uv, world, brs)
+    let gathered = gather_rows(
+        rows.iter().copied(),
+        cluster_indexes,
+        positions_xy,
+        points,
+        |c| is_dir[c],
+    );
+    let brs = gathered
+        .observation_indexes
+        .iter()
+        .map(|&k| bearings[k])
+        .collect();
+    (
+        gathered.observation_indexes,
+        gathered.uv,
+        gathered.points,
+        brs,
+    )
 }
 
 /// The next-best-view count of every image: for an un-posed image, how many of
-/// its observations are of clusters [`usable_for_resection`]; 0 for a posed
-/// one.
+/// its observations are of finite points
+/// ([`count_observations_of_finite_points`] over the un-posed images); 0 for a
+/// posed one.
 fn next_best_view_counts(
     cluster_indexes: &[u32],
     image_indexes: &[u32],
@@ -480,20 +428,20 @@ fn next_best_view_counts(
     points: &[[f64; 3]],
     is_dir: &[bool],
 ) -> Vec<usize> {
-    let mut counts = vec![0usize; posed.len()];
-    for (k, &i) in image_indexes.iter().enumerate() {
-        let i = i as usize;
-        let c = cluster_indexes[k] as usize;
-        if !posed[i] && usable_for_resection(&points[c], is_dir[c]) {
-            counts[i] += 1;
-        }
-    }
-    counts
+    count_finite_point_observations(
+        cluster_indexes,
+        image_indexes,
+        points,
+        |c| is_dir[c],
+        |i| !posed[i],
+        posed.len(),
+    )
 }
 
 /// The all-observation inlier fraction of one image under `(r, t)`: of its
-/// observation `rows` whose cluster is [`usable_for_resection`], the fraction
-/// within [`INLIER_PX`]. The denominator is the one a resection of the image
+/// observation `rows` whose cluster is a finite point, the fraction within
+/// [`INLIER_PX`] ([`pose_inlier_fraction`] of the image's gathered
+/// correspondences). The denominator is the one a resection of the image
 /// would score against; 0 where there is none.
 #[allow(clippy::too_many_arguments)]
 fn image_inlier_fraction(
@@ -506,25 +454,14 @@ fn image_inlier_fraction(
     points: &[[f64; 3]],
     is_dir: &[bool],
 ) -> f64 {
-    let mut n_tot = 0usize;
-    let mut n_in = 0usize;
-    for &k in rows {
-        let c = cluster_indexes[k] as usize;
-        if !usable_for_resection(&points[c], is_dir[c]) {
-            continue;
-        }
-        n_tot += 1;
-        if residual_norm(cam, r, t, &points[c], false, &positions_xy[k])
-            .is_some_and(|rn| rn < INLIER_PX)
-        {
-            n_in += 1;
-        }
-    }
-    if n_tot == 0 {
-        0.0
-    } else {
-        n_in as f64 / n_tot as f64
-    }
+    let gathered = gather_rows(
+        rows.iter().copied(),
+        cluster_indexes,
+        positions_xy,
+        points,
+        |c| is_dir[c],
+    );
+    inlier_fraction_within(cam, r, t, &gathered.uv, &gathered.points, INLIER_PX)
 }
 
 /// The growth state a force-accept's verification adjustment changes, saved
@@ -658,13 +595,19 @@ fn build_result(
 ///
 /// Deterministic: same inputs and options give identical output.
 ///
+/// `progress` reports a `Register images` phase holding the count of posed
+/// images and a `Growth adjustment` phase per bundle adjustment, then a
+/// `Finishing adjustment` phase; each adjustment reports its rounds and
+/// iterations under its phase. It is also how the call is asked to stop,
+/// which it is before each candidate and inside each adjustment.
+///
 /// # Errors
 ///
-/// A [`GrowInputError`], before anything is computed, when `image_indexes` or
+/// A [`GrowError`], before anything is computed, when `image_indexes` or
 /// `positions_xy` is not as long as `cluster_indexes`, `quaternions_wxyz` or
 /// `translations` is not as long as `posed_indexes`, `cluster_indexes`
 /// decreases, or `camera` carries a rolling shutter the projection cannot
-/// apply.
+/// apply; [`GrowError::Cancelled`] when `progress` was cancelled.
 #[allow(clippy::too_many_arguments)]
 pub fn grow_reconstruction(
     cluster_indexes: &[u32],
@@ -675,7 +618,8 @@ pub fn grow_reconstruction(
     translations: &[[f64; 3]],
     posed_indexes: &[u32],
     options: &GrowOptions,
-) -> Result<ReconstructionGrowth, GrowInputError> {
+    progress: &Progress<'_>,
+) -> Result<ReconstructionGrowth, GrowError> {
     let n_obs = cluster_indexes.len();
     let n_seed = posed_indexes.len();
     for (array, len, reference, expected) in [
@@ -695,7 +639,7 @@ pub fn grow_reconstruction(
         ("translations", translations.len(), "posed_indexes", n_seed),
     ] {
         if len != expected {
-            return Err(GrowInputError::Length {
+            return Err(GrowError::Length {
                 array,
                 len,
                 reference,
@@ -704,11 +648,10 @@ pub fn grow_reconstruction(
         }
     }
     if let Some(index) = cluster_indexes.windows(2).position(|w| w[0] > w[1]) {
-        return Err(GrowInputError::ClusterIndexesDecrease { index: index + 1 });
+        return Err(GrowError::ClusterIndexesDecrease { index: index + 1 });
     }
-    camera
-        .check_rolling_shutter()
-        .map_err(GrowInputError::Camera)?;
+    camera.check_rolling_shutter().map_err(GrowError::Camera)?;
+    progress.check_cancel()?;
 
     let n_img = image_indexes
         .iter()
@@ -750,9 +693,13 @@ pub fn grow_reconstruction(
 
     // ── Growth loop ──────────────────────────────────────────────────────
     let ba_every = (n_img / 10).clamp(3, 8);
+    let [grow_progress, finish_progress] = progress.split([0.9, 0.1]);
 
     if n_seed > 0 {
+        let mut phase = grow_progress.phase("Register images");
+        st.report_posed(&phase);
         loop {
+            phase.check_cancel()?;
             // Next-best-view: most observations of currently-valid points.
             let cnt_all = next_best_view_counts(
                 cluster_indexes,
@@ -773,7 +720,7 @@ pub fn grow_reconstruction(
                 if !st.blocked.is_empty() && st.ba_retry {
                     st.ba_retry = false;
                     st.blocked.clear();
-                    st.run_ba(&inp);
+                    st.run_ba(&inp, &phase)?;
                     st.since_ba = 0;
                     continue;
                 }
@@ -783,12 +730,13 @@ pub fn grow_reconstruction(
                 let Some(j) = force_accept_trial(&st, &cnt_all, options.min_obs) else {
                     break;
                 };
-                force_accept(&inp, &mut st, j);
+                force_accept(&inp, &mut st, j, &phase)?;
                 continue;
             }
 
-            register_candidate(&inp, &mut st, i, ba_every);
+            register_candidate(&inp, &mut st, i, ba_every, &phase)?;
         }
+        progress_note!(phase, "{} images registered", st.grown);
     }
 
     // ── Finishing: release the focal on a covisibility-spread subset ────
@@ -808,12 +756,13 @@ pub fn grow_reconstruction(
         ));
     }
 
-    Ok(finish(&inp, st))
+    Ok(finish(&inp, st, &finish_progress)?)
 }
 
-/// Why [`grow_reconstruction`] refused its input.
+/// Why [`grow_reconstruction`] returned no growth: input it refused, or a
+/// cancellation.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GrowInputError {
+pub enum GrowError {
     /// An array's length differs from that of `reference`, the array it is
     /// parallel to.
     Length {
@@ -835,9 +784,17 @@ pub enum GrowInputError {
     /// The camera carries a rolling shutter the projection cannot apply
     /// (`CameraIntrinsics::check_rolling_shutter`), with the reason.
     Camera(String),
+    /// The caller cancelled the `Progress`.
+    Cancelled,
 }
 
-impl std::fmt::Display for GrowInputError {
+impl From<Cancelled> for GrowError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
+
+impl std::fmt::Display for GrowError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Length {
@@ -855,11 +812,12 @@ impl std::fmt::Display for GrowInputError {
                  than the entry before it"
             ),
             Self::Camera(reason) => write!(f, "camera: {reason}"),
+            Self::Cancelled => write!(f, "the growth was cancelled"),
         }
     }
 }
 
-impl std::error::Error for GrowInputError {}
+impl std::error::Error for GrowError {}
 
 /// The inputs every growth stage reads, with what is derived from them once.
 struct GrowInputs<'a> {
@@ -898,8 +856,32 @@ struct GrowState {
 }
 
 impl GrowState {
-    /// One growth adjustment over the current state.
-    fn run_ba(&mut self, inp: &GrowInputs) {
+    /// Report how many images are posed, as a count of `progress`.
+    fn report_posed(&self, progress: &Progress<'_>) {
+        progress.count(
+            self.posed_order.len() as u64,
+            Some(self.posed.len() as u64),
+            "image",
+        );
+    }
+
+    /// One growth adjustment over the current state, in a phase of
+    /// `progress`.
+    ///
+    /// # Errors
+    ///
+    /// [`Cancelled`] when `progress` was cancelled before the adjustment
+    /// returned; the state is then the one the stopped adjustment reached.
+    fn run_ba(&mut self, inp: &GrowInputs, progress: &Progress<'_>) -> Result<(), Cancelled> {
+        // The adjustment reports its fraction inside the share of the range
+        // that registering the next image covers.
+        let n_posed = self.posed_order.len();
+        let [_, share, _] = progress.split([
+            n_posed as f32,
+            1.0,
+            inp.n_img.saturating_sub(n_posed + 1) as f32,
+        ]);
+        let phase = share.phase("Growth adjustment");
         run_grow_ba(
             inp.camera,
             inp.cluster_indexes,
@@ -915,13 +897,17 @@ impl GrowState {
             inp.covis.as_ref(),
             inp.options,
             &mut self.ba_calls,
+            &phase,
         );
+        drop(phase);
+        progress.check_cancel()
     }
 
     /// Triangulate every cluster that lacks a finite point but has posed
-    /// observations, through [`fill_new_points`].
+    /// observations ([`triangulate_unplaced_points`]).
     fn fill_points(&mut self, inp: &GrowInputs) {
-        fill_new_points(
+        let is_dir = &mut self.is_dir;
+        fill_unplaced_points(
             inp.camera,
             inp.cluster_indexes,
             inp.image_indexes,
@@ -930,7 +916,7 @@ impl GrowState {
             &self.quats,
             &self.trans,
             &mut self.points,
-            &mut self.is_dir,
+            |c| is_dir[c] = false,
         );
     }
 }
@@ -1047,7 +1033,16 @@ fn fallback_inits(
 /// points from it, adjust, and keep it only if its inliers rose into the
 /// accepted band or its P3P consensus survived the adjustment. A rejected
 /// force-accept restores the state the adjustment changed.
-fn force_accept(inp: &GrowInputs, st: &mut GrowState, j: usize) {
+///
+/// # Errors
+///
+/// [`Cancelled`] when `progress` was cancelled during the adjustment.
+fn force_accept(
+    inp: &GrowInputs,
+    st: &mut GrowState,
+    j: usize,
+    progress: &Progress<'_>,
+) -> Result<(), Cancelled> {
     let camera = inp.camera;
     let cluster_indexes = inp.cluster_indexes;
     let positions_xy = inp.positions_xy;
@@ -1075,7 +1070,7 @@ fn force_accept(inp: &GrowInputs, st: &mut GrowState, j: usize) {
             ..Default::default()
         },
     ) else {
-        return;
+        return Ok(());
     };
 
     // Snapshot for the restore-on-reject contract.
@@ -1118,7 +1113,7 @@ fn force_accept(inp: &GrowInputs, st: &mut GrowState, j: usize) {
             st.ba_mask[k] = true;
         }
     }
-    st.run_ba(inp);
+    st.run_ba(inp, progress)?;
     st.since_ba = 0;
 
     let inl_after = image_inlier_fraction(
@@ -1164,6 +1159,7 @@ fn force_accept(inp: &GrowInputs, st: &mut GrowState, j: usize) {
         st.fill_points(inp);
         st.ba_retry = true;
         st.blocked.clear();
+        st.report_posed(progress);
     } else {
         // Rejected: restore the prior poses, structure, and
         // adjustment set; the image stays un-posed for good.
@@ -1180,13 +1176,24 @@ fn force_accept(inp: &GrowInputs, st: &mut GrowState, j: usize) {
             &mut st.since_ba,
         );
     }
+    Ok(())
 }
 
 /// Normal candidate `i`: estimate-then-refine, then the acceptance gate
 /// against the accepted-so-far median. An accepted image is posed and its new
 /// points filled, and every `ba_every`-th acceptance runs a growth adjustment;
 /// a failed or gated one is deferred.
-fn register_candidate(inp: &GrowInputs, st: &mut GrowState, i: usize, ba_every: usize) {
+///
+/// # Errors
+///
+/// [`Cancelled`] when `progress` was cancelled during the adjustment.
+fn register_candidate(
+    inp: &GrowInputs,
+    st: &mut GrowState,
+    i: usize,
+    ba_every: usize,
+    progress: &Progress<'_>,
+) -> Result<(), Cancelled> {
     let options = inp.options;
     let (_rows, uv_i, world_i, brs_i) = gather_correspondences(
         &inp.image_obs[i],
@@ -1209,7 +1216,7 @@ fn register_candidate(inp: &GrowInputs, st: &mut GrowState, i: usize, ba_every: 
         },
     ) else {
         st.blocked.insert(i);
-        return;
+        return Ok(());
     };
     if !st.accepted_inl.is_empty()
         && outcome.inlier_fraction < options.accept_gate * median(&st.accepted_inl)
@@ -1217,7 +1224,7 @@ fn register_candidate(inp: &GrowInputs, st: &mut GrowState, i: usize, ba_every: 
         // Deferred, not rejected: another chance after the frontier
         // improves.
         st.blocked.insert(i);
-        return;
+        return Ok(());
     }
     st.accepted_inl.push(outcome.inlier_fraction);
     st.quats[i] = outcome.rotation;
@@ -1227,11 +1234,13 @@ fn register_candidate(inp: &GrowInputs, st: &mut GrowState, i: usize, ba_every: 
     st.ba_retry = true;
     st.grown += 1;
     st.fill_points(inp);
+    st.report_posed(progress);
     st.since_ba += 1;
     if st.since_ba >= ba_every {
         st.since_ba = 0;
-        st.run_ba(inp);
+        st.run_ba(inp, progress)?;
     }
+    Ok(())
 }
 
 /// Why the growth's adjustments never see input the kernel refuses: one
@@ -1257,6 +1266,7 @@ fn run_grow_ba(
     covis: Option<&ClusterCovisibility>,
     options: &GrowOptions,
     ba_calls: &mut usize,
+    progress: &Progress<'_>,
 ) {
     *ba_calls += 1;
     let win = grow_ba_window(posed, posed_order, covis, options, *ba_calls);
@@ -1305,7 +1315,7 @@ fn run_grow_ba(
         BA_MAX_ITERS,
         BA_MIN_TRACK,
         BA_MIN_OBS,
-        &Progress::none(),
+        progress,
     )
     .expect(CONSISTENT_BA_INPUT);
     take_representation(is_dir, &ba.point_at_infinity, points);
@@ -1314,7 +1324,7 @@ fn run_grow_ba(
     // observation set at the updated poses, or the next-best-view count
     // sees only adjustment-set connectivity and growth stalls at its
     // boundary.
-    fill_new_points(
+    fill_unplaced_points(
         camera,
         cluster_indexes,
         image_indexes,
@@ -1323,7 +1333,7 @@ fn run_grow_ba(
         quats,
         trans,
         points,
-        is_dir,
+        |c| is_dir[c] = false,
     );
 }
 
@@ -1369,7 +1379,15 @@ fn grow_ba_window(
 /// The finishing adjustment: release the focal on a covisibility-spread
 /// subset of the posed cameras, re-triangulate at the released focal, and
 /// pack the result.
-fn finish(inp: &GrowInputs, mut st: GrowState) -> ReconstructionGrowth {
+///
+/// # Errors
+///
+/// [`Cancelled`] when `progress` was cancelled during the adjustment.
+fn finish(
+    inp: &GrowInputs,
+    mut st: GrowState,
+    progress: &Progress<'_>,
+) -> Result<ReconstructionGrowth, Cancelled> {
     let camera = inp.camera;
     let cluster_indexes = inp.cluster_indexes;
     let image_indexes = inp.image_indexes;
@@ -1403,6 +1421,7 @@ fn finish(inp: &GrowInputs, mut st: GrowState) -> ReconstructionGrowth {
             uv.push(positions_xy[k]);
         }
     }
+    let phase = progress.phase("Finishing adjustment");
     let ba = bundle_adjust(
         &BaCameras::shared(camera, st.quats.len()),
         &mut st.quats,
@@ -1429,15 +1448,18 @@ fn finish(inp: &GrowInputs, mut st: GrowState) -> ReconstructionGrowth {
         BA_MAX_ITERS,
         BA_MIN_TRACK,
         BA_MIN_OBS,
-        &Progress::none(),
+        &phase,
     )
     .expect(CONSISTENT_BA_INPUT);
+    drop(phase);
+    progress.check_cancel()?;
     take_representation(&mut st.is_dir, &ba.point_at_infinity, &st.points);
     let cam_final = ba.cameras[0].clone();
     let focal = cam_final.focal_lengths().0;
     // Re-triangulation at the released focal (the finishing adjustment wiped
     // every cluster outside its observation set).
-    fill_new_points(
+    let is_dir = &mut st.is_dir;
+    fill_unplaced_points(
         &cam_final,
         cluster_indexes,
         image_indexes,
@@ -1446,10 +1468,10 @@ fn finish(inp: &GrowInputs, mut st: GrowState) -> ReconstructionGrowth {
         &st.quats,
         &st.trans,
         &mut st.points,
-        &mut st.is_dir,
+        |c| is_dir[c] = false,
     );
 
-    build_result(
+    Ok(build_result(
         &cam_final,
         cluster_indexes,
         image_indexes,
@@ -1460,7 +1482,7 @@ fn finish(inp: &GrowInputs, mut st: GrowState) -> ReconstructionGrowth {
         st.points,
         st.is_dir,
         focal,
-    )
+    ))
 }
 
 #[cfg(test)]

@@ -13,7 +13,9 @@
 use nalgebra::{Quaternion, UnitQuaternion, Vector3};
 use rayon::prelude::*;
 
-use crate::geometry::reconstruction_growth::{build_covisibility, per_image_seed, resect_one};
+use crate::geometry::reconstruction_growth::{
+    build_covisibility, gather_rows, per_image_seed, resect_one,
+};
 use crate::geometry::resect_pose::ResectPoseOptions;
 use crate::CameraIntrinsics;
 
@@ -157,18 +159,17 @@ pub fn resect_images_batch(
         .par_iter()
         .map(|&j| {
             let ju = j as usize;
-            let mut rows = Vec::new();
-            let mut uv = Vec::new();
-            let mut world = Vec::new();
-            for &k in &image_obs[ju] {
-                let c = cluster_indexes[k] as usize;
-                if points[c][0].is_finite() {
-                    rows.push(k);
-                    uv.push(positions_xy[k]);
-                    world.push(points[c]);
-                }
-            }
-            if rows.len() < options.min_obs {
+            // Every finite row is read as a position: the caller keeps no
+            // at-infinity flags here.
+            let gathered = gather_rows(
+                image_obs[ju].iter().copied(),
+                cluster_indexes,
+                positions_xy,
+                points,
+                |_| false,
+            );
+            let (uv, world) = (gathered.uv, gathered.points);
+            if uv.len() < options.min_obs {
                 return (UnitQuaternion::identity(), Vector3::zeros(), 0.0, false);
             }
             let bearings: Vec<Vector3<f64>> = uv
