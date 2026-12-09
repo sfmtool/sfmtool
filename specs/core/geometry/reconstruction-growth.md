@@ -2,15 +2,21 @@
 
 ## Purpose
 
-Register the un-posed images of a cluster-track set against a seeded
-reconstruction. The caller supplies poses for a few images and a focal;
-the kernel grows the reconstruction image by image — resecting each new
-camera against the current structure, triangulating clusters as they gain
-posed views, and interleaving bounded bundle adjustments — until no
-further image clears its acceptance gate. With a frontier window set
-each adjustment sees a bounded camera subset, so growth over thousands
-of images runs at a per-image cost independent of how many are already
-posed.
+Reconstruction growth is incremental Structure-from-Motion from a seed: it
+starts from a reconstruction in which only a few images have camera poses
+and adds the rest of the images to it one at a time. Its input
+correspondences are clusters of matched features, each cluster a group of
+feature positions in several images that likely show the same surface point
+(a candidate track, such as the clusters stored in a `.matches` file). The
+caller supplies poses for a few seed images and a focal length. Growth then
+repeats three steps until no remaining image passes its acceptance check:
+it finds the pose of a new camera from the 3D points already in the
+reconstruction (resection), triangulates a point for each cluster once two
+or more posed cameras see it, and every few images runs a bundle adjustment
+that refines cameras and points together. With a frontier window set, each
+adjustment refines only a bounded number of the most recently posed cameras, so
+growth over thousands of images costs the same per image however many
+images are already posed.
 
 `resect_images_batch` is the standalone registration primitive: pose-only
 resection of many images against fixed structure, each image independent
