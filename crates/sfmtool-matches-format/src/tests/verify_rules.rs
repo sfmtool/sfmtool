@@ -195,6 +195,25 @@ fn an_entry_of_a_section_the_metadata_rules_out_is_refused_and_reported() {
             assert_refused_and_reported(&bad, &format!("{name} is present, and {because}"));
         }
     }
+
+    // A per-cell column in a cluster_patches/ section whose metadata carries
+    // no cell legend, the other tie the rule names.
+    let patches = dir.join("patches.matches");
+    write_matches(&patches, &make_cluster_patch_test_data(), 3).unwrap();
+    read_matches(&patches).unwrap();
+    assert_eq!(verify_matches(&patches).unwrap(), (true, vec![]));
+    let name = "cluster_patches/member_cell_status.5.3.3.uint8.zst";
+    for stored in [&zstd_payload[..], b"not a zstd frame"] {
+        let bad = dir.join("bad.matches");
+        copy_with_extra_entry(&patches, &bad, name, stored);
+        assert_refused_and_reported(
+            &bad,
+            &format!(
+                "{name} is present but cluster_patches/metadata.json carries no \
+                 member_cell_status_names to read the per-cell columns through"
+            ),
+        );
+    }
 }
 
 #[test]

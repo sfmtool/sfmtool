@@ -9,6 +9,7 @@ use ndarray::{Array1, Array2, Array3, Array4};
 
 use crate::cells::{
     cell_entry_errors, normalize_cell_statuses, read_member_cell_status_legend, MemberCellData,
+    MEMBER_CELL_STATUS_NAMES_KEY,
 };
 use crate::entries;
 use crate::types::*;
@@ -217,6 +218,20 @@ pub fn read_matches(path: &Path) -> Result<MatchesData, MatchesError> {
         &metadata,
         names.iter().map(String::as_str),
     ))?;
+    // The per-cell entries are tied to the cluster_patches legend instead, so
+    // they are checked against that section's metadata here for the same
+    // reason. A missing member count is the backbone check's finding below.
+    if let (true, Some(member_count)) =
+        (metadata.has_cluster_patches, metadata.cluster_member_count)
+    {
+        let cp_meta: serde_json::Value =
+            read_json_entry(&mut archive, entries::cluster_patches_metadata())?;
+        first_error(cell_entry_errors(
+            names.iter().map(String::as_str),
+            member_count as usize,
+            cp_meta.get(MEMBER_CELL_STATUS_NAMES_KEY).is_some(),
+        ))?;
+    }
 
     // A full read consumes every entry the file holds, so they are all
     // decompressed in one batch rather than one at a time; the section readers

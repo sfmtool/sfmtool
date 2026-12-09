@@ -166,6 +166,27 @@ pub fn verify_matches(path: &Path) -> Result<(bool, Vec<String>), MatchesError> 
         errors.extend(structural);
         return Ok((false, errors));
     }
+    // The per-cell entries are tied to the cluster_patches legend rather than
+    // to a flag. A file holding one its legend rules out, or lacking one it
+    // calls for, is reported and stops here for the same reason: the section
+    // hash would take in an entry the writer did not hash, or miss one.
+    if metadata.has_cluster_patches {
+        let cp_meta: serde_json::Value = serde_json::from_slice(&read_zst_entry(
+            &mut archive,
+            entries::cluster_patches_metadata(),
+        )?)?;
+        let cell_errors = cell_entry_errors(
+            entry_names.iter().map(String::as_str),
+            metadata.cluster_member_count.unwrap_or(0) as usize,
+            cp_meta
+                .get(crate::cells::MEMBER_CELL_STATUS_NAMES_KEY)
+                .is_some(),
+        );
+        if !cell_errors.is_empty() {
+            errors.extend(cell_errors);
+            return Ok((false, errors));
+        }
+    }
 
     // Present-section digests in the canonical order: metadata, images,
     // pairs, clusters, cluster_patches, two_view_geometries.
