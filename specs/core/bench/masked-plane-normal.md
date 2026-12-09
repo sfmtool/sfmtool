@@ -824,9 +824,9 @@ none has been varied one at a time.
   pairwise-flow step's `CropGrid::new` sharing the sights check with it) and
   its structure tensors, significance test, information floor and Immerkaer
   noise estimator; the cell search is the cell registration's
-  (`search_window` and `window_zncc_at`, for a window the caller places, of
-  which the nine-cell layout's `read_cell` is one case;
-  `CellTemplate::from_window`); the tilt's covariance is the grown-plane
+  (`search_window`, the `score_shifts` it searches and `window_zncc_at`, for a
+  window the caller places, of which the nine-cell layout's `read_cell` is one
+  case; `CellTemplate::from_window`); the tilt's covariance is the grown-plane
   normal's `schur_tilt`; the `in` views and the mean viewing direction are the
   normal steps' shared helpers in `bench/normal.rs`. What is the step's own is
   in its three pieces: `cells` (the cells, each view's reading, the heights,

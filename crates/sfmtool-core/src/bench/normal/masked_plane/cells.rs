@@ -7,7 +7,8 @@
 //!
 //! The renders are the pairwise-flow normal's crops ([`CropGrid`](super::super::pairwise_flow::crops::CropGrid),
 //! [`render_crops`](super::super::pairwise_flow::crops::render_crops)); the cell search is the cell registration's
-//! ([`search_window`], [`window_zncc_at`] on a [`WorkingPatch`]); a cell's
+//! ([`score_shifts`], [`search_window`] and [`window_zncc_at`] on a
+//! [`WorkingPatch`]); a cell's
 //! information is the pairwise-flow normal's structure tensor
 //! ([`structure_tensors`]) kept where it is significant against the noise
 //! ([`significant`]) and floored ([`floored`]). What is new here is the
@@ -30,7 +31,7 @@ use rayon::prelude::*;
 use crate::features::optical_flow::GrayImage;
 use crate::numeric::median_in_place;
 use crate::patch::cell_registration::{
-    search_window, window_zncc_at, CellGateOptions, CellStatus, CellTemplate, WorkingPatch,
+    score_shifts, search_window, window_zncc_at, CellGateOptions, CellTemplate, WorkingPatch,
 };
 use crate::progress::Progress;
 
@@ -333,36 +334,31 @@ fn view_offset(reference: &ReferenceCells, patch: &WorkingPatch, grid: &CellGrid
     };
     // As each cell's shift: along each axis on its own. The margin is wider
     // than the reach by one sample, so the neighbours of a shift on the
-    // bound are inside the render.
-    refine_whole_shift(&reference.offset_template, patch, origin, [w, w], whole).1
+    // bound are inside the render. The search did not score those, so each
+    // ZNCC is read from its window.
+    let template = &reference.offset_template;
+    let zncc = |[dx, dy]: [i64; 2]| {
+        let at = [
+            (origin[0] as i64 + dx) as usize,
+            (origin[1] as i64 + dy) as usize,
+        ];
+        window_zncc_at(template, &[0], patch, at, [w, w]).unwrap_or(f64::NAN)
+    };
+    refine_whole_shift(whole, zncc)
 }
 
-/// The ZNCC of `template` at the whole shift `whole` from `origin` in
-/// `patch`, and that shift refined along each axis on its own by a parabola
-/// through it and its two neighbours on that axis. A peak elongated along an
-/// edge has an ill-conditioned joint quadratic whose clamped solution leaves
-/// the edge; the parabola across the edge stays on it. The shift and its four
-/// neighbours must lie within the patch.
-fn refine_whole_shift(
-    template: &CellTemplate,
-    patch: &WorkingPatch,
-    origin: [usize; 2],
-    size: [usize; 2],
-    whole: [i64; 2],
-) -> (f64, [f64; 2]) {
-    let zncc = |dx: i64, dy: i64| {
-        let at = [
-            (origin[0] as i64 + whole[0] + dx) as usize,
-            (origin[1] as i64 + whole[1] + dy) as usize,
-        ];
-        window_zncc_at(template, &[0], patch, at, size).unwrap_or(f64::NAN)
-    };
-    let best = zncc(0, 0);
-    let shift = [
-        whole[0] as f64 + parabola(zncc(-1, 0), best, zncc(1, 0)),
-        whole[1] as f64 + parabola(zncc(0, -1), best, zncc(0, 1)),
-    ];
-    (best, shift)
+/// The whole shift `whole` refined along each axis on its own by a parabola
+/// through its ZNCC and those of its two neighbours on that axis, `zncc`
+/// giving the ZNCC at a whole shift. A peak elongated along an edge has an
+/// ill-conditioned joint quadratic whose clamped solution leaves the edge;
+/// the parabola across the edge stays on it.
+fn refine_whole_shift(whole: [i64; 2], zncc: impl Fn([i64; 2]) -> f64) -> [f64; 2] {
+    let [x, y] = whole;
+    let best = zncc(whole);
+    [
+        x as f64 + parabola(zncc([x - 1, y]), best, zncc([x + 1, y])),
+        y as f64 + parabola(zncc([x, y - 1]), best, zncc([x, y + 1])),
+    ]
 }
 
 /// A view's crop as grey samples, `NaN` off the photograph, and its offset
@@ -376,11 +372,7 @@ fn offset_of(reference: &ReferenceCells, crop: &Crop, grid: &CellGrid) -> (Vec<f
         .zip(&crop.valid)
         .map(|(&g, &ok)| if ok { g } else { f32::NAN })
         .collect();
-    let offset = view_offset(
-        reference,
-        &WorkingPatch::new(outer, 1, padded.clone()),
-        grid,
-    );
+    let offset = view_offset(reference, &WorkingPatch::new(outer, 1, &padded), grid);
     (padded, offset)
 }
 
@@ -436,13 +428,7 @@ fn read_view_at(
             moved.push(bilinear(padded, &crop.valid, outer, at));
         }
     }
-    let patch = WorkingPatch::new(side, 1, moved);
-    // The ZNCC floor is applied to the best whole shift's score below, not
-    // to the sub-sample peak's.
-    let gates = CellGateOptions {
-        min_cell_zncc: f32::NEG_INFINITY,
-        min_cell_curvature: 0.0,
-    };
+    let patch = WorkingPatch::new(side, 1, &moved);
     let noise2 = reference.noise.powi(2) + noise_of(crop).powi(2);
     let cells = grid.cells();
     let mut view = ViewCells {
@@ -457,10 +443,16 @@ fn read_view_at(
         let origin = [x0 + reach, y0 + reach];
         let size = [grid.cell, grid.cell];
         let template = &reference.templates[k];
-        let reading = search_window(template, &[0], &patch, origin, size, reach, &gates);
-        view.zncc_at_plane[k] = window_zncc_at(template, &[0], &patch, origin, size)
-            .filter(|_| !template.missing && template.channels[0].is_some())
-            .unwrap_or(f64::NAN);
+        // Every whole shift's ZNCC, where the search reads them all: a cell
+        // of the reference with a sample missing or no texture, or a shift
+        // whose window holds a missing sample, has no search.
+        let scores = score_shifts(template, &[0], &patch, origin, size, reach).ok();
+        view.zncc_at_plane[k] = match &scores {
+            Some(scores) => scores.at([0, 0]),
+            None => window_zncc_at(template, &[0], &patch, origin, size)
+                .filter(|_| !template.missing && template.channels[0].is_some())
+                .unwrap_or(f64::NAN),
+        };
         let p = plane.world(grid.centre(k));
         let t = slope(crop.centre, p, plane.normal) - slope(reference_centre, p, plane.normal);
         view.parallax[k] = [
@@ -470,13 +462,17 @@ fn read_view_at(
         // The search's best whole shift, refined along each axis on its own;
         // the information takes no account of the direction along an edge.
         // A shift on the search bound is not read: its neighbour past the
-        // bound is outside the moved render.
-        let whole = match (reading.status, reading.whole_shift) {
-            (CellStatus::Fitted | CellStatus::RefusedCurvature, Some(w)) => w,
-            _ => continue,
+        // bound was not scored.
+        let Some(scores) = scores else {
+            continue;
         };
-        let (best, shift) = refine_whole_shift(template, &patch, origin, size, whole);
-        // A missing score (NaN) does not pass.
+        let (whole, best) = scores.best();
+        if scores.on_bound(whole) {
+            continue;
+        }
+        let shift = refine_whole_shift(whole, |at| scores.at(at));
+        // The ZNCC floor is on the best whole shift's score, not on the
+        // sub-sample peak's. A missing score (NaN) does not pass.
         let passes = best >= options.min_view_zncc;
         if !passes {
             continue;

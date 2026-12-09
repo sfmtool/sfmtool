@@ -266,12 +266,12 @@ fn centred(mut vals: Vec<f64>) -> Option<(Vec<f64>, f64)> {
 }
 
 /// A view's photograph rendered on the template's grid plus the margin,
-/// interleaved `side × side × channels`, `NaN` where a sample left the image,
-/// with the summed-area tables the cell search reads its window sums from.
+/// `side × side × channels` samples, as the cell search reads it: each sample
+/// less its channel's mean, and the summed-area tables the search reads its
+/// window sums from.
 pub(crate) struct WorkingPatch {
     pub(in crate::patch) side: usize,
     pub(in crate::patch) channels: usize,
-    pub(in crate::patch) samples: Vec<f32>,
     sums: PatchSums,
 }
 
@@ -284,10 +284,12 @@ pub(crate) struct WorkingPatch {
 /// `Σ (u − ū)·t = Σ u·t` needs no window mean, and the window's own
 /// `Σ (u − ū)² = Σ u² − (Σ u)² / n` needs only the two sums.
 struct PatchSums {
-    /// Per channel, the mean of the channel's finite samples, subtracted from
+    /// `u − offset` for every sample, interleaved as the patch's samples are,
+    /// a missing sample `0`: what the cross term with a template multiplies.
+    /// `offset` is the mean of the channel's finite samples, subtracted from
     /// every sample before it is summed so the tables hold small numbers and
     /// `Σ u² − (Σ u)² / n` does not cancel. The ZNCC does not depend on it.
-    offset: Vec<f64>,
+    centred: Vec<f64>,
     /// Per channel, the table of `u − offset`, a missing sample counted as
     /// `0`.
     sum: Vec<Vec<f64>>,
@@ -317,6 +319,7 @@ impl PatchSums {
                 }
             })
             .collect();
+        let mut centred = vec![0.0f64; samples.len()];
         let mut sum = vec![vec![0.0f64; n * n]; channels];
         let mut sum_sq = vec![vec![0.0f64; n * n]; channels];
         let mut missing = vec![0u32; n * n];
@@ -333,6 +336,7 @@ impl PatchSums {
                     } else {
                         0.0
                     };
+                    centred[(y * side + x) * channels + c] = v;
                     let (s, q) = (&mut sum[c], &mut sum_sq[c]);
                     s[i] = s[up] + s[left] - s[diag] + v;
                     q[i] = q[up] + q[left] - q[diag] + v * v;
@@ -340,7 +344,7 @@ impl PatchSums {
             }
         }
         PatchSums {
-            offset,
+            centred,
             sum,
             sum_sq,
             missing,
@@ -372,14 +376,13 @@ impl Window {
 }
 
 impl WorkingPatch {
-    /// A working patch of `side × side × channels` interleaved samples, with
-    /// its summed-area tables.
-    pub(crate) fn new(side: usize, channels: usize, samples: Vec<f32>) -> WorkingPatch {
-        let sums = PatchSums::new(side, channels, &samples);
+    /// A working patch of `side × side × channels` interleaved samples, `NaN`
+    /// where a sample left the image, with its summed-area tables.
+    pub(crate) fn new(side: usize, channels: usize, samples: &[f32]) -> WorkingPatch {
+        let sums = PatchSums::new(side, channels, samples);
         WorkingPatch {
             side,
             channels,
-            samples,
             sums,
         }
     }
@@ -463,19 +466,51 @@ pub(crate) fn window_zncc_at(
     origin: [usize; 2],
     size: [usize; 2],
 ) -> Option<f64> {
-    let side = patch.side;
-    let [x0, y0] = origin;
+    let (mut score, mut cross) = ([0.0], [0.0]);
+    zncc_block(
+        tc,
+        src_channels,
+        patch,
+        origin,
+        size,
+        1,
+        &mut score,
+        &mut cross,
+    )
+    .then_some(score[0])
+}
+
+/// The ZNCC of a template against each window of a block of whole shifts:
+/// `scores[sy · shifts + sx]` is the score of the `size = [w, h]` window
+/// whose top-left sample is `first + [sx, sy]`, for `sx` and `sy` in
+/// `0..shifts`, averaged over the template's textured channels. A channel a
+/// window is flat in, or the view's image lacks, scores `0` there. `false`,
+/// with `scores` not to be read, when a sample some window reads is missing
+/// or the template has no textured channel. Every window must lie within the
+/// patch. `cross` is working space as long as `scores`.
+///
+/// Each window's score is the same value whatever block it is read in: its
+/// sum and sum of squares come from the patch's summed-area tables, and its
+/// cross term with the mean-removed template is summed over the template's
+/// samples in row-major order ([`cross_terms`]).
+#[allow(clippy::too_many_arguments)]
+fn zncc_block(
+    tc: &CellTemplate,
+    src_channels: &[usize],
+    patch: &WorkingPatch,
+    first: [usize; 2],
+    size: [usize; 2],
+    shifts: usize,
+    scores: &mut [f64],
+    cross: &mut [f64],
+) -> bool {
+    let [x0, y0] = first;
     let [w, h] = size;
-    let win = Window {
-        x0,
-        x1: x0 + w,
-        y0,
-        y1: y0 + h,
-        stride: side + 1,
-    };
+    let stride = patch.side + 1;
     let count = (w * h) as f64;
     let sums = &patch.sums;
-    let (mut sum, mut scored) = (0.0, 0usize);
+    scores.fill(0.0);
+    let mut scored = 0usize;
     let mut checked = false;
     for (tch, t) in tc.channels.iter().enumerate() {
         let Some((t, t_norm)) = t else {
@@ -487,29 +522,223 @@ pub(crate) fn window_zncc_at(
             continue;
         }
         if !checked {
-            if win.rect(&sums.missing) > 0 {
-                return None;
+            // Every sample of the block's span is in one of its windows.
+            let span = Window {
+                x0,
+                x1: x0 + w + shifts - 1,
+                y0,
+                y1: y0 + h + shifts - 1,
+                stride,
+            };
+            if span.rect(&sums.missing) > 0 {
+                return false;
             }
             checked = true;
         }
-        let su = win.rect(&sums.sum[src]);
-        let norm_sq = win.rect(&sums.sum_sq[src]) - su * su / count;
-        if norm_sq < FLAT_NORM_SQ_EPS {
-            continue;
-        }
-        let k = sums.offset[src];
-        let mut cross = 0.0;
-        let mut tv = t.iter();
-        for y in y0..y0 + h {
-            let line = &patch.samples[(y * side + x0) * patch.channels..];
-            for x in 0..w {
-                let u = f64::from(line[x * patch.channels + src]) - k;
-                cross += u * tv.next().expect("one template sample per window sample");
+        cross_terms(t, patch, src, first, size, shifts, cross);
+        for sy in 0..shifts {
+            for sx in 0..shifts {
+                let win = Window {
+                    x0: x0 + sx,
+                    x1: x0 + sx + w,
+                    y0: y0 + sy,
+                    y1: y0 + sy + h,
+                    stride,
+                };
+                let su = win.rect(&sums.sum[src]);
+                let norm_sq = win.rect(&sums.sum_sq[src]) - su * su / count;
+                if norm_sq < FLAT_NORM_SQ_EPS {
+                    continue;
+                }
+                let k = sy * shifts + sx;
+                scores[k] += cross[k] / (norm_sq * t_norm).sqrt();
             }
         }
-        sum += cross / (norm_sq * t_norm).sqrt();
     }
-    (scored > 0).then(|| sum / scored as f64)
+    if scored == 0 {
+        return false;
+    }
+    for score in scores.iter_mut() {
+        *score /= scored as f64;
+    }
+    true
+}
+
+/// The cross term `Σ (u − offset) · t` of the mean-removed template `t` with
+/// channel `src` of each window of a block of whole shifts, laid out as
+/// [`zncc_block`]'s scores are.
+///
+/// Every window's term is summed over the template's samples in row-major
+/// order, so its value does not depend on the block it is read in. The
+/// windows of a block are summed side by side, a row of the template at a
+/// time ([`add_template_row`]): the additions of one window's sum wait on one
+/// another, and those of different windows do not, so a block costs far less
+/// than its windows read one after the other.
+fn cross_terms(
+    t: &[f64],
+    patch: &WorkingPatch,
+    src: usize,
+    first: [usize; 2],
+    size: [usize; 2],
+    shifts: usize,
+    cross: &mut [f64],
+) {
+    debug_assert_eq!(
+        t.len(),
+        size[0] * size[1],
+        "one template sample per window sample"
+    );
+    cross.fill(0.0);
+    // The one-channel patch apart, so that its loops are compiled for
+    // neighbouring samples.
+    if patch.channels == 1 {
+        add_template_rows(t, patch, 1, src, first, size[0], shifts, cross);
+    } else {
+        add_template_rows(t, patch, patch.channels, src, first, size[0], shifts, cross);
+    }
+}
+
+/// [`cross_terms`] for a patch of `channels` channels, added to `cross`.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn add_template_rows(
+    t: &[f64],
+    patch: &WorkingPatch,
+    channels: usize,
+    src: usize,
+    [x0, y0]: [usize; 2],
+    w: usize,
+    shifts: usize,
+    cross: &mut [f64],
+) {
+    let centred = &patch.sums.centred;
+    for (ty, t_row) in t.chunks_exact(w).enumerate() {
+        for (sy, sums) in cross.chunks_exact_mut(shifts).enumerate() {
+            let line = &centred[((y0 + ty + sy) * patch.side + x0) * channels + src..];
+            // Eight windows at a time, then four, two and one.
+            let mut sx = 0;
+            while sx + 8 <= shifts {
+                add_template_row::<8>(&mut sums[sx..], &line[sx * channels..], channels, t_row);
+                sx += 8;
+            }
+            if sx + 4 <= shifts {
+                add_template_row::<4>(&mut sums[sx..], &line[sx * channels..], channels, t_row);
+                sx += 4;
+            }
+            if sx + 2 <= shifts {
+                add_template_row::<2>(&mut sums[sx..], &line[sx * channels..], channels, t_row);
+                sx += 2;
+            }
+            if sx < shifts {
+                add_template_row::<1>(&mut sums[sx..], &line[sx * channels..], channels, t_row);
+            }
+        }
+    }
+}
+
+/// Add one row of a template, `t_row`, times the samples under it to the sums
+/// of `L` windows that are one sample apart along the row: `sums[l]` gains
+/// `Σ line[(tx + l) · step] · t_row[tx]`, each product added in the order of
+/// `tx`. `line` starts at the first window's first sample of the row, and
+/// `step` is the distance between neighbouring samples of the channel.
+#[inline(always)]
+fn add_template_row<const L: usize>(sums: &mut [f64], line: &[f64], step: usize, t_row: &[f64]) {
+    let mut acc = [0.0f64; L];
+    acc.copy_from_slice(&sums[..L]);
+    for (tx, &tv) in t_row.iter().enumerate() {
+        let at = &line[tx * step..][..(L - 1) * step + 1];
+        for (l, a) in acc.iter_mut().enumerate() {
+            *a += at[l * step] * tv;
+        }
+    }
+    sums[..L].copy_from_slice(&acc);
+}
+
+/// The ZNCC of a template at every whole shift of one search
+/// ([`score_shifts`]).
+pub(crate) struct ShiftScores {
+    reach: i64,
+    /// Row-major from the shift `(−reach, −reach)`.
+    scores: Vec<f64>,
+}
+
+impl ShiftScores {
+    /// The ZNCC at the whole shift `[dx, dy]`, each within the reach.
+    pub(crate) fn at(&self, [dx, dy]: [i64; 2]) -> f64 {
+        let w = 2 * self.reach + 1;
+        self.scores[((dy + self.reach) * w + dx + self.reach) as usize]
+    }
+
+    /// The whole shift with the greatest ZNCC, the first in row-major order
+    /// on a tie, and its ZNCC.
+    pub(crate) fn best(&self) -> ([i64; 2], f64) {
+        let mut best = (0usize, f64::NEG_INFINITY);
+        for (k, &z) in self.scores.iter().enumerate() {
+            if z > best.1 {
+                best = (k, z);
+            }
+        }
+        let w = 2 * self.reach + 1;
+        let k = best.0 as i64;
+        ([k % w - self.reach, k / w - self.reach], best.1)
+    }
+
+    /// Whether the whole shift `[dx, dy]` lies on the search bound, so that
+    /// a neighbour of it was not scored.
+    pub(crate) fn on_bound(&self, [dx, dy]: [i64; 2]) -> bool {
+        dx.abs() >= self.reach || dy.abs() >= self.reach
+    }
+}
+
+/// The ZNCC of a template at every whole shift within `reach` of the window
+/// whose top-left sample is `origin` and whose `[w, h]` is `size`: what
+/// [`search_window`] searches. `Err` with the status that search gives the
+/// cell where no shift is scored: [`CellStatus::NotAttempted`] for a template
+/// with a missing sample, a shift whose window would leave the patch or a
+/// missing sample in a window, [`CellStatus::RefusedCurvature`] for a
+/// template flat in every channel.
+pub(crate) fn score_shifts(
+    tc: &CellTemplate,
+    src_channels: &[usize],
+    patch: &WorkingPatch,
+    origin: [usize; 2],
+    size: [usize; 2],
+    reach: usize,
+) -> Result<ShiftScores, CellStatus> {
+    if tc.missing {
+        return Err(CellStatus::NotAttempted);
+    }
+    if tc.channels.iter().all(Option::is_none) {
+        return Err(CellStatus::RefusedCurvature);
+    }
+    let inside = origin[0] >= reach
+        && origin[1] >= reach
+        && origin[0] + size[0] + reach <= patch.side
+        && origin[1] + size[1] + reach <= patch.side;
+    if !inside {
+        return Err(CellStatus::NotAttempted);
+    }
+    let shifts = 2 * reach + 1;
+    let mut scores = vec![0.0f64; shifts * shifts];
+    let mut cross = vec![0.0f64; shifts * shifts];
+    let first = [origin[0] - reach, origin[1] - reach];
+    let read = zncc_block(
+        tc,
+        src_channels,
+        patch,
+        first,
+        size,
+        shifts,
+        &mut scores,
+        &mut cross,
+    );
+    if !read {
+        return Err(CellStatus::NotAttempted);
+    }
+    Ok(ShiftScores {
+        reach: reach as i64,
+        scores,
+    })
 }
 
 /// Register one cell against the working patch: the ZNCC at every whole
@@ -556,46 +785,17 @@ pub(crate) fn search_window(
     reach: usize,
     gates: &CellGateOptions,
 ) -> CellReading {
-    if tc.missing {
-        return CellReading::refused(CellStatus::NotAttempted, f64::NAN, None);
-    }
-    if tc.channels.iter().all(Option::is_none) {
-        return CellReading::refused(CellStatus::RefusedCurvature, f64::NAN, None);
-    }
-    let inside = origin[0] >= reach
-        && origin[1] >= reach
-        && origin[0] + size[0] + reach <= patch.side
-        && origin[1] + size[1] + reach <= patch.side;
-    if !inside {
-        return CellReading::refused(CellStatus::NotAttempted, f64::NAN, None);
-    }
-    let n = reach as i64;
-    let w = (2 * n + 1) as usize;
-    let mut surface = vec![0.0f64; w * w];
-    let mut best = (0usize, f64::NEG_INFINITY);
-    for dy in -n..=n {
-        for dx in -n..=n {
-            let at = [
-                (origin[0] as i64 + dx) as usize,
-                (origin[1] as i64 + dy) as usize,
-            ];
-            let Some(z) = window_zncc_at(tc, src_channels, patch, at, size) else {
-                return CellReading::refused(CellStatus::NotAttempted, f64::NAN, None);
-            };
-            let k = ((dy + n) as usize) * w + (dx + n) as usize;
-            surface[k] = z;
-            if z > best.1 {
-                best = (k, z);
-            }
-        }
-    }
-    let (bx, by) = ((best.0 % w) as i64 - n, (best.0 / w) as i64 - n);
-    if bx.abs() >= n || by.abs() >= n {
+    let scores = match score_shifts(tc, src_channels, patch, origin, size, reach) {
+        Ok(scores) => scores,
+        Err(status) => return CellReading::refused(status, f64::NAN, None),
+    };
+    let ([bx, by], best) = scores.best();
+    if scores.on_bound([bx, by]) {
         // No whole-pixel neighbour on one side: the optimum is at or past the
         // bound.
-        return CellReading::refused(CellStatus::RefusedBound, best.1, Some([bx, by]));
+        return CellReading::refused(CellStatus::RefusedBound, best, Some([bx, by]));
     }
-    let at = |dx: i64, dy: i64| surface[((by + dy + n) as usize) * w + (bx + dx + n) as usize];
+    let at = |dx: i64, dy: i64| scores.at([bx + dx, by + dy]);
     let z0 = at(0, 0);
     let gx = (at(1, 0) - at(-1, 0)) / 2.0;
     let gy = (at(0, 1) - at(0, -1)) / 2.0;
@@ -608,7 +808,7 @@ pub(crate) fn search_window(
     let curvature = half_trace - gap;
     let peaked = curvature > 0.0 && curvature >= f64::from(gates.min_cell_curvature);
     if !peaked {
-        return CellReading::refused(CellStatus::RefusedCurvature, best.1, Some([bx, by]));
+        return CellReading::refused(CellStatus::RefusedCurvature, best, Some([bx, by]));
     }
     // The quadratic's peak, `K⁻¹·g`, kept within the whole pixel it was found
     // in.

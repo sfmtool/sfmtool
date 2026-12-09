@@ -930,7 +930,7 @@ impl<'a, 'v> Cells<'a, 'v> {
             if let Some(z) = view_score {
                 scores.push(z);
             }
-            let patch = WorkingPatch::new(render.side, render.channels, render.samples.clone());
+            let patch = WorkingPatch::new(render.side, render.channels, &render.samples);
             let readings = read_cells(&templates, &src_channels, &patch, &self.layout, &self.gates);
             let (statuses, pass) = gated(readings, &self.layout);
             if let Some(record) = record.as_deref_mut() {
