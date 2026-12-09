@@ -145,6 +145,8 @@ The ones that fail on reading:
 
 Land each replacement opening in its own PR (see failure 1).
 
+> _Status (2026-12-08): **Partially done** — refine-normals.md's opening rewritten (it now says first what a patch is, that one tilted away from its surface lowers the scores of the comparisons made against it, and that the run turns every point's patch to face along its surface and moves nothing else, then names `bench::refine_normals`; the bench's steps, the return value and the step options moved into the second paragraph, with the bench defined there and linked), branch `fix-1207b-23-refine-normals-opening`; the other rows are open: `refit-points.md`, `gpu-optical-flow.md`, `translation-averaging.md`, `flow-command.md`, `reconstruction-growth.md`, `covered-by-finer.md`, `bench.md` and the three `*-measurements.md`._
+
 ### 5. Coverage both ways
 
 - **Specs never cited from code** (by file name in any `.rs`/`.py`): **44 of
