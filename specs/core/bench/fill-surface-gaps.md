@@ -694,11 +694,12 @@ counts, a second run, the keywords, the progress and the refusals.
 
 ## Non-goals
 
-- **No viewer entry.** `sfm xform --fill-surface-gaps` runs it from the
-  command line
-  ([`fill-surface-gaps-command.md`](../../cli/reconstruction/xform/fill-surface-gaps-command.md)).
-  SfM Explorer has no menu entry and no MCP tool for it; those are proposed
-  in
+- **No list of points to examine.** A run is over the whole reconstruction.
+  Its two callers are `sfm xform --fill-surface-gaps`
+  ([`fill-surface-gaps-command.md`](../../cli/reconstruction/xform/fill-surface-gaps-command.md))
+  and SfM Explorer's *Fill Surface Gaps* with its MCP tool
+  ([`../../gui/edits/fill-surface-gaps.md`](../../gui/edits/fill-surface-gaps.md));
+  a run limited to the pairs of some points is proposed in
   [`../../drafts/fill-surface-gaps-amendment.md`](../../drafts/fill-surface-gaps-amendment.md).
 - **It does not mark its points.** A fill-in is an ordinary point
   (§ "Fill-ins are ordinary points").

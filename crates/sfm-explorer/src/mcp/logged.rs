@@ -85,6 +85,8 @@ impl Command {
             Command::RetriangulateAllPoints { .. } => "retriangulate_all_points",
             Command::RefitAllPoints { .. } => "refit_all_points",
             Command::RefineAllNormals { .. } => "refine_all_normals",
+            Command::FillSurfaceGaps { .. } => "fill_surface_gaps",
+            Command::GetFillSurfaceGapsReport { .. } => "get_fill_surface_gaps_report",
             Command::PruneCoveredObservations { .. } => "prune_covered_observations",
             Command::DeleteCameraImage { .. } => "delete_camera_image",
             Command::MoveCameraImage { .. } => "move_camera_image",
@@ -185,6 +187,13 @@ impl Command {
             | Command::RefineAllNormals {
                 reconstruction_label,
                 ..
+            }
+            | Command::FillSurfaceGaps {
+                request:
+                    super::fill_surface_gaps::FillSurfaceGapsRequest {
+                        reconstruction_label,
+                        ..
+                    },
             }
             | Command::DeleteCameraImage {
                 reconstruction_label,
@@ -425,6 +434,7 @@ impl Command {
             | Command::GetTimingDetail
             | Command::GetMeasurementAutoCommit
             | Command::GetReconstructionHistory { .. }
+            | Command::GetFillSurfaceGapsReport { .. }
             | Command::GetBackgroundTasks { .. }
             | Command::GetBench { .. }
             | Command::GetBenchTrack { .. }
@@ -445,6 +455,7 @@ impl Command {
             | Command::RetriangulateAllPoints { .. }
             | Command::RefitAllPoints { .. }
             | Command::RefineAllNormals { .. }
+            | Command::FillSurfaceGaps { .. }
             | Command::PruneCoveredObservations { .. }
             | Command::DeleteCameraImage { .. }
             | Command::MoveCameraImage { .. }
@@ -677,6 +688,14 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
         Command::GetReconstructionHistory {
             reconstruction_label,
         } => format!("get_reconstruction_history {reconstruction_label}"),
+        Command::GetFillSurfaceGapsReport {
+            reconstruction_label,
+            page,
+        } => format!(
+            "get_fill_surface_gaps_report {reconstruction_label} {}..{}",
+            page.offset,
+            page.offset + page.limit
+        ),
         Command::GetBench {
             reconstruction_label,
         } => format!("get_bench {reconstruction_label}"),

@@ -335,6 +335,162 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ),
         },
         ToolSpec {
+            name: "fill_surface_gaps",
+            description: "Add a measured patch between each pair of neighbouring patch surfaces \
+                          of one reconstruction that look like one surface and overlap little, \
+                          as the Scene panel's Fill Surface Gaps does, which runs at the \
+                          defaults. The new patch is a fill-in, the pair its site and the two \
+                          patches its neighbours. A pair is a site when both points are finite \
+                          with a measured patch surface, of similar size, 1.5 to 3 half-extents \
+                          apart, seen together by enough images, their surfaces extended to the \
+                          midpoint meeting within the noise bar with no crease, and no other \
+                          patch already in the gap. Each fill-in is placed at the midpoint and \
+                          measured from the photographs as a track made by hand on the bench \
+                          is, taking only its place, size and list of images from its \
+                          neighbours, and is written when its fit settles on its site with \
+                          enough observations and a measured surface. Moves and removes \
+                          nothing: every point of the input keeps its index and every column, \
+                          and the fill-ins are new points after them, free points with a patch \
+                          frame, a measured patch surface, keypoints and readings, with no mark \
+                          that says they are fill-ins, unless a point edit is pending, in which \
+                          case the deleted slots close up first, as delete_point describes. \
+                          Points at infinity are skipped and counted. Reads every photograph \
+                          the points observe; one that cannot be read refuses the run. One \
+                          version, which undo removes; a run that writes no fill-in pushes none \
+                          and says so. The Action Log sentence counts the fill-ins written, the \
+                          sites, the candidate pairs, how many fill-ins agree with both \
+                          neighbours, the sites dropped and the pairs refused by reason, and \
+                          names the three fill-ins that agree worst. It runs on a worker \
+                          thread, so a run still going after 200 ms replies with running: true \
+                          and an operation_id instead of the version; cancel_background_tasks \
+                          stops it, and get_fill_surface_gaps_report reads its report once it \
+                          has landed. A run that lands within 200 ms replies with the version, \
+                          the sentence as report and, as fill_surface_gaps, what \
+                          get_fill_surface_gaps_report returns for it at its defaults, whether \
+                          or not it wrote a fill-in. A fill-in's agreement with its \
+                          neighbours shows that the measurement repeats, not that the camera \
+                          poses are right. A second run fills no gap the first filled and may \
+                          add fill-ins next to the first run's. Needs inline keypoints, a patch \
+                          frame per point, at least one posed image and patch surfaces \
+                          (convert_to_patch_surfaces, then refine_all_normals with method \
+                          masked_plane, which measures them); where none is measured the run \
+                          finds no pair.",
+            kind: Write,
+            schema: object(
+                &[
+                    (
+                        "keypoint_sigma_px",
+                        json!({
+                            "type": "number",
+                            "description":
+                                "Standard deviation of a keypoint's localization, per axis, in \
+                                 source-image pixels: the noise of the photographs and the \
+                                 localizer, not of the solve. The bar that decides whether two \
+                                 surfaces meet, and each agreement's z, are stated in it. \
+                                 Defaults to 0.1; more than 0.",
+                        }),
+                    ),
+                    (
+                        "noise_bar_sigmas",
+                        json!({
+                            "type": "number",
+                            "description":
+                                "Standard deviations at which two readings disagree: the bar for a \
+                                 depth edge and for a crease, and the bar of the agreement count. \
+                                 Defaults to 3; more than 0.",
+                        }),
+                    ),
+                    (
+                        "max_size_ratio",
+                        json!({
+                            "type": "number",
+                            "description":
+                                "Largest ratio of the two neighbours' half-extents. Defaults to \
+                                 1.5; at least 1.",
+                        }),
+                    ),
+                    (
+                        "min_separation",
+                        json!({
+                            "type": "number",
+                            "description":
+                                "Smallest distance between the neighbours' centres across the \
+                                 pair's normal, in their mean half-extents; a closer pair \
+                                 overlaps enough to be compared directly. Defaults to 1.5; more \
+                                 than 0.",
+                        }),
+                    ),
+                    (
+                        "max_separation",
+                        json!({
+                            "type": "number",
+                            "description":
+                                "Largest distance between the neighbours' centres, in their mean \
+                                 half-extents. Defaults to 3; at least min_separation.",
+                        }),
+                    ),
+                    (
+                        "min_shared_share",
+                        json!({
+                            "type": "number",
+                            "description":
+                                "Share of the images of the neighbour with fewer of them that must \
+                                 observe both. Defaults to 0.5; more than 0 and at most 1.",
+                        }),
+                    ),
+                    (
+                        "max_slope_difference",
+                        json!({
+                            "type": "number",
+                            "description":
+                                "Largest bend between the two surfaces that is not a crease, in \
+                                 half-extents of height per half-extent of length. Defaults to \
+                                 0.39; 0 or more.",
+                        }),
+                    ),
+                    (
+                        "min_views",
+                        json!({
+                            "type": "integer",
+                            "minimum": 0,
+                            "description":
+                                "Observations a fill-in needs to be written, or its site's shared \
+                                 images where those are fewer. Defaults to 3; at least 2.",
+                        }),
+                    ),
+                    (
+                        "min_included_share",
+                        json!({
+                            "type": "number",
+                            "description":
+                                "Share of its texels a fill-in's measured surface must include. \
+                                 Defaults to 0.5; from 0 to 1.",
+                        }),
+                    ),
+                    (
+                        "settled_half_extents",
+                        json!({
+                            "type": "number",
+                            "description":
+                                "How far one fit may move a fill-in's centre for it to count as \
+                                 settled, in half-extents. Defaults to 0.05; more than 0.",
+                        }),
+                    ),
+                    (
+                        "max_fits",
+                        json!({
+                            "type": "integer",
+                            "minimum": 0,
+                            "description":
+                                "Most fits of a fill-in after its normal is measured. Defaults to \
+                                 3; at least 1.",
+                        }),
+                    ),
+                ],
+                &[("reconstruction_label", edited_label_schema())],
+            ),
+        },
+        ToolSpec {
             name: "prune_covered_observations",
             description: "Retire every observation of one reconstruction that a finer tracked \
                           observation covers in the same image, and drop the points left with \

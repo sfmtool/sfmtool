@@ -50,6 +50,7 @@ mod bench;
 mod call_check;
 mod display;
 mod edit;
+mod fill_surface_gaps;
 mod find_points;
 mod frame;
 mod input;
@@ -463,6 +464,17 @@ pub(crate) enum Command {
     RefineAllNormals {
         reconstruction_label: String,
         step: crate::state::edits::RefineAllNormalsStep,
+    },
+    /// Add a measured patch between each pair of one node's neighbouring
+    /// patch surfaces that look like one surface and overlap little.
+    FillSurfaceGaps {
+        request: fill_surface_gaps::FillSurfaceGapsRequest,
+    },
+    /// The report of the run of Fill Surface Gaps behind the version at one
+    /// node's cursor, its fill-ins worst first.
+    GetFillSurfaceGapsReport {
+        reconstruction_label: String,
+        page: fill_surface_gaps::ReportPage,
     },
     /// Retire every observation of one node a finer tracked one covers.
     PruneCoveredObservations {
@@ -1896,6 +1908,17 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             step,
         } => edit::refine_all_normals(state, &reconstruction_label, step),
+        Command::FillSurfaceGaps { request } => {
+            fill_surface_gaps::fill_surface_gaps(state, &request)
+        }
+        Command::GetFillSurfaceGapsReport {
+            reconstruction_label,
+            page,
+        } => done(fill_surface_gaps::get_fill_surface_gaps_report(
+            state,
+            &reconstruction_label,
+            page,
+        )),
         Command::PruneCoveredObservations {
             reconstruction_label,
             options,

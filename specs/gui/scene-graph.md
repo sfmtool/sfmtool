@@ -392,7 +392,8 @@ fixed-height for virtualization.
   `Bake Transform`, `Scale to Median Measurement...`, `Tint ▸` (Original /
   palette of distinguishable colors),
   `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`,
-  `Refine All Normals ▸` (Grown Plane / Pairwise Flow / Masked Plane), `Prune Covered
+  `Refine All Normals ▸` (Grown Plane / Pairwise Flow / Masked Plane), `Fill
+  Surface Gaps`, `Prune Covered
   Observations`, `Build SIFT Files`,
   `Build Index Files`,
   `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
@@ -400,7 +401,7 @@ fixed-height for virtualization.
   While a camera model proposal is open on the node
   ([edits/switch-camera-model.md](edits/switch-camera-model.md)), the entries
   that edit it (`Reset Transform`, `Bake Transform`, `Scale to Median
-  Measurement...`, `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All Normals`, `Prune
+  Measurement...`, `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All Normals`, `Fill Surface Gaps`, `Prune
   Covered Observations`, `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
   Surfaces`) are greyed with *"Apply or cancel the camera
   model proposal first."*, after a busy node's sentence; `Close` applies the
@@ -491,6 +492,23 @@ fixed-height for virtualization.
   `refine_all_normals` and the operation itself also ask. Whether every
   photograph can be read is not asked by the gate; the operation refuses it on
   the worker.
+- **`Fill Surface Gaps`** adds a measured patch, a fill-in, between each pair
+  of the node's neighbouring patch surfaces that look like one surface and
+  overlap little, as new points after the node's own, as the node's next
+  version and on a worker thread
+  ([background-tasks.md](background-tasks.md),
+  [edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)). It moves and
+  removes nothing, skips points at infinity, and reads every photograph the
+  points observe. It runs at the operation's default settings. It sits
+  directly under `Refine All Normals`, whose `Masked Plane` measures the
+  patch surfaces it reads. It is greyed for the refit's reasons in the
+  refit's order and then on a node that holds no patch surfaces, with a
+  sentence naming `Convert to Patch Surfaces` and `Refine All Normals ▸
+  Masked Plane`; the gate is `state::edits::fill_surface_gaps_refusal`, which
+  the wire's `fill_surface_gaps` and the operation itself also ask. A run that
+  writes no fill-in pushes no version and says so in the Action Log. The
+  run's report stays with the version it makes, and the Action Log's entry
+  names the fill-ins that agree worst with their neighbours.
 - **`Prune Covered Observations`** retires every observation of the node a
   finer tracked one covers in the same photograph, and drops the points left
   with fewer than two, as the node's next version and on a worker thread
@@ -498,8 +516,9 @@ fixed-height for virtualization.
   [edits/prune-covered-observations.md](edits/prune-covered-observations.md)).
   It re-solves nothing and moves nothing; the surviving points are renumbered,
   so the panel caches for the node are dropped when the version lands. It sits
-  directly under `Refine All Normals`, after the three entries that re-read
-  the points, because it is what a reviewer reaches for with them. It is **live
+  directly under `Fill Surface Gaps`, after the three entries that re-read
+  the points and the one that adds to them, because it is what a reviewer
+  reaches for with them. It is **live
   only on a node whose points carry a patch frame, whose observations carry a
   pixel, that has a posed image, and that nothing is running on**, and greyed
   with the reason otherwise. The gate is `state::edits::prune_covered_refusal`,
@@ -1785,13 +1804,20 @@ bundle from `retain_nodes` on the next frame.
   node, on a node with no patch frames and on a busy one.
 - **The reconstruction row's `Refine All Normals ▸`**, through the same whole
   frames: a live submenu on an embedded_patches node with patch frames, drawn
-  directly **under** `Refit All Points` and **above** `Prune Covered
-  Observations`, holding `Grown Plane`, `Pairwise Flow` and `Masked Plane` in
+  directly **under** `Refit All Points` and **above** `Fill Surface Gaps`,
+  holding `Grown Plane`, `Pairwise Flow` and `Masked Plane` in
   that order, each entry
   reporting the node the menu was opened on while another node is selected,
   with its own step;
   drawn and dead, with the gate's sentence, on a `sift_files` node, on a node
   with no patch frames and on a busy one.
+- **The reconstruction row's `Fill Surface Gaps`**, through the same whole
+  frames: live on a node that holds patch surfaces, drawn directly **under**
+  `Refine All Normals` and **above** `Prune Covered Observations`, and
+  reporting the node the menu was opened on while another node is selected;
+  drawn and dead, with the gate's sentence, on a node that holds no patch
+  surfaces, on a `sift_files` node, on a node with no patch frames and on a
+  busy one.
 - **The reconstruction row's `Convert to Patch Surfaces` and `Drop Patch
   Surfaces`**, through the same whole frames: drawn directly **under**
   `Convert to Embedded Patches`, in that order; on a node with patch frames and
@@ -1880,7 +1906,8 @@ bundle from `retain_nodes` on the next frame.
   is the demo scene, an `embedded_patches` file with patch frames and
   photographs, so `Refit All Points`, `Refine All Normals`, `Prune Covered
   Observations` and `Build SIFT Files` are enabled, `Convert to Embedded
-  Patches` is greyed, and `Build Index Files` is greyed until `.sift` files
+  Patches` is greyed, `Fill Surface Gaps` is greyed since the demo holds no
+  patch surfaces, and `Build Index Files` is greyed until `.sift` files
   exist. A
   submenu's contents exist only once it is opened, and are covered
   headlessly. The window title is covered by lib tests only:

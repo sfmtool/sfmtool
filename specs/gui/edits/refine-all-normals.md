@@ -51,7 +51,7 @@ Each entry is named as Track View names its step, less the *Normal* the
 submenu already says, and runs that step at its default options, the ones
 Track View's entry runs. The whole-reconstruction entries read `Bundle
 Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All
-Normals ▸`, `Prune Covered Observations`. It sits directly under `Refit All
+Normals ▸`, `Fill Surface Gaps`, `Prune Covered Observations`. It sits directly under `Refit All
 Points` because it is the same kind of run over the bench's steps: the refit
 moves each point and keeps the way it faces, this turns each patch and keeps
 its centre. It acts on the node the menu was opened on, not on the selection,
@@ -316,7 +316,7 @@ over Refit All Points' fixture, and beside the other entries' tests.
 - **The Scene tree entry**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   is a live submenu on an embedded_patches node with frames, drawn directly
-  under `Refit All Points` and above `Prune Covered Observations`; opening it
+  under `Refit All Points` and above `Fill Surface Gaps`; opening it
   reports nothing, it holds `Grown Plane`, `Pairwise Flow` and `Masked
   Plane` in that order, and each
   reports the node the menu was opened on while another is selected, with its

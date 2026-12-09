@@ -609,6 +609,72 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
+            name: "get_fill_surface_gaps_report",
+            description: "The report of the latest fill_surface_gaps run (or Scene panel Fill \
+                          Surface Gaps) that made the version one reconstruction is at or a \
+                          version it descends from: how to find the points the run added, \
+                          which carry no mark in the reconstruction. version is the version \
+                          the run made and cursor the one the viewer shows. The counts are \
+                          the run's: points_at_infinity, unmeasured_points, candidate_pairs, \
+                          refusals (the pairs that are no site, by the first test each \
+                          failed), sites, accepted, dropped, drops (the sites whose fill-in \
+                          was not written, by reason) and agreeing_with_both, the fill-ins \
+                          within noise_bar_sigmas of both neighbours. fill_ins lists the \
+                          fill-ins still in the version at the cursor, the one that agrees \
+                          worst with a neighbour first: by worst_abs_z descending, then by \
+                          point index, those with no agreement on either side last. Each has \
+                          point and point_id as select_point takes them, its neighbours \
+                          (null for one deleted since), the centre and half_extent its site \
+                          placed it at, the gap_px between the neighbours' surfaces there, its \
+                          views, added_by_search, included_share and moved_half_extents, and \
+                          agreement, one entry per neighbour, null where they overlap too \
+                          little, else parallax_px (its median distance from the neighbour's \
+                          surface as pixels of parallax), z (that distance over its noise) \
+                          and texels. Indexes are those of the version at the cursor, \
+                          followed there from the run's version, so a fill-in deleted since \
+                          is left out and fill_ins_at_cursor counts the ones that remain. \
+                          Refused where no such run exists: none ran this session, the run \
+                          was undone, or it wrote no fill-in. The reports are session state, \
+                          not saved with the reconstruction.",
+            kind: Read,
+            schema: object(
+                &[
+                    (
+                        "offset",
+                        json!({
+                            "type": "integer",
+                            "minimum": 0,
+                            "description":
+                                "How many fill-ins, in worst-first order, to skip. Defaults to 0.",
+                        }),
+                    ),
+                    (
+                        "limit",
+                        json!({
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": crate::mcp::read::MAX_LIMIT,
+                            "description":
+                                "How many fill-ins to return, and how many dropped sites with \
+                                 include_dropped. Defaults to 50, capped at 500.",
+                        }),
+                    ),
+                    (
+                        "include_dropped",
+                        json!({
+                            "type": "boolean",
+                            "description":
+                                "Also list, as dropped_sites, the sites whose fill-in was not \
+                                 written, in site order: neighbours, centre, half_extent, \
+                                 gap_px, outcome (the drop's name) and reason (its sentence). \
+                                 Defaults to false.",
+                        }),
+                    ),
+                ],
+                &[("reconstruction_label", edited_label_schema())],
+            ),
+        },
+        ToolSpec {
             name: "get_bench",
             description: "The bench beside one reconstruction: every item on it by label, with \
                           its kind, the stage it is at, the point it came from where it came \

@@ -56,6 +56,7 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_retriangulate_entry(ui, node, out);
     show_refit_entry(ui, node, out);
     show_refine_normals_entry(ui, node, out);
+    show_fill_surface_gaps_entry(ui, node, out);
     show_prune_covered_entry(ui, node, out);
     // Above the conversion because it is where a person looks first: the
     // reconstruction row is the row they have in hand when they find a search
@@ -362,6 +363,42 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
     out.hit(row_id(id, "refine_all_normals"), menu.response);
 }
 
+/// What the entry that fills a node's surface gaps is called, in the menu and
+/// in the tests that aim at it.
+pub(crate) const FILL_SURFACE_GAPS: &str = "Fill Surface Gaps";
+
+/// `Fill Surface Gaps`: a measured patch added between each pair of the
+/// node's neighbouring patch surfaces that look like one surface and overlap
+/// little, at the run's default settings.
+///
+/// Directly under [`show_refine_normals_entry`], since it is a run over the
+/// bench's steps as that one is, and reads the patch surfaces that entry's
+/// *Masked Plane* measures. Greyed rather than hidden when it cannot run, on
+/// the gate the job and the wire ask
+/// (`state::edits::fill_surface_gaps_refusal`).
+fn show_fill_surface_gaps_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
+    let refusal = crate::state::edits::fill_surface_gaps_refusal(node, out.edit_refusal(node.id));
+    let entry = ui
+        .add_enabled(refusal.is_none(), egui::Button::new(FILL_SURFACE_GAPS))
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(
+            "Add a measured patch between each pair of neighbouring patch surfaces that look \
+             like one surface and overlap little, as one version. Each is measured from the \
+             photographs as a track made by hand in Track View is, and the Action Log says how \
+             many agree with both neighbours and names the ones that agree worst. Moves and \
+             removes nothing, and skips points at infinity. Reads every photograph the points \
+             observe. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) removes the \
+             added points.",
+        );
+    if out
+        .hit(row_id(node.id, "fill_surface_gaps"), entry)
+        .clicked()
+    {
+        out.response.fill_surface_gaps = Some(node.id);
+        ui.close();
+    }
+}
+
 /// What the entry that retires a node's covered observations is called, in the
 /// menu and in the tests that aim at it.
 pub(crate) const PRUNE_COVERED_OBSERVATIONS: &str = "Prune Covered Observations";
@@ -369,10 +406,10 @@ pub(crate) const PRUNE_COVERED_OBSERVATIONS: &str = "Prune Covered Observations"
 /// `Prune Covered Observations`: every observation of the node a finer tracked
 /// one covers, handed over to the feature that supersedes it.
 ///
-/// Sits directly under [`show_refine_normals_entry`], after the three entries
-/// that re-read the points, because it is what a reviewer reaches for with
-/// them: they re-read what each track says, and this decides which tracks
-/// should still be saying it. Greyed rather than hidden when it cannot run, on `AppState`'s own
+/// Sits directly under [`show_fill_surface_gaps_entry`], after the three
+/// entries that re-read the points and the one that adds to them, because it
+/// is what a reviewer reaches for with them: they re-read what each track
+/// says, and this decides which tracks should still be saying it. Greyed rather than hidden when it cannot run, on `AppState`'s own
 /// sentence.
 fn show_prune_covered_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
     let refusal = crate::state::edits::prune_covered_refusal(node, out.edit_refusal(node.id));

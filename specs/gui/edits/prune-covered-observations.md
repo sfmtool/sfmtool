@@ -50,10 +50,11 @@ for a reviewer to ask for afterwards
 ## Invocation
 
 Right-click a reconstruction row in the Scene Graph tree and choose
-`Prune Covered Observations`. It sits directly under
-`Retriangulate All Points`, because the two are the pair a reviewer reaches for
-together: one re-reads what each track says, the other decides which tracks
-should still be saying it.
+`Prune Covered Observations`. It sits directly under `Fill Surface Gaps`,
+after the entries that re-read the points (`Retriangulate All Points`, `Refit
+All Points`, `Refine All Normals ▸`) and the one that adds to them, because it
+is what a reviewer reaches for with them: they re-read what each track says,
+and this decides which tracks should still be saying it.
 
 The entry is greyed, with the reason as hover text, when the node cannot be
 pruned: its points carry no patch frame to read a footprint off, its
@@ -150,7 +151,7 @@ The core function's own tests are
 - **A node with no patch frame is refused** in the sentence the greyed entry
   carries, and the refusal quotes it.
 - **The Scene tree entry** is live on a node with patch frames, drawn directly
-  under `Retriangulate All Points`, drawn and dead without them, and drawn and
+  under `Fill Surface Gaps`, drawn and dead without them, and drawn and
   dead while an operation runs on the node.
 - **The operation's cancellability claim** is held to by the same test that
   holds every other background operation to its claim.

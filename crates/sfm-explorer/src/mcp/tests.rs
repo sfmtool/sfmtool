@@ -261,6 +261,7 @@ mod bench;
 mod catalog;
 mod display;
 mod edit;
+mod fill_surface_gaps;
 mod find_points;
 mod input;
 mod layout;

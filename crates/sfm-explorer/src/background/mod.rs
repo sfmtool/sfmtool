@@ -476,6 +476,24 @@ impl Operation {
         quiet: false,
     };
 
+    /// A measured patch added between each pair of one node's neighbouring
+    /// patch surfaces that look like one surface and overlap little
+    /// (`specs/gui/edits/fill-surface-gaps.md`).
+    ///
+    /// Cancellable because the photographs are decoded with the flag polled
+    /// between them, and `sfmtool_core::bench::fill_surface_gaps` polls it in
+    /// front of each stage and of each site's fill-in and inside the steps
+    /// that measure one, and hands back `FillSurfaceGapsError::Cancelled`
+    /// rather than a value some of whose sites were filled.
+    pub(crate) const FILL_SURFACE_GAPS: Operation = Operation {
+        name: "Fill surface gaps",
+        cancellable: true,
+        kind: Kind::Edit,
+        queue: Queue::Slow,
+        locks: true,
+        quiet: false,
+    };
+
     /// One camera of one node switched to the camera model its proposal was
     /// fitted to, and the tracks its images observe retriangulated through the
     /// new model, as one version: the camera model proposal's Apply
@@ -918,7 +936,7 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 31] = [
+    pub(crate) const ALL: [Operation; 32] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
@@ -928,6 +946,7 @@ impl Operation {
         Operation::RETRIANGULATE_ALL_POINTS,
         Operation::REFIT_ALL_POINTS,
         Operation::REFINE_ALL_NORMALS,
+        Operation::FILL_SURFACE_GAPS,
         Operation::SWITCH_CAMERA_MODEL,
         Operation::PRUNE_COVERED_OBSERVATIONS,
         Operation::ADD_IMAGE_TO_TRACKS,
@@ -1070,6 +1089,12 @@ pub(crate) enum Finished {
     /// it, and the adjustment's report for each camera of the solve, which the
     /// wire's reply carries where a camera released something per image.
     BundleAdjusted(Box<BundleAdjusted>),
+    /// A run of Fill Surface Gaps: the next value as [`Finished::Produced`]
+    /// carries it where the run wrote a fill-in, [`Finished::NoChange`]'s
+    /// sentence where it wrote none, and the run's report, which is kept with
+    /// the version for the review of what was added and which the wire's
+    /// reply carries.
+    FilledSurfaceGaps(Box<FilledSurfaceGaps>),
     /// One bench item's next value, and everything the GUI thread needs to
     /// install it.
     ///
@@ -1198,6 +1223,23 @@ pub(crate) struct BundleAdjusted {
     pub(crate) cameras: Vec<sfmtool_core::CameraAdjustment>,
 }
 
+/// What a run of Fill Surface Gaps produced: the value, installed as
+/// [`Finished::Produced`] installs one, where the run wrote a fill-in, and
+/// the run's report either way.
+pub(crate) struct FilledSurfaceGaps {
+    /// What the run returned, the map from the input's rows to it and the
+    /// version's label, or `None` for a run that wrote no fill-in, which
+    /// pushes no version.
+    pub(crate) produced: Option<(SfmrReconstruction, PointMap, String)>,
+    /// The Action Log sentence, up to the serials where there is a version.
+    pub(crate) text: String,
+    /// What the run found and wrote.
+    pub(crate) report: sfmtool_core::bench::FillSurfaceGapsReport,
+    /// The run's `noise_bar_sigmas`, the bar its agreement count is stated
+    /// at.
+    pub(crate) noise_bar_sigmas: f64,
+}
+
 /// How a index-files build ended, beside whatever it wrote.
 ///
 /// The three endings of [`Finished`] itself, for a build that may have written
@@ -1260,6 +1302,13 @@ pub(crate) struct FinishedTask {
     /// cancelled.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) adjusted_cameras: Option<Vec<sfmtool_core::CameraAdjustment>>,
+    /// What a run of Fill Surface Gaps found and wrote, which
+    /// `fill_surface_gaps` answers with once it lands: the report, and the
+    /// version the run made, `None` where it wrote no fill-in and pushed
+    /// none. `None` for every other operation, and for a run that was refused
+    /// or cancelled.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub(crate) filled_surface_gaps: Option<FilledGaps>,
     /// Whether it pushed a version of the node it ran on.
     ///
     /// False for a run that ended in [`Finished::NoChange`] as well as for one
@@ -1288,6 +1337,17 @@ pub(crate) struct FinishedTask {
     /// waited. A cancellation is an `Err` in [`Self::outcome`] as a refusal
     /// is, and the panel marks the two apart.
     pub(crate) cancelled: bool,
+}
+
+/// What [`FinishedTask::filled_surface_gaps`] holds: the report of a run that
+/// made a version, shared with the node that keeps it, or of a run that wrote
+/// no fill-in and made none. Read by the wire's reply alone.
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+pub(crate) enum FilledGaps {
+    /// The run made a version, and the node keeps its report.
+    Kept(Arc<crate::state::edits::FillSurfaceGapsRun>),
+    /// The run wrote no fill-in: its report and its `noise_bar_sigmas`.
+    Nothing(Box<sfmtool_core::bench::FillSurfaceGapsReport>, f64),
 }
 
 /// How a finished task ended, as the Background Tasks panel marks it.
@@ -1966,6 +2026,7 @@ impl AppState {
             found_points: None,
             switched_camera: None,
             adjusted_cameras: None,
+            filled_surface_gaps: None,
             changed: false,
             took: Duration::ZERO,
             detail: Vec::new(),
@@ -2136,10 +2197,31 @@ impl AppState {
         let mut switched_camera = None;
         // An adjustment's report per camera, kept for the reply.
         let mut adjusted_cameras = None;
+        // A Fill Surface Gaps run's report and the bar its agreement count is
+        // stated at, kept with the version it makes and for the reply.
+        let mut filled_report = None;
         // Whether the kernel met the cancel flag and stopped, which the record
         // keeps beside the sentence so the panel can say so.
         let mut cancelled = false;
         let finished = match finished {
+            Finished::FilledSurfaceGaps(run) => {
+                let FilledSurfaceGaps {
+                    produced,
+                    text,
+                    report,
+                    noise_bar_sigmas,
+                } = *run;
+                filled_report = Some((report, noise_bar_sigmas));
+                match produced {
+                    Some((value, map, version_label)) => Finished::Produced {
+                        value,
+                        map,
+                        version_label,
+                        text,
+                    },
+                    None => Finished::NoChange(text),
+                }
+            }
             Finished::SwitchedCamera(run) => {
                 let SwitchedCamera {
                     value,
@@ -2375,7 +2457,9 @@ impl AppState {
                     })),
                 }
             }
-            Finished::SwitchedCamera(_) | Finished::BundleAdjusted(_) => {
+            Finished::SwitchedCamera(_)
+            | Finished::BundleAdjusted(_)
+            | Finished::FilledSurfaceGaps(_) => {
                 unreachable!("unwrapped into Produced above")
             }
             Finished::Quiet => unreachable!("a quiet task does not land through finish"),
@@ -2390,6 +2474,26 @@ impl AppState {
                 Err(format!("{} of {label} cancelled", operation.name))
             }
             Finished::Failed(message) => Err(message),
+        };
+        // A Fill Surface Gaps run that made a version leaves its report with
+        // the node, under that version's serial: the fill-ins carry no mark in
+        // the value, so the report is the one record of which points they are.
+        let filled_surface_gaps = match (filled_report, &outcome) {
+            (Some((report, noise_bar_sigmas)), Ok(_)) => {
+                match installed.and_then(|id| self.scene.iter_mut().find(|n| n.id == id)) {
+                    Some(node) => {
+                        let run = Arc::new(crate::state::edits::FillSurfaceGapsRun {
+                            serial: node.history.current_version().serial,
+                            report,
+                            noise_bar_sigmas,
+                        });
+                        node.fill_surface_gaps_runs.push(Arc::clone(&run));
+                        Some(FilledGaps::Kept(run))
+                    }
+                    None => Some(FilledGaps::Nothing(Box::new(report), noise_bar_sigmas)),
+                }
+            }
+            _ => None,
         };
         // A `.sift` build wrote files the node's caches read, however it
         // ended, so those caches are asked again and the frame drops the
@@ -2453,6 +2557,7 @@ impl AppState {
             found_points,
             switched_camera: switched_camera.filter(|_| outcome.is_ok()),
             adjusted_cameras: adjusted_cameras.filter(|_| outcome.is_ok()),
+            filled_surface_gaps,
             changed: installed.is_some(),
             took,
             detail: kept,
