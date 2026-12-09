@@ -1,17 +1,19 @@
 # The bench
 
-Working out whether a photograph really shows the same speck of surface as
-another one is not a single decisive act. It means assembling a set of
-sightings, measuring each against the rest, taking some and leaving others,
-comparing what you have with something else that is also unsettled, and only
-then writing the result down. A reconstruction has no room for work in that
-state: everything in it is a point that exists. The **bench** is the place
-beside it where things that are not settled yet are held. It is a list of
-labelled **items**, in the order they were put there, each with an ID that
-stays the same when its label changes, and nothing on it is part of the
-reconstruction: a save does
-not write an item, the point count does not include one, and a commit is the one
-step that crosses from an item into the reconstruction.
+The **bench** is where an item is held and judged before it is committed to
+a reconstruction: a track whose sightings of one point on a surface are still
+being chosen, or a measurement whose endpoints are still being placed.
+Deciding whether two photographs show the same point on a surface takes
+several steps: assembling a set of sightings, measuring each against the rest,
+keeping some and dropping others, comparing the result with another item that
+is also not decided yet, and only then writing the result into the
+reconstruction. A reconstruction cannot hold a track during those steps,
+because everything in it is a point that exists, so the bench is kept apart
+from it. The bench is a list of labelled **items**, in the order they were put
+there, each with an ID that stays the same when its label changes, and nothing
+on it is part of the reconstruction: a save does not write an item, the point
+count does not include one, and a commit is the one step that moves an item
+into the reconstruction.
 
 The bench is a value. Putting something on, taking something off and renaming
 an item are each a function from one bench to the next, and every item the operation did not touch is the same shared pointer in
