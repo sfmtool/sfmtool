@@ -482,6 +482,19 @@ impl DecodedEntries {
     /// One sequential pass collects each entry's stored bytes; the zstd frames
     /// are then expanded in parallel, which is the point of the type.
     pub fn read_all<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<Self, ArchiveIoError> {
+        Self::read_where(archive, |_| true)
+    }
+
+    /// Read and decompress the entries of `archive` whose names `keep`
+    /// accepts, as [`Self::read_all`] reads every entry.
+    ///
+    /// An entry `keep` refuses is neither decompressed nor held, so it cannot
+    /// fail the read: a format crate passes the names its format defines, and
+    /// an entry with any other name is as if absent.
+    pub fn read_where<R: Read + Seek>(
+        archive: &mut ZipArchive<R>,
+        keep: impl Fn(&str) -> bool,
+    ) -> Result<Self, ArchiveIoError> {
         let directory_start = archive.central_directory_start();
         let mut stored: Vec<(String, Vec<u8>)> = Vec::with_capacity(archive.len());
         for index in 0..archive.len() {
@@ -490,6 +503,9 @@ impl DecodedEntries {
                 continue;
             }
             let name = entry.name()?.into_owned();
+            if !keep(&name) {
+                continue;
+            }
             // STORE method throughout, so the stored size is what we read.
             let mut compressed = stored_buffer(entry.compressed_size(), directory_start);
             entry.read_to_end(&mut compressed)?;

@@ -31,8 +31,8 @@ A `.matches` file format solves this by storing:
    - **Candidate matches** (`image_pairs/`) — raw pairwise feature correspondences from a
      matching step, or
    - **Clusters** (`clusters/`) — groups of features across images that are likely
-     co-observations of one surface point, the primary artifact of the cluster matcher
-     (`sfm match --cluster`); pairwise matches are a derived view obtained by expansion
+     co-observations of one surface point, the primary artifact of a cluster matcher;
+     pairwise matches are a derived view obtained by expansion
 2. **Two-view geometries** (optional, requires `image_pairs/`) — geometrically verified
    inlier subsets with estimated relative poses such as F/E/H matrices, rotation, translation
 3. **Cluster patches** (optional, requires `clusters/`) — per-cluster photometrically
@@ -90,24 +90,19 @@ file of any other version:
   this release.
   ```
 
-  `read_matches`, `read_matches_metadata` and `read_matches_image_names`
-  return it as `MatchesError::VersionNoLongerRead`, which the Python bindings
-  raise as `OSError` (opening a `MatchesFile` too), and `verify_matches`
-  reports it as the file's one error. The version is checked before anything
-  that depends on it is parsed, so a file of an older version is refused for
-  its version rather than for a key or entry it lacks.
+  A reader refuses the file with it, whether it reads the whole file, the
+  top-level metadata alone or the image names alone, and a verifier reports
+  it as the file's one error. The version is checked before anything that
+  depends on it is parsed, so a file of an older version is refused for its
+  version rather than for a key or entry it lacks.
 - **Version 0**, which no version of the format has used, and a version newer
   than the current one, whose layout it cannot know, as an unsupported
   version: `unsupported .matches format version V (this build reads versions
   10 to 10)`.
 
-The format crate holds the current version as `MATCHES_FORMAT_VERSION`, the
-oldest version read as `MATCHES_OLDEST_READ_VERSION` and the release the
-refusal names as `MATCHES_LAST_RELEASE_READING_OLDER_VERSIONS`
-([`types.rs`](../../crates/sfmtool-matches-format/src/types.rs)). A writer
-always writes the current version, whatever sections a file carries. How the
-version changes, which older versions a reader keeps reading, and how one
-stops being read are in [format-versions.md](format-versions.md)
+A writer always writes the current version, whatever sections a file
+carries. How the version changes, which older versions a reader keeps reading,
+and how one stops being read are in [format-versions.md](format-versions.md)
 ([Dropping a version](format-versions.md#dropping-a-version)).
 [Version History](#version-history) at the end of this spec lists what each
 version changed.
@@ -173,10 +168,10 @@ match-output-file.matches (ZIP archive)
 │   ├── member_consistency_residual.{K}.float32.zst # Warp-consistency residual (NaN if not fitted)
 │   ├── member_shift_px.{K}.float32.zst            # Translation drift from the SIFT seed (NaN if n/a)
 │   ├── member_zncc.{K}.float32.zst                # Achieved windowed ZNCC vs reference (NaN if n/a)
-│   ├── member_cell_shift_px.{K}.3.3.2.float32.zst # (Optional, v8+) Per-cell displacement (NaN if not measured)
-│   ├── member_cell_zncc.{K}.3.3.float32.zst       # (Optional, v8+) Per-cell ZNCC (NaN if not read)
-│   ├── member_cell_status.{K}.3.3.uint8.zst       # (Optional, v8+) Per-cell status, an index into its legend
-│   └── member_cell_iterations.{K}.uint8.zst       # (Optional, v8+) Piecewise refinement passes per member
+│   ├── member_cell_shift_px.{K}.3.3.2.float32.zst # (Optional) Per-cell displacement (NaN if not measured)
+│   ├── member_cell_zncc.{K}.3.3.float32.zst       # (Optional) Per-cell ZNCC (NaN if not read)
+│   ├── member_cell_status.{K}.3.3.uint8.zst       # (Optional) Per-cell status, an index into its legend
+│   └── member_cell_iterations.{K}.uint8.zst       # (Optional) Piecewise refinement passes per member
 └── two_view_geometries/                           # (Optional section, requires image_pairs/)
     ├── metadata.json.zst                          # TVG metadata
     ├── config_types.json.zst                        # Unique TwoViewGeometryConfig type strings
@@ -202,6 +197,23 @@ Where:
 `image_pairs/` and `clusters/` as its correspondence backbone. The metadata `has_clusters`
 flag selects which. `two_view_geometries/` requires the pairwise backbone (its arrays are
 keyed per stored pair); `cluster_patches/` requires the cluster backbone.
+
+**An entry is absent where its section is.** The `image_pairs/` entries are
+present exactly when `has_clusters` is false and the `clusters/` entries
+exactly when it is true, the `cluster_patches/` entries with
+`has_cluster_patches` and the `two_view_geometries/` entries with
+`has_two_view_geometries`; within `cluster_patches/`, the four per-cell
+entries are present exactly when `member_cell_status_names` is
+([Per-cell entries](#per-cell-entries-optional)). A section's hash covers only
+the entries of the sections the file holds, so a file holding an entry where
+its rule says the file holds none must be refused by a reader and reported by
+a verifier, the message naming the entry and the flag or legend it is tied
+to. An entry is known by its stem, its path up to the first `.` of its last
+component, so the rule covers an entry of that stem whatever counts and dtype
+its name carries. An entry whose stem the version does not define is an
+unknown entry: a reader reads the file as if it were absent, whatever bytes it
+holds, and no hash covers it
+([format-versions.md](format-versions.md#when-a-formats-version-changes)).
 
 ## File Format Details
 
@@ -365,15 +377,20 @@ matches were computed.
 }
 ```
 
+**Field descriptions:**
+- `image_count`: Must equal the top-level `image_count`
+
 #### `images/names.json.zst`
 
 Array of image names: each image's path **relative to the workspace
 directory**, with `/` between its components. Every entry is an image name by
 the rule of the `.sfmr` format's
-[`images/names.json.zst`](sfmr-file-format.md#imagesnamesjsonzst). The writer
-refuses a value, and the readers (`read_matches_image_names` among them) and
-the verifier a file, that holds anything else, with an error naming the entry's
-index and the entry.
+[`images/names.json.zst`](sfmr-file-format.md#imagesnamesjsonzst). A writer
+refuses a value that holds anything else, and a reader refuses and a verifier
+reports a file that does, with an error naming the entry's index and the entry;
+a reader that reads only the metadata and the image names refuses it too. The
+array must hold exactly `image_count` names, which a reader and a verifier
+check in the same way.
 
 ```json
 [
@@ -385,9 +402,19 @@ index and the entry.
 
 Only images that participate in at least one match pair need to be listed. Image ordering
 defines the index space used by `image_pairs/image_index_pairs`. The ordering is not
-required to be sorted, and a reader accepts any order. Every `.matches` file `sfm match`
-writes lists its images in the [image name order](archive-io-crate.md#image-name-order),
-which compares the numbers in file names by value, and other writers should do the same.
+required to be sorted, and a reader accepts any order. A writer should list them in the
+**image name order**, which keeps a video's frames in sequence when their numbers outgrow
+the zero padding of their names: names compare by the text before their file number, then
+by the number's value, then by the text after it, and the names those leave equal, such as
+`f_01.jpg` and `f_1.jpg`, by the whole name, with text compared by Unicode code point. A
+name's **file number** is the ASCII digits at the end of the stem of its last
+`/`-separated component, either in parentheses or directly before the end of the stem,
+the parenthesized digits taking precedence, so `file123(456).jpg` has the number `456`;
+the stem is the component up to its last `.`, or the whole component when it has no `.`
+or holds only dots before its last one. For a name with no file number, the text before
+its number is the whole name, and it has no number and nothing after it. So
+`frame_9999.jpg` comes before `frame_10000.jpg`, and `f_` before `f_1.jpg`. Every
+`.matches` file `sfm match` writes uses this order.
 
 #### `images/feature_tool_hashes.{N}.uint128.zst`
 
@@ -416,7 +443,7 @@ which compares the numbers in file names by value, and other writers should do t
 - **Data type**: `uint32` (little-endian)
 - Each row is `(width, height)` — the image's pixel dimensions, matching the
   `image_width` / `image_height` recorded in the corresponding `.sift` file's metadata
-  (every writer has that metadata at hand: it already reads it for the hashes and
+  (every writer has already read that metadata: it reads it for the hashes and
   feature counts)
 - Makes the file self-contained for geometric consumers (principal-point priors,
   normalized coordinates, bounds checks) without opening the referenced `.sift` files
@@ -436,6 +463,10 @@ backbone: raw feature correspondences grouped per image pair.
   "match_count": 145000
 }
 ```
+
+**Field descriptions:**
+- `image_pair_count` / `match_count`: Must equal the top-level `image_pair_count` /
+  `match_count`
 
 #### `image_pairs/image_index_pairs.{P}.2.uint32.zst`
 
@@ -571,7 +602,7 @@ refinement-stage file.
 **No value is ever `NaN`, and `member_status` is the sole authority.** Every
 row holds a real position and a real shape, so a consumer that only wants
 geometry needs no join; a consumer that wants to know which reading a row
-carries, or which members the vet admitted, reads
+carries, or which members passed vetting, reads
 `cluster_patches/member_status`. The members whose rows the refiner measured
 are those with status `reference`, `kept`, `rejected_low_zncc`,
 `rejected_shift`, `rejected_unlocalizable_refined` or
@@ -704,9 +735,9 @@ refinement measured and which members stand.
   `update_tolerance_px` and `max_iterations`. A file written before
   `move_shape` was recorded lacks the key; its refinement could change the
   shape. A `refine_options` without `piecewise` means the per-cell refinement
-  did not run, and the section carries no per-cell entries: the SfM
-  Explorer's cluster-patches never runs it and omits the key, as does every
-  file written before the per-cell refinement existed
+  did not run, and the section carries no per-cell entries: a writer that
+  does not run the per-cell refinement omits the key, as does every file
+  written before the per-cell refinement existed
 
   Which keys `refine_options` holds is not tied to the format version, since
   the object is a record of settings rather than a stored layout. `radius` was
@@ -755,8 +786,8 @@ refinement measured and which members stand.
     `max_shift_px`, further than that many source pixels)
   - `duplicate_image` — outscored by another kept member in the same image, or
     shares the reference's image
-  - `not_evaluated` — degenerate shape, an affine shape elongated past
-    `MAX_PATCH_ELONGATION` (its larger singular value more than 16 times its
+  - `not_evaluated` — degenerate shape, an affine shape elongated past the
+    refinement's limit (its larger singular value more than 16 times its
     smaller, [cluster-patch-refinement.md](../core/patch/cluster-patch-refinement.md#which-member-anchors-and-which-members-are-eligible)),
     template/seed support out of frame, or the cluster itself was
     unrefinable. Whatever the reason, the member was never fitted and its row
@@ -1032,7 +1063,9 @@ JSON array of unique configuration type strings that appear in this file. The ar
 the index space used by `config_indexes`. This avoids a hardcoded integer-to-name mapping
 while keeping the per-pair data compact for large pair counts.
 
-Valid values (corresponding to COLMAP's TwoViewGeometryConfig):
+Each entry must be one of these names, which correspond to COLMAP's
+TwoViewGeometryConfig; a reader refuses, and a verifier reports, a file holding
+any other:
 - `"undefined"` — verification not run or inconclusive
 - `"degenerate"` — degenerate configuration (too few inliers, etc.)
 - `"calibrated"` — calibrated pair (essential matrix estimated)
@@ -1071,8 +1104,9 @@ Example:
 - Flat concatenation of inlier match pairs. Same layout as `image_pairs/match_feature_indexes`:
   each row is `(feat_idx_i, feat_idx_j)`, with the first `inlier_counts[0]` rows belonging
   to pair 0, etc.
-- Inlier matches MUST be a subset of the candidate matches for each pair.
-  Implementations SHOULD validate this constraint when writing and reading.
+- Inlier matches MUST be a subset of the candidate matches for each pair. A
+  writer MUST refuse data that breaks this, a reader MUST refuse a file that
+  does, and a verifier MUST report one.
 
 #### `two_view_geometries/f_matrices.{P}.3.3.float64.zst`
 
@@ -1334,10 +1368,10 @@ The write-once workflow is:
    original matches and the TVG results.
 
 Since each file gets a different content hash (the metadata records `has_two_view_geometries`),
-the matches-only and matches+TVG files coexist naturally. They can live in the same directory
+the matches-only and matches+TVG files can both exist. They can live in the same directory
 or in separate directories (e.g., `matches/` and `tvg-matches/`) — the workspace example shows
 the latter convention. To try different verification parameters, write another new file — the
-candidate matches are cheap to copy, and you never touch the original.
+candidate matches are cheap to copy, and the original file is not modified.
 
 This means you can:
 1. Write matches immediately after the matching step, inspect them before deciding to verify
@@ -1412,15 +1446,18 @@ cluster_patches, two_view_geometries.
    a file of a version the readers refuse is reported with their message as
    its one error, and nothing else is checked
 2. Check backbone/flag consistency (exactly one backbone's entries and summary counts
-   present, matching the `has_*` flags); a file that fails these is reported without
-   further section checks
+   present, matching the `has_*` flags, and no entry of a section the file does not
+   hold, as the [backbone rule](#file-structure) says); a file that fails these is
+   reported without further section checks
 3. Decompress each file and hash the raw uncompressed bytes
 4. Recompute section and overall hashes
 5. Compare with stored values in `content_hash.json.zst`
 6. Check every raw array a structural check indexes against the byte length its
    declared count calls for
-7. Validate structural constraints (feature index bounds, count sums, pair ordering,
-   inliers among their pair's candidate matches, config indexes within `config_types`;
+7. Validate structural constraints (each section's metadata counts equal to the
+   top level's, one image name per image, feature index bounds, count sums, pair
+   ordering, inliers among their pair's candidate matches, config types among the
+   names the format defines and config indexes within `config_types`;
    cluster CSR, member bounds, patch statuses and reference invariants; the
    per-cell entries paired with their legend, their codes within it and no
    reading on a member that is not `kept`; see
@@ -1459,6 +1496,16 @@ The code that reads, writes and verifies `.matches` files is:
   `workspace_dir` property is the `workspace_dir` that `read_matches` returns
   for the same path, found once when the file is opened; a handle from
   `select_clusters` keeps its source's.
+
+The format crate holds the current version as `MATCHES_FORMAT_VERSION`, the
+oldest version read as `MATCHES_OLDEST_READ_VERSION` and the release the
+refusal of an older version names as
+`MATCHES_LAST_RELEASE_READING_OLDER_VERSIONS`
+([`types.rs`](../../crates/sfmtool-matches-format/src/types.rs)).
+`read_matches`, `read_matches_metadata` and `read_matches_image_names` refuse a
+file of a version no longer read with `MatchesError::VersionNoLongerRead`,
+which the Python bindings raise as `OSError` (opening a `MatchesFile` too), and
+`verify_matches` reports its message as the file's one error.
 
 `write_clusters_matches` writes a clusters file, the cluster matcher's output:
 the cluster backbone with no pairs, cluster patches or two-view geometries. It
@@ -1527,15 +1574,21 @@ clusters into pairs is `clusters_to_pair_matches` in
 `write_matches` refuses data that breaks a rule under
 [Data Ordering and Constraints](#data-ordering-and-constraints), and
 `read_matches` refuses a file that does, each with the first broken rule as its
-error; `verify_matches` reports every one. The three share one set of checks, in
+error. `verify_matches` goes on after a finding and reports the findings of every
+check it runs, though each check stops at its first finding (a file with several
+unsorted pairs is reported for the first of them), and the checks that index a
+section's arrays are skipped once one of them is the wrong length (see
+[Verification Process](#verification-process)). The three share one set of checks, in
 [`validate.rs`](../../crates/sfmtool-matches-format/src/validate.rs), whose cost
 is linear in the number of matches, inliers and members.
 
 `write_matches` takes the zstandard level as its `zstd_level` argument, which
 the Python binding defaults to 3. A full read consumes every entry the file
-holds, so `read_matches` takes the container's whole-archive path — one pass
-over the ZIP, then the frames expanded in parallel — and each section reader
-looks its entries up by name in that batch. `verify_matches` and
+holds whose stem the format defines, so `read_matches` takes the container's
+whole-archive path for those entries — one pass over the ZIP, then the frames
+expanded in parallel — and each section reader looks its entries up by name in
+that batch. An unknown entry is left out of the batch, so its bytes are never
+decompressed and cannot fail the read. `verify_matches` and
 `read_matches_metadata` do not: the verifier walks the archive in the order the
 hashes were taken, and a metadata-only read wants one small entry.
 

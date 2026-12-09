@@ -13,6 +13,7 @@ mod layout;
 mod malformed_values;
 mod member_order;
 mod validation;
+mod verify_rules;
 mod workspace;
 
 /// Create minimal valid MatchesData without TVGs for testing.
@@ -1269,7 +1270,7 @@ fn test_verify_rejects_both_backbones() {
         "matches_test_verify_both_backbones",
         &make_cluster_test_data(),
         move |entries| entries.extend(pair_entries),
-        "contains image_pairs/ entries",
+        "is present, and the file stores clusters (metadata.json sets has_clusters)",
     );
 }
 
@@ -1285,21 +1286,28 @@ fn test_verify_rejects_two_view_geometries_flag_mismatch() {
         .into_iter()
         .filter(|(n, _)| n.starts_with("two_view_geometries/"))
         .collect();
-    let stray = "file contains two_view_geometries/ entries but has_two_view_geometries is false";
+    // One finding per entry, naming it.
+    let stray: Vec<String> = tvg_entries
+        .iter()
+        .map(|(name, _)| {
+            format!("{name} is present, and metadata.json does not set has_two_view_geometries")
+        })
+        .collect();
+    let stray: Vec<&str> = stray.iter().map(String::as_str).collect();
 
     let pairwise_stray = tvg_entries.clone();
     expect_verify_errors(
         "matches_test_verify_tvg_stray_pairwise",
         &make_test_data(),
         move |entries| entries.extend(pairwise_stray),
-        &[stray],
+        &stray,
     );
 
     expect_verify_errors(
         "matches_test_verify_tvg_stray_clusters",
         &make_cluster_test_data(),
         move |entries| entries.extend(tvg_entries),
-        &[stray],
+        &stray,
     );
 
     // The flag set with the section gone is reported in the finding list,

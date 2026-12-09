@@ -15,13 +15,19 @@ The archives store each `.zst` payload with ZIP_STORED, so `zipfile` moves the
 compressed bytes between files verbatim: an array of the wrong length is
 grafted in by writing a smaller file's entry under the larger file's entry
 name, with no zstd codec needed here.
+
+The last two tests add an entry: one of a section the file does not hold, which
+the readers refuse and the verifier reports, and an unknown one, which they read
+as absent.
 """
 
 import zipfile
 
 import numpy as np
 
-from sfmtool.fileio import verify_matches, write_matches
+import pytest
+
+from sfmtool.fileio import MatchesFile, read_matches, verify_matches, write_matches
 
 
 def _pairwise_data(
@@ -196,3 +202,43 @@ def test_verify_accepts_the_undamaged_file(tmp_path):
     valid, errors = verify_matches(_write(tmp_path / "base.matches", **_FULL))
     assert valid is True
     assert errors == []
+
+
+def _with_extra_entry(dst, base, name: str, stored: bytes):
+    """Copy `base` to `dst` and add an entry `name` whose stored bytes are
+    `stored`, leaving the content hash record as it was."""
+    with zipfile.ZipFile(base) as src, zipfile.ZipFile(dst, "w") as out:
+        for info in src.infolist():
+            out.writestr(info, src.read(info.filename))
+        out.writestr(name, stored)
+    return dst
+
+
+def test_an_entry_of_a_section_the_file_does_not_hold_is_refused(tmp_path):
+    # A pairwise file with no two-view geometries, holding a two-view geometry
+    # entry no section hash covers. Its bytes are a valid file's entry.
+    base = _write(tmp_path / "base.matches", **_FULL)
+    with zipfile.ZipFile(base) as zf:
+        stored = zf.read("image_pairs/match_counts.2.uint32.zst")
+    name = "two_view_geometries/inlier_counts.2.uint32.zst"
+    stray = _with_extra_entry(tmp_path / "stray.matches", base, name, stored)
+    message = (
+        f"{name} is present, and metadata.json does not set has_two_view_geometries"
+    )
+
+    for read in (read_matches, MatchesFile):
+        with pytest.raises(OSError, match=message):
+            read(stray)
+    assert verify_matches(stray) == (False, [message])
+
+
+def test_an_unknown_entry_is_read_as_absent(tmp_path):
+    # Its stem is no entry the format defines, and its bytes are not zstd.
+    base = _write(tmp_path / "base.matches", **_FULL)
+    unknown = _with_extra_entry(
+        tmp_path / "unknown.matches", base, "notes/readme.txt", b"not a zstd frame"
+    )
+
+    assert read_matches(unknown)["image_names"] == read_matches(base)["image_names"]
+    assert MatchesFile(unknown).image_names == MatchesFile(base).image_names
+    assert verify_matches(unknown) == (True, [])

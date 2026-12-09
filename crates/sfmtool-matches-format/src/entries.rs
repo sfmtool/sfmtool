@@ -333,3 +333,70 @@ pub(crate) fn cluster_patches_member_cell_zncc(member_count: impl std::fmt::Disp
 pub(crate) fn cluster_patches_member_cell_zncc_prefix() -> &'static str {
     "cluster_patches/member_cell_zncc."
 }
+
+/// The stem of an entry name: its path up to and including the first `.` of
+/// its last component, the same whatever counts and dtype the name carries
+/// (`images/feature_counts.` for `images/feature_counts.83.uint32.zst`).
+pub(crate) fn stem(name: &str) -> &str {
+    let leaf_start = name.rfind('/').map_or(0, |i| i + 1);
+    match name[leaf_start..].find('.') {
+        Some(dot) => &name[..leaf_start + dot + 1],
+        None => name,
+    }
+}
+
+/// Whether `name` has the stem of an entry the format version defines. An
+/// entry with any other stem is an unknown entry: a reader reads the file as
+/// if it were absent, and no section hash covers it.
+pub(crate) fn is_defined(name: &str) -> bool {
+    let s = stem(name);
+    defined_entry_names()
+        .iter()
+        .any(|defined| stem(defined) == s)
+}
+
+/// One name of every entry the format version defines, each at a count of 0,
+/// which [`is_defined`] reads only the stems of.
+fn defined_entry_names() -> [String; 39] {
+    [
+        metadata().into(),
+        content_hash().into(),
+        images_metadata().into(),
+        images_names().into(),
+        images_feature_counts(0),
+        images_image_dims(0),
+        images_feature_tool_hashes(0),
+        images_sift_content_hashes(0),
+        image_pairs_metadata().into(),
+        image_pairs_image_index_pairs(0),
+        image_pairs_match_counts(0),
+        image_pairs_match_feature_indexes(0),
+        image_pairs_match_descriptor_distances(0),
+        two_view_geometries_metadata().into(),
+        two_view_geometries_config_types().into(),
+        two_view_geometries_config_indexes(0),
+        two_view_geometries_e_matrices(0),
+        two_view_geometries_f_matrices(0),
+        two_view_geometries_h_matrices(0),
+        two_view_geometries_quaternions_wxyz(0),
+        two_view_geometries_translations_xyz(0),
+        two_view_geometries_inlier_counts(0),
+        two_view_geometries_inlier_feature_indexes(0),
+        clusters_metadata().into(),
+        clusters_cluster_starts(0),
+        clusters_member_images(0),
+        clusters_member_features(0),
+        clusters_member_positions(0),
+        clusters_member_affine_shapes(0),
+        cluster_patches_metadata().into(),
+        cluster_patches_reference_members(0),
+        cluster_patches_member_status(0),
+        cluster_patches_member_zncc(0),
+        cluster_patches_member_shift_px(0),
+        cluster_patches_member_consistency_residual(0),
+        cluster_patches_member_cell_iterations(0),
+        cluster_patches_member_cell_shift_px(0),
+        cluster_patches_member_cell_status(0),
+        cluster_patches_member_cell_zncc(0),
+    ]
+}
