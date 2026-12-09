@@ -205,7 +205,8 @@ the same rules, which are the contract callers rely on:
 
 - **Ordering is `f64::total_cmp`.** NaN sorts above every finite value (and
   `−NaN` below), so no comparison panics and a minority of NaNs leaves the
-  answer finite. A NaN result means a NaN reached that rank of the population.
+  answer finite. A NaN result means a NaN reached that rank, or `−∞` and `+∞`
+  are the two values combined there.
 - **Empty input gives NaN**, never a number, so the caller's "no answer"
   path handles it.
 - **The median of an even count is the mean of the two middle values**, as in

@@ -47,9 +47,10 @@
 //! - **Ordering is [`f64::total_cmp`]** — a genuine total order, so the sort is
 //!   deterministic whatever the input contains and no comparison can panic.
 //!   NaN sorts above every finite value (and `−NaN` below every finite value),
-//!   so a NaN median means NaN reached the *middle* of the population, not
-//!   merely that one was present. A minority of NaNs therefore leaves the
-//!   median finite, which is the robustness a median is chosen for.
+//!   so a NaN median means either that NaN reached the *middle* of the
+//!   population, not merely that one was present, or that `−∞` and `+∞` are
+//!   the two middle values it averages. A minority of NaNs therefore leaves
+//!   the median finite, which is the robustness a median is chosen for.
 //! - **Empty input yields NaN.** Every caller in the crate already tests the
 //!   result with `is_finite()` / `is_nan()` and has a defined path for "no
 //!   answer" — the surfel-normals IRLS substitutes its sigma floor
