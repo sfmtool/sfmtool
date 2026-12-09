@@ -14,7 +14,8 @@ it finds the pose of a new camera from the 3D points already in the
 reconstruction (resection), triangulates a point for each cluster once two
 or more posed cameras see it, and every few images runs a bundle adjustment
 that refines cameras and points together. With a frontier window set, each
-adjustment refines only a bounded number of the most recently posed cameras, so
+of those adjustments refines a bounded subset of the posed cameras (the most
+recently posed ones, or periodically a subset spread over all of them), so
 growth over thousands of images costs the same per image however many
 images are already posed.
 
