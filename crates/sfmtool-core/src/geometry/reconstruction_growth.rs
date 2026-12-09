@@ -4,7 +4,9 @@
 //! Reconstruction growth ([`grow_reconstruction`]) and the steps it is built
 //! from ([`count_observations_of_finite_points`],
 //! [`gather_image_correspondences`], [`pose_inlier_fraction`],
-//! [`triangulate_unplaced_points`], [`bundle_adjust_point_subset`]), which a
+//! [`triangulate_unplaced_points`], [`bundle_adjust_point_subset`], and
+//! [`bundle_adjust_point_subset_at_focals`], which runs the last of them from
+//! the same poses at several focal lengths), which a
 //! caller writing its own growth loop calls directly. See
 //! `specs/core/geometry/reconstruction-growth.md`; the standalone batch
 //! registration primitive lives in [`super::batch_resection`].
@@ -60,11 +62,17 @@ use crate::reconstruction::point_subset::{PointOrder, PointSubsetOptions};
 use crate::CameraIntrinsics;
 
 mod point_subset_adjustment;
+mod point_subset_adjustment_at_focals;
 mod steps;
 
 pub use point_subset_adjustment::{
     bundle_adjust_point_subset, PointSubsetAdjustment, PointSubsetAdjustmentError,
     PointSubsetAdjustmentOptions,
+};
+
+pub use point_subset_adjustment_at_focals::{
+    bundle_adjust_point_subset_at_focals, PointSubsetAdjustmentAtFocal,
+    PointSubsetAdjustmentAtFocalsError, MAX_ADJUSTED_POINTS,
 };
 
 pub(crate) use steps::gather_rows;
