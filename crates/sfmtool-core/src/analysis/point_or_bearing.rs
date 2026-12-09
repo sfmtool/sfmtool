@@ -25,8 +25,8 @@ use rayon::prelude::*;
 
 use crate::readable::Readable;
 use crate::reconstruction::triangulation::point_or_bearing::{
-    bearing_score_batch, fit_point_and_bearing, fit_point_and_bearing_batch, observed_ray,
-    BearingScore, PointBearingFit, PointBearingFitOptions, PointBearingInputError,
+    bearing_score_batch, check_options, fit_point_and_bearing, fit_point_and_bearing_batch,
+    observed_ray, BearingScore, PointBearingFit, PointBearingFitOptions, PointBearingInputError,
 };
 use crate::reconstruction::{ImageSet, ReconstructionError, SfmrReconstruction};
 use crate::CameraIntrinsics;
@@ -362,7 +362,8 @@ impl SfmrReconstruction {
     /// each finite point warm-started from its stored position. A report that
     /// sets `Λ` beside `depth_score` fits with `soft_l1_scale: None`, the plain
     /// least squares the score approximates. A `soft_l1_scale` in `fit` that
-    /// is not finite and positive is refused with [`PointOrBearingError::Fit`].
+    /// is not finite and positive is refused with [`PointOrBearingError::Fit`],
+    /// before any pixel is read.
     ///
     /// # Example
     ///
@@ -402,6 +403,9 @@ impl SfmrReconstruction {
             if !(s.is_finite() && s > 0.0) {
                 return Err(PointOrBearingError::InvalidNoiseLevel(s));
             }
+        }
+        if let Some(options) = fit {
+            check_options(options)?;
         }
 
         // The images whose pixels are read: those of the points asked for and,

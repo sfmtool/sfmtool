@@ -1965,7 +1965,8 @@ impl PySfmrReconstruction {
     /// Raises:
     ///     IndexError: A point index is out of range.
     ///     ValueError: ``sigma_px`` is not finite and positive, or is not given
-    ///         and the reconstruction has no observation of a finite point.
+    ///         and the reconstruction has no observation of a finite point; or
+    ///         ``fit`` is true and ``soft_l1_scale`` is not finite and positive.
     ///     IOError: A ``.sift`` file could not be read.
     #[pyo3(signature = (
         point_indexes=None,

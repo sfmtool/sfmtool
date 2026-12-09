@@ -593,7 +593,9 @@ fn check_batch_offsets(offsets: &[usize], rays: usize) -> Result<(), PointBearin
 }
 
 /// Refuse a soft-L1 scale the fit cannot use.
-fn check_options(options: &PointBearingFitOptions) -> Result<(), PointBearingInputError> {
+pub(crate) fn check_options(
+    options: &PointBearingFitOptions,
+) -> Result<(), PointBearingInputError> {
     match options.soft_l1_scale {
         Some(s) if !(s.is_finite() && s > 0.0) => Err(PointBearingInputError::SoftL1Scale(s)),
         _ => Ok(()),
