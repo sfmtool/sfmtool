@@ -263,3 +263,157 @@ def test_the_sources_need_one_keypoint_pair_per_image(
             [keypoints[0]],
             MatchesFile(str(matches[0])),
         )
+
+
+def test_threshold_options_set_the_bars_the_built_track_carries(
+    embedded,  # noqa: F811
+    images,  # noqa: F811
+    sources,
+    long_track_point,  # noqa: F811
+):
+    record = EditedReconstruction(embedded).point(long_track_point)
+    image = int(record["image_indexes"][0])
+    pixel = tuple(float(v) for v in record["keypoints_xy"][0])
+    # Each bar a little off its default, so the same query still passes.
+    bars = {
+        "min_zncc": 0.69,
+        "min_zncc_middle": 0.49,
+        "cluster_min_zncc": 0.69,
+        "cluster_min_zncc_middle": 0.49,
+        "max_shift_px": 3.1,
+        "max_zncc_self_similarity_radius": 2.9,
+        "max_projection_error_px": 39.0,
+        "geometry_search_min_relative_zncc": 0.69,
+    }
+    track, _ = bench.build_track_at_pixel(
+        held_out(embedded, long_track_point),
+        images,
+        sources,
+        image,
+        pixel,
+        options={f"thresholds.{k}": v for k, v in bars.items()},
+    )
+    assert track.thresholds == bars
+
+
+def member_stages(edited, images, sources, image, pixel, member, options):  # noqa: F811
+    """The stage records of one member's run, whether it built a track or
+    refused."""
+    try:
+        _, report = bench.build_track_at_pixel(
+            edited, images, sources, image, pixel, members=[member], options=options
+        )
+        return report
+    except bench.TrackAtPixelError as e:
+        (refusal,) = e.diagnostics["refusals"]
+        return refusal["diagnostics"]
+
+
+@pytest.mark.parametrize(
+    ("member", "cheap", "half_widths"),
+    [
+        # The sweep's hypotheses each record their half-width; with no seed
+        # view the member refuses without a fit.
+        (
+            "sweep",
+            {"sweep.seed_views": 0},
+            lambda d: [h["half_px"] for h in d["hypotheses"]],
+        ),
+        # The constellation's local prior records the seed's half-width; with
+        # an unreachable inlier count the member refuses after the query.
+        (
+            "constellation",
+            {"constellation.min_inliers": 10**6},
+            lambda d: [d["radius_px"]],
+        ),
+    ],
+)
+def test_radius_options_bound_each_members_patch_half_width(
+    embedded,  # noqa: F811
+    images,  # noqa: F811
+    sources,
+    long_track_point,  # noqa: F811
+    member,
+    cheap,
+    half_widths,
+):
+    record = EditedReconstruction(embedded).point(long_track_point)
+    image = int(record["image_indexes"][0])
+    pixel = tuple(float(v) for v in record["keypoints_xy"][0])
+    edited = held_out(embedded, long_track_point)
+
+    def widths(**options):
+        d = member_stages(
+            edited, images, sources, image, pixel, member, {**cheap, **options}
+        )
+        found = half_widths(d)
+        assert found
+        return found
+
+    # A floor above every neighbour's half-width lifts them all to it, and a
+    # ceiling under the default floor holds them all at it.
+    assert set(widths(**{f"{member}.min_radius_px": 39.0})) == {39.0}
+    assert set(widths(**{f"{member}.max_radius_px": 2.5})) == {2.5}
+
+
+def test_transfer_radius_options_change_the_size_its_candidates_are_fitted_at(
+    embedded,  # noqa: F811
+    images,  # noqa: F811
+    sources,
+    long_track_point,  # noqa: F811
+):
+    """The transfer member records no half-width, so its bounds are seen in
+    the score of the depth modes it fitted, which a patch of another size
+    changes."""
+    record = EditedReconstruction(embedded).point(long_track_point)
+    image = int(record["image_indexes"][0])
+    pixel = tuple(float(v) for v in record["keypoints_xy"][0])
+    edited = held_out(embedded, long_track_point)
+
+    # The candidates are scored before the finish, so the finish's steps are
+    # turned off, and each candidate is fitted with no anchored refit; the
+    # patch size changes the scores either way.
+    cheap = {
+        "finish.normal_prior": False,
+        "finish.geometry_search": False,
+        "finish.clean": False,
+        "finish.anchor_refits": 0,
+    }
+
+    def scores(**options):
+        d = member_stages(
+            edited, images, sources, image, pixel, "transfer", {**cheap, **options}
+        )
+        found = [c["score"] for c in d["tried"]]
+        assert found
+        return found
+
+    default = scores()
+    assert scores(**{"transfer.min_radius_px": 39.0}) != default
+    assert scores(**{"transfer.max_radius_px": 2.5}) != default
+
+
+def test_the_constellation_depth_mode_gap_splits_its_prior_into_modes(
+    embedded,  # noqa: F811
+    images,  # noqa: F811
+    sources,
+    long_track_point,  # noqa: F811
+):
+    record = EditedReconstruction(embedded).point(long_track_point)
+    image = int(record["image_indexes"][0])
+    pixel = tuple(float(v) for v in record["keypoints_xy"][0])
+    edited = held_out(embedded, long_track_point)
+
+    def mode_counts(**options):
+        # An unreachable inlier count refuses the member after its prior.
+        options = {"constellation.min_inliers": 10**6, **options}
+        d = member_stages(
+            edited, images, sources, image, pixel, "constellation", options
+        )
+        return [m["count"] for m in d["prior"]["depth_modes"]]
+
+    # The default gap keeps neighbours on one surface together; a gap of 1
+    # splits between any two depths, so every mode holds one neighbour.
+    assert max(mode_counts()) > 1
+    split = mode_counts(**{"constellation.depth_mode_gap": 1.0})
+    assert len(split) > 1 and set(split) == {1}

@@ -189,11 +189,9 @@ pub struct FinishOptions {
     /// Gate: the lowest median blur-matched score against the stored bitmap
     /// ([`TrackMeasurement::blur_matched_zncc`](super::track::TrackMeasurement::blur_matched_zncc)),
     /// the score the bench's bars judge, over the `in` views other than the
-    /// reference observation, which scores `1` against its own render. The
-    /// default `0.7` was swept on the seoul_bull and Kerry Park ground truths
-    /// on both scores; on the blur-matched one Kerry Park's precision is
-    /// highest there, and it keeps 22 more of Kerry Park's correct tracks than
-    /// the plain one did. See specs/core/bench/track-at-pixel.md.
+    /// reference observation, which scores `1` against its own render.
+    /// specs/core/bench/track-at-pixel.md § "How the median gate was set" says
+    /// how the default was chosen.
     pub min_zncc_median: f64,
     /// Gate: how far the queried sighting's keypoint may sit from the pixel, in
     /// px.
@@ -398,11 +396,9 @@ pub struct TrackAtPixelOptions {
     pub constellation: ConstellationOptions,
     /// The bars every track the cascade builds carries: what its thresholds
     /// paint the verdicts by and, at the track stage, how far a fit may move a
-    /// sighting. The bench defaults, except two bars the cascade's other
-    /// parameters were chosen by the harness without: `max_shift_px`, which
-    /// stays at 3 px rather than the bench's
-    /// [`BENCH_MAX_SHIFT_PX`](super::track::BENCH_MAX_SHIFT_PX), and
-    /// `max_projection_error_px`, which is off at `0`.
+    /// sighting. The default is the bench's, with `max_shift_px` at 3 px and
+    /// `max_projection_error_px` off at `0`; specs/core/bench/track-at-pixel.md
+    /// § "Parameters" says why.
     pub thresholds: Thresholds,
 }
 
@@ -422,11 +418,6 @@ impl Default for TrackAtPixelOptions {
             constellation: ConstellationOptions::default(),
             thresholds: Thresholds {
                 max_shift_px: 3.0,
-                // TODO: evaluate the cascade with the bench's projection error
-                // bar (`BENCH_MAX_PROJECTION_ERROR_PX`) on. It is off here
-                // because the harness tuned the cascade before the bar
-                // existed, and it would turn out sightings of a seed point
-                // that is still off before a fit moves it.
                 max_projection_error_px: 0.0,
                 ..Thresholds::default()
             },
