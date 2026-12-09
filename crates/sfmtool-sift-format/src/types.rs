@@ -84,8 +84,9 @@ pub enum SiftError {
     #[error("Shape mismatch: {0}")]
     ShapeMismatch(String),
 
-    /// Metadata a writer was handed that the format does not allow, such as
-    /// `feature_options` that is not a JSON object.
+    /// Metadata the format does not allow, handed to a writer or read from a
+    /// file, such as `feature_options` that is not a JSON object or that
+    /// carries no `image_to_gray`.
     #[error("Invalid metadata: {0}")]
     InvalidMetadata(String),
 

@@ -105,8 +105,7 @@ pub fn read_sift_partial(path: &Path, count: usize) -> Result<SiftData, SiftErro
 /// Read every feature of a `.sift` file, and nothing else.
 ///
 /// The three feature columns and the content hashes that identify the archive
-/// they came out of, with the thumbnail and the feature-tool metadata left
-/// compressed. That is what a consumer indexing a capture's descriptors reads:
+/// they came out of, with the thumbnail left compressed. That is what a consumer indexing a capture's descriptors reads:
 /// over a few thousand images the thumbnails alone are hundreds of megabytes to
 /// decompress and discard, and the columns come back flat, so the descriptors
 /// are one slice to copy out.
@@ -244,7 +243,7 @@ pub type SiftThumbnail = (SiftMetadata, SiftContentHash, Array3<u8>);
 /// Read only the thumbnail of a `.sift` file, with its metadata and stored
 /// content hashes.
 ///
-/// Decompresses the two JSON entries and the thumbnail and nothing else, so a
+/// Decompresses the three JSON entries and the thumbnail and nothing else, so a
 /// consumer that wants every image's picture (a viewer filling in the
 /// thumbnails a reconstruction does not carry) never touches the feature
 /// columns. The hashes are the ones the archive stores, which is what a caller
