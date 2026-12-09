@@ -22,13 +22,13 @@ images are already posed.
 This spec covers three things in `sfmtool-core`'s
 `geometry::reconstruction_growth` and `geometry::batch_resection`:
 
-- **The growth steps**, four public functions of the observation arrays and
-  the current points that a loop calls around its resections and bundle
-  adjustments: they count each image's observations of points that have a
-  position, gather one image's 2D-3D correspondences, score a pose against
-  correspondences and triangulate the points that have no estimate yet. With
-  them a caller can write its own loop with its own order, gates and
-  adjustment cadence (§ "Steps").
+- **The growth steps**, five public functions of the observation arrays and
+  the current points that a loop is written from: they count each image's
+  observations of points that have a position, gather one image's 2D-3D
+  correspondences, score a pose against correspondences, triangulate the
+  points that have no estimate yet, and run a bundle adjustment over a chosen
+  subset of the observations and score it. With them a caller can write its
+  own loop with its own order, gates and adjustment cadence (§ "Steps").
 - **`grow_reconstruction`**, one such loop, built from those steps: the caller
   supplies poses for a few images and a focal, and it grows the reconstruction
   image by image until no further image clears its acceptance gate
@@ -55,15 +55,19 @@ every step reads that form:
   passes the same arrays to every call.
 - **Poses** are world-to-camera in the canonical frame, `x_cam = R·X + t`.
 
-The four steps are in
+The first four steps are in
 [steps.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/steps.rs),
 re-exported from `sfmtool_core::geometry`, and bound in `sfmtool.geometry` by
 [reconstruction_growth.rs](../../../crates/sfmtool-py/src/geometry/reconstruction_growth.rs).
-The other calls a loop makes are specified elsewhere: `resect_pose`
-([absolute-pose.md](absolute-pose.md) § "Resect a pose"),
-`select_point_subset_of_tracks`, which chooses a bundle adjustment's
-observations ([point-subset.md](../reconstruction/point-subset.md)), and
-`bundle_adjust` ([bundle-adjustment.md](bundle-adjustment.md)).
+The fifth, `bundle_adjust_point_subset`, is § "The adjustment step" below. The
+other call a loop makes is `resect_pose`
+([absolute-pose.md](absolute-pose.md) § "Resect a pose"). The adjustment step
+is built on `select_point_subset_of_tracks`, which chooses a bundle
+adjustment's observations
+([point-subset.md](../reconstruction/point-subset.md)), and on the kernel
+`bundle_adjust` ([bundle-adjustment.md](bundle-adjustment.md)); a loop that
+needs what the step does not offer, such as point constraints or protected
+observations, calls those two itself.
 
 ```rust
 pub enum GrowthStepError {
@@ -239,20 +243,210 @@ unplaced points' observations in posed images gives the same rows bit for
 bit. `point_indexes` must be nondecreasing so that each point's observations
 are one run.
 
-**Errors and cost.** Each step checks its arrays before computing anything
-and returns a `GrowthStepError` naming the array whose length differs
-from the one it is parallel to, the first index that is not below its count,
+**Errors and cost.** Each of these four steps checks its arrays before
+computing anything and returns a `GrowthStepError` naming the array whose
+length differs from the one it is parallel to, the first index that is not below its count,
 the first point index that decreases, the reason a camera's rolling
 shutter cannot be applied, or the image count it will not allocate counts
-for; the bindings raise each as `ValueError`. A step is
+for; the bindings raise each as `ValueError`. Each of the four is
 one pass over the observations, a few milliseconds on a reconstruction of
-tens of thousands of observations, so none takes a `Progress`.
+tens of thousands of observations, so none of them takes a `Progress`; the
+adjustment step below does.
 
 `grow_reconstruction` and `resect_images_batch` run the same loops as these
 functions, through the unchecked functions beside them in `steps.rs`, on
 arrays they check once: `grow_reconstruction` keeps each image's observation
 rows and each observation's bearing from its start, and gathers and resects
 through those instead of scanning the arrays and converting the pixels again.
+
+### The adjustment step
+
+A loop's bundle adjustment is three operations run one after the other:
+choose which observations the adjustment is given, adjust, and measure how
+well the adjusted state fits. `bundle_adjust_point_subset`, in
+[point_subset_adjustment.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/point_subset_adjustment.rs),
+re-exported from `sfmtool_core::geometry` and bound in `sfmtool.geometry` by
+[point_subset_adjustment.rs](../../../crates/sfmtool-py/src/geometry/point_subset_adjustment.rs),
+is that composition on the arrays the other steps read. It chooses the
+observations as a point subset
+([point-subset.md](../reconstruction/point-subset.md)), runs the kernel
+([bundle-adjustment.md](bundle-adjustment.md)) over them, and counts the
+inliers against a denominator that stays the same from one adjustment to the
+next.
+
+```rust
+pub struct PointSubsetAdjustmentOptions<'a> {
+    pub release: CameraRelease,        // default HELD
+    pub free_points: FreePointPolicy,  // default CROSS
+    pub schedule: &'a [BaSchedule],    // default DEFAULT_SCHEDULE
+    pub max_iters: usize,              // default 60
+    pub min_track: usize,              // default 2
+    pub min_obs: usize,                // default 12
+    pub inlier_px: f64,                // default 3.0
+}
+
+pub struct PointSubsetAdjustment {
+    pub camera: CameraIntrinsics,
+    pub point_at_infinity: Vec<bool>,          // one per point
+    pub observation_in_adjustment: Vec<bool>,  // one per observation
+    pub residual_norms: Vec<f64>,              // one per observation
+    pub inlier_count: usize,
+    pub inlier_denominator: usize,
+    pub inlier_fraction: f64,
+    pub free_point_decision: Option<FreePointDecision>,
+}
+
+pub enum PointSubsetAdjustmentError {
+    Length { array: &'static str, len: usize, reference: &'static str, expected: usize },
+    Schedule(String),
+    InlierBound { inlier_px: f64 },
+    FocalNotReleasable { camera_model: &'static str },
+    DistortionNotReleasable { camera_model: &'static str },
+    PerImageRelease,
+    Selection(PointSubsetError),
+    Adjustment(BaInputError),
+    Cancelled,
+}
+
+pub fn bundle_adjust_point_subset(
+    camera: &CameraIntrinsics,
+    point_indexes: &[u32],               // nondecreasing over the candidates
+    image_indexes: &[u32],
+    uv: &[[f64; 2]],
+    candidates: Option<&[bool]>,         // one per observation; None is all
+    quaternions: &mut [UnitQuaternion<f64>],
+    translations: &mut [Vector3<f64>],
+    points: &mut [[f64; 3]],
+    point_at_infinity: Option<&[bool]>,
+    order: &PointOrder,
+    subset: &PointSubsetOptions,         // its `images`: the images to adjust
+    options: &PointSubsetAdjustmentOptions<'_>,
+    progress: &Progress<'_>,
+) -> Result<PointSubsetAdjustment, PointSubsetAdjustmentError>;
+```
+
+A fixed-focal adjustment of the posed images, over at most 3000 points and 250
+observations an image taken in the caller's rank, scored at 2 px:
+
+```rust
+let adjusted = bundle_adjust_point_subset(
+    &camera, &point_indexes, &image_indexes, &uv, None,
+    &mut quaternions, &mut translations, &mut points, Some(&at_infinity),
+    &PointOrder::Rank(rank),
+    &PointSubsetOptions {
+        max_points: Some(3000),
+        max_observations_per_image: Some(250),
+        min_observations_per_image: 0,
+        images: Some(posed.clone()),
+        ..PointSubsetOptions::default()
+    },
+    &PointSubsetAdjustmentOptions { inlier_px: 2.0, ..Default::default() },
+    &Progress::none(),
+)?;
+at_infinity = adjusted.point_at_infinity;
+triangulate_unplaced_points(
+    &camera, &point_indexes, &image_indexes, &uv,
+    &quaternions, &translations, &posed, &mut points, Some(&mut at_infinity),
+)?;
+```
+
+```python
+out = bundle_adjust_point_subset(
+    camera, point_indexes, image_indexes, uv, quaternions, translations, points,
+    max_points=3000, max_observations_per_image=250, min_observations_per_image=0,
+    order="rank", rank=rank, images=posed, inlier_px=2.0)
+quaternions, translations, points = out["quaternions_wxyz"], out["translations"], out["points"]
+```
+
+**Which observations the adjustment is given.** An observation is a
+**candidate** unless `candidates` leaves it out. The adjustment is given the
+point subset of the candidates whose point is placed, taken in `order` under
+`subset`: `select_point_subset_of_tracks` on those rows, with the point count
+`points.len()` and the image count `quaternions.len()`. The step takes the
+selection's own `PointOrder` and `PointSubsetOptions` rather than fields of
+its own, so every choice the selection offers (the caps, the per-image floor,
+the minimum track length, the images) is available and means what it means
+there. `subset.images` names the images to adjust, and a loop passes the posed
+ones, or a window of them; with `None` an image that has no pose yet is
+adjusted from whatever its pose row holds. Placement is applied by the step,
+not left to `candidates`, because every loop needs it: the kernel's first
+round trims every observation of a point with no estimate, so under a cap such
+an observation would take a place from one that constrains the poses.
+`candidates` is for a restriction that is
+the caller's own, such as the observations a loop has quarantined; an
+observation it leaves out is not read, so its indexes need not be valid. The
+spread order is refused (`PointSubsetError::SpreadWithoutPositions`), since
+an unplaced point has no position to spread by.
+
+**What moves.** The poses and the points are adjusted in place, as the kernel
+adjusts them and as `triangulate_unplaced_points` writes its rows: the
+function refines the poses of the images and the rows of the points the
+chosen observations name, and leaves every other pose as it is. Every other
+point row comes back as the kernel leaves a point it was given no observation
+of: unplaced once a second round has run, since each round after the first
+estimates every point again from the observations it was given, and as it
+went in after a one-round schedule or a first round that exits degenerate. A
+loop then calls `triangulate_unplaced_points`. The
+representation each point ends with comes back in the result rather than
+through a mutable mask, as the kernel returns it: with the default crossing
+the adjustment can store a point as a direction when the caller passed no
+mask, and a result field cannot be dropped the way a `None` argument would
+drop it. A flag is `false` for a row left unplaced, so the returned flags and
+`points` are in the form every step reads.
+
+**The camera.** `release` is the kernel's `CameraRelease`: held, the focal,
+the focal and the distortion (`k1` or the radial spline, whichever the model
+carries), the principal point. A release the camera's model cannot take is
+refused (`FocalNotReleasable`, `DistortionNotReleasable`) rather than held
+silently, as the reconstruction-level adjustment refuses it, so that
+`camera` in the result always holds what the caller asked to solve. A
+per-image release is refused (`PerImageRelease`): the steps read every image
+through one camera and hold no per-image adjustments to release.
+
+**The score.** `residual_norms` has one entry per observation: the kernel's
+residual norm at the adjusted state for an observation the adjustment was
+given, and `+∞` for any other. `inlier_count` is how many are strictly below
+`inlier_px`. `inlier_denominator` is how many observations the **reference
+selection** keeps: the same selection over every candidate, whether or not its
+point is placed, with a minimum track length of 1. It reads no point and no
+pose, so it is one number for a given set of candidates, images, order and
+caps, and `inlier_fraction = inlier_count / max(inlier_denominator, 1)`
+compares between adjustments of the same observations that start from
+different focals or different triangulations. A fraction over the
+observations the adjustment was given would not: a focal that triangulates
+fewer points would be scored over fewer observations and could score higher
+for it. The minimum track length is 1 in the reference selection so that a
+point seen by one of the images counts as an observation the state failed to
+explain. The reference selection and the adjustment's are separate walks
+under the caps, so the count is not a bound on the adjusted observations in
+every case; the fraction is a score, not a proportion of a fixed population.
+
+**`min_track` and `min_obs`** are the kernel's own, passed through: the trim
+survivors a point needs within a round, and the floor below which a round
+exits degenerate. They are options, with the kernel binding's defaults,
+because the selection's `min_track_length` is a different quantity (the
+observations a point is selected with, before any trim).
+
+**Errors, cancellation and cost.** Every refusal is returned before anything
+moves. The step checks the lengths that are its own (`image_indexes`, `uv`
+and `candidates` against `point_indexes`; `translations` against
+`quaternions`; `point_at_infinity` against `points`), the schedule
+(`reconstruction::bundle_adjust::check_schedule`, with its words), the inlier
+bound and the release. The selection checks the candidates' indexes and
+order, the rank, the image flags and the caps, and its error comes back as
+`Selection`, with a row it names numbered in the caller's arrays; the kernel
+checks the camera, and its error comes back as `Adjustment`. The step takes a
+`&Progress` because a bundle adjustment runs for seconds on a large
+reconstruction. It reports `Select reference observations`, `Select
+observations` and `Adjust poses and points`, with the selection's phases and
+the kernel's rounds under them, and a cancelled `Progress` returns
+`Cancelled`; when the kernel was the one stopped, the poses and points are the
+state it had reached. The bindings raise `InterruptedError` for that and
+`ValueError` for every refusal. The two selections are linear in the
+observations, so the cost is the kernel's.
+
+`grow_reconstruction`'s growth adjustments and its finishing adjustment are
+this step (§ "Bounded adjustments", § "Finishing").
 
 ## Batch registration
 
@@ -340,8 +534,9 @@ Its last argument is a `&Progress`
 images` phase, with a count of posed images in the unit `image` that starts at
 the seed count and a note of how many images were registered; under it a
 `Growth adjustment` phase for each bundle adjustment; and then a `Finishing
-adjustment` phase. Each adjustment is passed its phase, so the kernel's
-rounds and iterations are reported under it. The registration takes the
+adjustment` phase. Each adjustment is passed its phase, so the adjustment
+step's three phases, and under them the selection's phases and the kernel's
+rounds and iterations, are reported under it. The registration takes the
 first 0.9 of the fraction, by posed images over all images, and the finishing
 adjustment the rest. A cancelled `Progress` stops the call with
 `GrowError::Cancelled`: it is checked before each candidate, and the
@@ -383,8 +578,12 @@ correspondences gathered after the adjustment.
 
 ### Bounded adjustments
 
-A growth adjustment runs every few accepted images (staged robust
-schedule, fixed focal). Its camera set is bounded:
+A growth adjustment runs every few accepted images. It is the adjustment step
+(§ "The adjustment step") with the camera held and a two-round schedule,
+over the observations the adjustment-set mask keeps (its `candidates`) in the
+cameras below (its `images`), with no cap and a minimum track length of 1, so
+that the point subset is every such observation of a placed cluster. Its
+camera set is bounded:
 
 - **Frontier:** the `ba_window` most-recently-posed cameras (registration
   order, force-rejected images removed). Refines where growth is
@@ -440,7 +639,8 @@ posed camera.
 
 ### Finishing
 
-A final adjustment releases the focal on a covisibility-spread subset of
+A final adjustment, the same step with the focal released where the camera's
+model admits it and the default schedule, runs on a covisibility-spread subset of
 the posed cameras (capped at 120; the focal is a single global parameter,
 so a spread subset conditions it) — at or below that many posed cameras,
 and wherever the covisibility is unavailable, the subset is every posed
@@ -461,10 +661,12 @@ returns per-image poses, inlier fractions, and the accepted mask.
 
 `grow_reconstruction` and the steps live in
 [reconstruction_growth.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs)
-and the `steps.rs` under it, and `resect_images_batch` in
+and the `steps.rs` and `point_subset_adjustment.rs` under it, and `resect_images_batch` in
 [batch_resection.rs](../../../crates/sfmtool-core/src/geometry/batch_resection.rs),
 bound by
-[reconstruction_growth.rs](../../../crates/sfmtool-py/src/geometry/reconstruction_growth.rs).
+[reconstruction_growth.rs](../../../crates/sfmtool-py/src/geometry/reconstruction_growth.rs)
+and
+[point_subset_adjustment.rs](../../../crates/sfmtool-py/src/geometry/point_subset_adjustment.rs).
 They build on absolute-pose estimation and refinement
 ([absolute-pose.md](absolute-pose.md)), batch triangulation
 ([batch-triangulation-api.md](../reconstruction/batch-triangulation-api.md)),
@@ -485,7 +687,19 @@ and `points`), `pose_inlier_fraction(camera, quaternion_wxyz, translation,
 uv, points, threshold_px)`, `triangulate_unplaced_points(camera,
 point_indexes, image_indexes, uv, quaternions_wxyz, translations, posed,
 points, *, point_at_infinity=None)` (a dict of `points`,
-`point_at_infinity` and `placed`; it returns copies and changes no argument)
+`point_at_infinity` and `placed`; it returns copies and changes no argument),
+`bundle_adjust_point_subset(camera, point_indexes, image_indexes, uv,
+quaternions_wxyz, translations, points, *, point_at_infinity=None,
+candidates=None, max_points=None, max_observations_per_image=None,
+min_observations_per_image=20, min_track_length=2, order="random", seed=0,
+rank=None, images=None, opt_f=False, opt_distortion=False, opt_pp=False,
+free_points_cross=True, schedule=None, max_iters=60, min_track=2, min_obs=12,
+inlier_px=3.0, progress=None)` (a dict of `camera`, `quaternions_wxyz`,
+`translations`, `points`, `point_at_infinity`, `observation_in_adjustment`,
+`residual_norms`, `inlier_count`, `inlier_denominator`, `inlier_fraction` and
+`free_point_decision`; it returns new arrays and changes no argument; its
+selection keywords are `select_point_subset_of_tracks`'s and its release
+keywords `SfmrReconstruction.bundle_adjust`'s)
 and
 `resect_images_batch(cluster_indexes, image_indexes, positions_xy,
 camera, points, image_list, *, posed_quaternions_wxyz=None,
@@ -501,7 +715,9 @@ reads every finite `points` row as a position, so a caller passing growth's
 image's quaternion as given and refuses one whose norm is not 1 within
 `1e-9`, as `triangulate_points` does, so that it reproduces that operation's
 rows bit for bit; the quaternion of an image that is not posed is not read
-and can hold anything.
+and can hold anything. `bundle_adjust_point_subset` normalises every
+quaternion, as `bundle_adjust` does, so that the two bindings solve from the
+same bits.
 
 ## Testing requirements
 
@@ -522,6 +738,32 @@ and can hold anything.
   is infinite is unplaced; an `image_count` above the cap raises
   `ValueError`; and a loop written on the bindings registers the same images in the
   same order with the same poses and points as the loop written on NumPy.
+- The adjustment step, in Rust, on a synthetic scene of six cameras, 60
+  positions and six directions: its poses, points and residual norms equal,
+  bit for bit, the point subset of the placed candidates followed by the
+  kernel on those rows, with caps that bind, an image left out, unplaced
+  points and observations that are not candidates; the denominator is the
+  reference selection's count, is the same with other points unplaced and
+  smaller with candidates left out; an observation whose residual norm equals
+  the inlier bound is not an inlier; a held camera comes back as it went in
+  and a released focal that starts 5% off ends within 1% of the true one; a
+  direction stays a unit direction with its flag, a point the adjustment was
+  not given comes back unplaced with no flag, and with the crossing on the
+  result carries the storage decision; each `PointSubsetAdjustmentError`,
+  with nothing moved and a row named in the caller's numbering; the three
+  phases, and `Cancelled` for a `Progress` cancelled before the call, at the
+  second selection and at the adjustment.
+- The adjustment step's binding equals, bit for bit, the three calls a
+  Python solver makes in its place (`select_point_subset_of_tracks` over the
+  placed rows, `bundle_adjust` with one camera on the rows it keeps, and the
+  count of residuals under 2 px over the rows a second selection with
+  `min_track_length=1` keeps), on the seoul bull and Kerry Park ground
+  truths, at a fixed focal with two schedules, with the focal released, with
+  the focal and the spline released, with candidates left out and with
+  directions handed in, under caps that bind and caps that do not, and with
+  the inlier bound set to one observation's residual norm. Both
+  sides run the same kernel in one process, so they are compared for equal
+  bits.
 - `grow_reconstruction` reports the phases and the count above, gives the
   same bits with and without a `Progress`, and returns `GrowError::Cancelled`
   for a `Progress` cancelled before the call, at a growth adjustment or at
