@@ -637,6 +637,8 @@ Still-open findings of the 2026-10-08 report. A finding whose units were not rea
   - Move the constraints to `bundle_adjust/constraints.rs`.
 - Effort: medium. Risk: medium; the numerical fixtures must hold.
 
+> _Status (2026-12-09): **Not done** — the kernel's signature is unchanged and there is no `BaOptions`. The two `reconstruction_growth.rs` call sites named above are now one, in `reconstruction_growth/point_subset_adjustment.rs`: `bundle_adjust_point_subset` takes its settings as a `PointSubsetAdjustmentOptions` and passes them to the kernel positionally, four `false` in a row among them. The production callers are that one, `rotation_init.rs` and `reconstruction/bundle_adjust.rs`, branch `bundle-adjust-point-subset`._
+
 **Share the cluster pair tables between the focal vote and rotation initialisation** (carried, last read 2026-10-08)
 - Location: `geometry/focal_vote.rs:465-520,1025-1080` and `geometry/rotation_init.rs:132-230`.
 - Problem: `PairAccum`, `ImageClusters`, `pair_correspondences` and `build_pair_tables` are still defined in both files. Both `ImageClusters` aliases are now the same type, `Vec<Vec<(u32, [f64; 2])>>`, so the input-shape difference the 2026-10-08 read gave (f32 against f64 positions) no longer holds at that type. `rotation_init` still imports `ortho_cost` from `focal_vote`. No `cluster_pairs.rs` exists.

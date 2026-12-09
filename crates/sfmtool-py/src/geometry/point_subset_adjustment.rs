@@ -43,9 +43,11 @@ fn adjustment_err(e: PointSubsetAdjustmentError) -> PyErr {
 /// (``sfmtool.reconstruction.select_point_subset_of_tracks``) of the
 /// candidate observations whose point is placed: a ``points`` row whose first
 /// coordinate is finite. It refines the poses of the images and the rows of
-/// the points those observations name. Every other pose comes back as it was,
-/// and every other point row comes back unplaced (NaN), for
-/// ``triangulate_unplaced_points`` to fill.
+/// the points those observations name. Every other pose comes back as it was.
+/// Every other point row comes back unplaced (NaN) once a second round of
+/// the schedule has run, for ``triangulate_unplaced_points`` to fill, and as
+/// it went in after a one-round schedule or a first round that exits
+/// degenerate.
 ///
 /// The inlier fraction is the count of adjusted observations whose residual
 /// norm is below ``inlier_px``, over ``inlier_denominator``: how many
