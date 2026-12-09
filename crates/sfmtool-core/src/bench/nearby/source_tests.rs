@@ -9,7 +9,8 @@
 //! plane seen by four cameras, with clusters, keypoints and descriptors placed
 //! at the point's exact projections.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use nalgebra::{Point3, Vector3};
 
@@ -26,7 +27,7 @@ use crate::features::kdforest::{
     FeatureGeometry, FeatureOrigin, ImageKeypoints, KdForestParams, KdForestU8, KdfOpenOptions,
     KdfSiftSources, KdfWorkspaceContents, KdfWorkspaceMetadata, KdfWriteOptions, LazyKdForestU8,
 };
-use crate::progress::Progress;
+use crate::progress::{Event, Progress};
 use crate::reconstruction::data::SfmrReconstruction;
 use crate::reconstruction::edited::EditedReconstruction;
 
@@ -63,8 +64,15 @@ fn the_points_observed_near_the_pixel_are_found_nearest_first() {
     let edited = held_out(fixture_points(&scene, &grid()));
     let views = scene.views();
     let pixel = held_out_pixel(&scene);
-    let found = nearby_points(&edited, &views, 0, pixel, &PointsOptions::default())
-        .expect("the query is valid");
+    let found = nearby_points(
+        &edited,
+        &views,
+        0,
+        pixel,
+        &PointsOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the query is valid");
 
     // The grid is 12 px apart in image 0: the eight around the held-out point
     // are within 40 px, and the cap keeps eight.
@@ -107,14 +115,15 @@ fn the_points_observed_near_the_pixel_are_found_nearest_first() {
         radius_px: 13.0,
         ..PointsOptions::default()
     };
-    let four = nearby_points(&edited, &views, 0, pixel, &options).expect("valid");
+    let four =
+        nearby_points(&edited, &views, 0, pixel, &options, &Progress::none()).expect("valid");
     assert_eq!(four.len(), 4);
     let options = PointsOptions {
         max_points: 2,
         ..PointsOptions::default()
     };
     assert_eq!(
-        nearby_points(&edited, &views, 0, pixel, &options)
+        nearby_points(&edited, &views, 0, pixel, &options, &Progress::none())
             .expect("valid")
             .len(),
         2
@@ -141,7 +150,8 @@ fn a_point_one_photograph_puts_elsewhere_is_left_out() {
         radius_px: 13.0,
         ..PointsOptions::default()
     };
-    let found = nearby_points(&edited, &views, 0, pixel, &options).expect("valid");
+    let found =
+        nearby_points(&edited, &views, 0, pixel, &options, &Progress::none()).expect("valid");
     assert_eq!(found.len(), 3);
     assert!(found.iter().all(|c| c.point != Some(moved)));
 
@@ -150,7 +160,8 @@ fn a_point_one_photograph_puts_elsewhere_is_left_out() {
         max_reproj_px: 4.0,
         ..options
     };
-    let found = nearby_points(&edited, &views, 0, pixel, &options).expect("valid");
+    let found =
+        nearby_points(&edited, &views, 0, pixel, &options, &Progress::none()).expect("valid");
     let back = found
         .iter()
         .find(|c| c.point == Some(moved))
@@ -167,7 +178,15 @@ fn points_with_too_few_observations_are_left_out() {
         min_views: 4,
         ..PointsOptions::default()
     };
-    let found = nearby_points(&edited, &views, 0, held_out_pixel(&scene), &options).expect("valid");
+    let found = nearby_points(
+        &edited,
+        &views,
+        0,
+        held_out_pixel(&scene),
+        &options,
+        &Progress::none(),
+    )
+    .expect("valid");
     assert!(found.is_empty());
 }
 
@@ -191,8 +210,15 @@ fn a_point_at_infinity_is_found_as_a_bearing() {
     let edited = EditedReconstruction::new(Arc::new(recon));
     let views = scene.views();
     let pixel = scene.project_homogeneous(0, direction, 0.0);
-    let found = nearby_points(&edited, &views, 0, pixel, &PointsOptions::default())
-        .expect("the query is valid");
+    let found = nearby_points(
+        &edited,
+        &views,
+        0,
+        pixel,
+        &PointsOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the query is valid");
 
     // Projected as a direction, it meets every observation, so it is kept,
     // as a bearing.
@@ -216,15 +242,36 @@ fn a_source_refuses_a_query_that_names_no_place() {
     let views = scene.views();
     let options = PointsOptions::default();
     assert!(matches!(
-        nearby_points(&edited, &views, 7, [10.0, 10.0], &options),
+        nearby_points(
+            &edited,
+            &views,
+            7,
+            [10.0, 10.0],
+            &options,
+            &Progress::none()
+        ),
         Err(NearbySourceError::NoSuchImage { image: 7, .. })
     ));
     assert!(matches!(
-        nearby_points(&edited, &views, 0, [-1.0, 10.0], &options),
+        nearby_points(
+            &edited,
+            &views,
+            0,
+            [-1.0, 10.0],
+            &options,
+            &Progress::none()
+        ),
         Err(NearbySourceError::PixelOffImage { .. })
     ));
     assert!(matches!(
-        nearby_points(&edited, &views[..2], 0, [10.0, 10.0], &options),
+        nearby_points(
+            &edited,
+            &views[..2],
+            0,
+            [10.0, 10.0],
+            &options,
+            &Progress::none()
+        ),
         Err(NearbySourceError::InputMismatch { input: "views", .. })
     ));
 }
@@ -285,6 +332,7 @@ fn a_cluster_with_a_bad_member_keeps_the_good_ones() {
         0,
         pixel,
         &ClusterTracksOptions::default(),
+        &Progress::none(),
     )
     .expect("valid");
     assert_eq!(found.len(), 1);
@@ -306,7 +354,8 @@ fn a_cluster_with_a_bad_member_keeps_the_good_ones() {
         max_reproj_px: 20.0,
         ..ClusterTracksOptions::default()
     };
-    let found = nearby_cluster_tracks(&views, &clusters, 0, pixel, &options).expect("valid");
+    let found = nearby_cluster_tracks(&views, &clusters, 0, pixel, &options, &Progress::none())
+        .expect("valid");
     assert_eq!(found[0].n_views(), 4);
 }
 
@@ -327,6 +376,7 @@ fn a_cluster_whose_worst_member_is_the_queried_one_gives_nothing() {
         0,
         pixel,
         &ClusterTracksOptions::default(),
+        &Progress::none(),
     )
     .expect("valid");
     assert!(found.is_empty());
@@ -358,7 +408,8 @@ fn the_member_policy_decides_which_members_are_used() {
             members,
             ..ClusterTracksOptions::default()
         };
-        let found = nearby_cluster_tracks(&views, &clusters, 0, pixel, &options).expect("valid");
+        let found = nearby_cluster_tracks(&views, &clusters, 0, pixel, &options, &Progress::none())
+            .expect("valid");
         found[0].sightings.iter().map(|s| s.0).collect()
     };
     // Any member: the kept one in image 1 is preferred to the rejected one,
@@ -377,9 +428,11 @@ fn the_member_policy_decides_which_members_are_used() {
         members: ClusterMembers::Kept,
         ..ClusterTracksOptions::default()
     };
-    assert!(nearby_cluster_tracks(&views, &clusters, 0, pixel, &options)
-        .expect("valid")
-        .is_empty());
+    assert!(
+        nearby_cluster_tracks(&views, &clusters, 0, pixel, &options, &Progress::none())
+            .expect("valid")
+            .is_empty()
+    );
 }
 
 #[test]
@@ -492,7 +545,8 @@ fn guided_images(scene: &Scene, f: &Features, options: &GuidedOptions) -> Vec<u3
         rays: &rays,
     };
     let pixel = scene.project(0, ON_PLANE);
-    let found = guided_matches(&views, &source, 0, pixel, options).expect("valid");
+    let found =
+        guided_matches(&views, &source, 0, pixel, options, &Progress::none()).expect("valid");
     let c = found
         .iter()
         .find(|c| c.id == Some(0))
@@ -571,7 +625,14 @@ fn guided_matching_refuses_descriptors_that_do_not_match_the_keypoints() {
     };
     let pixel = scene.project(0, ON_PLANE);
     assert!(matches!(
-        guided_matches(&views, &source, 0, pixel, &GuidedOptions::default()),
+        guided_matches(
+            &views,
+            &source,
+            0,
+            pixel,
+            &GuidedOptions::default(),
+            &Progress::none()
+        ),
         Err(NearbySourceError::RowMismatch { image: 2, .. })
     ));
 }
@@ -682,6 +743,7 @@ fn the_constellation_carries_the_pixel_into_every_image_it_matches() {
         0,
         pixel,
         &ConstellationSeedOptions::default(),
+        &Progress::none(),
     )
     .expect("valid");
 
@@ -713,7 +775,16 @@ fn the_constellation_carries_the_pixel_into_every_image_it_matches() {
         lateral_radius_px: 30.0,
         ..ConstellationSeedOptions::default()
     };
-    let found = constellation_seeds(&edited, &views, &index, 0, pixel, &options).expect("valid");
+    let found = constellation_seeds(
+        &edited,
+        &views,
+        &index,
+        0,
+        pixel,
+        &options,
+        &Progress::none(),
+    )
+    .expect("valid");
     assert_eq!(found.len(), 3);
     for c in &found[1..] {
         let row = c.id.expect("a keypoint's query names its row") as usize;
@@ -728,11 +799,17 @@ fn the_constellation_carries_the_pixel_into_every_image_it_matches() {
         min_inliers: 40,
         ..ConstellationSeedOptions::default()
     };
-    assert!(
-        constellation_seeds(&edited, &views, &index, 0, pixel, &options)
-            .expect("valid")
-            .is_empty()
-    );
+    assert!(constellation_seeds(
+        &edited,
+        &views,
+        &index,
+        0,
+        pixel,
+        &options,
+        &Progress::none()
+    )
+    .expect("valid")
+    .is_empty());
 }
 
 #[test]
@@ -753,7 +830,15 @@ fn a_constellation_query_that_cannot_be_made_is_refused() {
         ..ConstellationSeedOptions::default()
     };
     assert_eq!(
-        constellation_seeds(&edited, &views, &index, 0, [1.0, 1.0], &options),
+        constellation_seeds(
+            &edited,
+            &views,
+            &index,
+            0,
+            [1.0, 1.0],
+            &options,
+            &Progress::none()
+        ),
         Ok(Vec::new())
     );
 
@@ -763,7 +848,15 @@ fn a_constellation_query_that_cannot_be_made_is_refused() {
         ..ConstellationSeedOptions::default()
     };
     assert!(matches!(
-        constellation_seeds(&edited, &views, &index, 0, pixel, &options),
+        constellation_seeds(
+            &edited,
+            &views,
+            &index,
+            0,
+            pixel,
+            &options,
+            &Progress::none()
+        ),
         Err(NearbySourceError::ConstellationQuery(_))
     ));
 
@@ -782,7 +875,8 @@ fn a_constellation_query_that_cannot_be_made_is_refused() {
             &index,
             0,
             pixel,
-            &ConstellationSeedOptions::default()
+            &ConstellationSeedOptions::default(),
+            &Progress::none()
         ),
         Err(NearbySourceError::ConstellationQuery(_))
     ));
@@ -810,6 +904,7 @@ fn a_forest_over_more_images_than_the_reconstruction_is_refused() {
         0,
         pixel,
         &ConstellationSeedOptions::default(),
+        &Progress::none(),
     );
     assert!(matches!(
         found,
@@ -910,4 +1005,210 @@ fn building_the_track_at_a_pixel_refuses_a_forest_over_more_images() {
             image_count: 3,
         })
     ));
+}
+
+// ---- Cancellation ------------------------------------------------------------
+
+/// The guided source's inputs over `f`'s keypoints and descriptors.
+fn guided_parts(f: &Features, images: usize) -> (Vec<ImageDescriptors>, KeypointRays) {
+    let descriptors = f
+        .descriptors
+        .iter()
+        .map(|d| ImageDescriptors::new(d.clone()).expect("whole rows"))
+        .collect();
+    (descriptors, KeypointRays::new(images))
+}
+
+#[test]
+fn a_cancelled_progress_stops_every_source() {
+    let stop = AtomicBool::new(true);
+    let cancelled = Progress::none().cancelled_by(&stop);
+
+    let scene = Scene::new();
+    let edited = held_out(fixture_points(&scene, &grid()));
+    let views = scene.views();
+    let pixel = held_out_pixel(&scene);
+    let options = PointsOptions::default();
+    assert!(matches!(
+        nearby_points(&edited, &views, 0, pixel, &options, &cancelled),
+        Err(NearbySourceError::Cancelled)
+    ));
+
+    let scene = Scene::from_centers(&FOUR, PLANE_Z);
+    let views = scene.views();
+    let pixel = scene.project(0, ON_PLANE);
+    let clusters = clusters_of(&[vec![
+        member(&scene, 1, ON_PLANE, 0.0, STATUS_REFERENCE),
+        member(&scene, 0, ON_PLANE, 0.0, STATUS_KEPT),
+        member(&scene, 2, ON_PLANE, 0.0, STATUS_KEPT),
+    ]]);
+    let options = ClusterTracksOptions::default();
+    assert!(matches!(
+        nearby_cluster_tracks(&views, &clusters, 0, pixel, &options, &cancelled),
+        Err(NearbySourceError::Cancelled)
+    ));
+
+    let f = features(&scene);
+    let (descriptors, rays) = guided_parts(&f, views.len());
+    let source = GuidedSource {
+        keypoints: &f.keypoints,
+        descriptors: &descriptors,
+        rays: &rays,
+    };
+    let options = GuidedOptions::default();
+    assert!(matches!(
+        guided_matches(&views, &source, 0, pixel, &options, &cancelled),
+        Err(NearbySourceError::Cancelled)
+    ));
+
+    let edited = scene_edited(&scene, ON_PLANE);
+    let (_dir, forest, keypoints) = constellation_index(&scene);
+    let index = SiftIndexSource {
+        forest: &forest,
+        keypoints: &keypoints,
+    };
+    let options = ConstellationSeedOptions::default();
+    assert!(matches!(
+        constellation_seeds(&edited, &views, &index, 0, pixel, &options, &cancelled),
+        Err(NearbySourceError::Cancelled)
+    ));
+}
+
+#[test]
+fn guided_matching_counts_the_images_and_stops_between_them() {
+    let scene = Scene::from_centers(&FOUR, PLANE_Z);
+    let views = scene.views();
+    let pixel = scene.project(0, ON_PLANE);
+    let f = features(&scene);
+    let (descriptors, rays) = guided_parts(&f, views.len());
+    let source = GuidedSource {
+        keypoints: &f.keypoints,
+        descriptors: &descriptors,
+        rays: &rays,
+    };
+    let options = GuidedOptions::default();
+
+    // Left to run, it counts the three other images, ending at three of three.
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, total, unit } = event {
+            counts.lock().unwrap().push((done, total, unit.to_string()));
+        }
+    };
+    guided_matches(&views, &source, 0, pixel, &options, &Progress::to(&sink)).expect("valid");
+    let counts = counts.into_inner().unwrap();
+    assert_eq!(counts.len(), 4);
+    assert_eq!(counts.last(), Some(&(3, Some(3), "image".to_string())));
+
+    // Asked to stop at the first count: no other image is matched.
+    let stop = AtomicBool::new(false);
+    let counted = AtomicU64::new(0);
+    let sink = |event: Event<'_>| {
+        if let Event::Count { .. } = event {
+            counted.fetch_add(1, Ordering::Relaxed);
+            stop.store(true, Ordering::Relaxed);
+        }
+    };
+    let found = guided_matches(
+        &views,
+        &source,
+        0,
+        pixel,
+        &options,
+        &Progress::to(&sink).cancelled_by(&stop),
+    );
+    assert!(matches!(found, Err(NearbySourceError::Cancelled)));
+    assert_eq!(counted.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn the_constellation_query_runs_under_the_callers_progress() {
+    let scene = Scene::from_centers(&FOUR, PLANE_Z);
+    let views = scene.views();
+    let edited = scene_edited(&scene, ON_PLANE);
+    let (_dir, forest, keypoints) = constellation_index(&scene);
+    let index = SiftIndexSource {
+        forest: &forest,
+        keypoints: &keypoints,
+    };
+    let pixel = scene.project(0, ON_PLANE);
+    // Asked to stop as the index query opens its phase: the search stops
+    // before it grows the seed, so the source gives no candidate.
+    let stop = AtomicBool::new(false);
+    let sink = |event: Event<'_>| {
+        if let Event::Enter {
+            phase: "query index",
+            ..
+        } = event
+        {
+            stop.store(true, Ordering::Relaxed);
+        }
+    };
+    let found = constellation_seeds(
+        &edited,
+        &views,
+        &index,
+        0,
+        pixel,
+        &ConstellationSeedOptions::default(),
+        &Progress::to(&sink).cancelled_by(&stop),
+    );
+    assert!(matches!(found, Err(NearbySourceError::Cancelled)));
+}
+
+#[test]
+fn finding_the_nearby_tracks_runs_each_source_under_its_phase() {
+    let scene = Scene::from_centers(&FOUR, PLANE_Z);
+    let views = scene.views();
+    let edited = scene_edited(&scene, ON_PLANE);
+    let pixel = scene.project(0, ON_PLANE);
+    let f = features(&scene);
+    let (descriptors, rays) = guided_parts(&f, views.len());
+    let sources = NearbyTrackSources {
+        guided: Some(GuidedSource {
+            keypoints: &f.keypoints,
+            descriptors: &descriptors,
+            rays: &rays,
+        }),
+        ..NearbyTrackSources::default()
+    };
+    let options = NearbyTrackOptions {
+        sources: vec![NearbySource::Guided],
+        far_field_when: FarFieldWhen::Never,
+        ..NearbyTrackOptions::default()
+    };
+    // Asked to stop at guided matching's first count, which it reports inside
+    // the `guided` phase the search opened for it.
+    let stop = AtomicBool::new(false);
+    let counted_in = Mutex::new(Vec::new());
+    let open = Mutex::new(Vec::<String>::new());
+    let sink = |event: Event<'_>| match event {
+        Event::Enter { phase, .. } => open.lock().unwrap().push(phase.to_string()),
+        Event::Leave { .. } => {
+            open.lock().unwrap().pop();
+        }
+        Event::Count { .. } => {
+            counted_in
+                .lock()
+                .unwrap()
+                .push(open.lock().unwrap().clone());
+            stop.store(true, Ordering::Relaxed);
+        }
+        _ => {}
+    };
+    let found = find_nearby_tracks(
+        &edited,
+        &views,
+        &crate::camera::sampler::RegionPool::for_kernel_call(),
+        &sources,
+        0,
+        pixel,
+        &options,
+        &Progress::to(&sink).cancelled_by(&stop),
+    );
+    assert!(matches!(found, Err(NearbyTracksError::Cancelled)));
+    assert_eq!(
+        counted_in.into_inner().unwrap(),
+        vec![vec!["guided".to_string()]]
+    );
 }

@@ -18,6 +18,7 @@ import pytest
 
 from sfmtool import bench
 from sfmtool.patches import ImagePyramidSet
+from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import EditedReconstruction
 
 from .test_bench_rust_bindings import (  # noqa: F401 (fixtures)
@@ -244,3 +245,31 @@ def test_a_source_without_its_input_finds_nothing(embedded, pyramids, query):  #
     assert bench.nearby_cluster_tracks(edited, pyramids, empty, image, pixel) == []
     assert bench.guided_matches(edited, pyramids, empty, image, pixel) == []
     assert bench.constellation_seeds(edited, pyramids, empty, image, pixel) == []
+
+
+def test_each_source_runs_under_the_callers_progress(pyramids, query, sources):
+    edited, image, pixel = query
+    events = []
+    bench.guided_matches(
+        edited,
+        pyramids,
+        sources,
+        image,
+        pixel,
+        progress=Progress(on_event=events.append),
+    )
+    counted = [e for e in events if isinstance(e, Event.Count)]
+    assert [e.unit for e in counted] == ["image"] * edited.image_count
+    assert counted[-1].done == counted[-1].total == edited.image_count - 1
+
+    stopped = Progress()
+    stopped.cancel()
+    with pytest.raises(InterruptedError):
+        bench.nearby_points(edited, pyramids, image, pixel, progress=stopped)
+    for source in (
+        bench.nearby_cluster_tracks,
+        bench.guided_matches,
+        bench.constellation_seeds,
+    ):
+        with pytest.raises(InterruptedError):
+            source(edited, pyramids, sources, image, pixel, progress=stopped)

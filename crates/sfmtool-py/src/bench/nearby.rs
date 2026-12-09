@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 
 use numpy::{PyReadonlyArray2, PyReadonlyArray3};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 use rayon::prelude::*;
@@ -24,13 +24,14 @@ use sfmtool_core::bench::{
     nearby_cluster_tracks as core_nearby_cluster_tracks, nearby_points as core_nearby_points,
     ClusterMembers, ClusterTracksOptions, ConstellationAt, ConstellationSeedOptions, GuidedOptions,
     GuidedSource, ImageDescriptors, KeypointRays, MatchesClusters, NearbyCandidate, NearbySource,
-    PointsOptions, SiftIndexSource,
+    NearbySourceError, PointsOptions, SiftIndexSource,
 };
 use sfmtool_core::features::kdforest::ImageKeypoints;
 
 use super::{read_keypoints, views_of};
 use crate::fileio::matches_file::PyMatchesFile;
 use crate::patches::views::{resolve_pyramids, PosedViews, PyramidSet};
+use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::PyEditedReconstruction;
 use crate::spatial::kdf::PyLazyKdForest;
 
@@ -373,6 +374,15 @@ fn candidate_list(py: Python<'_>, found: &[NearbyCandidate]) -> PyResult<Py<PyLi
     Ok(out.unbind())
 }
 
+/// A matching source's refusal as Python raises it: a cancelled query is an
+/// `InterruptedError`, any other refusal a `ValueError`.
+fn source_err(e: NearbySourceError) -> PyErr {
+    match e {
+        NearbySourceError::Cancelled => PyInterruptedError::new_err(e.to_string()),
+        other => PyValueError::new_err(other.to_string()),
+    }
+}
+
 /// The reconstruction's points observed near ``pixel`` in ``image``, nearest
 /// first, as candidate tracks.
 ///
@@ -391,6 +401,10 @@ fn candidate_list(py: Python<'_>, found: &[NearbyCandidate]) -> PyResult<Py<PyLi
 ///     options: Overrides keyed by the field of the Rust ``PointsOptions``:
 ///         ``radius_px`` (40), ``max_points`` (8), ``min_views`` (2) and
 ///         ``max_reproj_px`` (2). An unknown key is an error.
+///     progress: A :class:`sfmtool.progress.Progress` to cancel the query
+///         by, checked before each point near the pixel is vetted. Ctrl+C,
+///         or an exception ``on_event`` raises, stops it and is raised from
+///         the call.
 ///
 /// Returns:
 ///     A list of dicts with the harness's anchor keys: ``source``
@@ -403,8 +417,9 @@ fn candidate_list(py: Python<'_>, found: &[NearbyCandidate]) -> PyResult<Py<PyLi
 /// Raises:
 ///     ValueError: the image or pixel names no place, or an input does not
 ///         match the reconstruction.
+///     InterruptedError: when ``progress`` was cancelled.
 #[pyfunction]
-#[pyo3(signature = (edited, images, image, pixel, *, options = None))]
+#[pyo3(signature = (edited, images, image, pixel, *, options = None, progress = None))]
 pub(super) fn nearby_points(
     py: Python<'_>,
     edited: &PyEditedReconstruction,
@@ -412,13 +427,15 @@ pub(super) fn nearby_points(
     image: u32,
     pixel: [f64; 2],
     options: Option<&Bound<'_, PyDict>>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<Py<PyList>> {
     let options = with_overrides(PointsOptions::default(), options, set_points_option)?;
     let (posed, pyramids) = posed_views(edited, images)?;
     let views = views_of(&posed, &pyramids);
-    let found = py
-        .detach(|| core_nearby_points(&edited.inner, &views, image, pixel, &options))
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let found = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_nearby_points(&edited.inner, &views, image, pixel, &options, progress)
+    })?
+    .map_err(source_err)?;
     candidate_list(py, &found)
 }
 
@@ -443,12 +460,21 @@ pub(super) fn nearby_points(
 ///         ``ClusterTracksOptions``: ``radius_px`` (48), ``max_clusters``
 ///         (16), ``max_reproj_px`` (2) and ``members`` (``"any"`` or
 ///         ``"kept"``). An unknown key is an error.
+///     progress: A :class:`sfmtool.progress.Progress` to cancel the query
+///         by, checked before each cluster is tried. Ctrl+C, or an exception
+///         ``on_event`` raises, stops it and is raised from the call.
 ///
 /// Returns:
 ///     A list of the harness's anchor dicts, as :func:`nearby_points` returns
 ///     them, with ``source`` ``"clusters"`` and ``id`` the cluster.
+///
+/// Raises:
+///     ValueError: the image or pixel names no place, an input does not
+///         match the reconstruction, or an option is unknown.
+///     InterruptedError: when ``progress`` was cancelled.
 #[pyfunction]
-#[pyo3(signature = (edited, images, sources, image, pixel, *, options = None))]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (edited, images, sources, image, pixel, *, options = None, progress = None))]
 pub(super) fn nearby_cluster_tracks(
     py: Python<'_>,
     edited: &PyEditedReconstruction,
@@ -457,6 +483,7 @@ pub(super) fn nearby_cluster_tracks(
     image: u32,
     pixel: [f64; 2],
     options: Option<&Bound<'_, PyDict>>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<Py<PyList>> {
     let options = with_overrides(
         ClusterTracksOptions::default(),
@@ -468,9 +495,10 @@ pub(super) fn nearby_cluster_tracks(
     };
     let (posed, pyramids) = posed_views(edited, images)?;
     let views = views_of(&posed, &pyramids);
-    let found = py
-        .detach(|| core_nearby_cluster_tracks(&views, clusters, image, pixel, &options))
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let found = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_nearby_cluster_tracks(&views, clusters, image, pixel, &options, progress)
+    })?
+    .map_err(source_err)?;
     candidate_list(py, &found)
 }
 
@@ -498,12 +526,22 @@ pub(super) fn nearby_cluster_tracks(
 ///         ``epipolar_px`` (2), ``ratio`` (0.8), ``max_distance`` (250),
 ///         ``loose_distance`` (400), ``min_views`` (2) and ``max_reproj_px``
 ///         (2). An unknown key is an error.
+///     progress: A :class:`sfmtool.progress.Progress` that counts the other
+///         images as their keypoints are matched, and is checked before each.
+///         Ctrl+C, or an exception ``on_event`` raises, stops the query and
+///         is raised from the call.
 ///
 /// Returns:
 ///     A list of the harness's anchor dicts, as :func:`nearby_points` returns
 ///     them, with ``source`` ``"guided"`` and ``id`` the keypoint's row.
+///
+/// Raises:
+///     ValueError: the image or pixel names no place, an input does not
+///         match the reconstruction, or an option is unknown.
+///     InterruptedError: when ``progress`` was cancelled.
 #[pyfunction]
-#[pyo3(signature = (edited, images, sources, image, pixel, *, options = None))]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (edited, images, sources, image, pixel, *, options = None, progress = None))]
 pub(super) fn guided_matches(
     py: Python<'_>,
     edited: &PyEditedReconstruction,
@@ -512,6 +550,7 @@ pub(super) fn guided_matches(
     image: u32,
     pixel: [f64; 2],
     options: Option<&Bound<'_, PyDict>>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<Py<PyList>> {
     let options = with_overrides(GuidedOptions::default(), options, set_guided_option)?;
     let Some(source) = sources.guided() else {
@@ -519,9 +558,10 @@ pub(super) fn guided_matches(
     };
     let (posed, pyramids) = posed_views(edited, images)?;
     let views = views_of(&posed, &pyramids);
-    let found = py
-        .detach(|| core_guided_matches(&views, &source, image, pixel, &options))
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let found = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_guided_matches(&views, &source, image, pixel, &options, progress)
+    })?
+    .map_err(source_err)?;
     candidate_list(py, &found)
 }
 
@@ -545,6 +585,10 @@ pub(super) fn guided_matches(
 ///         ``seed_radius_px`` (6), ``max_reproj_px`` (3), ``at`` (``"pixel"``
 ///         or ``"keypoints"``), ``lateral_max`` (4) and ``lateral_radius_px``
 ///         (24). An unknown key is an error.
+///     progress: A :class:`sfmtool.progress.Progress` that receives the
+///         index search's ``query index`` phase for each query, and cancels
+///         the query before and inside each. Ctrl+C, or an exception
+///         ``on_event`` raises, stops it and is raised from the call.
 ///
 /// Returns:
 ///     A list of the harness's anchor dicts, as :func:`nearby_points` returns
@@ -556,8 +600,10 @@ pub(super) fn guided_matches(
 ///         match the reconstruction, an option is unknown, or the
 ///         constellation query could not be made (the index could not be
 ///         read, or ``seed_radius_px`` gives no patch shape).
+///     InterruptedError: when ``progress`` was cancelled.
 #[pyfunction]
-#[pyo3(signature = (edited, images, sources, image, pixel, *, options = None))]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (edited, images, sources, image, pixel, *, options = None, progress = None))]
 pub(super) fn constellation_seeds(
     py: Python<'_>,
     edited: &PyEditedReconstruction,
@@ -566,6 +612,7 @@ pub(super) fn constellation_seeds(
     image: u32,
     pixel: [f64; 2],
     options: Option<&Bound<'_, PyDict>>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<Py<PyList>> {
     let options = with_overrides(
         ConstellationSeedOptions::default(),
@@ -582,9 +629,18 @@ pub(super) fn constellation_seeds(
     };
     let (posed, pyramids) = posed_views(edited, images)?;
     let views = views_of(&posed, &pyramids);
-    let found = py
-        .detach(|| core_constellation_seeds(&edited.inner, &views, &index, image, pixel, &options))
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let found = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_constellation_seeds(
+            &edited.inner,
+            &views,
+            &index,
+            image,
+            pixel,
+            &options,
+            progress,
+        )
+    })?
+    .map_err(source_err)?;
     candidate_list(py, &found)
 }
 

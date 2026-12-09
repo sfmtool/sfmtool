@@ -7,6 +7,7 @@
 
 use crate::bench::track_at_pixel::{ObservationIndex, ViewCamera};
 use crate::patch::normal_refine::ProjectedImage;
+use crate::progress::Progress;
 use crate::reconstruction::edited::EditedReconstruction;
 
 use super::candidate::{candidate, check_query, NearbyCandidate, NearbySource, NearbySourceError};
@@ -53,12 +54,17 @@ impl Default for PointsOptions {
 /// The points are read through `edited`, so a point the version has deleted is
 /// never found. `views` holds one entry per image of `edited`; only their
 /// cameras are read.
+///
+/// `progress` is checked for cancellation before the reconstruction's
+/// observations are indexed and before each point near the pixel is vetted;
+/// a cancelled query is [`NearbySourceError::Cancelled`].
 pub fn nearby_points(
     edited: &EditedReconstruction,
     views: &[ProjectedImage<'_>],
     image: u32,
     pixel: [f64; 2],
     options: &PointsOptions,
+    progress: &Progress<'_>,
 ) -> Result<Vec<NearbyCandidate>, NearbySourceError> {
     check_query(
         edited.image_count(),
@@ -67,6 +73,7 @@ pub fn nearby_points(
         image,
         pixel,
     )?;
+    progress.check_cancel()?;
     let cameras: Vec<ViewCamera<'_>> = views.iter().map(ViewCamera::new).collect();
     let index = ObservationIndex::new(edited);
     let mut out = Vec::new();
@@ -74,6 +81,7 @@ pub fn nearby_points(
         if out.len() >= options.max_points {
             break;
         }
+        progress.check_cancel()?;
         let Some(view) = edited.point(o.point) else {
             continue;
         };

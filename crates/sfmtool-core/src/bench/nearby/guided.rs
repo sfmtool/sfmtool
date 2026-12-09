@@ -16,6 +16,7 @@ use sfmtool_sift_format::{read_sift_positions_descriptors, SiftError, DESCRIPTOR
 use crate::bench::track_at_pixel::ViewCamera;
 use crate::features::kdforest::ImageKeypoints;
 use crate::patch::normal_refine::ProjectedImage;
+use crate::progress::Progress;
 
 use super::candidate::{
     candidate, check_query, pixel_distance, NearbyCandidate, NearbySource, NearbySourceError,
@@ -263,12 +264,17 @@ fn descriptor_distance(a: &[u8], b: &[u8]) -> f32 {
 ///
 /// `views` holds one entry per image of the reconstruction, and `source` the
 /// same images; only the views' cameras are read.
+///
+/// `progress` counts the other images as their keypoints are matched, and is
+/// checked for cancellation before each one; a cancelled query is
+/// [`NearbySourceError::Cancelled`].
 pub fn guided_matches(
     views: &[ProjectedImage<'_>],
     source: &GuidedSource<'_>,
     image: u32,
     pixel: [f64; 2],
     options: &GuidedOptions,
+    progress: &Progress<'_>,
 ) -> Result<Vec<NearbyCandidate>, NearbySourceError> {
     check_query(
         views.len(),
@@ -314,10 +320,15 @@ pub fn guided_matches(
     let mut sightings: Vec<Sightings> = rows.iter().map(|&k| vec![(image, at(kq, k))]).collect();
     let mut loose: Vec<Vec<(f32, Sighting)>> = rows.iter().map(|_| Vec::new()).collect();
     let mut candidates: Vec<usize> = Vec::new();
+    let others = cameras.len().saturating_sub(1) as u64;
+    let mut done = 0u64;
     for (j, cj) in cameras.iter().enumerate() {
         if j == q {
             continue;
         }
+        progress.check_cancel()?;
+        progress.count(done, Some(others), "image");
+        done += 1;
         let rays_j = source.rays.get(views, source.keypoints, j);
         if rays_j.is_empty() {
             continue;
@@ -379,6 +390,7 @@ pub fn guided_matches(
             }
         }
     }
+    progress.count(done, Some(others), "image");
 
     let mut out = Vec::new();
     for ((&k, sg), mut extra) in rows.iter().zip(sightings).zip(loose) {

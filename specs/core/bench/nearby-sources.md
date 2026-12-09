@@ -48,6 +48,7 @@ pub fn nearby_points(
     image: u32,
     pixel: [f64; 2],
     options: &PointsOptions,
+    progress: &Progress<'_>,
 ) -> Result<Vec<NearbyCandidate>, NearbySourceError>;
 
 pub fn nearby_cluster_tracks(
@@ -56,6 +57,7 @@ pub fn nearby_cluster_tracks(
     image: u32,
     pixel: [f64; 2],
     options: &ClusterTracksOptions,
+    progress: &Progress<'_>,
 ) -> Result<Vec<NearbyCandidate>, NearbySourceError>;
 
 pub fn guided_matches(
@@ -64,6 +66,7 @@ pub fn guided_matches(
     image: u32,
     pixel: [f64; 2],
     options: &GuidedOptions,
+    progress: &Progress<'_>,         // counts the other images
 ) -> Result<Vec<NearbyCandidate>, NearbySourceError>;
 
 pub struct GuidedSource<'a> {
@@ -79,6 +82,7 @@ pub fn constellation_seeds(
     image: u32,
     pixel: [f64; 2],
     options: &ConstellationSeedOptions,
+    progress: &Progress<'_>,         // passed to each search_descriptors
 ) -> Result<Vec<NearbyCandidate>, NearbySourceError>;
 
 pub fn triangulate_sightings(views: &[ProjectedImage<'_>], sightings: &[(u32, [f64; 2])])
@@ -116,6 +120,7 @@ pub enum NearbySource {
 pub enum NearbySourceError {
     NoSuchImage { .. }, PixelOffImage { .. }, InputMismatch { .. }, RowMismatch { .. },
     ConstellationQuery(String),
+    Cancelled,
 }
 ```
 
@@ -167,6 +172,18 @@ matches are numbered by the corpus's image table, so a `.kdf` over more images
 than `views` would name images with no camera. A forest that records no source
 images counts as covering none.
 
+**Why each source takes a progress.** Guided matching loops over every other
+image, building each one's keypoint rays the first time it is read, and the
+constellation query searches the SIFT index once per pixel it queries from,
+so a source can run long on a large capture. Each takes the `Progress` its
+caller runs it under, which for [nearby-tracks.md](nearby-tracks.md) is the
+phase it opens for the source, and stops with `Cancelled` when it is
+cancelled: the points source checks it before indexing the observations and
+before each point it vets, the clusters source before each cluster, guided
+matching before each other image, which it also counts (`image`), and the
+constellation before each query, passing it to `search_descriptors`, which
+reports its `query index` phase into it and checks it inside the search.
+
 **Why guided matching reads the `.sift` descriptors.** Guided matching compares
 the descriptor of each keypoint near the pixel with those of the keypoints in
 every other image whose rays pass close to its own, which are spread over the
@@ -194,8 +211,11 @@ point because every caller judges the point by them.
 
 ```rust
 use sfmtool_core::bench::{nearby_points, PointsOptions};
+use sfmtool_core::progress::Progress;
 
-let found = nearby_points(&edited, &views, image, pixel, &PointsOptions::default())?;
+let found = nearby_points(
+    &edited, &views, image, pixel, &PointsOptions::default(), &Progress::none(),
+)?;
 for c in &found {
     let range = c.range(&views, 1.0)?;
     println!("{} {:?}: {} views, {:.1} px away, {:?}",
@@ -417,7 +437,10 @@ whose descriptors are read in parallel, and whose keypoints are read too when
 `keypoints` is left out. A source whose input it does not hold returns an empty
 list. `images` is a list of decoded images or an `ImagePyramidSet`, as every bench
 step takes them. `options` overrides fields by their Rust names; an unknown key
-is a `ValueError`, as is an image or pixel that names no place. Each candidate
+is a `ValueError`, as is an image or pixel that names no place. Each source
+takes `progress`, a `sfmtool.progress.Progress` (default `None`), that it runs
+under as the Rust source does (§ "Rust API"); cancelling it raises
+`InterruptedError`. Each candidate
 comes back as the harness's anchor dict: `source` (the harness's names,
 `"tracks"` for the points, `"clusters"`, `"guided"` and `"constellation"`),
 `id`, `position` and `w` (`0` for a bearing), `views` (`[image, x, y]` rows,
@@ -453,8 +476,14 @@ to where the point projects in each other image and meets at the point, adds
 one candidate per keypoint queried from with `Keypoints`, and finds nothing
 under a bar no image reaches or from a radius that holds no keypoint; a seed
 radius of zero, and an index file cut short after it was opened, are refused
-with `ConstellationQuery`.
+with `ConstellationQuery`. A cancelled progress stops every source with
+`Cancelled`; guided matching counts the three other images and, cancelled at
+its first count, matches no other; the constellation stops when cancelled as
+the index search opens its phase; and `find_nearby_tracks` reports guided
+matching's count inside the `guided` phase it opened.
 [`tests/rust_bindings/bench/test_nearby_sources_rust_bindings.py`](../../../tests/rust_bindings/bench/test_nearby_sources_rust_bindings.py)
-checks the bindings on the seoul_bull fixture with its longest track held out.
+checks the bindings on the seoul_bull fixture with its longest track held out,
+and that each runs under the `progress` it is given and raises
+`InterruptedError` when it is cancelled.
 Parity with the harness's Python is measured by running the harness with
 `sources_impl=rust` and `sources_impl=python`.
