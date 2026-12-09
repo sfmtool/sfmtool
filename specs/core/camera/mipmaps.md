@@ -597,7 +597,8 @@ same way, as one rectangle the size of the level, rather than by `decode`,
 whose one frame up to 512 px wide starts the decoder's threads. Decoded by
 `decode`, the 510 x 384 coarsest level of a 2040 x 1536 photograph took about
 3 ms on one thread and about 20 ms inside a refinement on 32 busy threads, and
-a 3840 x 2160 frame's once took 883 ms. Read as a rectangle, a refinement of
+the 480 x 270 coarsest level of a 3840 x 2160 photograph once took 883 ms.
+Read as a rectangle, a refinement of
 300 points of `dino_dog_toy` on 32 threads spent 6.0 s rather than 7.7 s
 decoding its tiles and its 80 coarsest levels (summed over the threads, the
 quickest of five runs each). On one thread, where the decoder's threads find
@@ -685,9 +686,9 @@ original's 8 x 8 block grid, whose pixels are already the result of a
 quantised DCT on that grid, so for these two originals quality 95 comes
 within 0.07 to 0.09 grey levels, closer than 97 (the error is not monotonic
 in quality, since 95's tables fall near the original's). Other JPEG
-originals come out further from their decode (below). The shifted column stands for an
-original that has never been a JPEG, a PNG or a TIFF, where `-mip0` is the
-first loss; there 98 halves the error of 95 (0.19 against 0.32) for 41% more
+originals come out further from their decode (below). The shifted column
+stands for an original that has never been a JPEG, a PNG or a TIFF, where
+`-mip0` is the first loss; there 98 halves the error of 95 (0.19 against 0.32) for 41% more
 bytes, which is why such a workspace may set `full_resolution_jpeg_quality`
 higher. The reduced levels keep a key of their own because they are
 box-filtered, never on the original's grid, and small.
@@ -711,8 +712,8 @@ grey levels:
 So a reader of an out-of-core photograph gets level 0 within 0.2 to 1.7 grey
 levels on average and level 1 within 1.0 to 2.1, with single values up to 24
 off, where the two 200-megapixel photographs' level 0 is within 0.07 to 0.09
-and the first's level 1 within 0.49. A region-readable original's level 0 is read from
-the original itself and is exact.
+and the first's level 1 within 0.49. A region-readable original's level 0 is
+read from the original itself and is exact.
 
 **Disk per 200-megapixel photograph** at the qualities `sfm ws init` writes:
 

@@ -1521,8 +1521,8 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   entries; the coarse tiles of a 600 x 400 photograph read with tiles of 256,
   whose level `K` is 150 px wide, equal to those cut from `decode` of its
   file, every frame decoded for them at most 128 px wide; the coarse tiles
-  outliving every other entry under a small budget; a file replaced with another record after a kernel's read first
-  opened it failing `get_tile` and a read through the photograph `get`
+  outliving every other entry under a small budget; a file replaced with
+  another record after a kernel's read first opened it failing `get_tile` and a read through the photograph `get`
   answered with `Changed` naming it, the next `get_tile` answering
   `Changed` naming the photograph until a `get` makes the mipmap again,
   writing nothing over the new files, and reads them, and a changed
