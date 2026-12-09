@@ -143,6 +143,8 @@ The ones that fail on reading:
 | `core/bench/bench.md` | "Working out whether a photograph really shows the same speck of surface as another one is not a single decisive act." | says what the bench is not, not what it is for |
 | `core/bench/*-measurements.md` (3) | "This file records the measurements behind [x.md], which specifies `fn_name`: …" | bare symbol and link in the first clause |
 
+> _Status (2026-12-08): **Partially done** — gpu-optical-flow.md's opening rewritten (it now says what optical flow is and what sfmtool uses it for, expands DIS, then says the spec covers running it on a GPU; the list of stages moved to the start of the second paragraph), branch `fix-1207b-25-gpu-optical-flow-opening`. Still open: refine-normals.md, refit-points.md, translation-averaging.md, flow-command.md, reconstruction-growth.md, covered-by-finer.md, bench.md and the three bench measurements files._
+
 Land each replacement opening in its own PR (see failure 1).
 
 ### 5. Coverage both ways
