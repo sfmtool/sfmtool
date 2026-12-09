@@ -144,6 +144,7 @@ The ones that fail on reading:
 | `core/bench/*-measurements.md` (3) | "This file records the measurements behind [x.md], which specifies `fn_name`: …" | bare symbol and link in the first clause |
 
 > _Status (2026-12-08): **Partially done** — gpu-optical-flow.md's opening rewritten (it now says what optical flow is and what sfmtool uses it for, expands DIS, then says the spec covers running it on a GPU; the list of stages moved to the start of the second paragraph), branch `fix-1207b-25-gpu-optical-flow-opening`. Still open: refine-normals.md, refit-points.md, translation-averaging.md, flow-command.md, reconstruction-growth.md, covered-by-finer.md, bench.md and the three bench measurements files._
+> _Status (2026-12-08): **Partially done** — flow-command.md's opening rewritten (it now says what flow-based matching is, matching SIFT keypoints between images of a sequence by moving one image's keypoints along the dense optical flow and pairing each with a nearby keypoint of the other image whose descriptor is close enough, and then what `sfm flow` computes and reports for one pair, with the link after that meaning), branch `fix-1207b-27-flow-command-opening`. Still open on this base: translation-averaging.md, reconstruction-growth.md, covered-by-finer.md, bench.md and the grown-plane-normal and nearby-tracks measurements files._
 
 Land each replacement opening in its own PR (see failure 1).
 
