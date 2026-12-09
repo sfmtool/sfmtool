@@ -22,7 +22,10 @@ from sfmtool.fileio import (
 from sfmtool.spherical import SphericalTileRig
 from sfmtool.cli import main
 
+from ..conftest import TEST_DATA_DIR
 from .conftest import _IMAGE_DATA, _copy_images, _pinhole_camera
+
+KERRY_PARK_RIG = TEST_DATA_DIR / "images" / "kerry_park" / "kerry_park.camrig"
 
 
 def test_spherical_tile_rig_camrig_round_trip(tmp_path: Path):
@@ -188,6 +191,78 @@ def test_write_camrig_binding_rejects_two_frame_fields(tmp_path: Path):
             quaternions_wxyz=np.array([[1.0, 0.0, 0.0, 0.0]]),
             translations_xyz=np.zeros((1, 3)),
         )
+
+
+def test_write_camrig_binding_rejects_rig_attributes_that_is_not_a_dict(
+    tmp_path: Path,
+):
+    out = tmp_path / "bad.camrig"
+    with pytest.raises(
+        ValueError, match="rig_attributes is a number, not a JSON object"
+    ):
+        write_camrig(
+            path=str(out),
+            name="bad",
+            rig_type="generic",
+            cameras=[_pinhole_camera()],
+            sensor_image_patterns=["images/*.jpg"],
+            camera_indexes=[0],
+            quaternions_wxyz=np.array([[1.0, 0.0, 0.0, 0.0]]),
+            translations_xyz=np.zeros((1, 3)),
+            rig_attributes=3,
+        )
+    assert not out.exists()
+
+
+def _set_rig_attributes(path: Path, value) -> None:
+    """Rewrite `metadata.json` of the `.camrig` file at `path` with its
+    `rig_attributes` set to `value`, or removed when `value` is `...`. The
+    content hashes are left as they are."""
+    import json
+    import zipfile
+    from compression import zstd
+
+    with zipfile.ZipFile(path) as source:
+        entries = {name: source.read(name) for name in source.namelist()}
+    metadata = json.loads(zstd.decompress(entries["metadata.json.zst"]))
+    if value is ...:
+        del metadata["rig_attributes"]
+    else:
+        metadata["rig_attributes"] = value
+    entries["metadata.json.zst"] = zstd.compress(json.dumps(metadata).encode())
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as out:
+        for name, raw in entries.items():
+            out.writestr(name, raw)
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        (3, "rig_attributes is a number, not a JSON object"),
+        (None, "rig_attributes is null, not a JSON object"),
+        (..., "missing field `rig_attributes`"),
+    ],
+)
+def test_readers_refuse_rig_attributes_that_is_not_a_dict(
+    tmp_path: Path, value, message
+):
+    """`rig_attributes` is required and is a JSON object: both readers refuse a
+    file where it is another JSON value or absent, and `verify_camrig` reports
+    the first as a structural failure and raises on the second."""
+    path = tmp_path / "rig.camrig"
+    shutil.copy(KERRY_PARK_RIG, path)
+    _set_rig_attributes(path, value)
+    for read in (read_camrig, read_camrig_metadata):
+        with pytest.raises(OSError, match=message):
+            read(str(path))
+    if value is ...:
+        # A metadata.json that does not parse is an error, not a finding.
+        with pytest.raises(OSError, match=message):
+            verify_camrig(str(path))
+    else:
+        valid, errors = verify_camrig(str(path))
+        assert not valid
+        assert f"Structural validation failed: Invalid format: {message}" in errors
 
 
 # ── sfm camrig create ───────────────────────────────────────────────────────

@@ -610,25 +610,6 @@ fn read_rejects_non_unit_quaternion() {
 }
 
 #[test]
-fn read_rejects_zero_sensors() {
-    let data = CamRigData {
-        metadata: metadata("empty", 0, 1, "generic", serde_json::json!({})),
-        content_hash: CamRigContentHash::default(),
-        cameras: vec![pinhole(640, 480, 500.0, 500.0, 320.0, 240.0)],
-        sensor_image_patterns: vec![],
-        camera_indexes: vec![],
-        quaternions_wxyz: Array2::zeros((0, 4)),
-        translations_xyz: Array2::zeros((0, 3)),
-    };
-    let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("camrig_read_zero.camrig");
-    crate::write::write_camrig_unchecked(&path, &data, 3).unwrap();
-
-    let err = read_camrig(&path).unwrap_err();
-    assert!(format!("{err}").contains("at least one sensor"));
-}
-
-#[test]
 fn spherical_tiles_rig_requires_its_four_rig_attributes() {
     // Each required key, removed or given the wrong type, is refused by
     // write, read and verify, with a message that names the key.
@@ -659,17 +640,104 @@ fn spherical_tiles_rig_requires_its_four_rig_attributes() {
         );
 
         crate::write::write_camrig_unchecked(&path, &data, 3).unwrap();
-        let err = read_camrig(&path).unwrap_err();
-        assert!(
-            format!("{err}").contains(&format!("{key:?}")),
-            "case {i}: {err}"
-        );
+        for (reader, error) in every_reader_error(&path) {
+            let err = error.unwrap_or_else(|| panic!("case {i}: {reader} read the file"));
+            assert!(
+                format!("{err}").contains(&format!("{key:?}")),
+                "case {i}: {reader}: {err}"
+            );
+        }
         let (valid, errors) = verify_camrig(&path).unwrap();
         assert!(!valid, "case {i}");
         assert!(
             errors.iter().any(|e| e.contains(key)),
             "case {i}: {errors:?}"
         );
+    }
+}
+
+/// A `rig_attributes` that is not a JSON object is refused by write, by both
+/// readers and by verify, whatever the rig type, with a message naming the
+/// JSON type it has.
+#[test]
+fn rig_attributes_that_is_not_an_object_is_refused() {
+    let cases = [
+        (serde_json::json!(3), "a number"),
+        (serde_json::Value::Null, "null"),
+        (serde_json::json!([1.0]), "an array"),
+        (serde_json::json!("x"), "a string"),
+        (serde_json::json!(true), "a boolean"),
+    ];
+    let tmp = tempfile::tempdir().unwrap();
+    for (i, (value, kind)) in cases.into_iter().enumerate() {
+        for mut data in [insv2_rig(), spherical_tile_rig(8, 1.15)] {
+            let rig_type = data.metadata.rig_type.clone();
+            data.metadata.rig_attributes = value.clone();
+            let expected = format!("Invalid format: rig_attributes is {kind}, not a JSON object");
+            let path = tmp.path().join(format!("attrs_{i}_{rig_type}.camrig"));
+
+            let err = write_camrig(&path, &data, 3).unwrap_err();
+            assert_eq!(err.to_string(), expected, "{rig_type} write");
+            assert!(!path.exists(), "{rig_type}: write left a file");
+
+            crate::write::write_camrig_unchecked(&path, &data, 3).unwrap();
+            for (reader, error) in every_reader_error(&path) {
+                assert_eq!(
+                    error.map(|e| e.to_string()),
+                    Some(expected.clone()),
+                    "{rig_type} {reader}"
+                );
+            }
+            assert_eq!(
+                verify_camrig(&path).unwrap(),
+                (
+                    false,
+                    vec![format!("Structural validation failed: {expected}")]
+                ),
+                "{rig_type}"
+            );
+        }
+    }
+}
+
+/// `read_camrig_metadata` checks the metadata's own rules, not only its
+/// version: a file with no sensors or no cameras is refused by it, as by
+/// `read_camrig`.
+#[test]
+fn read_camrig_metadata_checks_the_metadata_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let no_sensors = CamRigData {
+        metadata: metadata("empty", 0, 1, "generic", serde_json::json!({})),
+        content_hash: CamRigContentHash::default(),
+        cameras: vec![pinhole(640, 480, 500.0, 500.0, 320.0, 240.0)],
+        sensor_image_patterns: vec![],
+        camera_indexes: vec![],
+        quaternions_wxyz: Array2::zeros((0, 4)),
+        translations_xyz: Array2::zeros((0, 3)),
+    };
+    let mut no_cameras = insv2_rig();
+    no_cameras.metadata.camera_count = 0;
+    for (label, data, expected) in [
+        (
+            "sensors",
+            no_sensors,
+            "Invalid format: rig must have at least one sensor",
+        ),
+        (
+            "cameras",
+            no_cameras,
+            "Invalid format: rig must have at least one camera",
+        ),
+    ] {
+        let path = tmp.path().join(format!("no_{label}.camrig"));
+        crate::write::write_camrig_unchecked(&path, &data, 3).unwrap();
+        for (reader, error) in every_reader_error(&path) {
+            assert_eq!(
+                error.map(|e| e.to_string()).as_deref(),
+                Some(expected),
+                "{reader}"
+            );
+        }
     }
 }
 

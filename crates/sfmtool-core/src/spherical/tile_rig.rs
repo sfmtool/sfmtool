@@ -175,9 +175,10 @@ impl SphericalTileRig {
     /// Build from explicit sizing parameters.
     ///
     /// Tile look directions come from the sphere-point relaxer;
-    /// `half_fov_rad` is derived from the **measured** worst-case nearest
-    /// neighbour gap times `overlap_factor / 2`; `patch_size` is then
-    /// `max(MIN_PATCH_SIZE, ceil(2 · half_fov_rad / arc_per_pixel))`.
+    /// `half_fov_rad` is the measured coverage angle times `overlap_factor`,
+    /// and `patch_size` is `max(MIN_PATCH_SIZE, ceil(2 · half_fov_rad /
+    /// arc_per_pixel))` (`specs/core/spherical/spherical-tiles-rig.md`
+    /// § "Sizing parameters").
     pub fn new(params: &SphericalTileRigParams) -> Result<Self, SphericalTileRigError> {
         // ── Validate ──────────────────────────────────────────────────────
         if params.n < 2 {
