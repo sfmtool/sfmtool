@@ -153,6 +153,15 @@ Element types are spelled as `uint8`/`uint16`/`uint32`/`uint64`,
 16-byte XXH128 digest column; which of them a format uses is the format's
 business.
 
+A `uint128` element is a digest rather than numeric data, and it is stored
+**most significant byte first**: its 16 bytes are XXH128's canonical form, the
+same bytes as the digest's 32-digit hexadecimal spelling read two digits at a
+time. The digest `000102030405060708090a0b0c0d0e0f` is stored as the bytes
+`0x00, 0x01, …, 0x0f`; Python's `bytes.fromhex` of that spelling, as
+`content_hash.json.zst` holds a digest, and the `xxhash` package's `digest()`
+both give these bytes. A reader
+does not byte-swap them on any host.
+
 ### A file explains itself
 
 Someone with a file, `unzip` and `zstd`, but not its spec, can find every
@@ -198,8 +207,9 @@ Three rules hold across all five formats:
    its `derived/` section; no other format has one.
 
 Note the two byte orders, which are deliberately different and easy to confuse:
-numeric *data* is little-endian, while a 128-bit *digest* being folded into
-another hash is serialized big-endian (most significant byte first).
+numeric *data* is little-endian, while a 128-bit *digest*, whether stored in a
+`uint128` column or folded into another hash, is serialized big-endian (most
+significant byte first).
 
 `content_hash.json.zst` is the only entry no hash covers — it is where the hashes
 land. Formats add their own fields beside `content_xxh128` (a per-section digest,

@@ -293,9 +293,9 @@ pub struct KdfSiftSources {
     pub workspace: KdfWorkspaceMetadata,
     /// Unique workspace-relative POSIX image paths, indexed by [`FeatureOrigin::image_index`].
     pub image_names: Vec<String>,
-    /// Per-image SIFT feature-tool XXH128 digests, stored as 16 little-endian bytes.
+    /// Per-image SIFT feature-tool XXH128 digests, stored as 16 bytes most significant first.
     pub feature_tool_hashes: Vec<[u8; 16]>,
-    /// Per-image SIFT content XXH128 digests, stored as 16 little-endian bytes.
+    /// Per-image SIFT content XXH128 digests, stored as 16 bytes most significant first.
     pub sift_content_hashes: Vec<[u8; 16]>,
     /// One source mapping per corpus feature, in original feature-ID order.
     pub origins: Vec<FeatureOrigin>,
@@ -308,9 +308,9 @@ pub struct KdfSiftSources {
 pub struct KdfImageTable {
     /// Unique workspace-relative POSIX image paths.
     pub names: Vec<String>,
-    /// Per-image SIFT feature-tool XXH128 digests, as 16 little-endian bytes.
+    /// Per-image SIFT feature-tool XXH128 digests, as 16 bytes most significant first.
     pub feature_tool_hashes: Vec<[u8; 16]>,
-    /// Per-image SIFT content XXH128 digests, as 16 little-endian bytes.
+    /// Per-image SIFT content XXH128 digests, as 16 bytes most significant first.
     pub sift_content_hashes: Vec<[u8; 16]>,
 }
 

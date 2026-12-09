@@ -38,7 +38,7 @@ def image_file_hashes_from_images(recon: SfmrReconstruction) -> list[bytes]:
     This is the image-identity hash an ``embedded_patches`` file stores in place of
     the ``.sift`` link — the same value an image's ``.sift`` records as
     ``image_file_xxh128`` (see ``specs/formats/sfmr-file-format.md``). Each entry is
-    the 16-byte little-endian digest expected by
+    the digest's 16 bytes, most significant first, as expected by
     :meth:`SfmrReconstruction.clone_with_changes`.
     """
     from sfmtool.sift.file import xxh128_of_file

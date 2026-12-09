@@ -91,7 +91,9 @@ reader whether a file must have it.
 
 ZIP entries use STORE, no external dictionary, encryption, or multi-volume
 archives. ZIP64 is supported and required when ZIP sizes or offsets exceed their
-ordinary limits. Binary arrays are little-endian, row-major, without headers.
+ordinary limits. Binary arrays are row-major, without headers; numeric arrays
+are little-endian, and a `uint128` digest column stores each digest
+[most significant byte first](archive-container.md#entry-names-encode-shape-and-type).
 JSON is compact UTF-8. Directory names are logical prefixes, not separate
 directory entries. Names are unique.
 
@@ -225,8 +227,8 @@ preserves the indices without renumbering.
 |-------|------------------|
 | `images/metadata.json.zst` | Object with `image_count` I, a nonnegative uint32-sized integer |
 | `images/names.json.zst` | Array of I unique image names, each image's path relative to the workspace directory under the rule of the `.sfmr` format's [`images/names.json.zst`](sfmr-file-format.md#imagesnamesjsonzst); the writer refuses a name that breaks the rule or repeats another, and the image table's read refuses one that breaks the rule |
-| `images/feature_tool_hashes.{I}.uint128.zst` | Per-image feature-tool identity hashes, 16 little-endian bytes each |
-| `images/sift_content_hashes.{I}.uint128.zst` | Per-image SIFT content hashes, 16 little-endian bytes each |
+| `images/feature_tool_hashes.{I}.uint128.zst` | Per-image feature-tool identity hashes, 16 bytes each, [most significant byte first](archive-container.md#entry-names-encode-shape-and-type) |
+| `images/sift_content_hashes.{I}.uint128.zst` | Per-image SIFT content hashes, 16 bytes each, [most significant byte first](archive-container.md#entry-names-encode-shape-and-type) |
 | `origins/{b}/image_indexes.{R}.uint32.zst` | Image index for each original descriptor row in this block |
 | `origins/{b}/image_feature_indexes.{R}.uint32.zst` | Zero-based feature row in that image's referenced SIFT file |
 | `features/geometry.{N}.3.2.float32.frames` | Keypoint centers and affine shapes in corpus storage order |
@@ -382,8 +384,9 @@ three features and for a hundred million, and a reader budgets it as a constant.
 
 **The digest function.** A digest is the 128-bit variant of XXH3 with seed 0 and
 no secret, applied to a byte string. Its result is an unsigned 128-bit integer.
-Where a digest is stored, it is written as that integer's 32 lowercase
-hexadecimal digits, most significant digit first, zero-padded on the left.
+Where a digest is stored in `content_hash.json.zst`, it is written as that
+integer's 32 lowercase hexadecimal digits, most significant digit first,
+zero-padded on the left.
 Where a digest is itself hashed, it is written as that integer's 16 bytes, most
 significant byte first, which is the byte string the 32 hexadecimal digits spell.
 
@@ -554,7 +557,8 @@ back to its feature ID needs the storage row map.
 
 The container's other properties hold here as in every format. The file is a
 ZIP of STORE entries, so standard tools list it and extract any entry. Binary
-arrays are little-endian and row-major with no headers of their own. Names
+arrays are row-major with no headers of their own, numeric ones little-endian
+and `uint128` digests most significant byte first. Names
 encode shape and type, and every decoded length is derivable from a name and
 checked against it. The digests cover decoded bytes and identify the same byte
 sequences they would identify had those bytes sat in separate entries. A reader
