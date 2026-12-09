@@ -75,10 +75,10 @@ pub enum SfmrError {
 
     /// The data holds something the format allows but a reader of it cannot
     /// apply: `SfmrReconstruction::from_sfmr_data` in `sfmtool-core` returns
-    /// it for an image whose adjustment its camera cannot take, such as
-    /// non-zero rolling-shutter rates on a model other than `SFMTOOL_PINHOLE`,
-    /// and for a value that holds the patch surface, which a reconstruction
-    /// does not carry.
+    /// it for an image whose adjustment its camera cannot take, such as a
+    /// radial correction on an `SFMTOOL_PINHOLE` camera whose spline has a
+    /// single coefficient, and for a value that holds the patch surface,
+    /// which a reconstruction does not carry.
     #[error("Unsupported: {0}")]
     Unsupported(String),
 }
@@ -669,8 +669,10 @@ pub fn parse_per_image_adjustment_names<S: AsRef<str>>(names: &[S]) -> Result<[b
 }
 
 /// The only camera model whose `per_image_adjustments` may list
-/// `"radial_bspline"`, the change to its radial spline.
-const RADIAL_BSPLINE_MODEL: &str = "SFMTOOL_PINHOLE";
+/// `"radial_bspline"`, the change to its radial spline, and whose images may
+/// carry non-zero rolling-shutter rates, which the format defines on this
+/// model's image plane alone.
+const PER_IMAGE_CORRECTION_MODEL: &str = "SFMTOOL_PINHOLE";
 
 /// Check the per-image intrinsic adjustment columns against the cameras that
 /// list them: each camera's `per_image_adjustments` well formed, with
@@ -679,8 +681,10 @@ const RADIAL_BSPLINE_MODEL: &str = "SFMTOOL_PINHOLE";
 /// setting; a column present exactly when some camera lists its parameter,
 /// one row per image (two values per row for the principal point and the
 /// radial B-spline correction, three for the rolling-shutter rates); every
-/// value finite and every focal adjustment above `-1`; and every row of an
-/// image whose camera does not list the parameter exactly `0`.
+/// value finite and every focal adjustment above `-1`; every row of an
+/// image whose camera does not list the parameter exactly `0`; and every
+/// rolling-shutter row of an image whose camera is not `SFMTOOL_PINHOLE`
+/// exactly `0`, since the format defines the rates on that model alone.
 ///
 /// Read, write and verify all route through this, so a file the writer
 /// accepts is one the reader and the verifier accept.
@@ -696,10 +700,10 @@ pub fn validate_per_image_adjustments(
     for (c, camera) in cameras.iter().enumerate() {
         let camera_flags = parse_per_image_adjustment_names(&camera.per_image_adjustments)
             .map_err(|e| format!("camera {c}: {e}"))?;
-        if camera_flags[2] && camera.model != RADIAL_BSPLINE_MODEL {
+        if camera_flags[2] && camera.model != PER_IMAGE_CORRECTION_MODEL {
             return Err(format!(
                 "camera {c}: per_image_adjustments lists \"radial_bspline\" on a {} camera, \
-                 and only an {RADIAL_BSPLINE_MODEL} camera may list it",
+                 and only an {PER_IMAGE_CORRECTION_MODEL} camera may list it",
                 camera.model
             ));
         }
@@ -782,6 +786,17 @@ pub fn validate_per_image_adjustments(
                 return Err(format!(
                     "{name} row {i} is {row:?}, but image {i}'s camera {c} does not list \
                      {parameter:?} in per_image_adjustments, so its row must be 0"
+                ));
+            }
+            if k == 3
+                && cameras[c].model != PER_IMAGE_CORRECTION_MODEL
+                && row.iter().any(|&v| v != 0.0)
+            {
+                return Err(format!(
+                    "{name} row {i} is {row:?}, but image {i}'s camera {c} is a {} camera, \
+                     and only an {PER_IMAGE_CORRECTION_MODEL} camera's images may carry \
+                     non-zero rolling-shutter rates",
+                    cameras[c].model
                 ));
             }
         }

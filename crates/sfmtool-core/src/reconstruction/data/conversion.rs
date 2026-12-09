@@ -526,11 +526,9 @@ impl SfmrReconstruction {
             })
             .collect::<Result<Vec<_>, _>>()?;
         // Every image's adjustment has to be one its camera can be read
-        // through. The format allows rolling-shutter rates on any camera model,
-        // and this build applies them on `SFMTOOL_PINHOLE` alone, the one model
-        // whose image plane the rolling-shutter step is defined on, so non-zero
-        // rates on another model are refused rather than projected without
-        // them.
+        // through: a radial correction needs a camera spline it can be added
+        // to. Non-zero rolling-shutter rates on a model other than
+        // `SFMTOOL_PINHOLE` were refused by the format's rules above.
         for (i, image) in images.iter().enumerate() {
             let c = image.camera_index as usize;
             let (Some(camera), Some(sfmr_camera)) = (cameras.get(c), data.cameras.get(c)) else {

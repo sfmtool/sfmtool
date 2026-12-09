@@ -561,3 +561,58 @@ fn the_reader_and_the_writer_keep_each_correction_alone() {
     };
     assert!(matches!(err, SfmrError::InvalidFormat(_)), "{err}");
 }
+
+/// Non-zero rolling-shutter rates on an image of a camera that is not
+/// `SFMTOOL_PINHOLE` are refused by the writer, the reader and the verifier:
+/// the format defines the rates on that model alone. Zero rates there, and a
+/// listing with no rates, stay valid.
+#[test]
+fn rolling_shutter_rates_on_a_camera_that_is_not_sfmtool_pinhole_are_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    // Camera 0 lists the rolling shutter alone, so the radial column goes.
+    let rolling_only = || {
+        let mut data = data_with_corrections();
+        data.cameras[0].per_image_adjustments = vec!["rolling_shutter".into()];
+        data.radial_bspline_adjustments = None;
+        data
+    };
+
+    let mut data = rolling_only();
+    data.cameras[0].model = "SFMTOOL_FISHEYE".into();
+    let err = write_error(&dir, data);
+    assert!(
+        err.contains("rolling_shutter_rates_xyz row 0")
+            && err.contains("is a SFMTOOL_FISHEYE camera"),
+        "{err}"
+    );
+
+    // Zero rates on such a camera are no rolling shutter, and are written.
+    let mut zero = rolling_only();
+    zero.cameras[0].model = "SFMTOOL_FISHEYE".into();
+    zero.rolling_shutter_rates_xyz = Some(Array2::zeros((3, 3)));
+    write_sfmr_with_options(&dir.join("zero.sfmr"), &mut zero, &WriteOptions::default()).unwrap();
+    assert!(verify_sfmr(&dir.join("zero.sfmr")).unwrap().0);
+
+    // A file whose camera is changed after the write is refused on read and
+    // reported by the verifier.
+    let good = dir.join("pinhole.sfmr");
+    write_sfmr_with_options(&good, &mut rolling_only(), &WriteOptions::default()).unwrap();
+    let bad = dir.join("fisheye.sfmr");
+    rewrite_entries(
+        &good,
+        &bad,
+        edit_cameras(|json| json[0]["model"] = serde_json::json!("SFMTOOL_FISHEYE")),
+    );
+    let err = match read_sfmr(&bad) {
+        Ok(_) => panic!("the reader accepted rates on a SFMTOOL_FISHEYE camera"),
+        Err(e) => e.to_string(),
+    };
+    let (valid, errors) = verify_sfmr(&bad).unwrap();
+    assert!(!valid);
+    assert_named(
+        &err,
+        &errors,
+        "only an SFMTOOL_PINHOLE camera's images may carry non-zero rolling-shutter rates",
+    );
+}

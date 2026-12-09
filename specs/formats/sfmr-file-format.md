@@ -1115,13 +1115,10 @@ steps. The map is that of an `SFMTOOL_PINHOLE` camera. The format lets a camera
 of any model list `"rolling_shutter"`, but this format defines what the rates
 mean on `SFMTOOL_PINHOLE` alone: the tangent-plane velocity below does not
 carry over to a camera whose field reaches 90°, such as an `SFMTOOL_FISHEYE`
-one. A writer stores non-zero rates only on the images of an `SFMTOOL_PINHOLE`
-camera. This is a rule for writers, not one of the validity rules below: a
-file with non-zero rates on an image of another model breaks none of those,
-so a reader that only reads and writes the columns keeps the rates as they
-are, while a reader that maps points through the image's camera refuses the
-file rather than map the image without its rates. Whether the fisheye gets a
-form of its own is an open question
+one. So only the images of an `SFMTOOL_PINHOLE` camera carry non-zero rates,
+one of the validity rules below: a camera of another model may list
+`"rolling_shutter"` and carry a scanlines setting, but its images' rates are
+zero. Whether the fisheye gets a form of its own is an open question
 ([../core/camera/sfmtool-pinhole-kernels.md § Open
 questions](../core/camera/sfmtool-pinhole-kernels.md#open-questions)).
 
@@ -1210,7 +1207,15 @@ a reader refuses a file that breaks any of these rules:
   `"radial_bspline"` and `"rolling_shutter"`, each at most once, in that order;
 - only an `SFMTOOL_PINHOLE` camera lists `"radial_bspline"`, and a camera that
   lists `"rolling_shutter"` has a `rolling_shutter_scanlines` setting, which is
-  `"ROWS"` or `"COLUMNS"`.
+  `"ROWS"` or `"COLUMNS"`;
+- a rolling-shutter row of an image whose camera is not `SFMTOOL_PINHOLE`
+  holds exactly `0`.
+
+The last rule came with no version change. Since the rates were added in
+version 14, every writer that builds the file from a reconstruction has
+refused rates on any other model, so only a file built column by column can
+break the rule, and a reader that does not check it misreads no file that
+keeps it.
 
 A consumer of the file holds to two rules:
 
@@ -3898,10 +3903,14 @@ describes. Other parts of this spec are implemented by:
   [conversion.rs](../../crates/sfmtool-core/src/reconstruction/data/conversion.rs)
   reads the corrections and the scanlines settings, refusing with
   `SfmrError::Unsupported` an image whose adjustment its camera cannot take,
-  such as non-zero rolling-shutter rates on a model other than
-  `SFMTOOL_PINHOLE`; `read_sfmr` and `write_sfmr_with_options` accept such a
-  file and read and write all four columns and the scanlines settings as
-  stored, bit for bit. Every consumer in the core library, SfM Explorer
+  such as a radial correction on a camera whose spline has a single
+  coefficient. Non-zero rolling-shutter rates on a camera that is not
+  `SFMTOOL_PINHOLE` break a rule of the format, so
+  `validate_per_image_adjustments` refuses them in read, write and verify,
+  and `from_sfmr_data`, which runs it first, refuses them as
+  `SfmrError::InvalidFormat`. `read_sfmr` and `write_sfmr_with_options` read
+  and write all four columns and the scanlines settings as stored, bit for
+  bit. Every consumer in the core library, SfM Explorer
   ([../gui/camera-views.md](../gui/camera-views.md)) and the Python package
   reads one image's camera through `image_intrinsics(i)`, with the image's
   adjustment applied

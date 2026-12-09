@@ -205,13 +205,13 @@ Land each replacement opening in its own PR (see failure 1).
 
   > _Status (2026-12-08): **Done** — the per-image adjustments section now
   > says a camera lists a parameter when its images carry their own values of
-  > it; the rolling-shutter passage says a writer stores non-zero rates only on
-  > an `SFMTOOL_PINHOLE` camera's images, and that this is a writer rule, not a
-  > validity rule: the format reader (`read_sfmr`) keeps such rates as stored,
-  > while a reader that maps points through the camera (`from_sfmr_data`)
-  > refuses them as `Unsupported`, the split
-  > `test_a_reconstruction_this_build_cannot_apply_is_a_value_error` tests, so
-  > the reader was not made stricter; the `ln(1 + s)` note is dropped from the
+  > it; the format reader did not refuse non-zero rolling-shutter rates on a
+  > camera that is not `SFMTOOL_PINHOLE` (only `from_sfmr_data` did, as
+  > `Unsupported`), so `validate_per_image_adjustments` now refuses them in
+  > read, write and verify, the spec states it as a validity rule and says
+  > why it needs no version change (no writer that builds the file from a
+  > reconstruction could store them), with Rust and Python tests of the
+  > refusal; the `ln(1 + s)` note is dropped from the
   > units table (the bundle-adjustment specs carry it), branch `fix-1207b-22-sfmr-format-independence`._
 - **sfmr — implementation names in field definitions (c):** the per-image
   adjustments consumer passage (~1019–1050: `read_sfmr`,
