@@ -268,17 +268,41 @@ implementation uses `rayon` to parallelize over rows, as the batch operations in
 
 A row pass goes to the pool only when the caller is not itself a rayon worker
 and the destination has more pixels than that pass's threshold
-(`parallelize_rows` in
-[warp_map.rs](../../../crates/sfmtool-core/src/camera/warp_map.rs)). The
-threshold is per pass because the cost of waking the pool, about 200 µs when
-its threads have gone to sleep, is the same for every pass while the per-pixel
-work differs about tenfold:
+(`parallelize_rows` and the `REMAP_PAR_MIN_PIXELS`, `SVD_PAR_MIN_PIXELS` and
+`MAP_PAR_MIN_PIXELS` constants in
+[warp_map.rs](../../../crates/sfmtool-core/src/camera/warp_map.rs)). Both
+conditions are needed:
+
+- **Enough work to pay for the pool.** The threshold is per pass because the
+  cost of waking the pool, about 200 µs before the first row runs when its
+  threads have gone to sleep, is the same for every pass while the per-pixel
+  work differs about tenfold (table below).
+- **No nesting.** Every patch kernel (normal refinement, keypoint localization,
+  sub-pixel refinement, view selection) renders its tiles from inside a
+  `par_iter` over patches that already keeps the pool busy, so a nested
+  `par_iter` over a tile's short rows competes for the same threads rather than
+  adding throughput. The pixel threshold alone does not catch this: the
+  localizer's search cache, `48×48 = 2304` px at the defaults, is over the
+  remap threshold. Before this check (#241), that tile's `compute_svd` took
+  about 9900 µs a call against about 130 µs of serial work.
 
 | Pass | Serial cost per pixel | Parallel above |
 |------|-----------------------|----------------|
-| Coordinate rows (`from_cameras` and the pose constructors) and `compute_jacobians` | about 0.006 µs | 65536 px |
-| `compute_svd` | about 0.016 µs | 16384 px |
-| Remaps (`remap_bilinear`, `_mip`, `_aniso` and the gradient forms) | about 0.03–0.05 µs | 2048 px |
+| Coordinate rows (`from_cameras` and the pose constructors) and `compute_jacobians` | about 0.006 µs for a perspective pair | 65536 px (`256²`) |
+| `compute_svd` (a central-difference Jacobian and a closed-form 2×2 SVD per pixel) | about 0.016 µs | 16384 px (`128²`) |
+| Remaps (`remap_bilinear`, `_mip`, `_aniso` and the gradient forms; several source texels per pixel) | about 0.03–0.05 µs | 2048 px |
+
+The SVD and coordinate-row thresholds were measured for #1017 (2026-10-22;
+the machine is not recorded), calling from a plain thread with the pool idle
+between calls, and each is set where the parallel pass starts to pay. The
+parallel SVD is slower than the serial loop at 16384 px and faster from about
+25600 px (`160²`) on; at 2500 px, the localizer's context tile under the
+bench's widened search, it takes about 230 µs against 45 µs serially. The
+parallel coordinate rows and Jacobians are slower or no faster up to about
+65536 px. The remap threshold is older and was kept at 2048 px: a remap's
+per-pixel work pays for the pool from a few thousand pixels on, while for the
+`R×R` tiles of patch-normal refinement the pool costs about ten times the row
+work itself.
 
 Each parallel pass writes each row's slots of buffers allocated up front, with
 the same per-pixel work as the serial loop, so the two give bit-identical

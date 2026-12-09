@@ -72,51 +72,31 @@ pub(crate) fn wrap_difference(d: f64, period: f64) -> f64 {
     d - period * (d / period).round()
 }
 
-/// Destination-pixel count at or below which a remap's row loop runs serially.
-/// A remap reads several source texels per pixel (about 0.03 to 0.05 µs per
-/// pixel serially), so its rows pay for the rayon pool from a few thousand
-/// pixels on. For small destinations (e.g. the `R×R` patch grids of
-/// patch-normal refinement) the pool costs an order of magnitude more than the
-/// row work itself.
+/// Destination-pixel count at or below which a remap's row loop runs serially
+/// (`remap_bilinear`, `remap_bilinear_mip`, `remap_aniso` and their gradient
+/// forms, and the row walk of `sampler::required_regions`). The timings
+/// behind it are in `specs/core/camera/image-warping.md` § "Parallelization".
 pub(crate) const REMAP_PAR_MIN_PIXELS: usize = 2048;
 
 /// Destination-pixel count at or below which [`WarpMap::compute_svd`] runs
-/// serially. Its per-pixel work, a central-difference Jacobian and a
-/// closed-form 2×2 SVD, takes about 0.016 µs per pixel serially, and handing
-/// rows to a pool whose threads have gone to sleep costs about 200 µs before
-/// the first row runs. Measured from a plain thread with the pool idle
-/// between calls, the parallel pass is slower at 16384 px (`128²`) and faster
-/// from about 25600 px (`160²`) on: at 2500 px, the localizer's context tile
-/// under the bench's widened search, it costs about 230 µs against 45 µs
-/// serially.
+/// serially. The timings behind it are in
+/// `specs/core/camera/image-warping.md` § "Parallelization".
 pub(crate) const SVD_PAR_MIN_PIXELS: usize = 16384;
 
 /// Destination-pixel count at or below which a warp map's coordinate rows
 /// (built by [`WarpMap::from_cameras`] and the constructors that share its
 /// row loop; [`WarpMap::from_patch`] is always serial) and
-/// [`WarpMap::compute_jacobians`] run serially. Both take
-/// about 0.006 µs per pixel serially for a perspective pair, cheaper again
-/// than the SVD, and measured as for [`SVD_PAR_MIN_PIXELS`] the parallel pass
-/// is slower or no faster up to about 65536 px (`256²`).
+/// [`WarpMap::compute_jacobians`] run serially. The timings behind it are in
+/// `specs/core/camera/image-warping.md` § "Parallelization".
 pub(crate) const MAP_PAR_MIN_PIXELS: usize = 65536;
 
 /// Whether a row loop over a `pixels`-pixel destination should be handed to
 /// rayon, given the pass's `min_pixels` ([`REMAP_PAR_MIN_PIXELS`],
-/// [`SVD_PAR_MIN_PIXELS`] or [`MAP_PAR_MIN_PIXELS`]). Two independent
-/// conditions, both necessary:
-///
-/// 1. **Enough work to amortize the pool** — `pixels > min_pixels`. The
-///    threshold is per pass because the per-pixel work differs by about ten
-///    times between a coordinate row and a remap, while the cost of waking
-///    the pool does not.
-/// 2. **Idle parallelism to exploit** — the caller is not already running on a
-///    rayon worker thread. Every patch kernel (normal refinement, keypoint
-///    localization, sub-pixel refinement, view selection) renders its tiles
-///    from inside an already-saturated `par_iter` over patches, so a nested
-///    `par_iter` over the tile's ~R-long rows contends for the very pool it
-///    runs in rather than adding throughput. The pixel threshold alone does not
-///    catch this: a remap of the localizer's search cache at `48×48 = 2304` px
-///    is over [`REMAP_PAR_MIN_PIXELS`].
+/// [`SVD_PAR_MIN_PIXELS`] or [`MAP_PAR_MIN_PIXELS`]): true when
+/// `pixels > min_pixels` and the caller is not already running on a rayon
+/// worker thread, so a patch kernel's tile renders inside its `par_iter` over
+/// patches never nest. `specs/core/camera/image-warping.md`
+/// § "Parallelization" says why both conditions are needed.
 ///
 /// Purely an execution-strategy switch: every parallel path here writes each
 /// row's slots of a buffer allocated up front, or collects rows in index
