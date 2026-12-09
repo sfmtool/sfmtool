@@ -45,7 +45,13 @@ primitive is P3P-only, since the fallback has nothing to initialize from.
 Score the result by the all-observation inlier fraction at 3 px; accept
 at or above the gate. Images are independent — the kernel runs them in
 parallel and returns poses, per-image inlier fractions, and the accepted
-mask.
+mask. It gathers an image's correspondences through `gather_rows` in
+[steps.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/steps.rs),
+the loop behind `gather_image_correspondences`, and resects through
+`resect_one` in
+[reconstruction_growth.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs),
+the ladder behind `resect_pose`, the same two functions `grow_reconstruction`
+calls ([grow-reconstruction.md](grow-reconstruction.md) § "Inputs").
 
 ```rust
 pub fn resect_images_batch(

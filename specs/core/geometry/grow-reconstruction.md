@@ -69,6 +69,21 @@ when `image_indexes` or `positions_xy` is not as long as `cluster_indexes`,
 `cluster_indexes` decreases, or the camera carries a rolling shutter the
 projection cannot apply. The binding raises each as `ValueError`.
 
+Having checked its arrays once, it runs the growth steps' loops through
+crate-private functions that check nothing: `count_finite_point_observations`,
+`gather_rows`, `inlier_fraction_within` and `fill_unplaced_points` in
+[steps.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/steps.rs),
+the loops behind `count_observations_of_finite_points`,
+`gather_image_correspondences`, `pose_inlier_fraction` and
+`triangulate_unplaced_points`, and `resect_one` in
+[reconstruction_growth.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs),
+the ladder behind `resect_pose` ([absolute-pose.md](absolute-pose.md) §
+"Resect a pose"), which takes the observations' bearings from its caller. At
+its start it lists each image's observation rows and converts every
+observation's pixel to a bearing, and it gathers and resects through those
+rather than scanning the arrays and converting the pixels again for each
+candidate.
+
 Its last argument is a `&Progress`
 ([python-progress.md](../../python-progress.md)). It reports a `Register
 images` phase, with a count of posed images in the unit `image` that starts at

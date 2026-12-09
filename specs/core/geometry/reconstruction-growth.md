@@ -131,11 +131,9 @@ where the camera's model admits it ([grow-reconstruction.md](grow-reconstruction
 `resect_images_batch` is not a loop: it resects a set of images once against
 points it does not change ([batch-resection.md](batch-resection.md)).
 
-`grow_reconstruction` and `resect_images_batch` run the same loops as the
-step functions, through the unchecked functions beside them in `steps.rs`, on
-arrays they check once: `grow_reconstruction` keeps each image's observation
-rows and each observation's bearing from its start, and gathers and resects
-through those instead of scanning the arrays and converting the pixels again.
+Neither calls the public steps: both run the steps' loops and `resect_pose`'s
+ladder through crate-private functions that skip the checks
+([grow-reconstruction.md](grow-reconstruction.md) § "Inputs").
 
 ## What stays the caller's policy
 
