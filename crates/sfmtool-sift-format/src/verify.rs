@@ -15,10 +15,14 @@ use crate::types::*;
 /// 0 or newer than [`SIFT_FORMAT_VERSION`]) is reported as the one error, with
 /// the readers' message, and nothing else is checked. Also reports the rules
 /// [`crate::validate_sift_data`] applies to `feature_options.image_to_gray`
-/// and the readings' values.
+/// and the readings' values, and each binary entry whose decompressed length
+/// is not the one its name gives (`feature_count` rows of the entry's width,
+/// or the [`THUMBNAIL_SIZE`] square), with a reason for each.
 ///
-/// Returns `Ok((true, []))` if all hashes match, `Ok((false, errors))` with
-/// details if verification fails. Returns `Err` only for I/O errors.
+/// Returns `Ok((true, []))` if every check passes, `Ok((false, errors))` with
+/// details if verification fails. Returns `Err` for I/O errors or a malformed
+/// archive (one that cannot be opened, or that is missing or cannot decode a
+/// required entry, such as a feature entry whose name gives another count).
 pub fn verify_sift(path: &Path) -> Result<(bool, Vec<String>), SiftError> {
     let file = std::fs::File::open(path).map_err(|e| SiftError::IoPath {
         operation: "Failed to open file",
@@ -79,21 +83,31 @@ pub fn verify_sift(path: &Path) -> Result<(bool, Vec<String>), SiftError> {
     // 2. metadata.json
     content_hash_digests.push_bytes(&metadata_raw);
 
-    // 3. features/positions_xy
-    let pos_raw = read_zst_entry(&mut archive, &positions_entry_name(feature_count))?;
-    content_hash_digests.push_bytes(&pos_raw);
-
-    // 4. features/affine_shapes
-    let shape_raw = read_zst_entry(&mut archive, &affine_shapes_entry_name(feature_count))?;
-    content_hash_digests.push_bytes(&shape_raw);
-
-    // 5. features/descriptors
-    let desc_raw = read_zst_entry(&mut archive, &descriptors_entry_name(feature_count))?;
-    content_hash_digests.push_bytes(&desc_raw);
-
-    // 6. thumbnail_y_x_rgb
-    let thumb_raw = read_zst_entry(&mut archive, &thumbnail_entry_name())?;
-    content_hash_digests.push_bytes(&thumb_raw);
+    // 3-6. The binary entries, in hash order, each with the byte length its
+    // name gives: `feature_count` rows of the entry's width in bytes, or the
+    // thumbnail square. In `u64`, where a `u32` count times a row width
+    // cannot overflow.
+    let rows = u64::from(metadata.feature_count);
+    let thumbnail_bytes = (THUMBNAIL_SIZE * THUMBNAIL_SIZE * 3) as u64;
+    let binary_entries = [
+        (positions_entry_name(feature_count), rows * 2 * 4),
+        (affine_shapes_entry_name(feature_count), rows * 4 * 4),
+        (
+            descriptors_entry_name(feature_count),
+            rows * DESCRIPTOR_DIM as u64,
+        ),
+        (thumbnail_entry_name(), thumbnail_bytes),
+    ];
+    for (name, expected) in binary_entries {
+        let raw = read_zst_entry(&mut archive, &name)?;
+        if raw.len() as u64 != expected {
+            errors.push(format!(
+                "{name} byte length {} != expected {expected}",
+                raw.len()
+            ));
+        }
+        content_hash_digests.push_bytes(&raw);
+    }
 
     let content_hash = content_hash_digests.finish();
     if format_hash(content_hash) != stored.content_xxh128 {

@@ -56,14 +56,34 @@ pub(crate) fn parse_metadata(
     Ok(serde_json::from_value(value)?)
 }
 
-/// Read and parse the `metadata.json` entry of the archive at `path`
-/// ([`parse_metadata`]).
+/// Read and parse the `metadata.json` and `feature_tool_metadata.json`
+/// entries of the archive at `path`, and check them.
+///
+/// `metadata.json` is parsed first ([`parse_metadata`]), so a file of a
+/// version this build does not read is refused for its version. The two are
+/// then checked with the rules [`crate::validate_sift_data`] applies to them
+/// (`feature_options.image_to_gray` present and valid, the readings finite and
+/// not negative where they must not be), so every reader refuses a file that
+/// breaks them with [`SiftError::InvalidMetadata`].
+fn read_checked_metadata<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    path: &Path,
+) -> Result<(FeatureToolMetadata, SiftMetadata), SiftError> {
+    let value: serde_json::Value = read_json_entry(archive, "metadata.json.zst")?;
+    let metadata = parse_metadata(value, path)?;
+    let feature_tool_metadata: FeatureToolMetadata =
+        read_json_entry(archive, "feature_tool_metadata.json.zst")?;
+    crate::write::check_content(&feature_tool_metadata, &metadata)?;
+    Ok((feature_tool_metadata, metadata))
+}
+
+/// [`read_checked_metadata`]'s `metadata.json`, for a reader that returns no
+/// feature-tool metadata.
 fn read_metadata<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     path: &Path,
 ) -> Result<SiftMetadata, SiftError> {
-    let value: serde_json::Value = read_json_entry(archive, "metadata.json.zst")?;
-    parse_metadata(value, path)
+    Ok(read_checked_metadata(archive, path)?.1)
 }
 
 /// Read a complete `.sift` file into columnar data.
@@ -85,8 +105,7 @@ pub fn read_sift_partial(path: &Path, count: usize) -> Result<SiftData, SiftErro
 /// Read every feature of a `.sift` file, and nothing else.
 ///
 /// The three feature columns and the content hashes that identify the archive
-/// they came out of, with the thumbnail and the feature-tool metadata left
-/// compressed. That is what a consumer indexing a capture's descriptors reads:
+/// they came out of, with the thumbnail left compressed. That is what a consumer indexing a capture's descriptors reads:
 /// over a few thousand images the thumbnails alone are hundreds of megabytes to
 /// decompress and discard, and the columns come back flat, so the descriptors
 /// are one slice to copy out.
@@ -224,7 +243,7 @@ pub type SiftThumbnail = (SiftMetadata, SiftContentHash, Array3<u8>);
 /// Read only the thumbnail of a `.sift` file, with its metadata and stored
 /// content hashes.
 ///
-/// Decompresses the two JSON entries and the thumbnail and nothing else, so a
+/// Decompresses the three JSON entries and the thumbnail and nothing else, so a
 /// consumer that wants every image's picture (a viewer filling in the
 /// thumbnails a reconstruction does not carry) never touches the feature
 /// columns. The hashes are the ones the archive stores, which is what a caller
@@ -253,9 +272,7 @@ pub fn read_sift_metadata(
     let file = open_file(path)?;
     let mut archive = ZipArchive::new(file)?;
 
-    let feature_tool_metadata: FeatureToolMetadata =
-        read_json_entry(&mut archive, "feature_tool_metadata.json.zst")?;
-    let metadata = read_metadata(&mut archive, path)?;
+    let (feature_tool_metadata, metadata) = read_checked_metadata(&mut archive, path)?;
     let content_hash: SiftContentHash = read_json_entry(&mut archive, "content_hash.json.zst")?;
 
     Ok((feature_tool_metadata, metadata, content_hash))
@@ -268,9 +285,7 @@ fn read_sift_from_archive<R: Read + Seek>(
     max_count: Option<usize>,
 ) -> Result<SiftData, SiftError> {
     // Metadata
-    let feature_tool_metadata: FeatureToolMetadata =
-        read_json_entry(archive, "feature_tool_metadata.json.zst")?;
-    let metadata = read_metadata(archive, path)?;
+    let (feature_tool_metadata, metadata) = read_checked_metadata(archive, path)?;
     let content_hash: SiftContentHash = read_json_entry(archive, "content_hash.json.zst")?;
 
     let total = metadata.feature_count as usize;

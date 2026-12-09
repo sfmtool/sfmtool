@@ -813,6 +813,159 @@ fn test_verify_reports_version_2_without_image_to_gray() {
     );
 }
 
+/// Every reader refuses a version 2 file that breaks a rule on
+/// `feature_options.image_to_gray` or the readings, with the message
+/// `validate_sift_data` gives for it.
+#[test]
+fn test_readers_refuse_content_that_breaks_the_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut no_image_to_gray = make_test_data();
+    no_image_to_gray.feature_tool_metadata.feature_options = serde_json::json!({});
+    let mut negative_sharpness = make_test_data();
+    negative_sharpness.metadata.sharpness = -0.5;
+    let mut negative_exx = make_test_data();
+    negative_exx.metadata.gradient_structure_tensor_xx_yy_xy[0] = -1.0;
+    for (name, data, problem) in [
+        (
+            "no_image_to_gray",
+            no_image_to_gray,
+            "feature_options must carry 'image_to_gray'",
+        ),
+        (
+            "negative_sharpness",
+            negative_sharpness,
+            "sharpness must be finite and not negative, got -0.5",
+        ),
+        (
+            "negative_exx",
+            negative_exx,
+            "gradient_structure_tensor_xx_yy_xy must be finite",
+        ),
+    ] {
+        let path = tmp.path().join(format!("{name}.sift"));
+        crate::write::write_sift_any_version(&path, &data, 3).unwrap();
+        for result in [
+            read_sift(&path).err(),
+            read_sift_partial(&path, 2).err(),
+            read_sift_positions(&path, 2).err(),
+            read_sift_keypoints(&path, 2).err(),
+            read_sift_features(&path).err(),
+            read_sift_positions_descriptors(&path).err(),
+            read_sift_thumbnail(&path).err(),
+            read_sift_metadata(&path).err(),
+        ] {
+            let err = result.unwrap_or_else(|| panic!("{name}: the file must be refused"));
+            assert!(matches!(err, SiftError::InvalidMetadata(_)), "{err:?}");
+            assert!(err.to_string().contains(problem), "{name}: {err}");
+        }
+    }
+}
+
+/// Copy the `.sift` archive at `from` to `to` with the entry `name`
+/// decompressing to `content`, and the content hash recomputed over the new
+/// bytes, so only the length check can tell the file is wrong.
+fn replace_entry_rehashed(
+    from: &std::path::Path,
+    to: &std::path::Path,
+    name: &str,
+    content: &[u8],
+) {
+    let mut source = zip::ZipArchive::new(std::fs::File::open(from).unwrap()).unwrap();
+    let mut read = |entry: &str| -> Vec<u8> {
+        if entry == name {
+            content.to_vec()
+        } else {
+            sfmtool_archive_io::read_zst_entry(&mut source, entry).unwrap()
+        }
+    };
+    let metadata: SiftMetadata = serde_json::from_slice(&read("metadata.json.zst")).unwrap();
+    let n = metadata.feature_count as usize;
+    let order = [
+        "feature_tool_metadata.json.zst".to_owned(),
+        "metadata.json.zst".to_owned(),
+        crate::types::positions_entry_name(n),
+        crate::types::affine_shapes_entry_name(n),
+        crate::types::descriptors_entry_name(n),
+        crate::types::thumbnail_entry_name(),
+    ];
+    let entries: Vec<(String, Vec<u8>)> = order.iter().map(|e| (e.clone(), read(e))).collect();
+    let mut digests = sfmtool_archive_io::SectionDigests::new();
+    for (_, bytes) in &entries {
+        digests.push_bytes(bytes);
+    }
+    let hash = |bytes: &[u8]| sfmtool_archive_io::format_hash(xxhash_rust::xxh3::xxh3_128(bytes));
+    let content_hash = SiftContentHash {
+        metadata_xxh128: hash(&entries[1].1),
+        feature_tool_xxh128: hash(&entries[0].1),
+        content_xxh128: sfmtool_archive_io::format_hash(digests.finish()),
+    };
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    for (entry, bytes) in &entries {
+        sfmtool_archive_io::write_binary_entry(&mut zip, entry, bytes, 3).unwrap();
+    }
+    sfmtool_archive_io::write_json_entry(&mut zip, "content_hash.json.zst", &content_hash, 3)
+        .unwrap();
+    zip.finish().unwrap();
+}
+
+/// `verify_sift` reports each binary entry whose decompressed length is not
+/// the one its name gives, with its hashes recomputed so no hash check fails,
+/// and reports every such entry rather than stopping at the first.
+#[test]
+fn test_verify_reports_entries_whose_length_disagrees_with_their_name() {
+    let data = make_test_data();
+    let n = data.metadata.feature_count as usize;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("test.sift");
+    write_sift(&path, &data, 3).unwrap();
+    let positions = crate::types::positions_entry_name(n);
+    let affine = crate::types::affine_shapes_entry_name(n);
+    let descriptors = crate::types::descriptors_entry_name(n);
+    let thumbnail = crate::types::thumbnail_entry_name();
+
+    // The rewrite alone, with every entry unchanged, verifies as valid.
+    let same = tmp.path().join("same.sift");
+    let pos_bytes = data.positions_xy.as_slice().unwrap();
+    replace_entry_rehashed(&path, &same, &positions, bytemuck::cast_slice(pos_bytes));
+    assert_eq!(verify_sift(&same).unwrap(), (true, vec![]));
+
+    // One row too few, one row too many, one byte too many, one byte too few.
+    let cases = [
+        (&positions, vec![0u8; (n - 1) * 8], 32),
+        (&affine, vec![0u8; (n + 1) * 16], 64),
+        (
+            &descriptors,
+            vec![0u8; n * DESCRIPTOR_DIM + 1],
+            n * DESCRIPTOR_DIM,
+        ),
+        (
+            &thumbnail,
+            vec![0u8; THUMBNAIL_SIZE * THUMBNAIL_SIZE * 3 - 1],
+            THUMBNAIL_SIZE * THUMBNAIL_SIZE * 3,
+        ),
+    ];
+    for (i, (name, content, expected)) in cases.iter().enumerate() {
+        let bad = tmp.path().join(format!("bad_{i}.sift"));
+        replace_entry_rehashed(&path, &bad, name, content);
+        let message = format!(
+            "{name} byte length {} != expected {expected}",
+            content.len()
+        );
+        assert_eq!(verify_sift(&bad).unwrap(), (false, vec![message]));
+    }
+
+    // Two wrong entries are two reasons.
+    let first = tmp.path().join("first.sift");
+    let both = tmp.path().join("both.sift");
+    replace_entry_rehashed(&path, &first, &positions, &[0u8; 8]);
+    replace_entry_rehashed(&first, &both, &thumbnail, &[0u8; 3]);
+    let (ok, errors) = verify_sift(&both).unwrap();
+    assert!(!ok);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors[0].starts_with(&positions), "{errors:?}");
+    assert!(errors[1].starts_with(&thumbnail), "{errors:?}");
+}
+
 /// `array`'s shape and values in column-major (Fortran) order.
 fn fortran_order<A: Clone, D: ndarray::Dimension>(
     array: &ndarray::Array<A, D>,

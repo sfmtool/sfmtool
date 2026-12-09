@@ -78,7 +78,8 @@ different value from the `feature_tool_xxh128` field stored inside the file (see
 [Feature tool hash computation](#feature-tool-hash-computation)).
 The value of `{feature_type}` encodes the tool and relevant options:
 
-- `sift-colmap` — COLMAP SIFT (default)
+- `sift-sfmtool` — this library's own SIFT (the default)
+- `sift-colmap` — COLMAP SIFT
 - `sift-colmap-dsp` — COLMAP SIFT with domain size pooling
 - `sift-colmap-max{N}` — COLMAP SIFT with non-default max features (e.g., `sift-colmap-max500`)
 - `sift-colmap-dsp-max{N}` — COLMAP SIFT with DSP and non-default max features
@@ -129,8 +130,8 @@ so a file records it, for every feature tool, as
 "image_to_gray": { "formula": "0.2126*R + 0.7152*G + 0.0722*B", "quantize_bits": 8 }
 ```
 
-* `formula` (string, required): an arithmetic expression whose value is the
-  grey sample, before any rounding.
+* `formula` (string, required, not empty after trimming whitespace): an
+  arithmetic expression whose value is the grey sample, before any rounding.
 * `quantize_bits` (integer from 1 to 16, optional): when present, the formula's
   value is rounded to this many bits over `[0, 1]`. When absent, the formula's
   value is the grey sample as it is.
@@ -482,10 +483,9 @@ consumers (`.sfmr` files, viewers) can display previews without re-reading the s
 * **Resize method**: Area-averaging (as OpenCV's `INTER_AREA` does), which antialiases
   better than bilinear when downscaling.
 
-When writing a `.sfmr` file, the thumbnail is copied directly from the `.sift` file rather than
-re-reading and re-downscaling the source image. Because it is copied rather than regenerated, the
-`.sfmr` thumbnail edge must equal this one; see the `images/thumbnails_y_x_rgb` section of
-[`sfmr-file-format.md`](sfmr-file-format.md).
+The `.sfmr` thumbnail edge equals this one, so a `.sfmr` file holds a `.sift` file's
+thumbnail as it is, without the source image being read and downscaled again; see the
+`images/thumbnails_y_x_rgb` section of [`sfmr-file-format.md`](sfmr-file-format.md).
 
 ## Feature tool hash computation
 
@@ -502,8 +502,7 @@ formatting, whitespace) produce different values.
 
 The hash in the workspace's `feature_prefix_dir` directory name is a separate value. It is
 computed from `feature_tool`, the configured `feature_type` (for example `sift-colmap`) and
-`feature_options` minus options that do not affect the output, by the one function
-`sfmtool_core::workspace::feature_prefix_dir`. A workspace computes it once, when
+`feature_options` minus options that do not affect the output. A workspace computes it once, when
 the folder is created, and stores it in `feature_prefix_dir`, which is read back as it is
 from then on; for an image outside a workspace it is
 computed from the extraction options at extraction time. It is never computed from a `.sift`
@@ -522,28 +521,35 @@ The code that reads, writes and verifies `.sift` files is:
   `read_sift_positions`, `read_sift_keypoints`, `read_sift_features` (the three
   feature columns only), `read_sift_positions_descriptors` (the positions and
   descriptors, for descriptor matching) and `read_sift_thumbnail`. Each
-  reader decompresses only the entries it needs, so a damaged entry it does
-  not read raises no error from it. No reader checks the content hashes
-  against the bytes; `verify_sift` does. Every reader refuses a
-  `metadata.version` other than the current one, as
-  [Format versions](#format-versions) says, before it reads anything else of
-  `metadata.json`, a version 1 file with `SiftError::VersionNoLongerRead`;
-  `verify_sift`, which returns `(is_valid, error_messages)`, reports the
-  refusal as the one error and checks nothing else. Every reader also rejects
-  a file without the two readings. None of them checks the feature order. The
-  readers ignore a metadata key the format does not define, as the entries
-  above ask. A writer is stricter: `validate_sift_data`, which `write_sift`
-  calls first and `verify_sift` applies too, refuses a version other than the
-  current one (`write_sift` writes only the current version),
-  `feature_options` that is not an object or carry no `image_to_gray` of the
-  right shape (a string `formula`, an optional `quantize_bits` from 1 to 16,
-  no other key), a reading that is not finite or is negative where it must not
-  be, and an array whose shape disagrees with `feature_count` or the thumbnail
-  edge, and
+  reader decompresses the two metadata entries and, of the other entries,
+  only those it needs, so a damaged entry it does not read raises no error
+  from it. No reader checks the content hashes against the bytes;
+  `verify_sift` does. Every reader refuses a `metadata.version` other than
+  the current one, as [Format versions](#format-versions) says, before it
+  reads anything else of `metadata.json`, a version 1 file with
+  `SiftError::VersionNoLongerRead`; `verify_sift`, which returns
+  `(is_valid, error_messages)`, reports the refusal as the one error and
+  checks nothing else. Every reader also rejects a file without the two
+  readings, and refuses with `SiftError::InvalidMetadata` a file whose
+  `feature_options` carry no `image_to_gray` of the right shape (a string
+  `formula` that is not empty after trimming whitespace, an optional
+  `quantize_bits` from 1 to 16, no other key) or whose readings are not
+  finite or are negative where they must not be; `verify_sift` reports the
+  same rules. None of them checks the feature order. The readers ignore a
+  metadata key the format does not define, as the entries above ask.
+  `validate_sift_data`, which `write_sift` calls first, applies those rules
+  and refuses a version other than the current one (`write_sift` writes only
+  the current version), `feature_options` that is not an object, and an array
+  whose shape disagrees with `feature_count` or the thumbnail edge;
+  `verify_sift` reports a binary entry whose decompressed length is not the
+  one its name gives, each such entry with its own error. A missing or
+  undecodable entry is an error from `verify_sift`, not a reported reason.
   `SiftMetadata::from_json_for_write` and
   `FeatureToolMetadata::from_json_for_write` parse metadata given as JSON,
   refusing an unknown, missing or mistyped key. The zstd level a `.sift` is
-  written at unless a caller asks otherwise is `SIFT_ZSTD_LEVEL`, 5.
+  written at unless a caller asks otherwise is `SIFT_ZSTD_LEVEL`, 5. The hash
+  in a workspace's `feature_prefix_dir` is computed by one function,
+  `sfmtool_core::workspace::feature_prefix_dir`.
 - Python: in `sfmtool.fileio` ([bindings](../../crates/sfmtool-py/src/fileio/sift.rs)),
   `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift` and
   `verify_sift`, which take and return a dict of NumPy arrays and metadata,
@@ -608,11 +614,13 @@ How each tool's recorded conversion relates to the grey image it makes:
 | `colmap` | measured with pycolmap 4.2.1: `Bitmap.read(path, as_rgb=False)` gives an 8-bit grey bitmap equal to `clone_as_grey()` of the RGB read, the BT.709 weights applied in single precision to the 0 to 255 samples and rounded to nearest with half up; `q` of the recorded formula differs from it by one grey level on 530 of the 2^24 8-bit colours (0.003%), measured on an image holding each colour once. A JPEG carrying EXIF orientation 6 read back at its stored size, so the tag is not applied |
 | `opencv` | `cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)` on the 8-bit decode, measured with OpenCV 5.0.0 as `(9798·R + 19235·G + 3735·B + 16384) >> 15` on the 0 to 255 samples; `q` of the recorded BT.601 formula differs from it by one grey level on 20,885 of the 2^24 8-bit colours (0.12%) |
 
-**16-bit images do not yet follow the definition.** Every backend's decoder
-reduces a 16-bit image to 8 bits per channel, `round(c · 255 / 65535)`, before
-anything else, so for such an image the detector, the thumbnail and the readings
-all see 8-bit samples rather than the 16-bit samples divided by 65535 that
-**Inputs** defines. For 8-bit images the code follows the definition.
+Every backend's decoder reduces a 16-bit image to 8 bits per channel,
+`round(c · 255 / 65535)`, before anything else, so for such an image the
+detector, the thumbnail and the readings see 8-bit samples rather than the
+16-bit samples divided by 65535 that **Inputs** defines; for 8-bit images the
+code follows the definition.
+[`../drafts/sift-16-bit-inputs-amendment.md`](../drafts/sift-16-bit-inputs-amendment.md)
+proposes giving the grey conversion and the readings the 16-bit samples.
 
 ## Using CLI commands to pull apart a .sift file
 
