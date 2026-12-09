@@ -1,13 +1,13 @@
 # Translation Averaging from Pairwise Baselines
 
-A global structure-from-motion solve finds every camera's rotation first and
-its position afterwards. This operation finds the positions: it computes each
-frame's camera centre (a frame here is one camera pose, a node of the graph
-whose edges join pairs of frames) from the unit direction between the centres
-of each connected pair, and optionally a relative length per pair, and it
-reports what the graph did and did not determine on the way. It needs every
-frame's rotation already known, and for each connected pair the direction of
-its baseline, the line from one centre to the other, which
+In the usual global structure-from-motion pipeline, every camera's rotation is
+found first and its position afterwards. This operation finds the positions:
+it computes each frame's camera centre (a frame here is one camera pose, a node
+of the graph whose edges join pairs of frames) from the unit direction between
+the centres of each connected pair, and optionally a relative length per pair,
+and it reports what the graph did and did not determine on the way. It needs
+every frame's rotation already known, and for each connected pair the
+direction of its baseline, the line from one centre to the other, which
 [baseline-direction.md](baseline-direction.md) reads from the pair's
 correspondences. With those, the camera centres of the whole graph are one
 linear problem. A second operation reads the relative lengths off the
