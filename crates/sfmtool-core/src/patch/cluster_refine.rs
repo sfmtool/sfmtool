@@ -368,7 +368,10 @@ impl MemberOutcome {
     /// The whole grid is read by the up-front gate's own reading
     /// ([`grid_self_similarity_radius`]), so a grid gives the same radius
     /// before and after refinement; the cells come from the parts reading of
-    /// the same grid ([`grid_self_similarity_parts`]).
+    /// the same grid ([`grid_self_similarity_parts`]). A grid under `3 × 3`
+    /// (`resolution` 2) has no three-by-three split, so each of its cells has
+    /// no reading, which the capped-cell gate counts as capped; its whole grid
+    /// is still read and judged.
     fn read_refined_shape(
         &mut self,
         view: &mut ViewRegions<'_>,
@@ -381,15 +384,19 @@ impl MemberOutcome {
             return Ok(None);
         };
         let resolution = params.resolution.max(2) as usize;
-        let Some(parts) = grid_self_similarity_parts(&samples, resolution) else {
-            return Ok(None);
+        let cells = if resolution < 3 {
+            [[f64::NAN; 3]; 3]
+        } else {
+            let Some(parts) = grid_self_similarity_parts(&samples, resolution) else {
+                return Ok(None);
+            };
+            parts
+                .grid
+                .each_ref()
+                .map(|row| row.each_ref().map(|c| c.radius))
         };
         let radius = grid_self_similarity_radius(&samples, resolution);
         prof::count(&prof::N_REFINED_GATED, 1);
-        let cells = parts
-            .grid
-            .each_ref()
-            .map(|row| row.each_ref().map(|c| c.radius));
         self.refined_radius = radius as f32;
         self.refined_radius_grid = cells.map(|row| row.map(|r| r as f32));
         Ok(params.refined_shape_verdict(radius, &cells))

@@ -704,7 +704,10 @@ member that passes the ZNCC and shift gates:
   A member with more capped cells than `max_capped_cells` is
   `RejectedUnlocalizableCells`: a patch whose texture sits in a few cells can
   pin a position as a whole while the rest of it matches anything. `9` turns the
-  gate off.
+  gate off. A grid under `3 × 3`, which `resolution` 2 gives (the kernel clamps
+  up to 2), has no split to read, so each of its nine cells has no reading and
+  counts as capped: the gate refuses every such member unless it is off. The
+  whole grid is still read and judged by the gate above.
 
 The whole grid is judged first, so a member failing both is
 `RejectedUnlocalizableRefined`. A refused member keeps its measurement, as a
