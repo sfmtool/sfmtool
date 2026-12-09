@@ -1,11 +1,16 @@
 # `sfm flow` Command
 
-The flow command is a diagnostic for
-[flow-based matching](../../core/features/flow-based-matching.md): it computes
-dense optical flow from one image to another, moves the first image's SIFT
-keypoints along it, and reports how many land near a keypoint of the second
-image, optionally drawing the result or comparing it with the correspondences in
-a reconstruction. It works on one image pair at a time.
+The `sfm flow` command checks flow-based matching on one pair of images.
+Flow-based matching finds SIFT keypoint correspondences between the images of an
+ordered sequence, such as the frames of a video: it computes dense optical flow,
+the motion of every pixel from one image to the other, moves one image's
+keypoints along that flow, and pairs each moved keypoint with a nearby keypoint
+of the other image whose descriptor is close enough
+([flow-based-matching.md](../../core/features/flow-based-matching.md)). This
+command computes the flow from the first image to the second, moves the first
+image's SIFT keypoints along it, and reports how many land near a keypoint of
+the second image. It can also draw the result, and compare it with the
+correspondences a reconstruction holds for the same pair.
 
 ## Overview
 
