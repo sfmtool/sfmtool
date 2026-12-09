@@ -197,10 +197,11 @@ that was written, its `point` index in the output, its `agreement` with each
 neighbour and `worst_abs_z`. A list of the accepted sites sorted by
 `worst_abs_z`, largest first, shows the fill-ins that agree worst with a
 neighbour first. A relative path is taken from the directory the command runs
-in, and missing parent directories are made. The file is written when its
-pass ends, before the later steps and the save of the output, so a command
-that fails after the pass leaves the report and no output; a pass that is
-refused or interrupted writes no report.
+in, missing parent directories are made, and a file already at the path is
+replaced without a question, as the output `.sfmr` is. The file is written
+when its pass ends, before the later steps and the save of the output, so a
+command that fails after the pass leaves the report and no output; a pass
+that is refused or interrupted writes no report.
 
 ## Progress and Ctrl-C
 
