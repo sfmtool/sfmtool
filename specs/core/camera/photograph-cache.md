@@ -1347,10 +1347,11 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   its own `Progress` every `SLOT_WAIT_POLL` and stopping with `Cancelled`,
   and then looks again, finding the tile kept, or claiming it when the read
   that held it kept nothing (it failed or was cancelled, or its slot left the
-  map). A read claims every tile it misses at once and waits holding no
-  claim, so no two reads wait on each other. Opening a level's file entry is
-  claimed the same way, so reads of two tiles of one level that find no
-  entry open the file once. A claim is let go when its read ends, however it
+  map). A read claims every tile it misses at once, and waits on tiles
+  holding no claim. Opening a level's file entry is claimed the same way,
+  so reads of two tiles of one level that find no entry open the file once;
+  a read waits on a file claim holding its tile claims, but a read holding
+  a file claim waits on nothing, so no two reads wait on each other. A claim is let go when its read ends, however it
   ends, after what it made is kept. A level of a mipmap held in memory made
   again by a build is not claimed: its read waits on the slot's build as a
   build's waiters do. On 32 threads, *Refine normals* over 300 points of
