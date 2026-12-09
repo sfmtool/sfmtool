@@ -27,7 +27,8 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `drop_patch_surfaces`, `select_point_subset`, `filter_observations_by_mask`,
 `save` and `find_image_file_hashes`,
 `sfmtool.reconstruction.select_point_subset_of_tracks`,
-`sfmtool.geometry.grow_reconstruction` and `bundle_adjust_point_subset`
+`sfmtool.geometry.grow_reconstruction`, `bundle_adjust_point_subset` and
+`bundle_adjust_point_subset_at_focals`
 ([core/geometry/reconstruction-growth.md](core/geometry/reconstruction-growth.md)),
 `NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal`,
 `pairwise_flow_normal` and `masked_plane_normal`,
@@ -278,8 +279,9 @@ is current. A kernel that counts from rayon workers counts through
 `PatchCounter` (in `sfmtool_core::patch`), which reports about every hundredth
 of the way under a lock and drops a count lower than one it has reported:
 `refine_normals`' points, the patch kernels' patches, the cluster
-refinement's clusters, `read_cloud_observations`, `render_patch_cloud_bitmaps`
-and the image readings a save gathers. `check_mipmaps` and
+refinement's clusters, `read_cloud_observations`, `render_patch_cloud_bitmaps`,
+the focals of `bundle_adjust_point_subset_at_focals` and the image readings a
+save gathers. `check_mipmaps` and
 `PhotographCache::get_many` count, and report the value `mipmaps_made`, under
 one lock.
 
@@ -416,6 +418,7 @@ signal check is the binding's rather than a report. A panic on the call's
 thread is resumed on the calling thread.
 
 The bindings that pass `Watch::Polled` are `refine_normals`, `find_nearby_tracks`,
+`bundle_adjust_point_subset_at_focals`,
 `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
 `ImagePyramidSet.read`, `refine_cluster_patches`, `PatchCloud`'s
 `select_views`, `localize_keypoints`, `refine_keypoints`,
