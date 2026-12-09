@@ -101,6 +101,21 @@ impl MipmapFiles {
         usize::from(key.level) >= self.coarsest()
     }
 
+    /// The tile a read decoding `key` claims in its slot ([`Claim::Tile`]):
+    /// `key` itself, or level `K`'s tile for a coarse tile, since one decode
+    /// makes them all.
+    fn claim_of(&self, key: TileKey) -> TileKey {
+        if self.is_coarse(key) {
+            TileKey {
+                level: self.coarsest() as u8,
+                col: 0,
+                row: 0,
+            }
+        } else {
+            key
+        }
+    }
+
     /// The file level `level`'s tiles are decoded from: the original for
     /// level 0 of a region-readable original, and the level's mip level file
     /// otherwise.
@@ -224,6 +239,43 @@ pub(super) struct FileEntry {
     pub(super) bytes: u64,
     /// The cache's tick when it was kept or last read.
     pub(super) tick: u64,
+}
+
+/// What a read claims in its slot's [`SlotData::claimed`](super::SlotData)
+/// while it makes it, so another read that needs the same waits for it
+/// rather than make it too.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Claim {
+    /// A tile it decodes from its level's file, level `K`'s tile standing
+    /// for every coarse tile ([`MipmapFiles::claim_of`]).
+    Tile(TileKey),
+    /// The file entry of a level, which it opens.
+    File(usize),
+}
+
+/// A read's hold on what it claimed in its slot's
+/// [`SlotData::claimed`](super::SlotData). Dropped when the read ends,
+/// however it ends, it takes its claims out and wakes the slot's waiters,
+/// which then find what it made kept, or claim and make it in its place
+/// when it kept nothing (it failed or was cancelled, or its slot is out of
+/// the map).
+struct Claimed<'s> {
+    slot: &'s Arc<Slot>,
+    claims: Vec<Claim>,
+}
+
+impl Drop for Claimed<'_> {
+    fn drop(&mut self) {
+        if self.claims.is_empty() {
+            return;
+        }
+        let mut data = self.slot.lock();
+        for claim in &self.claims {
+            data.claimed.remove(claim);
+        }
+        drop(data);
+        self.slot.ready.notify_all();
+    }
 }
 
 /// Why a request could not answer the tiles it was asked for.
@@ -652,12 +704,19 @@ impl PhotographCache {
     /// photograph reading through `slot`, with nothing read. A slot outside
     /// the map keeps nothing.
     ///
+    /// The tiles missing are claimed in the slot ([`Claim::Tile`]) before
+    /// they are decoded, and given back once kept: a read that misses a tile
+    /// another read has claimed waits on the slot until it is given back,
+    /// polling `progress` every [`super::SLOT_WAIT_POLL`], and then looks
+    /// again, so a tile missed by two reads at once is decoded once.
+    ///
     /// Fails with [`Failure::Changed`] when the slot no longer reads from its
     /// files, or a file it reads is missing, not current, does not decode, or
     /// holds another record than the one the slot first read, and then marks
     /// the slot's mipmap not current ([`Self::mark_not_current`]), so the
     /// photograph's next `get` makes it again; and with
-    /// [`GetError::Cancelled`] when `progress` is cancelled between files.
+    /// [`GetError::Cancelled`] when `progress` is cancelled between files or
+    /// while the read waits.
     ///
     /// A level of a mipmap held in memory that the slot no longer keeps is
     /// made again in memory when `may_build` (a kernel's read), and is
@@ -698,27 +757,74 @@ impl PhotographCache {
                 .filter(|&key| has_key(layout, key))
                 .collect(),
         };
-        let mut found: HashMap<TileKey, Arc<PhotographTile>> = HashMap::new();
-        {
-            let tick = self.next_tick();
+        // The tiles kept, and the ones missing, claimed for this read to
+        // decode once no other read is decoding one of them.
+        #[cfg(test)]
+        let mut told_waiting = false;
+        // When this read first found a tile it misses being decoded.
+        let mut waiting = None;
+        let (mut found, missing, claimed) = {
             let mut data = slot.lock();
-            if !data.tier.is(&files) {
-                return Err(changed());
-            }
-            for &key in &keys {
-                if let Some(kept) = data.tiles.get_mut(&key) {
-                    (kept.used, kept.tick) = (true, tick);
-                    found.insert(key, Arc::clone(&kept.tile));
+            loop {
+                if !data.tier.is(&files) {
+                    return Err(changed());
                 }
+                let tick = self.next_tick();
+                let mut found: HashMap<TileKey, Arc<PhotographTile>> = HashMap::new();
+                for &key in &keys {
+                    if let Some(kept) = data.tiles.get_mut(&key) {
+                        (kept.used, kept.tick) = (true, tick);
+                        found.insert(key, Arc::clone(&kept.tile));
+                    }
+                }
+                let mut missing: Vec<TileKey> = keys
+                    .iter()
+                    .copied()
+                    .filter(|key| !found.contains_key(key))
+                    .collect();
+                missing.sort_unstable_by_key(|key| (key.level, key.row, key.col));
+                missing.dedup();
+                let mut claims: Vec<Claim> = missing
+                    .iter()
+                    .map(|&key| Claim::Tile(files.claim_of(key)))
+                    .collect();
+                claims.dedup();
+                if !claims.iter().any(|claim| data.claimed.contains(claim)) {
+                    if let (Some((totals, _)), Some(waiting)) = (totals, waiting) {
+                        totals.waits.add(waiting);
+                    }
+                    data.claimed.extend(claims.iter().copied());
+                    break (found, missing, claims);
+                }
+                if progress.is_cancelled() {
+                    return Err(Failure::Get(GetError::Cancelled));
+                }
+                if totals.is_some() && waiting.is_none() {
+                    waiting = Some(Instant::now());
+                }
+                #[cfg(test)]
+                if !std::mem::replace(&mut told_waiting, true) {
+                    self.slot_event(super::SlotEvent::ClaimWaitStarted, path);
+                }
+                data = slot
+                    .ready
+                    .wait_timeout(data, super::SLOT_WAIT_POLL)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
             }
-        }
-        let mut missing: Vec<TileKey> = keys
-            .iter()
-            .copied()
-            .filter(|key| !found.contains_key(key))
-            .collect();
-        missing.sort_unstable_by_key(|key| (key.level, key.row, key.col));
-        missing.dedup();
+        };
+        // Released when the read ends, however it ends: after the tiles it
+        // decoded are kept, or on a failure.
+        let _claimed = Claimed {
+            slot,
+            claims: claimed,
+        };
+        // A read that waited is timed from the end of its wait, which the
+        // wait's own row counts.
+        let totals = totals.map(|(totals, started)| match waiting {
+            Some(_) => (totals, Instant::now()),
+            None => (totals, started),
+        });
         if missing.is_empty() {
             self.shared.hits.fetch_add(1, Ordering::Relaxed);
             if let Some((totals, started)) = totals {
@@ -726,6 +832,8 @@ impl PhotographCache {
             }
         } else {
             self.shared.misses.fetch_add(1, Ordering::Relaxed);
+            #[cfg(test)]
+            self.slot_event(super::SlotEvent::TilesDecodeStarted, path);
             let decoded = self.decode_missing(path, slot, &files, &missing, may_build, progress);
             let made = match decoded {
                 Ok(made) => made,
@@ -869,7 +977,10 @@ impl PhotographCache {
     /// from, and indexed, a failure of the index failing the read. A level of
     /// a mipmap held in memory is the one the slot holds or keeps, and one
     /// it no longer keeps is made again ([`Self::rebuild_in_memory`]) when
-    /// `may_build`, and is [`Failure::NotHeld`] otherwise.
+    /// `may_build`, and is [`Failure::NotHeld`] otherwise. A file is opened by
+    /// one read at a time ([`Claim::File`]): a read that finds another opening
+    /// it waits on the slot, polling `progress`, and takes the entry that
+    /// read kept.
     pub(super) fn level_source(
         &self,
         path: &Path,
@@ -879,26 +990,60 @@ impl PhotographCache {
         may_build: bool,
         progress: &Progress<'_>,
     ) -> Result<Arc<LevelSource>, Failure> {
-        {
-            let tick = self.next_tick();
-            let mut data = slot.lock();
-            if !data.tier.is(files) {
-                return Err(Failure::Changed(path.to_path_buf()));
-            }
-            if let Some(source) = data.kept_level(level, tick) {
-                return Ok(source);
-            }
-        }
         // A build's files that could not be written are made again.
-        if files.in_memory && !(level == 0 && files.region_readable) {
+        let rebuilt = files.in_memory && !(level == 0 && files.region_readable);
+        // The file is claimed for this read to open, once no other read is
+        // opening it, unless it is made again by a build, which waits on the
+        // slot as a build does. A wait on another read's open is inside the
+        // tile miss that needs the file, and timed with it, as an open is.
+        #[cfg(test)]
+        let mut told_waiting = false;
+        let claimed = {
+            let mut data = slot.lock();
+            loop {
+                if !data.tier.is(files) {
+                    return Err(Failure::Changed(path.to_path_buf()));
+                }
+                if let Some(source) = data.kept_level(level, self.next_tick()) {
+                    return Ok(source);
+                }
+                if rebuilt {
+                    break Vec::new();
+                }
+                if data.claimed.insert(Claim::File(level)) {
+                    break vec![Claim::File(level)];
+                }
+                if progress.is_cancelled() {
+                    return Err(Failure::Get(GetError::Cancelled));
+                }
+                #[cfg(test)]
+                if !std::mem::replace(&mut told_waiting, true) {
+                    self.slot_event(super::SlotEvent::ClaimWaitStarted, path);
+                }
+                data = slot
+                    .ready
+                    .wait_timeout(data, super::SLOT_WAIT_POLL)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+            }
+        };
+        if rebuilt {
             if !may_build {
                 return Err(Failure::NotHeld);
             }
             return self.rebuild_in_memory(path, slot, files, level, progress);
         }
+        // Released when the open ends, after its entry is kept or on a
+        // failure.
+        let _claimed = Claimed {
+            slot,
+            claims: claimed,
+        };
+        #[cfg(test)]
+        self.slot_event(super::SlotEvent::FileOpenStarted, path);
+        let totals = PhotographReadTotals::start(progress);
         let file = files.file_of(path, level);
         let changed = || Failure::Changed(file.clone());
-        let totals = PhotographReadTotals::start(progress);
         let source = if level == 0 && files.region_readable {
             let bytes = std::fs::read(path).map_err(|_| changed())?;
             if file_stamp(path) != slot.stamp {

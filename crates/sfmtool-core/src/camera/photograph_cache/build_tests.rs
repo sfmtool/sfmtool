@@ -217,9 +217,16 @@ fn cache_holding_every_build() -> HeldBuilds {
     cache.set_slot_hook(Box::new(move |cache, event, _| {
         // Read without `stats`, which takes the slot lock a waiter holds.
         let reserved = cache.shared.build_reserved.load(Ordering::SeqCst);
-        // A build's publishing of its coarsest level is not among the
-        // events these tests wait for.
-        if event == SlotEvent::CoarsestPublished {
+        // A build's publishing of its coarsest level, and a tile read's
+        // claim of the tiles it decodes or its wait on another's, are not
+        // among the events these tests wait for.
+        if matches!(
+            event,
+            SlotEvent::CoarsestPublished
+                | SlotEvent::TilesDecodeStarted
+                | SlotEvent::FileOpenStarted
+                | SlotEvent::ClaimWaitStarted
+        ) {
             return;
         }
         let _ = event_tx.send((event, reserved));

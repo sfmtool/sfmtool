@@ -55,7 +55,7 @@ impl Sum {
         self.nanos.fetch_add(nanos, Ordering::Relaxed);
     }
 
-    fn count(&self) -> u64 {
+    pub(crate) fn count(&self) -> u64 {
         self.count.load(Ordering::Relaxed)
     }
 
@@ -145,7 +145,8 @@ pub struct PhotographReadTotals {
     pub(crate) whole_decoding: Sum,
     /// Within `whole`, cutting the decode into tiles of every level.
     pub(crate) whole_cutting: Sum,
-    /// Waits on another caller's decode or build of the same photograph.
+    /// Waits on another caller's decode or build of the same photograph,
+    /// or on another read's decode of a tile of it that a read misses.
     pub(crate) waits: Sum,
 
     /// What the operation has decoded or opened, by photograph.
