@@ -1790,10 +1790,9 @@ impl PhotographCache {
     /// a rayon worker waiting in a nested join may steal another `get_many`
     /// item for the same path, which would find that slot being made by its
     /// own thread and wait on itself forever. Neither the file decode nor the
-    /// cutting uses rayon's global pool. The decode may start threads of its
-    /// own (one per colour component in `jpeg-decoder`, a private pool in
-    /// `exr`), which take no work from the global pool; see the
-    /// photograph-cache spec.
+    /// cutting uses rayon's global pool. A decoder may start threads of its
+    /// own, but none takes work from the global pool; see the photograph-cache
+    /// spec.
     fn decode<'r>(
         &'r self,
         path: &Path,

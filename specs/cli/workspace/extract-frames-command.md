@@ -196,7 +196,9 @@ adapts to each frame), so ffmpeg only decodes it and sfmtool converts it:
   one adjustment, the same for every frame of every video of a run.
 - **Dolby Vision.** A Dolby Vision video (an iPhone's profile 8.4 has an HLG
   base layer) is converted from its base layer by the base layer's own
-  transfer; the per-frame RPU metadata is ignored.
+  transfer; the per-frame RPU metadata is ignored. A profile 5 video, whose
+  base layer is in no standard colour space and so needs the RPU, is
+  refused ([Checks](#checks)).
 
 The video's line names the transfer (`hevc 1920x1080, HDR HLG, …`), and a
 line under it the conversion. An SDR video in a run with HDR videos is
@@ -275,6 +277,14 @@ created":
   "HDR video (HLG) with color_range pc; the HDR conversion takes BT.2020
   non-constant-luminance Y'CbCr (bt2020nc), BT.2020 primaries and narrow (tv)
   range". Phones and HDR10 video use these tags.
+- **Dolby Vision profile 5.** A video whose stream carries a Dolby Vision
+  configuration record (ffprobe's side data `DOVI configuration record`) of
+  `dv_profile` 5 is refused, whatever its transfer tag: "Dolby Vision
+  profile 5 video; its base layer is in no standard colour space, and only
+  the Dolby Vision metadata, which frame extraction does not read, says how
+  to convert it". Read as SDR or converted by the HDR recipe, its frames
+  would come out in the wrong colours. Other profiles, such as a phone's
+  8.4, are extracted from their base layer ([HDR video](#hdr-video)).
 - **`--hdr-exposure` with no HDR video.** Given when none of the videos
   read is HDR, it is a problem of the run: "--hdr-exposure sets the exposure
   of HDR video frames, and none of the videos read is HDR". A run with HDR
@@ -399,6 +409,9 @@ CI rather than skip.
   release, `n`-prefixed and development-build outputs; and invalid option
   values as usage errors, `--hdr-exposure` of `nan`, `16.5`, `-inf` and a
   word among them.
+- Dolby Vision: with ffprobe's description of an SDR test video given a
+  Dolby Vision configuration record, profile 5 is refused with nothing
+  created, and profile 8 is extracted.
 - Ctrl+C: an exception from the line callback terminates a running ffmpeg and
   is re-raised; raised from the progress line of an extraction, it leaves no
   record.

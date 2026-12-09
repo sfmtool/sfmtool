@@ -4,29 +4,11 @@
 //! The one conversion of HDR video pixels (BT.2100 HLG or PQ, BT.2020
 //! primaries) to 8-bit sRGB: [`hdr_ycbcr_to_srgb`].
 //!
-//! Every pixel goes through the same fixed function of its own value, with no
-//! analysis of the frame, so frames converted at different times, from
-//! different videos, have the same exposure. The recipe, its constants and
-//! why it is built this way are in `specs/core/camera/hdr-to-srgb.md`; in
-//! short: narrow-range Y'CbCr to R'G'B', the HLG inverse OETF and OOTF for a
-//! 1000 cd/m² display (or the PQ EOTF) to display light, one exposure scale,
-//! BT.2020 to BT.709 primaries, negative components set to 0, the BT.2390
-//! EETF on `max(R, G, B)` from 1000 to 203 cd/m², 203 cd/m² as the sRGB
-//! scale's 1.0, then the sRGB encoding rounded to 8 bits.
-//!
-//! **Why single precision.** The input is a 16-bit code per channel and the
-//! output an 8-bit one, so the result needs about three significant digits.
-//! Each pixel's value passes through a fixed chain of about twenty operations
-//! (a 3x3 matrix, `exp` or two `powf`, one more `powf` for the HLG OOTF and
-//! four for the roll-off), with no sum over pixels; each adds at most a few
-//! units of `2^-24` of relative error, so the chain stays below `10^-5` of the
-//! value, under a hundredth of an 8-bit level even at the steepest part of the
-//! sRGB curve, where one level is about 0.4% of the linear value. Display
-//! light spans 0 to 10,000 cd/m², well inside `f32`'s range. An `f32` lane is
-//! twice as many values per vector instruction as `f64`. The 255 rounding
-//! thresholds of the sRGB step are computed once in `f64` and stored as `f32`,
-//! so the rounding of each value is a comparison with fixed numbers rather
-//! than one more `powf`.
+//! Every pixel goes through the same fixed function of its own value, in
+//! `f32`, with no analysis of the frame, so frames converted at different
+//! times, from different videos, have the same exposure, at any thread count.
+//! The recipe, its constants, its version rule and why it is computed in single
+//! precision are in `specs/core/camera/hdr-to-srgb.md`.
 
 use std::sync::OnceLock;
 

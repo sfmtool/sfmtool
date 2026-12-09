@@ -454,6 +454,53 @@ def test_hdr_exposure_with_no_hdr_video_is_refused(videos, tmp_path):
     assert not out.exists()
 
 
+@pytest.mark.parametrize(("profile", "refused"), [(5, True), (8, False)])
+def test_dolby_vision_profile_5_is_refused(
+    videos, tmp_path, monkeypatch, profile, refused
+):
+    """ffprobe's description of the video is given the Dolby Vision
+    configuration record a profile 5 or 8.4 stream carries; only profile 5,
+    whose base layer is in no standard colour space, is refused."""
+    real_run = _video_frames.run_for_output
+    record = {
+        "side_data_type": "DOVI configuration record",
+        "dv_version_major": 1,
+        "dv_version_minor": 0,
+        "dv_profile": profile,
+        "dv_level": 6,
+        "rpu_present_flag": 1,
+        "el_present_flag": 0,
+        "bl_present_flag": 1,
+        "dv_bl_signal_compatibility_id": 0 if profile == 5 else 4,
+    }
+
+    def with_record(args, timeout=None):
+        result = real_run(args, timeout=timeout)
+        if "-show_streams" not in args:
+            return result
+        info = json.loads(result.stdout)
+        for stream in info["streams"]:
+            if stream.get("codec_type") == "video":
+                stream.setdefault("side_data_list", []).append(record)
+        result.stdout = json.dumps(info)
+        return result
+
+    monkeypatch.setattr(_video_frames, "run_for_output", with_record)
+    out = tmp_path / "out"
+    result = _invoke([str(videos["small"]), "-o", str(out)])
+    if refused:
+        assert result.exit_code == 1, result.output
+        assert (
+            f"1 problem found, so nothing was created:\n  {videos['small']}: "
+            "Dolby Vision profile 5 video; its base layer is in no standard "
+            "colour space"
+        ) in result.output
+        assert not out.exists()
+    else:
+        assert result.exit_code == 0, result.output
+        assert (out / "small" / RECORD_NAME).is_file()
+
+
 def test_the_same_video_twice_is_refused(videos, tmp_path):
     out = tmp_path / "out"
     result = _invoke([str(videos["small"]), str(videos["small"]), "-o", str(out)])
