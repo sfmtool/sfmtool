@@ -561,6 +561,8 @@ command lists, "the sampler rule"; mannered prose at sfmr :98, :1263, :1927,
 **Why it matters:** internal-but-load-bearing. STANDARDS requires every median to come from here, and this audit found code that should use it but does not (`pairwise_flow/texture.rs:350–358` rolls its own SplitMix64).
 **Recommendation:** add a short `specs/core/numeric.md` (or a section of `specs/core/README.md`) giving the NaN policy and which function to call. STANDARDS states the rule but not the interface.
 
+> _Status (2026-12-08): **Done** — `specs/core/numeric.md` gives the interface and which function to call, the `total_cmp` ordering and NaN and empty-input results, the median's even-count rule, the quantile's definition (numpy's `linear`, Hyndman–Fan type 7, with numpy's interpolation arithmetic and the cases decided directly when the gap is not finite), the `splitmix64` step, its seeding and its callers, and the three scans in `numeric/tests.rs` with what their allowlists hold; it has a row in `specs/core/README.md`, and `numeric.rs`'s module doc and STANDARDS § "Medians and quantiles come from one module" link it. The texture SplitMix64 copy was removed by #1528, branch `fix-1207b-35-numeric-spec`._
+
 ### `src/sfmtool/web_export/`
 **What it does:** Holds the static web viewer (`index.html`, `web-export.js`) and its Python code in `__init__.py`.
 **Why it matters:** user-facing through `sfm web-export`. It is specified by `web-export-command.md`, but its package shape fits none of the four STANDARDS.md shapes (see the STANDARDS section).

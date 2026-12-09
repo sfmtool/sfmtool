@@ -199,12 +199,14 @@ median, a quantile or a percentile. Code that needs one calls these:
 The plain forms copy the caller's slice. The `_in_place` forms are for a
 caller that owns a scratch buffer: `median_in_place` leaves it permuted in no
 particular order and `quantile_in_place` leaves it sorted. `quantile_of_sorted`
-takes a slice already sorted ascending by `f64::total_cmp`. All five follow
+takes a slice already sorted ascending by `f64::total_cmp`
+([core/numeric.md](core/numeric.md) specifies the module). All five follow
 the same rules, which are the contract callers rely on:
 
 - **Ordering is `f64::total_cmp`.** NaN sorts above every finite value (and
   `−NaN` below), so no comparison panics and a minority of NaNs leaves the
-  answer finite. A NaN result means a NaN reached that rank of the population.
+  answer finite. A NaN result means a NaN reached that rank, or `−∞` and `+∞`
+  are the two values combined there.
 - **Empty input gives NaN**, never a number, so the caller's "no answer"
   path handles it.
 - **The median of an even count is the mean of the two middle values**, as in

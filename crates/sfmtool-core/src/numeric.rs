@@ -14,6 +14,12 @@
 //! in `sfm-explorer` reach this implementation rather than spelling their own
 //! beside it.
 //!
+//! Every median and quantile orders by [`f64::total_cmp`] and gives `NaN` for
+//! empty input; the even-count median and the quantile's interpolation are
+//! `numpy`'s. `specs/core/numeric.md` gives the exact numbers each function
+//! computes, which one to call, the `splitmix64` sequence and the tests that
+//! keep the workspace to this one median and quantile.
+//!
 //! ## Why the median is centralized
 //!
 //! There were six `median` implementations here with **three incompatible NaN
@@ -41,9 +47,10 @@
 //! - **Ordering is [`f64::total_cmp`]** — a genuine total order, so the sort is
 //!   deterministic whatever the input contains and no comparison can panic.
 //!   NaN sorts above every finite value (and `−NaN` below every finite value),
-//!   so a NaN median means NaN reached the *middle* of the population, not
-//!   merely that one was present. A minority of NaNs therefore leaves the
-//!   median finite, which is the robustness a median is chosen for.
+//!   so a NaN median means either that NaN reached the *middle* of the
+//!   population, not merely that one was present, or that `−∞` and `+∞` are
+//!   the two middle values it averages. A minority of NaNs therefore leaves
+//!   the median finite, which is the robustness a median is chosen for.
 //! - **Empty input yields NaN.** Every caller in the crate already tests the
 //!   result with `is_finite()` / `is_nan()` and has a defined path for "no
 //!   answer" — the surfel-normals IRLS substitutes its sigma floor
@@ -94,8 +101,8 @@ const SELECT_MIN_LEN: usize = 32;
 ///
 /// Even counts average the two middle values. See the [module docs](self) for
 /// the NaN rule — briefly: ordering is [`f64::total_cmp`], so NaN sorts above
-/// every finite value and a NaN result means NaN reached the middle of the
-/// population.
+/// every finite value and a NaN result means either that NaN reached the
+/// middle of the population or that `−∞` and `+∞` are the two middle values.
 ///
 /// Prefer this over [`median`] wherever the caller already owns a scratch
 /// buffer; the IRLS loops reuse one across iterations.
@@ -160,7 +167,8 @@ pub fn median(values: &[f64]) -> f64 {
 ///
 /// The empty-input rule is the median's: `NaN`, never an invented number. A
 /// slice sorted with [`f64::total_cmp`] carries its NaNs at the top, so a NaN
-/// quantile means NaN reached that rank of the population.
+/// quantile means either that NaN reached that rank of the population or
+/// that the rank falls between `−∞` and `+∞`, as below.
 ///
 /// When `a` or `b` is infinite, numpy's arithmetic can give NaN from `∞ − ∞`
 /// where the answer is a number, so that case is decided directly: at `t = 0`
