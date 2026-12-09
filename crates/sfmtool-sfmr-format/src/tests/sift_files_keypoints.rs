@@ -1,8 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `tracks/keypoints_xy` in a `sift_files` file: required from version 17,
-//! and absent only from a version 16 file written without it.
+//! `tracks/keypoints_xy`: required in a `sift_files` file from version 17,
+//! absent only from a version 16 one written without it, and always carried
+//! by an `embedded_patches` file, whose flag may not say otherwise.
 
 use std::path::Path;
 
@@ -140,4 +141,40 @@ fn a_version_16_sift_files_file_without_keypoints_reads_and_verifies() {
     let rewritten = read_sfmr(&out).unwrap();
     assert_eq!(rewritten.metadata.version, SFMR_FORMAT_VERSION);
     assert_eq!(rewritten.keypoints_xy, make_test_data().keypoints_xy);
+}
+
+#[test]
+fn an_embedded_patches_file_whose_flag_says_no_keypoints_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let src = dir.join("src.sfmr");
+    write_sfmr(&src, &mut super::make_embedded_test_data()).unwrap();
+
+    // The column is the mode's observation coordinate, so the flag cannot be
+    // `false` in any version: the reader refuses what the verifier reports.
+    for version in [16, SFMR_FORMAT_VERSION] {
+        let mut entries = decompressed_entries(&src);
+        if version < PATCH_SURFACE_FORMAT_VERSION {
+            entries = as_version_before_patch_surface(entries, version);
+        }
+        for (name, raw) in entries.iter_mut() {
+            if name == "tracks/metadata.json.zst" {
+                let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+                json["has_keypoints_xy"] = serde_json::json!(false);
+                *raw = serde_json::to_vec(&json).unwrap();
+            }
+        }
+        let flagged = dir.join(format!("v{version}.sfmr"));
+        write_restamped(&entries, &flagged);
+
+        let expected = "has_keypoints_xy=false contradicts feature_source \"embedded_patches\"";
+        match read_sfmr(&flagged).err() {
+            Some(SfmrError::InvalidFormat(m)) => assert!(m.contains(expected), "v{version}: {m}"),
+            other => panic!("v{version}: expected InvalidFormat, got {other:?}"),
+        }
+        let (valid, errors) = verify_sfmr(&flagged).unwrap();
+        assert!(!valid, "v{version}");
+        assert_eq!(errors.len(), 1, "v{version}: {errors:?}");
+        assert!(errors[0].contains(expected), "v{version}: {errors:?}");
+    }
 }

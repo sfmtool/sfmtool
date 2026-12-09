@@ -1082,12 +1082,20 @@ fn read_tracks_section(
     // The inline keypoint column: every observation's pixel, in either mode.
     // Only a `sift_files` file older than `SIFT_FILES_KEYPOINTS_FORMAT_VERSION`
     // may lack it, flagged by `has_keypoints_xy`; a newer one that says it has
-    // none is refused.
-    let has_keypoints_xy = is_embedded
-        || tracks_meta
-            .get("has_keypoints_xy")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
+    // none is refused. An `embedded_patches` file always carries it, since it is
+    // that mode's observation coordinate, so one whose flag says `false` is
+    // refused in every version.
+    let keypoints_flag = tracks_meta
+        .get("has_keypoints_xy")
+        .and_then(|v| v.as_bool());
+    if is_embedded && keypoints_flag == Some(false) {
+        return Err(SfmrError::InvalidFormat(
+            "tracks/metadata.json has_keypoints_xy=false contradicts feature_source \
+             \"embedded_patches\", whose keypoints_xy is the observation coordinate"
+                .to_string(),
+        ));
+    }
+    let has_keypoints_xy = is_embedded || keypoints_flag.unwrap_or(false);
     if !has_keypoints_xy && metadata.version >= SIFT_FILES_KEYPOINTS_FORMAT_VERSION {
         return Err(SfmrError::InvalidFormat(format!(
             "a version {} sift_files file must carry tracks/keypoints_xy, and \
