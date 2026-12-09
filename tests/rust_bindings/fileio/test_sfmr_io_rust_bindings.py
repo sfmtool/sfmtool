@@ -1723,9 +1723,6 @@ def test_a_digest_column_stores_each_digest_most_significant_byte_first():
         xxhash.xxh3_128((SEOUL_BULL_DIR / name).read_bytes()).digest() for name in names
     )
     assert column == expected
-    assert column != b"".join(
-        expected[i : i + 16][::-1] for i in range(0, len(expected), 16)
-    )
     assert read_sfmr(SEOUL_BULL_GROUND_TRUTH)["image_file_hashes"] == [
         expected[i : i + 16] for i in range(0, len(expected), 16)
     ]

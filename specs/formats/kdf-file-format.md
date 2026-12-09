@@ -91,7 +91,9 @@ reader whether a file must have it.
 
 ZIP entries use STORE, no external dictionary, encryption, or multi-volume
 archives. ZIP64 is supported and required when ZIP sizes or offsets exceed their
-ordinary limits. Binary arrays are little-endian, row-major, without headers.
+ordinary limits. Binary arrays are row-major, without headers; numeric arrays
+are little-endian, and a `uint128` digest column stores each digest
+[most significant byte first](archive-container.md#entry-names-encode-shape-and-type).
 JSON is compact UTF-8. Directory names are logical prefixes, not separate
 directory entries. Names are unique.
 
@@ -382,8 +384,9 @@ three features and for a hundred million, and a reader budgets it as a constant.
 
 **The digest function.** A digest is the 128-bit variant of XXH3 with seed 0 and
 no secret, applied to a byte string. Its result is an unsigned 128-bit integer.
-Where a digest is stored, it is written as that integer's 32 lowercase
-hexadecimal digits, most significant digit first, zero-padded on the left.
+Where a digest is stored in `content_hash.json.zst`, it is written as that
+integer's 32 lowercase hexadecimal digits, most significant digit first,
+zero-padded on the left.
 Where a digest is itself hashed, it is written as that integer's 16 bytes, most
 significant byte first, which is the byte string the 32 hexadecimal digits spell.
 
@@ -554,7 +557,8 @@ back to its feature ID needs the storage row map.
 
 The container's other properties hold here as in every format. The file is a
 ZIP of STORE entries, so standard tools list it and extract any entry. Binary
-arrays are little-endian and row-major with no headers of their own. Names
+arrays are row-major with no headers of their own, numeric ones little-endian
+and `uint128` digests most significant byte first. Names
 encode shape and type, and every decoded length is derivable from a name and
 checked against it. The digests cover decoded bytes and identify the same byte
 sequences they would identify had those bytes sat in separate entries. A reader

@@ -157,8 +157,9 @@ A `uint128` element is a digest rather than numeric data, and it is stored
 **most significant byte first**: its 16 bytes are XXH128's canonical form, the
 same bytes as the digest's 32-digit hexadecimal spelling read two digits at a
 time. The digest `000102030405060708090a0b0c0d0e0f` is stored as the bytes
-`0x00, 0x01, …, 0x0f`; Python's `bytes.fromhex` of a `content_hash.json.zst`
-value and the `xxhash` package's `digest()` both give these bytes. A reader
+`0x00, 0x01, …, 0x0f`; Python's `bytes.fromhex` of that spelling, as
+`content_hash.json.zst` holds a digest, and the `xxhash` package's `digest()`
+both give these bytes. A reader
 does not byte-swap them on any host.
 
 ### A file explains itself
