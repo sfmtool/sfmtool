@@ -620,13 +620,16 @@ are the caller's.
 **Errors, cancellation and cost.** The function checks the array lengths,
 `point_count` (above `MAX_ADJUSTED_POINTS`, 2²⁷, is `PointCountTooLarge`: it
 is the one size here that is the caller's number, and each focal allocates
-that many rows), each camera's focal ratio and the options against each
-camera, and then runs the adjustment step's reference selection once, which
-checks every observation's indexes, the order of the point indexes, the
+that many rows), each camera's focal ratio, its rolling shutter
+(`CameraIntrinsics::check_rolling_shutter`, since the triangulation projects
+through the camera before the kernel would refuse it) and the options against
+each camera, and then runs the adjustment step's reference selection once,
+which checks every observation's indexes, the order of the point indexes, the
 rank, the image flags and the caps. Every refusal of the adjustment step
-comes back as `Adjustment`, and all but a camera the kernel cannot project
-through come back before any focal is evaluated. When several cameras are
-refused the error is the first one's in `cameras`. `progress` reports
+comes back as `Adjustment`, before any focal is evaluated; a camera whose
+rolling shutter the projection cannot apply is named by its index in
+`cameras`. When several cameras are refused the error is the first one's in
+`cameras`. `progress` reports
 `Select reference observations` and `Adjust at each focal`, the second with
 a count of the focals finished. The adjustments run at the same time, so
 each is given the cancellation and reports no phases of its own. A cancelled
@@ -978,7 +981,9 @@ normalised (§ "The adjustment step at several focals").
   directions with their flags; a camera with two focals is scaled by their
   one ratio and refused when they give two; each
   `PointSubsetAdjustmentAtFocalsError`, each refusal of the adjustment step
-  it passes on, and an index that is not below its count in an observation
+  it passes on, a camera whose rolling shutter the projection cannot apply
+  (rates on a model that takes none, and a rate that is not finite), and an
+  index that is not below its count in an observation
   of an image that is not posed; no cameras give no results; the two phases
   and a count of the focals finished that increases to their number, with no
   phase of an adjustment, and

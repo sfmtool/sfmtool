@@ -672,6 +672,51 @@ fn refused_input_is_an_error() {
         },
         E::PerImageRelease.into(),
     );
+    // A camera whose rolling shutter the projection cannot apply is refused
+    // by its index in `cameras`, before the triangulation projects through
+    // it: rates on a model that takes none, and a rate that is not finite.
+    for (rates, reason) in [
+        (
+            [0.01, 0.0, 0.0],
+            "rolling-shutter rates apply only to an SFMTOOL_PINHOLE camera, not SIMPLE_PINHOLE",
+        ),
+        (
+            [f64::NAN, 0.0, 0.0],
+            "a rolling-shutter rate is not finite: NaN",
+        ),
+    ] {
+        let shutter = CameraIntrinsics {
+            rolling_shutter: Some(crate::camera::RollingShutter {
+                rates,
+                scanlines: crate::camera::RollingShutterScanlines::Rows,
+            }),
+            ..pinhole(F0)
+        };
+        let err = bundle_adjust_point_subset_at_focals(
+            &[pinhole(F0), shutter],
+            &pinhole(F0),
+            &s.point_indexes,
+            &s.image_indexes,
+            &s.uv,
+            &s.quaternions,
+            &s.translations,
+            N_PT,
+            &rank(),
+            &subset,
+            &opts,
+            &none,
+        )
+        .unwrap_err();
+        assert_err!(
+            err,
+            PointSubsetAdjustmentAtFocalsError::Adjustment(E::Adjustment(
+                crate::geometry::bundle_adjust::BaInputError::Camera {
+                    camera: 1,
+                    reason: reason.to_string(),
+                }
+            ))
+        );
+    }
     // The schedule's refusal carries the schedule check's own words.
     let empty = at_focals(
         &s,

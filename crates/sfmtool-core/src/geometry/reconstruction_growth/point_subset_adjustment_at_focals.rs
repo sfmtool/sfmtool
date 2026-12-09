@@ -21,6 +21,7 @@ use super::point_subset_adjustment::{
     bundle_adjust_point_subset, check_length, check_options, select_rows, PointSubsetAdjustment,
     PointSubsetAdjustmentError, PointSubsetAdjustmentOptions,
 };
+use crate::geometry::bundle_adjust::BaInputError;
 use crate::patch::PatchCounter;
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::point_subset::{PointOrder, PointSubsetError, PointSubsetOptions};
@@ -98,7 +99,8 @@ pub enum PointSubsetAdjustmentAtFocalsError {
     },
     /// What the adjustment step refuses, or its cancellation: an array of the
     /// wrong length, options it does not run, a selection argument, a camera
-    /// the kernel cannot project through, or a cancelled `Progress`.
+    /// whose rolling shutter the projection cannot apply, or a cancelled
+    /// `Progress`. The camera index of the last is the index into `cameras`.
     Adjustment(PointSubsetAdjustmentError),
 }
 
@@ -390,8 +392,9 @@ fn adjust_at_focal(
 /// `quaternions`, options it does not run on one of the cameras, a selection
 /// argument (an index not below its count, point indexes that decrease, a
 /// rank or image flags of the wrong length, a cap of zero, the spread order),
-/// or a camera with a rolling shutter the projection cannot apply. Every
-/// refusal but the last is returned before any focal is evaluated. When
+/// or a camera with a rolling shutter the projection cannot apply
+/// ([`CameraIntrinsics::check_rolling_shutter`]), named by its index into
+/// `cameras`. Every refusal is returned before any focal is evaluated. When
 /// several cameras are refused, the error is that of the first in `cameras`.
 /// `Adjustment(Cancelled)` when `progress` was cancelled.
 #[allow(clippy::too_many_arguments)]
@@ -420,6 +423,15 @@ pub fn bundle_adjust_point_subset_at_focals(
     let mut scales = Vec::with_capacity(cameras.len());
     for (index, camera) in cameras.iter().enumerate() {
         scales.push(translation_scale(index, camera, reference_camera)?);
+        // The triangulation projects through the camera before the kernel
+        // would refuse it, and a projection panics on a rolling shutter it
+        // cannot apply, so the kernel's check is made here.
+        camera.check_rolling_shutter().map_err(|reason| {
+            PointSubsetAdjustmentError::Adjustment(BaInputError::Camera {
+                camera: index,
+                reason,
+            })
+        })?;
         check_options(camera, options)?;
     }
     progress.check_cancel()?;
