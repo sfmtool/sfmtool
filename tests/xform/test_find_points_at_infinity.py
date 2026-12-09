@@ -249,28 +249,17 @@ def test_find_takes_a_noise_level(seoul_bull_workspace):
 
 
 def test_cancelling_the_progress_stops_the_search(seoul_bull_workspace):
-    """A cancel as the keypoints start to be read stops the search between
-    two images, before it reads them all or clusters them. Each image's
-    whole ``.sift`` file is read, which takes longer than the cancel takes
-    to arrive."""
+    """A cancelled ``Progress`` is refused before the search starts: no phase
+    opens and no image is read. The core's own check between images is
+    ``a_cancelled_search_reads_nothing`` in ``discover/tests.rs``."""
     original = SfmrReconstruction.load(seoul_bull_workspace)
-    progress = None
-
-    def on_event(event):
-        if isinstance(event, Event.Enter):
-            progress.cancel()
-
-    progress = Progress(on_event=on_event)
+    progress = Progress()
+    progress.cancel()
     with pytest.raises(InterruptedError):
         original.find_points_at_infinity(0.5, progress=progress)
-    assert progress.is_cancelled
     collected = progress.collected()
-    assert [p.name for p in collected.phases()] == ["reading keypoints"]
-    # No count when the cancel arrives before the first image.
-    count = collected.count()
-    assert count is None or (
-        count.unit == "images" and count.done < original.image_count
-    )
+    assert collected.phases() == []
+    assert collected.count() is None
 
 
 def test_find_refuses_an_embedded_patches_reconstruction(
