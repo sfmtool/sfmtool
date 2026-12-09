@@ -12,8 +12,9 @@ because everything in it is a point that exists, so the bench is kept apart
 from it. The bench is a list of labelled **items**, in the order they were put
 there, each with an ID that stays the same when its label changes, and nothing
 on it is part of the reconstruction: a save does not write an item, the point
-count does not include one, and a commit is the one step that moves an item
-into the reconstruction.
+count does not include one, and a commit is the one step that writes an item
+into the reconstruction, a track as a point and a measurement as a row. The
+item stays on the bench after its commit.
 
 The bench is a value. Putting something on, taking something off and renaming
 an item are each a function from one bench to the next, and every item the operation did not touch is the same shared pointer in
