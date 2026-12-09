@@ -48,7 +48,7 @@ every piece reads that form:
 
 | Piece | What it does | Spec |
 |-------|--------------|------|
-| The growth steps | Four functions of the observation arrays and the points: `count_observations_of_finite_points` ranks the images a loop could resect next, `gather_image_correspondences` gathers one image's 2D-3D correspondences, `pose_inlier_fraction` scores a pose against them, and `triangulate_unplaced_points` places the points that two or more posed images see. | [growth-steps.md](growth-steps.md) |
+| The growth steps | Four functions of the observation arrays and the points: `count_observations_of_finite_points` ranks the images a loop could resect next, `gather_image_correspondences` gathers one image's 2D-3D correspondences, `pose_inlier_fraction` scores a pose against them, and `triangulate_unplaced_points` places the unplaced points that two or more posed images see. | [growth-steps.md](growth-steps.md) |
 | The adjustment step | `bundle_adjust_point_subset`: choose a bundle adjustment's observations as a point subset, adjust poses, points and any released camera parameters over them, and score the result against a denominator that stays the same between adjustments. | [point-subset-adjustment.md](point-subset-adjustment.md) |
 | The adjustment step at several focals | `bundle_adjust_point_subset_at_focals`: from poses solved under a reference camera, run the adjustment step from the same poses at each of several focal lengths, which is how a caller scans for the focal. | [point-subset-adjustment.md](point-subset-adjustment.md) § "The adjustment step at several focals" |
 | Batch registration | `resect_images_batch`: pose-only resection of many images against fixed points, each image independent, in parallel. | [batch-resection.md](batch-resection.md) |
@@ -124,9 +124,10 @@ points are placed, so a pose is scored on correspondences gathered after it.
 choices the steps leave open: it resects the image with the largest count,
 defers an image whose resection is weak and later tries it under a
 verification adjustment that it undoes if the image fails, runs its
-adjustments over a frontier window of the most recently posed cameras with
-periodic anchor adjustments over a spread subset, and finishes with an
-adjustment that releases the focal ([grow-reconstruction.md](grow-reconstruction.md)).
+adjustments over every posed camera or, with a window set, over a frontier
+window of the most recently posed cameras with periodic anchor adjustments
+over a spread subset, and finishes with an adjustment that releases the focal
+where the camera's model admits it ([grow-reconstruction.md](grow-reconstruction.md)).
 `resect_images_batch` is not a loop: it resects a set of images once against
 points it does not change ([batch-resection.md](batch-resection.md)).
 
