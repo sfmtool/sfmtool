@@ -1325,7 +1325,7 @@ fn render_in_place_score_and_walked_tiles_follow_the_measured_surface() {
 #[test]
 fn the_evaluation_the_bench_and_the_writers_pick_through_the_measured_surface() {
     use crate::bench::patch_surface::{tile_surface, RenderSurface};
-    use crate::patch::member_coherence::{member_zncc_matrix_reporting, MemberCoherenceParams};
+    use crate::patch::member_coherence::{member_zncc_matrix, MemberCoherenceParams};
     use crate::patch::stored_bitmap::{
         render_patch_cloud_bitmaps, BitmapSurface, UnreferencedPoints,
     };
@@ -1383,7 +1383,7 @@ fn the_evaluation_the_bench_and_the_writers_pick_through_the_measured_surface() 
                 )
             })
             .collect();
-        member_zncc_matrix_reporting(
+        member_zncc_matrix(
             &patch_frame,
             &views,
             &mut members,
@@ -1659,9 +1659,7 @@ fn a_step_that_measures_no_surface_leaves_the_flat_square() {
 #[test]
 fn the_bench_and_the_batch_refine_through_the_same_surfaces() {
     use crate::bench::{fit, FitOptions, RenderSurface};
-    use crate::patch::keypoint_subpixel::{
-        refine_patch_keypoints_reporting, KeypointSubpixelParams,
-    };
+    use crate::patch::keypoint_subpixel::{refine_patch_keypoints, KeypointSubpixelParams};
     use crate::patch::stored_bitmap::BitmapSurface;
 
     let n = truth();
@@ -1727,7 +1725,7 @@ fn the_bench_and_the_batch_refine_through_the_same_surfaces() {
         .and_then(|payload| payload.patch_frame.clone())
         .expect("a patch frame");
     let refine = |surfaces: &[Option<BitmapSurface>]| {
-        refine_patch_keypoints_reporting(
+        refine_patch_keypoints(
             &patch,
             &views,
             &pool,
@@ -1782,7 +1780,7 @@ fn the_bench_and_the_batch_refine_through_the_same_surfaces() {
 fn the_bench_and_the_batch_localize_through_the_same_surfaces() {
     use crate::bench::{evaluate, fit, EvaluateOptions, FitOptions, RenderSurface};
     use crate::patch::keypoint_localize::{
-        localize_patch_cloud_keypoints, try_localize_patch_keypoints,
+        localize_patch_cloud_keypoints, localize_patch_keypoints,
     };
     use crate::patch::stored_bitmap::BitmapSurface;
     use crate::patch::PatchCloud;
@@ -1830,7 +1828,7 @@ fn the_bench_and_the_batch_localize_through_the_same_surfaces() {
         .and_then(|payload| payload.patch_frame.clone())
         .expect("a patch frame");
     let kernel = |surfaces: &[Option<BitmapSurface>]| {
-        try_localize_patch_keypoints(
+        localize_patch_keypoints(
             &patch,
             &views,
             &pool,

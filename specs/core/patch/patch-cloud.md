@@ -492,8 +492,10 @@ every other failure into `Unsupported`.
 
 `from_tracks` takes the same parameter and opens the same phases bar
 `read feature scales`, which has no files to walk. `&Progress::none()` reports
-nothing and never stops, which is what both PyO3 bindings pass; the Python
-signatures are unchanged.
+nothing and never stops. Both PyO3 bindings take `progress=None`, a
+`sfmtool.progress.Progress` that receives these phases and whose cancellation
+stops the build with `InterruptedError`; Ctrl+C stops it at the next of its
+reports ([python-bindings.md § "Signal handlers during a run"](../../python-bindings.md#signal-handlers-during-a-run)).
 
 ### Back-projecting a pixel radius
 
@@ -761,15 +763,14 @@ cloud = PatchCloud.from_tracks(
                               #   required for extent="feature_size"
     normals=None,             # float64 (P, 3); required for normal="stored"
     normal="mean_viewing",    # "stored" | "mean_viewing" | "geometric"
-    # ... the same extent/k_neighbors/reduce/exclude_points_at_infinity
+    # ... the same extent/k_neighbors/reduce/exclude_points_at_infinity/progress
     # parameters as from_reconstruction, with the same defaults ...
 )
 ```
 
 The core entry point takes a trailing `progress: &Progress<'_>` as
 `from_reconstruction` does, and opens the same phases bar `read feature scales`
-(see "What a build reports"). The binding passes `&Progress::none()`, so the
-Python signature above is the whole of it.
+(see "What a build reports"); the binding's `progress` reaches it.
 
 The core entry point takes the observations already grouped, as prefix-sum
 `obs_offsets` (`P + 1`) over the flat `obs_images` (`M`), and checks its arrays

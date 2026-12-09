@@ -137,7 +137,8 @@ builds the image pyramids. The localization and the refinement read the
 photographs through `pool`, and a read that fails is
 `SpawnError::Photograph`, with nothing spawned.
 
-The Python binding (`views, images, cloud, parents, offsets_uv, patch_views`)
+The Python binding (`views, images, cloud, parents, offsets_uv, patch_views`,
+then the keyword params and `progress=None`)
 takes the existing `CameraViews` / `ImagePyramidSet` / `PatchCloud` objects —
 or, like its sibling patch kernels, a reconstruction and a list of images —
 plus numpy arrays (`patch_views` as a list of sequences), keyword params with the
@@ -146,7 +147,11 @@ raises `ValueError` for an `offsets_uv` that is not `(n, 2)` and for each
 refusal of `SpawnError`, with the error's message, and `RuntimeError` for
 `SpawnError::Photograph`, which a photograph in memory never gives; its
 message names the photograph, or says it is one in memory and carries the
-read's message.
+read's message. Its `progress`, a `sfmtool.progress.Progress`, is the core
+call's: cancelling it stops the call with `InterruptedError`, and nothing is
+reported through it. The call runs on a thread of its own, so Ctrl+C stops it
+with or without a `progress`
+([python-bindings.md § "Signal handlers during a run"](../../python-bindings.md#signal-handlers-during-a-run)).
 
 ### Seeding localization with `patch_keypoints`
 

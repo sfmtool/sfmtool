@@ -340,7 +340,9 @@ fn the_kernels_choose_the_sampler_the_bench_reads() {
                     &[0, 1, 2],
                     Some(&some_kps),
                     None,
-                    &params
+                    |_| None,
+                    &params,
+                    &Progress::none(),
                 )
                 .unwrap()
             )
@@ -360,7 +362,9 @@ fn the_kernels_choose_the_sampler_the_bench_reads() {
                     &[0, 1, 2],
                     Some(&some_kps),
                     None,
-                    &params
+                    |_| None,
+                    &params,
+                    &Progress::none(),
                 )
                 .unwrap()
             )

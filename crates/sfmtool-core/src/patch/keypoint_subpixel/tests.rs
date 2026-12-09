@@ -344,7 +344,9 @@ fn recovers_planted_subpixel_offset_fine_grid() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0, 1, 2, 3], "patch views unchanged");
@@ -390,7 +392,9 @@ fn recovers_planted_subpixel_offset_finite() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0, 1, 2, 3], "patch views unchanged");
@@ -438,7 +442,9 @@ fn recovers_planted_subpixel_offset_two_views() {
         &[0, 1],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     let proj0 = project(&views[0], &patch.center, patch.w).unwrap();
@@ -481,7 +487,9 @@ fn recovers_planted_subpixel_offset_two_views() {
         &[0, 1],
         None,
         Some(0),
+        |_| None,
         &bl,
+        &Progress::none(),
     )
     .unwrap();
     let p0 = pos(&res, 0);
@@ -523,7 +531,9 @@ fn recovers_planted_subpixel_offset_infinity() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0, 1, 2, 3]);
@@ -565,7 +575,9 @@ fn infinity_never_worse_than_seed() {
         &[0, 1, 2],
         None,
         Some(0),
+        |_| None,
         &seed_only,
+        &Progress::none(),
     )
     .unwrap();
     let refined = refine_patch_keypoints(
@@ -575,7 +587,9 @@ fn infinity_never_worse_than_seed() {
         &[0, 1, 2],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -627,7 +641,9 @@ fn refined_score_never_below_seed() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &seed_only,
+        &Progress::none(),
     )
     .unwrap();
     let refined = refine_patch_keypoints(
@@ -637,7 +653,9 @@ fn refined_score_never_below_seed() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -703,7 +721,9 @@ fn consensus_sharpens_after_refinement() {
         &patch_views,
         None,
         Some(0),
+        |_| None,
         &p,
+        &Progress::none(),
     )
     .unwrap();
     let after_keypoints: Vec<Option<[f64; 2]>> = res.keypoints.iter().map(|&k| Some(k)).collect();
@@ -740,7 +760,9 @@ fn flat_texture_keeps_seed() {
         &[0, 1, 2],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0, 1, 2], "patch views preserved");
@@ -776,7 +798,9 @@ fn aligned_views_do_not_move() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0, 1, 2, 3]);
@@ -811,7 +835,9 @@ fn out_of_frame_seed_keeps_seed() {
         &[0, 1],
         Some(&seeds),
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(
@@ -853,7 +879,9 @@ fn never_overshoots_beyond_max_offset() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &tight,
+        &Progress::none(),
     )
     .unwrap();
     // Every recovered grid offset must respect the bound (converted to grid px).
@@ -899,7 +927,9 @@ fn a_second_solve_stays_within_max_offset_of_the_seed() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &bounded,
+        &Progress::none(),
     )
     .unwrap();
     let k = res
@@ -937,7 +967,9 @@ fn duplicate_view_index_is_deduped() {
         &[0, 0, 1, 2],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(
@@ -963,7 +995,9 @@ fn fewer_than_two_views_returns_seed_projection() {
         &[0],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0]);
@@ -989,7 +1023,9 @@ fn empty_patch_views_return_empty() {
         &[],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert!(res.views.is_empty());
@@ -1038,7 +1074,9 @@ fn batch_matches_per_patch() {
             &patch_views[i],
             None,
             None,
+            |_| None,
             &params(),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.views, single.views);
@@ -1069,7 +1107,9 @@ fn batch_matches_per_patch() {
             &patch_views[i],
             None,
             references[i],
+            |_| None,
             &params(),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.keypoints, single.keypoints);
@@ -1126,7 +1166,9 @@ fn render_bitmaps_stores_the_pick_for_a_finite_point() {
         &[0, 1, 2, 3],
         None,
         None,
+        |_| None,
         &p,
+        &Progress::none(),
     )
     .unwrap();
     let rep = res
@@ -1167,7 +1209,9 @@ fn render_bitmaps_stores_the_reference_for_an_infinity_point() {
         &[0, 1, 2],
         None,
         Some(0),
+        |_| None,
         &p,
+        &Progress::none(),
     )
     .unwrap();
     let rep = res
@@ -1202,7 +1246,9 @@ fn render_bitmaps_lone_view_has_no_representative() {
         &[0],
         None,
         Some(0),
+        |_| None,
         &p,
+        &Progress::none(),
     )
     .unwrap();
     assert!(res.representative.is_none(), "no consensus, no bitmap");
@@ -1225,7 +1271,9 @@ fn render_bitmaps_off_by_default() {
         &[0, 1, 2],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert!(res.representative.is_none());
@@ -1265,7 +1313,9 @@ fn render_bitmaps_stores_the_reference_tile() {
         &[0, 1, 2, 3],
         Some(&seeds),
         Some(2),
+        |_| None,
         &p,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.reference, Some(2));
@@ -1316,7 +1366,9 @@ fn with_no_eligible_view_nothing_moves_and_nothing_is_scored() {
         &[0, 1, 2, 3],
         Some(&seeds),
         None,
+        |_| None,
         &p,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0, 1, 2, 3]);
@@ -1383,7 +1435,9 @@ fn the_reference_is_not_moved_and_the_others_follow_it() {
         &[0, 1, 2, 3],
         Some(&seeds),
         Some(1),
+        |_| None,
         &bl,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0, 1, 2, 3]);
@@ -1413,7 +1467,9 @@ fn the_reference_is_not_moved_and_the_others_follow_it() {
         &[0, 1, 2, 3],
         Some(&seeds),
         Some(0),
+        |_| None,
         &bl,
+        &Progress::none(),
     )
     .unwrap();
     for (k, (&kp, &want)) in res.keypoints.iter().zip(&truth).enumerate().skip(1) {
@@ -1475,7 +1531,9 @@ fn with_no_reference_given_the_rule_picks_one_and_it_is_not_moved() {
         &set,
         Some(&seeds),
         None,
+        |_| None,
         &p,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.reference, Some(pick));
@@ -1488,7 +1546,9 @@ fn with_no_reference_given_the_rule_picks_one_and_it_is_not_moved() {
         &set,
         Some(&seeds),
         Some(pick),
+        |_| None,
         &p,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.keypoints, given.keypoints);
@@ -2075,7 +2135,9 @@ fn the_reference_is_reported_without_rendering_bitmaps() {
             &set,
             Some(&seeds),
             reference,
+            |_| None,
             &bare,
+            &Progress::none(),
         )
         .unwrap();
         let b = refine_patch_keypoints(
@@ -2085,7 +2147,9 @@ fn the_reference_is_reported_without_rendering_bitmaps() {
             &set,
             Some(&seeds),
             reference,
+            |_| None,
             &with_bitmaps,
+            &Progress::none(),
         )
         .unwrap();
         assert!(a.reference.is_some(), "{reference:?}");
@@ -2100,7 +2164,9 @@ fn the_reference_is_reported_without_rendering_bitmaps() {
         &set,
         Some(&seeds),
         Some(2),
+        |_| None,
         &bare,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(given.reference, Some(2));
@@ -2134,7 +2200,9 @@ fn a_reference_out_of_frame_is_no_reference() {
         &[0, 1, 2, 3],
         Some(&seeds),
         Some(0),
+        |_| None,
         &p,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0, 1, 2, 3]);
@@ -2179,7 +2247,9 @@ fn the_rule_never_picks_a_grazing_view_but_a_given_one_is_kept() {
         &[0, 1, 2, 3],
         None,
         None,
+        |_| None,
         &strict,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(
@@ -2199,7 +2269,9 @@ fn the_rule_never_picks_a_grazing_view_but_a_given_one_is_kept() {
         &[0, 1, 2, 3],
         None,
         Some(3),
+        |_| None,
         &strict,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.reference, Some(3));
@@ -2221,7 +2293,9 @@ fn a_reference_given_at_a_repeated_image_is_kept() {
         &[0, 1, 1, 2],
         None,
         Some(2),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0, 1, 2]);
@@ -2264,7 +2338,9 @@ fn a_view_partly_off_the_photograph_is_refined_over_its_pixels_on_it() {
         &[0, 1],
         Some(&[Some([p0.0, p0.1]), Some(start)]),
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     let k = pos(&res, 1);
@@ -2316,7 +2392,9 @@ fn a_view_mostly_off_the_photograph_keeps_its_start_unscored() {
         &[0, 1],
         Some(&[Some([p0.0, p0.1]), Some(start)]),
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     let k = pos(&res, 1);

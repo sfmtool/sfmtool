@@ -44,7 +44,7 @@ fn errors<'s>(
             })
         })
         .collect();
-    let out = refine_patch_keypoints_reporting(
+    let out = refine_patch_keypoints(
         &patch(),
         &views,
         crate::camera::sampler::test_pool(),
@@ -240,7 +240,7 @@ fn texels_a_view_does_not_see_take_no_part_in_its_fit() {
         .map(|(k, t)| Some(if k == 0 { *t } else { [t[0] + 0.4, t[1] - 0.3] }))
         .collect();
     let run = |views: &[ProjectedImage<'_>], surfaces: [Option<&BitmapSurface>; 2]| {
-        refine_patch_keypoints_reporting(
+        refine_patch_keypoints(
             &patch(),
             views,
             crate::camera::sampler::test_pool(),

@@ -25,21 +25,16 @@ It is bound as `PatchCloud.refine_keypoints` and run by the pipeline in
 [_embed_patches.py](../../../src/sfmtool/_embed_patches.py).
 
 ```rust
-pub fn refine_patch_keypoints(
+pub fn refine_patch_keypoints<'s>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],          // one per reconstruction image
     pool: &RegionPool,                     // the caller's, for this call
     patch_views: &[u32],                   // the views to refine
     patch_keypoints: Option<&[Option<[f64; 2]>]>, // parallel to patch_views
     reference: Option<usize>,              // position in patch_views of the reference
-    params: &KeypointSubpixelParams,
-) -> Result<KeypointRefinement, PhotographReadError>;
-
-pub fn refine_patch_keypoints_reporting<'s>(
-    /* the arguments of refine_patch_keypoints up to `reference`, then */
     surface: impl Fn(usize) -> Option<&'s BitmapSurface>, // per position in patch_views
     params: &KeypointSubpixelParams,
-    progress: &Progress<'_>,
+    progress: &Progress<'_>,               // times the renders when detailed; polled by the reads
 ) -> Result<KeypointRefinement, PhotographReadError>;
 
 pub fn refine_patch_cloud_keypoints(
@@ -80,8 +75,7 @@ pub fn refine_view_against_reference(
   the bench), or `None` for the flat square. Callers already build these, one
   per observation, for the stored bitmap's render and the readings, so the
   refiner takes the same values rather than a reconstruction. Where every
-  entry is `None` the refinement is the flat one, and
-  `refine_patch_keypoints` is that refinement reporting to no `progress`
+  entry is `None`, as under `|_| None`, the refinement is the flat one
   ([Through a measured patch surface](#through-a-measured-patch-surface)).
   `refine_patch_cloud_keypoints` takes a function of the patch's position in
   the cloud that builds that patch's list as the patch is refined, as the
@@ -130,8 +124,7 @@ pub fn refine_view_against_reference(
   (`target_surface`, `BitmapSurface::of_new_observation` for an observation
   an edit adds) is a separate argument. Where the target or the template has
   a surface, the target is solved through its surface over the texels both
-  show, as a view of a measured point is in
-  `refine_patch_keypoints_reporting`
+  show, as a view of a measured point is in `refine_patch_keypoints`
   ([Through a measured patch surface](#through-a-measured-patch-surface)).
   Otherwise it is solved on the flat square: over the whole window, or,
   where the template is a bitmap with a texel of the window whose alpha is
@@ -175,7 +168,9 @@ let refined = refine_patch_keypoints(
     patch, views, &RegionPool::for_kernel_call(), &localized.views,
     Some(&seeds),   // the localizer's keypoints, one Some per view
     Some(0),        // localized.views[0] is the reference observation
+    |_| None,       // the flat square: no measured surface
     &params,
+    &Progress::none(),
 )?;
 assert_eq!(refined.reference, Some(0));
 assert_eq!(refined.scores[0], 1.0);

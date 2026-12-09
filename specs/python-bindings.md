@@ -424,7 +424,10 @@ says, with or without a `Progress`:
   `validate_member_coherence`, `render_bitmaps` and `read_observations`,
   each of which counts what it has finished (`clusters` or `patches`) about
   every hundredth of the way and checks for cancellation before each cluster
-  or patch, and a read of the photograph cache, `read_level`, `read_tile` or
+  or patch, `sfmtool.patches.spawn_candidate_tracks`
+  ([candidate-track-spawning.md](core/patch/candidate-track-spawning.md)),
+  which reports nothing and checks for cancellation before each candidate
+  of its localization and its refinement, and a read of the photograph cache, `read_level`, `read_tile` or
   `read_region`, that the cache cannot answer from what it holds: one that
   may make a mipmap, decode the photograph whole, or wait while another
   thread does either in the same cache. So do `DemoScene.render`,
@@ -436,6 +439,8 @@ says, with or without a `Progress`:
   every 50 ms when the `Progress` has an `on_event` handler and the run goes
   on a thread of its own: `sfmtool.analysis.pick_images`
   ([pick-images.md](core/analysis/pick-images.md)), `upgrade_workspace`,
+  `PatchCloud.from_reconstruction` and `from_tracks`
+  ([patch-cloud.md](core/patch/patch-cloud.md)),
   `SfmrReconstruction.to_patch_surfaces`, `select_point_subset`,
   `filter_observations_by_mask` and `find_image_file_hashes`,
   `sfmtool.reconstruction.select_point_subset_of_tracks`,
@@ -594,14 +599,14 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [patches/oriented_patch.rs](../crates/sfmtool-py/src/patches/oriented_patch.rs), [cloud.rs](../crates/sfmtool-py/src/patches/cloud.rs), [views.rs](../crates/sfmtool-py/src/patches/views.rs), [render_bitmaps.rs](../crates/sfmtool-py/src/patches/render_bitmaps.rs) | `OrientedPatch`, `PatchCloud`, `CameraViews`, `ImagePyramidSet` and `ImagePyramidSet.read(recon_or_paths, workspace_dir=None, cache=None, progress=None)`, which reads a reconstruction's photographs or a list of paths through a `PhotographCache` (`get_photographs` in [photographs.rs](../crates/sfmtool-py/src/photographs.rs), over `PhotographCache::get_many`), holding no pixel, a `CameraViews` raising `TypeError`, `PatchCloud.render_bitmaps` | [patch-cloud.md](core/patch/patch-cloud.md) |
+| [patches/oriented_patch.rs](../crates/sfmtool-py/src/patches/oriented_patch.rs), [cloud.rs](../crates/sfmtool-py/src/patches/cloud.rs), [views.rs](../crates/sfmtool-py/src/patches/views.rs), [render_bitmaps.rs](../crates/sfmtool-py/src/patches/render_bitmaps.rs) | `OrientedPatch`, `PatchCloud`, whose `from_reconstruction` and `from_tracks` take `progress=None`, a `sfmtool.progress.Progress` receiving the build's phases (§ "Signal handlers during a run"), `CameraViews`, `ImagePyramidSet` and `ImagePyramidSet.read(recon_or_paths, workspace_dir=None, cache=None, progress=None)`, which reads a reconstruction's photographs or a list of paths through a `PhotographCache` (`get_photographs` in [photographs.rs](../crates/sfmtool-py/src/photographs.rs), over `PhotographCache::get_many`), holding no pixel, a `CameraViews` raising `TypeError`, `PatchCloud.render_bitmaps` | [patch-cloud.md](core/patch/patch-cloud.md) |
 | [patches/view_tile.rs](../crates/sfmtool-py/src/patches/view_tile.rs) | `OrientedPatch.render_view_tile`: one view's `R×R` tile with its coverage, clipped share, viewing angle and tilt direction, flat or, with `surface=`, through a measured patch's surface (`render_observation_tile`) | [reference-view.md](core/patch/reference-view.md) |
 | [patches/bitmap_surface.rs](../crates/sfmtool-py/src/patches/bitmap_surface.rs) | `BitmapSurface`, with `of_observation`, `of_new_observation`, `resolution`, `heights`, `visible` and `shows_samples` | [patch-cloud.md § Through a patch surface](core/patch/patch-cloud.md#through-a-patch-surface) |
 | [patches/select_views.rs](../crates/sfmtool-py/src/patches/select_views.rs) | `PatchCloud.select_views`; it, `localize_keypoints`, `refine_keypoints`, `validate_member_coherence`, `render_bitmaps` and `read_observations` each take `progress=None`, a `sfmtool.progress.Progress` receiving the count of `patches` done (§ "Signal handlers during a run") | [patch-view-selection.md](core/patch/patch-view-selection.md) |
 | [patches/localize_keypoints.rs](../crates/sfmtool-py/src/patches/localize_keypoints.rs) | `PatchCloud.localize_keypoints` | [patch-keypoint-localization.md](core/patch/patch-keypoint-localization.md) |
 | [patches/refine_keypoints.rs](../crates/sfmtool-py/src/patches/refine_keypoints.rs) | `PatchCloud.refine_keypoints` | [keypoint-subpixel-refinement.md](core/patch/keypoint-subpixel-refinement.md) |
 | [patches/member_coherence.rs](../crates/sfmtool-py/src/patches/member_coherence.rs) | `PatchCloud.validate_member_coherence` | [member-coherence-validation.md](core/patch/member-coherence-validation.md) |
-| [patches/spawn.rs](../crates/sfmtool-py/src/patches/spawn.rs) | `spawn_candidate_tracks` | [candidate-track-spawning.md](core/patch/candidate-track-spawning.md) |
+| [patches/spawn.rs](../crates/sfmtool-py/src/patches/spawn.rs) | `spawn_candidate_tracks`, whose `progress=None`, a `sfmtool.progress.Progress`, stops it when cancelled and receives nothing (§ "Signal handlers during a run") | [candidate-track-spawning.md](core/patch/candidate-track-spawning.md) |
 | [patches/self_similarity.rs](../crates/sfmtool-py/src/patches/self_similarity.rs), [mod.rs](../crates/sfmtool-py/src/patches/mod.rs) | `zncc_self_similarity_parts`, `zncc_self_similarity_parts_stack`, `DEFAULT_MAX_MEMBER_ZNCC_SELF_SIMILARITY_RADIUS` | [zncc-self-similarity-radius.md](core/patch/zncc-self-similarity-radius.md) |
 | [patches/blur_matched.rs](../crates/sfmtool-py/src/patches/blur_matched.rs) | `assess_blur`, `blur_sigma_to_reach`, `blur_to_length`, `score_against_bitmap` | [blur-matched-zncc.md](core/patch/blur-matched-zncc.md) |
 | [patches/mod.rs](../crates/sfmtool-py/src/patches/mod.rs) | `DEFAULT_ANISOTROPIC_THRESHOLD` | [image-warping.md](core/camera/image-warping.md) § "Choosing the sampler per view" |

@@ -15,7 +15,7 @@ Files:
 
 - The harness is the `align_vs_congealing` example of `sfmtool-core`,
   [`crates/sfmtool-core/examples/align_vs_congealing.rs`](../../crates/sfmtool-core/examples/align_vs_congealing.rs).
-  Built as it is, it calls this tree's `try_localize_patch_keypoints`
+  Built as it is, it calls this tree's `localize_patch_keypoints`
   (methods `pd` and `ex`). Built with `RUSTFLAGS="--cfg congeal"` in a copy
   of commit `83ffb08e` it calls that commit's congealing
   `try_localize_patch_keypoints` instead (method `congeal`). It writes one

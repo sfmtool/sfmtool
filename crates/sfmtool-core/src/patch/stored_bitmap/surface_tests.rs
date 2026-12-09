@@ -12,9 +12,7 @@ use crate::camera::image::ImageU8;
 use crate::camera::sampler::test_regions;
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::{RigidTransform, RotQuaternion};
-use crate::patch::member_coherence::{
-    member_zncc_matrix_reporting, MemberCoherenceParams, MemberMatrix,
-};
+use crate::patch::member_coherence::{member_zncc_matrix, MemberCoherenceParams, MemberMatrix};
 use crate::patch::reference_view::render_view_tile;
 use crate::reconstruction::data::value_noise;
 
@@ -775,7 +773,7 @@ fn coherence_matrix(
     surfaces: Option<&[Option<&BitmapSurface>]>,
 ) -> MemberMatrix {
     let camera = camera();
-    member_zncc_matrix_reporting(
+    member_zncc_matrix(
         &patch(),
         &views_of(&camera, observed),
         &mut members_of(observed),
@@ -907,7 +905,7 @@ fn the_rule_reads_the_tiles_and_pair_znccs_through_the_surface() {
     };
     let through = render(Some(&surfaces));
     let flat = render(None);
-    let matrix = member_zncc_matrix_reporting(
+    let matrix = member_zncc_matrix(
         &patch(),
         &views,
         &mut members_of(observed),

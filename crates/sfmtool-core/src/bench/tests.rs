@@ -2799,7 +2799,9 @@ fn fit_directly(
         patch_views,
         Some(seeds),
         None,
+        |_| None,
         &options.localize,
+        &Progress::none(),
     )
     .unwrap();
     let refined = refine_patch_keypoints(
@@ -2815,7 +2817,9 @@ fn fit_directly(
                 .collect::<Vec<_>>(),
         ),
         None,
+        |_| None,
         &options.refine,
+        &Progress::none(),
     )
     .unwrap();
     (localized, refined)

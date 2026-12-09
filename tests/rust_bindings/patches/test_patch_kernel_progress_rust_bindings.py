@@ -10,7 +10,12 @@ handlers every 50 ms.
 
 The cancel tests run the two kinds of batch: the localizer, whose errors are
 a ``PhotographReadError``, and the observation read, whose errors are a
-``CloudRenderError``; the Ctrl+C test runs the localizer."""
+``CloudRenderError``; the Ctrl+C test runs the localizer.
+
+The builds ``PatchCloud.from_reconstruction`` and ``from_tracks`` report
+their phases through their ``progress`` and stop with ``InterruptedError``
+when it is cancelled, and so does ``spawn_candidate_tracks``, which reports
+nothing."""
 
 import signal
 import threading
@@ -21,7 +26,7 @@ import numpy as np
 import pytest
 
 from sfmtool.fileio import read_image_rgb
-from sfmtool.patches import CameraViews, PatchCloud
+from sfmtool.patches import CameraViews, PatchCloud, spawn_candidate_tracks
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
 
@@ -193,3 +198,107 @@ def test_a_signal_stops_the_kernel_promptly(many, given):
         assert progress.is_cancelled
         count = progress.collected().count()
         assert count is None or count.done < len(cloud)
+
+
+BUILDS = {
+    "from_reconstruction": lambda recon, views, **kw: PatchCloud.from_reconstruction(
+        recon, **kw
+    ),
+    "from_tracks": lambda recon, views, **kw: PatchCloud.from_tracks(
+        views,
+        np.asarray(recon.positions_xyzw, np.float64),
+        np.asarray(recon.track_point_indexes, np.uint32),
+        np.asarray(recon.track_image_indexes, np.uint32),
+        **kw,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(BUILDS))
+def test_each_cloud_build_reports_its_phases(scene, many, name):
+    """A build with geometric normals and pixel-radius extents closes the
+    phases ``patch spatial index`` and ``finite patch frames``, in that
+    order, in the ``Progress`` it is given."""
+    recon, _, _ = scene
+    views = many[1]
+    progress = Progress()
+    cloud = BUILDS[name](
+        recon,
+        views,
+        normal="geometric",
+        extent="pixel_radius",
+        extent_value=4.0,
+        progress=progress,
+    )
+    assert len(cloud) > 0
+    names = [phase.name for phase in progress.collected().phases()]
+    assert "patch spatial index" in names, names
+    assert "finite patch frames" in names, names
+    assert names.index("patch spatial index") < names.index("finite patch frames")
+
+
+# How many copies of the ground truth's 280 points the cancelled build holds:
+# framing them with mean-viewing normals takes about 0.35 s on the
+# development machine, polling the cancel flag at 200 boundaries, so the
+# cancel its first event's handler asks for, delivered within 50 ms, lands
+# well before it ends.
+BUILD_COPIES = 3000
+
+
+def test_cancelling_the_progress_stops_a_cloud_build(scene, many):
+    """Cancelling the ``Progress`` at its first event stops ``from_tracks``
+    before it has built the cloud, and the call raises
+    ``InterruptedError``."""
+    recon, _, _ = scene
+    views = many[1]
+    n = recon.point_count
+    points = np.asarray(recon.track_point_indexes, np.uint32)
+    progress = Progress(on_event=lambda e: progress.cancel())
+    with pytest.raises(InterruptedError):
+        PatchCloud.from_tracks(
+            views,
+            np.tile(np.asarray(recon.positions_xyzw, np.float64), (BUILD_COPIES, 1)),
+            np.concatenate([points + k * n for k in range(BUILD_COPIES)]).astype(
+                np.uint32
+            ),
+            np.tile(np.asarray(recon.track_image_indexes, np.uint32), BUILD_COPIES),
+            normal="mean_viewing",
+            extent="pixel_radius",
+            extent_value=4.0,
+            progress=progress,
+        )
+    assert progress.is_cancelled
+
+
+def test_cancelling_the_progress_stops_spawning(scene, many):
+    """Cancelling the ``Progress`` 0.2 s into a spawn of one candidate per
+    finite patch of the ``many`` cloud, several seconds of work, stops it
+    with ``InterruptedError`` well before it would have ended: the spawn
+    polls the flag before each candidate it localizes."""
+    recon, _, _ = scene
+    cloud, views, patch_views, images = many
+    finite = np.asarray(recon.positions_xyzw)[:, 3] != 0
+    point_indexes = np.asarray(cloud.point_indexes)
+    parents = np.flatnonzero(finite[point_indexes % recon.point_count])
+    n = len(parents)
+    progress = Progress()
+    timer = threading.Timer(0.2, progress.cancel)
+    try:
+        started = time.perf_counter()
+        timer.start()
+        with pytest.raises(InterruptedError):
+            spawn_candidate_tracks(
+                views,
+                images,
+                cloud,
+                parents.astype(np.uint32),
+                np.zeros((n, 2), np.float64),
+                [patch_views[int(point_indexes[i])] for i in parents],
+                progress=progress,
+            )
+        returned = time.perf_counter()
+    finally:
+        timer.cancel()
+        timer.join(timeout=10)
+    assert progress.is_cancelled
+    assert returned - started < 1.2

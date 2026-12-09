@@ -244,7 +244,9 @@ fn aligned_views_keep_all_and_barely_shift() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -288,7 +290,9 @@ fn infinity_point_views_co_register_independent_of_translation() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -356,7 +360,9 @@ fn infinity_point_seed_offsets_align_back() {
         &[0, 1, 2, 3],
         Some(&seeds),
         Some(0),
+        |_| None,
         &exhaustive,
+        &Progress::none(),
     )
     .unwrap();
 
@@ -398,7 +404,9 @@ fn aligns_misregistered_view_to_the_reference() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -460,7 +468,9 @@ fn drops_disagreeing_surface_view() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -503,7 +513,9 @@ fn drops_view_shifted_beyond_max_shift_px() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -548,7 +560,9 @@ fn grazing_views_are_prefiltered() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &strict,
+        &Progress::none(),
     )
     .unwrap();
     assert!(
@@ -568,7 +582,9 @@ fn grazing_views_are_prefiltered() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &permissive,
+        &Progress::none(),
     )
     .unwrap();
     assert!(
@@ -598,7 +614,9 @@ fn fewer_than_two_views_returns_seed_projection() {
             &[0],
             None,
             reference,
+            |_| None,
             &params(),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.views, vec![0]);
@@ -625,7 +643,9 @@ fn duplicate_view_index_is_deduped() {
         &[0, 0, 1, 2],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views.iter().filter(|&&v| v == 0).count(), 1);
@@ -674,7 +694,9 @@ fn batch_matches_per_patch() {
             &patch_views[i],
             None,
             None,
+            |_| None,
             &params(),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.views, single.views);
@@ -706,7 +728,9 @@ fn batch_matches_per_patch() {
             &patch_views[i],
             None,
             references[i],
+            |_| None,
             &params(),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.views, single.views);
@@ -739,7 +763,9 @@ fn seed_keypoint_offset_round_trips() {
         &[0, 1, 2],
         Some(&seeds),
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0, 1, 2]);
@@ -903,7 +929,9 @@ fn all_none_seeds_match_the_unseeded_run() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     let all_none = localize_patch_keypoints(
@@ -913,7 +941,9 @@ fn all_none_seeds_match_the_unseeded_run() {
         &[0, 1, 2, 3],
         Some(&[None; 4]),
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -974,7 +1004,9 @@ fn mixed_seeds_apply_per_view() {
         &[0, 1, 2, 3],
         Some(&mixed),
         Some(0),
+        |_| None,
         &exhaustive,
+        &Progress::none(),
     )
     .unwrap();
     let ref_res = localize_patch_keypoints(
@@ -984,7 +1016,9 @@ fn mixed_seeds_apply_per_view() {
         &[0, 1, 2, 3],
         Some(&all_some),
         Some(0),
+        |_| None,
         &exhaustive,
+        &Progress::none(),
     )
     .unwrap();
 
@@ -1056,7 +1090,9 @@ fn batch_mixed_seeds_match_the_single_patch_call() {
         &patch_views[0],
         Some(&seeds[0]),
         None,
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     let single1 = localize_patch_keypoints(
@@ -1066,7 +1102,9 @@ fn batch_mixed_seeds_match_the_single_patch_call() {
         &patch_views[1],
         None,
         None,
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(batch[0].views, single0.views);
@@ -1105,7 +1143,9 @@ fn drops_low_relative_zncc_view_in_isolation() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &p,
+        &Progress::none(),
     )
     .unwrap();
     assert!(
@@ -1153,7 +1193,9 @@ fn two_view_flat_member_is_dropped_as_unlocalizable() {
         &[0, 1],
         None,
         Some(0),
+        |_| None,
         &self_similarity_bar(2.0),
+        &Progress::none(),
     )
     .unwrap();
     assert!(
@@ -1174,7 +1216,9 @@ fn two_view_flat_member_is_dropped_as_unlocalizable() {
         &[0, 1],
         None,
         Some(0),
+        |_| None,
         &gates_off(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(
@@ -1218,7 +1262,9 @@ fn the_member_gate_judges_the_self_similarity_radius() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &loose(2.0),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(
@@ -1237,7 +1283,9 @@ fn the_member_gate_judges_the_self_similarity_radius() {
             &[0, 1, 2, 3],
             None,
             Some(0),
+            |_| None,
             &loose(bar),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(open.views, vec![0, 1, 2, 3], "bar {bar} keeps every member");
@@ -1269,7 +1317,9 @@ fn the_member_gate_reads_the_same_radius_at_any_search() {
             &[0, 1, 2],
             None,
             Some(0),
+            |_| None,
             &p,
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.views, vec![0, 1], "search {search}");
@@ -1443,10 +1493,12 @@ fn two_view_disagreeing_pair_is_dropped_by_the_absolute_floor() {
         &[0, 1],
         None,
         Some(0),
+        |_| None,
         &KeypointLocalizeParams {
             max_shift_px: 1e6,
             ..gates_off()
         },
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(
@@ -1467,7 +1519,9 @@ fn two_view_disagreeing_pair_is_dropped_by_the_absolute_floor() {
         &[0, 1],
         None,
         Some(0),
+        |_| None,
         &loose,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(
@@ -1502,7 +1556,9 @@ fn absolute_gates_at_zero_reproduce_the_ungated_run() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     let ungated = localize_patch_keypoints(
@@ -1512,7 +1568,9 @@ fn absolute_gates_at_zero_reproduce_the_ungated_run() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &gates_off(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -1541,7 +1599,9 @@ fn empty_patch_views_return_empty() {
             &[],
             None,
             reference,
+            |_| None,
             &params(),
+            &Progress::none(),
         )
         .unwrap();
         assert!(res.views.is_empty());
@@ -2301,7 +2361,9 @@ fn plus_descent_agrees_with_exhaustive_on_well_posed_scene() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &plus,
+        &Progress::none(),
     )
     .unwrap();
     let b = localize_patch_keypoints(
@@ -2311,7 +2373,9 @@ fn plus_descent_agrees_with_exhaustive_on_well_posed_scene() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &exhaustive,
+        &Progress::none(),
     )
     .unwrap();
 
@@ -2407,7 +2471,9 @@ fn views_narrower_or_wider_than_the_reference_are_scored_not_panicked() {
             &set,
             None,
             Some(reference),
+            |_| None,
             &params(),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.reference, Some(reference as u32));
@@ -2470,7 +2536,9 @@ fn views_with_no_template_stay_at_their_starts_and_face_the_shift_gate() {
         &set,
         Some(&seeds),
         Some(0),
+        |_| None,
         &open(1e6),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(loose.views, set, "a loose shift gate keeps every view");
@@ -2494,7 +2562,9 @@ fn views_with_no_template_stay_at_their_starts_and_face_the_shift_gate() {
         &set,
         Some(&seeds),
         Some(0),
+        |_| None,
         &open(0.5),
+        &Progress::none(),
     )
     .unwrap();
     assert!(
@@ -2727,7 +2797,9 @@ fn the_reference_is_not_moved_and_the_others_follow_it() {
                 &[0, 1, 2, 3],
                 Some(&seeds),
                 Some(0),
+                |_| None,
                 &with_strategy(strategy),
+                &Progress::none(),
             )
             .unwrap();
             assert_eq!(res.views, vec![0, 1, 2, 3], "{strategy:?}");
@@ -2783,7 +2855,9 @@ fn planted_offsets_are_recovered_relative_to_the_reference() {
             &[0, 1, 2, 3],
             Some(&seeds),
             Some(0),
+            |_| None,
             &with_strategy(strategy),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.views, vec![0, 1, 2, 3], "{strategy:?}");
@@ -2898,7 +2972,9 @@ fn a_fractional_shift_on_one_axis_does_not_show_up_on_the_other() {
                         &[0, 1, 2, 3],
                         Some(&seeds),
                         Some(0),
+                        |_| None,
                         &with_strategy(strategy),
+                        &Progress::none(),
                     )
                     .unwrap()
                 })
@@ -2953,7 +3029,9 @@ fn with_no_eligible_view_there_is_no_reference_and_nothing_moves() {
             &set,
             Some(&seeds),
             None,
+            |_| None,
             &with_strategy(strategy),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.reference, None, "{strategy:?}");
@@ -3011,7 +3089,9 @@ fn with_no_reference_given_the_rule_picks_one_and_it_is_not_moved() {
             &set,
             Some(&seeds),
             None,
+            |_| None,
             &with_strategy(strategy),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.reference, Some(set[pick]), "{strategy:?}");
@@ -3026,7 +3106,9 @@ fn with_no_reference_given_the_rule_picks_one_and_it_is_not_moved() {
             &set,
             Some(&seeds),
             Some(pick),
+            |_| None,
             &with_strategy(strategy),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.views, given.views);
@@ -3068,7 +3150,9 @@ fn a_changed_reference_realigns_the_views_to_its_render() {
             &set,
             Some(&truth),
             Some(0),
+            |_| None,
             &p,
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(a.views, set, "{strategy:?}");
@@ -3083,7 +3167,9 @@ fn a_changed_reference_realigns_the_views_to_its_render() {
             &set,
             Some(&seeds),
             Some(1),
+            |_| None,
             &p,
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(b.views, set, "{strategy:?}");
@@ -3105,7 +3191,9 @@ fn a_changed_reference_realigns_the_views_to_its_render() {
             &set,
             Some(&seeds),
             Some(0),
+            |_| None,
             &p,
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(kept.reference, Some(0));
@@ -3154,7 +3242,9 @@ fn the_absolute_floor_drops_a_view_of_an_unrelated_texture() {
             &set,
             None,
             Some(0),
+            |_| None,
             &only_zncc_gates(abs, 0.0),
+            &Progress::none(),
         )
         .unwrap()
     };
@@ -3188,7 +3278,9 @@ fn the_gates_read_the_blur_matched_score_against_the_reference() {
             &set,
             None,
             Some(0),
+            |_| None,
             &only_zncc_gates(abs, 0.0),
+            &Progress::none(),
         )
         .unwrap()
     };
@@ -3227,7 +3319,9 @@ fn with_the_gates_off_no_view_is_scored_blur_matched() {
         &[0, 1, 2, 3],
         None,
         Some(0),
+        |_| None,
         &only_zncc_gates(0.0, 0.0),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.blur_matched_zncc.len(), res.views.len());
@@ -3255,7 +3349,9 @@ fn the_gates_drop_a_partial_match_at_its_blur_matched_score() {
             &set,
             None,
             Some(0),
+            |_| None,
             &only_zncc_gates(abs, rel),
+            &Progress::none(),
         )
         .unwrap()
     };
@@ -3312,7 +3408,9 @@ fn the_reference_faces_no_gate() {
         &[0, 1, 2, 3],
         Some(&seeds),
         Some(3),
+        |_| None,
         &strict,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![3]);
@@ -3349,7 +3447,7 @@ fn a_search_past_the_machine_s_memory_is_refused() {
         search: 1e7,
         ..params()
     };
-    let refused = try_localize_patch_keypoints(
+    let refused = localize_patch_keypoints(
         &plane_patch(),
         &views,
         crate::camera::sampler::test_pool(),
@@ -3374,7 +3472,7 @@ fn a_cancelled_progress_stops_the_localization() {
     let flag = std::sync::atomic::AtomicBool::new(true);
     let progress = Progress::none().cancelled_by(&flag);
     for reference in [Some(0), None] {
-        let stopped = try_localize_patch_keypoints(
+        let stopped = localize_patch_keypoints(
             &plane_patch(),
             &views,
             crate::camera::sampler::test_pool(),
@@ -3432,7 +3530,9 @@ fn a_reference_out_of_frame_leaves_every_view_at_its_start() {
             &[0, 1, 2, 3],
             Some(&seeds),
             Some(0),
+            |_| None,
             &with_strategy(strategy),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(res.reference, None, "{strategy:?}");
@@ -3473,7 +3573,9 @@ fn a_grazing_reference_is_turned_away_and_the_rule_picks() {
         &[0, 1, 2, 3],
         None,
         Some(3),
+        |_| None,
         &strict,
+        &Progress::none(),
     )
     .unwrap();
     assert!(pos(&res, 3).is_none(), "{:?}", res.views);
@@ -3498,7 +3600,9 @@ fn a_reference_given_at_a_repeated_image_is_kept() {
         &[0, 1, 1, 2],
         None,
         Some(2),
+        |_| None,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(res.views, vec![0, 1, 2]);
@@ -3582,7 +3686,9 @@ fn a_flat_view_the_gates_keep_is_left_where_it_started() {
             &[0, 1],
             None,
             Some(0),
+            |_| None,
             &open,
+            &Progress::none(),
         )
         .unwrap();
         let k = pos(&res, 1).expect("the gates are off, so the flat view is kept");
@@ -3695,7 +3801,9 @@ fn the_localizer_and_a_reference_search_read_a_shift_near_the_edge_alike() {
         &[0, 1, 2, 3],
         Some(&seeds),
         Some(0),
+        |_| None,
         &p,
+        &Progress::none(),
     )
     .unwrap();
     let k = localized
@@ -4136,7 +4244,9 @@ fn a_view_partly_off_the_photograph_is_aligned_to_its_true_position() {
                 &[0, 1, 2],
                 Some(&seeds),
                 Some(0),
+                |_| None,
                 &with_strategy(strategy),
+                &Progress::none(),
             )
             .unwrap();
             let k = pos(&res, 2)
@@ -4212,7 +4322,7 @@ fn a_view_partly_off_the_photograph_is_aligned_through_a_level_surface() {
         visible: vec![true; r * r],
     };
     let run = |surface: Option<&BitmapSurface>| {
-        try_localize_patch_keypoints(
+        localize_patch_keypoints(
             &patch,
             &views,
             crate::camera::sampler::test_pool(),
