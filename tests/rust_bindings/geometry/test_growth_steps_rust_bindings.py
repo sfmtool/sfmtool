@@ -12,6 +12,12 @@ growth loop written in Python, on the observations, poses and points of a
 pinhole and a fisheye ground truth. The reference functions below are those
 lines, with a pose held as a quaternion where the loop they come from holds a
 rotation vector.
+
+The reference lines read a row as unplaced with ``np.isnan``, and the steps
+read it as unplaced when its first coordinate is not finite, which a NaN or
+an infinity is. The two agree here because the points of these scenes hold no
+infinite value: every row is a ground-truth position or direction, or NaN.
+``test_an_infinite_row_is_unplaced`` covers the row on which they differ.
 """
 
 import numpy as np
@@ -227,6 +233,30 @@ def test_counts_refuse_bad_input(scene):
         )
 
 
+def test_counts_refuse_an_image_count_past_the_cap(scene):
+    # 2**27 images is the most counted. Each of these is refused before the
+    # counts are allocated, so the test allocates nothing large.
+    for image_count in (2**27 + 1, 2**40, 2**62):
+        with pytest.raises(ValueError, match="image_count is .* at most 134217728"):
+            count_observations_of_finite_points(
+                scene.obs_c, scene.obs_i, scene.pts, image_count
+            )
+
+
+def test_an_infinite_row_is_unplaced():
+    # Point 0 is a position, and points 1, 2 and 3 are unplaced: their first
+    # coordinates are NaN, +inf and -inf.
+    pts = np.array(
+        [[0.0, 0.0, 5.0], [np.nan, 0.0, 5.0], [np.inf, 0.0, 5.0], [-np.inf, 0.0, 5.0]]
+    )
+    obs_c = np.array([0, 1, 2, 3], dtype=np.uint32)
+    obs_i = np.zeros(4, dtype=np.uint32)
+    uv = np.arange(8, dtype=np.float64).reshape(4, 2)
+    assert count_observations_of_finite_points(obs_c, obs_i, pts, 1).tolist() == [1]
+    got = gather_image_correspondences(0, obs_c, obs_i, uv, pts)
+    assert got["observation_indexes"].tolist() == [0]
+
+
 # ── gather_image_correspondences ───────────────────────────────────────────
 
 
@@ -399,6 +429,26 @@ def test_triangulation_equals_the_masked_triangulate_points(scene):
         assert _bits(out["points"][was_placed]) == _bits(start[was_placed])
         # The input array is not written.
         assert np.isnan(start[~was_placed]).all()
+
+
+def test_triangulation_counts_only_the_rows_that_end_placed(scene):
+    start = np.full((scene.n_cl, 3), np.nan)
+    args = (scene.cam, scene.obs_c, scene.obs_i, scene.u, scene.quats)
+    whole = triangulate_unplaced_points(*args, scene.tvec, scene.posed, start)
+    # One posed image's translation is not finite, so the solve of every
+    # point that image observes gives no finite point.
+    image = int(np.flatnonzero(scene.posed)[0])
+    tvec = scene.tvec.copy()
+    tvec[image] = np.nan
+    out = triangulate_unplaced_points(*args, tvec, scene.posed, start)
+    now_placed = np.isfinite(out["points"][:, 0])
+    assert out["placed"] == int(now_placed.sum())
+    assert 0 < out["placed"] < whole["placed"]
+    # The points the image does not observe are placed as before.
+    seen = np.zeros(scene.n_cl, bool)
+    seen[scene.obs_c[scene.obs_i == image]] = True
+    assert _bits(out["points"][~seen]) == _bits(whole["points"][~seen])
+    assert not now_placed[seen].any()
 
 
 def test_triangulation_keeps_directions_and_clears_the_flags_it_fills(scene):

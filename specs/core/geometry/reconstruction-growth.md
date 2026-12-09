@@ -43,7 +43,8 @@ every step reads that form:
   it) and `uv` (the observed pixel, full image coordinates). A cluster of
   matched features is a point here, whether or not it has been triangulated.
 - **Points** are one `[f64; 3]` row per point. A row whose first coordinate is
-  not finite is **unplaced**: the point has no estimate yet. Any other row is
+  not finite (NaN, or positive or negative infinity) is **unplaced**: the
+  point has no estimate yet. Any other row is
   **placed**, and is a position, or a unit world-frame direction where the
   `point_at_infinity` flags mark it (a point at infinity, `w = 0`). A placed
   position is a **finite point**. This is the form the bundle adjustment
@@ -62,13 +63,18 @@ observations ([point-subset.md](../reconstruction/point-subset.md)), and
 `bundle_adjust` ([bundle-adjustment.md](bundle-adjustment.md)).
 
 ```rust
-pub enum ObservationArraysError {
+pub enum GrowthStepError {
     Length { array: &'static str, len: usize, reference: &'static str, expected: usize },
     PointIndex { index: usize, point: u32, point_count: usize },
     ImageIndex { index: usize, image: u32, image_count: usize },
     PointIndexesDecrease { index: usize },
     Camera(String),
+    ImageCountTooLarge { image_count: usize },
+    OutOfMemory { image_count: usize },
 }
+
+/// The most images `count_observations_of_finite_points` counts.
+pub const MAX_COUNTED_IMAGES: usize = 1 << 27;
 
 /// Per image, its observations of finite points; 0 for an image `images`
 /// leaves out.
@@ -79,7 +85,7 @@ pub fn count_observations_of_finite_points(
     point_at_infinity: Option<&[bool]>,
     images: Option<&[bool]>,
     image_count: usize,
-) -> Result<Vec<usize>, ObservationArraysError>;
+) -> Result<Vec<usize>, GrowthStepError>;
 
 pub struct ImageCorrespondences {
     pub observation_indexes: Vec<usize>,   // ascending
@@ -95,7 +101,7 @@ pub fn gather_image_correspondences(
     uv: &[[f64; 2]],
     points: &[[f64; 3]],
     point_at_infinity: Option<&[bool]>,
-) -> Result<ImageCorrespondences, ObservationArraysError>;
+) -> Result<ImageCorrespondences, GrowthStepError>;
 
 /// The fraction of correspondences within `threshold_px` under a pose.
 pub fn pose_inlier_fraction(
@@ -105,10 +111,10 @@ pub fn pose_inlier_fraction(
     uv: &[[f64; 2]],
     points: &[[f64; 3]],
     threshold_px: f64,
-) -> Result<f64, ObservationArraysError>;
+) -> Result<f64, GrowthStepError>;
 
 /// Triangulate the unplaced points seen by two or more posed images, in
-/// place; returns how many rows it wrote.
+/// place; returns how many points it placed.
 pub fn triangulate_unplaced_points(
     camera: &CameraIntrinsics,
     point_indexes: &[u32],               // nondecreasing
@@ -119,7 +125,7 @@ pub fn triangulate_unplaced_points(
     posed: &[bool],
     points: &mut [[f64; 3]],
     point_at_infinity: Option<&mut [bool]>,
-) -> Result<usize, ObservationArraysError>;
+) -> Result<usize, GrowthStepError>;
 ```
 
 One round of a loop, registering the image with the most correspondences:
@@ -180,7 +186,15 @@ images it could resect next, and how it tells that none is left. It takes the
 images to count as a mask rather than taking the posed images, because which
 images are candidates is the caller's decision: the images with no pose, or
 those minus the ones it has deferred, or a pool another stage nominated. The
-count needs no order of the observations.
+count needs no order of the observations. `image_count` is the one size in
+the steps that is the caller's number rather than the length of an array, so
+the function bounds it: more than `MAX_COUNTED_IMAGES` (2²⁷, one GiB of
+counts, the size `MAX_GRID_CELLS` allows one grid in
+[observation-coverage.md](../analysis/observation-coverage.md)) is
+`GrowthStepError::ImageCountTooLarge`, and counts the allocator refuses are
+`GrowthStepError::OutOfMemory`. The cap is there as well as the checked
+allocation because an operating system that overcommits memory grants an
+allocation it cannot back.
 
 **`gather_image_correspondences`.** It returns the pixels and positions that
 `resect_pose` and `pose_inlier_fraction` take, with the observation index of
@@ -203,7 +217,11 @@ position or direction is left bit for bit as it is. An unplaced point with
 two or more observations in posed images gets the least-squares point of
 their rays ([batch-triangulation-api.md](../reconstruction/batch-triangulation-api.md)),
 as a position with its `point_at_infinity` flag cleared, with no cheirality,
-angle or reprojection test; with fewer it stays unplaced. The pose of an image
+angle or reprojection test; with fewer it stays unplaced. Where the solve
+gives no finite point, as with a posed image whose translation is not finite,
+the row is written with values that are not finite, so the point stays
+unplaced. The function returns how many points it placed: the rows that were
+unplaced before the call and are placed after it. The pose of an image
 that is not posed is not read. A loop calls it after each resection, when the
 new image gives more points a second view, and after each bundle adjustment
 given a subset of the observations, because the adjustment returns every
@@ -219,10 +237,11 @@ bit. `point_indexes` must be nondecreasing so that each point's observations
 are one run.
 
 **Errors and cost.** Each step checks its arrays before computing anything
-and returns an `ObservationArraysError` naming the array whose length differs
+and returns a `GrowthStepError` naming the array whose length differs
 from the one it is parallel to, the first index that is not below its count,
-the first point index that decreases, or the reason a camera's rolling
-shutter cannot be applied; the bindings raise each as `ValueError`. A step is
+the first point index that decreases, the reason a camera's rolling
+shutter cannot be applied, or the image count it will not allocate counts
+for; the bindings raise each as `ValueError`. A step is
 one pass over the observations, a few milliseconds on a reconstruction of
 tens of thousands of observations, so none takes a `Progress`.
 
@@ -485,15 +504,20 @@ and can hold anything.
 
 - Each step, in Rust: a position, a direction and an unplaced row are told
   apart, with and without `point_at_infinity`; empty inputs; each
-  `ObservationArraysError`; `triangulate_unplaced_points` changes no placed
-  row, clears the flag of a row it writes, writes nothing on an error and
-  does not read the pose of an image that is not posed.
+  `GrowthStepError`, with an `image_count` above the cap refused without
+  an allocation; `triangulate_unplaced_points` changes no placed
+  row, clears the flag of a row it writes, writes nothing on an error,
+  does not read the pose of an image that is not posed, and leaves out of
+  its count a row it writes that is not finite.
 - Each step's binding equals, bit for bit, the NumPy a Python growth loop
   runs for that step (a `bincount` of the un-posed images' observations of
   placed points, a boolean-mask row gather, `reprojection_residuals` then
   `inlier_fraction`, and `triangulate_points` on the unplaced points'
   observations in posed images), on the seoul bull and Kerry Park ground
-  truths; and a loop written on the bindings registers the same images in the
+  truths, whose points hold no infinite value, so that NumPy's `isnan` and
+  the steps' "not finite" choose the same rows; a row whose first coordinate
+  is infinite is unplaced; an `image_count` above the cap raises
+  `ValueError`; and a loop written on the bindings registers the same images in the
   same order with the same poses and points as the loop written on NumPy.
 - `grow_reconstruction` reports the phases and the count above, gives the
   same bits with and without a `Progress`, and returns `GrowError::Cancelled`

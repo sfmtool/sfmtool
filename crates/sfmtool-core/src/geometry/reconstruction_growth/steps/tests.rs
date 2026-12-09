@@ -33,8 +33,8 @@ fn length(
     len: usize,
     reference: &'static str,
     expected: usize,
-) -> ObservationArraysError {
-    ObservationArraysError::Length {
+) -> GrowthStepError {
+    GrowthStepError::Length {
         array,
         len,
         reference,
@@ -115,7 +115,7 @@ fn the_count_refuses_arrays_that_do_not_fit() {
     );
     assert_eq!(
         count(&[0, 0, 1, 3, 2], &image, None, None, 3),
-        ObservationArraysError::PointIndex {
+        GrowthStepError::PointIndex {
             index: 3,
             point: 3,
             point_count: 3
@@ -123,12 +123,30 @@ fn the_count_refuses_arrays_that_do_not_fit() {
     );
     assert_eq!(
         count(&point, &image, None, None, 2),
-        ObservationArraysError::ImageIndex {
+        GrowthStepError::ImageIndex {
             index: 3,
             image: 2,
             image_count: 2
         }
     );
+}
+
+#[test]
+fn counting_refuses_an_image_count_past_the_cap() {
+    let (point, image, _, points, _) = three_kinds();
+    // One more than the cap is refused before anything is allocated, and so
+    // is a count no allocation could hold.
+    for image_count in [MAX_COUNTED_IMAGES + 1, 1 << 40, usize::MAX] {
+        assert_eq!(
+            count_observations_of_finite_points(&point, &image, &points, None, None, image_count),
+            Err(GrowthStepError::ImageCountTooLarge { image_count })
+        );
+    }
+    // A count the cap allows gives one entry per image.
+    let counts =
+        count_observations_of_finite_points(&point, &image, &points, None, None, 1000).unwrap();
+    assert_eq!(counts.len(), 1000);
+    assert_eq!(counts.iter().sum::<usize>(), 4);
 }
 
 #[test]
@@ -187,7 +205,7 @@ fn gathering_refuses_arrays_that_do_not_fit() {
     );
     assert_eq!(
         gather(&[0, 7, 1, 1, 2], &image, &uv, None),
-        ObservationArraysError::PointIndex {
+        GrowthStepError::PointIndex {
             index: 1,
             point: 7,
             point_count: 3
@@ -240,7 +258,7 @@ fn the_inlier_fraction_refuses_arrays_that_do_not_fit() {
     );
     assert!(matches!(
         pose_inlier_fraction(&shutter_cam(), &r, &t, &uv, &world, 3.0).unwrap_err(),
-        ObservationArraysError::Camera(_)
+        GrowthStepError::Camera(_)
     ));
 }
 
@@ -341,6 +359,44 @@ fn triangulating_fills_the_unplaced_rows_and_no_other() {
 }
 
 #[test]
+fn triangulating_counts_only_the_rows_that_end_placed() {
+    let cam = test_cam();
+    // Point 0 is seen by images 0 and 1, point 1 by images 1 and 2, whose
+    // translation is not finite: its solve gives no finite point.
+    let world = [[0.5, 0.2, -6.0], [1.0, -0.3, -5.0]];
+    let (quats, mut trans, point, image, uv) = three_views(&cam, &world);
+    let keep: Vec<usize> = (0..point.len())
+        .filter(|&k| (point[k], image[k]) != (0, 2) && (point[k], image[k]) != (1, 0))
+        .collect();
+    let point: Vec<u32> = keep.iter().map(|&k| point[k]).collect();
+    let image: Vec<u32> = keep.iter().map(|&k| image[k]).collect();
+    let uv: Vec<[f64; 2]> = keep.iter().map(|&k| uv[k]).collect();
+    assert_eq!(point, [0, 0, 1, 1]);
+    trans[2] = Vector3::new(f64::NAN, f64::NAN, f64::NAN);
+
+    // An unplaced row can hold an infinity as well as a NaN.
+    let mut points = vec![[f64::NAN; 3], [f64::INFINITY, 0.0, 0.0]];
+    let mut flags = vec![true, true];
+    let placed = triangulate_unplaced_points(
+        &cam,
+        &point,
+        &image,
+        &uv,
+        &quats,
+        &trans,
+        &[true; 3],
+        &mut points,
+        Some(&mut flags),
+    )
+    .unwrap();
+    assert!(points[0][0].is_finite());
+    // The row of point 1 was written, and is still unplaced.
+    assert!(points[1].iter().all(|v| v.is_nan()), "{:?}", points[1]);
+    assert_eq!(placed, 1);
+    assert_eq!(flags, vec![false, false]);
+}
+
+#[test]
 fn triangulating_does_not_read_the_pose_of_an_image_that_is_not_posed() {
     let cam = test_cam();
     let world = [[0.5, 0.2, -6.0]];
@@ -386,7 +442,7 @@ fn triangulating_refuses_arrays_that_do_not_fit() {
         trans: &[Vector3<f64>],
         posed: &[bool],
         flags: usize,
-    ) -> ObservationArraysError {
+    ) -> GrowthStepError {
         let before = vec![[f64::NAN; 3]; 2];
         let mut points = before.clone();
         let mut flags = vec![false; flags];
@@ -437,7 +493,7 @@ fn triangulating_refuses_arrays_that_do_not_fit() {
             &posed,
             2
         ),
-        ObservationArraysError::PointIndex {
+        GrowthStepError::PointIndex {
             index: 5,
             point: 2,
             point_count: 2
@@ -454,7 +510,7 @@ fn triangulating_refuses_arrays_that_do_not_fit() {
             &posed,
             2
         ),
-        ObservationArraysError::ImageIndex {
+        GrowthStepError::ImageIndex {
             index: 4,
             image: 3,
             image_count: 3
@@ -471,7 +527,7 @@ fn triangulating_refuses_arrays_that_do_not_fit() {
             &posed,
             2
         ),
-        ObservationArraysError::PointIndexesDecrease { index: 2 }
+        GrowthStepError::PointIndexesDecrease { index: 2 }
     );
     assert!(matches!(
         run(
@@ -484,7 +540,7 @@ fn triangulating_refuses_arrays_that_do_not_fit() {
             &posed,
             2
         ),
-        ObservationArraysError::Camera(_)
+        GrowthStepError::Camera(_)
     ));
 }
 
@@ -495,7 +551,7 @@ fn each_error_names_what_is_wrong() {
         "uv has 1 entries but point_indexes has 5"
     );
     assert_eq!(
-        ObservationArraysError::PointIndex {
+        GrowthStepError::PointIndex {
             index: 3,
             point: 7,
             point_count: 4
@@ -504,7 +560,7 @@ fn each_error_names_what_is_wrong() {
         "point_indexes[3] is 7, and there are 4 points"
     );
     assert_eq!(
-        ObservationArraysError::ImageIndex {
+        GrowthStepError::ImageIndex {
             index: 2,
             image: 9,
             image_count: 5
@@ -513,12 +569,23 @@ fn each_error_names_what_is_wrong() {
         "image_indexes[2] is 9, and there are 5 images"
     );
     assert_eq!(
-        ObservationArraysError::PointIndexesDecrease { index: 2 }.to_string(),
+        GrowthStepError::PointIndexesDecrease { index: 2 }.to_string(),
         "point_indexes must be nondecreasing, and point_indexes[2] is less than the entry \
          before it"
     );
     assert_eq!(
-        ObservationArraysError::Camera("no".into()).to_string(),
+        GrowthStepError::Camera("no".into()).to_string(),
         "camera: no"
+    );
+    assert_eq!(
+        GrowthStepError::ImageCountTooLarge {
+            image_count: 1 << 40
+        }
+        .to_string(),
+        "image_count is 1099511627776, and at most 134217728 images are counted"
+    );
+    assert_eq!(
+        GrowthStepError::OutOfMemory { image_count: 7 }.to_string(),
+        "could not allocate the counts of 7 images"
     );
 }

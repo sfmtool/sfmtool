@@ -66,7 +66,7 @@ use steps::usable_for_resection;
 use steps::{count_finite_point_observations, fill_unplaced_points, inlier_fraction_within};
 pub use steps::{
     count_observations_of_finite_points, gather_image_correspondences, pose_inlier_fraction,
-    triangulate_unplaced_points, ImageCorrespondences, ObservationArraysError,
+    triangulate_unplaced_points, GrowthStepError, ImageCorrespondences, MAX_COUNTED_IMAGES,
 };
 
 // ── Tuning (see the spec) ────────────────────────────────────────────────────

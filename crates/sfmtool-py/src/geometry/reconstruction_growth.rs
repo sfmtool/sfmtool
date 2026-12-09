@@ -393,7 +393,8 @@ pub fn resect_images_batch<'py>(
 /// (see ``specs/core/geometry/reconstruction-growth.md`` § "Steps").
 ///
 /// An observation is counted when its point's ``points`` row is placed (its
-/// first coordinate is finite) and ``point_at_infinity`` does not mark it a
+/// first coordinate is finite, neither NaN nor infinite) and
+/// ``point_at_infinity`` does not mark it a
 /// direction: that is when the observation can stand as a 2D-3D
 /// correspondence in a resection of its image. To choose the image to resect
 /// next, pass the images that have no pose as ``images`` and take the image
@@ -403,8 +404,9 @@ pub fn resect_images_batch<'py>(
 ///     point_indexes: (n_obs,) uint32 point index per observation.
 ///     image_indexes: (n_obs,) uint32 image index per observation.
 ///     points: (n_points, 3) float64 world points; a row whose first
-///         coordinate is not finite is unplaced.
-///     image_count: The number of images, the length of the result.
+///         coordinate is not finite (NaN or infinite) is unplaced.
+///     image_count: The number of images, the length of the result, at most
+///         2**27 (134,217,728).
 ///     point_at_infinity: Optional (n_points,) bool, the rows that are
 ///         directions. Without it no row is.
 ///     images: Optional (image_count,) bool, the images to count. An image
@@ -414,8 +416,9 @@ pub fn resect_images_batch<'py>(
 ///     (image_count,) int64 counts.
 ///
 /// Raises:
-///     ValueError: When an array has the wrong shape or length, or an index
-///         is not below its count.
+///     ValueError: When an array has the wrong shape or length, an index
+///         is not below its count, ``image_count`` is more than 2**27, or the
+///         counts cannot be allocated.
 #[pyfunction]
 #[pyo3(signature = (point_indexes, image_indexes, points, image_count, *, point_at_infinity=None, images=None))]
 pub fn count_observations_of_finite_points<'py>(
@@ -458,7 +461,7 @@ pub fn count_observations_of_finite_points<'py>(
 ///     image_indexes: (n_obs,) uint32 image index per observation.
 ///     uv: (n_obs, 2) float64 observed pixels.
 ///     points: (n_points, 3) float64 world points; a row whose first
-///         coordinate is not finite is unplaced.
+///         coordinate is not finite (NaN or infinite) is unplaced.
 ///     point_at_infinity: Optional (n_points,) bool, the rows that are
 ///         directions. Without it no row is.
 ///
@@ -555,10 +558,13 @@ pub fn pose_inlier_fraction(
 /// posed images, leaving every placed row as it is
 /// (see ``specs/core/geometry/reconstruction-growth.md`` § "Steps").
 ///
-/// An unplaced point (a ``points`` row whose first coordinate is not finite)
-/// is given the least-squares point of the rays of its observations in posed
-/// images, with no cheirality, angle or reprojection test; one with fewer
-/// than two such observations stays unplaced. Use it after a resection,
+/// An unplaced point (a ``points`` row whose first coordinate is not finite:
+/// NaN or infinite) is given the least-squares point of the rays of its
+/// observations in posed images, with no cheirality, angle or reprojection
+/// test; one with fewer than two such observations stays unplaced. Where
+/// that solve gives no finite point, as with a posed image whose translation
+/// is not finite, the row is written with values that are not finite and the
+/// point stays unplaced. Use it after a resection,
 /// where the new image gives more points a second view, and after a bundle
 /// adjustment given a subset of the observations, which returns the points
 /// outside that subset unplaced.
@@ -581,9 +587,11 @@ pub fn pose_inlier_fraction(
 ///
 /// Returns:
 ///     A dict ``{"points" (n_points, 3), "point_at_infinity", "placed"}``:
-///     a copy of ``points`` with the rows it placed written, a copy of
+///     a copy of ``points`` with the row written of each unplaced point
+///     that has two or more observations in posed images, a copy of
 ///     ``point_at_infinity`` with the entries of those rows cleared (``None``
-///     when it was not given), and how many rows it placed.
+///     when it was not given), and how many points it placed: the rows that
+///     were unplaced in ``points`` and are placed in the copy.
 ///
 /// Raises:
 ///     ValueError: When an array has the wrong shape or length, an index is

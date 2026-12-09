@@ -12,15 +12,16 @@
 //! The observations are parallel arrays, one entry per observation: the point
 //! observed (`point_indexes`), the image observing it (`image_indexes`) and
 //! the observed pixel (`uv`, full image coordinates). The points are one row
-//! per point: a row whose first coordinate is not finite is **unplaced**, the
-//! point having no estimate yet; any other row is **placed**, and is a
+//! per point: a row whose first coordinate is not finite (NaN, or positive or
+//! negative infinity) is **unplaced**, the point having no estimate yet; any
+//! other row is **placed**, and is a
 //! position, or a unit world-frame direction where `point_at_infinity` marks
 //! it. A placed row that is a position is a **finite point**, the only kind a
 //! resection can use: a direction has no position for a camera centre to be
 //! solved against.
 //!
-//! Each public function checks its arrays and returns an
-//! [`ObservationArraysError`] rather than panicking. `grow_reconstruction`
+//! Each public function checks its arrays and returns a
+//! [`GrowthStepError`] rather than panicking. `grow_reconstruction`
 //! and `resect_images_batch` run the same loops through the unchecked
 //! functions beside them, on arrays they have checked once.
 
@@ -30,9 +31,17 @@ use super::residual_norm;
 use crate::reconstruction::triangulation::triangulate_batch;
 use crate::CameraIntrinsics;
 
-/// Input a growth step rejects.
+/// The most images [`count_observations_of_finite_points`] counts: 2²⁷, one
+/// GiB of 8-byte counts, the size
+/// [`MAX_GRID_CELLS`](crate::analysis::observation_coverage::MAX_GRID_CELLS)
+/// allows one coverage grid. The function refuses a larger `image_count`
+/// rather than ask for the memory.
+pub const MAX_COUNTED_IMAGES: usize = 1 << 27;
+
+/// What a growth step refuses: input that does not fit, or a result it
+/// cannot allocate.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ObservationArraysError {
+pub enum GrowthStepError {
     /// An array's length differs from that of `reference`, the array it is
     /// parallel to.
     Length {
@@ -72,9 +81,19 @@ pub enum ObservationArraysError {
     /// The camera carries a rolling shutter the projection cannot apply
     /// (`CameraIntrinsics::check_rolling_shutter`), with the reason.
     Camera(String),
+    /// `image_count` is more than [`MAX_COUNTED_IMAGES`].
+    ImageCountTooLarge {
+        /// The image count asked for.
+        image_count: usize,
+    },
+    /// The counts of `image_count` images could not be allocated.
+    OutOfMemory {
+        /// The image count asked for.
+        image_count: usize,
+    },
 }
 
-impl std::fmt::Display for ObservationArraysError {
+impl std::fmt::Display for GrowthStepError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Length {
@@ -108,11 +127,18 @@ impl std::fmt::Display for ObservationArraysError {
                  the entry before it"
             ),
             Self::Camera(reason) => write!(f, "camera: {reason}"),
+            Self::ImageCountTooLarge { image_count } => write!(
+                f,
+                "image_count is {image_count}, and at most {MAX_COUNTED_IMAGES} images are counted"
+            ),
+            Self::OutOfMemory { image_count } => {
+                write!(f, "could not allocate the counts of {image_count} images")
+            }
         }
     }
 }
 
-impl std::error::Error for ObservationArraysError {}
+impl std::error::Error for GrowthStepError {}
 
 /// `Err` when `len` is not `expected`, the length of `reference`.
 fn check_length(
@@ -120,11 +146,11 @@ fn check_length(
     len: usize,
     reference: &'static str,
     expected: usize,
-) -> Result<(), ObservationArraysError> {
+) -> Result<(), GrowthStepError> {
     if len == expected {
         Ok(())
     } else {
-        Err(ObservationArraysError::Length {
+        Err(GrowthStepError::Length {
             array,
             len,
             reference,
@@ -134,15 +160,12 @@ fn check_length(
 }
 
 /// `Err` when an entry of `point_indexes` is not below `point_count`.
-fn check_point_indexes(
-    point_indexes: &[u32],
-    point_count: usize,
-) -> Result<(), ObservationArraysError> {
+fn check_point_indexes(point_indexes: &[u32], point_count: usize) -> Result<(), GrowthStepError> {
     match point_indexes
         .iter()
         .position(|&p| p as usize >= point_count)
     {
-        Some(index) => Err(ObservationArraysError::PointIndex {
+        Some(index) => Err(GrowthStepError::PointIndex {
             index,
             point: point_indexes[index],
             point_count,
@@ -152,15 +175,12 @@ fn check_point_indexes(
 }
 
 /// `Err` when an entry of `image_indexes` is not below `image_count`.
-fn check_image_indexes(
-    image_indexes: &[u32],
-    image_count: usize,
-) -> Result<(), ObservationArraysError> {
+fn check_image_indexes(image_indexes: &[u32], image_count: usize) -> Result<(), GrowthStepError> {
     match image_indexes
         .iter()
         .position(|&i| i as usize >= image_count)
     {
-        Some(index) => Err(ObservationArraysError::ImageIndex {
+        Some(index) => Err(GrowthStepError::ImageIndex {
             index,
             image: image_indexes[index],
             image_count,
@@ -173,7 +193,7 @@ fn check_image_indexes(
 fn check_point_at_infinity(
     point_at_infinity: Option<&[bool]>,
     point_count: usize,
-) -> Result<(), ObservationArraysError> {
+) -> Result<(), GrowthStepError> {
     match point_at_infinity {
         Some(flags) => check_length("point_at_infinity", flags.len(), "points", point_count),
         None => Ok(()),
@@ -188,8 +208,28 @@ pub(super) fn usable_for_resection(row: &[f64; 3], is_dir: bool) -> bool {
     row[0].is_finite() && !is_dir
 }
 
-/// [`count_observations_of_finite_points`] on checked arrays: `counted` says
-/// which images are counted, and `at_infinity` which points are directions.
+/// [`count_observations_of_finite_points`] on checked arrays, added into
+/// `counts`, which has one entry per image: `counted` says which images are
+/// counted, and `at_infinity` which points are directions.
+fn add_finite_point_observations(
+    counts: &mut [usize],
+    point_indexes: &[u32],
+    image_indexes: &[u32],
+    points: &[[f64; 3]],
+    at_infinity: impl Fn(usize) -> bool,
+    counted: impl Fn(usize) -> bool,
+) {
+    for (k, &i) in image_indexes.iter().enumerate() {
+        let i = i as usize;
+        let c = point_indexes[k] as usize;
+        if counted(i) && usable_for_resection(&points[c], at_infinity(c)) {
+            counts[i] += 1;
+        }
+    }
+}
+
+/// [`count_observations_of_finite_points`] on checked arrays, for a caller
+/// whose `image_count` is the length of an array it holds.
 pub(super) fn count_finite_point_observations(
     point_indexes: &[u32],
     image_indexes: &[u32],
@@ -199,13 +239,14 @@ pub(super) fn count_finite_point_observations(
     image_count: usize,
 ) -> Vec<usize> {
     let mut counts = vec![0usize; image_count];
-    for (k, &i) in image_indexes.iter().enumerate() {
-        let i = i as usize;
-        let c = point_indexes[k] as usize;
-        if counted(i) && usable_for_resection(&points[c], at_infinity(c)) {
-            counts[i] += 1;
-        }
-    }
+    add_finite_point_observations(
+        &mut counts,
+        point_indexes,
+        image_indexes,
+        points,
+        at_infinity,
+        counted,
+    );
     counts
 }
 
@@ -214,12 +255,13 @@ pub(super) fn count_finite_point_observations(
 /// - `point_indexes`, `image_indexes`: the point and the image of each
 ///   observation, in any order.
 /// - `points`: one row per point; a row whose first coordinate is not finite
-///   is unplaced.
+///   (NaN or infinite) is unplaced.
 /// - `point_at_infinity`: per point, whether its row is a direction; `None`
 ///   when no point is.
 /// - `images`: per image, whether it is counted; an image it leaves out has a
 ///   count of 0. `None` counts every image.
-/// - `image_count`: the length of the result.
+/// - `image_count`: the length of the result, at most
+///   [`MAX_COUNTED_IMAGES`].
 ///
 /// An observation is counted when its point's row is placed and is not a
 /// direction, which is when the observation can stand as a 2D-3D
@@ -229,9 +271,12 @@ pub(super) fn count_finite_point_observations(
 ///
 /// # Errors
 ///
-/// An [`ObservationArraysError`] when `image_indexes` is not as long as
+/// A [`GrowthStepError`] when `image_indexes` is not as long as
 /// `point_indexes`, `point_at_infinity` is not as long as `points`, `images`
-/// is not `image_count` long, or an index is not below its count.
+/// is not `image_count` long, or an index is not below its count;
+/// [`GrowthStepError::ImageCountTooLarge`] when `image_count` is more than
+/// [`MAX_COUNTED_IMAGES`], and [`GrowthStepError::OutOfMemory`] when the
+/// counts cannot be allocated.
 pub fn count_observations_of_finite_points(
     point_indexes: &[u32],
     image_indexes: &[u32],
@@ -239,7 +284,7 @@ pub fn count_observations_of_finite_points(
     point_at_infinity: Option<&[bool]>,
     images: Option<&[bool]>,
     image_count: usize,
-) -> Result<Vec<usize>, ObservationArraysError> {
+) -> Result<Vec<usize>, GrowthStepError> {
     check_length(
         "image_indexes",
         image_indexes.len(),
@@ -252,14 +297,25 @@ pub fn count_observations_of_finite_points(
     }
     check_point_indexes(point_indexes, points.len())?;
     check_image_indexes(image_indexes, image_count)?;
-    Ok(count_finite_point_observations(
+    // `image_count` is the caller's number, not the length of an array, so
+    // nothing but these two checks bounds the allocation.
+    if image_count > MAX_COUNTED_IMAGES {
+        return Err(GrowthStepError::ImageCountTooLarge { image_count });
+    }
+    let mut counts: Vec<usize> = Vec::new();
+    counts
+        .try_reserve_exact(image_count)
+        .map_err(|_| GrowthStepError::OutOfMemory { image_count })?;
+    counts.resize(image_count, 0);
+    add_finite_point_observations(
+        &mut counts,
         point_indexes,
         image_indexes,
         points,
         |c| point_at_infinity.is_some_and(|flags| flags[c]),
         |i| images.is_none_or(|flags| flags[i]),
-        image_count,
-    ))
+    );
+    Ok(counts)
 }
 
 /// One image's 2D-3D correspondences, as
@@ -309,7 +365,7 @@ pub(crate) fn gather_rows(
 ///
 /// # Errors
 ///
-/// An [`ObservationArraysError`] when `image_indexes` or `uv` is not as long
+/// A [`GrowthStepError`] when `image_indexes` or `uv` is not as long
 /// as `point_indexes`, `point_at_infinity` is not as long as `points`, or a
 /// point index is not below the number of points.
 pub fn gather_image_correspondences(
@@ -319,7 +375,7 @@ pub fn gather_image_correspondences(
     uv: &[[f64; 2]],
     points: &[[f64; 3]],
     point_at_infinity: Option<&[bool]>,
-) -> Result<ImageCorrespondences, ObservationArraysError> {
+) -> Result<ImageCorrespondences, GrowthStepError> {
     let n_obs = point_indexes.len();
     check_length("image_indexes", image_indexes.len(), "point_indexes", n_obs)?;
     check_length("uv", uv.len(), "point_indexes", n_obs)?;
@@ -369,7 +425,7 @@ pub(super) fn inlier_fraction_within(
 ///
 /// # Errors
 ///
-/// An [`ObservationArraysError`] when `points` is not as long as `uv`, or
+/// A [`GrowthStepError`] when `points` is not as long as `uv`, or
 /// `camera` carries a rolling shutter the projection cannot apply.
 pub fn pose_inlier_fraction(
     camera: &CameraIntrinsics,
@@ -378,11 +434,11 @@ pub fn pose_inlier_fraction(
     uv: &[[f64; 2]],
     points: &[[f64; 3]],
     threshold_px: f64,
-) -> Result<f64, ObservationArraysError> {
+) -> Result<f64, GrowthStepError> {
     check_length("points", points.len(), "uv", uv.len())?;
     camera
         .check_rolling_shutter()
-        .map_err(ObservationArraysError::Camera)?;
+        .map_err(GrowthStepError::Camera)?;
     Ok(inlier_fraction_within(
         camera,
         rotation,
@@ -393,8 +449,10 @@ pub fn pose_inlier_fraction(
     ))
 }
 
-/// [`triangulate_unplaced_points`] on checked arrays. `on_placed` is called
-/// with the index of each point it places; the result is how many.
+/// [`triangulate_unplaced_points`] on checked arrays. `on_written` is called
+/// with the index of each point whose row it writes; the result is how many
+/// of those rows are placed, which leaves out a row written with a first
+/// coordinate that is not finite.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fill_unplaced_points(
     cam: &CameraIntrinsics,
@@ -405,7 +463,7 @@ pub(super) fn fill_unplaced_points(
     quats: &[UnitQuaternion<f64>],
     trans: &[Vector3<f64>],
     points: &mut [[f64; 3]],
-    mut on_placed: impl FnMut(usize),
+    mut on_written: impl FnMut(usize),
 ) -> usize {
     let mut dirs = Vec::new();
     let mut centers = Vec::new();
@@ -437,8 +495,8 @@ pub(super) fn fill_unplaced_points(
     for (t, tri) in tris.iter().enumerate() {
         if offsets[t + 1] - offsets[t] >= 2 {
             points[track_cid[t]] = [tri.point.x, tri.point.y, tri.point.z];
-            on_placed(track_cid[t]);
-            placed += 1;
+            on_written(track_cid[t]);
+            placed += usize::from(tri.point.x.is_finite());
         }
     }
     placed
@@ -453,15 +511,21 @@ pub(super) fn fill_unplaced_points(
 /// - `quaternions`, `translations`, `posed`: one world-to-camera pose per
 ///   image (canonical frame) and whether the image is posed. The pose of an
 ///   image that is not posed is not read.
-/// - `points`: one row per point, changed in place.
+/// - `points`: one row per point, changed in place. A row whose first
+///   coordinate is not finite (NaN or infinite) is unplaced.
 /// - `point_at_infinity`: per point, whether its row is a direction; `None`
 ///   when the caller keeps no such flags.
 ///
 /// An unplaced point is given the least-squares point of the rays of its
 /// observations in posed images (`triangulate_batch`), with no cheirality,
 /// angle or reprojection test; one with fewer than two such observations
-/// stays unplaced. A row it writes is a position, and its
-/// `point_at_infinity` entry is cleared. Returns how many rows it wrote.
+/// stays unplaced. It writes the row of each unplaced point that has two or
+/// more such observations and clears that row's `point_at_infinity` entry, so
+/// a row it places is a position. Where the solve gives no finite point, as
+/// with a posed image whose translation is not finite, the row it writes is
+/// not finite and the point stays unplaced. Returns how many points it
+/// placed: the rows that were unplaced before the call and are placed after
+/// it.
 ///
 /// This is the step that follows each resection, where the new image gives
 /// more points a second view, and each bundle adjustment given a subset of
@@ -469,7 +533,7 @@ pub(super) fn fill_unplaced_points(
 ///
 /// # Errors
 ///
-/// An [`ObservationArraysError`] when `image_indexes` or `uv` is not as long
+/// A [`GrowthStepError`] when `image_indexes` or `uv` is not as long
 /// as `point_indexes`, `translations` or `posed` is not as long as
 /// `quaternions`, `point_at_infinity` is not as long as `points`, an index is
 /// not below its count, `point_indexes` decreases, or `camera` carries a
@@ -485,7 +549,7 @@ pub fn triangulate_unplaced_points(
     posed: &[bool],
     points: &mut [[f64; 3]],
     point_at_infinity: Option<&mut [bool]>,
-) -> Result<usize, ObservationArraysError> {
+) -> Result<usize, GrowthStepError> {
     let n_obs = point_indexes.len();
     let image_count = quaternions.len();
     check_length("image_indexes", image_indexes.len(), "point_indexes", n_obs)?;
@@ -501,11 +565,11 @@ pub fn triangulate_unplaced_points(
     check_point_indexes(point_indexes, points.len())?;
     check_image_indexes(image_indexes, image_count)?;
     if let Some(index) = point_indexes.windows(2).position(|w| w[0] > w[1]) {
-        return Err(ObservationArraysError::PointIndexesDecrease { index: index + 1 });
+        return Err(GrowthStepError::PointIndexesDecrease { index: index + 1 });
     }
     camera
         .check_rolling_shutter()
-        .map_err(ObservationArraysError::Camera)?;
+        .map_err(GrowthStepError::Camera)?;
     let placed = match point_at_infinity {
         Some(flags) => fill_unplaced_points(
             camera,

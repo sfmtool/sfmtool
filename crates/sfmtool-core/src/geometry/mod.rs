@@ -50,8 +50,8 @@ pub use pose_verification::{
 };
 pub use reconstruction_growth::{
     count_observations_of_finite_points, gather_image_correspondences, grow_reconstruction,
-    pose_inlier_fraction, triangulate_unplaced_points, GrowError, GrowOptions,
-    ImageCorrespondences, ObservationArraysError, ReconstructionGrowth,
+    pose_inlier_fraction, triangulate_unplaced_points, GrowError, GrowOptions, GrowthStepError,
+    ImageCorrespondences, ReconstructionGrowth, MAX_COUNTED_IMAGES,
 };
 pub use relative_pose::{
     decompose_essential_rays, estimate_essential_rays, fit_ray_rotation, EpipolarSide,
