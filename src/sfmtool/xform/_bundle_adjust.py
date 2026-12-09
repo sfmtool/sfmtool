@@ -439,12 +439,11 @@ class BundleAdjustTransform:
                 self._solve_holding_cameras(
                     reconstruction, ba_config, self._released(recon)
                 )
-            reconstruction.update_point_3d_errors()
 
             refined = self._reconstruction_to_data(reconstruction, ba_input)
 
-        # COLMAP's per-point error is the mean of the observation errors; the
-        # stored column is their root mean square, so score every point again.
+        # The readback holds no errors (see _reconstruction_to_data), so score
+        # every point here, as the root mean square the column stores.
         # The `.sift` files were already read for the export, and an
         # embedded_patches result carries its keypoints inline.
         refined.recompute_point_errors()
@@ -551,9 +550,13 @@ class BundleAdjustTransform:
         colors = np.array(
             [reconstruction.points3D[pid].color for pid in point_ids], dtype=np.uint8
         )
-        errors = np.array(
-            [reconstruction.points3D[pid].error for pid in point_ids], dtype=np.float32
-        )
+        # COLMAP's Point3D.error is not what the column holds: it is the mean
+        # of the observation errors, not their RMS, and an observation behind
+        # its camera counts as sqrt(DBL_MAX), which overflows float32. The
+        # caller scores every point again with recompute_point_errors, which
+        # leaves such an observation out, so zeros stand in until then, as in
+        # a COLMAP import.
+        errors = np.zeros(len(point_ids), dtype=np.float32)
 
         # An embedded_patches reconstruction has no external .sift files; its 2D
         # observations live inline as keypoints_xy. Recover each observation's
