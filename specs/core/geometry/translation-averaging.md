@@ -1,15 +1,20 @@
 # Translation Averaging from Pairwise Baselines
 
-With every frame's rotation known and the direction of the baseline between
-each connected pair read from correspondences
-([baseline-direction.md](baseline-direction.md)), the camera centres of the
-whole graph are one linear problem. This operation solves it: it turns a set
-of pairwise unit directions, and optionally a relative length per pair, into
-one centre per frame, and it reports what the graph did and did not determine
-on the way. A second operation reads the relative lengths off the two-view
-depths the pairs imply, and a third reads the one bit the directions cannot:
-which of the two mirror-image constellations has the structure in front of the
-cameras.
+A global structure-from-motion solve finds every camera's rotation first and
+its position afterwards. This operation finds the positions: it computes each
+frame's camera centre (a frame here is one camera pose, a node of the graph
+whose edges join pairs of frames) from the unit direction between the centres
+of each connected pair, and optionally a relative length per pair, and it
+reports what the graph did and did not determine on the way. It needs every
+frame's rotation already known, and for each connected pair the direction of
+its baseline, the line from one centre to the other, which
+[baseline-direction.md](baseline-direction.md) reads from the pair's
+correspondences. With those, the camera centres of the whole graph are one
+linear problem. A second operation reads the relative lengths off the
+two-view depths the pairs imply, and a third reads the one bit the directions
+cannot: which of the two mirror-image constellations (the arrangement of all
+the centres, and its reflection through a point) has the structure in front
+of the cameras.
 
 The three are separate calls because they are consumed separately: a caller
 that has lengths from elsewhere needs only the first; a caller that wants to
