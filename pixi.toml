@@ -5,14 +5,16 @@
 authors = ["Mark <399551+mwiebe@users.noreply.github.com>"]
 channels = ["conda-forge"]
 name = "sfmtool"
-# `win-64`, `linux-64` and `osx-arm64-macos13` are the CUDA-free platforms
-# every normal environment uses. `osx-arm64-macos13` is the `osx-arm64` subdir
-# with macOS 13.3 declared as the minimum: pycolmap 4.2.1 on macOS needs
-# libfaiss 1.14.3, which requires macOS 13.3. A bare `osx-arm64` entry declares
-# macOS 13.0, which leaves the solver with pycolmap 4.1.1, whose builds do not pin
-# the libopenimageio version they were built against, so the lock can pair
-# them with a libopenimageio they fail to load. The `*-cuda` named platforms
-# attach the `__cuda` virtual package and are opted into only by the `cuda`
+# `win-64`, `linux-64` and `osx-arm64-macos15` are the CUDA-free platforms
+# every normal environment uses. `osx-arm64-macos15` is the `osx-arm64` subdir
+# with macOS 15.0 declared as the minimum, because macOS 15 is the oldest macOS
+# the project supports. Declaring 15.0 lets the solver pick wheels that need it,
+# such as the `macosx_15_0_arm64` wheel of opencv-python-headless 5.1, which
+# otherwise is locked as an sdist and built from source on every install. A bare
+# `osx-arm64` entry is not used because it declares macOS 13.0, below that
+# minimum; at 13.0 the solver also picks pycolmap 4.1.1, whose builds do not
+# pin the libopenimageio version they were built against. The `*-cuda` named
+# platforms attach the `__cuda` virtual package and are opted into only by the `cuda`
 # feature/environment. Named platforms are Pixi's replacement for the
 # deprecated `[system-requirements]` table, and a name must differ from its
 # subdir. Non-CUDA environments pin the CUDA-free platforms via the `cpu`
@@ -21,7 +23,7 @@ name = "sfmtool"
 platforms = [
     "win-64",
     "linux-64",
-    { name = "osx-arm64-macos13", platform = "osx-arm64", macos = "13.3" },
+    { name = "osx-arm64-macos15", platform = "osx-arm64", macos = "15.0" },
     { name = "win-64-cuda", platform = "win-64", cuda = "12.9" },
     { name = "linux-64-cuda", platform = "linux-64", cuda = "12.9" },
 ]
@@ -170,14 +172,14 @@ bench-sift = "python scripts/benchmark_sift.py"
 ipython = "ipython"
 
 # Pins every non-CUDA environment to the CUDA-free platforms, whose macOS entry
-# is `osx-arm64-macos13` (macOS 13.3 or later, for pycolmap 4.2.1; see the
-# workspace `platforms` comment). A feature's
+# is `osx-arm64-macos15` (macOS 15.0 or later; see the workspace `platforms`
+# comment). A feature's
 # `platforms` can only name workspace platforms (not inline rich tables), so the
 # `__cuda` virtual package has to live on named workspace platforms; without
 # this pin the unrestricted features would inherit those named platforms and
 # Pixi would resolve the CUDA pycolmap build for `default`, `test`, etc.
 [feature.cpu]
-platforms = ["win-64", "linux-64", "osx-arm64-macos13"]
+platforms = ["win-64", "linux-64", "osx-arm64-macos15"]
 
 # CUDA-enabled pycolmap is only published for Linux and Windows, so restrict the
 # cuda feature (and any environment that uses it) to the `*-cuda` named
