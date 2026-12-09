@@ -414,6 +414,8 @@ says, with or without a `Progress`:
   whose workers cannot run the handlers, or that report nothing for long
   stretches: `sfmtool.bench.refine_normals`
   ([refine-normals.md](core/bench/refine-normals.md)),
+  `sfmtool.bench.fill_surface_gaps`
+  ([fill-surface-gaps.md](core/bench/fill-surface-gaps.md)),
   `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
   `ImagePyramidSet.read` ([photographs.rs](../crates/sfmtool-py/src/photographs.rs)),
   the patch kernels `sfmtool.matching.refine_cluster_patches`
@@ -621,6 +623,7 @@ Paths in the *Source* column are relative to
 | [bench/range.rs](../crates/sfmtool-py/src/bench/range.rs) | `distance_range`, `camera_spread`, `classify_range` | [distance-range.md](core/bench/distance-range.md) |
 | [bench/refit_points.rs](../crates/sfmtool-py/src/bench/refit_points.rs) | `refit_points` | [refit-points.md](core/bench/refit-points.md) |
 | [bench/refine_normals.rs](../crates/sfmtool-py/src/bench/refine_normals.rs) | `refine_normals`, `REFINE_NORMALS_METHODS` | [refine-normals.md](core/bench/refine-normals.md) |
+| [bench/fill_surface_gaps.rs](../crates/sfmtool-py/src/bench/fill_surface_gaps.rs) | `fill_surface_gaps` | [fill-surface-gaps.md](core/bench/fill-surface-gaps.md) § "Python binding" |
 | [bench/layers.rs](../crates/sfmtool-py/src/bench/layers.rs) | `depth_layers` | [depth-layers.md](core/bench/depth-layers.md) |
 | [bench/far_field.rs](../crates/sfmtool-py/src/bench/far_field.rs), [patch_read.rs](../crates/sfmtool-py/src/bench/patch_read.rs) | `far_field_sweep`, `read_patch_along_ray` | [far-field-sweep.md](core/bench/far-field-sweep.md) |
 

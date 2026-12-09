@@ -62,6 +62,7 @@ photograph_variant!(
     sfmtool_core::bench::FitError,
     sfmtool_core::bench::geometry_search::GeometrySearchError,
     sfmtool_core::bench::FarFieldError,
+    sfmtool_core::bench::FillSurfaceGapsError,
     sfmtool_core::bench::NearbyTracksError,
     sfmtool_core::bench::PatchReadError,
     sfmtool_core::bench::refine_normals::RefineNormalsError,
