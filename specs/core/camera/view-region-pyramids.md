@@ -394,6 +394,21 @@ its points, as `clipped_share` reads the pixel under each.
 
 ## Implementation notes
 
+**What a detailed run reports.** A read opens no phase: a kernel makes
+thousands from inside parallel loops. Where the `Progress` a read is handed
+carries the operation's `PhotographReadTotals`, which a detailed run's does,
+the read adds one to the count of the way it reached its pixels (the kept
+regions reused, new regions assembled, or the tile path) and the wall time
+from choosing that way to its last sample; an assembling read also adds its
+regions' bytes and the time of the assembly alone, and `read_source_rect`
+counts a copied rectangle as assembled. The operation's caller reports the
+sums once, as the rows under `photograph reads`
+([photograph-cache.md](photograph-cache.md) § "What an operation's reads
+cost", which gives the names, the units and what a time summed over threads
+means). The counts are those the pool's `stats` gives for the kernel call;
+the totals add the times and cover every pool of the operation. Without the
+totals a read tests one null reference and reads no clock.
+
 **Two paths, one arithmetic.** The samplers' per-pixel code is generic over a
 `LevelTexels` (one level) and a `PyramidTexels` (a pyramid): `HeldLevel` reads
 a level held in memory, whole or a rectangle, and the tile path's `TileLevel`

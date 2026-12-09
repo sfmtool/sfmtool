@@ -520,7 +520,7 @@ pub use source::{
     render_source_tile_with_grad_into, sample_source_grid, SourceRect, SourceSamples, ViewRegions,
 };
 #[cfg(test)]
-pub(crate) use test_support::{test_pool, test_regions};
+pub(crate) use test_support::{affine_map, test_pool, test_regions};
 pub use tile_window::TILE_WINDOW_TILES;
 
 #[cfg(test)]

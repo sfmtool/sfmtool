@@ -30,7 +30,18 @@
 //! or holds them back, gives the call a [`Progress::tapped`] copy of its
 //! `Progress` and passes on what it chooses with [`Progress::forward`].
 //!
-//! [`Progress`] is the one parameter carrying all five, and the values. A
+//! A seventh is not a report at all until its operation ends: a **tally**,
+//! the sums an operation keeps of work it does too often to open a phase for
+//! each time, such as the reads of a photograph inside a parallel loop. The
+//! operation's caller attaches one with [`Progress::tallying`], the code that
+//! does the work finds it with [`Progress::tally`] and adds to it, and the
+//! caller reports the sums once, as phases that have already run
+//! ([`Progress::report_phase`]). The type of the sums belongs to the code
+//! that does the work, so this crate carries a reference to it and knows
+//! nothing of what it holds.
+//!
+//! [`Progress`] is the one parameter carrying all five, the values and the
+//! tally. A
 //! function that can be slow takes a `&Progress`, passes it down, and reports
 //! through it; a caller that wants none of this passes `&Progress::none()`,
 //! whose every method is a branch on a null sink. Nothing here decides where
@@ -114,6 +125,7 @@
 //! wrap the whole thing in a test of whether anybody is listening. The methods
 //! stay public for a caller that has already asked.
 
+use std::any::Any;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -226,8 +238,8 @@ pub enum Event<'a> {
 /// What a long computation tells its caller, and how it is told to stop.
 ///
 /// `Copy`, and small: a shared reference to the sink, a shared reference to the
-/// cancel flag, the detail bit, the phase depth, and the `(offset, extent)` of
-/// the range this call owns. A child from [`Progress::split`] or
+/// cancel flag, a shared reference to the tally, the detail bit, the phase
+/// depth, and the `(offset, extent)` of the range this call owns. A child from [`Progress::split`] or
 /// [`Progress::phase`] borrows nothing from the `Progress` it came from, which
 /// is what keeps the lifetimes trivial and lets a child outlive the expression
 /// that made it.
@@ -257,6 +269,9 @@ pub enum Event<'a> {
 pub struct Progress<'a> {
     sink: Option<&'a (dyn Fn(Event<'_>) + Sync)>,
     cancel: Option<&'a AtomicBool>,
+    /// The sums the operation keeps of its most frequent work, when its
+    /// caller attached any ([`Progress::tallying`]).
+    tally: Option<&'a (dyn Any + Sync)>,
     detail: bool,
     depth: u8,
     /// Where this call's range starts within the whole operation's `0..=1`.
@@ -275,6 +290,7 @@ impl Progress<'static> {
         Progress {
             sink: None,
             cancel: None,
+            tally: None,
             detail: false,
             depth: 0,
             offset: 0.0,
@@ -303,8 +319,11 @@ impl<'a> Progress<'a> {
         }
     }
 
-    /// The same cancel flag and nothing else: a `Progress` that reports
-    /// nothing, with detail off, and is cancelled when this one is.
+    /// The same cancel flag and tally and nothing else: a `Progress` that
+    /// reports nothing, with detail off, and is cancelled when this one is.
+    /// The tally stays because it is the operation's own sums rather than a
+    /// report: work done under a silenced `Progress` is still the
+    /// operation's work.
     ///
     /// For a kernel that hands a nested call its cancellation but not its
     /// reports, such as each item of a parallel loop, whose phases would
@@ -330,12 +349,118 @@ impl<'a> Progress<'a> {
     pub fn silenced(&self) -> Progress<'a> {
         Progress {
             cancel: self.cancel,
+            tally: self.tally,
             ..Progress::none()
         }
     }
 
+    /// The same `Progress` carrying `tally`, the sums its operation keeps of
+    /// work done too often to open a phase for each time.
+    ///
+    /// Every `Progress` made from this one carries it: a phase, a split, a
+    /// [`Self::tapped`] copy and a [`Self::silenced`] one. The code that does
+    /// the work asks for it by its type with [`Self::tally`] and adds to it;
+    /// whoever attached it reads the sums when the operation ends and reports
+    /// them, usually with [`Self::report_phase`].
+    ///
+    /// The cost of the sums is the tally's own, so attach one only where it
+    /// will be read: a caller that reports the sums of a detailed run attaches
+    /// it when [`Self::is_detailed`], and otherwise the work's test for a
+    /// tally is one branch on a null reference, with no clock read, no
+    /// allocation and no atomic write.
+    ///
+    /// ```
+    /// use sfmtool_progress::Progress;
+    /// use std::sync::atomic::{AtomicU64, Ordering};
+    ///
+    /// #[derive(Default)]
+    /// struct Reads(AtomicU64);
+    ///
+    /// fn read(progress: &Progress<'_>) {
+    ///     if let Some(reads) = progress.tally::<Reads>() {
+    ///         reads.0.fetch_add(1, Ordering::Relaxed);
+    ///     }
+    /// }
+    ///
+    /// let reads = Reads::default();
+    /// let progress = Progress::none().tallying(&reads);
+    /// read(&progress);
+    /// read(&progress.silenced());
+    /// read(&Progress::none());
+    /// assert_eq!(reads.0.load(Ordering::Relaxed), 2);
+    /// ```
+    pub fn tallying(self, tally: &'a (dyn Any + Sync)) -> Self {
+        Progress {
+            tally: Some(tally),
+            ..self
+        }
+    }
+
+    /// The tally of type `T` this `Progress` carries, or `None` when it
+    /// carries none or one of another type.
+    pub fn tally<T: Any>(&self) -> Option<&'a T> {
+        let tally: &'a dyn Any = self.tally?;
+        tally.downcast_ref()
+    }
+
+    /// Report a phase that has already run: its [`Event::Enter`], whatever
+    /// `inside` reports through the `Progress` one depth deeper it is handed,
+    /// and its [`Event::Leave`] with `took` and `note`. Nothing, and `inside`
+    /// is not called, when no sink is attached.
+    ///
+    /// For sums kept while the work ran, such as a tally's, where the time is
+    /// not the time between two calls on one thread: the collector shows the
+    /// phase as it shows any other, nested where it is reported.
+    ///
+    /// ```
+    /// use sfmtool_progress::{Event, Progress};
+    /// use std::sync::Mutex;
+    /// use std::time::Duration;
+    ///
+    /// let seen = Mutex::new(Vec::new());
+    /// let sink = |event: Event<'_>| {
+    ///     if let Event::Leave { phase, depth, took, note } = event {
+    ///         seen.lock().unwrap().push(format!(
+    ///             "{phase} {depth} {} ms {}",
+    ///             took.as_millis(),
+    ///             note.unwrap_or("")
+    ///         ));
+    ///     }
+    /// };
+    /// let progress = Progress::to(&sink);
+    /// let ms = Duration::from_millis;
+    /// progress.report_phase("reads", ms(30), Some(format_args!("{} reads", 7)), |inside| {
+    ///     inside.report_phase("decode", ms(20), None, |_| {});
+    /// });
+    /// assert_eq!(*seen.lock().unwrap(), ["decode 1 20 ms ", "reads 0 30 ms 7 reads"]);
+    /// ```
+    pub fn report_phase(
+        &self,
+        name: &str,
+        took: Duration,
+        note: Option<fmt::Arguments<'_>>,
+        inside: impl FnOnce(&Progress<'a>),
+    ) {
+        if self.sink.is_none() {
+            return;
+        }
+        let depth = self.depth;
+        self.emit(Event::Enter { phase: name, depth });
+        inside(&Progress {
+            depth: depth.saturating_add(1),
+            ..*self
+        });
+        let note = note.map(fmt::format);
+        self.emit(Event::Leave {
+            phase: name,
+            depth,
+            took,
+            note: note.as_deref(),
+        });
+    }
+
     /// The same `Progress`, at the same depth, over the same range, with the
-    /// same detail setting and cancel flag, whose events go to `tap` instead
+    /// same detail setting, cancel flag and tally, whose events go to `tap` instead
     /// of to this one's sink.
     ///
     /// For a caller that reads what a nested call reports, or holds it back,
@@ -378,6 +503,7 @@ impl<'a> Progress<'a> {
         Progress {
             sink: Some(tap),
             cancel: self.cancel,
+            tally: self.tally,
             detail: self.detail,
             depth: self.depth,
             offset: self.offset,
@@ -743,6 +869,7 @@ impl fmt::Debug for Progress<'_> {
         f.debug_struct("Progress")
             .field("reporting", &self.sink.is_some())
             .field("cancellable", &self.cancel.is_some())
+            .field("tallying", &self.tally.is_some())
             .field("detail", &self.detail)
             .field("depth", &self.depth)
             .field("offset", &self.offset)

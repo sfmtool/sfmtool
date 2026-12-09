@@ -660,6 +660,97 @@ the command reports as its failure. `PhotographReadError` converts from
 `TileError` and `GetError` with `From`, keeping the path where the error
 has one.
 
+## What an operation's reads cost
+
+A kernel reads photographs thousands of times from inside parallel loops, so
+a read opens no phase. A detailed run instead sums what its reads cost and
+reports the sums once, when the operation returns
+([photograph_read_totals.rs](../../../crates/sfmtool-core/src/camera/photograph_read_totals.rs)):
+
+```rust
+// sfmtool_core::camera
+
+/// Run `operation`; where `progress` is detailed and reports, hand it a
+/// `Progress` carrying a `PhotographReadTotals`, and report the totals
+/// through `progress` when it returns.
+pub fn report_photograph_reads<R>(
+    progress: &Progress<'_>,
+    operation: impl FnOnce(&Progress<'_>) -> R,
+) -> R;
+
+/// What one operation's reads of photographs cost: sums every reading
+/// thread adds to.
+pub struct PhotographReadTotals { /* atomic counts and times */ }
+impl PhotographReadTotals {
+    pub fn report(&self, progress: &Progress<'_>);
+}
+```
+
+The totals ride on the `Progress` as its tally
+([operation-progress.md](../../gui/operation-progress.md) § "A tally is not a
+phase"), so they need no parameter of their own: the cache's reads and the
+render entry points already take the caller's `Progress`, find the totals
+on it and add to them. They are the totals of the operation whose `Progress`
+the reads carry, not of the cache, which several operations may read at once
+and whose own lifetime counts `stats` reports. Whoever starts an operation
+calls `report_photograph_reads` around it: the Python bindings around every
+call ([python-progress.md](../../python-progress.md) § "How a binding takes
+it") and the viewer around every background operation, so every kernel that
+reads photographs is covered and none calls it for itself. A call inside
+another's adds to the enclosing totals and reports nothing of its own.
+
+Without detail the `Progress` carries no totals, and each read's test for
+them is one branch on a null reference: no clock is read and nothing is
+counted. With detail a read adds to a few atomic counts, as it already adds to
+the region pool's, and reads the clock twice.
+
+The report is an `Info` message saying what the times are, then two phases
+that have already run, each with a phase inside it for every kind of read
+that happened; a kind that did not happen has no row, and an operation that
+read no photograph reports nothing. A row's time is the summed time and its
+note the counts:
+
+| Row | Note | What it sums |
+|---|---|---|
+| `photograph reads` | `N reads` | every read the render entry points made ([view-region-pyramids.md](view-region-pyramids.md)), each timed from choosing its path to its last sample |
+| › `reused regions` | `N reads` | reads of the view-region pyramid the view kept |
+| › `assembled regions` | `N reads, B bytes` | reads that assembled a new view-region pyramid, or copied a `read_source_rect` rectangle; `B` is the bytes assembled |
+| › › `assemble` | `N pyramids` | within those, assembling the regions from the photograph's tiles, the cache's time for those tiles included |
+| › `tile path` | `N reads` | reads through photograph tiles, the pool having refused their regions |
+| `photograph cache` | `N tile reads, M whole decodes` | the four rows below |
+| › `kept tiles` | `N reads, T tiles` | tile reads answered from the tiles the cache kept, and the tiles they were answered |
+| › `tile misses` | `N reads, T tiles and C coarse levels decoded (A again), B bytes` | tile reads of an out-of-core photograph that found a tile not kept, each timed from finding it missing to keeping what it decoded: the tiles above the coarsest stored level decoded for them, the decodes of a coarsest stored level (each cuts every coarse tile), how many of those two the operation had decoded before, and the pixel bytes of the tiles decoded |
+| › › `open files` | `N file entries (A again), B bytes` | file entries opened (a mip level file, or a region-readable original, read from disk, checked and indexed), how many the operation had opened before, and the bytes they hold |
+| › › `decode` | `N decodes` | decoding a tile's region, or a coarsest level, from its file entry: the JPEG decode with its colour conversion |
+| › › `cut tiles` | `N cuts` | copying decoded pixels into photograph tiles with their borders, and box-filtering the levels below the coarsest stored one |
+| › `whole decodes` | `N photographs (A again), B bytes` | photographs decoded whole, by a `get` or `get_many` or by a read of an in-core photograph's evicted tile, each timed from the read of the file to the last tile cut: how many the operation had decoded whole before, and the pixel bytes of their level 0 |
+| › › `read and decode` | `N files` | within those, reading the file and decoding it |
+| › › `cut tiles` | `N photographs` | within those, cutting the decode into the tiles of every level |
+| › `waits on another decode` | `N waits` | waits on the slot while another caller decodes the same in-core photograph whole |
+
+`(A again)` is left out when `A` is 0. A tile, a coarse level, a whole
+photograph or a file entry counts as *again* when this operation decoded or
+opened the same one earlier, whether its first copy was evicted in between or
+two of the operation's threads decoded it at once; the totals remember each
+by a hash of the photograph's path, under a lock taken once for each decode
+or open and never for a read the cache answers.
+
+**The times are wall times summed over threads.** Each is read on whichever
+thread made the read, with `std`'s clock, which reads no per-thread CPU time.
+With reads running on every worker thread at once, a row's time exceeds the
+operation's own by up to the thread count, and a thread the system took off
+its core in the middle of a read counts the time it was off. The rows also
+nest across the two phases: the time of `photograph cache` is spent inside
+reads, so it is part of `photograph reads` too (inside `assemble` and
+`tile path`), except for the decodes a `get` or `get_many` makes, which no
+render asked for. The counts are exact.
+
+What the rows do not hold: a mipmap's build, which `get` and `get_many`
+report under their own phase and the tally `mipmaps_made`
+(§ "Making a mipmap"), a wait on another caller's build, and the level of a
+mipmap held in memory made again for a read; a miss that makes one counts the
+build's time in `tile misses` and no file entry.
+
 ## Layouts and tiles
 
 The panels draw photograph tiles (`TileKey`, `PhotographTile` in
@@ -1334,6 +1425,20 @@ reopening the same file reuses the pixels, and the budget bounds the memory
 
 ## Testing
 
+- [photograph_cache/read_totals_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/read_totals_tests.rs),
+  what a detailed operation reports of its reads (§ "What an operation's reads
+  cost"): two in-core photographs read through a cold cache report two whole
+  decodes with their bytes, two reads of kept tiles, two assembled view-region
+  pyramids and four reads of reused regions, and the same reads again through
+  the warm cache report the kept tiles and no whole decode, each operation's
+  totals its own; a run without detail carries no totals, reports no row and
+  no message and reads the same pixels; a call inside another's reports once;
+  a read the pool cannot hold is counted on the tile path and its tile as a
+  kept-tile read; an out-of-core photograph's cold read of two tiles is one
+  tile miss with two tiles decoded, their bytes, one file entry opened, two
+  decodes and two cuts, and the same tiles read again are kept; and under a
+  budget that keeps one tile, a tile read again after another pushed it out
+  is counted as decoded again and its file entry as opened again.
 - [photograph_cache/tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/tests.rs):
   each entry at the `full_levels` depth of its own size, a view shrunk 64 times
   read at level 6 by `BilinearMip` and `Anisotropic`, one decode per path under

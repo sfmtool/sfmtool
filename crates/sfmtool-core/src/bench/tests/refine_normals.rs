@@ -450,6 +450,142 @@ fn the_run_reports_its_points_and_stops_when_cancelled() {
     );
 }
 
+/// A detailed run reports `write back` as a stage, with the renders of its
+/// written points summed inside it rather than sent one by one at the top,
+/// and, run under `report_photograph_reads`, what its reads of the
+/// photographs cost.
+#[test]
+fn a_detailed_run_sums_the_write_back_renders_and_the_photograph_reads() {
+    use crate::reconstruction::data::test_support::with_test_patch_surface;
+    let scene = plane_scene();
+    // Two of the three points hold a measured surface, which the grown plane
+    // normal discards: the write back renders and reads those two again.
+    let mut recon = tilted_value(&scene, &three_points(), 25.0);
+    recon.point_set.reference_observations = Some(vec![0; 3]);
+    with_test_patch_surface(&mut recon, BITMAP_R);
+    // Every phase as it opened and closed, and how many times each name
+    // opened at each depth.
+    let entered = Mutex::new(Vec::<(String, u8)>::new());
+    let left = Mutex::new(Vec::<(String, u8, String)>::new());
+    let messages = Mutex::new(Vec::<String>::new());
+    let sink = |event: Event<'_>| match event {
+        Event::Enter { phase, depth } => entered.lock().unwrap().push((phase.to_string(), depth)),
+        Event::Leave {
+            phase, depth, note, ..
+        } => left
+            .lock()
+            .unwrap()
+            .push((phase.to_string(), depth, note.unwrap_or("").to_string())),
+        Event::Message { text, .. } => messages.lock().unwrap().push(text.to_string()),
+        _ => {}
+    };
+    let run = |progress: &Progress<'_>| {
+        crate::camera::report_photograph_reads(progress, |progress| {
+            refine_normals(
+                &recon,
+                &scene.views(),
+                &RegionPool::for_kernel_call(),
+                &grown_plane(),
+                progress,
+            )
+            .expect("the run refines")
+        })
+    };
+    let (detailed, report) = run(&Progress::to(&sink).detailed(true));
+    assert_eq!(report.turned(), 3);
+    assert_eq!(report.discarded_surfaces(), 2);
+    let entered = entered.into_inner().unwrap();
+    let left = left.into_inner().unwrap();
+    let messages = messages.into_inner().unwrap();
+
+    // The top level holds the two stages and the two rows of the reads, each
+    // once, and no render.
+    let top: Vec<&str> = entered
+        .iter()
+        .filter(|(_, depth)| *depth == 0)
+        .map(|(phase, _)| phase.as_str())
+        .collect();
+    assert_eq!(
+        top,
+        ["refine normals", "write back", "photograph reads"],
+        "the scene's photographs hold their tiles, so the cache is not read"
+    );
+    // Under `write back` each render phase is one row, with how many times
+    // it ran: the renders of the two discarded points' bitmaps and readings.
+    let write_back_at = entered
+        .iter()
+        .position(|(phase, depth)| phase == "write back" && *depth == 0)
+        .expect("write back is reported");
+    let reads_at = entered
+        .iter()
+        .position(|(phase, _)| phase == "photograph reads")
+        .expect("the reads are reported");
+    let inside: Vec<&str> = entered[write_back_at + 1..reads_at]
+        .iter()
+        .map(|(phase, depth)| {
+            assert_eq!(*depth, 1, "{phase}");
+            phase.as_str()
+        })
+        .collect();
+    assert!(!inside.is_empty());
+    let mut unique = inside.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), inside.len(), "{inside:?}");
+    let renders: u64 = left
+        .iter()
+        .filter(|(phase, depth, _)| *depth == 1 && inside.contains(&phase.as_str()))
+        .filter(|(phase, _, _)| phase.starts_with("render "))
+        .map(|(_, _, note)| {
+            let runs = note.strip_suffix(" runs").expect("a count of runs");
+            runs.parse::<u64>().expect("a count of runs")
+        })
+        .sum();
+    // The readings alone render each of the six views of the two points.
+    assert!(
+        renders >= 12,
+        "{renders} renders under write back: {left:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("the wall times of writing the points back, summed")),
+        "{messages:?}"
+    );
+    // The reads: every render of the run read through a view's regions.
+    let reads = left
+        .iter()
+        .find(|(phase, depth, _)| phase == "photograph reads" && *depth == 0)
+        .map(|(_, _, note)| note.clone())
+        .expect("the reads are reported");
+    let reads: u64 = reads
+        .strip_suffix(" reads")
+        .and_then(|n| n.parse().ok())
+        .expect("a count of reads");
+    assert!(reads >= renders, "{reads} reads, {renders} renders");
+
+    // Without detail the run reports its two stages alone and writes the
+    // same value.
+    let entered = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Enter { phase, depth } = event {
+            entered.lock().unwrap().push((phase.to_string(), depth));
+        }
+    };
+    let (plain, _) = run(&Progress::to(&sink));
+    assert_eq!(
+        *entered.lock().unwrap(),
+        [
+            ("refine normals".to_string(), 0),
+            ("write back".to_string(), 0)
+        ]
+    );
+    assert_eq!(
+        plain.content_xxh128().expect("hashes").content_xxh128,
+        detailed.content_xxh128().expect("hashes").content_xxh128
+    );
+}
+
 /// The counts arrive in order, whichever worker finishes a point first: a
 /// sink that holds an earlier count longer than a later one, as a slow sink
 /// on a busy machine might, still records them in order, since the run

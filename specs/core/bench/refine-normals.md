@@ -542,7 +542,7 @@ surface's rows or status differ from what the step measured.
 
 ```text
 refine normals       counts "k of n points" and sets its fraction
-write back
+write back           counts the "patches" it renders and reads again
 ```
 
 Each point's step is called with a `Progress` that carries the run's cancel
@@ -571,6 +571,25 @@ another point's work included. The Action Log draws them as any detail rows,
 under `refine normals`, and Python's `Collected.phases()` lists them in that
 order, each one's `start_s` the time it was sent rather than a time it ran.
 Without detail nothing is tapped or kept, and the steps report nothing.
+
+`write back` carries the patch surfaces to the turned frames and renders and
+reads the written points again (§ "Writing the answers"), and those calls report
+under it: their counts move the bar within its share of the range. They
+render each view of each written point in parallel loops, a `render …` detail
+phase for each render, so a detailed run sums their phases the same way,
+through one tap that keeps the phases and passes every other event on, and
+sends the sums under `write back` after an `Info` message saying they are the
+wall times of writing the points back, summed on every worker thread: one row
+for each phase name, with its summed time and how many times it ran, where
+there would otherwise be a row for each render. Two calls open their renders
+at the same depth from every worker thread, which the tap holds apart only
+because no render opens a phase inside it.
+
+A detailed run that is started by the viewer or through the Python binding
+also reports what its reads of the photographs cost, `photograph reads` and
+`photograph cache`, after `write back`
+([../camera/photograph-cache.md](../camera/photograph-cache.md) § "What an
+operation's reads cost").
 
 The
 loop's phase reports the count and the fraction through `PatchCounter`, the
@@ -765,6 +784,15 @@ on the grown plane normal's synthetic textured plane seen from six views out to
 - **The summed stages** of a detailed run, and their absence from an overview
   run, are tested with the masked-plane normal's phases
   ([`masked-plane-normal.md`](masked-plane-normal.md) § "Testing").
+- **The write back's summed renders**: a detailed run over a value two of
+  whose three points hold a measured surface, which the grown plane normal
+  discards, reports `refine normals` and `write back` at the top and no
+  render there; under `write back` each phase name is one row, and the
+  `render …` rows' runs add up to at least the twelve renders of the two
+  points' readings, after the message that says what the sums are. Run under
+  `report_photograph_reads`, it ends with `photograph reads`, whose reads are
+  at least those renders. The same run without detail reports its two stages
+  alone and writes a value with the same content hash.
 - **One thread and the default pool** give the same value.
 - **The refusals**: `sift_files`, no frames, no posed image, too few views, an
   option the step does not take, a listed index past the last point.
@@ -841,7 +869,14 @@ point's agreement is finite and `mean_agreement` is their mean; with
 turns about 56° is a weak turn and keeps its normal; a list of points gets
 the statuses a run over every point gives them, and the other points keep
 their normals and are `"not_asked"`. On all of its points: the refusals; a
-refused point's `error` and `reason`; the progress counter; that a SIGINT raised from another thread 0.3 s into a
+refused point's `error` and `reason`; the progress counter; that a detailed
+run over twenty points, its photographs read through a cache, collects
+`refine normals`, `write back`, `photograph reads` and `photograph cache` at
+the top and no render there, with the reads' rows adding up to the row above
+them, every tile read answered from the tiles the read of the photographs
+kept (which reported the whole decodes, one for each image) and one message
+saying what the sums are, while a run without detail collects its two stages
+alone and saves a value with the same content hash; that a SIGINT raised from another thread 0.3 s into a
 pairwise-flow run over every point stops it within seconds, before every
 point is counted, and raises what the test's own handler raised; and `method="pairwise_flow"` on seoul_bull v02, where
 point 2 is turned with the step's numbers and, with the bar on the mean

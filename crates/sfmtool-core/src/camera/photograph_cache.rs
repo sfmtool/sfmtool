@@ -37,7 +37,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use rayon::prelude::*;
 
@@ -46,6 +46,7 @@ use crate::camera::mipmap::{
     MipmapOptions, PyramidLayout, DEFAULT_OUT_OF_CORE_LONG_SIDE, MAX_JPEG_SIDE,
     PHOTOGRAPH_TILE_SIZE,
 };
+use crate::camera::photograph_read_totals::{Decoded, PhotographReadTotals};
 use crate::camera::tiled_photograph::{
     cut_image, tile_count, CutImage, PhotographReadError, PhotographTile, TileKey, TiledPhotograph,
 };
@@ -632,10 +633,17 @@ impl CachedTiles {
         }
         let cache = &self.cache;
         {
+            // The operation's totals, for a detailed run: `None` otherwise,
+            // and then no clock is read.
+            let totals = PhotographReadTotals::start(progress);
             let tick = cache.next_tick();
             let mut data = self.slot.lock();
             if matches!(&data.made, Some(Ok(layout)) if **layout == *self.layout) {
                 if let Some(got) = data.kept(Asked::Read(keys), tick, &self.slot) {
+                    drop(data);
+                    if let Some((totals, started)) = totals {
+                        totals.kept_read(started, got.tiles.len());
+                    }
                     return Ok(got.tiles);
                 }
             }
@@ -1806,12 +1814,28 @@ impl PhotographCache {
         }
         #[cfg(test)]
         self.slot_event(SlotEvent::DecodeStarted, path);
+        let totals = PhotographReadTotals::start(progress);
         let image = ImageU8::read_rgb(path).map_err(|e| unreadable(path, e))?;
         self.shared.decodes.fetch_add(1, Ordering::Relaxed);
+        let decoded = totals.map(|(totals, started)| {
+            totals.whole_decoding.add(started);
+            let bytes =
+                u64::from(image.width()) * u64::from(image.height()) * u64::from(image.channels());
+            totals.whole_bytes.fetch_add(bytes, Ordering::Relaxed);
+            if totals.seen_before(path, Decoded::Whole) {
+                totals.whole_again.fetch_add(1, Ordering::Relaxed);
+            }
+            Instant::now()
+        });
         if progress.is_cancelled() {
             return Err(GetError::Cancelled);
         }
-        Ok(cut_image(image, self.shared.options.tile_size))
+        let cut = cut_image(image, self.shared.options.tile_size);
+        if let (Some((totals, started)), Some(decoded)) = (totals, decoded) {
+            totals.whole_cutting.add(decoded);
+            totals.whole.add(started);
+        }
+        Ok(cut)
     }
 
     /// The photograph at `path` when its slot is made from the file and the
@@ -2027,16 +2051,31 @@ impl PhotographCache {
         // after a tile of it was evicted and after its maker stopped.
         #[cfg(test)]
         let mut told_waiting = false;
+        let totals = PhotographReadTotals::start(progress);
+        // When this call first found the slot being made by another.
+        let mut waiting = None;
         let mut making = {
             let mut data = slot.lock();
             loop {
                 if !data.making {
+                    if let (Some((totals, _)), Some(waiting)) = (totals, waiting) {
+                        totals.waits.add(waiting);
+                    }
                     if let Some(Err(e)) = &data.made {
                         self.shared.hits.fetch_add(1, Ordering::Relaxed);
                         return (Err(e.clone()), Found::Reused);
                     }
                     if let Some(got) = data.kept(asked, self.next_tick(), slot) {
                         self.shared.hits.fetch_add(1, Ordering::Relaxed);
+                        if let (Some((totals, started)), Asked::Keys(_) | Asked::Read(_)) =
+                            (totals, asked)
+                        {
+                            // Timed from the end of the wait, when it waited.
+                            totals.kept_read(
+                                waiting.map_or(started, |_| Instant::now()),
+                                got.tiles.len(),
+                            );
+                        }
                         return (Ok(got), Found::Reused);
                     }
                     data.making = true;
@@ -2048,6 +2087,9 @@ impl PhotographCache {
                 }
                 if progress.is_cancelled() {
                     return (Err(GetError::Cancelled), Found::Reused);
+                }
+                if totals.is_some() && waiting.is_none() {
+                    waiting = Some(Instant::now());
                 }
                 #[cfg(test)]
                 if !std::mem::replace(&mut told_waiting, true) {
@@ -2344,3 +2386,6 @@ mod mipmap_tests;
 
 #[cfg(test)]
 mod build_tests;
+
+#[cfg(test)]
+mod read_totals_tests;

@@ -456,6 +456,14 @@ timing [`../../gui/operation-progress.md`](../../gui/operation-progress.md)
 § "Non-goals" refuses. The loop's own phase reports the count and the fraction
 from an atomic counter instead.
 
+A silenced `Progress` still carries the tally of the run's `Progress`. So a
+detailed refit that the viewer or the Python binding started, which run it
+under `report_photograph_reads`, has every fit's reads of the photographs
+summed, and ends with what they cost: `photograph reads` and `photograph
+cache`, after `write back`
+([../camera/photograph-cache.md](../camera/photograph-cache.md) § "What an
+operation's reads cost").
+
 ### Cancellation
 
 The flag is read in front of every stage and in front of every point's fit,

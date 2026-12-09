@@ -74,7 +74,7 @@ pub(super) enum Publish<'s> {
 /// level below it. `None` when the file does not decode to level `K`'s size
 /// or a level is more than one tile.
 fn coarsest_level(layout: &PyramidLayout, file: &MipLevelFile) -> Option<CoarsestLevel> {
-    let mut cut = cut_coarse(layout, file)?;
+    let mut cut = cut_coarse(layout, file, None)?;
     let tiles = (layout.stored_levels()..layout.levels())
         .map(|level| {
             cut.remove(&TileKey {

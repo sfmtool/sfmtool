@@ -689,7 +689,26 @@ class TestGrownPlaneNormal:
         plain_track, plain = grown
         progress = Progress(detailed=True)
         turned, report = grown_plane_normal(fitted, edited, images, progress=progress)
-        phases = progress.collected().phases()
+        collected = progress.collected().phases()
+        # The call ends with what its reads of the photographs cost, at the
+        # top, after the step's own phases: the reads by how each reached its
+        # pixels, and no row of the cache, which decoded images are not read
+        # through.
+        reads_at = next(
+            k
+            for k, phase in enumerate(collected)
+            if (phase.name, phase.depth) == ("photograph reads", 0)
+        )
+        phases, totals = collected[:reads_at], collected[reads_at:]
+        assert [p.name for p in totals if p.depth == 0] == ["photograph reads"]
+        inside = [p for p in totals if p.depth == 1]
+        assert {p.name for p in inside} <= {
+            "reused regions",
+            "assembled regions",
+            "tile path",
+        }
+        counted = sum(int(p.note.split(" ")[0]) for p in inside)
+        assert totals[0].note == f"{counted} reads" and counted > 0
         # The report never carries the phases; the `Progress` holds them.
         assert "phases" not in report and "phases" not in plain
         _assert_same(report, plain)

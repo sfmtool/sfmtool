@@ -17,11 +17,16 @@
 //! that decode polls it for cancellation; a photograph that holds its tiles
 //! decodes nothing and never polls it. A read through the cache can fail as a
 //! read of the file can (the file gone, changed or unreadable), and the render
-//! then answers that error. A render reports nothing through it, and a caller
-//! with nothing to cancel, such as a panel rendering tiles it holds on the GUI
+//! then answers that error. A render reports nothing through it; where it
+//! carries the operation's [`PhotographReadTotals`], which a detailed run's
+//! does, each read adds how it reached its pixels and the time it took to
+//! them. A caller with nothing to cancel, such as a panel rendering tiles it holds on the GUI
 //! thread, passes `&Progress::none()`.
 
+use std::sync::atomic::Ordering;
+
 use crate::camera::image::{ImageF32WithGrad, ImageU8, ImageU8Pyramid, PyramidLevel};
+use crate::camera::photograph_read_totals::PhotographReadTotals;
 use crate::camera::remap::{
     aniso_grad_row, aniso_pixel, bilinear_cell, bilinear_grad_row, bilinear_mip_grad_row,
     bilinear_mip_row, bilinear_row, count_call, AnisoTally, GradRow, HeldLevel, LevelTexels,
@@ -158,14 +163,18 @@ fn read_regions<R>(
     read: impl FnOnce(Held<'_, '_>) -> R,
 ) -> Result<(R, ReadPath), PhotographReadError> {
     let (source, pool) = (view.source, view.pool);
+    // The operation's totals, for a detailed run: `None` otherwise, and then
+    // no clock is read.
+    let totals = PhotographReadTotals::start(progress);
     if !regions.is_empty() {
         if let Some(kept) = view.kept.as_ref().filter(|k| holds(&k.regions, regions)) {
             pool.count_reused();
             let bytes = kept.reservation.bytes();
-            return Ok((
-                read(Held::Copied(&kept.pyramid)),
-                ReadPath::Reused { bytes },
-            ));
+            let result = read(Held::Copied(&kept.pyramid));
+            if let Some((totals, started)) = totals {
+                totals.reused.add(started);
+            }
+            return Ok((result, ReadPath::Reused { bytes }));
         }
         let grown = regions.grown(REGION_REUSE_MARGIN);
         // A photograph made of tiles is read only through the tiles it
@@ -180,21 +189,29 @@ fn read_regions<R>(
         if let Some(reservation) = pool.try_reserve(bytes) {
             let pyramid = copy_regions(source, &grown, progress)?;
             pool.count_copied();
+            if let Some((totals, started)) = totals {
+                totals.assembling.add(started);
+            }
             let kept = view.kept.insert(Kept {
                 regions: grown,
                 pyramid,
                 reservation,
             });
-            return Ok((
-                read(Held::Copied(&kept.pyramid)),
-                ReadPath::Copied { bytes },
-            ));
+            let result = read(Held::Copied(&kept.pyramid));
+            if let Some((totals, started)) = totals {
+                totals.assembled.add(started);
+                totals.assembled_bytes.fetch_add(bytes, Ordering::Relaxed);
+            }
+            return Ok((result, ReadPath::Copied { bytes }));
         }
     }
     let window = TileWindow::new(source, progress);
     let result = read(Held::Tiles(&window));
     let stats = window.finish()?;
     pool.count_tiled();
+    if let Some((totals, started)) = totals {
+        totals.on_tiles.add(started);
+    }
     Ok((result, ReadPath::Tiles(stats)))
 }
 
@@ -648,10 +665,17 @@ pub fn read_source_rect<'p>(
         return Err(PhotographReadError::NeedsTiles { keys });
     }
     let bytes = u64::from(rect.width()) * u64::from(rect.height()) * u64::from(source.channels());
+    let totals = PhotographReadTotals::start(progress);
     if let Some(reservation) = pool.try_reserve(bytes) {
         pool.count_copied();
+        let image = source.region(level, rect, progress)?;
+        if let Some((totals, started)) = totals {
+            totals.assembling.add(started);
+            totals.assembled.add(started);
+            totals.assembled_bytes.fetch_add(bytes, Ordering::Relaxed);
+        }
         return Ok(SourceRect {
-            image: source.region(level, rect, progress)?,
+            image,
             _reservation: Some(reservation),
         });
     }
@@ -665,6 +689,9 @@ pub fn read_source_rect<'p>(
     }
     window.finish()?;
     pool.count_tiled();
+    if let Some((totals, started)) = totals {
+        totals.on_tiles.add(started);
+    }
     Ok(SourceRect {
         image: ImageU8::new(rect.width(), rect.height(), source.channels(), data)
             .expect("the data holds one byte per channel of every pixel"),
