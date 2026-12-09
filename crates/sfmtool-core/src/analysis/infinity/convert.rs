@@ -358,7 +358,7 @@ impl SfmrReconstruction {
             offsets.push(observations.len());
         }
         let rays = track_rays(&self.image_set, &observations, &offsets, sigma);
-        let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights);
+        let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)?;
 
         // The reference both conversions measure point distances from: the
         // posed cameras' centroid, which every edit that resizes a patch frame
@@ -392,7 +392,7 @@ impl SfmrReconstruction {
                     min_depth,
                     DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
                 )
-                .point
+                .map(|placed| placed.point)
             };
             let finite = is_finite(score, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD);
             let point = &mut recon.point_set.points[p];
@@ -402,7 +402,7 @@ impl SfmrReconstruction {
                     summary.kept += 1;
                     continue;
                 }
-                let Some(x) = fit_usable(None) else {
+                let Some(x) = fit_usable(None)? else {
                     summary.no_usable_point += 1;
                     continue;
                 };
@@ -422,7 +422,7 @@ impl SfmrReconstruction {
                     summary.kept += 1;
                     continue;
                 } else {
-                    fit_usable(Some(held))
+                    fit_usable(Some(held))?
                 };
                 if let Some(x) = refit {
                     point.position = x;

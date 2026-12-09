@@ -144,8 +144,10 @@ pub fn compute_position_diagnostics(
         return (f32::NAN, f32::NAN);
     }
     let offsets = [0usize, dirs.len()];
-    let tris = triangulate_batch(&dirs, &centers, &offsets);
-    let dus = depth_uncertainty_batch(&tris, &dirs, &centers, &offsets, &sigma);
+    let tris = triangulate_batch(&dirs, &centers, &offsets)
+        .expect("a direction, a centre and a noise pushed together per image");
+    let dus = depth_uncertainty_batch(&tris, &dirs, &centers, &offsets, &sigma)
+        .expect("a direction, a centre and a noise pushed together per image");
     (
         tris[0].condition_number as f32,
         dus[0].inverse_depth_z as f32,

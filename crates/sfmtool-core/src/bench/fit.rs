@@ -1443,6 +1443,7 @@ pub(super) fn classify(
         edited.base_min_point_depth(),
         options.depth_likelihood_ratio_threshold,
     )
+    .expect("TrackRays::of_sightings builds a centre and a weight per ray")
     .ok_or(FitError::Triangulation)
 }
 
@@ -1519,7 +1520,8 @@ pub(super) fn triangulate_rays(
         });
     }
     let offsets = [0usize, built.len()];
-    let triangulation = triangulate_batch(&built.dirs, &built.centers, &offsets)[0];
+    let triangulation = triangulate_batch(&built.dirs, &built.centers, &offsets)
+        .expect("TrackRays::of_sightings builds a centre per ray")[0];
     if !triangulation.point.coords.iter().all(|c| c.is_finite()) {
         return Err(FitError::Triangulation);
     }

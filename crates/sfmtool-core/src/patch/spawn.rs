@@ -456,7 +456,8 @@ pub fn spawn_candidate_tracks(
         }
         tri_offsets.push(dirs.len());
     }
-    let triangulated = triangulate_batch(&dirs, &centers, &tri_offsets);
+    let triangulated = triangulate_batch(&dirs, &centers, &tri_offsets)
+        .expect("a direction and a centre pushed together, offsets ascending over them");
 
     // ── 4. Gates, each recording its casualty ──
     const NAN3: [f64; 3] = [f64::NAN; 3];

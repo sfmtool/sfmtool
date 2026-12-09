@@ -547,7 +547,8 @@ fn carry(
 fn solve(rays: &[Ray]) -> Solved {
     let dirs: Vec<Vector3<f64>> = rays.iter().map(|r| r.direction).collect();
     let centres: Vec<Point3<f64>> = rays.iter().map(|r| r.centre).collect();
-    let t = triangulate_batch(&dirs, &centres, &[0, rays.len()])[0];
+    let t = triangulate_batch(&dirs, &centres, &[0, rays.len()])
+        .expect("one direction and one centre per ray, one track over all of them")[0];
     let mut information = Matrix3::<f64>::zeros();
     let mut sum_sq = 0.0;
     for r in rays {

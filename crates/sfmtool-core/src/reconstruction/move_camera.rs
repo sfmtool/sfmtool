@@ -266,7 +266,9 @@ pub fn move_camera(
         };
         let dirs: Vec<Vector3<f64>> = rays.iter().map(|(d, _)| *d).collect();
         let centers: Vec<Point3<f64>> = rays.iter().map(|(_, c)| *c).collect();
-        let Some(tri) = triangulate_track(&dirs, &centers) else {
+        let Some(tri) =
+            triangulate_track(&dirs, &centers).expect("one direction and one centre from each ray")
+        else {
             // One track that will not re-triangulate does not refuse a move the
             // reviewer has already made; it keeps the position it had.
             report.kept += 1;

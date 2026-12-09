@@ -117,8 +117,26 @@ pub fn triangulate_batch(
     dirs: &[Vector3<f64>],
     centers: &[Point3<f64>],
     offsets: &[usize],
-) -> Vec<Triangulation>;
+) -> Result<Vec<Triangulation>, TriangulationInputError>;
+
+/// What triangulate_batch, triangulate_track and depth_uncertainty_batch refuse.
+pub enum TriangulationInputError {
+    CentersLength { dirs: usize, centers: usize },
+    OffsetsDecreasing { index: usize, value: usize, previous: usize },
+    OffsetsPastRays { last: usize, rays: usize },
+    SigmaLength { sigma_rad: usize, rays: usize },            // depth_uncertainty_batch
+    TriangulationsLength { tris: usize, tracks: usize },      // depth_uncertainty_batch
+}
 ```
+
+The input is checked before any track is solved: `centers` must hold one
+centre per ray, and `offsets` must not decrease nor end past the rays, or the
+call returns the variant that names the mismatch. Offsets need not start at 0
+nor end at the last ray; rays outside every track are not read. Empty `offsets`
+is no tracks. The binding raises each error as `ValueError`, with the
+`Display` text, which names the array (`offsets[-1] = 5 exceeds the number of
+rays 2`); it refuses a negative offset itself, since a negative index is not a
+`usize`.
 
 The cost is `O(K)` to assemble `A` per track plus one fixed 3×3 symmetric
 eigensolve — the eigensolve is a constant per call, independent of how many
@@ -159,8 +177,12 @@ pub fn depth_uncertainty_batch(
     centers: &[Point3<f64>],
     offsets: &[usize],
     sigma_rad: &[f64],
-) -> Vec<DepthUncertainty>;
+) -> Result<Vec<DepthUncertainty>, TriangulationInputError>;
 ```
+
+It refuses what `triangulate_batch` refuses, and a `sigma_rad` without one
+entry per ray (`SigmaLength`) or `tris` without one entry per track
+(`TriangulationsLength`).
 
 The two functions layer: `triangulate_batch` computes the point and the
 geometric diagnostics (eigenvalues, condition number) that come out of the solve
@@ -307,18 +329,30 @@ pub const DEFAULT_SOFT_L1_SCALE: f64 = 3.0;
 pub const DEFAULT_POINT_FIT_MAX_ITERATIONS: usize = 20;
 
 pub fn bearing_score(dirs: &[Vector3<f64>], centers: &[Point3<f64>],
-    weights: &[Matrix2x3<f64>]) -> Option<BearingScore>;
+    weights: &[Matrix2x3<f64>]) -> Result<Option<BearingScore>, PointBearingInputError>;
 pub fn bearing_score_batch(dirs: &[Vector3<f64>], centers: &[Point3<f64>],
-    offsets: &[usize], weights: &[Matrix2x3<f64>]) -> Vec<Option<BearingScore>>;
+    offsets: &[usize], weights: &[Matrix2x3<f64>])
+    -> Result<Vec<Option<BearingScore>>, PointBearingInputError>;
 
 pub fn fit_point_and_bearing(dirs: &[Vector3<f64>], centers: &[Point3<f64>],
     weights: &[Matrix2x3<f64>], start: Option<Point3<f64>>,
     anchor: Option<Point3<f64>>, options: &PointBearingFitOptions)
-    -> Option<PointBearingFit>;
+    -> Result<Option<PointBearingFit>, PointBearingInputError>;
 pub fn fit_point_and_bearing_batch(dirs: &[Vector3<f64>], centers: &[Point3<f64>],
     offsets: &[usize], weights: &[Matrix2x3<f64>], starts: Option<&[Point3<f64>]>,
     anchors: Option<&[Point3<f64>]>, options: &PointBearingFitOptions)
-    -> Vec<Option<PointBearingFit>>;
+    -> Result<Vec<Option<PointBearingFit>>, PointBearingInputError>;
+
+/// What the four functions above refuse, checked before any track is read.
+pub enum PointBearingInputError {
+    CentersLength { dirs: usize, centers: usize },
+    WeightsLength { weights: usize, rays: usize },
+    OffsetsDecreasing { index: usize, value: usize, previous: usize },  // batch
+    OffsetsPastRays { last: usize, rays: usize },                       // batch
+    StartsLength { starts: usize, tracks: usize },                      // fit batch
+    AnchorsLength { anchors: usize, tracks: usize },                    // fit batch
+    SoftL1Scale(f64),       // fits: Some(c) with c not finite and positive
+}
 
 /// Finite when bearing_cost ≥ threshold and depth_score or midpoint_bound
 /// reaches the threshold; otherwise a bearing.
@@ -350,7 +384,7 @@ for (cam, image, pixel) in observations {
     weights.push(ray.weight);
     centers.push(image.camera_center());
 }
-let finite: Vec<bool> = bearing_score_batch(&dirs, &centers, &offsets, &weights)
+let finite: Vec<bool> = bearing_score_batch(&dirs, &centers, &offsets, &weights)?
     .iter()
     .map(|s| s.as_ref().is_some_and(|s| is_finite(s, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD)))
     .collect();
@@ -824,6 +858,8 @@ pub enum PointOrBearingError {
     InvalidNoiseLevel(f64),
     PointIndexOutOfRange { index: usize, point_count: usize },
     Reconstruction(ReconstructionError),
+    /// The fit options were refused: PointBearingInputError::SoftL1Scale.
+    Fit(PointBearingInputError),
 }
 
 impl SfmrReconstruction {
@@ -972,6 +1008,12 @@ reconstruction, which has no `.sift` files to search).
 - **`observed_rays` takes one camera** and a rotation per pixel, so a caller
   with several cameras calls it once per camera. A pixel outside the camera
   model's domain is `valid` false rather than an error.
+- **Input that does not fit together is a `ValueError`** carrying the core's
+  `PointBearingInputError` message: centres, weights, offsets, `starts` or
+  `anchors` of the wrong length, decreasing offsets or offsets past the rays,
+  and a `soft_l1_scale` that is not finite and positive. The bindings check
+  only what the core cannot see: a negative offset, and a `dirs`, `centers`
+  or `weights` array of the wrong width.
 
 The GUI (`sfm-explorer`, Rust) consumes the core functions directly; the binding
 is for the CLI/inspect/analyze/notebook paths.

@@ -52,8 +52,9 @@ pub mod retriangulate;
 pub use point_or_bearing::{
     bearing_score, bearing_score_batch, fit_point_and_bearing, fit_point_and_bearing_batch,
     is_finite, isotropic_ray_weight, isotropic_ray_weights, observed_ray, BearingScore,
-    ObservedRay, PointBearingFit, PointBearingFitOptions, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
-    DEFAULT_POINT_FIT_MAX_ITERATIONS, DEFAULT_SOFT_L1_SCALE,
+    ObservedRay, PointBearingFit, PointBearingFitOptions, PointBearingInputError,
+    DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD, DEFAULT_POINT_FIT_MAX_ITERATIONS,
+    DEFAULT_SOFT_L1_SCALE,
 };
 pub use points::{
     triangulate_points_from_observations, triangulate_points_from_rays, FewObservations,
@@ -119,22 +120,164 @@ pub struct DepthUncertainty {
 /// Relative tolerance for treating an eigenvalue as zero (degenerate direction).
 const EIGENVALUE_REL_TOL: f64 = 1e-12;
 
+/// What [`triangulate_batch`], [`triangulate_track`] and
+/// [`depth_uncertainty_batch`] refuse: rays, offsets and per-ray or per-track
+/// arrays that do not fit together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TriangulationInputError {
+    /// `dirs` and `centers` differ in length.
+    CentersLength {
+        /// `dirs.len()`.
+        dirs: usize,
+        /// `centers.len()`.
+        centers: usize,
+    },
+    /// `offsets` decreases.
+    OffsetsDecreasing {
+        /// The position of the first offset below its predecessor.
+        index: usize,
+        /// That offset.
+        value: usize,
+        /// The offset before it.
+        previous: usize,
+    },
+    /// The last offset is past the rays.
+    OffsetsPastRays {
+        /// The last offset.
+        last: usize,
+        /// The number of rays.
+        rays: usize,
+    },
+    /// `sigma_rad` does not hold one entry per ray.
+    SigmaLength {
+        /// `sigma_rad.len()`.
+        sigma_rad: usize,
+        /// The number of rays.
+        rays: usize,
+    },
+    /// `tris` does not hold one entry per track.
+    TriangulationsLength {
+        /// `tris.len()`.
+        tris: usize,
+        /// The number of tracks `offsets` delimits.
+        tracks: usize,
+    },
+}
+
+impl std::fmt::Display for TriangulationInputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CentersLength { dirs, centers } => write!(
+                f,
+                "dirs and centers must have the same length, got {dirs} and {centers}"
+            ),
+            Self::OffsetsDecreasing {
+                index,
+                value,
+                previous,
+            } => write!(
+                f,
+                "offsets must be non-decreasing, got {value} after {previous} at index {index}"
+            ),
+            Self::OffsetsPastRays { last, rays } => {
+                write!(f, "offsets[-1] = {last} exceeds the number of rays {rays}")
+            }
+            Self::SigmaLength { sigma_rad, rays } => write!(
+                f,
+                "sigma_rad must have one entry per ray, got {sigma_rad} for {rays} rays"
+            ),
+            Self::TriangulationsLength { tris, tracks } => write!(
+                f,
+                "tris must have one entry per track, got {tris} for {tracks} tracks"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TriangulationInputError {}
+
+/// The first fault of CSR `offsets` over `rays` rays: an offset below its
+/// predecessor, or a last offset past the rays. Shared by this module's batch
+/// functions and [`point_or_bearing`]'s, which name the fault in their own
+/// error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OffsetsFault {
+    /// `offsets[index] = value` is below `offsets[index - 1] = previous`.
+    Decreasing {
+        index: usize,
+        value: usize,
+        previous: usize,
+    },
+    /// The last offset is past the rays.
+    PastRays { last: usize },
+}
+
+/// Check CSR `offsets` over `rays` rays: non-decreasing and ending at or before
+/// the last ray, so every track's range indexes the rays. Empty `offsets` is
+/// no tracks.
+pub(crate) fn check_offsets(offsets: &[usize], rays: usize) -> Result<(), OffsetsFault> {
+    if let Some(k) = offsets.windows(2).position(|w| w[1] < w[0]) {
+        return Err(OffsetsFault::Decreasing {
+            index: k + 1,
+            value: offsets[k + 1],
+            previous: offsets[k],
+        });
+    }
+    match offsets.last() {
+        Some(&last) if last > rays => Err(OffsetsFault::PastRays { last }),
+        _ => Ok(()),
+    }
+}
+
+/// Check `dirs` against `centers` and `offsets`, as every function here does.
+fn check_rays(
+    dirs: &[Vector3<f64>],
+    centers: &[Point3<f64>],
+    offsets: &[usize],
+) -> Result<(), TriangulationInputError> {
+    if dirs.len() != centers.len() {
+        return Err(TriangulationInputError::CentersLength {
+            dirs: dirs.len(),
+            centers: centers.len(),
+        });
+    }
+    check_offsets(offsets, dirs.len()).map_err(|fault| match fault {
+        OffsetsFault::Decreasing {
+            index,
+            value,
+            previous,
+        } => TriangulationInputError::OffsetsDecreasing {
+            index,
+            value,
+            previous,
+        },
+        OffsetsFault::PastRays { last } => TriangulationInputError::OffsetsPastRays {
+            last,
+            rays: dirs.len(),
+        },
+    })
+}
+
 /// Triangulate a batch of tracks. `dirs` are unit world-space rays; `centers`
 /// the matching camera centers (`dirs.len() == centers.len()`); `offsets`
 /// (len `M+1`) delimits the `M` tracks CSR-style.
 ///
 /// The cost is `O(K)` to assemble `A` per track plus one fixed 3×3 symmetric
 /// eigensolve, so the whole-reconstruction cost is just that summed over tracks.
+///
+/// # Errors
+///
+/// [`TriangulationInputError::CentersLength`] when `dirs` and `centers`
+/// differ in length, and [`TriangulationInputError::OffsetsDecreasing`] or
+/// [`TriangulationInputError::OffsetsPastRays`] when `offsets` decreases or
+/// ends past the rays. Offsets need not start at 0 nor end at the last ray: the
+/// rays outside every track are not read.
 pub fn triangulate_batch(
     dirs: &[Vector3<f64>],
     centers: &[Point3<f64>],
     offsets: &[usize],
-) -> Vec<Triangulation> {
-    assert_eq!(
-        dirs.len(),
-        centers.len(),
-        "dirs and centers must have equal length"
-    );
+) -> Result<Vec<Triangulation>, TriangulationInputError> {
+    check_rays(dirs, centers, offsets)?;
     let m = offsets.len().saturating_sub(1);
     let identity = Matrix3::<f64>::identity();
     let mut out = Vec::with_capacity(m);
@@ -207,7 +350,7 @@ pub fn triangulate_batch(
         });
     }
 
-    out
+    Ok(out)
 }
 
 /// Triangulate one track, or `None` when the rays state no usable point.
@@ -218,13 +361,21 @@ pub fn triangulate_batch(
 /// behind one of the cameras that see it. The edits that re-solve one track --
 /// a shortened one, or one whose camera moved -- share this so they cannot
 /// disagree about which solves they will accept.
-pub fn triangulate_track(dirs: &[Vector3<f64>], centers: &[Point3<f64>]) -> Option<Triangulation> {
+///
+/// # Errors
+///
+/// [`TriangulationInputError::CentersLength`] when `dirs` and `centers`
+/// differ in length.
+pub fn triangulate_track(
+    dirs: &[Vector3<f64>],
+    centers: &[Point3<f64>],
+) -> Result<Option<Triangulation>, TriangulationInputError> {
     let offsets = [0usize, dirs.len()];
-    let tri = triangulate_batch(dirs, centers, &offsets)[0];
-    (tri.point.coords.iter().all(|c| c.is_finite())
+    let tri = triangulate_batch(dirs, centers, &offsets)?[0];
+    Ok((tri.point.coords.iter().all(|c| c.is_finite())
         && tri.condition_number.is_finite()
         && tri.in_front_of_all_cameras)
-        .then_some(tri)
+        .then_some(tri))
 }
 
 /// Depth uncertainty along the mean viewing direction for each track.
@@ -236,25 +387,34 @@ pub fn triangulate_track(dirs: &[Vector3<f64>], centers: &[Point3<f64>]) -> Opti
 /// direction gives the depth variance. `tris` are the corresponding
 /// [`triangulate_batch`] results, supplying each point and providing the same
 /// CSR layout via `offsets`.
+///
+/// # Errors
+///
+/// What [`triangulate_batch`] refuses, and
+/// [`TriangulationInputError::SigmaLength`] when `sigma_rad` does not hold one
+/// entry per ray or [`TriangulationInputError::TriangulationsLength`] when
+/// `tris` does not hold one entry per track.
 pub fn depth_uncertainty_batch(
     tris: &[Triangulation],
     dirs: &[Vector3<f64>],
     centers: &[Point3<f64>],
     offsets: &[usize],
     sigma_rad: &[f64],
-) -> Vec<DepthUncertainty> {
-    assert_eq!(
-        dirs.len(),
-        centers.len(),
-        "dirs and centers must have equal length"
-    );
-    assert_eq!(
-        sigma_rad.len(),
-        dirs.len(),
-        "sigma_rad must have one entry per ray"
-    );
+) -> Result<Vec<DepthUncertainty>, TriangulationInputError> {
+    check_rays(dirs, centers, offsets)?;
+    if sigma_rad.len() != dirs.len() {
+        return Err(TriangulationInputError::SigmaLength {
+            sigma_rad: sigma_rad.len(),
+            rays: dirs.len(),
+        });
+    }
     let m = offsets.len().saturating_sub(1);
-    assert_eq!(tris.len(), m, "tris must have one entry per track");
+    if tris.len() != m {
+        return Err(TriangulationInputError::TriangulationsLength {
+            tris: tris.len(),
+            tracks: m,
+        });
+    }
     let identity = Matrix3::<f64>::identity();
     let mut out = Vec::with_capacity(m);
 
@@ -358,7 +518,7 @@ pub fn depth_uncertainty_batch(
         });
     }
 
-    out
+    Ok(out)
 }
 
 #[cfg(test)]

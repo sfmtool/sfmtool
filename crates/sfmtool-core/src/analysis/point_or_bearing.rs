@@ -26,7 +26,7 @@ use rayon::prelude::*;
 use crate::readable::Readable;
 use crate::reconstruction::triangulation::point_or_bearing::{
     bearing_score_batch, fit_point_and_bearing, fit_point_and_bearing_batch, observed_ray,
-    BearingScore, PointBearingFit, PointBearingFitOptions,
+    BearingScore, PointBearingFit, PointBearingFitOptions, PointBearingInputError,
 };
 use crate::reconstruction::{ImageSet, ReconstructionError, SfmrReconstruction};
 use crate::CameraIntrinsics;
@@ -111,16 +111,18 @@ pub(crate) fn observation_ray_through(
 ///
 /// # Panics
 ///
-/// When `offsets` is not non-decreasing or indexes past `observations`, as the
-/// batch functions do for their own offsets. A caller holding offsets from
-/// outside the crate validates them first.
+/// When `offsets` is not non-decreasing or indexes past `observations`. A
+/// caller holding offsets from outside the crate validates them first.
 ///
 /// # Example
 ///
 /// ```no_run
 /// use sfmtool_core::analysis::point_or_bearing::track_rays;
 /// use sfmtool_core::reconstruction::triangulation::bearing_score_batch;
-/// # fn run(recon: &sfmtool_core::SfmrReconstruction, sigma_px: f64) {
+/// # fn run(
+/// #     recon: &sfmtool_core::SfmrReconstruction,
+/// #     sigma_px: f64,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// // Two candidate tracks, each a run of (image, pixel) sightings.
 /// let observations = [
 ///     (0, [412.0, 230.5]),
@@ -129,7 +131,8 @@ pub(crate) fn observation_ray_through(
 ///     (2, [12.5, 19.0]),
 /// ];
 /// let rays = track_rays(&recon.image_set, &observations, &[0, 2, 4], sigma_px);
-/// let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights);
+/// let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)?;
+/// # Ok(())
 /// # }
 /// ```
 pub fn track_rays(
@@ -214,12 +217,20 @@ pub struct UsablePointFit {
 /// reaches. Reclassification and the bench both place points through this, so
 /// they cannot come to disagree about which positions are usable.
 ///
+/// # Errors
+///
+/// What [`fit_point_and_bearing`] refuses: `centers` or `weights` that do not
+/// hold one entry per ray.
+///
 /// # Example
 ///
 /// ```no_run
 /// use sfmtool_core::analysis::point_or_bearing::fit_usable_point;
 /// use sfmtool_core::reconstruction::triangulation::DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD;
-/// # fn run(rays: &sfmtool_core::analysis::point_or_bearing::RayBatch, min_depth: f64) {
+/// # fn run(
+/// #     rays: &sfmtool_core::analysis::point_or_bearing::RayBatch,
+/// #     min_depth: f64,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// let placed = fit_usable_point(
 ///     &rays.dirs,
 ///     &rays.centers,
@@ -227,10 +238,11 @@ pub struct UsablePointFit {
 ///     None,
 ///     min_depth,
 ///     DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
-/// );
+/// )?;
 /// if let Some(point) = placed.point {
 ///     println!("store the track finite at {point}");
 /// }
+/// # Ok(())
 /// # }
 /// ```
 pub fn fit_usable_point(
@@ -240,17 +252,17 @@ pub fn fit_usable_point(
     start: Option<Point3<f64>>,
     min_depth: f64,
     threshold: f64,
-) -> UsablePointFit {
+) -> Result<UsablePointFit, PointBearingInputError> {
     let plain = PointBearingFitOptions {
         soft_l1_scale: None,
         ..PointBearingFitOptions::default()
     };
-    let fit = fit_point_and_bearing(dirs, centers, weights, start, None, &plain);
+    let fit = fit_point_and_bearing(dirs, centers, weights, start, None, &plain)?;
     let point = fit
         .filter(|f| f.in_front_of_all_cameras && f.depth_likelihood_ratio >= threshold)
         .and_then(|f| f.point)
         .filter(|x| is_usable_point(x, dirs, centers, min_depth));
-    UsablePointFit { fit, point }
+    Ok(UsablePointFit { fit, point })
 }
 
 /// The point-or-bearing test over a set of a reconstruction's points.
@@ -287,6 +299,9 @@ pub enum PointOrBearingError {
     },
     /// Reading the observations' pixels failed.
     Reconstruction(ReconstructionError),
+    /// The fit options were refused: a `soft_l1_scale` that is not finite and
+    /// positive.
+    Fit(PointBearingInputError),
 }
 
 impl std::fmt::Display for PointOrBearingError {
@@ -309,6 +324,7 @@ impl std::fmt::Display for PointOrBearingError {
                 "point index {index} is past the reconstruction's {point_count} points"
             ),
             Self::Reconstruction(e) => write!(f, "{e}"),
+            Self::Fit(e) => write!(f, "{e}"),
         }
     }
 }
@@ -318,6 +334,12 @@ impl std::error::Error for PointOrBearingError {}
 impl From<ReconstructionError> for PointOrBearingError {
     fn from(e: ReconstructionError) -> Self {
         Self::Reconstruction(e)
+    }
+}
+
+impl From<PointBearingInputError> for PointOrBearingError {
+    fn from(e: PointBearingInputError) -> Self {
+        Self::Fit(e)
     }
 }
 
@@ -339,7 +361,8 @@ impl SfmrReconstruction {
     /// also fitted with [`fit_point_and_bearing_batch`] under those options,
     /// each finite point warm-started from its stored position. A report that
     /// sets `Λ` beside `depth_score` fits with `soft_l1_scale: None`, the plain
-    /// least squares the score approximates.
+    /// least squares the score approximates. A `soft_l1_scale` in `fit` that
+    /// is not finite and positive is refused with [`PointOrBearingError::Fit`].
     ///
     /// # Example
     ///
@@ -418,29 +441,31 @@ impl SfmrReconstruction {
         }
         let rays = track_rays(&self.image_set, &observations, &offsets, sigma_px);
 
-        let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights);
-        let fits = fit.map(|options| {
-            let starts: Vec<Point3<f64>> = point_indexes
-                .iter()
-                .map(|&p| {
-                    let point = &self.point_set.points[p];
-                    if point.is_at_infinity() {
-                        Point3::new(f64::NAN, f64::NAN, f64::NAN)
-                    } else {
-                        point.position
-                    }
-                })
-                .collect();
-            fit_point_and_bearing_batch(
-                &rays.dirs,
-                &rays.centers,
-                &rays.offsets,
-                &rays.weights,
-                Some(&starts),
-                None,
-                options,
-            )
-        });
+        let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)?;
+        let fits = fit
+            .map(|options| {
+                let starts: Vec<Point3<f64>> = point_indexes
+                    .iter()
+                    .map(|&p| {
+                        let point = &self.point_set.points[p];
+                        if point.is_at_infinity() {
+                            Point3::new(f64::NAN, f64::NAN, f64::NAN)
+                        } else {
+                            point.position
+                        }
+                    })
+                    .collect();
+                fit_point_and_bearing_batch(
+                    &rays.dirs,
+                    &rays.centers,
+                    &rays.offsets,
+                    &rays.weights,
+                    Some(&starts),
+                    None,
+                    options,
+                )
+            })
+            .transpose()?;
         Ok(PointOrBearingScores {
             sigma_px,
             point_indexes,
