@@ -372,7 +372,8 @@ empty-handed". Name the thing and say what it does.
   (`cargo test --workspace` without the doctests, which run only in
   `test-linux-rust`; on each OS it is split again, into `core` for
   sfmtool-core's tests and `rest` for every other crate's, because the
-  Windows and macOS runners' builds are CPU-bound) and `test-os-python` (`maturin develop
+  Windows and macOS runners' builds are CPU-bound) and `test-os-python`
+  (`maturin develop
   --release` then `pytest`); the windowed `ui_basic` suite gets a job per platform —
   `ui-test-windows`, `ui-test-macos`, `ui-test-linux`, each running
   `pixi run -e ui ui-test` (the Linux one apt-installs Xvfb and lavapipe
@@ -387,8 +388,8 @@ empty-handed". Name the thing and say what it does.
   save guard then never replaces; and `test-os-rust` and `test-os-python` must
   keep *separate* target-cache prefixes because they build disjoint trees
   (`target/debug` vs `target/release`), as must the two halves of
-  `test-os-rust` on each OS, which build different sets of crates. A **cargo home**
-  stays keyed on `Cargo.lock` alone, so the two kinds are on different
+  `test-os-rust` on each OS, which build different sets of crates. A
+  **cargo home** stays keyed on `Cargo.lock` alone, so the two kinds are on different
   generations and
   `ci_prune_caches.sh` takes one hash per call — prune them in separate
   invocations. pixi envs are not cached anywhere), `publish_to_pypi.yml`.

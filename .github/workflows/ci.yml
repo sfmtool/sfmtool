@@ -759,9 +759,10 @@ jobs:
         # `save-home`: `rest` on both macOS and Windows. The fetch step above
         # leaves it holding every crate in Cargo.lock, whichever crates the
         # job built; test-os-python builds only the extension, and `core`
-        # leaves the save to `rest`, so that two jobs never save the same key. Success only, as the old combined actions/cache did: a
-        # half-fetched registry saved under the exact key would be restored
-        # as-is for the whole generation.
+        # leaves the save to `rest`, so that two jobs never save the same key.
+        # Success only, as the old combined actions/cache did: a half-fetched
+        # registry saved under the exact key would be restored as-is for the
+        # whole generation.
         if: ${{ matrix.save-home && github.ref == 'refs/heads/main' && steps.home-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
@@ -1250,7 +1251,7 @@ jobs:
   # On each OS two test-os-rust target caches, `<OS>-cargo-test-core-target`
   # and `<OS>-cargo-test-rest-target`, replace the one
   # `<OS>-cargo-test-target`, which held both halves' artifacts (~1.3 GB on
-  # Windows, ~0.8 GB on macOS). The split mostly divides that entry, but the
+  # Windows, ~0.7 GB on macOS). The split mostly divides that entry, but the
   # total grows somewhat: each half holds its own build of the shared
   # dependencies and of sfmtool-core's library. The old prefix never gets an
   # entry at a new generation, so the script keeps its last entry; nothing
