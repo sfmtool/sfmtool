@@ -392,13 +392,13 @@ which compares the numbers in file names by value, and other writers should do t
 #### `images/feature_tool_hashes.{N}.uint128.zst`
 
 - **Shape**: `(N,)` where N = image_count
-- **Data type**: `uint128` (little-endian, 16 bytes per hash)
+- **Data type**: `uint128` (16 bytes per hash, [most significant byte first](archive-container.md#entry-names-encode-shape-and-type))
 - XXH128 hash of the feature tool metadata, matching the value in the corresponding `.sift` file
 
 #### `images/sift_content_hashes.{N}.uint128.zst`
 
 - **Shape**: `(N,)` where N = image_count
-- **Data type**: `uint128` (little-endian, 16 bytes per hash)
+- **Data type**: `uint128` (16 bytes per hash, [most significant byte first](archive-container.md#entry-names-encode-shape-and-type))
 - XXH128 hash of the `.sift` file content, used to verify that the feature data the matches
   reference hasn't changed since matching was performed
 

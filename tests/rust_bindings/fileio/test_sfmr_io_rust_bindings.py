@@ -26,7 +26,12 @@ from sfmtool.fileio import (
 )
 from sfmtool.patches import PatchCloud
 from sfmtool.reconstruction import SfmrReconstruction
-from tests.conftest import points_with_a_patch_surface, without_odd_finite_frames
+from tests.conftest import (
+    SEOUL_BULL_DIR,
+    SEOUL_BULL_GROUND_TRUTH,
+    points_with_a_patch_surface,
+    without_odd_finite_frames,
+)
 
 # Every numpy-array key `read_sfmr` emits. Optional columns are `None` when the
 # file does not carry them.
@@ -1695,3 +1700,32 @@ class TestMeasurementsIo:
                 ),
             )
         assert not out.exists()
+
+
+def test_a_digest_column_stores_each_digest_most_significant_byte_first():
+    """A `uint128` column holds each XXH128 digest as the 16 bytes of its
+    canonical form, most significant byte first, which is what the `xxhash`
+    package's `digest()` returns, as `specs/formats/archive-container.md`
+    states. Checked on the raw entry of a checked-in file against digests
+    computed here, independently of the format crates."""
+    import json
+    import zipfile
+    from compression import zstd
+
+    import xxhash
+
+    with zipfile.ZipFile(SEOUL_BULL_GROUND_TRUTH) as z:
+        names = json.loads(zstd.decompress(z.read("images/names.json.zst")))
+        column = zstd.decompress(
+            z.read(f"images/image_file_hashes.{len(names)}.uint128.zst")
+        )
+    expected = b"".join(
+        xxhash.xxh3_128((SEOUL_BULL_DIR / name).read_bytes()).digest() for name in names
+    )
+    assert column == expected
+    assert column != b"".join(
+        expected[i : i + 16][::-1] for i in range(0, len(expected), 16)
+    )
+    assert read_sfmr(SEOUL_BULL_GROUND_TRUTH)["image_file_hashes"] == [
+        expected[i : i + 16] for i in range(0, len(expected), 16)
+    ]

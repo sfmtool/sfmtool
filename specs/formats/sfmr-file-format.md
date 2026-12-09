@@ -1305,7 +1305,7 @@ Camera translation vectors:
 XXH128 hashes identifying feature extraction tool:
 
 - **Shape**: `(N,)` where N = image_count
-- **Data type**: `uint128` (little-endian, 16 bytes per hash)
+- **Data type**: `uint128` (16 bytes per hash, [most significant byte first](archive-container.md#entry-names-encode-shape-and-type))
 - **Format**: Hash of feature tool metadata (tool name + options)
 - **Purpose**: Links to specific .sift file version
 - **Presence**: present in `sift_files` files; **absent** in `embedded_patches`
@@ -1316,7 +1316,7 @@ XXH128 hashes identifying feature extraction tool:
 XXH128 hashes of feature file contents:
 
 - **Shape**: `(N,)` where N = image_count
-- **Data type**: `uint128` (little-endian, 16 bytes per hash)
+- **Data type**: `uint128` (16 bytes per hash, [most significant byte first](archive-container.md#entry-names-encode-shape-and-type))
 - **Format**: Hash of .sift file content
 - **Purpose**: Verifies feature data integrity
 - **Presence**: present in `sift_files` files; **absent** in `embedded_patches`
@@ -1328,9 +1328,9 @@ XXH128 hashes of the source image file bytes — the direct image-identity hash
 that substitutes for the `.sift`-mediated link when there is no `.sift`:
 
 - **Shape**: `(N,)` where N = image_count
-- **Data type**: `uint128` (little-endian, 16 bytes per hash)
+- **Data type**: `uint128` (16 bytes per hash, [most significant byte first](archive-container.md#entry-names-encode-shape-and-type))
 - **Format**: XXH128 of the source image file bytes for `images[i]`, encoded as
-  16 little-endian bytes — the same encoding as `sift_content_hashes`. This is
+  16 bytes most significant first — the same encoding as `sift_content_hashes`. This is
   the same value the image's `.sift` records in its `image_file_xxh128` metadata
   field (see `specs/formats/sift-file-format.md`), where it is a hex string; a
   producer converting from `.sift` files decodes that hex to the 16-byte form,
