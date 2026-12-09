@@ -186,16 +186,11 @@ pub fn read_matches_image_names(
 /// finding as [`MatchesError::InvalidFormat`].
 pub fn read_matches(path: &Path) -> Result<MatchesData, MatchesError> {
     let mut archive = open_archive(path)?;
-    // A full read consumes every entry the file holds, so they are all
-    // decompressed in one batch rather than one at a time; the section readers
-    // below then look up the entries this file's metadata says exist. An
-    // unknown entry, one whose stem the version does not define, is read as
-    // if absent, so it is not decompressed.
-    let decoded = DecodedEntries::read_where(&mut archive, entries::is_defined)?;
 
-    // Top-level metadata
-    let metadata = parse_metadata(decoded.json_entry(entries::metadata())?, path)?;
-    let content_hash: MatchesContentHash = decoded.json_entry(entries::content_hash())?;
+    // Top-level metadata, read on its own so the rules below that need only
+    // the metadata and the entry names are checked before any other entry is
+    // decompressed.
+    let metadata = parse_metadata(read_json_entry(&mut archive, entries::metadata())?, path)?;
 
     if metadata.has_cluster_patches && !metadata.has_clusters {
         return Err(MatchesError::InvalidFormat(
@@ -212,8 +207,24 @@ pub fn read_matches(path: &Path) -> Result<MatchesData, MatchesError> {
     }
 
     // An entry the metadata says the file does not hold is outside every
-    // section hash, so the file is refused rather than read without it.
-    first_error(stray_entry_errors(&metadata, decoded.names()))?;
+    // section hash, so the file is refused rather than read without it,
+    // whatever bytes the entry holds.
+    let names = archive
+        .file_names()
+        .map(|name| name.map(String::from))
+        .collect::<Result<Vec<String>, _>>()?;
+    first_error(stray_entry_errors(
+        &metadata,
+        names.iter().map(String::as_str),
+    ))?;
+
+    // A full read consumes every entry the file holds, so they are all
+    // decompressed in one batch rather than one at a time; the section readers
+    // below then look up the entries this file's metadata says exist. An
+    // unknown entry, one whose stem the version does not define, is read as
+    // if absent, so it is not decompressed.
+    let decoded = DecodedEntries::read_where(&mut archive, entries::is_defined)?;
+    let content_hash: MatchesContentHash = decoded.json_entry(entries::content_hash())?;
 
     let image_count = metadata.image_count as usize;
 

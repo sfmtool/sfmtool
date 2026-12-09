@@ -186,11 +186,14 @@ fn an_entry_of_a_section_the_metadata_rules_out_is_refused_and_reported() {
             "metadata.json does not set has_cluster_patches",
         ),
     ];
-    let stored = zstd::bulk::compress(&[0u8; 20], 3).unwrap();
-    for (base, name, because) in cases {
-        let bad = dir.join("bad.matches");
-        copy_with_extra_entry(base, &bad, name, &stored);
-        assert_refused_and_reported(&bad, &format!("{name} is present, and {because}"));
+    // The message is the same whatever the entry holds, zstd or not.
+    let zstd_payload = zstd::bulk::compress(&[0u8; 20], 3).unwrap();
+    for stored in [&zstd_payload[..], b"not a zstd frame"] {
+        for (base, name, because) in cases {
+            let bad = dir.join("bad.matches");
+            copy_with_extra_entry(base, &bad, name, stored);
+            assert_refused_and_reported(&bad, &format!("{name} is present, and {because}"));
+        }
     }
 }
 
