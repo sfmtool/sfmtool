@@ -804,5 +804,5 @@ see [`rig-config.md`](rig-config.md).
 
 6. **Minimal footprint**: The workspace is marked by one JSON file, `.sfm-workspace.json`.
    There's no database and no lock file. Beside it at the root are, optionally, the named
-   image lists file `.sfm-named-image-lists.json` and the `.sfm-mipmaps/` cache, which can
-   be deleted at any time ([Workspace Directory Layout](#workspace-directory-layout)).
+   image lists file `.sfm-named-image-lists.json` and the `.sfm-mipmaps/` cache; the cache
+   can be deleted at any time ([Workspace Directory Layout](#workspace-directory-layout)).

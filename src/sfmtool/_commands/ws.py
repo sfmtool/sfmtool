@@ -81,7 +81,7 @@ def init(
 
         sfm ws init --feature-tool opencv opencv_workspace
 
-        sfm ws init --dsp dsp_workspace
+        sfm ws init --feature-tool colmap --dsp dsp_workspace
 
         sfm ws init --image-to-gray G --quantize-bits 8 green_workspace
     """
