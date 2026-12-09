@@ -361,9 +361,11 @@ pub(crate) fn check_resection_inputs(
             point_count: points.len(),
         });
     }
+    // `verify_poses` passes its `posed_indexes` as `image_list` too, and has
+    // no argument of that name, so the registered images are checked first.
     check_image_indexes("image_indexes", image_indexes)?;
-    check_image_indexes("image_list", image_list)?;
     check_image_indexes("posed_indexes", posed.posed_indexes)?;
+    check_image_indexes("image_list", image_list)?;
     let n_img = image_indexes
         .iter()
         .chain(image_list)

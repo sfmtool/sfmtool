@@ -675,12 +675,12 @@ fn indexes_out_of_order_or_range_are_refused() {
             image: u32::MAX
         })
     );
-    // Screen A resects the registered images, so a registered index that is
-    // too large is found first as one of the images to resect.
+    // Screen A resects the registered images, and the error names the
+    // argument these kernels take them in, not the batch's `image_list`.
     assert_eq!(
         Input::refused(|i| i.posed[1] = u32::MAX),
         PoseVerificationError::Input(BatchResectionError::ImageIndexTooLarge {
-            array: "image_list",
+            array: "posed_indexes",
             index: 1,
             image: u32::MAX
         })
