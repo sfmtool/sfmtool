@@ -4,16 +4,18 @@ Each point of a reconstruction can carry a patch: a small square centred on the
 point, standing for the piece of surface the photographs show there, whose
 picture each photograph that sees the point is compared against. A patch
 tilted away from its surface is drawn differently from what the photographs
-show there, so those comparisons score lower than they should. Refining the normals
-turns every point's patch about its centre so that it faces along the surface
-it sits on, as the photographs that see the point show that surface, and
+show there, so those comparisons score lower than they should. The direction a
+patch faces is its point's normal. Refining the normals turns each point's
+patch about its centre so that it faces along the surface it sits on, wherever
+the photographs that see the point show which way that surface faces, and
 moves nothing else: no point's centre, no keypoint, no camera and no lens.
 `bench::refine_normals` runs it on every finite point of a reconstruction, or
 on the finite points of a list, and returns a new reconstruction with a report
 of what it did to each point.
 
-For each point it does what the bench, the viewer's place for examining and
-editing one point's track ([`bench.md`](bench.md)), does when a person puts the
+For each point it does what the bench, the place in the viewer where a
+point's track is held and judged before it is committed
+([`bench.md`](bench.md)), does when a person puts the
 point on it, presses *Masked Plane Normal* and presses *Commit*, with every
 observation kept: one plane is fitted to the photographs the point is seen in,
 then fitted again to only the parts of a wider square that lie on it, the
