@@ -12,6 +12,7 @@ use nalgebra::{MatrixXx3, Vector3};
 use rayon::prelude::*;
 
 use crate::numeric::median_in_place;
+use crate::reconstruction::triangulation::{check_offsets, OffsetsFault};
 
 /// One edge's baseline, and what its own rows say about how well it is
 /// determined.
@@ -45,6 +46,67 @@ pub struct BaselineDirection {
     pub residual_median_rad: f64,
 }
 
+/// Why [`baseline_directions`] refused its arrays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BaselineInputError {
+    /// `rays_i` and `rays_j` differ in length.
+    RaysLength {
+        /// `rays_i.len()`.
+        rays_i: usize,
+        /// `rays_j.len()`.
+        rays_j: usize,
+    },
+    /// The rays are not three components per row.
+    RaysNotTriples {
+        /// `rays_i.len()`.
+        len: usize,
+    },
+    /// `offsets` decreases.
+    OffsetsDecreasing {
+        /// The position of the first offset below its predecessor.
+        index: usize,
+        /// That offset.
+        value: usize,
+        /// The offset before it.
+        previous: usize,
+    },
+    /// The last offset is past the rows.
+    OffsetsPastRows {
+        /// The last offset.
+        last: usize,
+        /// The number of rows.
+        rows: usize,
+    },
+}
+
+impl std::fmt::Display for BaselineInputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::RaysLength { rays_i, rays_j } => write!(
+                f,
+                "rays_i and rays_j must have the same length, got {rays_i} and {rays_j} values"
+            ),
+            Self::RaysNotTriples { len } => write!(
+                f,
+                "rays must hold three components per row, got {len} values"
+            ),
+            Self::OffsetsDecreasing {
+                index,
+                value,
+                previous,
+            } => write!(
+                f,
+                "offsets must be non-decreasing, got {value} after {previous} at index {index}"
+            ),
+            Self::OffsetsPastRows { last, rows } => {
+                write!(f, "offsets[-1] = {last} exceeds the number of rows {rows}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for BaselineInputError {}
+
 /// How the null space is trimmed.
 #[derive(Debug, Clone, Copy)]
 pub struct BaselineTrim {
@@ -64,40 +126,49 @@ pub struct BaselineTrim {
 /// (length `n_edge + 1`) delimits the edges CSR-style. An edge with fewer than
 /// three rows past the bound states no direction and comes back `None`.
 ///
-/// # Panics
+/// # Errors
 ///
-/// If `rays_i` and `rays_j` differ in length, their length is not a multiple
-/// of three, `offsets` decreases anywhere, or its last entry exceeds the
-/// number of rows.
+/// [`BaselineInputError::RaysLength`] when `rays_i` and `rays_j` differ in
+/// length, [`BaselineInputError::RaysNotTriples`] when their length is not a
+/// multiple of three, and [`BaselineInputError::OffsetsDecreasing`] or
+/// [`BaselineInputError::OffsetsPastRows`] when `offsets` decreases or its last
+/// entry is past the rows. Offsets need not start at 0 nor end at the last
+/// row: the rows outside every edge are not read.
 pub fn baseline_directions(
     rays_i: &[f64],
     rays_j: &[f64],
     offsets: &[usize],
     trim: BaselineTrim,
-) -> Vec<Option<BaselineDirection>> {
-    assert_eq!(
-        rays_i.len(),
-        rays_j.len(),
-        "rays_i and rays_j length mismatch"
-    );
-    assert!(
-        rays_i.len().is_multiple_of(3),
-        "rays must be three components per row"
-    );
+) -> Result<Vec<Option<BaselineDirection>>, BaselineInputError> {
+    if rays_i.len() != rays_j.len() {
+        return Err(BaselineInputError::RaysLength {
+            rays_i: rays_i.len(),
+            rays_j: rays_j.len(),
+        });
+    }
+    if !rays_i.len().is_multiple_of(3) {
+        return Err(BaselineInputError::RaysNotTriples { len: rays_i.len() });
+    }
     let n_row = rays_i.len() / 3;
-    assert!(
-        offsets.windows(2).all(|w| w[0] <= w[1]),
-        "offsets must be non-decreasing"
-    );
-    assert!(
-        offsets.last().is_none_or(|&last| last <= n_row),
-        "offsets exceed the number of rows"
-    );
+    check_offsets(offsets, n_row).map_err(|fault| match fault {
+        OffsetsFault::Decreasing {
+            index,
+            value,
+            previous,
+        } => BaselineInputError::OffsetsDecreasing {
+            index,
+            value,
+            previous,
+        },
+        OffsetsFault::PastRays { last } => {
+            BaselineInputError::OffsetsPastRows { last, rows: n_row }
+        }
+    })?;
     let n_edge = offsets.len().saturating_sub(1);
-    (0..n_edge)
+    Ok((0..n_edge)
         .into_par_iter()
         .map(|e| one_edge(rays_i, rays_j, offsets[e], offsets[e + 1], trim))
-        .collect()
+        .collect())
 }
 
 /// One edge, from its own rows.

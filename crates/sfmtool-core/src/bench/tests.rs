@@ -3061,7 +3061,8 @@ fn a_track_from_a_point_fits_to_the_kernels_own_numbers() {
             },
             None,
             &SelfSimilarityParams::default(),
-        );
+        )
+        .unwrap();
         assert_eq!(m.zncc_self_similarity_radius, Some(parts.whole.radius));
         assert_eq!(
             m.zncc_self_similarity_radius_middle,
@@ -3910,7 +3911,8 @@ fn a_cluster_from_a_pixel_refines_upgrades_and_commits_onto_the_plane() {
         let channels = samples.len() / (resolution * resolution);
         let tile = InterleavedTile::new(&samples, resolution, resolution, channels, None).unwrap();
         let parts =
-            zncc_self_similarity_parts(&tile.tile(), tile.data(), &SelfSimilarityParams::default());
+            zncc_self_similarity_parts(&tile.tile(), tile.data(), &SelfSimilarityParams::default())
+                .unwrap();
         assert_eq!(
             Some(units),
             SelfSimilarityEllipseUnits::read(&parts.whole, Some(jacobian), None, resolution)

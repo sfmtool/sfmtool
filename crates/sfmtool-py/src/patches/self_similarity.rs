@@ -14,10 +14,12 @@ use pyo3::types::PyDict;
 use rayon::prelude::*;
 
 use sfmtool_core::patch::self_similarity::{
-    zncc_self_similarity_parts as core_parts, SelfSimilarityParams, SelfSimilarityParts,
+    zncc_self_similarity_parts as core_parts, InterleavedTile, SelfSimilarityParams,
+    SelfSimilarityParts,
 };
 
 use super::args::{check_square_tile, square_tile};
+use crate::helpers::value_err;
 
 /// A uint8 or float32 array's values, in grey levels, as `f32`, row-major,
 /// and its shape. `what` names the argument in the message.
@@ -105,13 +107,17 @@ pub fn zncc_self_similarity_parts<'py>(
             )))
         }
     };
-    let tile = square_tile("bitmap", &values, [height, width, channels], None)?;
+    // The core refuses a bitmap that is not square or is under 3 x 3.
+    let tile = InterleavedTile::new(&values, width, height, channels, None)
+        .map_err(|e| PyValueError::new_err(format!("bitmap: {e}")))?;
     let params = SelfSimilarityParams {
         max_radius,
         relative_tolerance,
         noise,
     };
-    let parts = py.detach(|| core_parts(&tile.tile(), tile.data(), &params));
+    let parts = py
+        .detach(|| core_parts(&tile.tile(), tile.data(), &params))
+        .map_err(value_err)?;
     let grid = |f: &dyn Fn(usize, usize) -> f64| Array2::from_shape_fn((3, 3), |(r, c)| f(r, c));
     let out = PyDict::new(py);
     out.set_item("radius", parts.whole.radius)?;
@@ -229,7 +235,7 @@ pub fn zncc_self_similarity_parts_stack<'py>(
             .take(n)
             .map(|bitmap| {
                 let tile = square_tile("bitmaps", bitmap, [height, width, channels], None)?;
-                Ok(core_parts(&tile.tile(), tile.data(), &params))
+                core_parts(&tile.tile(), tile.data(), &params).map_err(value_err)
             })
             .collect::<PyResult<Vec<SelfSimilarityParts>>>()
     })?;

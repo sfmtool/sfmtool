@@ -47,7 +47,7 @@ fn cloud(n: usize) -> Vec<[f64; 3]> {
 fn the_direction_is_the_baseline_the_centres_actually_have() {
     let pts = cloud(40);
     let (ui, uj) = edge([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], &pts);
-    let out = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05));
+    let out = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05)).unwrap();
     let b = out[0].expect("an edge this wide states a direction");
     assert!(
         (b.direction[0] - 1.0).abs() < 1e-9,
@@ -66,7 +66,7 @@ fn the_sign_is_the_cheiral_one() {
     let pts = cloud(40);
     // Swapping the two centres has to swap the direction, not keep it.
     let (ui, uj) = edge([1.0, 0.0, 0.0], [0.0, 0.0, 0.0], &pts);
-    let out = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05));
+    let out = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05)).unwrap();
     let b = out[0].expect("stated");
     assert!(
         (b.direction[0] + 1.0).abs() < 1e-9,
@@ -82,7 +82,7 @@ fn an_edge_with_no_parallax_states_nothing() {
     // clears the bound.
     let pts = cloud(40);
     let (ui, uj) = edge([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], &pts);
-    let out = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05));
+    let out = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05)).unwrap();
     assert!(out[0].is_none());
 }
 
@@ -91,7 +91,7 @@ fn an_edge_with_fewer_than_three_rows_past_the_bound_states_nothing() {
     let pts = cloud(6);
     let (ui, uj) = edge([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], &pts);
     // A bound above every row's parallax leaves nothing.
-    let out = baseline_directions(&ui, &uj, &[0, pts.len()], trim(80.0));
+    let out = baseline_directions(&ui, &uj, &[0, pts.len()], trim(80.0)).unwrap();
     assert!(out[0].is_none());
 }
 
@@ -104,7 +104,7 @@ fn rows_inside_the_bound_are_dropped_not_weighted() {
     }
     let n = pts.len();
     let (ui, uj) = edge([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], &pts);
-    let out = baseline_directions(&ui, &uj, &[0, n], trim(0.05));
+    let out = baseline_directions(&ui, &uj, &[0, n], trim(0.05)).unwrap();
     let b = out[0].expect("stated");
     assert_eq!(b.n_rows, n);
     assert!(b.n_used < n, "the distant rows have to be dropped");
@@ -117,7 +117,7 @@ fn rows_inside_the_bound_are_dropped_not_weighted() {
 fn the_trim_throws_out_the_rows_that_contradict_the_rest() {
     let pts = cloud(40);
     let (ui, mut uj) = edge([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], &pts);
-    let clean = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05))[0].unwrap();
+    let clean = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05)).unwrap()[0].unwrap();
     assert!(clean.residual_median_rad < 1e-12);
     // Six rows mismatched: their second ray points at a different point of the
     // cloud, which is the outlier the trim exists for.
@@ -127,7 +127,7 @@ fn the_trim_throws_out_the_rows_that_contradict_the_rest() {
             uj[3 * r + c] = uj[3 * other + c];
         }
     }
-    let out = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05));
+    let out = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05)).unwrap();
     let b = out[0].expect("stated");
     assert!(
         (b.direction[0] - 1.0).abs() < 1e-9,
@@ -154,7 +154,7 @@ fn a_whole_graph_is_one_call() {
     uj.extend_from_slice(&b_j);
     uj.extend_from_slice(&c_j);
     let n = pts.len();
-    let out = baseline_directions(&ui, &uj, &[0, n, 2 * n, 3 * n], trim(0.05));
+    let out = baseline_directions(&ui, &uj, &[0, n, 2 * n, 3 * n], trim(0.05)).unwrap();
     assert_eq!(out.len(), 3);
     assert!((out[0].unwrap().direction[0] - 1.0).abs() < 1e-9);
     assert!((out[1].unwrap().direction[1] - 1.0).abs() < 1e-9);
@@ -165,8 +165,8 @@ fn a_whole_graph_is_one_call() {
 fn the_batch_repeats_itself_bit_for_bit() {
     let pts = cloud(64);
     let (ui, uj) = edge([0.0, 0.0, 0.0], [1.0, 0.3, -0.2], &pts);
-    let a = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05));
-    let b = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05));
+    let a = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05)).unwrap();
+    let b = baseline_directions(&ui, &uj, &[0, pts.len()], trim(0.05)).unwrap();
     assert_eq!(a, b);
 }
 
@@ -182,17 +182,39 @@ fn the_trim_count_rounds_half_to_even() {
 }
 
 #[test]
-#[should_panic(expected = "non-decreasing")]
-fn decreasing_offsets_are_refused() {
+fn arrays_that_do_not_fit_are_refused() {
+    use BaselineInputError as E;
     let pts = cloud(8);
     let (ui, uj) = edge([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], &pts);
-    baseline_directions(&ui, &uj, &[0, 6, 4], trim(0.05));
-}
-
-#[test]
-#[should_panic(expected = "exceed the number of rows")]
-fn offsets_past_the_rows_are_refused() {
-    let pts = cloud(8);
-    let (ui, uj) = edge([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], &pts);
-    baseline_directions(&ui, &uj, &[0, 99], trim(0.05));
+    let call = |ui: &[f64], uj: &[f64], offsets: &[usize]| {
+        baseline_directions(ui, uj, offsets, trim(0.05))
+    };
+    assert!(call(&ui, &uj, &[0, 8]).is_ok());
+    assert_eq!(
+        call(&ui, &uj[..21], &[0, 7]),
+        Err(E::RaysLength {
+            rays_i: 24,
+            rays_j: 21
+        })
+    );
+    assert_eq!(
+        call(&ui[..23], &uj[..23], &[0, 7]),
+        Err(E::RaysNotTriples { len: 23 })
+    );
+    assert_eq!(
+        call(&ui, &uj, &[0, 6, 4]),
+        Err(E::OffsetsDecreasing {
+            index: 2,
+            value: 4,
+            previous: 6
+        })
+    );
+    assert_eq!(
+        call(&ui, &uj, &[0, 9]),
+        Err(E::OffsetsPastRows { last: 9, rows: 8 })
+    );
+    assert_eq!(
+        E::OffsetsPastRows { last: 9, rows: 8 }.to_string(),
+        "offsets[-1] = 9 exceeds the number of rows 8"
+    );
 }

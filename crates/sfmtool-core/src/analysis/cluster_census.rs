@@ -718,6 +718,10 @@ fn measure_clusters(
         obs_image,
         &obs_point,
         INVALID_RESIDUAL_PX,
+    )
+    .expect(
+        "CandidatePoses holds four rotation and three translation values per image, the \
+         observations index its posed images, and each segment has one triangulated point",
     );
     let residual_norms: Vec<f64> = residuals
         .as_chunks::<2>()

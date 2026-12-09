@@ -172,6 +172,8 @@ def _one_observation_args(**overrides):
         ({"obs_point": np.array([3], np.uint32)}, "obs_point"),
         ({"translations": np.zeros((0, 3))}, "translations"),
         ({"translations": np.zeros((2, 3))}, "translations"),
+        ({"obs_point": np.zeros(2, np.uint32)}, "obs_point must have one entry"),
+        ({"uv": np.zeros((2, 2))}, "uv must hold two values"),
     ],
 )
 def test_reprojection_residuals_rejects_bad_indexes(overrides, match):

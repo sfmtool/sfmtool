@@ -59,7 +59,7 @@ pub use relative_pose::{
     RayEssential, RayEssentialOptions, RayRelativePose, RayRotation, RayRotationOptions,
     MAX_RAY_SAMPLES,
 };
-pub use reprojection::{inlier_fraction, reprojection_residuals};
+pub use reprojection::{inlier_fraction, reprojection_residuals, ReprojectionInputError};
 pub use resect_images::{
     resect_image_in_place, resect_images, ResectImageError, ResectImageOptions, ResectImageReport,
     ResectInPlaceError, ResectSource, ResectTotals, ResectedImages,

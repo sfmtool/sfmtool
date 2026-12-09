@@ -1423,7 +1423,8 @@ fn score_self_similarity(
         return TileSelfSimilarity::default();
     };
     let parts =
-        zncc_self_similarity_parts(&tile.tile(), tile.data(), &SelfSimilarityParams::default());
+        zncc_self_similarity_parts(&tile.tile(), tile.data(), &SelfSimilarityParams::default())
+            .expect("an InterleavedTile is well formed, and this one is square and at least 3 x 3");
     let units = |reading| {
         SelfSimilarityEllipseUnits::read(
             reading,

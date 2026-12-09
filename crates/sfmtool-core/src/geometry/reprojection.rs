@@ -14,6 +14,108 @@ use rayon::prelude::*;
 
 use crate::CameraIntrinsics;
 
+/// Why [`reprojection_residuals`] refused its arrays: one whose length does
+/// not fit the others, or an observation's index past the images or points.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReprojectionInputError {
+    /// `quats_wxyz` is not four values per image.
+    QuaternionsLength {
+        /// `quats_wxyz.len()`.
+        len: usize,
+    },
+    /// `translations` is not three values per image.
+    TranslationsLength {
+        /// `translations.len()`.
+        len: usize,
+        /// The image count, `quats_wxyz.len() / 4`.
+        images: usize,
+    },
+    /// `points` is not three values per point.
+    PointsLength {
+        /// `points.len()`.
+        len: usize,
+    },
+    /// `obs_pt` is not one entry per observation.
+    ObsPointLength {
+        /// `obs_pt.len()`.
+        len: usize,
+        /// The observation count, `obs_img.len()`.
+        observations: usize,
+    },
+    /// `uv` is not two values per observation.
+    UvLength {
+        /// `uv.len()`.
+        len: usize,
+        /// The observation count, `obs_img.len()`.
+        observations: usize,
+    },
+    /// An `obs_img` entry is past the images.
+    ImageIndex {
+        /// The observation.
+        observation: usize,
+        /// Its image index.
+        index: u32,
+        /// The image count.
+        images: usize,
+    },
+    /// An `obs_pt` entry is past the points.
+    PointIndex {
+        /// The observation.
+        observation: usize,
+        /// Its point index.
+        index: u32,
+        /// The point count.
+        points: usize,
+    },
+}
+
+impl std::fmt::Display for ReprojectionInputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::QuaternionsLength { len } => write!(
+                f,
+                "quaternions_wxyz must hold four values per image, got {len} values"
+            ),
+            Self::TranslationsLength { len, images } => write!(
+                f,
+                "translations must hold three values per image, got {len} values for {images} images"
+            ),
+            Self::PointsLength { len } => write!(
+                f,
+                "points must hold three values per point, got {len} values"
+            ),
+            Self::ObsPointLength { len, observations } => write!(
+                f,
+                "obs_point must have one entry per observation, got {len} for {observations} \
+                 observations"
+            ),
+            Self::UvLength { len, observations } => write!(
+                f,
+                "uv must hold two values per observation, got {len} values for {observations} \
+                 observations"
+            ),
+            Self::ImageIndex {
+                observation,
+                index,
+                images,
+            } => write!(
+                f,
+                "obs_image[{observation}] = {index} is out of range for {images} images"
+            ),
+            Self::PointIndex {
+                observation,
+                index,
+                points,
+            } => write!(
+                f,
+                "obs_point[{observation}] = {index} is out of range for {points} points"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ReprojectionInputError {}
+
 /// Per-observation reprojection residual `(proj − observed)` in pixels for a
 /// set of images sharing one camera model.
 ///
@@ -32,11 +134,13 @@ use crate::CameraIntrinsics;
 ///
 /// Returns a flat `Vec` of length `n_obs * 2` (`dx, dy` per observation).
 ///
-/// # Panics
+/// # Errors
 ///
-/// If `obs_pt.len()` differs from `obs_img.len()`, if `uv.len()` is not
-/// `2 * obs_img.len()`, or if an index in `obs_img` / `obs_pt` is out of range
-/// for `quats_wxyz` or `translations` / `points`.
+/// A [`ReprojectionInputError`] when `quats_wxyz` is not four values per
+/// image, `translations` not three per image, `points` not three per point,
+/// `obs_pt` or `uv` not one entry or two values per entry of `obs_img`, or an
+/// index in `obs_img` / `obs_pt` past the images or the points. Nothing is
+/// computed before the checks pass.
 #[allow(clippy::too_many_arguments)]
 pub fn reprojection_residuals(
     cam: &CameraIntrinsics,
@@ -47,11 +151,9 @@ pub fn reprojection_residuals(
     obs_img: &[u32],
     obs_pt: &[u32],
     invalid_residual: f64,
-) -> Vec<f64> {
+) -> Result<Vec<f64>, ReprojectionInputError> {
+    check_inputs(quats_wxyz, translations, points, uv, obs_img, obs_pt)?;
     let n_obs = obs_img.len();
-    assert_eq!(obs_pt.len(), n_obs, "obs_img and obs_pt length mismatch");
-    assert_eq!(uv.len(), n_obs * 2, "uv must be n_obs * 2");
-
     let n_img = quats_wxyz.len() / 4;
     let quats: Vec<UnitQuaternion<f64>> = (0..n_img)
         .map(|i| {
@@ -91,7 +193,62 @@ pub fn reprojection_residuals(
             }
         }
     });
-    out
+    Ok(out)
+}
+
+/// Check the arrays of [`reprojection_residuals`] against each other.
+fn check_inputs(
+    quats_wxyz: &[f64],
+    translations: &[f64],
+    points: &[f64],
+    uv: &[f64],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+) -> Result<(), ReprojectionInputError> {
+    if !quats_wxyz.len().is_multiple_of(4) {
+        return Err(ReprojectionInputError::QuaternionsLength {
+            len: quats_wxyz.len(),
+        });
+    }
+    let images = quats_wxyz.len() / 4;
+    if translations.len() != images * 3 {
+        return Err(ReprojectionInputError::TranslationsLength {
+            len: translations.len(),
+            images,
+        });
+    }
+    if !points.len().is_multiple_of(3) {
+        return Err(ReprojectionInputError::PointsLength { len: points.len() });
+    }
+    let observations = obs_img.len();
+    if obs_pt.len() != observations {
+        return Err(ReprojectionInputError::ObsPointLength {
+            len: obs_pt.len(),
+            observations,
+        });
+    }
+    if uv.len() != observations * 2 {
+        return Err(ReprojectionInputError::UvLength {
+            len: uv.len(),
+            observations,
+        });
+    }
+    if let Some(k) = obs_img.iter().position(|&i| i as usize >= images) {
+        return Err(ReprojectionInputError::ImageIndex {
+            observation: k,
+            index: obs_img[k],
+            images,
+        });
+    }
+    let n_pt = points.len() / 3;
+    if let Some(k) = obs_pt.iter().position(|&p| p as usize >= n_pt) {
+        return Err(ReprojectionInputError::PointIndex {
+            observation: k,
+            index: obs_pt[k],
+            points: n_pt,
+        });
+    }
+    Ok(())
 }
 
 /// Fraction of observations whose reprojection residual norm is below

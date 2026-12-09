@@ -440,3 +440,15 @@ fn timing() {
         black_box(windowed_zncc(&blurred, &b, &w));
     });
 }
+
+#[test]
+fn planes_that_do_not_form_the_tile_have_no_ellipse() {
+    let t = textured(7, 0.0);
+    assert!(read_tile_ellipse(&t.values, t.channels, t.side, &t.data).is_some());
+    let short = &t.values[..t.values.len() - 1];
+    assert_eq!(read_tile_ellipse(short, t.channels, t.side, &t.data), None);
+    assert_eq!(
+        read_tile_ellipse(&t.values, t.channels, t.side, &t.data[1..]),
+        None
+    );
+}

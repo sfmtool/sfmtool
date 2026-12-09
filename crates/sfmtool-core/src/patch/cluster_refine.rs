@@ -368,7 +368,10 @@ impl MemberOutcome {
     /// The whole grid is read by the up-front gate's own reading
     /// ([`grid_self_similarity_radius`]), so a grid gives the same radius
     /// before and after refinement; the cells come from the parts reading of
-    /// the same grid ([`grid_self_similarity_parts`]).
+    /// the same grid ([`grid_self_similarity_parts`]). A grid under `3 × 3`
+    /// (`resolution` 2) has no three-by-three split, so each of its cells has
+    /// no reading, which the capped-cell gate counts as capped; its whole grid
+    /// is still read and judged.
     fn read_refined_shape(
         &mut self,
         view: &mut ViewRegions<'_>,
@@ -381,15 +384,19 @@ impl MemberOutcome {
             return Ok(None);
         };
         let resolution = params.resolution.max(2) as usize;
-        let Some(parts) = grid_self_similarity_parts(&samples, resolution) else {
-            return Ok(None);
+        let cells = if resolution < 3 {
+            [[f64::NAN; 3]; 3]
+        } else {
+            let Some(parts) = grid_self_similarity_parts(&samples, resolution) else {
+                return Ok(None);
+            };
+            parts
+                .grid
+                .each_ref()
+                .map(|row| row.each_ref().map(|c| c.radius))
         };
         let radius = grid_self_similarity_radius(&samples, resolution);
         prof::count(&prof::N_REFINED_GATED, 1);
-        let cells = parts
-            .grid
-            .each_ref()
-            .map(|row| row.each_ref().map(|c| c.radius));
         self.refined_radius = radius as f32;
         self.refined_radius_grid = cells.map(|row| row.map(|r| r as f32));
         Ok(params.refined_shape_verdict(radius, &cells))
@@ -518,8 +525,8 @@ pub fn member_zncc_self_similarity_radius(
 /// `whole` is the template [`member_zncc_self_similarity_radius`] reads, read
 /// with the parts' shared sums, so the two can differ in the last bits; the
 /// gates judge the whole grid by [`member_zncc_self_similarity_radius`]'s
-/// reading. `None` where the grid cannot be sampled, or has a channel count
-/// [`InterleavedTile`] refuses.
+/// reading. `None` where the grid cannot be sampled, is under `3 × 3`, or has
+/// a channel count [`InterleavedTile`] refuses.
 pub fn member_zncc_self_similarity_parts(
     pyramid: &ImageU8Pyramid,
     position: [f64; 2],
@@ -540,14 +547,11 @@ fn grid_tile(samples: &[f32], resolution: usize) -> Option<InterleavedTile> {
 
 /// The overlap reading of an interleaved `R×R×C` grid from
 /// [`sample_member_grid`] as a whole, its middle and its nine cells; `None`
-/// for a grid of a channel count [`InterleavedTile`] refuses.
+/// for a grid under `3 × 3` or of a channel count [`InterleavedTile`]
+/// refuses.
 fn grid_self_similarity_parts(samples: &[f32], resolution: usize) -> Option<SelfSimilarityParts> {
     let tile = grid_tile(samples, resolution)?;
-    Some(zncc_self_similarity_parts(
-        &tile.tile(),
-        tile.data(),
-        &SelfSimilarityParams::default(),
-    ))
+    zncc_self_similarity_parts(&tile.tile(), tile.data(), &SelfSimilarityParams::default()).ok()
 }
 
 /// The overlap reading's ZNCC self-similarity radius of an interleaved
@@ -563,6 +567,7 @@ fn grid_self_similarity_radius(samples: &[f32], resolution: usize) -> f64 {
         [0, 0, resolution, resolution],
         &SelfSimilarityParams::default(),
     )
+    .expect("an InterleavedTile is well formed, and the template is the whole tile")
     .radius
 }
 

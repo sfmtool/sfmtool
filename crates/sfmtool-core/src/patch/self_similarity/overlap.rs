@@ -21,8 +21,8 @@
 
 use super::kernels;
 use super::{
-    flat_reading, no_reading, read_surface, PatchTile, SelfSimilarity, SelfSimilarityParams,
-    SelfSimilarityParts,
+    flat_reading, no_reading, read_surface, PatchTile, SelfSimilarity, SelfSimilarityInputError,
+    SelfSimilarityParams, SelfSimilarityParts,
 };
 use super::{grid_bounds, middle_span, Kernel, FLAT_FLOOR, FLAT_NORM_SQ_EPS};
 
@@ -35,20 +35,23 @@ use super::{grid_bounds, middle_span, Kernel, FLAT_FLOOR, FLAT_NORM_SQ_EPS};
 /// A template with `max_radius` px of tile around it on every side, every
 /// sample carrying data, has the whole template as its overlap at every shift.
 ///
-/// A template with no sample carrying data has no reading: its radius, ellipse,
-/// tolerance and surface are all `NaN`.
+/// A template with no sample carrying data, an empty one included, has no
+/// reading: its radius, ellipse, tolerance and surface are all `NaN`.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if the tile is malformed, `data` does not hold one flag per sample,
-/// or the template is empty or does not lie inside the tile; the message names
-/// the sizes.
+/// A [`SelfSimilarityInputError`] naming the sizes when the tile has no colour
+/// channel or more than three, or a value count that does not match its size
+/// ([`SelfSimilarityInputError::Channels`], [`SelfSimilarityInputError::Values`]),
+/// `data` does not hold one flag per sample
+/// ([`SelfSimilarityInputError::DataFlags`]), or the template does not lie
+/// inside the tile ([`SelfSimilarityInputError::TemplateOutside`]).
 pub fn zncc_self_similarity_radius(
     tile: &PatchTile<'_>,
     data: Option<&[bool]>,
     template: [usize; 4],
     params: &SelfSimilarityParams,
-) -> SelfSimilarity {
+) -> Result<SelfSimilarity, SelfSimilarityInputError> {
     radius_with(tile, data, template, params, Route::Auto)
 }
 
@@ -59,15 +62,17 @@ pub fn zncc_self_similarity_radius(
 /// reaches, so the middle and the centre cell have their whole template as
 /// the overlap at every shift when every sample carries data.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if the tile is malformed or not square, its side is under 3, or `data` does not hold one flag per sample; the message names the
-/// sizes.
+/// A [`SelfSimilarityInputError`] naming the sizes when the tile is malformed,
+/// as for [`zncc_self_similarity_radius`], is not square or is under `3 × 3`
+/// ([`SelfSimilarityInputError::PartsBitmap`]), or `data` does not hold one
+/// flag per sample.
 pub fn zncc_self_similarity_parts(
     bitmap: &PatchTile<'_>,
     data: Option<&[bool]>,
     params: &SelfSimilarityParams,
-) -> SelfSimilarityParts {
+) -> Result<SelfSimilarityParts, SelfSimilarityInputError> {
     parts_with(bitmap, data, params, Route::Auto)
 }
 
@@ -93,27 +98,31 @@ enum Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn new(tile: &PatchTile<'_>, data: Option<&'a [bool]>, route: Route) -> Self {
+    fn new(
+        tile: &PatchTile<'_>,
+        data: Option<&'a [bool]>,
+        route: Route,
+    ) -> Result<Self, SelfSimilarityInputError> {
         let n = tile.width * tile.height;
         if let Some(flags) = data {
-            assert_eq!(
-                flags.len(),
-                n,
-                "zncc_self_similarity overlap: a {}×{} tile needs {n} data flags, not {}",
-                tile.width,
-                tile.height,
-                flags.len()
-            );
+            if flags.len() != n {
+                return Err(SelfSimilarityInputError::DataFlags {
+                    samples: n,
+                    len: flags.len(),
+                });
+            }
         }
         let all_data = data.is_none_or(|flags| flags.iter().all(|&d| d));
-        match route {
+        Ok(match route {
             Route::Auto if all_data => Reader::Dense(Kernel::Dispatch),
             Route::Auto | Route::Masked => Reader::Masked(data),
             Route::DenseScalar => {
+                // Only the equivalence tests take this route, on tiles they
+                // build with every sample carrying data.
                 assert!(all_data, "the dense route needs every sample to carry data");
                 Reader::Dense(Kernel::Scalar)
             }
-        }
+        })
     }
 }
 
@@ -123,27 +132,28 @@ pub(super) fn radius_with(
     template: [usize; 4],
     params: &SelfSimilarityParams,
     route: Route,
-) -> SelfSimilarity {
-    tile.validate();
-    let reader = Reader::new(tile, data, route);
+) -> Result<SelfSimilarity, SelfSimilarityInputError> {
+    tile.validate()?;
+    let reader = Reader::new(tile, data, route)?;
     let [x, y, w, h] = template;
-    assert!(
-        w > 0 && h > 0,
-        "zncc_self_similarity_radius: the template is {w}×{h}, it needs at least one pixel"
-    );
-    assert!(
-        x + w <= tile.width && y + h <= tile.height,
-        "zncc_self_similarity_radius: the {w}×{h} template at ({x}, {y}) does not fit \
-         in the {}×{} tile",
-        tile.width,
-        tile.height
-    );
+    let fits = x.checked_add(w).is_some_and(|right| right <= tile.width)
+        && y.checked_add(h).is_some_and(|bottom| bottom <= tile.height);
+    if !fits {
+        return Err(SelfSimilarityInputError::TemplateOutside {
+            template,
+            width: tile.width,
+            height: tile.height,
+        });
+    }
     let r = params.max_radius as usize;
+    if w == 0 || h == 0 {
+        return Ok(no_reading(r));
+    }
     let sums = match reader {
         Reader::Dense(kernel) => Dense::new(tile).sums(template, r, kernel),
         Reader::Masked(flags) => Masked::new(tile, flags).sums(template, r),
     };
-    judge(&sums, tile.channels, r, params)
+    Ok(judge(&sums, tile.channels, r, params))
 }
 
 pub(super) fn parts_with(
@@ -151,17 +161,16 @@ pub(super) fn parts_with(
     data: Option<&[bool]>,
     params: &SelfSimilarityParams,
     route: Route,
-) -> SelfSimilarityParts {
-    bitmap.validate();
+) -> Result<SelfSimilarityParts, SelfSimilarityInputError> {
+    bitmap.validate()?;
     let resolution = bitmap.width;
-    assert!(
-        bitmap.height == resolution && resolution >= 3,
-        "zncc_self_similarity_parts: the bitmap is {}×{}, it needs to be square and at \
-         least 3×3",
-        bitmap.width,
-        bitmap.height
-    );
-    let reader = Reader::new(bitmap, data, route);
+    if bitmap.height != resolution || resolution < 3 {
+        return Err(SelfSimilarityInputError::PartsBitmap {
+            width: bitmap.width,
+            height: bitmap.height,
+        });
+    }
+    let reader = Reader::new(bitmap, data, route)?;
     let r = params.max_radius as usize;
     let bounds = grid_bounds(resolution as u32);
     let cell_rect = |row: usize, col: usize| {
@@ -204,13 +213,13 @@ pub(super) fn parts_with(
         }
     }
     let channels = bitmap.channels;
-    SelfSimilarityParts {
+    Ok(SelfSimilarityParts {
         whole: judge(&whole, channels, r, params),
         middle: judge(&middle_sums, channels, r, params),
         grid: std::array::from_fn(|row| {
             std::array::from_fn(|col| judge(&cells[row][col], channels, r, params))
         }),
-    }
+    })
 }
 
 /// Every shift of the `(2r + 1)²` square, row-major from `(−r, −r)`.

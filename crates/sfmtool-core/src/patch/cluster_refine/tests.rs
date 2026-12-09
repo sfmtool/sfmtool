@@ -593,6 +593,7 @@ fn the_member_gate_reads_the_zncc_self_similarity_radius() {
         [0, 0, r, r],
         &SelfSimilarityParams::default(),
     )
+    .unwrap()
     .radius;
     assert_eq!(textured.to_bits(), want.to_bits());
 }
@@ -645,6 +646,7 @@ fn the_member_gate_reads_no_pixel_outside_the_member_grid() {
         [r, r, resolution, resolution],
         &SelfSimilarityParams::default(),
     )
+    .unwrap()
     .radius;
     assert!(ringed < 3.0, "a ringed reading: {ringed}");
 }
@@ -2027,4 +2029,53 @@ fn the_counts_of_clusters_arrive_in_order_from_parallel_workers() {
         "counts out of order: {counts:?}"
     );
     assert_eq!(counts.last(), Some(&8));
+}
+
+#[test]
+fn a_member_grid_under_three_samples_a_side_has_no_parts() {
+    let pyr = pyramid(&make_image(128, 128, |x, y| {
+        128.0 + 60.0 * (x * 0.7).sin() * (y * 0.5).cos()
+    }));
+    let a = [[2.5, 0.0], [0.0, 2.5]];
+    let at = |resolution: u32| {
+        let params = ClusterRefineParams {
+            resolution,
+            ..ClusterRefineParams::default()
+        };
+        member_zncc_self_similarity_parts(&pyr, [64.0, 64.0], a, &params)
+    };
+    assert!(at(3).is_some());
+    assert_eq!(at(2), None);
+}
+
+#[test]
+fn a_two_sample_grid_counts_every_cell_as_capped_and_keeps_the_whole_grid_gate() {
+    let at = |max_capped_cells: u8| {
+        let params = ClusterRefineParams {
+            resolution: 2,
+            max_capped_cells,
+            ..Default::default()
+        };
+        run_defocused_member(&params).0
+    };
+    // The whole grid is read and passes; its nine cells have no reading, so
+    // the default capped-cell gate refuses the member.
+    let gated = at(DEFAULT_MAX_CAPPED_CELLS);
+    assert_eq!(
+        gated.member_status[1],
+        MemberStatus::RejectedUnlocalizableCells
+    );
+    let radius = gated.refined_zncc_self_similarity_radius[1];
+    assert!(radius.is_finite() && radius < 2.5, "{radius}");
+    assert!(gated.refined_zncc_self_similarity_radius_grid[1]
+        .iter()
+        .flatten()
+        .all(|r| r.is_nan()));
+    // With the cell gate off, only the whole grid is judged, and it passes.
+    let kept = at(9);
+    assert_eq!(kept.member_status[1], MemberStatus::Kept);
+    assert_eq!(
+        kept.refined_zncc_self_similarity_radius[1].to_bits(),
+        radius.to_bits()
+    );
 }

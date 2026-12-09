@@ -42,7 +42,8 @@ fn identity_pose_zero_residual() {
     let obs_img = [0u32, 0, 0];
     let obs_pt = [0u32, 1, 2];
 
-    let res = reprojection_residuals(&cam, &quats, &t, &points, &uv, &obs_img, &obs_pt, 1e6);
+    let res =
+        reprojection_residuals(&cam, &quats, &t, &points, &uv, &obs_img, &obs_pt, 1e6).unwrap();
     assert_eq!(res.len(), 6);
     for r in &res {
         assert!(r.abs() < 1e-9, "residual should be ~0, got {r}");
@@ -68,7 +69,8 @@ fn translated_pose_zero_residual() {
     let quats = [1.0, 0.0, 0.0, 0.0];
     let obs_img = [0u32, 0];
     let obs_pt = [0u32, 1];
-    let res = reprojection_residuals(&cam, &quats, &t, &points, &uv, &obs_img, &obs_pt, 1e6);
+    let res =
+        reprojection_residuals(&cam, &quats, &t, &points, &uv, &obs_img, &obs_pt, 1e6).unwrap();
     for r in &res {
         assert!(r.abs() < 1e-9, "residual should be ~0, got {r}");
     }
@@ -82,7 +84,7 @@ fn behind_camera_is_invalid() {
     let uv = [320.0, 240.0];
     let quats = [1.0, 0.0, 0.0, 0.0];
     let t = [0.0, 0.0, 0.0];
-    let res = reprojection_residuals(&cam, &quats, &t, &points, &uv, &[0], &[0], 1e6);
+    let res = reprojection_residuals(&cam, &quats, &t, &points, &uv, &[0], &[0], 1e6).unwrap();
     assert_eq!(res[0], 1e6);
     assert_eq!(res[1], 0.0);
     assert_eq!(inlier_fraction(&res, 3.0), 0.0);
@@ -102,7 +104,8 @@ fn non_finite_point_is_invalid() {
         &[0],
         &[0],
         f64::INFINITY,
-    );
+    )
+    .unwrap();
     assert!(res[0].is_infinite());
     assert_eq!(inlier_fraction(&res, 3.0), 0.0);
 }
@@ -124,7 +127,8 @@ fn known_offset_residual() {
         &[0],
         &[0],
         1e6,
-    );
+    )
+    .unwrap();
     assert!((res[0] - 2.0).abs() < 1e-9);
     assert!((res[1] + 1.5).abs() < 1e-9);
 }
@@ -150,7 +154,8 @@ fn multi_image_indexing() {
     }
     let obs_img = [0u32, 0, 1, 1];
     let obs_pt = [0u32, 1, 0, 1];
-    let res = reprojection_residuals(&cam, &quats, &t, &points, &uv, &obs_img, &obs_pt, 1e6);
+    let res =
+        reprojection_residuals(&cam, &quats, &t, &points, &uv, &obs_img, &obs_pt, 1e6).unwrap();
     for r in &res {
         assert!(r.abs() < 1e-9, "residual should be ~0, got {r}");
     }
@@ -193,7 +198,8 @@ fn fisheye_residuals_are_zero_past_ninety_degrees() {
     let obs_img = vec![0u32; pts.len()];
     let obs_pt: Vec<u32> = (0..pts.len() as u32).collect();
 
-    let res = reprojection_residuals(&cam, &quats, &t, &points, &uv, &obs_img, &obs_pt, 1e6);
+    let res =
+        reprojection_residuals(&cam, &quats, &t, &points, &uv, &obs_img, &obs_pt, 1e6).unwrap();
     for (k, chunk) in res.chunks(2).enumerate() {
         assert!(
             chunk[0].hypot(chunk[1]) < 1e-9,
@@ -201,4 +207,71 @@ fn fisheye_residuals_are_zero_past_ninety_degrees() {
         );
     }
     assert_eq!(inlier_fraction(&res, 1e-6), 1.0);
+}
+
+#[test]
+fn arrays_that_do_not_fit_are_refused() {
+    use ReprojectionInputError as E;
+    let cam = simple_pinhole();
+    // Two images, two points and two observations, all consistent.
+    let q = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+    let t = [0.0, 0.0, 0.0, 0.1, 0.0, 0.0];
+    let p = [0.0, 0.0, -5.0, 1.0, 0.0, -5.0];
+    let uv = [320.0, 240.0, 330.0, 240.0];
+    let (oi, op) = ([0u32, 1], [0u32, 1]);
+    let call = |q: &[f64], t: &[f64], p: &[f64], uv: &[f64], oi: &[u32], op: &[u32]| {
+        reprojection_residuals(&cam, q, t, p, uv, oi, op, 1e6)
+    };
+    assert!(call(&q, &t, &p, &uv, &oi, &op).is_ok());
+    assert_eq!(
+        call(&q[..7], &t, &p, &uv, &oi, &op),
+        Err(E::QuaternionsLength { len: 7 })
+    );
+    assert_eq!(
+        call(&q, &t[..3], &p, &uv, &oi, &op),
+        Err(E::TranslationsLength { len: 3, images: 2 })
+    );
+    assert_eq!(
+        call(&q, &t, &p[..5], &uv, &oi, &op),
+        Err(E::PointsLength { len: 5 })
+    );
+    assert_eq!(
+        call(&q, &t, &p, &uv, &oi, &op[..1]),
+        Err(E::ObsPointLength {
+            len: 1,
+            observations: 2
+        })
+    );
+    assert_eq!(
+        call(&q, &t, &p, &uv[..3], &oi, &op),
+        Err(E::UvLength {
+            len: 3,
+            observations: 2
+        })
+    );
+    assert_eq!(
+        call(&q, &t, &p, &uv, &[0, 2], &op),
+        Err(E::ImageIndex {
+            observation: 1,
+            index: 2,
+            images: 2
+        })
+    );
+    assert_eq!(
+        call(&q, &t, &p, &uv, &oi, &[5, 0]),
+        Err(E::PointIndex {
+            observation: 0,
+            index: 5,
+            points: 2
+        })
+    );
+    assert_eq!(
+        E::PointIndex {
+            observation: 0,
+            index: 5,
+            points: 2
+        }
+        .to_string(),
+        "obs_point[0] = 5 is out of range for 2 points"
+    );
 }

@@ -57,6 +57,7 @@ fn centred(values: &[f32], channels: usize, core: usize, r: u32) -> SelfSimilari
         [r as usize, r as usize, core, core],
         &params(r),
     )
+    .unwrap()
 }
 
 /// A straight edge through the tile centre along the direction `angle_deg`
@@ -154,9 +155,11 @@ fn avx2_matches_scalar() {
                             [r as usize + 1, r as usize + 2, core, core],
                             [0, 0, core, core],
                         ] {
-                            let simd = radius_with(&t, None, template, &params(r), Route::Auto);
+                            let simd =
+                                radius_with(&t, None, template, &params(r), Route::Auto).unwrap();
                             let scalar =
-                                radius_with(&t, None, template, &params(r), Route::DenseScalar);
+                                radius_with(&t, None, template, &params(r), Route::DenseScalar)
+                                    .unwrap();
                             for (a, b) in simd.surface.iter().zip(&scalar.surface) {
                                 assert_eq!(a.is_nan(), b.is_nan());
                                 if !a.is_nan() {
@@ -420,9 +423,9 @@ fn parts_agree_with_separate_calls() {
     });
     let t = tile(&values, 3, size);
     let p = params(3);
-    let parts = zncc_self_similarity_parts(&t, None, &p);
+    let parts = zncc_self_similarity_parts(&t, None, &p).unwrap();
     let check = |part: &SelfSimilarity, rect: [usize; 4]| {
-        let alone = zncc_self_similarity_radius(&t, None, rect, &p);
+        let alone = zncc_self_similarity_radius(&t, None, rect, &p).unwrap();
         assert!(
             (part.radius - alone.radius).abs() < 1e-3,
             "{rect:?}: {} against {}",
@@ -456,26 +459,6 @@ fn the_surface_is_one_at_the_centre_and_covers_the_whole_square() {
 }
 
 #[test]
-#[should_panic(expected = "the 10×10 template at (8, 3) does not fit in the 16×16 tile")]
-fn a_template_outside_the_tile_is_refused() {
-    let values = vec![0.0f32; 16 * 16];
-    zncc_self_similarity_radius(&tile(&values, 1, 16), None, [8, 3, 10, 10], &params(3));
-}
-
-#[test]
-#[should_panic(expected = "the bitmap is 28×24, it needs to be square")]
-fn parts_refuse_a_bitmap_that_is_not_square() {
-    let values = vec![0.0f32; 28 * 24];
-    let bitmap = PatchTile {
-        values: &values,
-        channels: 1,
-        width: 28,
-        height: 24,
-    };
-    zncc_self_similarity_parts(&bitmap, None, &params(3));
-}
-
-#[test]
 fn interleaved_tile_reads_four_channels_as_rgb_and_alpha() {
     let patch: Vec<f32> = (0..2 * 2 * 4).map(|v| v as f32).collect();
     let tile = InterleavedTile::new(&patch, 2, 2, 4, None).unwrap();
@@ -503,6 +486,7 @@ fn overlap_whole(
         [0, 0, size, size],
         &params(3),
     )
+    .unwrap()
 }
 
 /// Whether two readings are the same bit for bit, a `NaN` matching a `NaN`.
@@ -615,13 +599,14 @@ fn overlap_samples_without_data_drop_out() {
         width: size - 8,
         height: size,
     };
-    let c = zncc_self_similarity_radius(&covered_tile, None, [0, 0, size - 8, size], &params(3));
+    let c = zncc_self_similarity_radius(&covered_tile, None, [0, 0, size - 8, size], &params(3))
+        .unwrap();
     assert!((a.radius - c.radius).abs() < 1e-3, "{a:?} vs {c:?}");
     for (x, y) in a.surface.iter().zip(&c.surface) {
         assert!(x.is_nan() && y.is_nan() || (x - y).abs() < 1e-5);
     }
-    let pa = zncc_self_similarity_parts(&tile(&zeroed, 3, size), Some(&data), &params(3));
-    let pb = zncc_self_similarity_parts(&tile(&junk, 3, size), Some(&data), &params(3));
+    let pa = zncc_self_similarity_parts(&tile(&zeroed, 3, size), Some(&data), &params(3)).unwrap();
+    let pb = zncc_self_similarity_parts(&tile(&junk, 3, size), Some(&data), &params(3)).unwrap();
     assert!(same_reading(&pa.whole, &pb.whole) && same_reading(&pa.middle, &pb.middle));
     for (row_a, row_b) in pa.grid.iter().zip(&pb.grid) {
         for (a, b) in row_a.iter().zip(row_b) {
@@ -646,7 +631,8 @@ fn overlap_a_bitmap_with_no_data_has_no_reading() {
     assert!(s.radius.is_nan() && s.tolerance.is_nan());
     assert!(s.ellipse.axes.iter().all(|v| v.is_nan()) && s.ellipse.major_angle.is_nan());
     assert_eq!(s.ellipse.axes_is_at_least, [false, false]);
-    let parts = zncc_self_similarity_parts(&tile(&texture, 3, size), Some(&data), &params(3));
+    let parts =
+        zncc_self_similarity_parts(&tile(&texture, 3, size), Some(&data), &params(3)).unwrap();
     assert!(parts.whole.radius.is_nan() && parts.middle.radius.is_nan());
 }
 
@@ -669,8 +655,9 @@ fn a_cut_patch_reads_its_middle_as_the_larger_image_does() {
             120.0 + smooth + fine * f64::from(rough[k] - 128.0)
         });
         let wide_tile = tile(&values, 3, wide);
-        let inside =
-            |rect: [usize; 4]| zncc_self_similarity_radius(&wide_tile, None, rect, &params(3));
+        let inside = |rect: [usize; 4]| {
+            zncc_self_similarity_radius(&wide_tile, None, rect, &params(3)).unwrap()
+        };
         let (inside_whole, inside_middle, inside_centre) = (
             inside([r, r, resolution, resolution]),
             inside([r + 6, r + 6, 12, 12]),
@@ -683,7 +670,8 @@ fn a_cut_patch_reads_its_middle_as_the_larger_image_does() {
                 core.extend_from_slice(&values[row..row + resolution]);
             }
         }
-        let overlap = zncc_self_similarity_parts(&tile(&core, 3, resolution), None, &params(3));
+        let overlap =
+            zncc_self_similarity_parts(&tile(&core, 3, resolution), None, &params(3)).unwrap();
         let same = |a: &SelfSimilarity, b: &SelfSimilarity, what: &str| {
             assert!(
                 (a.radius - b.radius).abs() < 1e-4 && (a.tolerance - b.tolerance).abs() < 1e-9,
@@ -721,9 +709,9 @@ fn overlap_parts_agree_with_separate_calls() {
     let data: Vec<bool> = (0..size * size).map(|k| (k * 7) % 11 != 0).collect();
     let t = tile(&values, 3, size);
     let p = params(3);
-    let parts = zncc_self_similarity_parts(&t, Some(&data), &p);
+    let parts = zncc_self_similarity_parts(&t, Some(&data), &p).unwrap();
     let check = |part: &SelfSimilarity, rect: [usize; 4]| {
-        let alone = zncc_self_similarity_radius(&t, Some(&data), rect, &p);
+        let alone = zncc_self_similarity_radius(&t, Some(&data), rect, &p).unwrap();
         assert!((part.radius - alone.radius).abs() < 1e-9, "{rect:?}");
         assert!((part.tolerance - alone.tolerance).abs() < 1e-9, "{rect:?}");
         for (a, b) in part.surface.iter().zip(&alone.surface) {
@@ -758,8 +746,8 @@ fn the_dense_and_masked_routes_agree() {
                 assert!((x - y).abs() < 1e-5, "{size} {what}: {x} vs {y}");
             }
         };
-        let dense = parts_with(&t, None, &p, Route::Auto);
-        let masked = parts_with(&t, None, &p, Route::Masked);
+        let dense = parts_with(&t, None, &p, Route::Auto).unwrap();
+        let masked = parts_with(&t, None, &p, Route::Masked).unwrap();
         close(&dense.whole, &masked.whole, "whole");
         close(&dense.middle, &masked.middle, "middle");
         for (row_a, row_b) in dense.grid.iter().zip(&masked.grid) {
@@ -769,13 +757,13 @@ fn the_dense_and_masked_routes_agree() {
         }
         for rect in [[0, 0, size, size], [0, 0, 5, 7], [size - 4, 2, 4, 6]] {
             close(
-                &radius_with(&t, None, rect, &p, Route::Auto),
-                &radius_with(&t, None, rect, &p, Route::Masked),
+                &radius_with(&t, None, rect, &p, Route::Auto).unwrap(),
+                &radius_with(&t, None, rect, &p, Route::Masked).unwrap(),
                 "template",
             );
         }
         let all = vec![true; size * size];
-        let flagged = zncc_self_similarity_parts(&t, Some(&all), &p);
+        let flagged = zncc_self_similarity_parts(&t, Some(&all), &p).unwrap();
         assert!(same_reading(&flagged.whole, &dense.whole));
     }
 }
@@ -820,8 +808,8 @@ fn the_dense_route_keeps_its_precision_across_a_large_step() {
                 );
             }
         };
-        let dense = parts_with(&t, None, &p, Route::Auto);
-        let masked = parts_with(&t, None, &p, Route::Masked);
+        let dense = parts_with(&t, None, &p, Route::Auto).unwrap();
+        let masked = parts_with(&t, None, &p, Route::Masked).unwrap();
         close(&dense.whole, &masked.whole, true, "whole");
         close(&dense.middle, &masked.middle, true, "middle");
         for (row_a, row_b) in dense.grid.iter().zip(&masked.grid) {
@@ -836,8 +824,8 @@ fn the_dense_route_keeps_its_precision_across_a_large_step() {
             ([16, 4, 8, 8], false),
         ] {
             close(
-                &radius_with(&t, None, rect, &p, Route::Auto),
-                &radius_with(&t, None, rect, &p, Route::Masked),
+                &radius_with(&t, None, rect, &p, Route::Auto).unwrap(),
+                &radius_with(&t, None, rect, &p, Route::Masked).unwrap(),
                 both_halves,
                 "template",
             );
@@ -879,8 +867,8 @@ fn a_window_constant_at_a_high_level_reads_flat_by_both_routes() {
     let t = tile(&values, 3, size);
     let p = params(3);
     for rect in [[9, 1, 14, 14], [10, 4, 2, 2]] {
-        let dense = radius_with(&t, None, rect, &p, Route::Auto);
-        let masked = radius_with(&t, None, rect, &p, Route::Masked);
+        let dense = radius_with(&t, None, rect, &p, Route::Auto).unwrap();
+        let masked = radius_with(&t, None, rect, &p, Route::Masked).unwrap();
         assert!(
             (dense.radius - masked.radius).abs() < 1e-4
                 && axes_close(&dense, &masked, 1e-4)
@@ -894,13 +882,6 @@ fn a_window_constant_at_a_high_level_reads_flat_by_both_routes() {
             );
         }
     }
-}
-
-#[test]
-#[should_panic(expected = "a 12×12 tile needs 144 data flags, not 10")]
-fn overlap_refuses_the_wrong_number_of_data_flags() {
-    let values = vec![0.0f32; 12 * 12];
-    overlap_whole(&values, 1, 12, Some(&[true; 10]));
 }
 
 #[test]
@@ -964,6 +945,7 @@ fn grey_and_alpha_reads_as_rgb_and_alpha() {
     let read = |samples: &[f32], channels| {
         let tile = InterleavedTile::new(samples, side, side, channels, None).unwrap();
         zncc_self_similarity_parts(&tile.tile(), tile.data(), &params(3))
+            .unwrap()
             .whole
             .radius
     };
@@ -1257,7 +1239,7 @@ fn fixture_readings() -> Vec<SelfSimilarity> {
                 sum / n
             })
             .collect();
-        let parts = zncc_self_similarity_parts(&tile(&smooth, 3, size), None, &params(3));
+        let parts = zncc_self_similarity_parts(&tile(&smooth, 3, size), None, &params(3)).unwrap();
         out.push(parts.whole);
         out.push(parts.middle);
         out.extend(parts.grid.into_iter().flatten());
@@ -1562,7 +1544,8 @@ fn a_flat_template_and_no_data_read_their_ellipses() {
         Some(&data),
         [0, 0, 12, 12],
         &params(3),
-    );
+    )
+    .unwrap();
     assert!(none.radius.is_nan());
     assert!(none.ellipse.axes.iter().all(|v| v.is_nan()));
     assert!(none.ellipse.matrix.iter().flatten().all(|v| v.is_nan()));
@@ -1720,4 +1703,111 @@ fn the_units_read_what_they_are_given() {
         .expect("a reading");
     assert_eq!(full.image_px, s.ellipse.mapped(jacobian));
     assert!(matches!(full.patch, Some(PatchEllipse::Length(_))));
+}
+
+#[test]
+fn input_that_does_not_form_the_tile_is_refused() {
+    use SelfSimilarityInputError as E;
+    let values = vec![0.0f32; 16 * 16];
+    let t = tile(&values, 1, 16);
+    let radius = |t: &PatchTile<'_>, data: Option<&[bool]>, template: [usize; 4]| {
+        zncc_self_similarity_radius(t, data, template, &params(3))
+    };
+    assert!(radius(&t, None, [3, 3, 10, 10]).is_ok());
+    assert_eq!(
+        radius(&t, None, [8, 3, 10, 10]),
+        Err(E::TemplateOutside {
+            template: [8, 3, 10, 10],
+            width: 16,
+            height: 16
+        })
+    );
+    assert_eq!(
+        radius(&t, None, [usize::MAX, 0, 2, 2]),
+        Err(E::TemplateOutside {
+            template: [usize::MAX, 0, 2, 2],
+            width: 16,
+            height: 16
+        })
+    );
+    assert_eq!(
+        radius(&t, Some(&[true; 10]), [0, 0, 16, 16]),
+        Err(E::DataFlags {
+            samples: 256,
+            len: 10
+        })
+    );
+    let short = PatchTile {
+        values: &values[..255],
+        ..t
+    };
+    assert_eq!(
+        radius(&short, None, [0, 0, 16, 16]),
+        Err(E::Values {
+            width: 16,
+            height: 16,
+            channels: 1,
+            len: 255
+        })
+    );
+    let four = PatchTile {
+        values: &[0.0; 4 * 4],
+        channels: 4,
+        width: 2,
+        height: 2,
+    };
+    assert_eq!(
+        radius(&four, None, [0, 0, 2, 2]),
+        Err(E::Channels { channels: 4 })
+    );
+
+    let wide = vec![0.0f32; 28 * 24];
+    let not_square = PatchTile {
+        values: &wide,
+        channels: 1,
+        width: 28,
+        height: 24,
+    };
+    assert_eq!(
+        zncc_self_similarity_parts(&not_square, None, &params(3)),
+        Err(E::PartsBitmap {
+            width: 28,
+            height: 24
+        })
+    );
+    let small = [0.0f32; 4];
+    assert_eq!(
+        zncc_self_similarity_parts(&tile(&small, 1, 2), None, &params(3)),
+        Err(E::PartsBitmap {
+            width: 2,
+            height: 2
+        })
+    );
+    assert_eq!(
+        zncc_self_similarity_parts(&t, Some(&[true; 3]), &params(3)),
+        Err(E::DataFlags {
+            samples: 256,
+            len: 3
+        })
+    );
+    assert_eq!(
+        E::TemplateOutside {
+            template: [8, 3, 10, 10],
+            width: 16,
+            height: 16
+        }
+        .to_string(),
+        "the 10 x 10 template at (8, 3) does not fit in the 16 x 16 tile"
+    );
+}
+
+#[test]
+fn an_empty_template_has_no_reading() {
+    let values = edge(16, 30.0);
+    let reading =
+        zncc_self_similarity_radius(&tile(&values, 1, 16), None, [4, 4, 0, 5], &params(3)).unwrap();
+    assert!(reading.radius.is_nan());
+    assert!(reading.tolerance.is_nan());
+    assert_eq!(reading.surface.len(), 49);
+    assert!(reading.surface.iter().all(|z| z.is_nan()));
 }

@@ -214,9 +214,10 @@ both over every camera and image, for an edit that pairs images with other
 cameras or changes a camera, its flags or its scanlines setting; the binding's
 `clone_with_changes` calls it before anything is read, and the binding's
 `CameraIntrinsics.from_dict` and unpickling check a rolling shutter they set,
-each raising `ValueError`. The bundle-adjustment kernel checks its images'
-adjustments up front and panics with the reason, with its other caller
-errors.
+each raising `ValueError`. The bundle adjustment checks its images'
+adjustments before it moves anything and refuses one its camera cannot take
+with `BaInputError::ImageAdjustment`, which carries the reason, beside its
+other input errors.
 
 ```rust
 let image = camera.with_adjustment(

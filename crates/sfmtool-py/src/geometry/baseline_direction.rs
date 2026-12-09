@@ -9,6 +9,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::helpers::value_err;
 use sfmtool_core::geometry::baseline_direction::{
     baseline_directions as core_baseline_directions, BaselineTrim,
 };
@@ -53,44 +54,30 @@ pub fn baseline_directions<'py>(
             "rays_i and rays_j must have shape (n_row, 3)",
         ));
     }
-    let n_row = rays_i.shape()[0];
-    if rays_j.shape()[0] != n_row {
-        return Err(PyValueError::new_err(
-            "rays_i and rays_j must share the same length",
-        ));
-    }
     let ui = to_contiguous!(rays_i);
     let uj = to_contiguous!(rays_j);
-    let off = to_contiguous!(offsets);
-
-    let mut bounds: Vec<usize> = Vec::with_capacity(off.len());
-    let mut prev = 0i64;
-    for (k, &o) in off.iter().enumerate() {
-        if o < 0 {
-            return Err(PyValueError::new_err(format!(
-                "offsets must be non-negative, got {o} at index {k}"
-            )));
-        }
-        if o < prev {
-            return Err(PyValueError::new_err(format!(
-                "offsets must be non-decreasing, got {o} after {prev} at index {k}"
-            )));
-        }
-        prev = o;
-        bounds.push(o as usize);
-    }
-    if prev as usize > n_row {
-        return Err(PyValueError::new_err(format!(
-            "offsets[-1] = {prev} exceeds the number of rows {n_row}"
-        )));
-    }
+    // The core checks that the offsets are non-decreasing and end within the
+    // rows; only their sign is a binding's to check.
+    let bounds: Vec<usize> = to_contiguous!(offsets)
+        .iter()
+        .enumerate()
+        .map(|(k, &o)| {
+            usize::try_from(o).map_err(|_| {
+                PyValueError::new_err(format!(
+                    "offsets must be non-negative, got {o} at index {k}"
+                ))
+            })
+        })
+        .collect::<PyResult<_>>()?;
 
     let trim = BaselineTrim {
         tol_rad,
         rounds,
         keep_fraction,
     };
-    let out = py.detach(|| core_baseline_directions(&ui, &uj, &bounds, trim));
+    let out = py
+        .detach(|| core_baseline_directions(&ui, &uj, &bounds, trim))
+        .map_err(value_err)?;
 
     let n = out.len();
     let mut stated = Vec::with_capacity(n);
