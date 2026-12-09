@@ -1,10 +1,10 @@
 # Nearby Tracks Measurements
 
-These are the measurements behind finding the nearby tracks, the operation
-that, for a pixel in one photograph, finds the 3D points near it that other
+These are the measurements behind the operation that finds the nearby tracks:
+for a pixel in one photograph, it finds the 3D points near it that other
 photographs see, groups them into depth layers and builds a track for each one
-to put on the bench, the list of items held beside a reconstruction to be
-judged and edited; they justify three things in that operation's design. The
+to put on the bench, where an item is held and judged before it is committed.
+The measurements justify three things in that operation's design. The
 operation is `find_nearby_tracks`, and its design is in
 [nearby-tracks.md](nearby-tracks.md). The three things that spec states are:
 that the track-at-pixel harness can call the operation in core in place of its
