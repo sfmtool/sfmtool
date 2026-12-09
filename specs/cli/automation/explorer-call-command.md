@@ -50,12 +50,12 @@ build with its `mcp` feature, which `sfmtool-py` always turns on.
 |-------------------|------|---------|---------|
 | `TOOL` | tool name | none | The tool to call, as `tools/list` names it. Required except with `--list-tools`. |
 | `ARGS` | JSON object | `{}` | The tool's arguments: inline, `@FILE` to read them from a file, or `-` to read them from standard input. A file or standard input avoids quoting JSON for a shell, which in Windows PowerShell 5.1 strips the double quotes from an argument passed to a program. A file is read as UTF-8 or, with a byte order mark, as UTF-16, and a leading byte order mark is dropped from a file or from standard input, as PowerShell 5.1 writes one; in PowerShell, quote `'@FILE'`, since a bare `@name` is splatting. |
-| `--mcp PORT` | int, 1 to 65535 | `8787` | The port of the endpoint on `127.0.0.1`. The default is `DEFAULT_MCP_PORT` from [explorer.py](../../../src/sfmtool/_commands/explorer.py), the port `sfm explorer --mcp` takes when given no number. |
+| `--mcp PORT` | int, 1 to 65535 | `8787` | The port of the endpoint on `127.0.0.1`. The default is `sfmtool.explorer.DEFAULT_MCP_PORT`, the viewer's own `DEFAULT_MCP_PORT` from [cli.rs](../../../crates/sfm-explorer/src/cli.rs) exported through the binding, which is the port `sfm explorer --mcp` takes when given no number. |
 | `--list-tools` | flag | off | Print each tool of this sfmtool's catalog as `name (kind): first sentence of its description`, then the count. Connects to nothing. |
 | `--schema` | flag | off | Print `TOOL`'s `tools/list` entry from this sfmtool's catalog as indented JSON: its name, description, `inputSchema` and annotations. Connects to nothing. |
 | `--validate-tool-names-only` | flag | off | Skip the checks against this sfmtool's catalog and parser; check only that `TOOL` is in the running viewer's `tools/list`, and let the viewer check the arguments. For a viewer whose catalog differs (§ "When the viewer was built from other sources"). |
 | `--batch PATH` | path or `-` | none | Call `TOOL` once for each non-blank line of `PATH`, a JSON-lines file of argument objects, or `-` for standard input. Replaces `ARGS`. |
-| `--field PATH` | dotted path | none | Print one field of the reply instead of the whole reply: object keys and list indexes joined by dots, such as `track.0.camera_image`. A string is printed as it is, anything else as JSON. With `--batch`, each line's `reply` is that field. |
+| `--field PATH` | dotted path | none | Print one field of the reply instead of the whole reply: object keys and list indexes joined by dots, such as `track.0.name`, the name of the first camera image in a `get_point` reply's track. A string is printed as it is, anything else as JSON. With `--batch`, each line's `reply` is that field. |
 | `--out-dir DIR` | directory | `.` | Where an image in the reply is written. Created when missing. |
 | `--name STEM` | file stem | the tool name | The file stem of an image in the reply. |
 | `--wait-for-endpoint SECONDS` | number | `0` | Keep trying to reach the endpoint for up to `SECONDS`, for a viewer that is still starting. |
@@ -112,7 +112,7 @@ neither is any other field a server adds for the protocol revision it answers
 at. When the two differ the call is refused before it is sent, with a message
 that names the tools only the viewer has, the tools only this sfmtool has, and
 the tools whose entries differ with the fields that differ (eight names of
-each at most, then a count), and that offers two ways on: rebuild the
+each at most, then a count), and that names two remedies: rebuild the
 extension with `pixi run maturin develop --release` when the viewer is from
 this checkout, or pass `--validate-tool-names-only`.
 
@@ -123,7 +123,9 @@ loopback request, a few hundred kilobytes, before each call.
 
 With `--validate-tool-names-only` the command skips steps 2 and 3 and the
 comparison, fetches the viewer's `tools/list`, refuses a `TOOL` that is not in
-it (with close names from that list), and sends the call. The viewer then
+it, and sends the call. The refusal gives close names from that list, or, when
+none is close, the number of tools the viewer has; it does not point at
+`--list-tools`, which lists this sfmtool's catalog rather than the viewer's. The viewer then
 checks the arguments, and a refusal of them comes back as a JSON-RPC error
 (exit status 3) with the same message step 3 would have printed from the
 viewer's own parser.
@@ -134,8 +136,11 @@ The endpoint is JSON-RPC 2.0 over HTTP POST to `http://127.0.0.1:PORT/mcp`.
 It is stateless, so the command sends no `initialize` and keeps no session:
 each `tools/list` and `tools/call` is a POST of its own, with
 `Accept: application/json, text/event-stream`. A reply that arrives as a
-server-sent event is read from its `data:` lines. Each request may take up to
-600 seconds, since a few tools answer only on a later frame.
+server-sent event is read from its `data:` lines. The viewer waits at most
+ten seconds, its apply timeout, for its GUI thread to answer a call, and
+answers with a JSON-RPC error when the GUI thread has not ([mcp-server.md](../../gui/mcp-server.md)
+§ "Parameters"). The command gives up on a request after 600 seconds, a limit
+reached only by an endpoint that takes a request and never answers it.
 
 ## Output and exit status
 
@@ -144,7 +149,7 @@ with JSON that is one line of compact JSON. Each image in the reply is
 decoded and written to `--out-dir` as `STEM.png`, then `STEM_1.png` and on for
 further images, and `Wrote image <absolute path>` is printed for each before
 the text. `screenshot` answers with a caption line, the image, and with
-`include_widgets` the widget listing; all its text blocks are printed.
+`widgets` the widget listing; all its text blocks are printed.
 
 | Status | Meaning |
 |--------|---------|
@@ -152,7 +157,7 @@ the text. `screenshot` answers with a caption line, the image, and with
 | 1 | The command refused the call before sending it: ARGS is not a JSON object, an unknown tool, arguments the parser refuses, a different catalog on the port, or a `--field` the reply does not have. |
 | 2 | A usage error, such as `TOOL` missing or `--wait-until-finished` with another tool. |
 | 3 | The viewer refused the call: a tool result with `isError`, or a JSON-RPC error. The message is printed after "The viewer refused the call:". |
-| 4 | No endpoint answered on the port, or what answered is not one. |
+| 4 | No endpoint answered on the port, or what answered is not one: its reply is not JSON, is a JSON-RPC reply with neither a `result` nor an `error`, or is a `tools/list` result with no list of tools or a `tools/call` result that is not an object. |
 
 Messages for statuses 1 to 4 go to standard error, after `Error:`.
 
@@ -163,15 +168,18 @@ parsed as JSON where it is JSON and `--field` applied, and
 (which is not sent) or by the viewer, or for a reply that lacks the `--field`. A line whose reply carries images also
 has `"images"`, the paths written, with the stem `STEM_<line>` where `<line>`
 counts argument lines from 1. The tool name and the catalog are checked once,
-before the first call, and stop the whole batch as they stop a single call;
-per-line refusals do not change the exit status. A batch exists so that a
+before the first call, and stop the whole batch as they stop a single call. A
+line that is not a JSON object also stops the whole batch before any call,
+with exit status 1 and a message that gives the line's number. Other per-line
+refusals do not change the exit status. A batch exists so that a
 probe that reads hundreds of indexes runs in one process with one catalog
 check, rather than starting `sfm` once per index.
 
 ## Loading
 
 The command module imports Click, the standard library modules for HTTP and
-JSON, and the `explorer` extension submodule; it imports none of numpy,
+JSON, and the `explorer` extension submodule, which also gives it
+`DEFAULT_MCP_PORT`; it imports no other command's module and none of numpy,
 OpenCV and pycolmap (see [cli/README.md](../README.md) § "How `sfm` loads its
 commands").
 
@@ -217,11 +225,15 @@ sfm explorer-call --mcp 9000 quit
 checks the offline modes, the refusals made before connecting (an unknown tool
 with its suggestion, a bad argument whose message equals
 `validate_tool_call`'s, ARGS that is not an object), a closed port's status 4,
-and that the command imports none of numpy, OpenCV and pycolmap. Against a
+and that the command imports none of numpy, OpenCV and pycolmap.
+[test_lazy_loading.py](../../../tests/test_lazy_loading.py) checks that
+importing it loads no other command's module. Against a
 small JSON-RPC server in the test process that serves this sfmtool's catalog,
 or a changed copy of it, it checks ARGS read inline, from `@FILE` and from
-standard input, `--field`, an image written under `--out-dir` and `--name`, a
-viewer refusal's status 3, the refusal of a different catalog and the note on
+standard input, `--field` on a stand-in for a real `get_point` reply, an image
+written under `--out-dir` and `--name`, a viewer refusal's status 3, status 4
+for a reply with neither `result` nor `error`, a `tools/list` result with no
+list of tools and a `tools/call` result that is not an object, the refusal of a different catalog and the note on
 a local refusal, `--validate-tool-names-only` in both directions,
 `--wait-until-finished` and `--batch`.
 [test_explorer_rust_bindings.py](../../../tests/rust_bindings/explorer/test_explorer_rust_bindings.py)

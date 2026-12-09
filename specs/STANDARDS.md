@@ -400,7 +400,8 @@ descendants use it, and `pub(crate)` (or `pub(super)`) when sibling modules
 need it. That includes the methods and fields of types declared in private
 modules. Bare `pub` is kept for the crate's public interface, which is what
 the `sfm-explorer` binary and `sfmtool-py` call: `run`, `run_with_args` and
-`RunError` with its methods in `lib.rs`, and, with the `mcp` feature,
+`RunError` with its methods in `lib.rs`, `DEFAULT_MCP_PORT`, defined in
+`cli.rs` and re-exported by `lib.rs`, and, with the `mcp` feature,
 `tool_catalog`, `validate_tool_call` and `CatalogTool` with its fields,
 defined in `mcp/call_check.rs`, re-exported by `mcp` and from there by
 `lib.rs`. This exists because a declaration's visibility is how a reader

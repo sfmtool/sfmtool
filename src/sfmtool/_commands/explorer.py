@@ -8,12 +8,7 @@ import threading
 import click
 
 from sfmtool._sfmtool import run_explorer
-
-# What ``--mcp`` binds when given no number. Kept in step with
-# ``DEFAULT_MCP_PORT`` in ``crates/sfm-explorer/src/cli.rs``; the value is
-# repeated here rather than queried because Click needs it to build ``--help``,
-# before the viewer is launched.
-DEFAULT_MCP_PORT = 8787
+from sfmtool._sfmtool.explorer import DEFAULT_MCP_PORT
 
 
 @click.command()

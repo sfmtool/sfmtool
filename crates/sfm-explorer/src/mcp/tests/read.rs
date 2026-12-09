@@ -225,6 +225,14 @@ fn get_point_takes_both_id_shapes() {
     let qualified = call(&mut state, &mut viewer, "get_point", json!({ "point": id }));
     assert_eq!(qualified, bare);
     assert!(qualified["track"].as_array().expect("a track").len() > 1);
+    // The fields of a track row that `sfm explorer-call --field`'s example
+    // (`track.0.name`) and `tests/test_explorer_call_command.py`'s stand-in
+    // reply name.
+    let row = &qualified["track"][0];
+    assert!(row["camera_image_index"].is_u64(), "{row}");
+    assert!(row["name"].is_string(), "{row}");
+    assert_eq!(row["xy"].as_array().map(Vec::len), Some(2), "{row}");
+    assert!(row.get("reproj_error").is_some(), "{row}");
 }
 
 // ── The selection invariants, across the boundary ───────────────────────

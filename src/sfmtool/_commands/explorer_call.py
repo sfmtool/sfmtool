@@ -12,12 +12,12 @@ from pathlib import Path
 
 import click
 
-from .._sfmtool.explorer import tool_catalog, validate_tool_call
-from .explorer import DEFAULT_MCP_PORT
+from .._sfmtool.explorer import DEFAULT_MCP_PORT, tool_catalog, validate_tool_call
 
-# How long one request to the endpoint may take. Generous because a few tools
-# answer on a later frame or after a worker finishes, and the viewer gives up on
-# its own GUI thread after ten seconds anyway.
+# How long one request to the endpoint may take. The viewer waits at most ten
+# seconds for its GUI thread to answer a call, and answers with an error when
+# it has not, so this is reached only by an endpoint that takes a request and
+# never answers it.
 _REQUEST_TIMEOUT_S = 600.0
 
 # How long the check behind a local refusal waits for an endpoint, when it
@@ -89,7 +89,7 @@ class _NoEndpoint(click.ClickException):
     "field_path",
     metavar="PATH",
     help="Print one field of the reply instead of the whole reply: keys and "
-    "list indexes joined by dots, such as track.0.camera_image.",
+    "list indexes joined by dots, such as track.0.name.",
 )
 @click.option(
     "--out-dir",
@@ -214,7 +214,11 @@ def explorer_call(
         if tool not in names:
             raise click.ClickException(
                 f"The viewer on port {mcp_port} has no tool named {tool!r}."
-                + _suggestion(tool, names)
+                + _suggestion(
+                    tool,
+                    names,
+                    f" None of the viewer's {len(names)} tools has a close name.",
+                )
             )
     else:
         difference = _catalog_difference(catalog, served)
@@ -352,7 +356,7 @@ def _find_local(catalog, tool, mcp_port, check_viewer):
     names = [entry["name"] for entry in catalog]
     message = (
         f"There is no tool named {tool!r} in this sfmtool's catalog."
-        + _suggestion(tool, names)
+        + _suggestion(tool, names, " --list-tools lists them.")
     )
     if check_viewer:
         message += _mismatch_hint(_Endpoint(mcp_port), catalog)
@@ -367,10 +371,11 @@ def _local_refusal(tool, call_arguments):
         return str(error)
 
 
-def _suggestion(tool, names):
+def _suggestion(tool, names, none_close):
+    """Up to three names close to `tool`, or `none_close` when none is."""
     close = difflib.get_close_matches(tool, names, n=3, cutoff=0.6)
     if not close:
-        return " --list-tools lists them."
+        return none_close
     return " Did you mean " + " or ".join(repr(name) for name in close) + "?"
 
 
@@ -445,15 +450,29 @@ class _Endpoint:
         deadline = time.monotonic() + wait_s
         while True:
             try:
-                return self.rpc("tools/list", timeout_s=timeout_s)["tools"]
+                result = self.rpc("tools/list", timeout_s=timeout_s)
+                break
             except _NoEndpoint:
                 if time.monotonic() >= deadline:
                     raise
             time.sleep(0.25)
+        tools = result.get("tools") if isinstance(result, dict) else None
+        if not isinstance(tools, list):
+            raise _NoEndpoint(
+                f"What answered at {self.url} is not an MCP endpoint: its "
+                f"tools/list result has no list of tools: {_excerpt(result)}"
+            )
+        return tools
 
     def call(self, tool, arguments):
         """The `tools/call` result: `{"content": [...], "isError": ...}`."""
-        return self.rpc("tools/call", {"name": tool, "arguments": arguments})
+        result = self.rpc("tools/call", {"name": tool, "arguments": arguments})
+        if not isinstance(result, dict):
+            raise _NoEndpoint(
+                f"What answered at {self.url} is not an MCP endpoint: its "
+                f"tools/call result is not an object: {_excerpt(result)}"
+            )
+        return result
 
     def rpc(self, method, params=None, timeout_s=_REQUEST_TIMEOUT_S):
         self._id += 1
@@ -488,6 +507,11 @@ class _Endpoint:
             raise _NoEndpoint(
                 f"What answered at {self.url} is not an MCP endpoint: {raw[:200]!r}"
             )
+        if not isinstance(reply, dict) or not ("error" in reply or "result" in reply):
+            raise _NoEndpoint(
+                f"What answered at {self.url} is not an MCP endpoint: its reply "
+                f"has neither a result nor an error: {raw[:200]!r}"
+            )
         if "error" in reply:
             error = reply["error"]
             message = error.get("message") if isinstance(error, dict) else None
@@ -495,6 +519,11 @@ class _Endpoint:
                 "The viewer refused the call: " + (message or json.dumps(error))
             )
         return reply["result"]
+
+
+def _excerpt(value):
+    """The start of `value` as JSON, for a message about a reply."""
+    return repr(json.dumps(value)[:200])
 
 
 # ── The reply ────────────────────────────────────────────────────────────

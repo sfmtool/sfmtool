@@ -68,6 +68,35 @@ def test_running_a_command_imports_only_its_module():
     assert _imported_after(code) == ["sfmtool._commands.ws"]
 
 
+def test_no_command_module_imports_another_command_s_module():
+    """Importing a command's module loads no other command's module, only the
+    shared helpers whose names start with `_`. All the modules are imported in
+    one fresh interpreter, each after the command modules imported before it
+    are dropped from `sys.modules`."""
+    modules = sorted({c[2] for c in COMMANDS})
+    script = (
+        "import importlib, sys\n"
+        "prefix = 'sfmtool._commands.'\n"
+        "def commands():\n"
+        "    return {m for m in sys.modules\n"
+        "            if m.startswith(prefix) and not m[len(prefix):].startswith('_')}\n"
+        "found = {}\n"
+        f"for name in {modules!r}:\n"
+        "    for m in commands():\n"
+        "        del sys.modules[m]\n"
+        "    importlib.import_module(prefix + name)\n"
+        "    others = sorted(commands() - {prefix + name})\n"
+        "    if others:\n"
+        "        found[name] = others\n"
+        "print(found)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=300
+    )
+    assert result.returncode == 0, result.stderr
+    assert eval(result.stdout.strip().splitlines()[-1]) == {}
+
+
 def test_reading_a_name_imports_its_submodule():
     assert "numpy" in _imported_after("from sfmtool import get_sift_path_for_image")
 

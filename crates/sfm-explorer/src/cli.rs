@@ -17,7 +17,10 @@ use std::path::PathBuf;
 /// Fixed rather than ephemeral so a client config can be written once and keep
 /// working — the shape desktop applications with in-process MCP servers use.
 /// Two viewers cannot both take it; `--mcp 0` is the answer to that.
-pub(crate) const DEFAULT_MCP_PORT: u16 = 8787;
+///
+/// Exported from the crate so that `sfmtool-py` gives `sfm explorer` and
+/// `sfm explorer-call` this value rather than a copy of it.
+pub const DEFAULT_MCP_PORT: u16 = 8787;
 
 /// What the command line asked for.
 #[derive(Debug, Default, PartialEq, Eq)]

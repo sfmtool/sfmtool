@@ -382,7 +382,8 @@ fn _sfmtool(m: &Bound<'_, PyModule>) -> PyResult<()> {
     helpers::install_submodule(m, "sfmtool.spherical", spherical::register)?;
 
     // The viewer's MCP tool catalog and the parse its `tools/call` runs, which
-    // `sfm explorer-call` checks a call against before it sends it.
+    // `sfm explorer-call` checks a call against before it sends it, and the
+    // port its `--mcp` binds by default.
     helpers::install_submodule(m, "sfmtool.explorer", explorer::register)?;
 
     // The files in a workspace root that configure the workspace as a whole:

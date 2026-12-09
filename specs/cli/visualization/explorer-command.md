@@ -32,10 +32,10 @@ the Visualization category in [cli.py](../../../src/sfmtool/cli.py).
 | `--mcp [PORT]` | int, 0 to 65535 | off; `8787` when given without a number | Host a Model Context Protocol endpoint on `127.0.0.1:PORT`, so an agent can drive the viewer. `0` takes an ephemeral port, which the viewer prints at startup. See [mcp-server.md](../../gui/mcp-server.md). [`sfm explorer-call`](../automation/explorer-call-command.md) calls one of its tools from the command line. |
 | `--no-default-layout` | flag | off | Start with the stock panel grid, ignoring a layout saved at `~/.sfm-explorer-default-layout.json` ([panel-layout.md](../../gui/panel-layout.md) § "The default layout file"). |
 
-The default port is the constant `DEFAULT_MCP_PORT` in `explorer.py`. It
-repeats `DEFAULT_MCP_PORT` in
-[cli.rs](../../../crates/sfm-explorer/src/cli.rs) rather than asking the viewer
-for it, because Click needs the value to build `--help`.
+The default port is `sfmtool.explorer.DEFAULT_MCP_PORT`, the viewer's own
+`DEFAULT_MCP_PORT` in [cli.rs](../../../crates/sfm-explorer/src/cli.rs),
+exported through the binding, so the help Click builds and the port the viewer
+binds come from one constant.
 
 `--mcp` takes its port from the next argument whenever there is one, because
 Click options with an optional value consume the following word. So
