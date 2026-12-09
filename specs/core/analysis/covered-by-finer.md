@@ -1,11 +1,16 @@
 # Covered by Finer
 
-A feature detector answers at a scale, and a wide answer averages over whatever
-detail lies under it. So when a set of tracks holds both a wide feature and a
-narrow one at the same place in the same photograph, the wide one is the worse
-evidence: its support spans many pixels, and where the detail under it sits at
-more than one depth its own triangulated depth is a blend of them. This rule
-finds those places and says which observations to retire.
+This rule decides which observations of a set of tracks to retire because a
+finer feature covers them. Each observation is a feature seen in one photograph,
+and a feature detector finds each feature at a scale: a feature found at a large
+scale is coarse, its support spans many pixels, and it averages over whatever
+detail lies under it. Where another track has a narrower feature at the same
+place in the same photograph, inside the coarse feature's footprint, the coarse
+one is the worse evidence, because where the detail under it sits at more than
+one depth, the depth triangulated from it is a blend of those depths. The rule
+finds those places and says which observations to retire, so the tracks keep
+the finer ones. It is what `sfm xform --prune-covered-observations` and the
+viewer's *Prune Covered Observations* action on a reconstruction apply.
 
 The domain is the image plane, and the unit is one observation. Each carries the
 image it was seen in, the thing it belongs to, its pixel position, the extent of
