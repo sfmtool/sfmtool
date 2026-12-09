@@ -89,7 +89,11 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      # The project's minimum macOS (pixi.toml): rustc, `cc` and maturin read it,
+      # so the wheel is tagged `macosx_15_0_arm64` and pip refuses it on older macOS.
       - uses: PyO3/maturin-action@v1
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "15.0"
         with:
           target: aarch64-apple-darwin
           args: --release --out dist --interpreter python${{ matrix.python-version }}
