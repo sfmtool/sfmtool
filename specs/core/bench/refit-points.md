@@ -1,21 +1,34 @@
 # Refitting every point
 
-`bench::refit_points` does to every point of a reconstruction what the bench
-does to one point when a person puts it on the bench, presses *Fit* and presses
-*Commit*, with every observation kept: the point's other observations are
-aligned to the render of its reference observation and their keypoints
-rewritten, the point is re-triangulated (or, for a point at infinity, its
-direction is re-estimated), its patch is placed at the answer and its stored
-bitmap is rendered again from the reference observation, and each observation's
-readings are taken again against that bitmap. It returns a new reconstruction
-holding the answers, with every point at the index it had, and a report with one
-status per point. It moves no camera and no lens.
+In a reconstruction that stores patches, each point carries a patch, a small
+square centred on the point that stands for the piece of surface the
+photographs show there, and in each photograph that sees the point it has a
+keypoint, the pixel where that photograph sees the patch's centre. The point's position is solved from its
+keypoints. After camera moves or a bundle adjustment, the keypoints of many
+points can sit a pixel or two from where the photographs show the patch's
+content, and the points solved from them are off too. Refitting the
+points reads each point's keypoints again from the photographs, by aligning
+each photograph's view of the patch to its view in one of them, the point's
+reference observation, then solves the point again from the new keypoints and
+places its patch at the answer. It moves no camera and no lens.
+`bench::refit_points` runs it over every point of a reconstruction and returns
+a new reconstruction, with every point at the index it had, and a report with
+one status per point. A point whose coordinate a reviewer has held, and a
+point the fit cannot place, keep what they had.
 
-It is what a reviewer wants after camera moves or a bundle adjustment have left
-the keypoints of many points a pixel or two from where the photographs put the
-patch's content. `reconstruction::retriangulate_points` re-solves each point
-from the keypoints it already has; this reads the keypoints again from the
-photographs first. The viewer runs it as **Refit All Points** on a
+For each point it does what the bench, the place in the viewer where a point's
+track is held and judged before it is committed ([`bench.md`](bench.md)), does
+when a person puts the point on it, presses *Fit* and presses *Commit*, with
+every observation kept: the point's other observations are aligned to the
+render of its reference observation and their keypoints rewritten, the point is
+re-triangulated (or, for a point at infinity, its direction is re-estimated),
+its patch is placed at the answer and its stored bitmap is rendered again from
+the reference observation, and each observation's readings are taken again
+against that bitmap.
+
+`reconstruction::retriangulate_points` re-solves each point from the keypoints
+it already has; a refit reads the keypoints again from the photographs first.
+The viewer runs it as **Refit All Points** on a
 reconstruction row's context menu
 ([`../../gui/edits/refit-all-points.md`](../../gui/edits/refit-all-points.md)),
 and Python calls it as `sfmtool.bench.refit_points`. The per-point steps are the
