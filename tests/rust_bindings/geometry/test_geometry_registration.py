@@ -37,6 +37,7 @@ _EXPECTED_FUNCTIONS = (
     "pose_inlier_fraction",
     "triangulate_unplaced_points",
     "bundle_adjust_point_subset",
+    "bundle_adjust_point_subset_at_focals",
     "resect_images_batch",
     "verify_poses",
     "repair_poses",
