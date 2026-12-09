@@ -1080,7 +1080,8 @@ fn batch_resection_registers_all_images_against_structure() {
         &t,
         &idx,
         &ResectOptions::default(),
-    );
+    )
+    .unwrap();
     assert!(
         out.accepted.iter().all(|&a| a),
         "accepted {:?}",
@@ -1130,6 +1131,7 @@ fn batch_resection_is_deterministic_and_matches_single_calls() {
             &idx,
             &opts,
         )
+        .unwrap()
     };
     let a = run(&image_list);
     let b = run(&image_list);
@@ -1175,7 +1177,8 @@ fn batch_resection_gates_junk_and_min_obs() {
         &t,
         &idx,
         &ResectOptions::default(),
-    );
+    )
+    .unwrap();
     assert!(out.accepted[0], "clean image should register");
     assert!(!out.accepted[1], "all-junk image must not clear the gate");
 
@@ -1194,7 +1197,8 @@ fn batch_resection_gates_junk_and_min_obs() {
             min_obs: 100_000,
             ..Default::default()
         },
-    );
+    )
+    .unwrap();
     assert!(!skipped.accepted[0]);
     assert_eq!(skipped.quaternions_wxyz[0], [1.0, 0.0, 0.0, 0.0]);
     assert_eq!(skipped.inlier_fractions[0], 0.0);
@@ -1212,7 +1216,8 @@ fn batch_resection_gates_junk_and_min_obs() {
         &t,
         &idx,
         &ResectOptions::default(),
-    );
+    )
+    .unwrap();
     assert!(!none.accepted[0]);
 }
 

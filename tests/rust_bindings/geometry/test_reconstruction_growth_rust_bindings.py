@@ -485,3 +485,43 @@ def test_resect_batch_validation():
         resect_images_batch(
             sc["cluster"], sc["image"], sc["pos"], cam, pts[:, :2].copy(), lst
         )
+    # Arrays that are not parallel, and cluster ids that decrease.
+    with pytest.raises(ValueError, match="image_indexes has"):
+        resect_images_batch(sc["cluster"], sc["image"][:-1], sc["pos"], cam, pts, lst)
+    with pytest.raises(ValueError, match="nondecreasing"):
+        resect_images_batch(sc["cluster"][::-1], sc["image"], sc["pos"], cam, pts, lst)
+    # Registered poses: not parallel, an image named twice, not a pose.
+    q, t, idx = _seed_arrays(sc, 3)
+    obs = (sc["cluster"], sc["image"], sc["pos"], cam, pts, lst)
+
+    def posed(q, t, idx):
+        return {
+            "posed_quaternions_wxyz": q,
+            "posed_translations": t,
+            "posed_indexes": idx,
+        }
+
+    t_nan = t.copy()
+    t_nan[2, 1] = np.nan
+    with pytest.raises(ValueError, match="posed_translations has"):
+        resect_images_batch(*obs, **posed(q, t[:-1], idx))
+    with pytest.raises(ValueError, match="already names"):
+        resect_images_batch(*obs, **posed(q, t, idx[[0, 1, 1]]))
+    with pytest.raises(ValueError, match="registered pose 2"):
+        resect_images_batch(*obs, **posed(q, t_nan, idx))
+    with pytest.raises(ValueError, match="registered pose 0"):
+        resect_images_batch(*obs, **posed(q * [[0.0], [1.0], [1.0]], t, idx))
+    # An image index too large, and a gate that is not a fraction.
+    with pytest.raises(
+        ValueError,
+        match=r"^image_list\[0\] is 8388608, and an image index must be below 8388608$",
+    ):
+        resect_images_batch(*obs[:5], np.asarray([2**23], np.uint32))
+    # An index far past the images observed, and below the bound, is a
+    # skipped row.
+    far = resect_images_batch(*obs[:5], np.asarray([1000], np.uint32))
+    assert far["accepted"].tolist() == [False]
+    assert far["inlier_fractions"].tolist() == [0.0]
+    for gate in (-0.1, 1.1, np.nan):
+        with pytest.raises(ValueError, match="accept_gate"):
+            resect_images_batch(*obs, accept_gate=gate)

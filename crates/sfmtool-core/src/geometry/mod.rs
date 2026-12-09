@@ -33,7 +33,9 @@ pub(crate) mod simd;
 pub mod translation_averaging;
 pub mod viewing_angle;
 
-pub use batch_resection::{resect_images_batch, BatchResection, ResectOptions};
+pub use batch_resection::{
+    resect_images_batch, BatchResection, BatchResectionError, ResectOptions, MAX_RESECTION_IMAGES,
+};
 pub use bundle_adjust::{
     bundle_adjust, BaCameras, BaInputError, BaSchedule, BundleAdjustment, CameraRelease,
     DistanceReference, FreePointDecision, FreePointPolicy, ImagePrior, ImagePriorOptions,
@@ -46,7 +48,8 @@ pub use estimate_intrinsics::{
 };
 pub use pose_refine::{refine_absolute_pose, PoseRefinement};
 pub use pose_verification::{
-    repair_poses, verify_poses, PoseRepair, PoseVerification, RepairOptions, VerifyOptions,
+    repair_poses, verify_poses, PoseRepair, PoseVerification, PoseVerificationError, RepairOptions,
+    VerifyOptions,
 };
 pub use reconstruction_growth::{
     bundle_adjust_point_subset, bundle_adjust_point_subset_at_focals,

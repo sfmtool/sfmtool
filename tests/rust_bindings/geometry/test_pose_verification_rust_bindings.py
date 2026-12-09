@@ -408,3 +408,87 @@ def test_verify_validation_errors():
             pc,
             pd,
         )
+
+
+def test_verify_and_repair_refuse_poses_and_options():
+    """Input the kernels refuse reaches Python as ``ValueError``."""
+    sc = _station_scene(3, n_stations=2, per_station=2, n_pts=60)
+    q, t, idx = _pose_arrays(sc)
+    nbr = _neighborhood_arrays(sc)
+    cam = _make_cam()
+    obs = [sc["cluster"], sc["image"], sc["pos"], cam, sc["world"]]
+    q_nan, q_zero, t_inf = q.copy(), q.copy(), t.copy()
+    q_nan[1, 2] = np.nan
+    q_zero[0] = 0.0
+    t_inf[2, 0] = np.inf
+    twice = idx.copy()
+    twice[1] = twice[0]
+    for call in (verify_poses, repair_poses):
+        for poses in ([q_nan, t, idx], [q_zero, t, idx], [q, t_inf, idx]):
+            with pytest.raises(ValueError, match="registered pose"):
+                call(*obs, *poses, *nbr)
+        with pytest.raises(ValueError, match="already names"):
+            call(*obs, q, t, twice, *nbr)
+        with pytest.raises(ValueError, match="resect_accept_gate"):
+            call(*obs, q, t, idx, *nbr, resect_accept_gate=1.5)
+        with pytest.raises(ValueError, match="rotation_threshold_deg"):
+            call(*obs, q, t, idx, *nbr, rotation_threshold_deg=np.nan)
+        # An image index too large for the substrate's row offsets.
+        with pytest.raises(ValueError, match="image index"):
+            call(
+                *obs,
+                q,
+                t,
+                idx,
+                np.array([0], np.uint32),
+                np.array([2**32 - 1], np.uint32),
+                np.array([9], np.uint32),
+                np.array([1.0]),
+            )
+        # The first index refused is the bound itself, in a pair array and
+        # in the poses.
+        message = (
+            "^an image index is 8388608, and an image index must be below 8388608$"
+        )
+        with pytest.raises(ValueError, match=message):
+            call(
+                *obs,
+                q,
+                t,
+                idx,
+                np.array([0], np.uint32),
+                np.array([2**23], np.uint32),
+                np.array([9], np.uint32),
+                np.array([1.0]),
+            )
+        far = idx.copy()
+        far[-1] = 2**23
+        with pytest.raises(ValueError, match=message):
+            call(*obs, q, t, far, *nbr)
+    with pytest.raises(ValueError, match="inlier_floor"):
+        repair_poses(*obs, q, t, idx, *nbr, inlier_floor=-0.1)
+    with pytest.raises(ValueError, match="inlier_margin"):
+        repair_poses(*obs, q, t, idx, *nbr, inlier_margin=np.nan)
+
+
+def test_substrate_may_cover_more_images_than_the_poses():
+    """A pair naming an image past every observation and pose is ignored."""
+    sc = _station_scene(3, n_stations=2, per_station=2, n_pts=60)
+    q, t, idx = _pose_arrays(sc)
+    pi, pj, pc, pd = _neighborhood_arrays(sc)
+    cam = _make_cam()
+    args = [sc["cluster"], sc["image"], sc["pos"], cam, sc["world"], q, t, idx]
+    # One more pair for each image, to an image no observation or pose
+    # names, with the lowest displacement of the image's pairs.
+    extra = sc["n_img"] + 3
+    wide = (
+        np.concatenate([pi, idx]).astype(np.uint32),
+        np.concatenate([pj, np.full(len(idx), extra)]).astype(np.uint32),
+        np.concatenate([pc, np.full(len(idx), 10_000)]).astype(np.uint32),
+        np.concatenate([pd, np.zeros(len(idx))]),
+    )
+    for call, keys in ((verify_poses, VERIFY_KEYS), (repair_poses, REPAIR_KEYS)):
+        a = call(*args, pi, pj, pc, pd)
+        b = call(*args, *wide)
+        for key in sorted(keys):
+            npt.assert_array_equal(a[key], b[key], err_msg=key)

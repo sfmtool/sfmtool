@@ -21,12 +21,14 @@ use sfmtool_core::geometry::pose_verification::{
     repair_poses as core_repair, verify_poses as core_verify, PoseVerification, RepairOptions,
     VerifyOptions,
 };
+use sfmtool_core::geometry::MAX_RESECTION_IMAGES;
 
 use crate::geometry::reconstruction_growth::{read_observations, read_rows};
 use crate::geometry::PyCameraIntrinsics;
+use crate::helpers::value_err;
 
-/// Everything both kernels share, validated: observations, points, poses,
-/// and the reloaded substrate.
+/// Everything both kernels share: observations, points, poses, and the
+/// reloaded substrate. The kernels check the arrays against each other.
 struct VerifyInputs {
     clusters: Vec<u32>,
     images: Vec<u32>,
@@ -55,22 +57,9 @@ fn read_verify_inputs(
     let (clusters, images, positions) =
         read_observations(cluster_indexes, image_indexes, positions_xy)?;
     let points = read_rows::<3>(points, "points")?;
-    if let Some(&max_c) = clusters.iter().max() {
-        if max_c as usize >= points.len() {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "cluster index {max_c} out of range for {} points",
-                points.len()
-            )));
-        }
-    }
     let quats = read_rows::<4>(quaternions_wxyz, "quaternions_wxyz")?;
     let trans = read_rows::<3>(translations, "translations")?;
     let posed_idx = to_contiguous!(posed_indexes).into_owned();
-    if quats.len() != posed_idx.len() || trans.len() != posed_idx.len() {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "quaternions_wxyz, translations, and posed_indexes must share n_posed",
-        ));
-    }
 
     let pi: Cow<'_, [u32]> = to_contiguous!(pair_i);
     let pj: Cow<'_, [u32]> = to_contiguous!(pair_j);
@@ -84,6 +73,15 @@ fn read_verify_inputs(
         .map(|&i| i as usize + 1)
         .max()
         .unwrap_or(0);
+    // The substrate holds a row offset for every image up to the largest
+    // index, and the pair arrays are read here alone, so this check is what
+    // limits the size of that allocation.
+    if n_img > MAX_RESECTION_IMAGES {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "an image index is {}, and an image index must be below {MAX_RESECTION_IMAGES}",
+            n_img - 1
+        )));
+    }
     // The kernels read the magnitude alone, so the substrate reloads without
     // the vector column (its entries stay zero).
     let neighborhood = DisplacementNeighborhood::from_arrays(&pi, &pj, &pc, &pd, None, n_img)
@@ -174,6 +172,20 @@ fn verification_dict<'py>(py: Python<'py>, out: &PoseVerification) -> PyResult<B
 ///     (n_posed,) bool, "rotation_scores_deg" (n_posed,) with NaN where
 ///     screen B abstained, "flagged" (n_posed,) bool}`` (``flagged`` is the
 ///     union of both screens).
+///
+/// Raises:
+///     ValueError: When the arrays' shapes or lengths do not fit,
+///         ``cluster_indexes`` decreases or names a cluster ``points`` has
+///         no row for, an image index in the observations, the poses or
+///         the pair arrays is 2**23 (8,388,608) or more, ``posed_indexes``
+///         names an image twice, a pose is not finite or its quaternion has
+///         zero norm, the camera carries a rolling shutter the projection
+///         cannot apply, the pair arrays are not a substrate (a pair of an
+///         image with itself, a repeated pair), ``resect_accept_gate`` is
+///         not between 0 and 1, or ``rotation_threshold_deg`` is NaN. Also
+///         when an array with an entry per image cannot be allocated: the
+///         call keeps up to 97 bytes for every image index up to the
+///         largest it is given, 776 MiB at the bound.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (cluster_indexes, image_indexes, positions_xy, camera, points, quaternions_wxyz, translations, posed_indexes, pair_i, pair_j, pair_count, pair_mean_magnitude, *, resect_min_obs=8, resect_accept_gate=0.30, max_neighbors=4, min_shared=50, min_pair_correspondences=30, min_h_inliers=20, min_rotation_measurements=2, rotation_threshold_deg=3.0, seed=0))]
@@ -240,7 +252,7 @@ pub fn verify_poses<'py>(
             &options,
         )
     });
-    verification_dict(py, &out)
+    verification_dict(py, &out.map_err(value_err)?)
 }
 
 /// Verify, then repair the flagged cameras (see
@@ -266,6 +278,11 @@ pub fn verify_poses<'py>(
 ///     "translations" (n_posed, 3), "repaired" (n_posed,) bool,
 ///     "inlier_before" (n_posed,), "inlier_after" (n_posed,)}`` — the
 ///     inlier arrays are NaN where no repair was attempted.
+///
+/// Raises:
+///     ValueError: For everything ``verify_poses`` raises it for, and when
+///         ``inlier_floor`` is not between 0 and 1 or ``inlier_margin`` is
+///         NaN.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (cluster_indexes, image_indexes, positions_xy, camera, points, quaternions_wxyz, translations, posed_indexes, pair_i, pair_j, pair_count, pair_mean_magnitude, *, resect_min_obs=8, resect_accept_gate=0.30, max_neighbors=4, min_shared=50, min_pair_correspondences=30, min_h_inliers=20, min_rotation_measurements=2, rotation_threshold_deg=3.0, seed=0, min_obs=12, inlier_floor=0.10, inlier_margin=0.05))]
@@ -340,6 +357,7 @@ pub fn repair_poses<'py>(
             &options,
         )
     });
+    let out = out.map_err(value_err)?;
 
     let d = verification_dict(py, &out.verification)?;
     let q_rows: Vec<Vec<f64>> = out.quaternions_wxyz.iter().map(|q| q.to_vec()).collect();

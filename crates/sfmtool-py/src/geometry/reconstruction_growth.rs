@@ -75,30 +75,21 @@ pub(crate) fn read_rows<const W: usize>(
         .collect())
 }
 
-/// Validated observation arrays: cluster ids, image ids, and positions.
+/// The observation arrays: cluster ids, image ids, and positions.
 pub(crate) type Observations = (Vec<u32>, Vec<u32>, Vec<[f64; 2]>);
 
-/// Shared observation-array validation: parallel lengths and nondecreasing
-/// cluster ids.
+/// The observation arrays as the core functions take them, with
+/// `positions_xy` checked to be `(n, 2)`. The core function they are passed
+/// to checks that they are parallel and that the cluster ids do not
+/// decrease.
 pub(crate) fn read_observations(
     cluster_indexes: &PyReadonlyArray1<'_, u32>,
     image_indexes: &PyReadonlyArray1<'_, u32>,
     positions_xy: &PyReadonlyArray2<'_, f64>,
 ) -> PyResult<Observations> {
-    let n_obs = cluster_indexes.shape()[0];
-    if image_indexes.shape()[0] != n_obs || positions_xy.shape()[0] != n_obs {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "cluster_indexes, image_indexes, and positions_xy must share n_obs",
-        ));
-    }
     let clusters = to_contiguous!(cluster_indexes).into_owned();
     let images = to_contiguous!(image_indexes).into_owned();
     let positions = read_rows::<2>(positions_xy, "positions_xy")?;
-    if clusters.windows(2).any(|w| w[1] < w[0]) {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "cluster_indexes must be nondecreasing",
-        ));
-    }
     Ok((clusters, images, positions))
 }
 
@@ -286,6 +277,18 @@ pub fn grow_reconstruction<'py>(
 ///     "inlier_fractions" (m,), "accepted" (m,) bool}`` aligned with
 ///     ``image_list``; skipped or failed images carry the identity pose and
 ///     ``accepted = False``.
+///
+/// Raises:
+///     ValueError: When the arrays' shapes or lengths do not fit,
+///         ``cluster_indexes`` decreases or names a cluster ``points`` has
+///         no row for, an image index is 2**23 (8,388,608) or more, some
+///         but not all of the three ``posed_*`` arrays are given,
+///         ``posed_indexes`` names an image twice, a registered pose is not
+///         finite or its quaternion has zero norm, the camera carries a
+///         rolling shutter the projection cannot apply, or ``accept_gate``
+///         is not between 0 and 1. Also when an array with an entry per
+///         image cannot be allocated: the call keeps 81 bytes for every
+///         image index up to the largest it is given, 648 MiB at the bound.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (cluster_indexes, image_indexes, positions_xy, camera, points, image_list, *, posed_quaternions_wxyz=None, posed_translations=None, posed_indexes=None, min_obs=8, accept_gate=0.30, seed=0))]
@@ -307,14 +310,6 @@ pub fn resect_images_batch<'py>(
     let (clusters, images, positions) =
         read_observations(&cluster_indexes, &image_indexes, &positions_xy)?;
     let pts = read_rows::<3>(&points, "points")?;
-    if let Some(&max_c) = clusters.iter().max() {
-        if max_c as usize >= pts.len() {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "cluster index {max_c} out of range for {} points",
-                pts.len()
-            )));
-        }
-    }
     let img_list = to_contiguous!(image_list).into_owned();
 
     let posed_given = [
@@ -340,12 +335,6 @@ pub fn resect_images_batch<'py>(
         Some(a) => to_contiguous!(a).into_owned(),
         None => Vec::new(),
     };
-    if posed_quats.len() != posed_idx.len() || posed_trans.len() != posed_idx.len() {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "posed_quaternions_wxyz, posed_translations, and posed_indexes must share \
-             n_posed",
-        ));
-    }
 
     let cam = camera.inner.clone();
     let options = ResectOptions {
@@ -367,6 +356,7 @@ pub fn resect_images_batch<'py>(
             &options,
         )
     });
+    let out = out.map_err(value_err)?;
 
     let q_rows: Vec<Vec<f64>> = out.quaternions_wxyz.iter().map(|q| q.to_vec()).collect();
     let t_rows: Vec<Vec<f64>> = out.translations.iter().map(|t| t.to_vec()).collect();

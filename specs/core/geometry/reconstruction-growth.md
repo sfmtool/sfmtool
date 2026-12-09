@@ -701,6 +701,60 @@ at or above the gate. Images are independent — the kernel runs them in
 parallel and returns poses, per-image inlier fractions, and the accepted
 mask.
 
+```rust
+pub fn resect_images_batch(
+    cluster_indexes: &[u32],              // nondecreasing
+    image_indexes: &[u32],
+    positions_xy: &[[f64; 2]],
+    camera: &CameraIntrinsics,
+    points: &[[f64; 3]],                  // indexed by cluster id
+    image_list: &[u32],                   // the images to register
+    posed_quaternions_wxyz: &[[f64; 4]],  // registered poses, or empty …
+    posed_translations: &[[f64; 3]],
+    posed_indexes: &[u32],                // … and the images they belong to
+    options: &ResectOptions,              // min_obs, accept_gate, seed
+) -> Result<BatchResection, BatchResectionError>;
+```
+
+It checks its input before computing anything and returns a
+`BatchResectionError` for what it refuses: `Length` when `image_indexes` or
+`positions_xy` is not as long as `cluster_indexes`, or a pose array is not
+as long as `posed_indexes`; `ClusterIndexesDecrease`; `ClusterIndex` for a
+cluster `points` has no row for; `ImageIndexTooLarge` for an image index of
+`MAX_RESECTION_IMAGES` or more in `image_indexes`, `image_list` or
+`posed_indexes`; `PosedIndexRepeats` when `posed_indexes` names an image
+twice; `InvalidPose` for a registered pose with a component that is not
+finite or a quaternion of zero norm; `Camera` for a rolling shutter the
+projection cannot apply; and `FractionOption` for an `accept_gate` that is
+`NaN` or outside `0..=1`. A quaternion of another norm is normalised.
+
+The call keeps arrays with an entry for every image index up to the largest
+it is given, whether or not that image has an observation or a pose: 81
+bytes an image (the header of its list of observations, a rotation, a
+translation and a flag). `verify_poses` then keeps 97 bytes an image and
+`repair_poses` 89, each after the arrays of the step before it are freed.
+`MAX_RESECTION_IMAGES` (2²³, 8,388,608 images) is the bound all three put on
+an image index, chosen so that the largest of these, 97 bytes an image, is
+776 MiB at the bound and the per-image arrays of a call stay under one GiB.
+The bound limits what a call asks for and does not make the allocation
+succeed: each of these arrays is allocated with a checked reservation, and
+one the allocator refuses is `BatchResectionError::OutOfMemory`. An
+operating system that overcommits memory can still grant an allocation it
+cannot back. The other allocations of the three functions are sized by the
+lengths of the caller's arrays (the observations in each image's list, the
+rows of the result), or by `MAX_DENSE_IMAGES` for the covisibility counts,
+and are not checked.
+
+`image_list` can repeat an image, which gives equal rows, and can name an
+image with no observations, which is skipped. A `min_obs` of zero is
+accepted and means no floor. A `points` row whose first coordinate is finite
+and another is not, and an observation whose pixel is not finite, are read
+as they are: neither is within 3 px of anything, so each counts against its
+image's inlier fraction. `verify_poses` and `repair_poses`
+([pose-verification.md](pose-verification.md)) take the same observations,
+points, camera and poses, and one function, `check_resection_inputs`, checks
+them for all three.
+
 ## `grow_reconstruction`
 
 `grow_reconstruction`, in
@@ -939,7 +993,8 @@ camera, points, image_list, *, posed_quaternions_wxyz=None,
 posed_translations=None, posed_indexes=None, min_obs=8,
 accept_gate=0.30, seed=0)`, NumPy in/out, following the geometry
 submodule's conventions. The three `posed_*` arguments are all-or-none:
-passing some but not all of them is a `ValueError`. `resect_images_batch`
+passing some but not all of them is a `ValueError`, as is every
+`BatchResectionError`. `resect_images_batch`
 reads every finite `points` row as a position, so a caller passing growth's
 `points` to it sets the rows `point_at_infinity` marks to `NaN` first.
 
@@ -1056,7 +1111,8 @@ normalised (§ "The adjustment step at several focals").
   minutes-scale `#[ignore]`d test run by hand.
 - `resect_images_batch` matches one-at-a-time resection of the same
   images against the same fixed structure, and its parallel execution is
-  deterministic for a fixed seed.
+  deterministic for a fixed seed; each `BatchResectionError` is returned,
+  with the exact variant, for the input that breaks its rule.
 - Gates: images with junk-dominated observations are deferred, then
   force-accepted only when verification passes; a rejected force-accept
   leaves poses, structure and the adjustment set unchanged.
