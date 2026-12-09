@@ -594,15 +594,16 @@ A mip level file needs no strips: its restart interval is at most 16 MCUs, so
 each frame a read of it decodes is at most 128 px wide (§ "A tile of a mip
 level file"). The photograph cache reads a mipmap's coarsest level whole the
 same way, as one rectangle the size of the level, rather than by `decode`,
-whose one frame up to 512 px wide starts the decoder's threads. Decoded by
-`decode`, the 510 x 384 coarsest level of a 2040 x 1536 photograph took about
-3 ms on one thread and about 20 ms inside a refinement on 32 busy threads, and
-the 480 x 270 coarsest level of a 3840 x 2160 photograph once took 883 ms.
-Read as a rectangle, a refinement of
-300 points of `dino_dog_toy` on 32 threads spent 6.0 s rather than 7.7 s
-decoding its tiles and its 80 coarsest levels (summed over the threads, the
-quickest of five runs each). On one thread, where the decoder's threads find
-free cores, the two take the same time.
+whose one frame up to 512 px wide starts the decoder's threads. Those threads,
+one per colour component, are scheduled alongside the kernel's own, so on a
+machine whose cores are all busy the reading thread can wait many times the
+decode's own cost for them to run. Decoded by `decode`, the 510 x 384
+coarsest level of a 2040 x 1536 `dino_dog_toy` photograph took about 3 ms on
+one thread and about 20 ms inside a refinement on 32 busy threads. Read as a
+rectangle, a refinement of 300 points of `dino_dog_toy` on 32 threads spent
+6.0 s rather than 7.7 s decoding its tiles and its 80 coarsest levels (summed
+over the threads, the quickest of five runs each). On one thread, where the
+decoder's threads find free cores, the two take the same time.
 
 `OriginalRegions::from_bytes` runs the region test, so it is made only for a
 region-readable original and its `Err` names the rule failed. A rectangle that
