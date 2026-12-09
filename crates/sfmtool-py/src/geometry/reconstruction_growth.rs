@@ -406,7 +406,9 @@ pub fn resect_images_batch<'py>(
 ///     points: (n_points, 3) float64 world points; a row whose first
 ///         coordinate is not finite (NaN or infinite) is unplaced.
 ///     image_count: The number of images, the length of the result, at most
-///         2**27 (134,217,728).
+///         2**27 (134,217,728), which is one GiB of counts. It is the one
+///         size here that is a number rather than an array's length, so it
+///         is bounded to keep a wrong value from asking for that memory.
 ///     point_at_infinity: Optional (n_points,) bool, the rows that are
 ///         directions. Without it no row is.
 ///     images: Optional (image_count,) bool, the images to count. An image

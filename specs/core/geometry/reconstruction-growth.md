@@ -9,7 +9,7 @@ correspondences are clusters of matched features, each cluster a group of
 feature positions in several images that likely show the same surface point
 (a candidate track, such as the clusters stored in a `.matches` file). The
 caller supplies poses for a few seed images and a focal length. Growth then
-repeats three steps until no remaining image passes its acceptance check:
+repeats three operations until no remaining image passes its acceptance check:
 it finds the pose of a new camera from the 3D points already in the
 reconstruction (resection), triangulates a point for each cluster once two
 or more posed cameras see it, and every few images runs a bundle adjustment
@@ -22,10 +22,13 @@ images are already posed.
 This spec covers three things in `sfmtool-core`'s
 `geometry::reconstruction_growth` and `geometry::batch_resection`:
 
-- **The steps** such a loop is made of, each a public function of the
-  observation arrays and the current points, so that a caller can write its
-  own loop with its own order, gates and adjustment cadence
-  (§ "Steps").
+- **The growth steps**, four public functions of the observation arrays and
+  the current points that a loop calls around its resections and bundle
+  adjustments: they count each image's observations of points that have a
+  position, gather one image's 2D-3D correspondences, score a pose against
+  correspondences and triangulate the points that have no estimate yet. With
+  them a caller can write its own loop with its own order, gates and
+  adjustment cadence (§ "Steps").
 - **`grow_reconstruction`**, one such loop, built from those steps: the caller
   supplies poses for a few images and a focal, and it grows the reconstruction
   image by image until no further image clears its acceptance gate
