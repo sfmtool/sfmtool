@@ -120,7 +120,6 @@ const KEY_ORDER: &[&str] = &[
     "image_to_gray",
     "formula",
     "quantize_bits",
-    "out_of_core_long_side",
     "jpeg_quality",
     "full_resolution_jpeg_quality",
 ];
@@ -129,8 +128,8 @@ const KEY_ORDER: &[&str] = &[
 /// [`WORKSPACE_VERSION`], the `sfmtool` tool, its `feature_type`, the
 /// options' [`feature_options`](SfmtoolWorkspaceOptions::feature_options),
 /// the `feature_prefix_dir` [`feature_prefix_dir`] names from them, and the
-/// `mipmap_options` object of [`NEW_WORKSPACE_MIPMAP_OPTIONS`], which turns
-/// the out-of-core tier on for the new workspace.
+/// `mipmap_options` object of [`NEW_WORKSPACE_MIPMAP_OPTIONS`], the JPEG
+/// qualities of the new workspace's mip level files.
 ///
 /// It is written as Python's `json.dump(record, f, indent=2)` writes it: two
 /// spaces an indent level, `", "` and `": "` separators with no space before
@@ -144,7 +143,7 @@ const KEY_ORDER: &[&str] = &[
 /// let text = sfmtool_workspace_marker(&SfmtoolWorkspaceOptions::default());
 /// let record: serde_json::Value = serde_json::from_str(&text).unwrap();
 /// assert_eq!(record["feature_options"]["double_image_below_long_side"], 4096);
-/// assert_eq!(record["mipmap_options"]["out_of_core_long_side"], 1536);
+/// assert_eq!(record["mipmap_options"]["jpeg_quality"], 95);
 /// assert!(text.starts_with("{\n  \"version\": 2,\n  \"feature_tool\": \"sfmtool\",\n"));
 /// ```
 pub fn sfmtool_workspace_marker(options: &SfmtoolWorkspaceOptions) -> String {

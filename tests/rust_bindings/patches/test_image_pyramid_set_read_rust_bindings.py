@@ -146,15 +146,14 @@ def test_a_cache_passed_to_two_reads_decodes_and_makes_each_photograph_once(
             {
                 "version": 2,
                 "mipmap_options": {
-                    "out_of_core_long_side": 64,
                     "jpeg_quality": 95,
                     "full_resolution_jpeg_quality": 95,
                 },
             }
         )
     )
-    # Out of core, over the threshold of 64 px, and in core, under it.
-    big = _write(tmp_path / "big.png", _texture(300, 200, 0.0))
+    # Out of core, over the threshold of 1536 px, and in core, under it.
+    big = _write(tmp_path / "big.png", _texture(1600, 100, 0.0))
     small = _write(tmp_path / "small.png", _texture(60, 40, 1.0))
     cache = PhotographCache()
     progress = Progress()

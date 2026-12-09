@@ -14,6 +14,7 @@ use super::record::{MipLevelRecord, MipmapSource, ENCODER, MIP_LEVEL_RECORD_VERS
 use super::region::region_layout;
 use super::{
     MipmapError, MipmapOptions, PyramidLayout, MIPMAP_DIR_NAME, MIPMAP_RESTART_INTERVAL_MCUS,
+    OUT_OF_CORE_LONG_SIDE,
 };
 use crate::camera::image::{image_dimensions, temporary_path, ImageU8};
 use crate::progress::Progress;
@@ -22,9 +23,8 @@ use crate::progress_warn;
 /// A photograph's layout under its workspace's `mipmap_options`, and where
 /// its mipmap is when it is out of core (`None` in core).
 ///
-/// The layout's options are `None` for a photograph in no workspace or in a
-/// workspace whose file has no `mipmap_options`, so such a photograph is in
-/// core whatever its size.
+/// The layout's options are `None` for a photograph in no workspace, so such
+/// a photograph is in core whatever its size.
 ///
 /// # Errors
 ///
@@ -44,6 +44,7 @@ pub fn photograph_layout(
     let location = mipmap_location(photograph);
     let options = match &location {
         Some(location) => crate::workspace::read_mipmap_options(location.root())
+            .map(Some)
             .map_err(MipmapError::Workspace)?,
         None => None,
     };
@@ -311,7 +312,7 @@ pub fn build_mipmaps(
         source_width: width,
         source_height: height,
         level: level as u32,
-        out_of_core_long_side: options.out_of_core_long_side,
+        out_of_core_long_side: OUT_OF_CORE_LONG_SIDE,
         region_readable_original: region_readable,
         width: image.width(),
         height: image.height(),

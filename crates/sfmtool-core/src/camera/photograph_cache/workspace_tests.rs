@@ -15,14 +15,15 @@ use super::tests::{with_budget, write_png};
 use super::*;
 
 /// A `mipmap_options` whose `jpeg_quality` is out of range.
-const INVALID: &str = r#"{"mipmap_options": {"out_of_core_long_side": 4096,
-    "jpeg_quality": 0, "full_resolution_jpeg_quality": 95}}"#;
+const INVALID: &str = r#"{"mipmap_options": {"jpeg_quality": 0,
+    "full_resolution_jpeg_quality": 95}}"#;
 
-/// A valid `mipmap_options` under which every test photograph is in core.
-fn valid(threshold: u32) -> String {
+/// A valid `mipmap_options` of `quality` for the reduced levels. Every test
+/// photograph here but those of the last test is in core.
+fn valid(quality: u8) -> String {
     format!(
-        r#"{{"mipmap_options": {{"out_of_core_long_side": {threshold},
-        "jpeg_quality": 95, "full_resolution_jpeg_quality": 95}}}}"#
+        r#"{{"mipmap_options": {{"jpeg_quality": {quality},
+        "full_resolution_jpeg_quality": 95}}}}"#
     )
 }
 
@@ -125,7 +126,7 @@ fn a_fixed_workspace_file_reads_its_photographs_and_a_broken_one_refuses_them() 
     ));
 
     // Fixed: the next `get` decodes the photograph, its own pixels.
-    write_workspace(root, &valid(4096), 2);
+    write_workspace(root, &valid(95), 2);
     let photograph = cache.get(&a, &Progress::none()).unwrap();
     assert_eq!(cache.stats().decodes, 1);
     assert_eq!(
@@ -161,7 +162,7 @@ fn a_fixed_workspace_file_reads_its_photographs_and_a_broken_one_refuses_them() 
 fn the_workspace_file_is_read_once_per_root_and_again_when_it_changes() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    write_workspace(root, &valid(4096), 1);
+    write_workspace(root, &valid(95), 1);
     let photos: Vec<PathBuf> = (0..5)
         .map(|i| write_png(root, &format!("{i}.png"), 48, 32))
         .collect();
@@ -178,83 +179,64 @@ fn the_workspace_file_is_read_once_per_root_and_again_when_it_changes() {
 
     // Written again with the same object: read again, once, and no
     // photograph is decoded again, since the setting is the same.
-    write_workspace(root, &valid(4096), 2);
+    write_workspace(root, &valid(95), 2);
     cache.get_many(&paths, &Progress::none()).unwrap();
     assert_eq!((reads(), cache.stats().decodes), (2, 5));
 
     // Another object: read once more, and every photograph is decoded again
     // under it.
-    write_workspace(root, &valid(2000), 3);
+    write_workspace(root, &valid(90), 3);
     cache.get_many(&paths, &Progress::none()).unwrap();
     assert_eq!((reads(), cache.stats().decodes), (3, 10));
 }
 
 #[test]
-fn a_layout_read_notes_the_first_large_photograph_of_a_workspace_without_mipmap_options() {
-    let long = DEFAULT_OUT_OF_CORE_LONG_SIDE;
-    let without = tempfile::tempdir().unwrap();
-    write_workspace(without.path(), "{}", 1);
-    let at_threshold = write_png(without.path(), "at.png", long, 1);
-    let a = write_png(without.path(), "a.png", 1, long + 1);
-    let b = write_png(without.path(), "b.png", long + 1, 1);
-    let cache = PhotographCache::new(with_budget(GIB));
-
-    cache.request_layout(&at_threshold);
-    assert_eq!(cache.large_photograph_without_mipmap_options(), None);
-    cache.request_layout(&a);
-    assert_eq!(
-        cache.large_photograph_without_mipmap_options(),
-        Some(a.as_path())
-    );
-    // The first one found stays the answer, and the blocking read notes it too.
-    cache.read_layout(&b).unwrap();
-    cache.clear();
-    assert_eq!(
-        cache.large_photograph_without_mipmap_options(),
-        Some(a.as_path())
-    );
-    let blocking = PhotographCache::new(with_budget(GIB));
-    blocking.read_layout(&b).unwrap();
-    assert_eq!(
-        blocking.large_photograph_without_mipmap_options(),
-        Some(b.as_path())
-    );
-
-    // A workspace whose file has the object, even one whose threshold keeps
-    // the photograph in core, is not one without it, and a photograph in no
-    // workspace is not one either.
-    let with = tempfile::tempdir().unwrap();
-    write_workspace(with.path(), &valid(4096), 1);
-    let c = write_png(with.path(), "c.png", long + 1, 1);
-    let outside = tempfile::tempdir().unwrap();
-    let d = write_png(outside.path(), "d.png", long + 1, 1);
-    let cache = PhotographCache::new(with_budget(GIB));
-    for path in [&c, &d] {
-        cache.request_layout(path);
-        cache.read_layout(path).unwrap();
+fn a_photograph_over_the_threshold_is_read_from_its_mipmap_at_the_workspace_s_qualities() {
+    // A workspace without `mipmap_options` has the default qualities, and
+    // one whose object holds the retired threshold reads it with no effect:
+    // in both, a photograph with a side over 1536 px is out of core and one
+    // of 1536 px is in core.
+    let long = crate::camera::mipmap::OUT_OF_CORE_LONG_SIDE;
+    assert_eq!(long, 1536);
+    for (text, level_quality, full_quality) in [
+        (r#"{"version": 2}"#, 95, 95),
+        (
+            r#"{"version": 2, "mipmap_options": {"out_of_core_long_side": 4096,
+                "jpeg_quality": 80, "full_resolution_jpeg_quality": 90}}"#,
+            80,
+            90,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write_workspace(root, text, 1);
+        let at = write_png(root, "at.png", long, 4);
+        let over = write_png(root, "over.png", 4, long + 1);
+        let cache = PhotographCache::new(with_budget(GIB));
+        let (found, tally) = cache.get_many(&[&at, &over], &Progress::none()).unwrap();
+        assert!(found.iter().all(Option::is_some), "{text}");
+        assert_eq!((tally.read, tally.mipmaps_made), (1, 1), "{text}");
+        assert!(!found[0].as_ref().unwrap().layout().is_out_of_core());
+        let layout = found[1].as_ref().unwrap().layout();
+        assert!(layout.is_out_of_core(), "{text}");
+        // Level 2, 1 x 384, is the first at most one tile on a side; a PNG is
+        // not region-readable, so level 0 is stored too.
+        assert_eq!(layout.stored_levels(), 2);
+        let location = crate::camera::mipmap::mipmap_location(&over).unwrap();
+        let mut written: Vec<PathBuf> = std::fs::read_dir(location.dir())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "jpg"))
+            .collect();
+        written.sort();
+        assert_eq!(
+            written,
+            [
+                location.level_path(0, full_quality),
+                location.level_path(1, level_quality),
+                location.level_path(2, level_quality),
+            ],
+            "{text}"
+        );
     }
-    assert_eq!(cache.large_photograph_without_mipmap_options(), None);
-}
-
-#[test]
-fn a_decode_alone_notes_a_large_photograph_of_a_workspace_without_mipmap_options() {
-    let long = DEFAULT_OUT_OF_CORE_LONG_SIDE;
-    let dir = tempfile::tempdir().unwrap();
-    write_workspace(dir.path(), "{}", 1);
-    let a = write_png(dir.path(), "a.png", long + 1, 1);
-    let b = write_png(dir.path(), "b.png", long + 1, 1);
-
-    let by_get = PhotographCache::new(with_budget(GIB));
-    by_get.get(&a, &Progress::none()).unwrap();
-    assert_eq!(
-        by_get.large_photograph_without_mipmap_options(),
-        Some(a.as_path())
-    );
-    let by_get_many = PhotographCache::new(with_budget(GIB));
-    let (got, _) = by_get_many.get_many(&[&b], &Progress::none()).unwrap();
-    assert!(got[0].is_some());
-    assert_eq!(
-        by_get_many.large_photograph_without_mipmap_options(),
-        Some(b.as_path())
-    );
 }

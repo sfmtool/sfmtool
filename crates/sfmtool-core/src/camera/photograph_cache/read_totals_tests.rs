@@ -233,13 +233,14 @@ fn a_read_the_pool_cannot_hold_is_counted_on_the_tile_path() {
     );
 }
 
-/// The rectangle of `level` from `x0` to `x1` across and one tile down.
+/// The rectangle of `level` from `x0` to `x1` across and one tile down, or
+/// the level's height when that is less.
 fn top_row(photograph: &TiledPhotograph, level: usize, x0: u32, x1: u32, p: &Progress<'_>) {
     let rect = LevelRect {
         x0,
         y0: 0,
         x1,
-        y1: TILE,
+        y1: TILE.min(photograph.layout().level_size(level).1),
     };
     let pool = RegionPool::with_capacity(1 << 20);
     read_source_rect(photograph, &pool, level, rect, p).unwrap();
@@ -256,8 +257,8 @@ fn an_out_of_core_photograph_reports_its_tile_misses() {
     build(&path);
     let cache = cache_of(1 << 30);
 
-    // Level 1 is 150 x 100: two tiles of 32 across its top row, then the same
-    // two again.
+    // Level 1 is 800 x 100: two tiles of 128 across its top row, then the
+    // same two again.
     let ((), cold) = reported(true, |p| {
         let photograph = cache.get(&path, p).unwrap();
         top_row(&photograph, 1, 0, 2 * TILE, p);
@@ -275,15 +276,16 @@ fn an_out_of_core_photograph_reports_its_tile_misses() {
         cold.note("photograph cache/kept tiles"),
         Some("1 read, 2 tiles")
     );
-    // Each tile is its 32 x 32 core with a one-pixel border, in RGB; the
-    // border of the first is clipped at the level's left and top edges and
-    // filled by repeating them, so both are 34 x 34.
+    // Each tile is its 128 x 100 core, the level's whole height, with a
+    // one-pixel border, in RGB; the border of the first is clipped at the
+    // level's left and top edges and filled by repeating them, so both are
+    // 130 x 102.
     assert_eq!(
         cold.note("photograph cache/tile misses"),
         Some(
             format!(
                 "1 read, 2 tiles and 0 coarse levels decoded, {} bytes",
-                2 * 34 * 34 * 3
+                2 * 130 * 102 * 3
             )
             .as_str()
         )
@@ -314,7 +316,7 @@ fn an_out_of_core_photograph_reports_its_tile_misses() {
     assert_eq!(warm.note("photograph cache/tile misses"), None);
     assert_eq!(cache.stats().decodes, 0);
 
-    // A read of the coarsest stored level (4, 18 x 12) finds its tile not
+    // A read of the coarsest stored level (4, 100 x 12) finds its tile not
     // kept and cuts every coarse tile, levels 4 to 7, from one decode of that
     // level, whose file entry the cache kept when it checked the mipmap, so
     // no file is opened.
@@ -323,19 +325,20 @@ fn an_out_of_core_photograph_reports_its_tile_misses() {
         let rect = LevelRect {
             x0: 0,
             y0: 0,
-            x1: 18,
+            x1: 100,
             y1: 12,
         };
         let pool = RegionPool::with_capacity(1 << 20);
         read_source_rect(&photograph, &pool, 4, rect, p).unwrap();
     });
-    // The tiles with their borders: 20 x 14, 11 x 8, 6 x 5 and 4 x 3, in RGB.
+    // The tiles with their borders: 102 x 14, 52 x 8, 27 x 5 and 14 x 3, in
+    // RGB.
     assert_eq!(
         coarse.note("photograph cache/tile misses"),
         Some(
             format!(
                 "1 read, 0 tiles and 1 coarse level decoded, {} bytes",
-                (20 * 14 + 11 * 8 + 6 * 5 + 4 * 3) * 3
+                (102 * 14 + 52 * 8 + 27 * 5 + 14 * 3) * 3
             )
             .as_str()
         )
@@ -374,7 +377,7 @@ fn a_tile_decoded_twice_in_one_operation_is_counted_as_decoded_again() {
         Some(
             format!(
                 "3 reads, 3 tiles and 0 coarse levels decoded (1 again), {} bytes",
-                3 * 34 * 34 * 3
+                3 * 130 * 102 * 3
             )
             .as_str()
         )

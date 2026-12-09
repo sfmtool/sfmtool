@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """`sfmtool.photographs.PhotographCache`: its budgets, `build_mipmaps`, `stats`,
-`layout` and its reads, in a temporary workspace whose `mipmap_options` sets a
-threshold of 64 px."""
+`layout` and its reads, in a temporary workspace with a 1600 x 100 photograph,
+over the 1536 px threshold, and a 60 x 40 one."""
 
 import json
 from pathlib import Path
@@ -17,7 +17,6 @@ from sfmtool.photographs import PhotographCache
 from sfmtool.progress import Event, Progress
 
 _MIPMAP_OPTIONS = {
-    "out_of_core_long_side": 64,
     "jpeg_quality": 95,
     "full_resolution_jpeg_quality": 95,
 }
@@ -33,7 +32,7 @@ def test_build_mipmaps_makes_the_out_of_core_mipmaps_and_reports_each_path(tmp_p
     (tmp_path / ".sfm-workspace.json").write_text(
         json.dumps({"version": 2, "mipmap_options": _MIPMAP_OPTIONS})
     )
-    big = _photograph(tmp_path / "big.png", 300, 200)
+    big = _photograph(tmp_path / "big.png", 1600, 100)
     small = _photograph(tmp_path / "small.png", 60, 40)
     gone = tmp_path / "gone.png"
     cache = PhotographCache(budget_bytes=0)
@@ -69,8 +68,8 @@ def test_build_mipmaps_makes_the_out_of_core_mipmaps_and_reports_each_path(tmp_p
     assert cache.stats()["mipmaps_made"] == 1
 
 
-def test_build_mipmaps_outside_a_mipmap_workspace_makes_nothing(tmp_path):
-    big = _photograph(tmp_path / "big.png", 300, 200)
+def test_build_mipmaps_outside_every_workspace_makes_nothing(tmp_path):
+    big = _photograph(tmp_path / "big.png", 1600, 100)
     report = PhotographCache().build_mipmaps([big])
     assert report == {"made": [], "current": [], "in_core": [big], "failed": []}
     assert not (tmp_path / ".sfm-mipmaps").exists()
@@ -96,16 +95,16 @@ def _mipmap_workspace(path: Path) -> Path:
 
 def test_layout_describes_an_in_core_and_an_out_of_core_photograph(tmp_path):
     ws = _mipmap_workspace(tmp_path)
-    big = _photograph(ws / "big.png", 300, 200)
+    big = _photograph(ws / "big.png", 1600, 100)
     small = _photograph(ws / "small.png", 60, 40)
     cache = PhotographCache(budget_bytes=0)
 
     out = cache.layout(big)
-    assert (out.width, out.height, out.levels) == (300, 200, 8)
+    assert (out.width, out.height, out.levels) == (1600, 100, 7)
     assert out.out_of_core and out.region_readable is False
-    # Level 1, 150 px wide, is the first to fit in one 512 px tile.
-    assert out.stored_levels == 1
-    assert out.level_sizes[:3] == [(300, 200), (150, 100), (75, 50)]
+    # Level 2, 400 px wide, is the first to fit in one 512 px tile.
+    assert out.stored_levels == 2
+    assert out.level_sizes[:3] == [(1600, 100), (800, 50), (400, 25)]
     assert out.tile_size == 512
     assert not (ws / ".sfm-mipmaps").exists(), "a layout makes no mipmap"
 
@@ -119,7 +118,7 @@ def test_layout_describes_an_in_core_and_an_out_of_core_photograph(tmp_path):
 
 def test_reads_are_read_only_arrays_of_the_pixels_kernels_sample(tmp_path):
     ws = _mipmap_workspace(tmp_path)
-    big = _photograph(ws / "big.png", 300, 200)
+    big = _photograph(ws / "big.png", 1600, 100)
     small = _photograph(ws / "small.png", 60, 40)
     cache = PhotographCache()
     events = []
@@ -132,7 +131,7 @@ def test_reads_are_read_only_arrays_of_the_pixels_kernels_sample(tmp_path):
     assert entered == ["decode", "reduce", "encode"]
     assert any(isinstance(e, Event.Count) and e.unit == "levels" for e in events)
     assert (ws / ".sfm-mipmaps" / "big.png-mip1-q95.jpg").is_file()
-    assert level1.shape == (100, 150, 3) and level1.dtype == np.uint8
+    assert level1.shape == (50, 800, 3) and level1.dtype == np.uint8
     assert level1.flags.c_contiguous and not level1.flags.writeable
     with pytest.raises(ValueError):
         level1[0, 0, 0] = 1
@@ -189,12 +188,12 @@ def test_reads_refuse_what_the_photograph_does_not_have(tmp_path):
     broken = tmp_path / "broken"
     broken.mkdir()
     (broken / ".sfm-workspace.json").write_text(
-        json.dumps({"version": 2, "mipmap_options": {"out_of_core_long_side": "big"}})
+        json.dumps({"version": 2, "mipmap_options": {"jpeg_quality": "big"}})
     )
     photo = _photograph(broken / "a.png", 60, 40)
-    with pytest.raises(RuntimeError, match="out_of_core_long_side"):
+    with pytest.raises(RuntimeError, match="jpeg_quality"):
         cache.layout(photo)
-    with pytest.raises(RuntimeError, match="out_of_core_long_side"):
+    with pytest.raises(RuntimeError, match="jpeg_quality"):
         cache.read_tile(photo, 0, 0, 0)
 
 

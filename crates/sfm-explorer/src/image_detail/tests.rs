@@ -4931,9 +4931,8 @@ fn a_photograph_without_a_mipmap_draws_a_spinner_until_build_mipmaps_has_made_it
     assert!(drawn, "the photograph was drawn");
 }
 
-/// A 1920 x 1080 grey PNG with no mipmap, in a temporary workspace whose
-/// `mipmap_options` puts a photograph with a side over 1024 px out of core:
-/// with the cache's 512 px tiles its mipmap stores levels 1 and 2, level 2,
+/// A 1920 x 1080 grey PNG with no mipmap, in a temporary workspace, out of
+/// core since a side is over 1536 px: with the cache's 512 px tiles its mipmap stores levels 1 and 2, level 2,
 /// 480 x 270, the coarsest, so a build publishes one tile of each of levels
 /// 2 to 10.
 fn large_out_of_core_photo() -> (tempfile::TempDir, std::path::PathBuf) {
@@ -4941,7 +4940,7 @@ fn large_out_of_core_photo() -> (tempfile::TempDir, std::path::PathBuf) {
     std::fs::write(
         dir.path()
             .join(sfmtool_core::workspace::WORKSPACE_FILE_NAME),
-        r#"{"version": 2, "mipmap_options": {"out_of_core_long_side": 1024,
+        r#"{"version": 2, "mipmap_options": {
         "jpeg_quality": 95, "full_resolution_jpeg_quality": 95}}"#,
     )
     .unwrap();
@@ -5623,7 +5622,7 @@ fn a_photograph_its_workspace_file_refuses_says_workspace_file_error_and_why() {
         std::fs::write(
             dir.path()
                 .join(sfmtool_core::workspace::WORKSPACE_FILE_NAME),
-            r#"{"version": 2, "mipmap_options": {"out_of_core_long_side": 64,
+            r#"{"version": 2, "mipmap_options": {
             "jpeg_quality": 0, "full_resolution_jpeg_quality": 95}}"#,
         )
         .unwrap();

@@ -6,7 +6,6 @@
 import sfmtool._sfmtool.workspace as workspace
 
 _EXPECTED_FUNCTIONS = (
-    "enable_mipmap_options",
     "feature_prefix_dir",
     "feature_type_for_tool",
     "file_number_span",

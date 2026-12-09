@@ -294,8 +294,8 @@ The vote's camera is not used, and the term is off, when the pilot walk chose
 fewer than 3 frames, the vote reached no consensus, or its pool spread is
 above 0.35. The pilot writes nothing: no `.matches` file, no `.camrig`, and
 nothing in the workspace but the `.sift` files of the frames it reads, which
-the walk after it reuses, and their mipmaps in a workspace with
-`mipmap_options` ([Extraction](#extraction)). A rig sequence always has a
+the walk after it reuses, and the mipmaps of those out of core
+([Extraction](#extraction)). A rig sequence always has a
 camera, from its `.camrig`, so the pilot runs only for sequences of single
 images.
 
@@ -309,8 +309,8 @@ call: `pick_images` is given the workspace's `feature_options` and
 `feature_prefix_dir` and extracts in Rust, as `build_sift_files` does
 ([core/features/sift.md § Building `.sift` files](../../core/features/sift.md#building-sift-files)):
 the same files at the same paths, with the same content, a file at least as
-new as its image used as it is, and every file kept. In a workspace whose
-file has `mipmap_options`, a frame it extracts that is out of core also gets
+new as its image used as it is, and every file kept. A frame it extracts
+that is out of core also gets
 its mipmap, made from the same decode, as `build_sift_files` makes one, and
 `--prune-images` leaves the mip level files of the frames it deletes. The
 extraction runs on a
@@ -331,8 +331,8 @@ input frame's images and the workspace's `feature_tool`, `feature_options` and
 `feature_prefix_dir`, as `sfm sift --extract` calls it in a workspace, with its
 own output, and then calls `pick_images` with no feature options, which reads
 the files and extracts nothing. Such a workspace gets a `.sift` file for every
-input frame, not only for those the walk reads, and in a workspace with
-`mipmap_options` the mipmap of each out-of-core frame extracted, made after
+input frame, not only for those the walk reads, and the mipmap of each
+out-of-core frame extracted, made after
 the `.sift` files from a decode of its own, as `sfm sift --extract` makes them
 ([sift-command.md § Mipmaps](sift-command.md#mipmaps)).
 

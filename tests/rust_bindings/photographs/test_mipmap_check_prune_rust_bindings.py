@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """`sfmtool.photographs.check_mipmaps` and `prune_mipmaps`: their reports and
-the counts they report through a `Progress`, in a temporary workspace whose `mipmap_options` sets a threshold of
-64 px. What counts as an orphan, and the guards on what a prune deletes, are
+the counts they report through a `Progress`, in a temporary workspace with a
+photograph over the 1536 px threshold and one under it. What counts as an orphan, and the guards on what a prune deletes, are
 tested in Rust (`crates/sfmtool-core/src/camera/mipmap/prune/tests.rs`)."""
 
 import json
@@ -17,14 +17,13 @@ from sfmtool.progress import Event, Progress
 
 
 def _workspace(root: Path) -> tuple[Path, Path]:
-    """A workspace with a 300 x 200 photograph, out of core, and a 60 x 40
+    """A workspace with a 1600 x 100 photograph, out of core, and a 60 x 40
     one, in core."""
     (root / ".sfm-workspace.json").write_text(
         json.dumps(
             {
                 "version": 2,
                 "mipmap_options": {
-                    "out_of_core_long_side": 64,
                     "jpeg_quality": 95,
                     "full_resolution_jpeg_quality": 95,
                 },
@@ -33,7 +32,7 @@ def _workspace(root: Path) -> tuple[Path, Path]:
     )
     rng = np.random.default_rng(3)
     paths = []
-    for name, (width, height) in (("big.png", (300, 200)), ("small.png", (60, 40))):
+    for name, (width, height) in (("big.png", (1600, 100)), ("small.png", (60, 40))):
         path = root / name
         cv2.imwrite(str(path), rng.integers(0, 256, (height, width, 3), dtype=np.uint8))
         paths.append(path)
@@ -80,7 +79,7 @@ def test_prune_mipmaps_deletes_an_orphan_and_a_dry_run_does_not(tmp_path):
     assert report["orphans"] == dry["orphans"]
     assert not orphan.exists()
     assert report["kept"] == [
-        mipmaps / f"big.png-mip{level}-q95.jpg" for level in (0, 1)
+        mipmaps / f"big.png-mip{level}-q95.jpg" for level in (0, 1, 2)
     ]
     assert report["other_files"] == [mipmaps / "CACHEDIR.TAG"]
     assert (report["links"], report["failed"], report["outside_workspaces"]) == (
@@ -89,4 +88,4 @@ def test_prune_mipmaps_deletes_an_orphan_and_a_dry_run_does_not(tmp_path):
         [],
     )
     count = progress.collected().count()
-    assert (count.done, count.total, count.unit) == (4, 4, "files")
+    assert (count.done, count.total, count.unit) == (5, 5, "files")

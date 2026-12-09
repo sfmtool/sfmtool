@@ -28,8 +28,9 @@ pub struct MipmapCheckReport {
     /// each with the first file found so and why, naming the file by its name
     /// alone.
     pub stale: Vec<(PathBuf, String)>,
-    /// Photographs in core, which have no mipmap: in a workspace without
-    /// `mipmap_options`, outside every workspace, or not over the threshold.
+    /// Photographs in core, which have no mipmap: outside every workspace,
+    /// or with no side over
+    /// [`OUT_OF_CORE_LONG_SIDE`](super::OUT_OF_CORE_LONG_SIDE).
     pub in_core: Vec<PathBuf>,
     /// Photographs that could not be read, or whose workspace file is
     /// invalid, with why.

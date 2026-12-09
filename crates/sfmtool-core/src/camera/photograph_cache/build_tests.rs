@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! An out-of-core photograph's mipmap made in its slot by `get` and
-//! `get_many`: 300 x 200 synthetic photographs in a temporary workspace whose
-//! `mipmap_options` sets a threshold of 64, read with tiles of 32, so each is
-//! out of core with levels 1 to 4 stored, as in `mipmap_tests.rs`.
+//! `get_many`: 1600 x 200 synthetic photographs, over the 1536 px threshold,
+//! in a temporary workspace, read with tiles of 128, so each is out of core
+//! with levels 1 to 4 stored, as in `mipmap_tests.rs`.
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -18,7 +18,7 @@ use crate::progress::{Event, Level, Progress};
 
 use super::mipmap_tests::{
     build, cache_of, files_levels, level_file, out_of_core_layout, read_level, readable_jpeg,
-    restartless_jpeg, same_tile, tiles_of, Workspace, TILE,
+    restartless_jpeg, same_tile, tiles_of, Workspace, HEIGHT, TILE, WIDTH,
 };
 
 use super::tests::{assert_within_the_build_budget, cache_watching_its_builds, on_a_thread, HANG};
@@ -102,13 +102,13 @@ fn a_get_makes_a_missing_or_stale_mipmap_and_reads_it() {
     // The synthetic photograph and its negative, so a remade mipmap holds
     // other pixels.
     let negative = {
-        let image = synthetic_rgb(300, 200);
+        let image = synthetic_rgb(WIDTH, HEIGHT);
         let data = image.data().iter().map(|v| 255 - v).collect();
-        ImageU8::new(300, 200, 3, data).unwrap()
+        ImageU8::new(WIDTH, HEIGHT, 3, data).unwrap()
     };
     let readable = JpegOptions {
         sampling: jpeg_encoder::SamplingFactor::F_2_2,
-        restart_interval: 19,
+        restart_interval: 25,
         ..JpegOptions::default()
     };
     for (name, jpeg, stored) in [
@@ -121,7 +121,7 @@ fn a_get_makes_a_missing_or_stale_mipmap_and_reads_it() {
     ] {
         for budget in [GIB, 0] {
             let ws = Workspace::new();
-            let path = ws.photograph(name, &encode_jpeg(&synthetic_rgb(300, 200), jpeg));
+            let path = ws.photograph(name, &encode_jpeg(&synthetic_rgb(WIDTH, HEIGHT), jpeg));
             let cache = cache_of(budget);
             let changed = |e: Option<TileError>| {
                 assert_eq!(e, Some(TileError::Changed { path: path.clone() }))
@@ -257,7 +257,7 @@ fn two_threads_asking_for_one_path_make_one_mipmap() {
         on_a_thread(move || cache.get(&path, &Progress::none()))
     };
     let first = get();
-    let build_bytes = whole_decode_bytes(300, 200);
+    let build_bytes = whole_decode_bytes(WIDTH, HEIGHT);
     assert_eq!(held.expect(SlotEvent::DecodeStarted), build_bytes);
     let second = get();
     assert_eq!(held.expect(SlotEvent::WaitStarted), build_bytes);
@@ -442,7 +442,7 @@ fn builds_behind_a_blocked_mipmap_directory_stay_within_the_budget() {
     let key = TileKey {
         level: 1,
         col: 1,
-        row: 1,
+        row: 0,
     };
     let in_core = cut_image(ImageU8::read_rgb(&paths[0]).unwrap(), TILE).tiles;
     let Ok(TryDecode::Decoded(tiles)) =
@@ -701,9 +701,9 @@ fn a_file_no_build_mends_makes_the_photograph_unreadable() {
 }
 
 /// The side of the photographs the `get_many` tests make many mipmaps of:
-/// over the threshold of 64, so each is out of core, and small, so each
-/// build is quick.
-const MANY_SIZE: (u32, u32) = (96, 64);
+/// a side over the 1536 px threshold, so each is out of core, and a strip 16
+/// px high, so each build is quick.
+const MANY_SIZE: (u32, u32) = (1600, 16);
 
 /// `n` out-of-core photographs of [`MANY_SIZE`] in `ws`, none with a mipmap.
 fn many_out_of_core(ws: &Workspace, n: usize) -> Vec<PathBuf> {
@@ -860,7 +860,7 @@ fn get_many_waits_on_a_build_another_caller_is_making() {
         let (cache, path) = (Arc::clone(&held.cache), path.clone());
         on_a_thread(move || cache.get(&path, &Progress::none()))
     };
-    let build_bytes = whole_decode_bytes(300, 200);
+    let build_bytes = whole_decode_bytes(WIDTH, HEIGHT);
     assert_eq!(held.expect(SlotEvent::DecodeStarted), build_bytes);
     let many = {
         let (cache, path) = (Arc::clone(&held.cache), path.clone());
@@ -1002,9 +1002,9 @@ fn a_build_publishes_the_coarsest_level_before_it_ends() {
 /// mipmap is current, an in-core photograph and a missing file makes the one
 /// mipmap, reports each path in its list, and decodes nothing whole: the
 /// in-core photograph is not decoded, as `get_many` would decode it. A
-/// second call finds both mipmaps current. In a workspace without
-/// `mipmap_options` every photograph is in core and no mipmap directory is
-/// made. With a budget and with one of 0.
+/// second call finds both mipmaps current. A photograph over the threshold in
+/// no workspace is in core, and no mipmap directory is made. With a budget
+/// and with one of 0.
 #[test]
 fn build_mipmaps_makes_the_missing_mipmaps_and_decodes_no_photograph_in_core() {
     for budget in [GIB, 0] {
@@ -1045,8 +1045,8 @@ fn build_mipmaps_makes_the_missing_mipmaps_and_decodes_no_photograph_in_core() {
         assert_eq!(cache.stats().mipmaps_made, 1);
     }
 
+    // A photograph over the threshold in no workspace is in core.
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join(WORKSPACE_FILE_NAME), r#"{"version": 2}"#).unwrap();
     let big = dir.path().join("big.jpg");
     std::fs::write(&big, readable_jpeg()).unwrap();
     let cache = cache_of(GIB);

@@ -92,14 +92,14 @@ input track reshaped (expanded by vetting, trimmed by drops), not copied through
   of the run reads that one set. It reads them as the viewer reads them: the
   set holds no pixel, and the cache keeps the photographs' tiles under its
   budget, decoding an in-core photograph again for a tile it has evicted. A
-  photograph out of core, in a workspace whose `.sfm-workspace.json` has
-  `mipmap_options`, is read from its mipmap, which is made first when it is
+  photograph out of core, one in a workspace with a side over 1536 px, is
+  read from its mipmap, which is made first when it is
   missing or stale ([mipmaps.md](../../core/camera/mipmaps.md)). In core the
   pixels are those of `sfmtool.fileio.read_image_rgb`, so the command writes
   the file it wrote when it decoded every photograph whole, byte for byte.
   After the pipeline it prints the cache's whole decodes, mipmaps made and
   budget, and, when it decoded the in-core photographs more times than there
-  are of them, the line saying how to read them out of core, both as
+  are of them, the line saying so, both as
   [`sfm cluster-patches`](../image-feature/cluster-patches-command.md#process)
   prints them (`Photographs: 17 whole decodes, 0 mipmaps made, cache budget
   15.9 GiB`).

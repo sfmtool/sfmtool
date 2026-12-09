@@ -246,12 +246,11 @@ def test_sift_workspace_detection_from_subdirectory(tmp_path):
     assert str(workspace_dir) in result.output
 
 
-def _mipmap_workspace(root: Path, with_mipmap_options: bool) -> tuple[Path, Path]:
-    """An `sfmtool` workspace at `root` with a 300 x 200 noise photograph and
-    a 60 x 40 one in `images/`, its `.sfm-workspace.json` given
-    `mipmap_options` with a threshold of 64 px when `with_mipmap_options`, so
-    the first is out of core and the second in core, and with no
-    `mipmap_options` otherwise, in place of the object `sfm ws init` writes."""
+def _mipmap_workspace(root: Path, mipmap_options: dict | None) -> tuple[Path, Path]:
+    """An `sfmtool` workspace at `root` with a 1600 x 100 noise photograph,
+    out of core, and a 1536 x 100 one, in core, in `images/`, its
+    `.sfm-workspace.json` given `mipmap_options` in place of the object
+    `sfm ws init` writes, or none."""
     result = CliRunner().invoke(
         main, ["ws", "init", "--feature-tool", "sfmtool", str(root)]
     )
@@ -259,58 +258,67 @@ def _mipmap_workspace(root: Path, with_mipmap_options: bool) -> tuple[Path, Path
     config_file = root / ".sfm-workspace.json"
     config = json.loads(config_file.read_text())
     del config["mipmap_options"]
-    if with_mipmap_options:
-        config["mipmap_options"] = {
-            "out_of_core_long_side": 64,
-            "jpeg_quality": 95,
-            "full_resolution_jpeg_quality": 95,
-        }
+    if mipmap_options is not None:
+        config["mipmap_options"] = mipmap_options
     config_file.write_text(json.dumps(config))
     images = root / "images"
     images.mkdir()
     rng = np.random.default_rng(7)
-    for name, (width, height) in (("big.png", (300, 200)), ("small.png", (60, 40))):
+    for name, (width, height) in (("big.png", (1600, 100)), ("small.png", (1536, 100))):
         pixels = rng.integers(0, 256, (height, width, 3), dtype=np.uint8)
         cv2.imwrite(str(images / name), cv2.GaussianBlur(pixels, (5, 5), 1.5))
     return images / "big.png", images / "small.png"
 
 
 def test_sift_extract_makes_the_mipmaps_of_out_of_core_photographs(tmp_path):
-    """`sfm sift --extract` in a workspace with `mipmap_options` writes the
-    mip level files of the out-of-core photograph and none for the in-core
-    one, and counts them; in a workspace without the object it writes no
-    mipmap directory and says nothing of mipmaps. The `.sift` files are the
-    same bytes in both."""
+    """`sfm sift --extract` writes the mip level files of the photograph over
+    1536 px and none for the one at it, and counts them, at the default
+    qualities in a workspace without `mipmap_options` and at the object's in
+    one whose object also holds the retired threshold. The `.sift` files are
+    the same bytes in both."""
     sift_bytes = {}
-    for with_options in (True, False):
-        root = tmp_path / ("with" if with_options else "without")
-        big, small = _mipmap_workspace(root, with_options)
+    for name, options, level_quality, full_quality in (
+        ("without", None, 95, 95),
+        (
+            "with",
+            {
+                "out_of_core_long_side": 4096,
+                "jpeg_quality": 80,
+                "full_resolution_jpeg_quality": 90,
+            },
+            80,
+            90,
+        ),
+    ):
+        root = tmp_path / name
+        big, small = _mipmap_workspace(root, options)
         result = CliRunner().invoke(main, ["sift", "--extract", str(root / "images")])
         assert result.exit_code == 0, result.output
         prefix = json.loads((root / ".sfm-workspace.json").read_text())[
             "feature_prefix_dir"
         ]
-        sift_bytes[with_options] = [
+        sift_bytes[name] = [
             (big.parent / prefix / (p.name + ".sift")).read_bytes()
             for p in (big, small)
         ]
         mipmaps = root / ".sfm-mipmaps" / "images"
-        if with_options:
-            assert "New mipmaps: 1 / 1 out-of-core image(s)" in result.output
-            assert sorted(p.name for p in mipmaps.iterdir()) == [
-                f"big.png-mip{level}-q95.jpg" for level in (0, 1)
-            ]
-        else:
-            assert "mipmap" not in result.output.lower()
-            assert not (root / ".sfm-mipmaps").exists()
-    assert sift_bytes[True] == sift_bytes[False]
+        assert "New mipmaps: 1 / 1 out-of-core image(s)" in result.output
+        assert sorted(p.name for p in mipmaps.iterdir()) == [
+            f"big.png-mip0-q{full_quality}.jpg",
+            f"big.png-mip1-q{level_quality}.jpg",
+            f"big.png-mip2-q{level_quality}.jpg",
+        ]
+    assert sift_bytes["with"] == sift_bytes["without"]
 
 
 def test_sift_extract_warns_of_each_mipmap_an_invalid_object_stops(tmp_path):
     """An invalid `mipmap_options` makes no mipmap: `sfm sift --extract`
     warns of each photograph, naming the key at fault, and still writes every
     `.sift` file."""
-    big, small = _mipmap_workspace(tmp_path, with_mipmap_options=True)
+    big, small = _mipmap_workspace(
+        tmp_path,
+        {"jpeg_quality": 95, "full_resolution_jpeg_quality": 95},
+    )
     config_file = tmp_path / ".sfm-workspace.json"
     config = json.loads(config_file.read_text())
     config["mipmap_options"]["jpeg_quality"] = 0

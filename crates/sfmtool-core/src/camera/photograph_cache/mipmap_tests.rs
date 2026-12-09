@@ -1,10 +1,10 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! An out-of-core photograph read from its mip level files: 300 x 200
-//! synthetic photographs in a temporary workspace whose `mipmap_options`
-//! sets a threshold of 64, read with tiles of 32, so each is out of core with
-//! levels 1 to 4 stored, and its mipmap made with `build_mipmaps`.
+//! An out-of-core photograph read from its mip level files: 1600 x 200
+//! synthetic photographs, over the 1536 px threshold, in a temporary
+//! workspace, read with tiles of 128, so each is out of core with levels 1 to
+//! 4 stored, and its mipmap made with `build_mipmaps`.
 
 use std::time::Duration;
 
@@ -22,11 +22,15 @@ use crate::progress::Progress;
 use super::tests::every_key;
 use super::*;
 
-pub(super) const TILE: u32 = 32;
+pub(super) const TILE: u32 = 128;
+
+/// The width and height of the test photographs: a strip whose long side is
+/// over the 1536 px threshold, so it is out of core, and cheap to make.
+pub(super) const WIDTH: u32 = 1600;
+pub(super) const HEIGHT: u32 = 200;
 
 pub(super) fn options() -> MipmapOptions {
     MipmapOptions {
-        out_of_core_long_side: 64,
         jpeg_quality: 95,
         full_resolution_jpeg_quality: 95,
     }
@@ -44,9 +48,9 @@ impl Workspace {
         std::fs::write(
             dir.path().join(WORKSPACE_FILE_NAME),
             format!(
-                r#"{{"version": 2, "mipmap_options": {{"out_of_core_long_side": {},
+                r#"{{"version": 2, "mipmap_options": {{
                 "jpeg_quality": {}, "full_resolution_jpeg_quality": {}}}}}"#,
-                o.out_of_core_long_side, o.jpeg_quality, o.full_resolution_jpeg_quality
+                o.jpeg_quality, o.full_resolution_jpeg_quality
             ),
         )
         .unwrap();
@@ -122,13 +126,14 @@ fn rebuild_with_another_record(photograph: &Path) {
     set(time);
 }
 
-/// A region-readable JPEG: 4:2:0 with an interval of the 19 MCUs of a row.
+/// A region-readable JPEG: 4:2:0 with an interval of 25 MCUs, 400 px, a
+/// quarter of a row.
 pub(super) fn readable_jpeg() -> Vec<u8> {
     encode_jpeg(
-        &synthetic_rgb(300, 200),
+        &synthetic_rgb(WIDTH, HEIGHT),
         JpegOptions {
             sampling: SamplingFactor::F_2_2,
-            restart_interval: 19,
+            restart_interval: 25,
             ..JpegOptions::default()
         },
     )
@@ -136,7 +141,7 @@ pub(super) fn readable_jpeg() -> Vec<u8> {
 
 /// A JPEG with no restart markers, which gets a `-mip0`.
 pub(super) fn restartless_jpeg() -> Vec<u8> {
-    encode_jpeg(&synthetic_rgb(300, 200), JpegOptions::default())
+    encode_jpeg(&synthetic_rgb(WIDTH, HEIGHT), JpegOptions::default())
 }
 
 pub(super) fn cache_of(budget_bytes: u64) -> PhotographCache {
@@ -149,7 +154,7 @@ pub(super) fn cache_of(budget_bytes: u64) -> PhotographCache {
 
 /// The out-of-core layout of the test photographs.
 pub(super) fn out_of_core_layout() -> PyramidLayout {
-    PyramidLayout::for_size(300, 200, Some(&options()), TILE).unwrap()
+    PyramidLayout::for_size(WIDTH, HEIGHT, Some(&options()), TILE).unwrap()
 }
 
 /// The path of `photograph`'s mip level file of `level`.
@@ -239,7 +244,7 @@ fn a_current_mipmap_is_read_from_its_files() {
         let levels = files_levels(&path);
         let layout = out_of_core_layout();
         let expected = tiles_of(&layout, &levels);
-        assert_eq!(expected.len(), 102, "every tile of the 8 levels");
+        assert_eq!(expected.len(), 43, "every tile of the 8 levels");
         // The in-core pixels of level 1 are not the file's, so the test
         // tells the two apart.
         let in_core = ImageU8::read_rgb(&path).unwrap().downsample_2x();
@@ -268,7 +273,7 @@ fn a_current_mipmap_is_read_from_its_files() {
             let stats = cache.stats();
             assert_eq!(stats.decodes, 0, "{name}: nothing decoded whole");
             if budget > 0 {
-                assert_eq!(stats.tiles, 102);
+                assert_eq!(stats.tiles, 43);
                 // Levels 0 to K, the original standing for level 0 when it
                 // is region-readable, its `-mip0` otherwise.
                 assert_eq!(stats.files, 5, "{name}");
@@ -279,8 +284,8 @@ fn a_current_mipmap_is_read_from_its_files() {
     }
 }
 
-/// The coarse tiles of a photograph whose level `K` is over 128 px wide, read
-/// with tiles of 256, equal those cut from the whole decode of level `K`'s
+/// The coarse tiles of a 2400 x 200 photograph, whose level `K` is over 128
+/// px wide, read with tiles of 256, equal those cut from the whole decode of level `K`'s
 /// file and the levels box-filtered from it, and every frame decoded for
 /// them is at most 128 px wide, so the decoder starts no thread of its own.
 #[test]
@@ -288,7 +293,7 @@ fn the_coarse_tiles_decode_on_the_calling_thread_to_the_whole_decode_s_pixels() 
     let ws = Workspace::new();
     let path = ws.photograph(
         "a.jpg",
-        &encode_jpeg(&synthetic_rgb(600, 400), JpegOptions::default()),
+        &encode_jpeg(&synthetic_rgb(2400, 200), JpegOptions::default()),
     );
     let tile_size = 256;
     build_mipmaps(
@@ -300,9 +305,9 @@ fn the_coarse_tiles_decode_on_the_calling_thread_to_the_whole_decode_s_pixels() 
         &mut |_| {},
     )
     .unwrap();
-    let layout = PyramidLayout::for_size(600, 400, Some(&options()), tile_size).unwrap();
+    let layout = PyramidLayout::for_size(2400, 200, Some(&options()), tile_size).unwrap();
     let k = layout.stored_levels();
-    assert_eq!(layout.level_size(k), (150, 100));
+    assert_eq!(layout.level_size(k), (150, 12));
     let relative = mipmap_location(&path).unwrap().relative().to_string();
     let expected = ExpectedMipLevel::new(&layout, &relative, k).unwrap();
     let file = MipLevelFile::open(&level_file(&path, k), &expected).unwrap();
@@ -502,7 +507,7 @@ fn request_layout_answers_building_until_the_mipmap_is_made() {
         };
         assert!(out.is_out_of_core(), "{budget}");
         assert!(!matches!(cache.peek_tile(&path, key), PeekedTile::Building));
-        let in_core = cache.layout_for(300, 200);
+        let in_core = cache.layout_for(WIDTH, HEIGHT);
         assert_eq!(in_core.levels(), out.levels());
         for level in 0..out.levels() {
             assert_eq!(in_core.level_size(level), out.level_size(level));

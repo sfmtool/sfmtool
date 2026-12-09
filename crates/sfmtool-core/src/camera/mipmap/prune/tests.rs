@@ -1,9 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `prune_mipmaps` on 300 x 200 synthetic photographs in temporary
-//! workspaces whose `mipmap_options` sets a threshold of 64, with tiles of
-//! 32, so each photograph stores levels 1 to 4, and a PNG also `-mip0`.
+//! `prune_mipmaps` on 1600 x 200 synthetic photographs, over the 1536 px
+//! threshold, in temporary workspaces, with tiles of 128, so each photograph
+//! stores levels 1 to 4, and a PNG also `-mip0`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ use crate::camera::mipmap::test_support::{
     TestWorkspace,
 };
 
-const TILE: u32 = 32;
+const TILE: u32 = 128;
 
 fn options(dry_run: bool) -> PruneMipmapsOptions {
     PruneMipmapsOptions {
@@ -51,15 +51,16 @@ fn files(dir: &Path) -> BTreeSet<PathBuf> {
 }
 
 fn png() -> Vec<u8> {
-    encode_png(&synthetic_rgb(300, 200))
+    encode_png(&synthetic_rgb(1600, 200))
 }
 
-/// A region-readable JPEG, whose mipmap has no `-mip0`.
+/// A region-readable JPEG, whose mipmap has no `-mip0`: 4:2:0 with an
+/// interval of 50 of the 100 MCUs of a row.
 fn readable_jpeg() -> Vec<u8> {
     encode_jpeg(
-        &synthetic_rgb(300, 200),
+        &synthetic_rgb(1600, 200),
         JpegOptions {
-            restart_interval: 19,
+            restart_interval: 50,
             ..JpegOptions::default()
         },
     )
@@ -98,7 +99,7 @@ fn scene() -> Scene {
     std::fs::remove_file(&gone).unwrap();
     std::fs::write(
         &changed,
-        encode_jpeg(&synthetic_rgb(300, 200), JpegOptions::default()),
+        encode_jpeg(&synthetic_rgb(1600, 200), JpegOptions::default()),
     )
     .unwrap();
     // A build that stopped before the coarsest file: the finer files are
@@ -243,11 +244,11 @@ fn a_dry_run_reports_the_orphans_and_deletes_nothing() {
     assert_eq!(files(&root), before);
 }
 
-/// In a workspace whose file has no `mipmap_options` every mip level file is
-/// an orphan, and the other files stay.
+/// A workspace whose file has no `mipmap_options` keeps the files of quality
+/// 95: those made at another quality are orphans, and the other files stay.
 #[test]
-fn a_workspace_without_the_object_loses_every_mip_level_file() {
-    let ws = TestWorkspace::new(Some(95));
+fn a_workspace_without_the_object_keeps_only_quality_95() {
+    let ws = TestWorkspace::new(Some(90));
     let photograph = ws.write("images/a.png", &png());
     make_mipmap(&photograph, TILE);
     let notes = ws.write(".sfm-mipmaps/notes.txt", b"notes");
@@ -257,10 +258,19 @@ fn a_workspace_without_the_object_loses_every_mip_level_file() {
     let report = prune(&[root.as_path()], false);
 
     assert_eq!(report.orphans.len(), 5);
-    assert!(report
-        .orphans
-        .iter()
-        .all(|(_, why)| why == "the workspace's file has no mipmap_options"));
+    for (path, why) in &report.orphans {
+        let key = if path.to_string_lossy().contains("-mip0-") {
+            "full_resolution_jpeg_quality"
+        } else {
+            "jpeg_quality"
+        };
+        assert_eq!(
+            why,
+            &format!("its quality 90 is not the workspace's {key}, 95"),
+            "{}",
+            path.display()
+        );
+    }
     assert_eq!(
         files(&root.join(MIPMAP_DIR_NAME)),
         [ws.mipmap("CACHEDIR.TAG"), notes].into()
@@ -287,7 +297,9 @@ fn a_cancelled_prune_answers_cancelled_and_deletes_nothing() {
 /// not, only that photograph's files.
 #[test]
 fn a_prune_searches_only_the_mirror_of_its_paths() {
-    let ws = TestWorkspace::new(Some(95));
+    // Made at quality 90, whose files are orphans once the workspace reads
+    // 95.
+    let ws = TestWorkspace::new(Some(90));
     let mut by_photograph = Vec::new();
     for relative in ["a/one.png", "a/sub/two.png", "b/three.png", "b/four.png"] {
         let photograph = ws.write(relative, &png());
@@ -416,8 +428,8 @@ fn link_dir(target: &Path, link: &Path) {
 }
 
 /// A link inside the mipmap directory, or a mipmap directory that is one,
-/// is neither entered nor deleted, so the files it leads to stay, even in a
-/// workspace without the object, where every mip level file is an orphan.
+/// is neither entered nor deleted, so the files it leads to stay, though
+/// each, named for a photograph that does not exist, would be an orphan.
 #[test]
 fn links_are_neither_entered_nor_deleted() {
     let ws = TestWorkspace::new(None);

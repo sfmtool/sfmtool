@@ -203,15 +203,14 @@ reconstruction's photographs are all read once, with
 strips; an `embedded_patches` one reads only the photographs its listed points
 are seen in, each when a strip first renders a view of it, with
 `ImagePyramidSet.read([path], cache=…)`. A strip samples a photograph with
-`OrientedPatch.render_view_tile(…, set, image_index=…)`. A photograph out of core, in a
-workspace whose `.sfm-workspace.json` has `mipmap_options`, is read from its
-mipmap, made first when it is missing or stale
-([mipmaps.md](../../core/camera/mipmaps.md)). In core the pixels are those of
+`OrientedPatch.render_view_tile(…, set, image_index=…)`. A photograph out of core, one
+in a workspace with a side over 1536 px, is read from its mipmap, made first
+when it is missing or stale ([mipmaps.md](../../core/camera/mipmaps.md)). In core the pixels are those of
 `sfmtool.fileio.read_image_rgb`, so the montage is the one rendered from whole
 decoded arrays, byte for byte. Once the strips are rendered the command prints
 the cache's whole decodes, mipmaps made and budget, and, when it decoded the
-in-core photographs more times than there are of them, the line saying how to
-read them out of core, both as
+in-core photographs more times than there are of them, the line saying so,
+both as
 [`sfm cluster-patches`](../image-feature/cluster-patches-command.md#process)
 prints them, after `--strips: ` (`--strips: Photographs: 17 whole decodes, 0
 mipmaps made, cache budget 15.9 GiB`).
@@ -518,7 +517,7 @@ sfm inspect --strips sfmr/solve_001.sfmr 0-9 pt3d_220747a8_96414 -o strips.png
   — the photographs read through the run's cache: every one for a
   `sift_files` reconstruction and only those its listed points are seen in
   for an `embedded_patches` one, each montage in core the one whole decoded
-  arrays render, byte for byte, and with `mipmap_options` every mipmap made
-  and no photograph decoded whole; and the same for `compare --strips`, both
-  reconstructions reading through the one cache, and the recommendation
-  naming both workspace files when they are in two workspaces.
+  arrays render, byte for byte; and the same for `compare --strips`, both
+  reconstructions reading through the one cache, and the line counting the
+  whole decodes of both workspaces' photographs when they are in two
+  workspaces.

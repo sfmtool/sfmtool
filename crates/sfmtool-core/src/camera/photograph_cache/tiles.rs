@@ -519,10 +519,10 @@ impl PhotographCache {
     /// ([`display_thumbnail_row`](crate::reconstruction::thumbnail::display_thumbnail_row)).
     ///
     /// `Ok(None)`, reading no more than the workspace file and the header,
-    /// for a photograph the caller reads otherwise: one in a workspace whose
-    /// file has no `mipmap_options` (no header is read then), in core under
-    /// them, too thin to have a level 1, whose header cannot be read, or
-    /// that its workspace file or its size refuses.
+    /// for a photograph the caller reads otherwise: one outside every
+    /// workspace (no header is read then), in core, too thin to have a level
+    /// 1, whose header cannot be read, or that its workspace file or its size
+    /// refuses.
     ///
     /// When `make`, a mipmap whose files are missing or stale is made first,
     /// as a [`Self::get_many`] member makes it, passing on only the build's

@@ -417,28 +417,34 @@ class TestUndistortWorkspace:
         # The workspace loads under the version 2 rules.
         assert load_workspace_config(output_dir) == config
 
-    def test_the_output_keeps_the_source_s_mipmap_options_or_has_none(
+    def test_the_output_keeps_the_source_s_qualities_or_the_default_ones(
         self, seoul_bull_workspace, tmp_path
     ):
-        """The output workspace's file has the source's `mipmap_options`,
-        unchanged and after `feature_prefix_dir`, and none when the source's
-        file has none. One image is undistorted each time."""
+        """The output workspace's file has `mipmap_options` after
+        `feature_prefix_dir`, with the source's two qualities and not the
+        retired threshold the source's file holds, and the default qualities
+        when the source's file has no `mipmap_options`. One image is
+        undistorted each time."""
+        from sfmtool.workspace import new_workspace_mipmap_options
+
         sfmr_path = seoul_bull_workspace
         config_path = sfmr_path.parent / ".sfm-workspace.json"
         config = json.loads(config_path.read_text())
         # Values unlike those of a new workspace, which the fixture has.
-        options = {
+        config["mipmap_options"] = {
             "out_of_core_long_side": 2048,
             "jpeg_quality": 90,
             "full_resolution_jpeg_quality": 98,
         }
-        config["mipmap_options"] = options
         config_path.write_text(json.dumps(config))
         _, output_dir, _, _ = _run_undistort(sfmr_path, tmp_path / "with", images=[0])
         out_config = json.loads((output_dir / ".sfm-workspace.json").read_text())
         assert list(out_config.items())[-2:] == [
             ("feature_prefix_dir", out_config["feature_prefix_dir"]),
-            ("mipmap_options", options),
+            (
+                "mipmap_options",
+                {"jpeg_quality": 90, "full_resolution_jpeg_quality": 98},
+            ),
         ]
 
         del config["mipmap_options"]
@@ -447,7 +453,10 @@ class TestUndistortWorkspace:
             sfmr_path, tmp_path / "without", images=[0]
         )
         out_config = json.loads((output_dir / ".sfm-workspace.json").read_text())
-        assert "mipmap_options" not in out_config
+        assert list(out_config.items())[-1] == (
+            "mipmap_options",
+            new_workspace_mipmap_options(),
+        )
 
     def test_reads_the_features_the_reconstruction_was_built_from(
         self, seoul_bull_workspace, tmp_path

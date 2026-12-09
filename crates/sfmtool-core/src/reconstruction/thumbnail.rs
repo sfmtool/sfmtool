@@ -355,8 +355,9 @@ pub fn display_thumbnail_row(
 ///
 /// An in-core photograph is decoded whole, outside `photographs`, and resized
 /// by [`thumbnail_from_rgb`], so its row is the one a `.sift` extractor makes
-/// from it. An out-of-core photograph (one its workspace's `mipmap_options`
-/// put out of core) is resized from level `K`, read from its coarsest mip
+/// from it. An out-of-core photograph (one in a workspace with a side over
+/// [`OUT_OF_CORE_LONG_SIDE`](crate::camera::mipmap::OUT_OF_CORE_LONG_SIDE))
+/// is resized from level `K`, read from its coarsest mip
 /// level file through `photographs`, which turns a decode of the whole
 /// photograph into one of a file at most a photograph tile on a side; its row
 /// differs slightly from one made from level 0, and is for display only. When
@@ -594,13 +595,14 @@ mod tests {
         assert!(verified_sift_thumbnail(&embedded, 0).is_none());
     }
 
-    /// A reconstruction of two images in a temporary workspace, each a
-    /// 300 x 200 synthetic PNG, `images/0.png` and `images/1.png`, with no
-    /// `.sift`. When `mipmaps`, the workspace's `mipmap_options` put a
-    /// photograph with a side over 64 px out of core, so with tiles of 512
-    /// each stores level 1, 150 x 100, as its coarsest.
+    /// A reconstruction of two images in a temporary workspace whose file
+    /// has no `mipmap_options`, each a `width` x 200 synthetic PNG,
+    /// `images/0.png` and `images/1.png`, with no `.sift`. With a `width` over
+    /// 1536 px each is out of core, and with tiles of 512 one of 1537 to 2048
+    /// px stores level 2 as its coarsest; with one of at most 1536 px each is
+    /// in core.
     fn two_photographs(
-        mipmaps: bool,
+        width: u32,
     ) -> (
         tempfile::TempDir,
         SfmrReconstruction,
@@ -608,15 +610,9 @@ mod tests {
     ) {
         use crate::camera::mipmap::test_support::{encode_png, synthetic_rgb};
         let dir = tempfile::tempdir().unwrap();
-        let object = if mipmaps {
-            r#", "mipmap_options": {"out_of_core_long_side": 64, "jpeg_quality": 95,
-            "full_resolution_jpeg_quality": 95}"#
-        } else {
-            ""
-        };
         std::fs::write(
             dir.path().join(crate::workspace::WORKSPACE_FILE_NAME),
-            format!(r#"{{"version": 2{object}}}"#),
+            r#"{"version": 2}"#,
         )
         .unwrap();
         std::fs::create_dir_all(dir.path().join("images")).unwrap();
@@ -627,7 +623,7 @@ mod tests {
             .map(|i| {
                 let name = format!("images/{i}.png");
                 let path = dir.path().join(&name);
-                std::fs::write(&path, encode_png(&synthetic_rgb(300, 200 + i))).unwrap();
+                std::fs::write(&path, encode_png(&synthetic_rgb(width, 200 + i))).unwrap();
                 recon.image_set.images[i as usize].name = name;
                 path
             })
@@ -646,7 +642,7 @@ mod tests {
     }
 
     /// The thumbnail row of the photograph at `path`'s coarsest mip level
-    /// file, level 1, decoded from the file on disk.
+    /// file, level 2, decoded from the file on disk.
     fn coarsest_file_row(path: &std::path::Path) -> Vec<u8> {
         use crate::camera::mipmap::{
             mipmap_location, ExpectedMipLevel, MipLevelFile, MipmapSource, PyramidLayout,
@@ -654,17 +650,15 @@ mod tests {
         let location = mipmap_location(path).unwrap();
         let source = MipmapSource::read(path, &location).unwrap();
         let (w, h) = source.size();
-        let options = crate::workspace::read_mipmap_options(location.root())
-            .unwrap()
-            .unwrap();
+        let options = crate::workspace::read_mipmap_options(location.root()).unwrap();
         let layout =
             PyramidLayout::for_size(w, h, Some(&options), crate::camera::PHOTOGRAPH_TILE_SIZE)
                 .unwrap();
-        assert_eq!(layout.stored_levels(), 1);
-        let expected = ExpectedMipLevel::new(&layout, source.relative(), 1).unwrap();
-        let file = MipLevelFile::open(&location.level_path(1, 95), &expected).unwrap();
+        assert_eq!(layout.stored_levels(), 2);
+        let expected = ExpectedMipLevel::new(&layout, source.relative(), 2).unwrap();
+        let file = MipLevelFile::open(&location.level_path(2, 95), &expected).unwrap();
         let level = file.decode().unwrap();
-        assert_eq!((level.width(), level.height()), (150, 100));
+        assert_eq!((level.width(), level.height()), (w / 4, h / 4));
         thumbnail_from_rgb(
             level.data(),
             level.width() as usize,
@@ -676,10 +670,8 @@ mod tests {
     fn an_out_of_core_photographs_row_is_made_from_its_coarsest_mip_level_file() {
         use crate::camera::mipmap::{build_mipmaps, mipmap_location};
         use crate::camera::{PhotographCache, PhotographCacheOptions};
-        let (_dir, recon, paths) = two_photographs(true);
-        let options = crate::workspace::read_mipmap_options(&recon.workspace_dir)
-            .unwrap()
-            .unwrap();
+        let (_dir, recon, paths) = two_photographs(1600);
+        let options = crate::workspace::read_mipmap_options(&recon.workspace_dir).unwrap();
         // Photograph 0's mipmap is current; photograph 1 has none.
         build_mipmaps(
             &paths[0],
@@ -691,6 +683,7 @@ mod tests {
         )
         .unwrap();
         let level_1_of = |path: &std::path::Path| mipmap_location(path).unwrap().level_path(1, 95);
+        assert_eq!(options, crate::workspace::NEW_WORKSPACE_MIPMAP_OPTIONS);
         let cache = PhotographCache::new(PhotographCacheOptions::default());
         let row = |index, not_current| {
             display_thumbnail_row(&recon, index, &cache, not_current, &Progress::none())
@@ -741,10 +734,10 @@ mod tests {
     }
 
     #[test]
-    fn a_photograph_in_a_workspace_without_mipmap_options_is_decoded_whole_outside_the_cache() {
+    fn an_in_core_photograph_is_decoded_whole_outside_the_cache() {
         use crate::camera::mipmap::MIPMAP_DIR_NAME;
         use crate::camera::{PhotographCache, PhotographCacheOptions};
-        let (dir, recon, paths) = two_photographs(false);
+        let (dir, recon, paths) = two_photographs(1536);
         let cache = PhotographCache::new(PhotographCacheOptions::default());
         let (pixels, source) =
             display_thumbnail_row(&recon, 0, &cache, NotCurrentMipmap::Make, &Progress::none())
@@ -759,7 +752,7 @@ mod tests {
     #[test]
     fn a_cancelled_build_of_a_thumbnails_mipmap_is_cancelled() {
         use crate::camera::{PhotographCache, PhotographCacheOptions};
-        let (_dir, recon, _paths) = two_photographs(true);
+        let (_dir, recon, _paths) = two_photographs(1600);
         let cache = PhotographCache::new(PhotographCacheOptions::default());
         let stop = std::sync::atomic::AtomicBool::new(true);
         let progress = Progress::none().cancelled_by(&stop);

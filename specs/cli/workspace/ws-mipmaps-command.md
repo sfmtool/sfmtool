@@ -1,11 +1,11 @@
 # `sfm ws mipmaps` Command
 
 `sfm ws mipmaps` prepares, checks and cleans the mipmaps of a workspace's
-large photographs. In a workspace whose `.sfm-workspace.json` has
-`mipmap_options`, a photograph with a side over its `out_of_core_long_side` is
+large photographs. A photograph in a workspace with a side over 1536 px is
 **out of core**: its reduced levels, and its full-resolution copy when the
 original cannot be read a rectangle at a time, are JPEG **mip level files**
-under the workspace's **mipmap directory**, `.sfm-mipmaps/`
+under the workspace's **mipmap directory**, `.sfm-mipmaps/`, encoded at the
+JPEG qualities of the workspace's `mipmap_options`
 ([mipmaps.md](../../core/camera/mipmaps.md)). `sfm sift --extract`, the
 viewer and every reader of the photograph cache make the mipmaps they need;
 this command makes them for the photographs under its paths at once, which is
@@ -14,18 +14,18 @@ whose reconstruction is not open in the viewer. With `--check` it reports
 which mipmaps are missing or stale and which files are orphans, writing
 nothing; with `--prune` it deletes the orphan files.
 
-`sfm ws init` writes `mipmap_options` into every new workspace
-([ws-init-command.md](ws-init-command.md#persisted-settings)). With
-`--enable` the command adds the object to an existing workspace that has none,
-such as one made before `sfm ws init` wrote it
-([Turning the tier on](#turning-the-tier-on)).
+Every workspace has mipmaps. `sfm ws init` writes `mipmap_options` into every
+new workspace ([ws-init-command.md](ws-init-command.md#persisted-settings)),
+and a workspace whose file has none, such as one made before `sfm ws init`
+wrote it, uses the same qualities, 95 and 95
+([mipmaps.md § "The workspace setting"](../../core/camera/mipmaps.md#the-workspace-setting)).
+To change a workspace's qualities, edit the object in its file; `--prune`
+then deletes the files made at the old ones.
 
 ## Command Syntax
 
 ```bash
 sfm ws mipmaps PATHS... [--check | --prune]
-sfm ws mipmaps --enable PATH [--out-of-core-long-side N] [--jpeg-quality Q]
-                             [--full-resolution-jpeg-quality Q]
 ```
 
 | Option | Effect |
@@ -33,14 +33,7 @@ sfm ws mipmaps --enable PATH [--out-of-core-long-side N] [--jpeg-quality Q]
 | (none) | Make the mipmap of each out-of-core photograph among the images under `PATHS` whose mip level files are missing or stale. |
 | `--check` | Write nothing. Report the out-of-core photographs among the images under `PATHS` whose mipmaps are missing or stale, and the files `--prune` would delete; exit with status 1 when there is any. |
 | `--prune` | Delete the orphan files of the part of each workspace's mipmap directory that mirrors `PATHS` ([Orphans](#orphans)), and make no mipmap. |
-| `--enable` | Add `mipmap_options` to the `.sfm-workspace.json` of the workspace at or above `PATH`, which has none, and make no mipmap ([Turning the tier on](#turning-the-tier-on)). |
-| `--out-of-core-long-side N` | With `--enable`: a photograph with a side over `N` px is out of core. Default 1536. |
-| `--jpeg-quality Q` | With `--enable`: the JPEG quality, 1 to 100, of the reduced mip level files. Default 95. |
-| `--full-resolution-jpeg-quality Q` | With `--enable`: the JPEG quality, 1 to 100, of `-mip0`, the full-resolution copy of an original that cannot be read by region. Default 95. |
-
-`--check`, `--prune` and `--enable` are three modes, and any two of them
-together are a usage error, as are more than one `PATH` with `--enable` and
-any of the three values without it. `PATHS` is required: a prune deletes
+`--check` and `--prune` together are a usage error. `PATHS` is required: a prune deletes
 files, so it searches only where it is told to.
 
 ## Which photographs
@@ -56,9 +49,8 @@ workspace reaches that workspace's photographs, whose mipmaps are under the
 nested workspace's own mipmap directory.
 
 Each photograph's header and its workspace's `mipmap_options` are read
-first, and a photograph in core is read no further: one in a workspace
-without the object, outside every workspace, or with no side over the
-threshold. A photograph with a side over 65535 px, one whose file cannot be
+first, and a photograph in core is read no further: one outside every
+workspace, or with no side over 1536 px. A photograph with a side over 65535 px, one whose file cannot be
 read, and every photograph of a workspace whose `mipmap_options` is invalid
 is a failure, named in a warning; it does not stop the others.
 
@@ -105,21 +97,20 @@ temporary file's, `.<mip level file name>.<process id>-<count>.tmp`, is left
 as it is, as is `CACHEDIR.TAG`. A mip level file is an **orphan** when, in
 this order:
 
-1. the workspace's file has no `mipmap_options`, so the workspace keeps no
-   mip level file;
-2. its quality is not the one `mipmap_options` gives its level
-   (`full_resolution_jpeg_quality` for `-mip0`, `jpeg_quality` otherwise);
-3. its photograph, the file at the path the mipmap directory mirrors with
+1. its quality is not the one the workspace's `mipmap_options` give its
+   level (`full_resolution_jpeg_quality` for `-mip0`, `jpeg_quality`
+   otherwise, 95 for both in a workspace whose file has no object);
+2. its photograph, the file at the path the mipmap directory mirrors with
    the name before `-mip`, no longer exists, or is not a file;
-4. its photograph is in core, or is too large to be read;
-5. its photograph's mipmap is kept elsewhere, in the mipmap directory of a
+3. its photograph is in core, or is too large to be read;
+4. its photograph's mipmap is kept elsewhere, in the mipmap directory of a
    workspace nested in this one;
-6. its level is over the number of levels the photograph's mipmap stores;
-7. it is not current for its photograph: its frame or record fails test 1,
+5. its level is over the number of levels the photograph's mipmap stores;
+6. it is not current for its photograph: its frame or record fails test 1,
    its record names another original or one that has changed (tests 2 to 4
    of [when a mip level file is current](../../core/camera/mipmaps.md#when-a-mip-level-file-is-current)),
    or it records another number of stored levels;
-8. it is a `-mip0` whose record says the original is region-readable, so the
+7. it is a `-mip0` whose record says the original is region-readable, so the
    mipmap has no `-mip0`.
 
 A temporary file is an orphan when it is more than an hour old by its
@@ -151,43 +142,6 @@ mipmaps*, `sfm sift`, another `sfm ws mipmaps`) makes the same photograph's
 mipmap can judge a file stale just before the build renames a current one
 over it, and then delete the current file. Nothing but a mip level file is
 lost that way, and the next reader of the photograph makes it again.
-
-## Turning the tier on
-
-`--enable` adds the `mipmap_options` object
-([mipmaps.md § "The workspace setting"](../../core/camera/mipmaps.md#the-workspace-setting))
-to the `.sfm-workspace.json` that the upward search finds from `PATH`. Each
-value an option does not give is the one a new workspace records,
-`NEW_WORKSPACE_MIPMAP_OPTIONS`, and the help takes the defaults it shows from
-that constant. The values are checked as a reader checks the file's object:
-a threshold below 1 or a quality outside 1 to 100 is refused, naming the key
-and the value, and the file is left as it is.
-
-The object is added as the file's last key, after `feature_prefix_dir` in
-every file sfmtool writes, and the rest of the file is kept as it is: its
-keys, their order and their text. The object is written with the two-space
-indent of `json.dump(..., indent=2)`, with `\r\n` line breaks when the file
-has them, so a file `json.dump` wrote reads as the one it would have written
-with the object last. The file is written to a temporary file beside it and
-renamed over it, so a run that stops leaves the old file or the new one.
-
-The command refuses, leaving the file as it is and naming it:
-
-- a file that already has the object, whatever it holds, since changing the
-  values of a workspace with mipmaps is an edit of the object, after which
-  `--prune` deletes the files made at an old quality;
-- a file whose `version` is not 2, since the object is a key of a version 2
-  file; for version 1 the message names sfmtool 0.4.1's `sfm ws upgrade`;
-- a file that cannot be read or is not a JSON object, and a `PATH` with no
-  workspace at or above it.
-
-It makes no mipmap, and the version of the file stays 2
-([workspace.md § File Format](../../workspace/workspace.md#file-format)).
-`sfm ws mipmaps PATH` then makes the mipmaps of the photographs over the
-threshold, and until it does, every reader of a photograph (the viewer,
-`sfm sift --extract`, the commands that read pixels through the photograph
-cache) makes those it needs. `sfm ws upgrade` never adds the object
-([ws-upgrade-command.md](ws-upgrade-command.md#what-it-does)).
 
 ## Output
 
@@ -235,16 +189,6 @@ script can test for a workspace that needs a build or a prune. A photograph
 that could not be checked is a `Warning: not checked: <why>` line, and the
 command then exits with an error.
 
-`--enable` prints the object it wrote and what to run next, the paths relative
-to the current directory when they are under it:
-
-```
-Added mipmap_options to .sfm-workspace.json: photographs with a side over 1536 px are read from mipmaps, JPEG quality 95 (95 at full resolution).
-No mipmap was made. 'sfm ws mipmaps .' makes them now, and every reader of the photographs makes those it needs.
-```
-
-A refusal is an error message, and the command exits with status 1.
-
 A prune lists the files it deleted with why, and counts the mip level files
 it kept:
 
@@ -276,10 +220,8 @@ paths and calls the bindings of
 check and the prune each with a `sfmtool.progress.Progress` from which a
 thread prints, every 10 s when it has changed, the mipmaps made (the value
 `mipmaps_made`) or the photographs checked or files judged (the newest
-count), and prints their reports through `build_lines`, `check_lines` and `prune_lines`. `--enable` calls
-[`sfmtool.workspace.enable_mipmap_options`](../../python-bindings.md#workspace)
-on the root `find_workspace_for_path` finds, with the values given, and prints
-the object it returns. The work is in Rust, in
+count), and prints their reports through `build_lines`, `check_lines` and
+`prune_lines`. The work is in Rust, in
 [`sfmtool_core::camera::mipmap`](../../../crates/sfmtool-core/src/camera/mipmap.rs):
 
 ```rust
@@ -302,26 +244,6 @@ pub struct MipmapPruneReport {
     pub failed: Vec<(PathBuf, String)>, pub outside_workspaces: Vec<PathBuf>,
 }
 ```
-
-and, for `--enable`, in
-[`sfmtool_core::workspace`](../../../crates/sfmtool-core/src/workspace/mipmap_options.rs):
-
-```rust
-/// Add `options` to `<root>/.sfm-workspace.json` as its last key, keeping
-/// the rest of the file; `MipmapOptionsPresent` for a file that has the
-/// object, `Version` for one that is not version 2.
-pub fn enable_mipmap_options(root: &Path, options: &MipmapOptions)
-    -> Result<(), WorkspaceConfigError>;
-/// An object's options, checked as `read_mipmap_options` checks the file's.
-pub fn parse_mipmap_options(value: &serde_json::Value)
-    -> Result<MipmapOptions, InvalidMipmapOptions>;
-```
-
-`enable_mipmap_options` takes the root rather than a path to search from, as
-`read_mipmap_options` does, so the caller decides which workspace it means.
-The binding takes Python integers and checks them with
-`parse_mipmap_options` before converting them, so a quality of 300 is refused
-with the reader's words rather than overflowing the `u8` field.
 
 ```rust
 use sfmtool_core::camera::mipmap::{prune_mipmaps, PruneMipmapsOptions};
@@ -351,8 +273,9 @@ is, so the check lists exactly what a prune of the same paths would delete.
 
 [check/tests.rs](../../../crates/sfmtool-core/src/camera/mipmap/check/tests.rs)
 checks a current, a missing, a stale and an in-core photograph and a deleted one in
-one call, writing nothing; a mipmap made at another quality as missing and a
-workspace without the object as in core; a cancelled check; and the counts
+one call, writing nothing; a mipmap made at quality 90 in a workspace
+without the object as missing, and made again at quality 95 as current; a
+cancelled check; and the counts
 of `images` arriving in order from four workers through a sink that holds an
 earlier count longer than a later one.
 [prune/tests.rs](../../../crates/sfmtool-core/src/camera/mipmap/prune/tests.rs)
@@ -362,8 +285,8 @@ files, a changed photograph's, another quality, a level past the coarsest, a
 temporary file) beside current files, a stopped build's current finer files,
 a new temporary file, files whose names are not a mip level file's, and a file
 named like one outside the mipmap directory; a prune deletes exactly the
-orphans and a dry run deletes nothing. Further tests: every mip level file of
-a workspace without the object is deleted; a path searches only its mirror, a
+orphans and a dry run deletes nothing. Further tests: in a workspace without
+the object the files at quality 90 are orphans and those at 95 kept; a path searches only its mirror, a
 directory's and a deleted photograph's; a path in no workspace; an invalid
 object searches nothing; a nested workspace's files; a junction (Windows) or
 symbolic link (elsewhere) in a mipmap directory, or a mipmap directory that is
@@ -376,19 +299,14 @@ temporary files.
 checks the bindings' reports and counters, and
 [test_ws_mipmaps.py](../../../tests/test_ws_mipmaps.py) the command's
 output, exit status and files through a check, a build, a check, and a
-prune after the photograph is deleted, in a workspace with the object and
-without it; `--enable` with the defaults and with each value, the file it
-writes being the one `json.dump` would write with the object last; its
-refusal of a file with the object, valid or not, and of a value out of
-range, each leaving the file; and `--enable` with `--check`, with `--prune`,
-with two paths, and a value without `--enable`, each a usage error. The tests
-in [mipmap_options.rs](../../../crates/sfmtool-core/src/workspace/mipmap_options.rs)
-check that enabling a new workspace's file with the object cut out writes it
-back byte for byte, with `\n` and with `\r\n` line breaks, and leaves no
-temporary file; that the text of any other file is kept before the object;
-and that each refusal (the object present, valid or not; a value out of
-range; version 1, 3, `"2"` or none; not an object; not JSON; no file) leaves
-the file as it was.
+prune after the photograph is deleted, with a photograph of 1600 px out of
+core and one of 1536 px in core; a workspace without the object and one whose
+object holds the retired threshold of 4096 making the 1600 px photograph's
+files at their qualities, and a prune deleting them once the qualities
+change; and `--enable` and its three former values each a usage error that
+leaves the file. The tests in
+[mipmap_options.rs](../../../crates/sfmtool-core/src/workspace/mipmap_options.rs)
+check each invalid object, a file without the object read as qualities 95,
+and the retired key read with no effect whatever its value.
 [test_mipmap_options_rust_bindings.py](../../../tests/rust_bindings/workspace/test_mipmap_options_rust_bindings.py)
-checks the bindings' dicts and exceptions, a value too large for its field
-included.
+checks the bindings' dicts and exceptions, the retired key included.

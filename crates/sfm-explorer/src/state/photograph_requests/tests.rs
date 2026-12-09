@@ -1031,31 +1031,30 @@ fn a_tile_set_takes_nothing_until_every_tile_is_there() {
 
 // ── An out-of-core photograph without a current mipmap ──────────────────
 
-/// The `mipmap_options` of [`out_of_core_photo`]'s workspace: a photograph
-/// with a side over 64 px is out of core.
+/// The `mipmap_options` of [`out_of_core_photo`]'s workspace, the qualities
+/// of its mip level files.
 fn mipmap_options() -> sfmtool_core::camera::MipmapOptions {
     sfmtool_core::camera::MipmapOptions {
-        out_of_core_long_side: 64,
         jpeg_quality: 95,
         full_resolution_jpeg_quality: 95,
     }
 }
 
-/// A 300 x 200 PNG in a workspace at `dir` whose `mipmap_options` puts it
-/// out of core. A PNG is not region-readable, so its mipmap has a `-mip0`.
+/// A 1600 x 200 PNG in a workspace at `dir`, out of core since a side is
+/// over 1536 px. A PNG is not region-readable, so its mipmap has a `-mip0`.
 fn out_of_core_photo(dir: &Path) -> PathBuf {
     let o = mipmap_options();
     std::fs::write(
         dir.join(sfmtool_core::workspace::WORKSPACE_FILE_NAME),
         format!(
-            r#"{{"version": 2, "mipmap_options": {{"out_of_core_long_side": {},
+            r#"{{"version": 2, "mipmap_options": {{
             "jpeg_quality": {}, "full_resolution_jpeg_quality": {}}}}}"#,
-            o.out_of_core_long_side, o.jpeg_quality, o.full_resolution_jpeg_quality
+            o.jpeg_quality, o.full_resolution_jpeg_quality
         ),
     )
     .unwrap();
     let path = dir.join("large.png");
-    image::RgbImage::from_fn(300, 200, |x, y| {
+    image::RgbImage::from_fn(1600, 200, |x, y| {
         image::Rgb([(x * 7) as u8, (y * 5) as u8, (x ^ y) as u8])
     })
     .save(&path)
@@ -1263,7 +1262,7 @@ fn panels_wait_on_build_mipmaps_for_an_out_of_core_photograph_without_a_current_
             assert!(rendered.is_some(), "{what}: Track View drew");
             assert_eq!(
                 level.map(|l| (l.width(), l.height())),
-                Some((150, 100)),
+                Some((800, 100)),
                 "{what}: the background drew"
             );
             assert_eq!(runs, 1, "{what}: runs of Build mipmaps");
@@ -1465,7 +1464,7 @@ fn a_render_of_a_photograph_without_a_mipmap_is_building_and_asks_for_no_tile() 
 
 /// A `mipmap_options` whose `jpeg_quality` is out of range.
 const INVALID_MIPMAP_OPTIONS: &str = r#"{"version": 2, "mipmap_options": {
-    "out_of_core_long_side": 64, "jpeg_quality": 0, "full_resolution_jpeg_quality": 95}}"#;
+    "jpeg_quality": 0, "full_resolution_jpeg_quality": 95}}"#;
 
 /// Whether `e`, a workspace file's error, names the key at fault.
 fn names_jpeg_quality(e: &WorkspaceConfigError) -> bool {
@@ -1486,14 +1485,21 @@ fn a_photograph_its_workspace_file_refuses_is_a_workspace_file_error() {
         for found_by in ["the header read", "a decode"] {
             let what = format!("{found_by}, budget {budget}");
             let dir = tempfile::tempdir().unwrap();
-            let path = out_of_core_photo(dir.path());
+            // In core, under 1536 px, so its tiles are decoded from the
+            // photograph, and the workspace file decides only whether it is
+            // read.
+            let path = dir.path().join("photo.png");
+            image::RgbImage::from_fn(300, 200, |x, y| {
+                image::Rgb([(x * 7) as u8, (y * 5) as u8, (x ^ y) as u8])
+            })
+            .save(&path)
+            .unwrap();
             let workspace = dir
                 .path()
                 .join(sfmtool_core::workspace::WORKSPACE_FILE_NAME);
             if found_by == "the header read" {
                 std::fs::write(&workspace, INVALID_MIPMAP_OPTIONS).unwrap();
             } else {
-                // In core, so its tiles are decoded from the photograph.
                 std::fs::write(&workspace, r#"{"version": 2}"#).unwrap();
             }
             let cache = tile_cache(budget, 1 << 30);
@@ -1551,12 +1557,11 @@ fn a_photograph_its_workspace_file_refuses_is_a_workspace_file_error() {
             );
             assert!(requests.mipmaps_waiting().is_empty(), "{what}: queued");
 
-            // Fixed, with a threshold that leaves the photograph in core: the
-            // next look's check finds the file changed and asks for a
-            // repaint, and the photograph's layout is read again.
+            // Fixed: the next look's check finds the file changed and asks
+            // for a repaint, and the photograph's layout is read again.
             std::fs::write(
                 &workspace,
-                r#"{"version": 2, "mipmap_options": {"out_of_core_long_side": 4096,
+                r#"{"version": 2, "mipmap_options": {
                 "jpeg_quality": 95, "full_resolution_jpeg_quality": 95}}"#,
             )
             .unwrap();

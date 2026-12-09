@@ -172,12 +172,12 @@ fn the_file_holds_what_the_two_cli_steps_make_from_the_same_index() {
 #[test]
 fn the_file_holds_what_the_two_cli_steps_make_with_the_photographs_out_of_core() {
     let dir = tempfile::tempdir().unwrap();
-    // A side over 64 px puts a photograph out of core.
+    // In a workspace, the demo's 1920 x 1080 photographs are out of core:
+    // a side is over 1536 px.
     std::fs::write(
         dir.path()
             .join(sfmtool_core::workspace::WORKSPACE_FILE_NAME),
-        r#"{"version": 2, "mipmap_options": {"out_of_core_long_side": 64,
-        "jpeg_quality": 95, "full_resolution_jpeg_quality": 95}}"#,
+        r#"{"version": 2}"#,
     )
     .unwrap();
     assert_the_file_holds_what_the_two_cli_steps_make(dir.path());

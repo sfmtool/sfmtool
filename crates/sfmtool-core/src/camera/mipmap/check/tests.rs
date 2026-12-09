@@ -1,8 +1,8 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `check_mipmaps` on 300 x 200 synthetic photographs in a temporary
-//! workspace whose `mipmap_options` sets a threshold of 64, with tiles of 32.
+//! `check_mipmaps` on 1600 x 200 synthetic photographs, over the 1536 px
+//! threshold, in a temporary workspace, with tiles of 128.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -11,7 +11,7 @@ use super::*;
 use crate::camera::image::ImageU8;
 use crate::camera::mipmap::test_support::{encode_png, make_mipmap, synthetic_rgb, TestWorkspace};
 
-const TILE: u32 = 32;
+const TILE: u32 = 128;
 
 /// Every file under `dir`, with its bytes, sorted by path.
 fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
@@ -31,11 +31,11 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     out
 }
 
-/// A 300 x 200 photograph other than `synthetic_rgb`'s.
+/// A 1600 x 200 photograph other than `synthetic_rgb`'s.
 fn other_rgb() -> ImageU8 {
-    let image = synthetic_rgb(300, 200);
+    let image = synthetic_rgb(1600, 200);
     let data = image.data().iter().map(|v| v ^ 0x55).collect();
-    ImageU8::new(300, 200, 3, data).unwrap()
+    ImageU8::new(1600, 200, 3, data).unwrap()
 }
 
 /// Each photograph is reported in the one list its files put it in, and
@@ -43,7 +43,7 @@ fn other_rgb() -> ImageU8 {
 #[test]
 fn check_mipmaps_reports_each_photograph_and_writes_nothing() {
     let ws = TestWorkspace::new(Some(95));
-    let png = encode_png(&synthetic_rgb(300, 200));
+    let png = encode_png(&synthetic_rgb(1600, 200));
     let current = ws.write("images/current.png", &png);
     let missing = ws.write("images/missing.png", &png);
     let stale = ws.write("images/stale.png", &png);
@@ -82,12 +82,13 @@ fn check_mipmaps_reports_each_photograph_and_writes_nothing() {
     assert_eq!(snapshot(ws.dir.path()), before);
 }
 
-/// A photograph whose mipmap was made at another quality is missing, and
-/// one in a workspace without the object is in core.
+/// A photograph whose mipmap was made at another quality is missing, and a
+/// workspace without the object reads quality 95: missing until a mipmap is
+/// made at 95, which is then current.
 #[test]
-fn a_mipmap_of_another_quality_is_missing_and_no_object_is_in_core() {
+fn a_mipmap_of_another_quality_is_missing_and_no_object_reads_quality_95() {
     let ws = TestWorkspace::new(Some(90));
-    let photograph = ws.write("a.png", &encode_png(&synthetic_rgb(300, 200)));
+    let photograph = ws.write("a.png", &encode_png(&synthetic_rgb(1600, 200)));
     make_mipmap(&photograph, TILE);
     ws.set_quality(Some(95));
     let paths = [photograph.as_path()];
@@ -96,14 +97,18 @@ fn a_mipmap_of_another_quality_is_missing_and_no_object_is_in_core() {
 
     ws.set_quality(None);
     let report = check_mipmaps(&paths, TILE, &Progress::none()).unwrap();
-    assert_eq!(report.in_core, vec![photograph]);
+    assert_eq!(report.missing, vec![photograph.clone()]);
+    make_mipmap(&photograph, TILE);
+    assert!(ws.mipmap("a.png-mip1-q95.jpg").is_file());
+    let report = check_mipmaps(&paths, TILE, &Progress::none()).unwrap();
+    assert_eq!(report.current, vec![photograph]);
 }
 
 /// A cancelled check answers `Cancelled`.
 #[test]
 fn a_cancelled_check_answers_cancelled() {
     let ws = TestWorkspace::new(Some(95));
-    let photograph = ws.write("a.png", &encode_png(&synthetic_rgb(300, 200)));
+    let photograph = ws.write("a.png", &encode_png(&synthetic_rgb(1600, 200)));
     let cancel = std::sync::atomic::AtomicBool::new(true);
     let progress = Progress::none().cancelled_by(&cancel);
     assert!(matches!(

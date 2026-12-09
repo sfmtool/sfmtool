@@ -227,11 +227,11 @@ impl MipmapList {
     }
 }
 
-/// The photographs of `recon`, in image order, whose workspace file has
-/// `mipmap_options`: the only ones that can be out of core. Reads no
-/// photograph: the stats that find each image folder's workspace, and each
-/// workspace file once. A workspace file that cannot be read or holds an
-/// invalid object counts as having none here; the panels report it.
+/// The photographs of `recon`, in image order, that are in a workspace whose
+/// file reads: the only ones that can be out of core. Reads no photograph:
+/// the stats that find each image folder's workspace, and each workspace
+/// file once. A photograph whose workspace file cannot be read or holds an
+/// invalid `mipmap_options` is left out here; the panels report it.
 pub(crate) fn in_mipmap_workspaces(recon: &SfmrReconstruction) -> Vec<PathBuf> {
     let mut roots: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
     let mut has_options: HashMap<PathBuf, bool> = HashMap::new();
@@ -248,7 +248,7 @@ pub(crate) fn in_mipmap_workspaces(recon: &SfmrReconstruction) -> Vec<PathBuf> {
             root.as_ref().is_some_and(|root| {
                 *has_options
                     .entry(root.clone())
-                    .or_insert_with(|| matches!(read_mipmap_options(root), Ok(Some(_))))
+                    .or_insert_with(|| read_mipmap_options(root).is_ok())
             })
         })
         .collect()

@@ -715,7 +715,7 @@ pub(crate) const GIB: f64 = (1u64 << 30) as f64;
 /// The out-of-core photographs a `get_many` read from their mip level files
 /// and the mipmaps it made, for the `decode images` and `read photographs`
 /// notes: `, {f} read from mip level files, {m} mipmaps made`, each part only
-/// when it is not 0, so a workspace without `mipmap_options` adds nothing.
+/// when it is not 0, so a read of in-core photographs alone adds nothing.
 pub(crate) fn mipmap_counts(tally: &sfmtool_core::camera::GetManyTally) -> String {
     let mut counts = String::new();
     if tally.from_mipmaps > 0 {

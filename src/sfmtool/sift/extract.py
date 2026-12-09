@@ -111,8 +111,8 @@ def _build_mipmaps(image_paths: list[Path]) -> dict:
     are freed, so the builds, bounded by the cache's build budget, do not add
     to the extraction's peak memory. Each out-of-core photograph is decoded
     again for its build. The cache's budget is 0, since the run reads nothing
-    back from it. In a workspace without ``mipmap_options`` every photograph
-    is in core: each header is read and nothing is written.
+    back from it. A photograph with no side over 1536 px is in core: its
+    header is read and nothing is written for it.
     """
     from sfmtool.photographs import PhotographCache
 
@@ -160,8 +160,8 @@ def image_files_to_sift_files(
     When every file is up to date it writes nothing and refuses nothing.
 
     Once the files are written, it makes the mipmaps of the out-of-core
-    photographs among the images it extracted, in a workspace whose
-    ``.sfm-workspace.json`` has ``mipmap_options``, through one
+    photographs among the images it extracted, those with a side over 1536
+    px, at the qualities of the workspace's ``mipmap_options``, through one
     ``sfmtool.photographs.PhotographCache``; a photograph whose mipmap could
     not be made is a warning, and its ``.sift`` file is still written.
 

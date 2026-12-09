@@ -108,10 +108,10 @@ The command then runs these phases in order.
 The workspace files, the `.sift` files, the named image lists file and every
 other file are left as they are: the readers read every version of them that
 a version 2 workspace holds. A workspace file without `mipmap_options` is
-left without it, and one with it keeps it: adding the object changes which
-pixels the kernels read for every photograph over its threshold, a change
-the owner makes with `sfm ws mipmaps --enable`
-([ws-mipmaps-command.md § Turning the tier on](ws-mipmaps-command.md#turning-the-tier-on)).
+left without it, since such a workspace has the default qualities, and one
+with it keeps it, the retired `out_of_core_long_side` key included, which is
+read with no effect
+([workspace.md § File Format](../../workspace/workspace.md#file-format)).
 
 ### What is not converted
 

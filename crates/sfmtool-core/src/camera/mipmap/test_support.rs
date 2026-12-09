@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Synthetic photographs for the mipmap tests and the photograph cache's
-//! tests of reading a mipmap: a few hundred pixels each, so no test reads or
-//! makes a large photograph.
+//! tests of reading a mipmap. A photograph out of core needs a side over
+//! [`OUT_OF_CORE_LONG_SIDE`](super::OUT_OF_CORE_LONG_SIDE), 1536 px, so the
+//! mipmap tests use strips such as 1600 x 200: a few hundred thousand pixels
+//! each, so no test reads or makes a large photograph.
 
 use std::cell::RefCell;
 
@@ -111,8 +113,9 @@ pub(crate) fn encode_png(image: &ImageU8) -> Vec<u8> {
 }
 
 /// A temporary workspace for the tests of checking and pruning mipmaps: a
-/// directory with a `.sfm-workspace.json`, with `mipmap_options` of a 64 px
-/// threshold and `quality` for both qualities when `quality` is given.
+/// directory with a `.sfm-workspace.json`, with `mipmap_options` of
+/// `quality` for both qualities when `quality` is given, and none otherwise,
+/// which reads as quality 95 for both.
 pub(crate) struct TestWorkspace {
     pub(crate) dir: tempfile::TempDir,
 }
@@ -151,11 +154,11 @@ impl TestWorkspace {
 }
 
 /// Write a version 2 `.sfm-workspace.json` in `dir`, with `mipmap_options`
-/// of a 64 px threshold and `quality` for both qualities when given.
+/// of `quality` for both qualities when given, and none otherwise.
 pub(crate) fn write_workspace_file(dir: &std::path::Path, quality: Option<u8>) {
     let object = quality.map_or(String::new(), |q| {
         format!(
-            r#", "mipmap_options": {{"out_of_core_long_side": 64, "jpeg_quality": {q},
+            r#", "mipmap_options": {{"jpeg_quality": {q},
                 "full_resolution_jpeg_quality": {q}}}"#
         )
     });
@@ -171,9 +174,7 @@ pub(crate) fn write_workspace_file(dir: &std::path::Path, quality: Option<u8>) {
 pub(crate) fn make_mipmap(photograph: &std::path::Path, tile_size: u32) {
     let (_, location) = super::photograph_layout(photograph, tile_size).unwrap();
     let root = location.expect("out of core").root().to_path_buf();
-    let options = crate::workspace::read_mipmap_options(&root)
-        .unwrap()
-        .unwrap();
+    let options = crate::workspace::read_mipmap_options(&root).unwrap();
     super::build_mipmaps(
         photograph,
         None,

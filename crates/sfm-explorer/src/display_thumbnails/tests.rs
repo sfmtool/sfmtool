@@ -250,9 +250,9 @@ fn an_image_the_column_was_not_built_for_falls_back_to_the_values_column() {
     ));
 }
 
-/// In a workspace whose `mipmap_options` put its 300 x 200 photographs out of
-/// core: the row of one whose mipmap is current is made from its coarsest
-/// mip level file, level 1, read through the viewer's cache; the row of one
+/// In a workspace whose 1600 x 200 photographs are out of core: the row of
+/// one whose mipmap is current is made from its coarsest mip level file,
+/// level 2, read through the viewer's cache; the row of one
 /// whose mipmap is not is the grey placeholder, awaiting that photograph's
 /// mipmap, and the open neither decodes it whole nor makes its mipmap.
 #[test]
@@ -282,7 +282,7 @@ fn an_out_of_core_photograph_is_read_from_its_coarsest_mip_level_file_when_it_is
             image.height() as usize,
         )
     };
-    let coarsest = built.level(1).unwrap().decode().unwrap();
+    let coarsest = built.level(2).unwrap().decode().unwrap();
     let cache = PhotographCache::new(Default::default());
     let (display, from) = DisplayThumbnails::build(&recon, &cache, &Progress::none()).unwrap();
     let display = display.expect("two photographs");

@@ -7,7 +7,6 @@ them. See ``specs/cli/reconstruction/xform/xform-command.md``."""
 
 from __future__ import annotations
 
-import json
 import zipfile
 from pathlib import Path
 
@@ -93,30 +92,3 @@ def test_xform_through_the_photograph_cache_writes_the_file_the_arrays_gave(
     assert "Photographs: 0 whole decodes" in from_arrays.output
 
     assert _entries(tmp_path / "cache.sfmr") == _entries(tmp_path / "arrays.sfmr")
-
-
-def test_xform_reads_out_of_core_photographs_from_their_mipmaps(
-    seoul_bull_workspace: Path,
-):
-    """With `mipmap_options` in the workspace, the run makes each photograph's
-    mipmap once, for its first step that reads photographs, and every step
-    reads it."""
-    workspace_dir = seoul_bull_workspace.parent
-    marker = workspace_dir / ".sfm-workspace.json"
-    config = json.loads(marker.read_text())
-    # Every 270 x 480 photograph has a side over 64 px.
-    config["mipmap_options"] = {
-        "out_of_core_long_side": 64,
-        "jpeg_quality": 95,
-        "full_resolution_jpeg_quality": 95,
-    }
-    marker.write_text(json.dumps(config))
-    src = _subset(seoul_bull_workspace)
-    out = workspace_dir / "out-of-core.sfmr"
-
-    result = CliRunner().invoke(main, ["xform", str(src), str(out), *_STEPS])
-
-    assert result.exit_code == 0, result.output
-    assert "Photographs: 0 whole decodes, 17 mipmaps made" in result.output
-    assert "The cache decoded" not in result.output
-    assert SfmrReconstruction.load(out).patch_bitmaps is not None

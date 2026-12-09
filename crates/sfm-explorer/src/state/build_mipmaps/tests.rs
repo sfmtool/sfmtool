@@ -3,9 +3,9 @@
 
 //! *Build mipmaps* in the queue: one chunk a run, queued again while its
 //! list is not empty, giving way to a task someone asks for, and running
-//! while a slow task holds a node. The photographs are 300 x 200 PNGs in a
-//! temporary workspace whose `mipmap_options` puts them out of core, read
-//! with tiles of 32 px.
+//! while a slow task holds a node. The photographs are 1600 x 200 PNGs in a
+//! temporary workspace, out of core since a side is over 1536 px, read with
+//! tiles of 128 px.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -20,19 +20,17 @@ use crate::background::{Finished, Job, Operation, Queue};
 use crate::scene::{ReconId, SceneNode};
 use crate::state::{AppState, PhotographRequests};
 
-/// The `mipmap_options` of [`out_of_core_workspace`]: a photograph with a
-/// side over 64 px is out of core.
+/// The `mipmap_options` of [`out_of_core_workspace`], the qualities of its
+/// mip level files.
 pub(crate) fn mipmap_options() -> MipmapOptions {
     MipmapOptions {
-        out_of_core_long_side: 64,
         jpeg_quality: 95,
         full_resolution_jpeg_quality: 95,
     }
 }
 
-/// A temporary workspace whose `mipmap_options` puts a photograph with a
-/// side over 64 px out of core, holding `n` 300 x 200 PNGs, `0.png` on,
-/// none of which has a mipmap. A PNG is not region-readable, so a mipmap of
+/// A temporary workspace holding `n` 1600 x 200 PNGs, `0.png` on, each out
+/// of core since its long side is over 1536 px, none of which has a mipmap. A PNG is not region-readable, so a mipmap of
 /// one has a `-mip0`.
 pub(crate) fn out_of_core_workspace(n: usize) -> (tempfile::TempDir, Vec<PathBuf>) {
     let dir = tempfile::tempdir().unwrap();
@@ -50,17 +48,17 @@ pub(crate) fn write_out_of_core_workspace_file(dir: &Path) {
     std::fs::write(
         dir.join(sfmtool_core::workspace::WORKSPACE_FILE_NAME),
         format!(
-            r#"{{"version": 2, "mipmap_options": {{"out_of_core_long_side": {},
+            r#"{{"version": 2, "mipmap_options": {{
             "jpeg_quality": {}, "full_resolution_jpeg_quality": {}}}}}"#,
-            o.out_of_core_long_side, o.jpeg_quality, o.full_resolution_jpeg_quality
+            o.jpeg_quality, o.full_resolution_jpeg_quality
         ),
     )
     .unwrap();
 }
 
-/// Write the `i`th of [`out_of_core_workspace`]'s 300 x 200 PNGs at `path`.
+/// Write the `i`th of [`out_of_core_workspace`]'s 1600 x 200 PNGs at `path`.
 fn write_out_of_core_photo(path: &Path, i: usize) -> PathBuf {
-    image::RgbImage::from_fn(300, 200, |x, y| {
+    image::RgbImage::from_fn(1600, 200, |x, y| {
         image::Rgb([(x * 7) as u8, (y * 5 + i as u32) as u8, (x ^ y) as u8])
     })
     .save(path)
@@ -68,11 +66,10 @@ fn write_out_of_core_photo(path: &Path, i: usize) -> PathBuf {
     path.to_path_buf()
 }
 
-/// Make `recon`'s workspace `dir`, a workspace whose `mipmap_options` puts
-/// a photograph with a side over 64 px out of core, its images named
-/// `image_000.png` on, and write the photographs of `images` there as
-/// [`out_of_core_workspace`]'s 300 x 200 PNGs, none with a mipmap; answer
-/// their paths. The photographs are smaller than the cameras say, so a
+/// Make `recon`'s workspace `dir`, its images named `image_000.png` on, and
+/// write the photographs of `images` there as [`out_of_core_workspace`]'s
+/// 1600 x 200 PNGs, out of core and none with a mipmap; answer their paths.
+/// The photographs are not the size the cameras say, so a
 /// picture read from one once its mipmap is made may land off it, which
 /// the panels draw as they draw any picture with nothing to cut.
 pub(crate) fn out_of_core_photographs_of(
@@ -106,16 +103,16 @@ pub(crate) fn run_until_empty(cache: &PhotographCache, requests: &PhotographRequ
 /// The estimated bytes of a whole decode of one of
 /// [`out_of_core_workspace`]'s photographs, which a build reserves: 5 bytes
 /// a pixel.
-const BUILD_BYTES: u64 = 300 * 200 * 5;
+const BUILD_BYTES: u64 = 1600 * 200 * 5;
 
-/// A cache reading tiles of 32 px, keeping `budget_bytes`, whose build budget
+/// A cache reading tiles of 128 px, keeping `budget_bytes`, whose build budget
 /// fits `builds` builds of one of [`out_of_core_workspace`]'s photographs at
 /// once.
 pub(crate) fn cache_for(budget_bytes: u64, builds: u64) -> Arc<PhotographCache> {
     Arc::new(PhotographCache::new(PhotographCacheOptions {
         budget_bytes,
         build_budget_bytes: builds * BUILD_BYTES,
-        tile_size: 32,
+        tile_size: 128,
     }))
 }
 
@@ -467,9 +464,8 @@ fn a_run_wakes_the_viewer_once_for_each_coarsest_level_it_publishes() {
 }
 
 /// A reconstruction of eight images saved as `recon.sfmr` in a temporary
-/// workspace whose `mipmap_options` puts a photograph with a side over 64 px
-/// out of core: images 0 to 4 are [`out_of_core_workspace`]'s 300 x 200
-/// PNGs with no mipmap, image 5 is in core (40 x 30), image 6 is out of
+/// workspace: images 0 to 4 are [`out_of_core_workspace`]'s 1600 x 200
+/// PNGs, out of core, with no mipmap, image 5 is in core (40 x 30), image 6 is out of
 /// core with a current mipmap, and image 7 has no file. Answers the
 /// workspace, the file and the paths of images 0 to 4.
 pub(crate) fn saved_out_of_core_recon() -> (tempfile::TempDir, PathBuf, Vec<PathBuf>) {
@@ -686,11 +682,11 @@ fn closing_a_node_takes_off_the_list_the_photographs_no_other_node_has() {
     assert!(!state.build_mipmaps_queued(), "nothing is made");
 }
 
-/// An open in a workspace whose file has no `mipmap_options` queues nothing
-/// and reads no photograph's layout, though its photographs are over the
-/// threshold the other tests' workspaces set, and has no `mipmaps` phase.
+/// An open in a workspace whose file has no `mipmap_options` queues its
+/// out-of-core photographs as one whose file has the object does, since
+/// their sides are over 1536 px, and its `mipmaps` phase says so.
 #[test]
-fn an_open_in_a_workspace_without_mipmap_options_queues_nothing() {
+fn an_open_in_a_workspace_without_mipmap_options_queues_its_out_of_core_photographs() {
     let (dir, saved, paths) = saved_out_of_core_recon();
     std::fs::write(
         dir.path()
@@ -699,14 +695,11 @@ fn an_open_in_a_workspace_without_mipmap_options_queues_nothing() {
     )
     .unwrap();
     let (state, _, paths) = opened(&saved, &paths);
-    assert!(state.photograph_requests.mipmaps_waiting().is_empty());
-    for path in &paths {
-        assert_eq!(state.photographs.layout(path), PeekedLayout::NotKnown);
-    }
+    assert_eq!(state.photograph_requests.mipmaps_waiting(), paths);
     let entry = state.action_log.entries().next_back().unwrap();
     assert!(crate::test_support::phase_rows(&entry.detail)
         .iter()
-        .all(|(name, ..)| *name != "mipmaps"));
+        .any(|(name, ..)| *name == "mipmaps"));
 }
 
 /// The list's order: what panels queued first, the last first, then each
