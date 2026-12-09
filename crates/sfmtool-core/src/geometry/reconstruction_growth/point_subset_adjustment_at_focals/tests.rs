@@ -831,3 +831,99 @@ fn it_reports_its_phases_and_a_count_and_stops_when_cancelled() {
         cancelled
     );
 }
+
+#[test]
+fn a_point_count_or_a_product_above_its_bound_is_refused_before_any_allocation() {
+    let s = scene();
+    // Each call is refused by the check named, before the selection reads
+    // the rank (whose length is another count's) and before any row is
+    // allocated: the counts here are ones no test machine could hold.
+    let run = |point_count: usize, camera_count: usize| {
+        bundle_adjust_point_subset_at_focals(
+            &vec![pinhole(F0); camera_count],
+            &pinhole(F0),
+            &s.point_indexes,
+            &s.image_indexes,
+            &s.uv,
+            &s.quaternions,
+            &s.translations,
+            point_count,
+            &rank(),
+            &caps(),
+            &options(),
+            &Progress::none(),
+        )
+    };
+    assert_eq!(MAX_ADJUSTED_POINTS, 1 << 21);
+    assert_eq!(MAX_ADJUSTED_POINTS_ACROSS_CAMERAS, 1 << 23);
+    for point_count in [MAX_ADJUSTED_POINTS + 1, 1 << 27, 1 << 40, usize::MAX] {
+        // The count is refused whatever the number of cameras, none included.
+        for camera_count in [0, 1, 5] {
+            assert_err!(
+                run(point_count, camera_count).unwrap_err(),
+                PointSubsetAdjustmentAtFocalsError::PointCountTooLarge { point_count },
+                "{point_count} points, {camera_count} cameras"
+            );
+        }
+    }
+    // A count at its cap is refused by the product from five cameras on, and
+    // a smaller count from the first number of cameras that passes the bound.
+    for (point_count, camera_count) in [
+        (MAX_ADJUSTED_POINTS, 5),
+        (MAX_ADJUSTED_POINTS, 4096),
+        (MAX_ADJUSTED_POINTS / 2 + 1, 8),
+        (MAX_ADJUSTED_POINTS_ACROSS_CAMERAS / 16 + 1, 16),
+    ] {
+        assert!(point_count * camera_count > MAX_ADJUSTED_POINTS_ACROSS_CAMERAS);
+        assert_err!(
+            run(point_count, camera_count).unwrap_err(),
+            PointSubsetAdjustmentAtFocalsError::PointsAcrossCamerasTooLarge {
+                point_count,
+                camera_count,
+            },
+            "{point_count} points, {camera_count} cameras"
+        );
+    }
+    // A product at the bound passes this check: the call is refused by the
+    // selection instead, whose rank has one entry per point of the scene.
+    for (point_count, camera_count) in [
+        (MAX_ADJUSTED_POINTS, 4),
+        (MAX_ADJUSTED_POINTS_ACROSS_CAMERAS / 16, 16),
+    ] {
+        assert_eq!(
+            point_count * camera_count,
+            MAX_ADJUSTED_POINTS_ACROSS_CAMERAS
+        );
+        let err = run(point_count, camera_count).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                PointSubsetAdjustmentAtFocalsError::Adjustment(
+                    PointSubsetAdjustmentError::Selection(_)
+                )
+            ),
+            "{err:?}"
+        );
+    }
+
+    assert_eq!(
+        PointSubsetAdjustmentAtFocalsError::PointCountTooLarge {
+            point_count: 1 << 27
+        }
+        .to_string(),
+        "there are 134217728 points, more than the 2097152 the adjustment at several focals takes"
+    );
+    assert_eq!(
+        PointSubsetAdjustmentAtFocalsError::PointsAcrossCamerasTooLarge {
+            point_count: 2_097_152,
+            camera_count: 5,
+        }
+        .to_string(),
+        "there are 2097152 points and 5 cameras, and the adjustment at several focals takes at \
+         most 8388608 points times cameras"
+    );
+    assert_eq!(
+        PointSubsetAdjustmentAtFocalsError::OutOfMemory { point_count: 7 }.to_string(),
+        "could not allocate the rows of 7 points"
+    );
+}

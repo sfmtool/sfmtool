@@ -72,7 +72,7 @@ pub use point_subset_adjustment::{
 
 pub use point_subset_adjustment_at_focals::{
     bundle_adjust_point_subset_at_focals, PointSubsetAdjustmentAtFocal,
-    PointSubsetAdjustmentAtFocalsError, MAX_ADJUSTED_POINTS,
+    PointSubsetAdjustmentAtFocalsError, MAX_ADJUSTED_POINTS, MAX_ADJUSTED_POINTS_ACROSS_CAMERAS,
 };
 
 pub(crate) use steps::gather_rows;

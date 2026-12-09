@@ -452,9 +452,28 @@ def test_refused_input_raises_value_error(scene):
         bundle_adjust_point_subset_at_focals(
             [sc.cam], sc.cam, sc.obs_c, sc.obs_i, sc.u, sc.quats, sc.tvec, sc.n_cl - 1
         )
-    with pytest.raises(ValueError, match="more than the 134217728"):
-        bundle_adjust_point_subset_at_focals(
-            [sc.cam], sc.cam, sc.obs_c, sc.obs_i, sc.u, sc.quats, sc.tvec, 2**27 + 1
+    # A point count above its cap, and a count within the cap whose product
+    # with the number of cameras is above its bound. Both are refused before
+    # anything of that size is allocated.
+    for point_count in (2**21 + 1, 2**27 + 1):
+        with pytest.raises(ValueError) as refused:
+            bundle_adjust_point_subset_at_focals(
+                [sc.cam], sc.cam, sc.obs_c, sc.obs_i, sc.u, sc.quats, sc.tvec,
+                point_count,
+            )  # fmt: skip
+        assert str(refused.value) == (
+            f"there are {point_count} points, more than the 2097152 the adjustment "
+            "at several focals takes"
+        )
+    for point_count, camera_count in ((2**21, 5), (2**20 + 1, 8)):
+        with pytest.raises(ValueError) as refused:
+            bundle_adjust_point_subset_at_focals(
+                [sc.cam] * camera_count, sc.cam, sc.obs_c, sc.obs_i, sc.u, sc.quats,
+                sc.tvec, point_count,
+            )  # fmt: skip
+        assert str(refused.value) == (
+            f"there are {point_count} points and {camera_count} cameras, and the "
+            "adjustment at several focals takes at most 8388608 points times cameras"
         )
     with pytest.raises(ValueError, match="image flags"):
         _call(sc, caps, sc.focals, images=sc.posed[:-1])

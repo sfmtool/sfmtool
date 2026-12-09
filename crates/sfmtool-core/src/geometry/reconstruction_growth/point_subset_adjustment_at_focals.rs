@@ -30,12 +30,40 @@ use crate::reconstruction::triangulation::{
 };
 use crate::CameraIntrinsics;
 
-/// The most points [`bundle_adjust_point_subset_at_focals`] takes: 2²⁷, the
-/// bound [`MAX_COUNTED_IMAGES`](super::MAX_COUNTED_IMAGES) puts on the other
-/// count in the growth steps that is the caller's number rather than the
-/// length of an array. The function refuses a larger `point_count` rather
-/// than ask for the memory of that many rows for each focal.
-pub const MAX_ADJUSTED_POINTS: usize = 1 << 27;
+/// The most points [`bundle_adjust_point_subset_at_focals`] takes: 2²¹
+/// (2,097,152), the count at which evaluating one camera takes about 1 GiB.
+///
+/// `point_count` is the caller's number rather than the length of an array,
+/// and the memory an evaluation takes grows with it, not with the
+/// observations: the triangulation, the selection and the adjustment each
+/// hold arrays with one entry per point, whether or not an observation names
+/// the point. Measured through the binding as the process's peak committed
+/// memory, on 1220 observations with `point_count` padded to 2²¹ and 2²²,
+/// that is about 500 bytes per point for each camera evaluated at once.
+///
+/// The cap bounds what one camera's evaluation asks for to about that 1 GiB,
+/// and [`MAX_ADJUSTED_POINTS_ACROSS_CAMERAS`] bounds the cameras' total. It
+/// does not make an allocation failure impossible: the function returns
+/// [`PointSubsetAdjustmentAtFocalsError::OutOfMemory`] for the per-point rows
+/// it allocates itself, and the triangulation, the selection and the
+/// adjustment allocate theirs without a check, so on a machine without the
+/// memory a count under the cap can still abort the process.
+pub const MAX_ADJUSTED_POINTS: usize = 1 << 21;
+
+/// The largest product of `point_count` and the number of cameras
+/// [`bundle_adjust_point_subset_at_focals`] takes: 2²³ (8,388,608), four
+/// cameras at [`MAX_ADJUSTED_POINTS`].
+///
+/// The cameras are evaluated in parallel and every camera's result is held
+/// until the call returns, so the call's peak memory is one camera's (about
+/// 500 bytes per point) times the cameras evaluated at once, plus the
+/// results. Bounding the product bounds that total to about 4 GiB whatever
+/// the number of threads, and does not depend on the data: 3.3 GiB was
+/// measured for four cameras at 2²¹ points. Below the bound a call takes as
+/// many cameras as the product allows: 76 at 110,000 points, 2796 at 3000.
+/// Like the cap on the points, it bounds the request and does not make an
+/// allocation failure impossible.
+pub const MAX_ADJUSTED_POINTS_ACROSS_CAMERAS: usize = 1 << 23;
 
 /// How far a camera's two focal ratios, `fx / fx_ref` and `fy / fy_ref`, may
 /// differ, as a fraction of the first, and still be one translation scale.
@@ -69,11 +97,24 @@ pub struct PointSubsetAdjustmentAtFocal {
 }
 
 /// Why [`bundle_adjust_point_subset_at_focals`] returned no result: input it
-/// refused, or a cancellation.
+/// refused, rows it could not allocate, or a cancellation.
 #[derive(Debug)]
 pub enum PointSubsetAdjustmentAtFocalsError {
     /// `point_count` is above [`MAX_ADJUSTED_POINTS`].
     PointCountTooLarge {
+        /// The count given.
+        point_count: usize,
+    },
+    /// `point_count` times the number of cameras is above
+    /// [`MAX_ADJUSTED_POINTS_ACROSS_CAMERAS`].
+    PointsAcrossCamerasTooLarge {
+        /// The count given.
+        point_count: usize,
+        /// The number of cameras given.
+        camera_count: usize,
+    },
+    /// The rows of `point_count` points could not be allocated for a camera.
+    OutOfMemory {
         /// The count given.
         point_count: usize,
     },
@@ -112,6 +153,18 @@ impl std::fmt::Display for PointSubsetAdjustmentAtFocalsError {
                 "there are {point_count} points, more than the {MAX_ADJUSTED_POINTS} the \
                  adjustment at several focals takes"
             ),
+            Self::PointsAcrossCamerasTooLarge {
+                point_count,
+                camera_count,
+            } => write!(
+                f,
+                "there are {point_count} points and {camera_count} cameras, and the adjustment \
+                 at several focals takes at most {MAX_ADJUSTED_POINTS_ACROSS_CAMERAS} points \
+                 times cameras"
+            ),
+            Self::OutOfMemory { point_count } => {
+                write!(f, "could not allocate the rows of {point_count} points")
+            }
             Self::FocalRatio {
                 camera,
                 focal,
@@ -214,8 +267,14 @@ fn adjust_at_focal(
     subset: &PointSubsetOptions,
     options: &PointSubsetAdjustmentOptions<'_>,
     progress: &Progress<'_>,
-) -> Result<PointSubsetAdjustmentAtFocal, PointSubsetAdjustmentError> {
+) -> Result<PointSubsetAdjustmentAtFocal, PointSubsetAdjustmentAtFocalsError> {
     progress.check_cancel()?;
+    // The one per-point array this function allocates itself, asked for
+    // before the triangulation so that a refusal costs nothing else.
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    points
+        .try_reserve_exact(point_count)
+        .map_err(|_| PointSubsetAdjustmentAtFocalsError::OutOfMemory { point_count })?;
     let mut translations: Vec<Vector3<f64>> = translations.iter().map(|t| t * scale).collect();
     let flat_translations: Vec<f64> = translations.iter().flat_map(|t| [t.x, t.y, t.z]).collect();
     // Every rule off: each point with two or more rays is the least-squares
@@ -233,11 +292,7 @@ fn adjust_at_focal(
         None,
         PointRules::default(),
     );
-    let mut points: Vec<[f64; 3]> = triangulated
-        .xyzw
-        .iter()
-        .map(|p| [p[0], p[1], p[2]])
-        .collect();
+    points.extend(triangulated.xyzw.iter().map(|p| [p[0], p[1], p[2]]));
     drop(triangulated);
     let mut quaternions: Vec<UnitQuaternion<f64>> = quaternions
         .iter()
@@ -306,6 +361,15 @@ fn adjust_at_focal(
 /// `triangulate_points` and `bundle_adjust_point_subset` do with a rotation,
 /// so a result here is, bit for bit, the result of those two bindings called
 /// one after the other on the same arrays.
+///
+/// Memory grows with `point_count`, the caller's number, and not with the
+/// observations: evaluating one camera takes about 500 bytes per point, the
+/// cameras are evaluated in parallel, and every result is held until the call
+/// returns. [`MAX_ADJUSTED_POINTS`] bounds one camera's evaluation to about
+/// 1 GiB and [`MAX_ADJUSTED_POINTS_ACROSS_CAMERAS`] the call to about 4 GiB.
+/// The two bound what the call asks for; they do not make an allocation
+/// failure impossible on a machine with less memory, where only the rows
+/// this function allocates itself are refused as an error.
 ///
 /// The results are in the order of `cameras`. The cameras are evaluated in
 /// parallel, and each result is the one the camera gives when it is evaluated
@@ -384,8 +448,10 @@ fn adjust_at_focal(
 /// # Errors
 ///
 /// A [`PointSubsetAdjustmentAtFocalsError`] when `point_count` is above
-/// [`MAX_ADJUSTED_POINTS`], when a camera's focal over the reference camera's
-/// is not a positive finite number or its two focals give two ratios, and,
+/// [`MAX_ADJUSTED_POINTS`], when `point_count` times the number of cameras is
+/// above [`MAX_ADJUSTED_POINTS_ACROSS_CAMERAS`], when a camera's focal over the
+/// reference camera's is not a positive finite number or its two focals give
+/// two ratios, and,
 /// as [`PointSubsetAdjustmentAtFocalsError::Adjustment`], everything
 /// [`bundle_adjust_point_subset`] refuses: `image_indexes` or `uv` of another
 /// length than `point_indexes`, `translations` of another length than
@@ -396,6 +462,9 @@ fn adjust_at_focal(
 /// ([`CameraIntrinsics::check_rolling_shutter`]), named by its index into
 /// `cameras`. Every refusal is returned before any focal is evaluated. When
 /// several cameras are refused, the error is that of the first in `cameras`.
+/// [`PointSubsetAdjustmentAtFocalsError::OutOfMemory`] when the allocator
+/// refuses a camera's `point_count` rows of points; when it refuses several
+/// cameras', the error is that of the first in `cameras`.
 /// `Adjustment(Cancelled)` when `progress` was cancelled.
 #[allow(clippy::too_many_arguments)]
 pub fn bundle_adjust_point_subset_at_focals(
@@ -419,6 +488,16 @@ pub fn bundle_adjust_point_subset_at_focals(
     check_length("translations", translations.len(), "quaternions", n_img)?;
     if point_count > MAX_ADJUSTED_POINTS {
         return Err(PointSubsetAdjustmentAtFocalsError::PointCountTooLarge { point_count });
+    }
+    // The cameras are evaluated at once and every result is held, so the
+    // memory the call asks for grows with the product.
+    if point_count.saturating_mul(cameras.len()) > MAX_ADJUSTED_POINTS_ACROSS_CAMERAS {
+        return Err(
+            PointSubsetAdjustmentAtFocalsError::PointsAcrossCamerasTooLarge {
+                point_count,
+                camera_count: cameras.len(),
+            },
+        );
     }
     let mut scales = Vec::with_capacity(cameras.len());
     for (index, camera) in cameras.iter().enumerate() {
@@ -491,29 +570,30 @@ pub fn bundle_adjust_point_subset_at_focals(
     // that reports counts in increasing order.
     let phase_progress: Progress<'_> = *phase;
     let counter = PatchCounter::new(cameras.len(), "focals", &phase_progress);
-    let results: Vec<Result<PointSubsetAdjustmentAtFocal, PointSubsetAdjustmentError>> = cameras
-        .par_iter()
-        .zip(scales.par_iter())
-        .map(|(camera, &scale)| {
-            let result = adjust_at_focal(
-                camera,
-                scale,
-                point_indexes,
-                image_indexes,
-                uv,
-                &posed,
-                quaternions,
-                translations,
-                point_count,
-                order,
-                subset,
-                options,
-                &item_progress,
-            );
-            counter.finished();
-            result
-        })
-        .collect();
+    let results: Vec<Result<PointSubsetAdjustmentAtFocal, PointSubsetAdjustmentAtFocalsError>> =
+        cameras
+            .par_iter()
+            .zip(scales.par_iter())
+            .map(|(camera, &scale)| {
+                let result = adjust_at_focal(
+                    camera,
+                    scale,
+                    point_indexes,
+                    image_indexes,
+                    uv,
+                    &posed,
+                    quaternions,
+                    translations,
+                    point_count,
+                    order,
+                    subset,
+                    options,
+                    &item_progress,
+                );
+                counter.finished();
+                result
+            })
+            .collect();
     drop(phase);
     let mut at_focals = Vec::with_capacity(results.len());
     for result in results {

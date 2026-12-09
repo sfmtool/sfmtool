@@ -53,6 +53,15 @@ use crate::reconstruction::point_subset::order_and_options;
 /// focal, as a position; one ends as a direction only where the adjustment's
 /// storage decision (``free_points_cross``) stores it as one.
 ///
+/// Memory grows with ``point_count``, the caller's number, and not with the
+/// observations: evaluating one camera takes about 500 bytes per point, the
+/// cameras are evaluated in parallel, and every result is held until the call
+/// returns. So ``point_count`` is at most 2**21 (2,097,152), about 1 GiB for
+/// one camera, and ``point_count * len(cameras)`` at most 2**23 (8,388,608),
+/// about 4 GiB for the call. The two bound what the call asks for. They do
+/// not make an allocation failure impossible: on a machine with less memory
+/// a call within them can still end the process.
+///
 /// Args:
 ///     cameras: Sequence of ``CameraIntrinsics``, the camera at each focal to
 ///         evaluate. Only the focal is compared with the reference camera's;
@@ -69,7 +78,9 @@ use crate::reconstruction::point_subset::order_and_options;
 ///         ``triangulate_points`` does, and the adjustment starts from each
 ///         normalised, as ``bundle_adjust_point_subset`` does.
 ///     translations: (n_img, 3) float64 world-to-camera translations.
-///     point_count: How many points the observations index.
+///     point_count: How many points the observations index. Pass the number
+///         of points, not a larger one: every point costs memory whether or
+///         not an observation names it.
 ///     max_points, max_observations_per_image, min_observations_per_image,
 ///         min_track_length, order, seed, rank, images: the selection, as in
 ///         ``bundle_adjust_point_subset``. ``images`` marks the posed images.
@@ -94,8 +105,9 @@ use crate::reconstruction::point_subset::order_and_options;
 ///         image's quaternion is not unit within 1e-9, a camera's focal over
 ///         the reference camera's is not a positive finite number, a camera
 ///         with two focals has two different ratios, ``point_count`` is above
-///         2**27, or an argument is one ``bundle_adjust_point_subset``
-///         refuses.
+///         2**21, ``point_count * len(cameras)`` is above 2**23, the rows of
+///         a camera's points cannot be allocated, or an argument is one
+///         ``bundle_adjust_point_subset`` refuses.
 ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
 ///     or ``progress``'s ``on_event`` raised while the call ran, which
 ///     stops it.

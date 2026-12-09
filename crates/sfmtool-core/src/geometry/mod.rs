@@ -54,7 +54,8 @@ pub use reconstruction_growth::{
     pose_inlier_fraction, triangulate_unplaced_points, GrowError, GrowOptions, GrowthStepError,
     ImageCorrespondences, PointSubsetAdjustment, PointSubsetAdjustmentAtFocal,
     PointSubsetAdjustmentAtFocalsError, PointSubsetAdjustmentError, PointSubsetAdjustmentOptions,
-    ReconstructionGrowth, MAX_ADJUSTED_POINTS, MAX_COUNTED_IMAGES,
+    ReconstructionGrowth, MAX_ADJUSTED_POINTS, MAX_ADJUSTED_POINTS_ACROSS_CAMERAS,
+    MAX_COUNTED_IMAGES,
 };
 pub use relative_pose::{
     decompose_essential_rays, estimate_essential_rays, fit_ray_rotation, EpipolarSide,

@@ -470,7 +470,8 @@ It returns each focal's adjusted poses, points and score, and changes none of
 its arguments.
 
 ```rust
-pub const MAX_ADJUSTED_POINTS: usize = 1 << 27;
+pub const MAX_ADJUSTED_POINTS: usize = 1 << 21;
+pub const MAX_ADJUSTED_POINTS_ACROSS_CAMERAS: usize = 1 << 23;
 
 pub struct PointSubsetAdjustmentAtFocal {
     pub translation_scale: f64,
@@ -482,6 +483,8 @@ pub struct PointSubsetAdjustmentAtFocal {
 
 pub enum PointSubsetAdjustmentAtFocalsError {
     PointCountTooLarge { point_count: usize },
+    PointsAcrossCamerasTooLarge { point_count: usize, camera_count: usize },
+    OutOfMemory { point_count: usize },
     FocalRatio { camera: usize, focal: f64, reference_focal: f64 },
     FocalRatiosDiffer { camera: usize, ratio_x: f64, ratio_y: f64 },
     Adjustment(PointSubsetAdjustmentError),
@@ -618,9 +621,8 @@ to read a peak at the edge of the window and what to do with the best one
 are the caller's.
 
 **Errors, cancellation and cost.** The function checks the array lengths,
-`point_count` (above `MAX_ADJUSTED_POINTS`, 2²⁷, is `PointCountTooLarge`: it
-is the one size here that is the caller's number, and each focal allocates
-that many rows), each camera's focal ratio, its rolling shutter
+`point_count`, its product with the number of cameras (both below), each
+camera's focal ratio, its rolling shutter
 (`CameraIntrinsics::check_rolling_shutter`, since the triangulation projects
 through the camera before the kernel would refuse it) and the options against
 each camera, and then runs the adjustment step's reference selection once,
@@ -636,6 +638,37 @@ each is given the cancellation and reports no phases of its own. A cancelled
 `Progress` returns `Adjustment(Cancelled)`. The bindings raise
 `InterruptedError` for that and `ValueError` for every refusal. The cost is
 one triangulation and one adjustment per camera.
+
+Memory grows with `point_count`, not with the observations. `point_count` is
+the one size here that is the caller's number rather than the length of an
+array, and the triangulation, the selection and the adjustment each hold
+arrays with one entry per point, whether or not an observation names the
+point. Measured through the binding as the process's peak committed memory,
+on the seoul bull's 1220 observations with `point_count` padded to 2²¹ and
+2²², evaluating one camera takes about 500 bytes per point. The cameras are
+evaluated in parallel and every camera's result is held until the call
+returns, so the call's peak is that cost times the cameras evaluated at once,
+plus the results. Two bounds follow:
+
+- `point_count` above `MAX_ADJUSTED_POINTS`, 2²¹ (2,097,152), is
+  `PointCountTooLarge`. At the cap one camera's evaluation takes about 1 GiB.
+- `point_count` times the number of cameras above
+  `MAX_ADJUSTED_POINTS_ACROSS_CAMERAS`, 2²³ (8,388,608), is
+  `PointsAcrossCamerasTooLarge`. That is four cameras at the cap, about
+  4 GiB (3.3 GiB measured), 76 cameras at 110,000 points and 2796 at 3000.
+  The rule reads the two numbers and nothing else, so what is refused does
+  not depend on the data or on the number of threads, and an accepted call
+  evaluates its cameras in the same order and with the same parallelism
+  whatever the product.
+
+The bounds limit what a call asks for. They do not make an allocation
+failure impossible on a machine with less memory. The function allocates one
+per-point array itself, each camera's `points`, and returns `OutOfMemory`
+when the allocator refuses it, the first such camera's in `cameras` when
+there are several. The triangulation, the selection and the adjustment
+allocate their per-point arrays without a check, so a call within the bounds
+can still abort the process where the memory is not there. The binding raises
+`ValueError` for `OutOfMemory` as for the two bounds.
 
 ## Batch registration
 
@@ -980,7 +1013,9 @@ normalised (§ "The adjustment step at several focals").
   with it on the far points of a scene observed without noise are unit
   directions with their flags; a camera with two focals is scaled by their
   one ratio and refused when they give two; each
-  `PointSubsetAdjustmentAtFocalsError`, each refusal of the adjustment step
+  `PointSubsetAdjustmentAtFocalsError`, with a `point_count` above its cap
+  and a product with the number of cameras above its bound refused without
+  an allocation and a product at the bound passed, each refusal of the adjustment step
   it passes on, a camera whose rolling shutter the projection cannot apply
   (rates on a model that takes none, and a rate that is not finite), and an
   index that is not below its count in an observation
@@ -999,7 +1034,8 @@ normalised (§ "The adjustment step at several focals").
   iterations a round, under caps that bind and caps that do not; a reference
   that triangulates from normalised rotations gives other bits; a focal
   evaluated with others, in another order and twice in one call equals the
-  focal evaluated alone.
+  focal evaluated alone; a `point_count` above its cap and a product above
+  its bound raise `ValueError` with the core error's words.
 - `grow_reconstruction` reports the phases and the count above, gives the
   same bits with and without a `Progress`, and returns `GrowError::Cancelled`
   for a `Progress` cancelled before the call, at a growth adjustment or at
