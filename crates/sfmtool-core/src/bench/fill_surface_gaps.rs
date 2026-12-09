@@ -223,7 +223,11 @@ impl FillSurfaceGapsOptions {
 }
 
 /// How many candidate pairs the site search refused, by reason. A pair is
-/// counted under the first test it fails, in the order of the fields.
+/// counted under the first test it fails. The tests run in the order of the
+/// fields, with two exceptions: two patches that face away from each other
+/// are counted as a crease before the separation is read, and a midpoint that
+/// fewer than two of the shared images see is counted under
+/// `too_few_shared_images` after the edge texels are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SiteRefusals {
     /// The half-extents' ratio is over

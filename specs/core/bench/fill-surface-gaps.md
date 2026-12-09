@@ -231,8 +231,9 @@ order, and a pair is counted in `SiteRefusals` under the first one it fails.
 | Size | the larger half-extent is at most `max_size_ratio` times the smaller | `dissimilar_size` |
 | Facing | the two normals are less than 90° apart | `crease` |
 | Separation | the distance between the centres across the pair's normal `n = normalize(n_A + n_B)` is at least `min_separation · e_m` | `too_close` |
-| Shared images | the posed images that observe both number at least two and at least `min_shared_share` of the observing images of the patch with fewer; and at least two of them see the midpoint | `too_few_shared_images` |
+| Shared images | the posed images that observe both number at least two and at least `min_shared_share` of the observing images of the patch with fewer | `too_few_shared_images` |
 | Edge | each patch's surface has at least 10 included texels in the third of its square that faces the other | `too_few_edge_texels` |
+| Midpoint | at least two of the shared images see the midpoint, so that the gap there can be stated as parallax | `too_few_shared_images` |
 | Depth edge | the gap between the two extended surfaces at the midpoint is within the noise bar (§ "The noise bar") | `depth_edge` |
 | Crease | the two extended surfaces' slopes at the midpoint differ by no more than `noise_bar_sigmas` standard deviations of their fits, or by no more than `max_slope_difference` | `crease` |
 | Covered | no other patch is in the gap (§ "Covered") | `covered` |
@@ -472,7 +473,7 @@ What it does give:
 
 ### A second run
 
-**No site of a run is a site of a later run over its answer.** An accepted
+**No site a run filled is a site of a later run over its answer.** An accepted
 fill-in's centre is in the gap of its own site (the last acceptance test),
 and the input's points are not moved, so the same pair gives the same site
 centre and normal and is refused as `covered` by its own fill-in. No two

@@ -872,4 +872,29 @@ fn the_run_reports_its_stages_and_stops_when_cancelled() {
     .expect("cancelled part way");
     assert_eq!(cancelled, FillSurfaceGapsError::Cancelled);
     assert_eq!(sites_counted.load(Ordering::Relaxed), 0);
+
+    // Asked to stop as the measuring stage is entered, after the check that
+    // follows the site search: the loop over the sites reads the flag.
+    let stop = AtomicBool::new(false);
+    let sites_counted = AtomicU64::new(0);
+    let sink = |event: Event<'_>| match event {
+        Event::Enter { phase, .. } if phase.to_string() == "measure fill-ins" => {
+            stop.store(true, Ordering::Relaxed);
+        }
+        Event::Count { unit, .. } if unit == "sites" => {
+            sites_counted.fetch_add(1, Ordering::Relaxed);
+        }
+        _ => {}
+    };
+    let cancelled = fill_surface_gaps(
+        &recon,
+        &views,
+        &pool,
+        &options,
+        &Progress::to(&sink).cancelled_by(&stop),
+    )
+    .err()
+    .expect("cancelled while measuring");
+    assert_eq!(cancelled, FillSurfaceGapsError::Cancelled);
+    assert_eq!(sites_counted.load(Ordering::Relaxed), 0);
 }
