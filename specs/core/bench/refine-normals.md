@@ -1,23 +1,35 @@
 # Refining every point's normal
 
-`bench::refine_normals` does to every finite point of a reconstruction, or to
-the finite points of a list, what the bench does to one point when a person
-puts it on the bench, presses *Masked Plane Normal* and presses *Commit*, with
-every observation kept: one plane is fitted to the photographs the point is
-seen in, then fitted again to only the parts of a wider square that lie on
-it, the point's patch is turned about its centre to face along that plane's
-normal, the stored bitmap is rendered again from the reference observation
-and each observation's readings are taken again. The point's centre does not
-move and no keypoint moves. It returns a new reconstruction holding the
-answers, with every point at the index it had, and a report with one status
-per point and, for each point turned, what the step found. It moves no camera
-and no lens, and leaves points at infinity and points not on the list as
-they are. An option runs the grown-plane normal or the pairwise-flow normal
-as the per-point step instead (§ "Choosing the step"); in a reconstruction
-that holds patch surfaces, the masked-plane normal also measures each turned
-point's patch surface, which the point then holds, while the other two
-measure none and leave a measured point they answer for unmeasured, its
-patch the flat square of its frame.
+Each point of a reconstruction can carry a patch: a small square centred on the
+point, standing for the piece of surface the photographs show there, whose
+picture each photograph that sees the point is compared against. A patch
+tilted away from its surface is drawn differently from what the photographs
+show there, so those comparisons score lower than they should. The direction a
+patch faces is its point's normal. Refining the normals turns each point's
+patch about its centre so that it faces along the surface it sits on, wherever
+the photographs that see the point show which way that surface faces, and
+moves nothing else: no point's centre, no keypoint, no camera and no lens.
+`bench::refine_normals` runs it on every finite point of a reconstruction, or
+on the finite points of a list, and returns a new reconstruction with a report
+of what it did to each point.
+
+For each point it does what the bench, the place in the viewer where a
+point's track is held and judged before it is committed
+([`bench.md`](bench.md)), does when a person puts the
+point on it, presses *Masked Plane Normal* and presses *Commit*, with every
+observation kept: one plane is fitted to the photographs the point is seen in,
+then fitted again to only the parts of a wider square that lie on it, the
+point's patch is turned about its centre to face along that plane's normal,
+the stored bitmap is rendered again from the reference observation and each
+observation's readings are taken again. The returned reconstruction holds the
+answers, with every point at the index it had, and the report has one status
+per point and, for each point turned, what the step found. Points at infinity
+and points not on the list are left as they are. An option runs the
+grown-plane normal or the pairwise-flow normal as the per-point step instead
+(§ "Choosing the step"); in a reconstruction that holds patch surfaces, the
+masked-plane normal also measures each turned point's patch surface, which
+the point then holds, while the other two measure none and leave a measured
+point they answer for unmeasured, its patch the flat square of its frame.
 
 It is what a reviewer wants when the patches of a reconstruction face the wrong
 way, for instance after a solve that stored each patch facing its cameras
