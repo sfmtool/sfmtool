@@ -73,9 +73,9 @@ pub(crate) fn fault_to_py(fault: FormatFault, message: String, direction: Direct
 /// Implement [`FormatError`] for an enum with the variants the four
 /// `*-format` crates other than `.kdf` share, plus any variants of its own
 /// listed after `content:` (a rule of the format broken, as `InvalidFormat`
-/// is) or `request:` (something the data cannot give).
+/// is).
 macro_rules! impl_format_error {
-    ($error:ty $(, content: $content:ident)* $(, request: $request:ident)*) => {
+    ($error:ty $(, content: $content:ident)*) => {
         impl FormatError for $error {
             fn fault(&self) -> FormatFault {
                 match self {
@@ -84,7 +84,6 @@ macro_rules! impl_format_error {
                     Self::Zip(_) | Self::Json(_) => FormatFault::Container,
                     Self::InvalidFormat(_) | Self::ShapeMismatch(_) => FormatFault::Content,
                     $(Self::$content { .. } => FormatFault::Content,)*
-                    $(Self::$request(_) => FormatFault::Request,)*
                 }
             }
         }

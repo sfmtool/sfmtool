@@ -211,7 +211,11 @@ Land each replacement opening in its own PR (see failure 1).
   > read, write and verify, the spec states it as a validity rule and says
   > why it needs no version change (no writer that builds the file from a
   > reconstruction could store them), with Rust and Python tests of the
-  > refusal; the `ln(1 + s)` note is dropped from the
+  > refusal. With that rule nothing could return `SfmrError::Unsupported`
+  > any more, so the variant is removed: `from_sfmr_data` keeps its
+  > `check_adjustment` call as a guard that returns `InvalidFormat`, and the
+  > binding's error mapping and python-bindings.md's error table no longer
+  > name it. The `ln(1 + s)` note is dropped from the
   > units table (the bundle-adjustment specs carry it), branch `fix-1207b-22-sfmr-format-independence`._
 - **sfmr — implementation names in field definitions (c):** the per-image
   adjustments consumer passage (~1019–1050: `read_sfmr`,
