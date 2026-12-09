@@ -340,7 +340,8 @@ it, two of them a site.
   what `fill_surface_gaps` parses to and refuses, the reply of a run that
   wrote a fill-in and of one that wrote none, the refusals at the start, and
   `get_fill_surface_gaps_report` before a run, after one, after a neighbour
-  and the fill-in are deleted, after the run is undone, and a page at a time
+  and the fill-in are deleted, after the run is undone, after a later bulk
+  edit renumbers the points, and a page at a time
   over a report of several fill-ins and dropped sites.
 - **The window's menu** (`ui_basic`) lists `Fill Surface Gaps` after `Refine
   All Normals`, greyed on the demo scene, which holds no patch surfaces.

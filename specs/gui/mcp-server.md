@@ -5590,7 +5590,8 @@ was added"). It is implemented in
   with the drop's name as `outcome` and its sentence as `reason`.
 - **It is refused where no report applies**: *"No run of Fill Surface Gaps made
   the version seoul_bull is at (v2) or a version before it. fill_surface_gaps
-  makes one; a run that was undone, or that wrote no fill-in, leaves none."*
+  makes one; a run that was undone, or that wrote no fill-in, leaves none, and
+  a report lasts for the session: it is not saved with the file."*
 - **A fill-in's agreement shows that the measurement repeats**, not that the
   camera poses are right
   ([../core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md)

@@ -268,6 +268,12 @@ fn the_report_follows_the_fill_ins_to_the_version_at_the_cursor() {
             .starts_with("No run of Fill Surface Gaps made the version demo is at"),
         "{refusal}"
     );
+    assert!(
+        refusal
+            .to_string()
+            .ends_with("it is not saved with the file."),
+        "{refusal}"
+    );
 
     let (mut state, id) = filled_state();
     let mut viewer = viewer_for(&mut state);
@@ -371,6 +377,43 @@ fn the_report_follows_the_fill_ins_to_the_version_at_the_cursor() {
         refusal.to_string().contains("No run of Fill Surface Gaps"),
         "{refusal}"
     );
+}
+
+/// A bulk edit after the run closes up a deleted slot and so renumbers the
+/// points behind it: the report gives the fill-in and its neighbours under
+/// the indexes they have now, and the fill-in under the point ID it had.
+#[test]
+fn the_report_gives_the_indexes_a_later_bulk_edit_moved() {
+    let (mut state, id) = filled_state();
+    let mut viewer = viewer_for(&mut state);
+    let made = state.scene[0].history.current_version().serial.to_string();
+    let name = crate::scene::point_id(&state.scene[0], 3);
+    let position = state.scene[0].recon().point_set.points[3].position;
+
+    state
+        .delete_point(PointRef::new(id, 0))
+        .expect("a live point");
+    state
+        .start_retriangulate_all_points(id)
+        .expect("the fixture's points can be retriangulated");
+    state.finish_background_tasks();
+    assert_eq!(state.scene[0].point_count(), 3, "the fold closed the slot");
+    assert!(state.scene[0].edited().deleted_points.is_empty());
+
+    let report = call(
+        &mut state,
+        &mut viewer,
+        "get_fill_surface_gaps_report",
+        json!({ "reconstruction_label": "demo" }),
+    );
+    assert_eq!(report["version"], json!(made));
+    assert_eq!(report["fill_ins_at_cursor"], json!(1));
+    let fill_in = &report["fill_ins"][0];
+    assert_eq!(fill_in["point"], json!(2), "{report}");
+    assert_eq!(fill_in["point_id"], json!(name));
+    assert_eq!(fill_in["neighbours"], json!([0, 1]));
+    let now = state.scene[0].recon().point_set.points[2].position;
+    assert!((now - position).norm() < 1e-3, "{now} is not {position}");
 }
 
 /// Over a report of four fill-ins and three dropped sites: the fill-ins come

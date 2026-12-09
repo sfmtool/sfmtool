@@ -152,7 +152,8 @@ pub(super) fn get_fill_surface_gaps_report(
         return Err(ToolError::new(format!(
             "No run of Fill Surface Gaps made the version {} is at ({}) or a version before \
              it. fill_surface_gaps makes one; a run that was undone, or that wrote no \
-             fill-in, leaves none.",
+             fill-in, leaves none, and a report lasts for the session: it is not saved \
+             with the file.",
             node.label,
             node.history.current_version().serial
         )));
