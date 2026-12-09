@@ -17,6 +17,7 @@ pub mod epipolar_estimation;
 pub mod estimate_intrinsics;
 pub mod focal_vote;
 pub mod homography_estimation;
+pub mod point_subset_adjustment;
 pub mod pose_refine;
 pub mod pose_verification;
 pub mod reconstruction_growth;
@@ -56,6 +57,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     bundle_adjust::register(m)?;
     baseline_direction::register(m)?;
     reconstruction_growth::register(m)?;
+    point_subset_adjustment::register(m)?;
     pose_verification::register(m)?;
     relative_pose::register(m)?;
     resect_images::register(m)?;

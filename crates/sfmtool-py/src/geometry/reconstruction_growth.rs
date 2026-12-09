@@ -36,7 +36,7 @@ fn grow_err(e: GrowError) -> PyErr {
 }
 
 /// A float64 array of shape `(rows.len(), W)` holding `rows`.
-fn rows_to_py<'py, const W: usize>(
+pub(crate) fn rows_to_py<'py, const W: usize>(
     py: Python<'py>,
     rows: &[[f64; W]],
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
