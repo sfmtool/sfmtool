@@ -14,6 +14,12 @@
 //! in `sfm-explorer` reach this implementation rather than spelling their own
 //! beside it.
 //!
+//! Every median and quantile orders by [`f64::total_cmp`] and gives `NaN` for
+//! empty input; the even-count median and the quantile's interpolation are
+//! `numpy`'s. `specs/core/numeric.md` gives the exact numbers each function
+//! computes, which one to call, the `splitmix64` sequence and the tests that
+//! keep the workspace to this one median and quantile.
+//!
 //! ## Why the median is centralized
 //!
 //! There were six `median` implementations here with **three incompatible NaN
