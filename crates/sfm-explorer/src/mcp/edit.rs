@@ -1031,6 +1031,16 @@ pub(super) fn background_reply(
                     if !spreads.is_empty() {
                         object.insert("image_adjustments".into(), json!(spreads));
                     }
+                    // A run of Fill Surface Gaps says what it found and lists
+                    // its fill-ins, worst first, whether or not it wrote one.
+                    if let (Some(filled), Some(node)) =
+                        (outcome.filled_surface_gaps.as_ref(), state.node(node))
+                    {
+                        object.insert(
+                            "fill_surface_gaps".into(),
+                            super::fill_surface_gaps::landed_report(node, filled),
+                        );
+                    }
                     super::ToolOutput::Json(reply)
                 })
             }

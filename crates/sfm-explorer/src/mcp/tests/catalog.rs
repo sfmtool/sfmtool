@@ -90,6 +90,10 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             "get_reconstruction_history",
             json!({ "reconstruction_label": "alpha" }),
         ),
+        (
+            "get_fill_surface_gaps_report",
+            json!({ "reconstruction_label": "alpha", "limit": 10 }),
+        ),
         ("open_reconstruction", json!({ "path": "scene.sfmr" })),
         (
             "close_reconstruction",
@@ -250,6 +254,10 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
         ),
         (
             "refine_all_normals",
+            json!({ "reconstruction_label": "alpha" }),
+        ),
+        (
+            "fill_surface_gaps",
             json!({ "reconstruction_label": "alpha" }),
         ),
         (
@@ -1360,6 +1368,7 @@ fn only_the_reads_are_annotated_read_only() {
             "get_viewer_3d_display",
             "get_track_table_query",
             "get_reconstruction_history",
+            "get_fill_surface_gaps_report",
             "get_bench",
             "get_bench_track",
             "get_measurement_auto_commit",
@@ -1368,16 +1377,16 @@ fn only_the_reads_are_annotated_read_only() {
             "get_widgets",
         ]
     );
-    // Twenty-five JSON reads, the one read that hands back a picture,
-    // eighty-nine writes, six input tools, the two that write a file, and
+    // Twenty-six JSON reads, the one read that hands back a picture,
+    // ninety writes, six input tools, the two that write a file, and
     // the one that quits.
-    assert_eq!(catalog.len(), 124, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 126, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        89
+        90
     );
     // Two tools can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, and one ends the viewer, losing what is not

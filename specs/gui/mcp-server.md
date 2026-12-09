@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and twenty-four tools. Twenty-six read -- twenty-five that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- eighty-nine
+One hundred and twenty-six tools. Twenty-seven read -- twenty-six that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- ninety
 write, six send input, two write a file each, and one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
 `type_text`, read and press the viewer's widgets the way a person's eyes, mouse
@@ -156,6 +156,7 @@ Quit does (§ "`quit`").
 | `get_viewer_3d_display` | read | The 3D viewport's display controls — the HUD's layer toggles, sizes, Maintain Z-up and the rest of its checkboxes and sliders — as one flat document |
 | `get_track_table_query` | read | The Track Table panel's query — its bounds, sort, columns shown, *Seen in selected image* box and *Filter the 3D view* — as one document, with the reconstruction it applies to |
 | `get_reconstruction_history` | read | One reconstruction's versions, its cursor, and what a save would find |
+| `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
 | `get_background_tasks` | read | What each background queue is running, how far along it is and what it has spent its time on, what waits in each queue, and what each queue's last task cost; or one task by its id |
 | `open_reconstruction` | write | Load an `.sfmr` into the scene as a new node, always appending, filling in the thumbnails and patch bitmaps the file lacks, on a worker thread |
 | `close_reconstruction` | write | Close one reconstruction, or all of them |
@@ -189,6 +190,7 @@ Quit does (§ "`quit`").
 | `retriangulate_all_points` | write | Re-solve every 3D point the same way, on a worker thread |
 | `refit_all_points` | write | Fit every 3D point to the render of its reference observation and commit it, as Track View's Fit and Commit do for one track, on a worker thread |
 | `refine_all_normals` | write | Turn every finite 3D point's patch to its masked-plane, grown-plane or pairwise-flow normal (`method`, masked-plane by default) and commit it, as Track View's Masked Plane Normal, Grown Plane Normal or Pairwise Flow Normal and Commit do for one track, on a worker thread |
+| `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `prune_covered_observations` | write | Retire every observation a finer tracked one covers, and drop the points left with fewer than two, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
@@ -259,8 +261,8 @@ Quit does (§ "`quit`").
 | `press_key` | input | Press and release one key, with modifiers, optionally with the pointer moved over a panel first |
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
-Every tool is annotated: the twenty-five reads and `screenshot` carry
-`readOnlyHint: true`, the eighty-nine writes `destructiveHint: false` (none of
+Every tool is annotated: the twenty-six reads and `screenshot` carry
+`readOnlyHint: true`, the ninety writes `destructiveHint: false` (none of
 them deletes or overwrites a file the person made: `close_reconstruction`
 unloads, it does not delete; `set_window_layout` changes the window and the
 dock, not the layout file the menu saves; an **edit** makes a new version of a
@@ -4267,7 +4269,7 @@ to the base slot it replaced, and a point new to the base follows the last
 surviving base point ([document-model.md](document-model.md) § "Two kinds of
 edit"). The fold moves no image index. So `move_camera_image`, `switch_camera_model`,
 `add_camera_image_to_tracks`, `retriangulate_all_points`, `refit_all_points`,
-`refine_all_normals`, `convert_to_embedded_patches`,
+`refine_all_normals`, `fill_surface_gaps`, `convert_to_embedded_patches`,
 `convert_to_patch_surfaces`, `drop_patch_surfaces`,
 `bake_reconstruction_transform` and
 `scale_reconstruction_to_median_measurement`, which move no
@@ -4863,6 +4865,7 @@ got.
 table that say so: this one, `open_reconstruction`,
 `add_camera_image_to_tracks`, `prune_covered_observations`,
 `retriangulate_all_points`, `refit_all_points`, `refine_all_normals`,
+`fill_surface_gaps`,
 `convert_to_embedded_patches`, `convert_to_patch_surfaces`,
 `drop_patch_surfaces`, `create_track_at_pixel`, `find_nearby_tracks`, `build_index_files`, and the
 bench's `fit_bench_track`, `fit_bench_track_normal`, `set_bench_track_stage`,
@@ -5426,6 +5429,173 @@ refuses for and in its order: a reconstruction whose observations are `.sift`
 feature indexes with no inline keypoint (the sentence names `Convert to
 Embedded Patches`), one whose points carry no patch frame, and one with no
 posed image.
+
+### `fill_surface_gaps`
+
+The Scene tree's `Fill Surface Gaps`
+([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)): a measured patch,
+a **fill-in**, is added between each pair of neighbouring patch surfaces that
+look like one surface and overlap little, its **site**, as a new point after
+the reconstruction's own. The operation, its rule and its report are
+`bench::fill_surface_gaps`
+([../core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md)).
+
+```jsonc
+// fill_surface_gaps { "reconstruction_label": "seoul_bull" }
+// fill_surface_gaps { "reconstruction_label": "seoul_bull",
+//                     "keypoint_sigma_px": 0.05, "max_separation": 2.5 }
+```
+
+**The settings are the operation's own**, the eleven the `sfm xform
+--fill-surface-gaps` step takes
+([../cli/reconstruction/xform/fill-surface-gaps-command.md](../cli/reconstruction/xform/fill-surface-gaps-command.md)),
+each the option of the same name and the core default where the call states
+none: `keypoint_sigma_px`, `noise_bar_sigmas`, `max_size_ratio`,
+`min_separation`, `max_separation`, `min_shared_share`,
+`max_slope_difference`, `min_views`, `min_included_share`,
+`settled_half_extents` and `max_fits`
+([../core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md)
+§ "Parameters"). The steps that measure a fill-in run at their own defaults.
+The menu entry runs at the defaults. The parse refuses a value of the wrong
+type, a negative `min_views` or `max_fits` and a `max_fits` over 32 bits; a
+value the operation does not take is refused when the call starts the run, in
+the operation's sentence after `Fill surface gaps of seoul_bull refused:`,
+before a photograph is read. The step's `report=PATH` is not an argument: the
+report is read with `get_fill_surface_gaps_report`.
+
+It is a **bulk edit** that runs on a worker thread and answers the two ways
+`bundle_adjust` does, with `"operation": "Fill surface gaps"`. Every point of
+the input keeps its index and every column, and the fill-ins are the points
+after them, unless a point edit was pending, whose deleted slots close up
+first (§ "The editing family"). It reads every photograph some point observes
+through the photograph cache, and a photograph that cannot be read fails the
+run with *"Cannot read <image>."* and pushes no version. It polls the cancel
+flag between the photographs, in front of each stage and of each site's
+fill-in and inside the steps that measure one, so `cancel_background_tasks`
+stops it and a cancelled run pushes no version.
+
+A run that lands inside the reply window answers as every edit does, with the
+run's report beside the sentence:
+
+```jsonc
+{ "reconstruction_label": "seoul_bull", "serial": "v3", "cursor": "v3",
+  "label": "Filled the surface gaps of seoul_bull", "dirty": true,
+  "report": "Filled the surface gaps of seoul_bull: 43 fill-ins written at 54 sites of 596 pairs, … (v2 → v3)",
+  "changed": true,
+  "fill_surface_gaps": { /* what get_fill_surface_gaps_report returns at its defaults */ } }
+```
+
+`report` is the Action Log sentence
+([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md) § "The version"):
+the fill-ins written, the sites, the candidate pairs, how many fill-ins agree
+with both neighbours, the sites dropped and the pairs refused by reason, the
+points at infinity and those with no measured patch surface, and the three
+fill-ins that agree worst. `fill_surface_gaps` is the report as
+§ "`get_fill_surface_gaps_report`" gives it, with its first fifty fill-ins. A
+run that outlived the window answers with the handle, and the report is read
+with `get_fill_surface_gaps_report` once the task has landed.
+
+A run that writes no fill-in **pushes no version**, as a prune that retires
+nothing does: it answers `changed: false` at the version the node still
+stands at, its `report` says what it found, and its `fill_surface_gaps`
+carries the counts with `version` null and no fill-in. No report is kept for
+it. A second run over the first one's answer usually ends so, each filled
+pair refused as covered by its own fill-in.
+
+It refuses in `AppState`'s own words, which are the words the greyed `Fill
+Surface Gaps` entry in the Scene tree carries: the reasons `refit_all_points`
+refuses for, in its order (no inline keypoint, no patch frame, no posed
+image), and then a reconstruction that holds no patch surfaces, whose sentence
+names `Convert to Patch Surfaces` and `Refine All Normals ▸ Masked Plane`,
+which are `convert_to_patch_surfaces` and `refine_all_normals`. A
+reconstruction whose patch surfaces are all unmeasured is not refused: the run
+finds no pair.
+
+### `get_fill_surface_gaps_report`
+
+A fill-in carries no mark in the reconstruction, so which points a run added
+is known from its report alone. The viewer keeps the report of each run that
+made a version with the node, for the session, and this read returns the one
+that applies to the version at the cursor: the latest run whose version is
+that one or a version it descends from
+([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md) § "Reviewing what
+was added"). It is implemented in
+[mcp/fill_surface_gaps.rs](../../crates/sfm-explorer/src/mcp/fill_surface_gaps.rs).
+
+```jsonc
+// get_fill_surface_gaps_report { "reconstruction_label": "seoul_bull" }
+// get_fill_surface_gaps_report { "reconstruction_label": "seoul_bull",
+//                                "offset": 50, "limit": 50, "include_dropped": true }
+{ "reconstruction_label": "seoul_bull",
+  "version": "v3",                 // the version the run made
+  "cursor": "v4",                  // the version the indexes below are in
+  "noise_bar_sigmas": 3.0,
+  "points_at_infinity": 1, "unmeasured_points": 29, "candidate_pairs": 596,
+  "refusals": { "dissimilar_size": 129, "too_close": 128, "too_few_shared_images": 35,
+                "too_few_edge_texels": 4, "depth_edge": 78, "crease": 75,
+                "covered": 80, "next_to_site": 13 },
+  "sites": 54, "accepted": 43, "dropped": 11,
+  "drops": { "step": 0, "no_finite_position": 0, "not_converged": 4, "too_few_views": 7,
+             "not_localizable": 0, "mask_too_small": 0, "moved_off_site": 0 },
+  "agreeing_with_both": 39,
+  "fill_ins_at_cursor": 42,        // one was deleted since
+  "offset": 0, "limit": 50,
+  "fill_ins": [
+    { "point": 278, "point_id": "pt3d_4d6408f2_278",
+      "neighbours": [4, 36],       // null for one deleted since
+      "centre": [-0.6147284531674072, 0.5309755666665705, 0.2807686259678252],
+      "half_extent": 0.06556464990894795, "gap_px": 0.00881823,
+      "views": 7, "added_by_search": 1,
+      "included_share": 0.9913194, "moved_half_extents": 0.22588018,
+      "agreement": [ { "parallax_px": -0.03307904, "z": -0.2337247, "texels": 298 },
+                     { "parallax_px": 0.5987251, "z": 4.2325926, "texels": 203 } ],
+      "worst_abs_z": 4.2325926 }
+    /* … */ ],
+  "dropped_sites": [               // only with include_dropped
+    { "neighbours": [163, 164],
+      "centre": [-0.2518604763045874, 0.9501345950426319, 0.020280298539370283],
+      "half_extent": 0.154407873938276, "gap_px": 0.036113176, "outcome": "not_converged",
+      "reason": "the fit did not settle: its last run moved the centre by 0.531 half-extents" } ] }
+```
+
+- **The counts are the run's** and do not change with the cursor, under the
+  names the Python binding's report dict gives them
+  ([../core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md)
+  § "Python binding"): `candidate_pairs` is the refusals plus `sites`, and
+  `sites` is `accepted` plus `dropped`. `agreeing_with_both` counts the
+  fill-ins within `noise_bar_sigmas`, the run's own setting, of both
+  neighbours.
+- **`fill_ins` is worst first**: by `worst_abs_z`, the larger `|z|` of the two
+  agreements, descending, then by point index. A fill-in that overlaps
+  neither neighbour enough to be compared has `worst_abs_z` null and comes
+  last. `offset` and `limit` take a page of that order, `limit` defaulting to
+  50 and capped at 500.
+- **Indexes are those of the version at the cursor.** The report's indexes
+  are those of the version the run made, and each is followed from it to the
+  cursor through the version graph, as a `pt3d_` ID is resolved. A fill-in
+  deleted since is left out, `fill_ins_at_cursor` counting the ones that
+  remain, and a neighbour deleted since is null. `point` and `point_id` are
+  what `select_point`, `get_point` and `delete_point` take.
+- **An entry** has the site's two `neighbours`, the `centre` and `half_extent`
+  the site placed the fill-in at and the `gap_px` between the neighbours'
+  extended surfaces there; the fill-in's `views`, how many of them the
+  geometry search added, the share of its texels its measured surface
+  includes and how far it settled from the site's centre in half-extents; and
+  its `agreement` with each neighbour, in the order of `neighbours`:
+  `parallax_px`, its median distance from that neighbour's surface as pixels
+  of parallax, `z`, that distance over its noise, and the `texels` compared,
+  or null where the two overlap too little.
+- **`include_dropped`** adds `dropped_sites`, the sites whose fill-in was
+  measured and not written, in site order and at most `limit` of them, each
+  with the drop's name as `outcome` and its sentence as `reason`.
+- **It is refused where no report applies**: *"No run of Fill Surface Gaps made
+  the version seoul_bull is at (v2) or a version before it. fill_surface_gaps
+  makes one; a run that was undone, or that wrote no fill-in, leaves none, and
+  a report lasts for the session: it is not saved with the file."*
+- **A fill-in's agreement shows that the measurement repeats**, not that the
+  camera poses are right
+  ([../core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md)
+  § "What agreement shows").
 
 ### `prune_covered_observations`
 
@@ -6997,7 +7167,8 @@ shaped to avoid.
 `crates/sfm-explorer/src/mcp/tests.rs` supplies shared headless fixtures; its
 `tests/` children group the checks by read, display, view, write, log,
 layout, catalog, server, edit, bench, render, widget listing, the names
-controls are listed under, input, `find_points` and the Track Table query
+controls are listed under, input, `find_points`, the Track Table query and
+`fill_surface_gaps` with its report
 concerns. The catalog child
 keeps the exact name/classification and schema/parser fixtures together. These
 tests need no GPU or window — which is
@@ -7504,7 +7675,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and twenty-four tools**, twenty-six of them reads, six of the
+- **The catalog is one hundred and twenty-six tools**, twenty-seven of them reads, six of the
   `Input` kind, two of the `Save` kind and one of the `Quit` kind, those nine
   carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

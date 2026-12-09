@@ -696,6 +696,7 @@ fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
         ("Retriangulate all points", Slow, true, false),
         ("Refit all points", Slow, true, false),
         ("Refine all normals", Slow, true, false),
+        ("Fill surface gaps", Slow, true, false),
         ("Switch camera model", Slow, true, false),
         ("Prune covered observations", Slow, true, false),
         ("Add image to tracks", Slow, true, false),
@@ -1059,6 +1060,21 @@ fn real_task(operation: Operation) -> RealTask {
             let job = state
                 .refine_all_normals_job(id, crate::state::edits::RefineAllNormalsStep::GrownPlane)
                 .expect("the fixture carries keypoints, frames and poses");
+            RealTask {
+                state,
+                id,
+                job: Some(job),
+                _workspace: None,
+            }
+        }
+        // A run of Fill Surface Gaps, over the edit's fixture: two measured
+        // patch surfaces with a gap between them and a photograph cached for
+        // every image.
+        "Fill surface gaps" => {
+            let (state, id) = crate::state::edits::gap_state();
+            let job = state
+                .fill_surface_gaps_job(id, &sfmtool_core::bench::FillSurfaceGapsOptions::default())
+                .expect("the fixture holds measured patch surfaces");
             RealTask {
                 state,
                 id,

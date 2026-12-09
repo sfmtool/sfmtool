@@ -3959,7 +3959,7 @@ fn the_refit_entry_is_greyed_while_the_node_is_busy() {
 
 /// `Refine All Normals ▸` is live on an embedded_patches node with a patch
 /// frame per point, is drawn directly under `Refit All Points` and above
-/// `Prune Covered Observations`, opens on `Grown Plane`, `Pairwise Flow`
+/// `Fill Surface Gaps`, opens on `Grown Plane`, `Pairwise Flow`
 /// and `Masked Plane` in that order, and each entry reports the node the menu was opened on
 /// rather than the selection, with its own step.
 #[test]
@@ -3986,15 +3986,15 @@ fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
             )
         });
     let below = panel
-        .hit_rect(row_id(id, "prune_covered_observations"))
-        .expect("the prune entry");
+        .hit_rect(row_id(id, "fill_surface_gaps"))
+        .expect("the fill entry");
     assert!(
         entry.top() >= above.bottom() - 1.0 && entry.top() - above.bottom() < entry.height(),
         "the refine entry is not directly under the refit"
     );
     assert!(
         below.top() >= entry.bottom() - 1.0 && below.top() - entry.bottom() < entry.height(),
-        "the refine entry is not directly above the prune"
+        "the refine entry is not directly above the fill of the surface gaps"
     );
     // Opening the submenu runs nothing.
     let response = click(
@@ -4121,9 +4121,131 @@ fn the_refine_entry_is_greyed_for_the_refit_s_reasons() {
     state.finish_background_tasks();
 }
 
+/// A state holding two nodes, `run_a` and `run_b`, of [`prunable_node`]'s
+/// value converted to patch surfaces: what `Fill Surface Gaps` can start on.
+fn surfaced_scene() -> AppState {
+    let mut state = AppState::new();
+    for path in ["/runs/run_a.sfmr", "/runs/run_b.sfmr"] {
+        let mut node = prunable_node(path);
+        let surfaced = node
+            .recon()
+            .to_patch_surfaces(&sfmtool_core::progress::Progress::none())
+            .expect("every point has a frame");
+        *node.recon_mut() = surfaced;
+        state.append_node(node);
+    }
+    state
+}
+
+/// `Fill Surface Gaps` is live on a node that holds patch surfaces, is drawn
+/// directly under `Refine All Normals` and above `Prune Covered
+/// Observations`, and reports the node it was opened on rather than the
+/// selection.
+#[test]
+fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces() {
+    let mut state = surfaced_scene();
+    let selected = state.scene[0].id;
+    let id = state.scene[1].id;
+    state.selected_recon = Some(selected);
+    let (mut panel, ctx) = settled(&mut state);
+
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    let above = panel
+        .hit_rect(row_id(id, "refine_all_normals"))
+        .expect("the refine entry");
+    let entry = panel
+        .hit_rect(row_id(id, "fill_surface_gaps"))
+        .unwrap_or_else(|| {
+            panic!(
+                "the reconstruction row's menu offered no {}",
+                super::menus::FILL_SURFACE_GAPS
+            )
+        });
+    let below = panel
+        .hit_rect(row_id(id, "prune_covered_observations"))
+        .expect("the prune entry");
+    assert!(
+        entry.top() >= above.bottom() - 1.0 && entry.top() - above.bottom() < entry.height(),
+        "the fill entry is not directly under the refinement of the normals"
+    );
+    assert!(
+        below.top() >= entry.bottom() - 1.0 && below.top() - entry.bottom() < entry.height(),
+        "the fill entry is not directly above the prune"
+    );
+    let response = click(
+        &mut panel,
+        &ctx,
+        &mut state,
+        row_id(id, "fill_surface_gaps"),
+    );
+    assert_eq!(
+        response.fill_surface_gaps,
+        Some(id),
+        "the entry reported the selection rather than the row it was opened on"
+    );
+}
+
+/// The fill entry's dead state and its hover sentence on a node it cannot
+/// run on, and that clicking it reports nothing.
+fn assert_fill_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why: &str) {
+    let node = state.node(id).expect("loaded");
+    let refusal =
+        crate::state::edits::fill_surface_gaps_refusal(node, state.busy_refusal(id).as_deref())
+            .expect("the entry is refused");
+    assert!(refusal.contains(why), "{refusal}");
+    let (mut panel, ctx) = settled(state);
+    open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
+    assert!(
+        panel.hit_rect(row_id(id, "fill_surface_gaps")).is_some(),
+        "the entry was hidden rather than greyed"
+    );
+    let response = click(&mut panel, &ctx, state, row_id(id, "fill_surface_gaps"));
+    assert_eq!(response.fill_surface_gaps, None, "the entry was live");
+}
+
+/// It is greyed, with the gate's sentence: on a node that holds no patch
+/// surfaces, naming the conversion and the step that measures them; for the
+/// refit's reasons before that, a node with no inline keypoints and one with
+/// no patch frame; and while an operation is running on the node, in the busy
+/// sentence.
+#[test]
+fn the_fill_surface_gaps_entry_is_greyed_without_patch_surfaces_and_while_busy() {
+    let mut state = AppState::new();
+    state.append_node(prunable_node("/runs/run_a.sfmr"));
+    let id = state.scene[0].id;
+    assert_fill_entry_dead(&mut state, id, "holds no patch surfaces");
+
+    let mut state = keypointless_shoot();
+    let id = state.scene[0].id;
+    assert_fill_entry_dead(&mut state, id, "Convert to Embedded Patches");
+
+    let mut state = resectable_scene();
+    let id = state.scene[0].id;
+    assert_fill_entry_dead(&mut state, id, "no patch frame");
+
+    let mut state = surfaced_scene();
+    let id = state.scene[0].id;
+    let (open, held) = std::sync::mpsc::channel::<()>();
+    state
+        .start_background_task(
+            crate::background::Operation::FILL_SURFACE_GAPS,
+            id,
+            Box::new(move |_progress| {
+                let _ = held.recv();
+                crate::background::Finished::Failed("nothing".to_string())
+            }),
+        )
+        .expect("nothing else is running");
+    assert_fill_entry_dead(&mut state, id, "is busy");
+
+    open.send(()).expect("the worker is waiting");
+    state.finish_background_tasks();
+}
+
 /// `Prune Covered Observations` is live on a node that carries a patch frame
-/// per point, sits directly under `Refine All Normals`, after the three entries
-/// that re-read the points, and reports the node it was opened on.
+/// per point, sits directly under `Fill Surface Gaps`, after the entries that
+/// re-read the points and the one that adds to them, and reports the node it
+/// was opened on.
 #[test]
 fn the_prune_entry_is_live_on_a_node_with_patch_frames() {
     let mut state = AppState::new();
@@ -4133,8 +4255,8 @@ fn the_prune_entry_is_live_on_a_node_with_patch_frames() {
 
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
     let above = panel
-        .hit_rect(row_id(id, "refine_all_normals"))
-        .expect("the refine entry");
+        .hit_rect(row_id(id, "fill_surface_gaps"))
+        .expect("the fill entry");
     let entry = panel
         .hit_rect(row_id(id, "prune_covered_observations"))
         .unwrap_or_else(|| {
@@ -4145,7 +4267,7 @@ fn the_prune_entry_is_live_on_a_node_with_patch_frames() {
         });
     assert!(
         entry.top() >= above.bottom() - 1.0 && entry.top() - above.bottom() < entry.height(),
-        "the prune entry is not directly under the refinement of the normals"
+        "the prune entry is not directly under the fill of the surface gaps"
     );
     let response = click(
         &mut panel,

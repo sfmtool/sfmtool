@@ -1691,6 +1691,7 @@ fn the_reconstruction_rows_context_menu_lists_every_entry() {
             ("Retriangulate All Points", true),
             ("Refit All Points", true),
             ("Refine All Normals", true),
+            ("Fill Surface Gaps", false),
             ("Prune Covered Observations", true),
             ("Build SIFT Files", true),
             ("Build Index Files", false),

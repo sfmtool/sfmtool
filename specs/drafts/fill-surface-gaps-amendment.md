@@ -1,72 +1,94 @@
-# Fill surface gaps: the viewer edit
+# Fill surface gaps: a review list in the viewer
 
 **Status:** Draft. Amends
-[core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md), which
-specifies the core operation `bench::fill_surface_gaps` and its Python
-binding, both built. Its first caller is built too, the `sfm xform` step
-`--fill-surface-gaps`
-([cli/reconstruction/xform/fill-surface-gaps-command.md](../cli/reconstruction/xform/fill-surface-gaps-command.md)).
-This draft proposes the caller that is not built: an SfM Explorer edit with
-its MCP tool. Decided: it calls the one core function and adds no rule of its
-own, and a fill-in stays an ordinary point with no mark in the file. Not
-decided: the names, the review list's shape, and how the edit states the
-keypoint noise.
+[gui/edits/fill-surface-gaps.md](../gui/edits/fill-surface-gaps.md), SfM
+Explorer's *Fill Surface Gaps* edit, and
+[core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md), the
+operation underneath. Built: the menu entry, the MCP tools
+`fill_surface_gaps` and `get_fill_surface_gaps_report`, and the run's report
+kept with the version it made for the session. This draft proposes what is
+not built: a list of the fill-ins in the viewer, a control for the run's
+settings, a place for the report after the session, and a run limited to some
+points. Decided: the list's order, `FillIn::worst_abs_z` descending as
+`state::edits::worst_first` gives it, and that a fill-in stays an ordinary
+point with no mark in the file. Not decided: everything under "Open" below.
 
-## Why a second caller
+## What the viewer has, and what a review still costs
 
-The operation is used in two ways
-([core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md)): to
-make a sparse set of patches denser, which a pipeline does without anyone
-watching, and to check a reconstruction by looking at the fill-ins that
-disagree with a neighbour, which a person does in the viewer. The command
-serves the first and the edit the second. The command can write a run's
-report as JSON for a review list made outside the viewer; the edit shows the
-list beside the points it names.
+A person reviewing a run reads the three worst fill-ins off the Action Log's
+entry and reaches each with Go to Point, or scrolls to the last rows of the
+Track Table in point order
+([gui/edits/fill-surface-gaps.md](../gui/edits/fill-surface-gaps.md)
+§ "Reviewing what was added"). The whole list, with each fill-in's agreement,
+is read only over MCP. So past the first three, a person without an agent has
+the points and not their order: the Track Table has no column that says how a
+fill-in agrees with its neighbours, and its rows do not say which points are
+fill-ins.
 
-## SfM Explorer: *Fill Surface Gaps*
+## A review list
 
-An entry on a reconstruction row's context menu, beside *Refine All Normals*
-([gui/edits/refine-all-normals.md](../gui/edits/refine-all-normals.md)) and
-*Refit All Points*, and built as they are: a background task that runs the
-core function on the version at the cursor, with the Background Tasks
-panel's progress and cancel, and one new version when it ends, so one Undo
-removes every fill-in of the run.
+A list in the viewer of the fill-ins of the run behind the cursor
+(`SceneNode::fill_surface_gaps_run`), in `worst_first`'s order, each row with
+the fill-in's point, its two neighbours and its agreement with each (`z` and
+`parallax_px`), read from the report the node already keeps.
 
-- **The review list.** The run's report stays with the version it made: a
-  panel, or a mode of the Track Table
-  ([gui/track-table.md](../gui/track-table.md)), lists the fill-ins with
-  their two neighbours and their agreement with each, sorted by
-  `FillIn::worst_abs_z`, worst first. A click on a row selects the fill-in's
-  point (G1) and a double-click shows it in Track View (G2), by the
-  interaction rules ([gui/interaction-rules.md](../gui/interaction-rules.md)).
-  The dropped sites are listed too, with their reasons.
+- **Gestures** follow the interaction rules
+  ([gui/interaction-rules.md](../gui/interaction-rules.md)): a click on a row
+  selects the fill-in's point (G1) through `AppState::click_point`, a
+  double-click puts its track on the bench and raises Track View beside the
+  list (G2, G9), and a right-click opens the point's menu (G3). A neighbour
+  shown in a row is a point too, and takes the same gestures.
 - **Rejecting a fill-in** is deleting its point, the edit the viewer already
-  has; the list offers it for the selected rows.
-- **The keypoint noise** is a setting of the edit, with the core default.
-- **The MCP tool** `fill_surface_gaps` starts the same edit and returns the
-  report: the counts, and per fill-in its point, neighbours and agreement.
-  It behaves as `refine_all_normals` does
-  ([gui/mcp-server.md](../gui/mcp-server.md)): it runs on a worker thread,
-  writes its row in the Action Log, and is refused while another operation
-  runs on the node.
+  has; the list offers it for the selected row, and the row leaves the list
+  as it leaves `get_fill_surface_gaps_report`.
+- **The dropped sites** are listed too, with their reasons, as
+  `include_dropped` returns them. A dropped site has no point; its row can
+  move the 3D view onto the site's centre (G4).
+- **Out-of-date rows**: the list belongs to one version, and after an edit its
+  indexes are followed to the cursor as the wire follows them, so no row
+  names a point that is gone.
 
-Open:
+What it needs that does not exist: a place to draw it, and for the Track
+Table form a column source that is not a `TrackTableColumn`, since the core
+track table computes its columns from the reconstruction alone
+([core/analysis/track-table.md](../core/analysis/track-table.md)) and the
+agreement is in the session's report, not in the reconstruction.
 
-- Where the report lives once the session ends. A fill-in carries no mark in
-  the file, so a reopened file cannot say which of its points a run added.
-  A saved session recording
-  ([session-recording.md](session-recording.md)) would hold the edit and its
-  parameters; whether the report should be written beside the `.sfmr` file
-  is not decided.
-- Whether the list is a panel of its own or a filter of the Track Table.
-- Whether the edit offers to run on the selected points' neighbourhood only,
-  which the core function does not yet take: it would need an option naming
-  the points whose pairs are examined.
+## The settings
+
+The menu entry runs at the core defaults, and only the wire states a setting.
+A dialog in front of the run, as `Bundle Adjust...` has
+([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md)), would state the
+keypoint noise, `keypoint_sigma_px`, and perhaps the others.
+
+## Open
+
+- **Whether the list is a panel of its own or a mode of the Track Table**
+  ([gui/track-table.md](../gui/track-table.md)). A mode gets the Crop and
+  Patch pictures, the sort and the 3D filter for nothing, and needs the
+  column source above; a panel is free of the table's one-row-per-point
+  shape, which the dropped sites and the two neighbours do not fit.
+- **Where the report lives once the session ends.** A fill-in carries no mark
+  in the file, so a reopened file cannot say which of its points a run added.
+  A saved session recording ([session-recording.md](session-recording.md))
+  would hold the edit and its settings; whether the report should be written
+  beside the `.sfmr` file, as `sfm xform --fill-surface-gaps report=PATH`
+  writes it, is not decided.
+- **Whether a run that writes no fill-in should keep its report.** It pushes
+  no version, so there is no version to keep it with, and its dropped sites
+  are read only from the reply of the call that started it.
+- **Which runs' reports are reachable.** The read returns the latest run
+  behind the cursor. After two runs, the first run's fill-ins are listed only
+  once the second is undone.
+- **Whether the settings dialog is worth its cost**, and which settings it
+  shows.
+- **Whether the edit offers to run on the selected points' neighbourhood
+  only**, which the core function does not take.
 
 ## What the core function may need for this
 
-- **A list of points to examine.** The command and the edit can both run the
-  whole reconstruction. A viewer edit limited to a selection would need
+- **A list of points to examine.** The command and the edit both run the
+  whole reconstruction. An edit limited to a selection would need
   `FillSurfaceGapsOptions` to take the points whose pairs are candidates, as
   `RefineNormalsOptions::point_indexes` does.
 - **The keypoint noise from the capture.** The core spec's § "The keypoint

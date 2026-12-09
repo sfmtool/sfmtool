@@ -880,11 +880,17 @@ impl DecodedViews {
     }
 }
 
+mod fill_surface_gaps;
 mod patch_surfaces;
 mod refine_all_normals;
 mod refit_all_points;
 mod switch_camera_model;
 
+#[cfg(test)]
+pub(crate) use fill_surface_gaps::tests::{filled_state, gap_state, mixed_report};
+pub(crate) use fill_surface_gaps::{fill_surface_gaps_refusal, FillSurfaceGapsRun};
+#[cfg(feature = "mcp")]
+pub(crate) use fill_surface_gaps::{refusal_counts, worst_first};
 pub(crate) use patch_surfaces::{drop_patch_surfaces_refusal, to_patch_surfaces_refusal};
 pub(crate) use refine_all_normals::{refine_refusal, RefineAllNormalsStep};
 pub(crate) use refit_all_points::refit_refusal;

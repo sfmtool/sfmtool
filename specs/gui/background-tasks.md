@@ -172,6 +172,7 @@ pub(crate) struct Operation {
 | Retriangulate all points | slow | yes | no |
 | Refit all points | slow | yes | no |
 | Refine all normals | slow | yes | no |
+| Fill surface gaps | slow | yes | no |
 | Switch camera model | slow | yes | no |
 | Prune covered observations | slow | yes | no |
 | Add image to tracks | slow | yes | no |
@@ -1172,6 +1173,20 @@ on either side of the decode, between the photographs, and, inside
 fit, and turns `RefitPointsError::Cancelled` into `Finished::Cancelled`. A
 photograph that cannot be read fails it in its `decode images` phase.
 
+`Fill surface gaps` reports the same `decode images` and `materialise`, then
+the core run's `find sites` (which counts the candidate pairs),
+`measure fill-ins` (which counts the sites and sets its fraction),
+`write back` and the same `read regions`
+([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)). It polls the flag
+in the same places, the core polling inside
+`sfmtool_core::bench::fill_surface_gaps` in front of each stage and of each
+site's fill-in and inside the steps that measure one, and turns
+`FillSurfaceGapsError::Cancelled` into `Finished::Cancelled`. A photograph
+that cannot be read fails it in its `decode images` phase. It lands as
+`Finished::FilledSurfaceGaps`, which the frame installs as a produced value
+where the run wrote a fill-in and records as no change where it wrote none,
+keeping the run's report with the version in the first case.
+
 `Refine all normals` reports the same `decode images` and `materialise`, then
 the core refinement's `refine normals` (which counts the points and sets its
 fraction), `write back` and the same `read regions`
@@ -1219,9 +1234,9 @@ selection never samples.
 the end of the range it is handed, and the collector never lets the fraction go
 back, so a step that handed it the whole range would show a full bar from the
 moment the photographs were read until the step ended. Each step splits its
-range first and hands the decode one part: `Refit all points` and `Refine all
-normals` give it 1 part in 10 and the run over the points the other 9, since
-that is most of the run; the
+range first and hands the decode one part: `Refit all points`, `Refine all
+normals` and `Fill surface gaps` give it 1 part in 10 and the run over the
+points or the sites the other 9, since that is most of the run; the
 bench's photometric steps, the geometry search, `Create track at pixel`, `Find
 nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in
 [state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs)), because a
