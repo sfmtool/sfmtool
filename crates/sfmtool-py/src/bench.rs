@@ -57,6 +57,7 @@ use crate::spatial::constellation_query::DEFAULTS as QUERY_DEFAULTS;
 use crate::spatial::kdf::PyLazyKdForest;
 
 mod far_field;
+mod fill_surface_gaps;
 mod layers;
 mod masked_plane_normal;
 mod measurement;
@@ -2586,6 +2587,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(search_geometry, m)?)?;
     m.add_function(wrap_pyfunction!(commit, m)?)?;
     far_field::register(m)?;
+    fill_surface_gaps::register(m)?;
     layers::register(m)?;
     masked_plane_normal::register(m)?;
     measurement::register(m)?;

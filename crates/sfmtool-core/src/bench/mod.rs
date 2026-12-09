@@ -50,10 +50,17 @@
 //! [`refine_normals`](refine_normals::refine_normals()), which does the same
 //! with a normal step (the masked-plane normal by default) in place of the
 //! fit, for every finite point.
+//!
+//! One function adds points with bench steps:
+//! [`fill_surface_gaps`](fill_surface_gaps::fill_surface_gaps()), which finds
+//! the pairs of neighbouring measured patches that look like one surface and
+//! overlap little, measures a new patch between each pair from the
+//! photographs, and appends the ones it accepts.
 
 pub mod classify;
 pub mod commit;
 pub mod evaluate;
+pub mod fill_surface_gaps;
 pub mod fit;
 pub mod geometry_search;
 pub mod measurement;
@@ -82,6 +89,10 @@ pub use evaluate::{
     bitmap_target, evaluate, evaluate_preconditions, evaluate_rendering_bitmap, open_localizer,
     score_bitmap, stored_patch_resolution, EvaluateError, EvaluateOptions, EvaluateReport,
     DEFAULT_MAX_CACHE_BYTES, DEFAULT_MAX_SEED_OFFSET_PX,
+};
+pub use fill_surface_gaps::{
+    fill_surface_gaps, FillIn, FillInDrop, FillOutcome, FillSite, FillSurfaceGapsError,
+    FillSurfaceGapsOptions, FillSurfaceGapsReport, SiteRefusals, SurfaceAgreement,
 };
 pub use fit::{fit, fit_preconditions, render_bitmap_in_place, FitError, FitOptions, FitReport};
 pub use geometry_search::{

@@ -13,6 +13,7 @@
 
 mod bulk_budget;
 mod delete_image;
+mod fill_surface_gaps;
 mod grid_plane_normal;
 mod grown_plane_normal;
 mod masked_plane_normal;
