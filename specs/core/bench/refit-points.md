@@ -1,9 +1,9 @@
 # Refitting every point
 
-Each point of a reconstruction carries a patch, a small square centred on the
-point that stands for the piece of surface the photographs show there, and in
-each photograph that sees the point it has a keypoint, the pixel where that
-photograph sees the patch's centre. The point's position is solved from its
+In a reconstruction that stores patches, each point carries a patch, a small
+square centred on the point that stands for the piece of surface the
+photographs show there, and in each photograph that sees the point it has a
+keypoint, the pixel where that photograph sees the patch's centre. The point's position is solved from its
 keypoints. After camera moves or a bundle adjustment, the keypoints of many
 points can sit a pixel or two from where the photographs show the patch's
 content, and the points solved from them are off too. Refitting the
