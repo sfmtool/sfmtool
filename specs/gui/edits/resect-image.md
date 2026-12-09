@@ -41,8 +41,9 @@ not the better one.
 
 `Resect Image` is the first entry of the **image menu**, the context menu of one
 image that opens on an image row of the Scene Graph tree (the rows under a
-reconstruction's `Camera Images` group) and on a thumbnail of the Image Browser
-strip ([../scene-graph.md](../scene-graph.md) § "Image menu"). The image's
+reconstruction's `Camera Images` group), on a thumbnail of the Image Browser
+strip and on a camera frustum in the 3D view
+([../scene-graph.md](../scene-graph.md) § "Image menu"). The image's
 reconstruction is the source node; the image is the target. Over MCP the same
 step is `resect_camera_image` ([../mcp-server.md](../mcp-server.md)).
 

@@ -62,13 +62,14 @@ during Zoom to Fit to center on the point cloud.
 | Set target | Alt + Click | Set target to the point under the cursor (depth pick) |
 | Enter camera view | Double-click frustum | Select frustum and enter camera view mode (see [camera-views.md](camera-views.md)) |
 | Point menu | Right button click on a point | Open that point's context menu, selecting nothing (see [The point context menu](#the-point-context-menu)) |
+| Image menu | Right button click on a frustum | Open the image menu on that frustum's image, selecting nothing (see [The image menu on a frustum](#the-image-menu-on-a-frustum)) |
 | Edit on Bench | Double-click a point | Select that point, put its track on the bench, raise Track View, and pan so the target lands on the point, or turn toward a point at infinity (see [The point context menu](#the-point-context-menu)) |
 
 The clicks in this table follow the interaction rules
 ([interaction-rules.md](interaction-rules.md)). Click a frustum or a point:
 G1. Double-click a frustum: G2, enter camera view. Right-click a point: G3,
-the point menu below. Double-click a point: G2, with the move G4 gives a point
-on screen.
+the point menu below. Right-click a frustum: G3 and G8, the image menu, below.
+Double-click a point: G2, with the move G4 gives a point on screen.
 
 Every binding above belongs to the viewport's **Navigate** tool, which is on at
 launch. The tool strip at the viewport's left edge chooses between it and the
@@ -103,9 +104,10 @@ not used: it was read where the pointer was on an earlier frame, so a
 right-click made straight after a move would name whatever was under the old
 place. The pick encodes a point's **dot and its patch to the same id**, so
 right-clicking a surfel names the point it belongs to, exactly as
-left-clicking it selects that point. A right click anywhere else -- empty space,
-a frustum -- opens nothing, and closes a menu that was up. With the eraser
-brush on, the viewport hovers no point and a right-click names none.
+left-clicking it selects that point. A right click on a frustum opens the image
+menu instead ([The image menu on a frustum](#the-image-menu-on-a-frustum)). A
+right click on empty space opens nothing, and closes a menu that was up. With
+the eraser brush on, the viewport hovers no point and a right-click names none.
 
 Two entries, in this order:
 
@@ -228,6 +230,30 @@ rotation alone, as the renderer draws it at `w = 0`. Image Detail's double-click
 on a feature whose point is at infinity does the same
 ([multi-panel-image-browser.md](multi-panel-image-browser.md)). Nothing turns
 while a camera is in hand.
+
+### The image menu on a frustum
+
+A right **click** on a camera frustum opens the **image menu** on that
+frustum's image, the menu a Scene tree image row and an Image Browser thumbnail
+open ([scene-graph.md](scene-graph.md) § "Tree rows", which owns its entries).
+The three places are one menu (G8): the viewport lays it out with the same
+`image_menu::show` in
+[image_menu.rs](../../crates/sfm-explorer/src/image_menu.rs), and the dock
+carries the chosen entry out through the same `apply_image_menu_action`. The
+frustum is any loaded node's, not only the selected node's, and the menu's
+greyed states are that node's.
+
+The click is decided as the point menu's is: the frustum is the one the GPU
+pick reports at the click's own pixel, read back a frame or more later, and
+the menu opens at the click's place once it arrives
+(`context_menu::once_decided`). The image is latched (`MenuTarget::Image`),
+since the pointer may have moved by the time an entry is chosen; the dock hands the
+viewport the image menu of the latched node each frame
+(`Viewer3D::image_menu_node`). The right-click selects nothing (G3), and since a
+frustum names its image without doubt, no point is drawn as the menu's target.
+The menu closes when its node is closed
+or its image no longer exists, and clicking a greyed entry to read why leaves
+it up, as it does in the other two places.
 
 ### Measurements in the view
 

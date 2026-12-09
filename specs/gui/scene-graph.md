@@ -660,16 +660,19 @@ fixed-height for virtualization.
   a browser thumbnail; the row highlights when the same image is hovered
   elsewhere, e.g. from the 3D viewport pick).
 - Context menu: the **image menu** (below), the one menu an image has, which a
-  thumbnail of the Image Browser strip opens too (G8). A right click opens it
+  thumbnail of the Image Browser strip and a frustum in the 3D view open too
+  (G8). A right click opens it
   and selects nothing (G3).
 - Selected row: highlight + auto-scroll into view when the selection changes
   from another panel (scroll-to happens only on selection *change*, so the
   user's manual scrolling isn't fought).
 
-**Image menu** — the context menu of one image, shown in two places: a camera
-image row here and a thumbnail of the Image Browser strip
-([multi-panel-image-browser.md](multi-panel-image-browser.md)). The two are one
-menu: both call `image_menu::show` in
+**Image menu** — the context menu of one image, shown in three places: a
+camera image row here, a thumbnail of the Image Browser strip
+([multi-panel-image-browser.md](multi-panel-image-browser.md)) and a camera
+frustum in the 3D view ([viewport-navigation.md](viewport-navigation.md)
+§ "The image menu on a frustum"). The three are one menu: all three call
+`image_menu::show` in
 [image_menu.rs](../../crates/sfm-explorer/src/image_menu.rs), which lays out the
 entries and gives back the one chosen, so the entries, their order, their greyed
 states and their hover reasons cannot differ between the places; and the dock
@@ -708,7 +711,7 @@ yet its own. `Move Camera` sits between those and the deletion because it is the
 third answer to "this pose is wrong": re-estimate it from correspondences, place
 it by hand, or take the image out. The menu's view of a node (which images are
 posed, how many, and why the cluster-patches file will not do) is
-`AppState::image_menu`, read once per node and frame before either place draws.
+`AppState::image_menu`, read once per node and frame before any place draws.
 
 **Points group row** — `[▸] [👁] Points (1,204,551 · 12 at ∞) [∞]`, then on a
 node with patch data the line `Style [Dots|Squares|Patches]`

@@ -103,8 +103,9 @@ or that cannot run for another reason, is drawn greyed with hover text that
 says why. Every menu is opened through `context_menu::on_secondary_click`, or
 its `context_menu::on_secondary_click_where` form for a widget only part of
 which carries the menu, or its `context_menu::once_decided` form for the 3D
-view's, whose point is known only once the pick at the click's pixel is read
-back, so a long left press never opens one and a right drag is never a menu.
+view's, whose point or frustum is known only once the pick at the click's
+pixel is read back, so a long left press never opens one and a right drag is
+never a menu.
 
 **G4. Moving the 3D view onto a point named outside the viewport.** A point
 inside the middle 2/3 of the viewport on both axes is panned to; any other
@@ -215,5 +216,6 @@ rule stays one code path (G8):
   called by `measurement_marks::draw_hover_text` and Image Detail's
   `overlay::draw_tooltip`.
 - [image_menu.rs](../../crates/sfm-explorer/src/image_menu.rs): `image_menu::show`,
-  the one image menu (G8); [scene-graph.md](scene-graph.md) § "Tree rows"
-  describes it.
+  the one image menu (G8), which a Scene tree image row, an Image Browser
+  thumbnail and a frustum in the 3D view open; [scene-graph.md](scene-graph.md)
+  § "Tree rows" describes it.

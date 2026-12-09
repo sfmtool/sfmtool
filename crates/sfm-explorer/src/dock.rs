@@ -258,6 +258,12 @@ impl TabContext<'_> {
         self.viewer_3d.endpoint_target = self.state.endpoint_target();
         // Why the point menu's New Measurement from Here is refused, by node.
         self.viewer_3d.measurement_start = self.state.measurement_start();
+        // The image menu a right-click on a frustum opens, for the node of the
+        // frustum it stands on or is about to open on, and only then.
+        self.viewer_3d.image_menu = self.viewer_3d.image_menu_node().and_then(|id| {
+            self.state.refresh_index_files(id);
+            self.state.image_menu(id)
+        });
         // The size surfels are drawn at, which the point menu reads the
         // texel under the pointer against; none at zero opacity, where every
         // node draws dots (`NodeDisplay::of`).
@@ -325,6 +331,11 @@ impl TabContext<'_> {
             // same reason.
             if let Some(gesture) = self.viewer_3d.measurement_gesture.take() {
                 self.apply_measurement_gesture(ui, gesture);
+            }
+            // An entry of the image menu a frustum opened, carried out through
+            // the path the Scene tree's and the Image Browser's take.
+            if let Some((image, action)) = self.viewer_3d.image_menu_action.take() {
+                self.apply_image_menu_action(image, action);
             }
         } else {
             // Nothing selected is nothing on a bench: the figure would
@@ -1642,7 +1653,8 @@ impl TabContext<'_> {
     }
 
     /// Carry out an entry of the image menu chosen on `image`, from a Scene
-    /// tree image row or an Image Browser thumbnail: the one path both take.
+    /// tree image row, an Image Browser thumbnail or a frustum in the 3D view:
+    /// the one path all three take.
     fn apply_image_menu_action(&mut self, image: ImageRef, action: ImageMenuAction) {
         match action {
             ImageMenuAction::Resect => {

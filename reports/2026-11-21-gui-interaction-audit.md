@@ -112,6 +112,13 @@ G3 and G8: the image menu is one menu offered wherever an image is the target.
 A right-click on a thumbnail or an image row opens it; a right-click on a
 frustum in the 3D view does nothing (`viewer_3d/mod.rs:565-570`).
 
+> _Status (2026-12-08): **Done** — a right-click on a frustum now opens the
+> image menu through the same `image_menu::show`, decided from the pick at the
+> click's pixel and latched as `MenuTarget::Image`, selecting nothing; the dock
+> carries the entry out through `apply_image_menu_action`, and
+> `viewport-navigation.md` § "The image menu on a frustum" describes it, branch
+> `fix-1207b-09-frustum-right-click-menu`._
+
 ### 7. Alt+click in the 3D view also selects
 
 Alt+click sets the orbit target from the depth under the pointer and also
