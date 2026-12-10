@@ -483,6 +483,33 @@ specified in [image-warping.md](../camera/image-warping.md) § "Choosing the
 sampler per view"; `viewing_angle` and `surface_to_camera` in
 [reference-view.md](reference-view.md).
 
+**A measured point's scores take no window.** The window is for a point read
+on its flat square. A point whose patch surface is measured has a mask of its
+own, the included texels each view sees, and that mask takes the window's
+place: every sample that carries data weighs `1`, the corners of the square
+as much as its centre. One function decides it,
+
+```rust
+impl PatchWindow {
+    /// `self` for a point read on its flat square, `Uniform` for a measured one.
+    pub fn for_point(self, measured: bool) -> PatchWindow;
+}
+```
+
+and every operation that scores a point builds its weights from it: the
+stored observation readings
+([sfmr-file-format.md § The score window](../../formats/sfmr-file-format.md#the-score-window)),
+keypoint localization, the sub-pixel refiner, member coherence (and so the
+reference-view rule's pair ZNCCs) and view selection, so a point's readings,
+its localization and its coherence read the same samples with the same
+weights. Inside a kernel, a point is measured where the caller gives it a
+surface (`BitmapSurface::of_observation` and `RenderSurface::of_image` give
+one for every observation of a measured point, a flat field every view sees
+whole included); where the point is known by its status, as the readings
+writer knows it, `PointSet::patch_surface_is_measured` says. A kernel run
+with no surfaces, as `select_patch_cloud_views`, `PatchCloud.select_views`
+and cluster refinement are, scores with the window it is given.
+
 **The frozen common support.** `build_level_context` culls the views the patch
 faces away from, keeps each view whose window-weighted share of valid pixels
 (pixels whose warp lands on its photograph) is at least `min_valid_fraction`,

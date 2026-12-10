@@ -580,6 +580,10 @@ struct KeptTiles {
     walked: Vec<(usize, ViewTile)>,
     /// The resolution the tiles were rendered at.
     resolution: usize,
+    /// Whether the tiles were rendered through the track's measured patch
+    /// surface, which decides the window a score reads them with
+    /// ([`PatchWindow::for_point`](crate::patch::normal_refine::PatchWindow::for_point)).
+    measured: bool,
 }
 
 /// [`evaluate`] before its repaint, with the tiles a track-stage reading
@@ -1000,7 +1004,13 @@ fn bitmap_from_tile_of(
     let (bitmap, color) = super::fit::column_bitmap(&bitmap_from_tile(tile), resolution, channels);
     let mut next = track.clone();
     super::fit::install_bitmap(&mut next, bitmap, Some(row), color);
-    score_against_bitmap(&mut next, &kept.tiles, &kept.walked, progress);
+    score_against_bitmap(
+        &mut next,
+        &kept.tiles,
+        &kept.walked,
+        kept.measured,
+        progress,
+    );
     Some(next)
 }
 
@@ -1891,11 +1901,13 @@ fn evaluate_track(
         options,
         progress,
     )?;
-    score_against_bitmap(&mut next, &kept_tiles, &walked, progress);
+    let measured_surface = surface.is_some();
+    score_against_bitmap(&mut next, &kept_tiles, &walked, measured_surface, progress);
     let kept = KeptTiles {
         tiles: kept_tiles,
         walked,
         resolution,
+        measured: measured_surface,
     };
 
     Ok((
@@ -2347,6 +2359,7 @@ fn score_against_bitmap(
     next: &mut EditableTrack,
     tiles: &[(usize, ViewTile)],
     walked: &[(usize, ViewTile)],
+    measured: bool,
     progress: &Progress<'_>,
 ) {
     let Stage::Track(payload) = &next.stage else {
@@ -2378,7 +2391,7 @@ fn score_against_bitmap(
         return;
     };
     let mut phase = progress.phase("bitmap scores");
-    let window = MemberCoherenceParams::default().window;
+    let window = MemberCoherenceParams::default().window.for_point(measured);
     let mut scorer = BitmapScorer::new(&planes, window);
     let (mut blurred, mut sharper) = (0usize, 0usize);
     for (i, tile) in tiles {
@@ -2577,7 +2590,7 @@ pub fn score_bitmap(
         &options,
         progress,
     )?;
-    score_against_bitmap(&mut next, &tiles, &walked, progress);
+    score_against_bitmap(&mut next, &tiles, &walked, surface.is_some(), progress);
     Ok(next)
 }
 

@@ -424,10 +424,17 @@ two grid px inside it, under the same floor
 A measured point's patch is its included texels, each displaced along the
 frame's normal by its height
 ([patch-surface.md](../reconstruction/patch-surface.md)), and each
-observation sees only the texels its visibility bits mark. The integer search
-reads the flat square, as above. The sub-pixel step reads the patch itself
-for a view the caller gives a surface, and for every view of a point whose
-reference has one:
+observation sees only the texels its visibility bits mark. A point the
+caller gives a surface is measured, and every score the localizer reads of
+it, the integer search's, the sub-pixel step's and the gates', weighs each
+sample that carries data equally rather than by `window`: the point's mask
+takes the window's place
+([patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)).
+The reference-view rule that picks a reference where the caller names none
+reads the views' flat tiles with no surface, and so with the window. The
+integer search reads the flat square, as above. The sub-pixel step reads the
+patch itself for a view the caller gives a surface, and for every view of a
+point whose reference has one:
 
 - **The template** is the reference's render through its surface at its
   keypoint, over the window's texels it shows (`BitmapSurface::shows_sample`:
@@ -566,7 +573,7 @@ input order:
 | `max_member_zncc_self_similarity_radius` | 2.5 | drop a view whose own core's [ZNCC self-similarity radius](zncc-self-similarity-radius.md) is above this (patch-grid px); `0` disables, and `3` or more rejects nothing; see [The member gate's default](#the-member-gates-default) |
 | `min_grazing_cos` | 0.1 | pre-filter a view whose ray is near-parallel to the plane (`|d̂·n̂|` below this) |
 | `resolution` | 24 | the `R×R` patch grid the template and the ZNCC are scored on |
-| `window` | `GaussianDisk { sigma: 0.6 }` | per-pixel scoring weight and support, as the other patch kernels take it ([patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)) |
+| `window` | `GaussianDisk { sigma: 0.6 }` | per-pixel scoring weight and support, as the other patch kernels take it, for a point read on its flat square; a point the caller gives a surface is measured, and every score of it, the integer search's, the sub-pixel step's and the gates', weighs each sample with data equally (`PatchWindow::for_point`, [patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)) |
 | `sampler` | the sampler rule | which sampler renders each view's tiles, chosen once per view at its starting keypoint ([image-warping.md](../camera/image-warping.md) § "Choosing the sampler per view"), so the localizer reads a view through the sampler the bench and the stored bitmap read it through |
 | `search_strategy` | `Exhaustive` | how each view's shift grid is traversed: `Exhaustive` or `PlusDescent`; see [How the alignment was measured](#how-the-alignment-was-measured) |
 

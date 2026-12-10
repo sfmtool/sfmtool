@@ -117,15 +117,15 @@ pub(crate) fn render_surface(
 }
 
 /// What one row's tile follows: `surface`'s view from the row's image
-/// (`RenderSurface::of_image`), or `None` where the tile is the flat
-/// square's.
+/// (`RenderSurface::of_image`), or `None` where the track carries no measured
+/// surface and the tile is the flat square's.
 fn row_surface(
     surface: Option<&RenderSurface>,
     track: &EditableTrack,
     observation: usize,
 ) -> Option<BitmapSurface> {
     let image = track.observations.get(observation)?.image;
-    surface?.of_image(image)
+    Some(surface?.of_image(image))
 }
 
 /// The Jacobian at the centre of one observation's track-stage tile, in

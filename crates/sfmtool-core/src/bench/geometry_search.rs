@@ -315,7 +315,7 @@ pub fn search_geometry(
         pool,
         &reference_views,
         Some(&reference_pixels),
-        |image| surface.as_ref().and_then(|s| s.of_image(image)),
+        |image| surface.as_ref().map(|s| s.of_image(image)),
         &params,
         &select_progress,
     )?;

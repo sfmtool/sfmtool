@@ -226,6 +226,13 @@ pub(super) fn align_to_reference<'r, 's>(
     params: &KeypointLocalizeParams,
     progress: &Progress<'_>,
 ) -> Result<KeypointLocalization, LocalizeError> {
+    // A point given its surface is measured: its mask replaces the window in
+    // every score below, the search, the sub-pixel step and the gates.
+    let measured = (0..patch_views.len()).any(|slot| surface(slot).is_some());
+    let params = &KeypointLocalizeParams {
+        window: params.window.for_point(measured),
+        ..params.clone()
+    };
     let resolution = params.resolution.max(2);
     let r = resolution as usize;
     let margin = params.search.ceil().max(1.0) as i64;

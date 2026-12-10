@@ -402,8 +402,10 @@ each of them for detail the bitmap carries and it could not. Each observation
 is scored against the bitmap twice (`BitmapScorer`, `score_against_bitmap`):
 
 - **plain**: the windowed ZNCC of the observation's tile and the bitmap as
-  stored, over the samples with data in both (`windowed_zncc`, member
-  coherence's Gaussian disk window);
+  stored, over the samples with data in both (`windowed_zncc`), weighted by
+  member coherence's Gaussian disk window for an unmeasured point and each
+  weighted equally for a measured one (`PatchWindow::for_point`,
+  [patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers));
 - **blur-matched**: where the bitmap is the sharper of the pair by the ratio of
   1.25 (`bitmap_blur`: its semi-major axis shorter than the observation's
   semi-minor axis, and the target, that semi-minor axis capped at 2 grid px, at
@@ -421,7 +423,7 @@ decision compares the two ellipses each read over its own samples
 covers](../../formats/sfmr-file-format.md#the-samples-a-reading-covers)).
 
 Each is read three ways from the one pair: over the whole tile, over the
-middle square (rows and columns `R/4 .. R - R/4`, with the window's weights)
+middle square (rows and columns `R/4 .. R - R/4`, with the whole tile's weights)
 and over each ninth of a three-by-three split (cut at `R/3` and `R - R/3`,
 every sample weighted equally). Where the bitmap is blurred for an
 observation, the blur-matched middle and ninths are read against the same

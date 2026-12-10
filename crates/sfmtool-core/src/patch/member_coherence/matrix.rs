@@ -274,7 +274,12 @@ fn fill_member_zncc(
     progress: &Progress<'_>,
 ) -> Result<u32, PhotographReadError> {
     let k = members.len();
-    let w_full = window_weights(params.window, resolution);
+    // A point whose members are given their surfaces is measured: its mask
+    // replaces the window, at every scale.
+    let window = params
+        .window
+        .for_point(member_surfaces.is_some_and(|s| s.iter().any(Option::is_some)));
+    let w_full = window_weights(window, resolution);
     let member_proj: Vec<ProjectedImage<'_>> = members.iter().map(|&i| views[i as usize]).collect();
 
     // Frozen common support at the patch's own normal — `build_reference`'s first
@@ -385,7 +390,7 @@ fn fill_member_zncc(
             &ctx.pixels,
             resolution,
             factor,
-            params.window,
+            window,
         ) else {
             continue;
         };

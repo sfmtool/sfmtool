@@ -124,9 +124,9 @@ pub struct BitmapSurface {
 impl BitmapSurface {
     /// The surface point `p`'s bitmap rendered from observation `observation`
     /// (an index into `point_set`'s tracks) at `resolution` follows
-    /// ([`Self::of_observation`]), or `None` where the render is the flat
-    /// render, as there, or `point_set` holds the surface at another
-    /// resolution than `resolution`.
+    /// ([`Self::of_observation`]), or `None` where the point is not measured,
+    /// as there, or `point_set` holds the surface at another resolution than
+    /// `resolution`.
     ///
     /// A bitmap at another resolution is flat because a writer that stores
     /// bitmaps at another resolution than the surface's leaves every patch
@@ -148,8 +148,8 @@ impl BitmapSurface {
     /// [`Self::of_point`] for the point `view` shows of an edited
     /// reconstruction, `observation` an index into its own track
     /// ([`PointView::observations`]): the surface the bitmap rendered from
-    /// that observation at `resolution` follows, or `None` where that render
-    /// is the flat render or `observation` is past the track.
+    /// that observation at `resolution` follows, or `None` where the point is
+    /// not measured at `resolution` or `observation` is past the track.
     pub fn of_point_view(
         view: &PointView<'_>,
         observation: usize,
@@ -165,12 +165,15 @@ impl BitmapSurface {
 
     /// The surface observation `observation` (an index into `point_set`'s
     /// tracks) of point `p` sees: the point's height row and the
-    /// observation's visibility bits. `None` where the observation's render
-    /// is the flat render: `point_set` holds no patch surface, the point is
-    /// unmeasured, its row is not one of the surface's, or its field is flat
-    /// (every texel included at height `0`) with every bit of the observation
-    /// `1`. A render at another resolution than the surface's reads it as
-    /// [`render_observation_tile`] says.
+    /// observation's visibility bits. `None` where the point is not measured:
+    /// `point_set` holds no patch surface, the point is unmeasured, or its row
+    /// is not one of the surface's. A measured point whose field is flat
+    /// (every texel included at height `0`) and whose observation sees every
+    /// texel still has its surface: its render is the flat render, but the
+    /// surface says the point is measured, which decides the window its
+    /// scores read with ([`PatchWindow::for_point`]). A render at another
+    /// resolution than the surface's reads it as [`render_observation_tile`]
+    /// says.
     pub fn of_observation(point_set: &PointSet, p: usize, observation: usize) -> Option<Self> {
         let heights = Self::measured_heights(point_set, p)?;
         let columns = point_set.patch_surface()?;
@@ -180,9 +183,6 @@ impl BitmapSurface {
         let r = columns.resolution;
         let bits: Vec<u8> = columns.visibility_y_x_bits.row(observation).to_vec();
         let visible = unpack_visibility_bits(&bits, r * r);
-        if heights.is_flat() && visible.iter().all(|&v| v) {
-            return None;
-        }
         Some(Self { heights, visible })
     }
 
@@ -190,12 +190,9 @@ impl BitmapSurface {
     /// visibility information of its own: the point's height row, with the
     /// default visibility row, every included texel seen
     /// ([`PointSet`]'s rule for an observation an edit adds). `None` where
-    /// that render is the flat render, as [`Self::of_observation`] says.
+    /// the point is not measured, as [`Self::of_observation`] says.
     pub fn of_new_observation(point_set: &PointSet, p: usize) -> Option<Self> {
         let heights = Self::measured_heights(point_set, p)?;
-        if heights.is_flat() {
-            return None;
-        }
         let visible = (0..heights.resolution() * heights.resolution())
             .map(|k| heights.texel_height(k).is_some())
             .collect();

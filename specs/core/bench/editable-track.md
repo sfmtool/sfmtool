@@ -1628,8 +1628,8 @@ member's samples once more at the map its winning evaluation used and
 correlates them with the reference's own samples (`ClusterRefineResult::
 member_zncc_middle`). At the track stage the row's score is its tile against
 the stored bitmap (§ "The reference view", "The scores against the stored
-bitmap"), and the middle is that tile and that bitmap read with the window's
-weights outside the middle square at zero (`BitmapScore::plain_zncc_middle`).
+bitmap"), and the middle is that tile and that bitmap read with the whole
+tile's weights outside the middle square at zero (`BitmapScore::plain_zncc_middle`).
 Where the bitmap is blurred for the row, `blur_matched_zncc_middle` reads the
 middle against the same blurred bitmap as the whole tile's
 `blur_matched_zncc`; where it is not, it is the plain middle reading. The
@@ -1820,7 +1820,10 @@ against the stored bitmap"). This is the row's **score**, the reading the bars
 judge and the painting ranks rows by:
 
 - `plain_zncc`: the row's tile's windowed ZNCC with the bitmap as stored, over
-  the samples with data in both;
+  the samples with data in both, weighted by member coherence's window, or
+  each weighted equally where the track carries a measured surface
+  (`RenderSurface::of_track`; `PatchWindow::for_point`,
+  [patch-view-selection.md](../patch/patch-view-selection.md#the-shared-render-and-score-helpers));
 - `plain_zncc_middle` and `plain_zncc_grid`: the same tile and bitmap over the
   middle square and over each ninth (§ "The middle ZNCC", "The ZNCC grid");
 - `blur_matched_zncc`: `plain_zncc` after the bitmap, and only the bitmap, is

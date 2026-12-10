@@ -188,7 +188,8 @@ pub fn read_view_tile(
 /// through the patch re-anchored on the keypoint at `resolution` with the
 /// sampler `sampler` picks ([`render_view_tile`](crate::patch::reference_view::render_view_tile)),
 /// and scored by [`BitmapScorer`] over member coherence's window, as the bench
-/// scores a row. Where `recon` holds a patch surface and the point is
+/// scores a row, or for a measured point over every sample with data weighted
+/// equally ([`PatchWindow::for_point`](crate::patch::normal_refine::PatchWindow::for_point)). Where `recon` holds a patch surface and the point is
 /// measured, the tile follows the surface and carries data only at the
 /// included texels the observation's visibility bits mark seen
 /// ([`BitmapSurface::of_observation`], [`render_observation_tile`]), so every
@@ -238,9 +239,11 @@ pub fn read_cloud_observations(
             let planes = bitmaps
                 .filter(|b| b.shape()[1] == resolution)
                 .and_then(|b| stored_bitmap_planes(b.index_axis(ndarray::Axis(0), p)));
+            // A measured point's mask replaces the window.
+            let point_window = window.for_point(set.patch_surface_is_measured(p));
             let mut scorer = planes
                 .as_ref()
-                .map(|planes| BitmapScorer::new(planes, window));
+                .map(|planes| BitmapScorer::new(planes, point_window));
             let reference = references
                 .and_then(|r| r.get(p))
                 .and_then(|&r| usize::try_from(r).ok());

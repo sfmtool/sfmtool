@@ -39,7 +39,7 @@ fn texture(x: f64, y: f64) -> f64 {
     127.5 + 55.0 * (x * 17.0).sin() + 45.0 * (y * 23.0).cos() + 25.0 * ((x + y) * 31.0).sin()
 }
 
-fn pinhole() -> CameraIntrinsics {
+pub(in crate::patch) fn pinhole() -> CameraIntrinsics {
     CameraIntrinsics {
         model: CameraModel::Pinhole {
             focal_length_x: FOCAL,
@@ -54,7 +54,7 @@ fn pinhole() -> CameraIntrinsics {
 }
 
 /// A camera at `c` looking down world `+z`.
-fn pose(c: [f64; 3]) -> RigidTransform {
+pub(in crate::patch) fn pose(c: [f64; 3]) -> RigidTransform {
     RigidTransform::from_wxyz_translation([0.0, 1.0, 0.0, 0.0], [-c[0], c[1], c[2]])
 }
 
@@ -92,6 +92,22 @@ pub(in crate::patch) fn render_relief(c: [f64; 3]) -> ImageU8 {
             }
             let (x, y) = (c[0] + lambda * dx, c[1] + lambda * dy);
             data.push(texture(x, y).clamp(0.0, 255.0).round() as u8);
+        }
+    }
+    ImageU8::new(IMG_W, IMG_H, 1, data).expect("the data holds one byte per channel of every pixel")
+}
+
+/// What a camera at `c` sees of the flat plane `z = PLANE_Z` with no relief:
+/// the texture plus `extra(x, y)` at the world point each pixel's ray meets.
+pub(in crate::patch) fn render_plane(c: [f64; 3], extra: impl Fn(f64, f64) -> f64) -> ImageU8 {
+    let (cx, cy) = (IMG_W as f64 / 2.0, IMG_H as f64 / 2.0);
+    let lambda = PLANE_Z - c[2];
+    let mut data = Vec::with_capacity((IMG_W * IMG_H) as usize);
+    for row in 0..IMG_H {
+        for col in 0..IMG_W {
+            let x = c[0] + lambda * (col as f64 + 0.5 - cx) / FOCAL;
+            let y = c[1] + lambda * (row as f64 + 0.5 - cy) / FOCAL;
+            data.push((texture(x, y) + extra(x, y)).clamp(0.0, 255.0).round() as u8);
         }
     }
     ImageU8::new(IMG_W, IMG_H, 1, data).expect("the data holds one byte per channel of every pixel")

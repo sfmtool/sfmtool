@@ -232,11 +232,13 @@ the arrays changes for it. It affects three things:
   the ellipse has no floor at all. On `seoul_bull_sculpture`, keeping only a
   strip of the left 12, 5 or 2 of 24 columns changes the plain score by a mean
   of −0.016, −0.085 and −0.17, with a 90th percentile change of 0.086, 0.28 and
-  0.49; with only eight texels counted, 11.5% of rows read above 0.95. The
-  window is a Gaussian disk of σ = 0.6 half-extents: at `R = 24` it gives the
-  texel at the middle of each edge 0.28 of the centre's weight and the corners
-  outside the disk none, so the samples a tile loses
-  at its edge weigh less than those at its centre but are not left out. The
+  0.49; with only eight texels counted, 11.5% of rows read above 0.95. Those
+  strips were read with the score window, a Gaussian disk of σ = 0.6
+  half-extents, which at `R = 24` gives the texel at the middle of each edge
+  0.28 of the centre's weight and the corners outside the disk none. A
+  measured point's scores now take no window, every sample with data
+  weighted equally, so the samples its tile loses at the edge weigh as much
+  as those at its centre. The
   partly-off-photograph observations of the four checked-in ground truths keep
   at least 95% of their samples but for those four, which is why their scores
   moved so little at the 90th percentile under those masks. Whether the floor should be a weighted share of

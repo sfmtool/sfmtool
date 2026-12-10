@@ -186,7 +186,7 @@ fn a_measured_tracks_tile_is_its_render_through_the_surface() {
         let pool = pool();
         let want = render_observation_tile(
             payload.patch_frame.as_ref().unwrap(),
-            surface.of_image(row.image).as_ref(),
+            Some(&surface.of_image(row.image)),
             &view,
             &mut ViewRegions::new(&src, &pool),
             Some(crate::bench::observation_site(row).unwrap().pixel),
@@ -278,7 +278,9 @@ fn the_visibility_overlay_lines_up_with_the_texels_the_tile_leaves_without_colou
 /// A track whose tiles are the flat square's draws exactly the flat warp, as
 /// the panel drew every tile before tiles followed a surface: on a node with no
 /// patch surfaces, for an unmeasured surface, and for a measured surface that
-/// is flat and seen whole, whose render is the flat render.
+/// is flat and seen whole, whose render is the flat render. The hover view of
+/// the last says its box holds the patch surface, as it does: the measured
+/// surface the row's readings were taken through.
 #[test]
 fn a_track_whose_tiles_are_flat_draws_the_flat_warp() {
     for surface in [Surface::None, Surface::Unmeasured, Surface::MeasuredFlat] {
@@ -312,7 +314,9 @@ fn a_track_whose_tiles_are_flat_draws_the_flat_warp() {
             );
             assert_eq!(context.keypoint, flat.keypoint);
             assert_eq!(context.projection, flat.projection);
-            assert!(!context.on_surface);
+            // A measured surface, flat or not, is the surface the row's
+            // readings were taken through, and its hover view says so.
+            assert_eq!(context.on_surface, surface == Surface::MeasuredFlat);
         }
     }
 }
@@ -378,7 +382,7 @@ fn the_hover_view_holds_the_surface_tile_in_its_box_and_the_plane_around_it() {
         .as_ref()
         .unwrap()
         .seen_at_keypoint(&camera, &pose, Some(pixel));
-    let heights = surface.of_image(row.image).unwrap().heights;
+    let heights = surface.of_image(row.image).heights;
     let dot = context.keypoint.expect("a dot");
     let half = side as f64 / 2.0;
     let k = side as f64 / w as f64;

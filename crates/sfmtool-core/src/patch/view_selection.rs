@@ -1043,7 +1043,6 @@ fn select_patch_views_impl(
         resolution,
         ..params.clone()
     };
-    let w_full = window_weights(params.window, resolution);
 
     if let Some(kps) = track_keypoints {
         assert_eq!(
@@ -1069,6 +1068,10 @@ fn select_patch_views_impl(
         track_views.iter().map(|&i| view_surface(i)).collect();
     let track_surface_refs: Vec<Option<&BitmapSurface>> =
         track_surfaces.iter().map(Option::as_ref).collect();
+    // A point whose track views are given its surface is measured: its mask
+    // replaces the window, for the reference and for every candidate.
+    let measured = track_surfaces.iter().any(Option::is_some);
+    let w_full = window_weights(params.window.for_point(measured), resolution);
 
     // One view's regions per track view, which its reference render and its
     // own score share.

@@ -299,7 +299,7 @@ pub(super) fn stored_frame_of(
 /// # fn run(track: &EditableTrack, recon: &SfmrReconstruction) {
 /// // At the reconstruction's patch resolution, 24 here.
 /// match RenderSurface::of_track(track, recon, 24) {
-///     Some(surface) => println!("image 3 follows {:?}", surface.of_image(3).is_some()),
+///     Some(surface) => println!("image 3 follows {:?}", surface.of_image(3).heights),
 ///     None => println!("every tile is the flat square's"),
 /// }
 /// # }
@@ -361,24 +361,20 @@ impl RenderSurface {
     }
 
     /// What `image`'s tile follows: the height field and the image's
-    /// visibility bits ([`TrackPatchSurface::visible_texels`]). `None` where
-    /// that tile is the flat render, as
-    /// [`BitmapSurface::of_observation`] says: a field included everywhere at
-    /// height `0` that the image sees whole.
-    pub fn of_image(&self, image: u32) -> Option<BitmapSurface> {
-        let visible = self.rows.visible_texels(image);
-        if self.heights.is_flat() && visible.iter().all(|&v| v) {
-            return None;
-        }
-        Some(BitmapSurface {
+    /// visibility bits ([`TrackPatchSurface::visible_texels`]). A field
+    /// included everywhere at height `0` that the image sees whole renders
+    /// the flat render, and is still the measured surface, as
+    /// [`BitmapSurface::of_observation`] says.
+    pub fn of_image(&self, image: u32) -> BitmapSurface {
+        BitmapSurface {
             heights: self.heights.clone(),
-            visible,
-        })
+            visible: self.rows.visible_texels(image),
+        }
     }
 }
 
 /// [`RenderSurface::of_image`] of `surface`, or `None` without one: the
 /// surface `image`'s tile is rendered through.
 pub(super) fn tile_surface(surface: Option<&RenderSurface>, image: u32) -> Option<BitmapSurface> {
-    surface.and_then(|surface| surface.of_image(image))
+    surface.map(|surface| surface.of_image(image))
 }

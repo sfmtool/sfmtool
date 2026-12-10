@@ -339,7 +339,10 @@ reads the photograph's own pixels under the tile.
   views, from member coherence's `k×k` matrix
   ([member-coherence-validation.md](member-coherence-validation.md)), rendered
   at the same resolution and sampler, anchored at each view's keypoint, over the
-  views' common support with member coherence's Gaussian disk window. The
+  views' common support with member coherence's Gaussian disk window, or,
+  for a measured point whose tiles follow its surface, every sample of the
+  support weighted equally (`PatchWindow::for_point`,
+  [patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)). The
   tiles are correlated as rendered; none is blurred.
 - **Pair ZNCC grid**: for each cell of the ZNCC grid's three-by-three split
   (rows and columns cut at `R/3` and `R − R/3`), the median over the other views
@@ -1690,7 +1693,9 @@ restatement of the rule after a verdict moves) with the `Default`, which
 The bench renders the tiles at the reconstruction's patch resolution with the
 localizer's sampler choice (`EvaluateOptions::localize.sampler`, the sampler
 rule by default), and runs member coherence with its default window
-(`GaussianDisk { sigma: 0.6 }`) at the same resolution and sampler. The stored
+(`GaussianDisk { sigma: 0.6 }`) at the same resolution and sampler, every
+sample weighted equally instead where the tiles follow a measured surface
+(`PatchWindow::for_point`). The stored
 bitmap renders at the caller's `KeypointSubpixelParams::resolution` (the
 reconstruction's patch resolution) with its `sampler` (the sampler rule by
 default).

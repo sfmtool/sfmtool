@@ -531,9 +531,9 @@ how rayon schedules them.
 | `self_bar_k` | `1.5` | units of the track's own core scatter the effective bar sits below its core centre; `0` disables the relative term |
 | `exoneration_ratio` | `0.90` | retained deficit at or below which a relative-flagged member is spared; `0` disables exoneration |
 | `resolution` (R) | `24` | patch grid members are rendered and correlated on |
-| `window` | `gaussian_disk` (σ 0.6) | per-pixel scoring weight |
+| `window` | `gaussian_disk` (σ 0.6) | per-pixel scoring weight for a point read on its flat square; where the members are given the point's surface, every sample of the common support weighs `1`, at every scale (`PatchWindow::for_point`, [patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)) |
 | `sampler` | `per_view` | source-pyramid sampling: the sampler rule, `anisotropic` for a member it moves and `bilinear_mip` otherwise ([image-warping.md](../camera/image-warping.md) § "Choosing the sampler per view") |
-| `min_valid_fraction` | `0.6` | per-member floor on the window-weighted valid-pixel fraction |
+| `min_valid_fraction` | `0.6` | per-member floor on the window-weighted valid-pixel fraction (unweighted for a measured point) |
 | `min_support_pixels` | `8` | floor on the common support `n_support`; below it the track is unscored |
 | `matching` | `Plain` | how each pair is correlated for the decision: `Plain`, `BlurMatched`, or `BlurMatchedAboveRatio(r)`, which leaves a pair plain where the other member's semi-minor axis is less than `r` times the sharper member's semi-major axis (§ "Blur matching") |
 

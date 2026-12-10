@@ -258,8 +258,10 @@ fn refine_patch_keypoints_impl<'s>(
     let wpp_u = 2.0 * patch.half_extent[0] / resolution as f64;
     let wpp_v = 2.0 * patch.half_extent[1] / resolution as f64;
 
-    // Window support over the R×R core.
-    let support = build_support(params.window, resolution);
+    // Window support over the R×R core. A point given its surface is
+    // measured, and its mask replaces the window.
+    let measured = (0..patch_views.len()).any(|k| surface(k).is_some());
+    let support = build_support(params.window.for_point(measured), resolution);
     let n = support.pixels.len();
 
     // Build the deduplicated view states (input order). A view that can't project
@@ -1089,7 +1091,16 @@ pub fn refine_view_against_reference(
     let r = resolution as usize;
     let wpp_u = 2.0 * patch.half_extent[0] / resolution as f64;
     let wpp_v = 2.0 * patch.half_extent[1] / resolution as f64;
-    let support = build_support(params.window, resolution);
+    // A point read through its surface, the target's or the template's, is
+    // measured, and its mask replaces the window.
+    let measured = target_surface.is_some()
+        || match template {
+            ReferenceTemplate::Bitmap {
+                through_surface, ..
+            } => through_surface,
+            ReferenceTemplate::Observation { surface, .. } => surface.is_some(),
+        };
+    let support = build_support(params.window.for_point(measured), resolution);
     let n = support.pixels.len();
     let target_view = &views[target as usize];
     let channels = target_view.source.channels() as usize;

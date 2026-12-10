@@ -36,8 +36,38 @@ pub enum PatchWindow {
     Gaussian { sigma: f64 },
     /// Gaussian weight confined to the inscribed disk — radial, so in-plane
     /// rotation is exactly free and grazing corners don't leak in.
-    /// Recommended default.
+    /// Recommended default, for a point read on its flat square
+    /// ([`Self::for_point`]).
     GaussianDisk { sigma: f64 },
+}
+
+impl PatchWindow {
+    /// The window a score of one point's renders weights their samples by:
+    /// `self` for a point read on its flat square, and [`Self::Uniform`] for
+    /// a point whose patch surface is measured.
+    ///
+    /// A measured point's renders carry data only at the included texels each
+    /// observation sees, so that mask already says which samples a score
+    /// reads, and it replaces the window: every sample that carries data
+    /// weighs the same, the corners of the square included. Every score of a
+    /// point, its stored readings, its localization, its sub-pixel step, its
+    /// member coherence and its view selection, takes its window from here, so
+    /// they read the same samples with the same weights.
+    ///
+    /// ```
+    /// use sfmtool_core::patch::normal_refine::PatchWindow;
+    ///
+    /// let disc = PatchWindow::GaussianDisk { sigma: 0.6 };
+    /// assert_eq!(disc.for_point(false), disc);
+    /// assert_eq!(disc.for_point(true), PatchWindow::Uniform);
+    /// ```
+    pub fn for_point(self, measured: bool) -> Self {
+        if measured {
+            Self::Uniform
+        } else {
+            self
+        }
+    }
 }
 
 pub use crate::camera::sampler::{Sampler, SamplerChoice};

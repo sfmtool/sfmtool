@@ -312,9 +312,11 @@ impl TrackReferences {
             2.0 * patch.half_extent[0] / resolution as f64,
             2.0 * patch.half_extent[1] / resolution as f64,
         ];
-        let support = build_support(params.window, resolution);
-        let n = support.pixels.len();
+        // A point whose references are given their surfaces is measured: its
+        // mask replaces the window in every score the set reads.
         let on_surface = (0..references.len()).any(|k| surface(k).is_some());
+        let support = build_support(params.window.for_point(on_surface), resolution);
+        let n = support.pixels.len();
 
         let mut kept_refs = Vec::with_capacity(references.len());
         // The position in `references` of each kept reference.

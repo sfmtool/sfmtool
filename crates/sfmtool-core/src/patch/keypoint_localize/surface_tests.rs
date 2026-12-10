@@ -24,7 +24,19 @@ fn localize<'s>(
     nudge: [f64; 2],
     surface_of: impl Fn(usize) -> Option<&'s BitmapSurface>,
 ) -> KeypointLocalization {
-    let out = localize_views(scene, nudge, surface_of);
+    let out = localize_views(scene, nudge, surface_of, &params());
+    assert_eq!(out.views, vec![0, 1, 2, 3], "every view is kept");
+    out
+}
+
+/// [`localize`] on the flat square, every view read with a measured point's
+/// weights: every sample that carries data weighs the same.
+fn localize_flat_uniform(scene: &Scene, nudge: [f64; 2]) -> KeypointLocalization {
+    let params = KeypointLocalizeParams {
+        window: PatchWindow::Uniform,
+        ..params()
+    };
+    let out = localize_views(scene, nudge, |_| None, &params);
     assert_eq!(out.views, vec![0, 1, 2, 3], "every view is kept");
     out
 }
@@ -36,6 +48,7 @@ fn localize_views<'s>(
     scene: &Scene,
     nudge: [f64; 2],
     surface_of: impl Fn(usize) -> Option<&'s BitmapSurface>,
+    params: &KeypointLocalizeParams,
 ) -> KeypointLocalization {
     let views = scene.views();
     let seeds: Vec<Option<[f64; 2]>> = truth(&views)
@@ -57,7 +70,7 @@ fn localize_views<'s>(
         Some(&seeds),
         Some(0),
         surface_of,
-        &params(),
+        params,
         &Progress::none(),
     )
     .expect("the localization runs")
@@ -74,8 +87,8 @@ fn errors(scene: &Scene, out: &KeypointLocalization) -> Vec<f64> {
 }
 
 /// Through the surface, the quadratic through the integer peak's scores puts
-/// every view within 0.05 px of its true keypoint from 0.5 px off it (0.02 to
-/// 0.04 px here), where the flat square, which the relief does not lie on,
+/// every view within 0.06 px of its true keypoint from 0.5 px off it (0.02 to
+/// 0.05 px here), where the flat square, which the relief does not lie on,
 /// leaves the off-axis views 0.34 to 0.54 px from theirs. The agreement gates
 /// read the surface too: each
 /// off-axis view's blur-matched score through it is higher than on the flat
@@ -92,7 +105,7 @@ fn the_surface_step_recovers_the_true_keypoints_the_flat_step_misses() {
     assert_eq!(through_err[0], 0.0);
     let worst_flat = flat_err[1..].iter().cloned().fold(0.0, f64::max);
     let worst_through = through_err[1..].iter().cloned().fold(0.0, f64::max);
-    assert!(worst_through < 0.05, "through the surface {through_err:?}");
+    assert!(worst_through < 0.06, "through the surface {through_err:?}");
     assert!(
         worst_flat > 4.0 * worst_through && worst_flat > 0.25,
         "flat {flat_err:?}, through the surface {through_err:?}"
@@ -113,7 +126,8 @@ fn the_surface_step_recovers_the_true_keypoints_the_flat_step_misses() {
 
 /// On a surface whose every texel is included at height `0` and seen, the
 /// renders through it are the flat square's, so the step through it lands
-/// where the flat step does, to the rounding of the two scorers.
+/// where the flat step does with a measured point's weights, every sample
+/// weighted equally, to the rounding of the two scorers.
 #[test]
 fn on_a_flat_surface_the_surface_step_lands_where_the_flat_step_does() {
     let scene = Scene::new();
@@ -123,7 +137,7 @@ fn on_a_flat_surface_the_surface_step_lands_where_the_flat_step_does() {
         visible: vec![true; r * r],
     };
     let nudge = [0.4, -0.3];
-    let flat = localize(&scene, nudge, |_| None);
+    let flat = localize_flat_uniform(&scene, nudge);
     let through = localize(&scene, nudge, |_| Some(&level));
     for k in 1..4 {
         let (a, b) = (flat.keypoints[k], through.keypoints[k]);
@@ -141,14 +155,14 @@ fn on_a_flat_surface_the_surface_step_lands_where_the_flat_step_does() {
 }
 
 /// A view with no surface beside views with one is localized exactly as it is
-/// when no view has one, so long as the reference has none; the view with a
-/// surface is not.
+/// when no view has one, with the measured point's weights, so long as the
+/// reference has none; the view with a surface is not.
 #[test]
 fn a_view_on_the_flat_square_is_localized_as_before() {
     let scene = Scene::new();
     let measured = surface(|_, _| false);
     let nudge = [0.4, -0.3];
-    let flat = localize(&scene, nudge, |_| None);
+    let flat = localize_flat_uniform(&scene, nudge);
     let mixed = localize(&scene, nudge, |k| (k == 2).then_some(&measured));
     for k in [1, 3] {
         assert_eq!(flat.keypoints[k], mixed.keypoints[k], "view {k}");
@@ -170,9 +184,12 @@ fn a_view_that_shares_too_few_texels_with_the_reference_is_dropped() {
     let measured = surface(|_, _| false);
     // Five texels of the top row seen, every other one unseen.
     let glimpsed = surface(|col, row| !(row == 0 && col < 5));
-    let out = localize_views(&scene, [0.4, -0.3], |k| {
-        Some(if k == 2 { &glimpsed } else { &measured })
-    });
+    let out = localize_views(
+        &scene,
+        [0.4, -0.3],
+        |k| Some(if k == 2 { &glimpsed } else { &measured }),
+        &params(),
+    );
     assert_eq!(out.views, vec![0, 1, 3]);
 }
 
@@ -208,13 +225,13 @@ fn a_reference_that_shows_too_few_texels_aligns_nothing() {
 /// A view with no surface of a point whose reference has one is re-scored
 /// over the texels the reference shows, against the reference's render
 /// through its surface: its keypoint and score are not those of the flat
-/// localization.
+/// localization with the same weights.
 #[test]
 fn a_flat_view_of_a_measured_reference_is_scored_against_its_surface() {
     let scene = Scene::new();
     let measured = surface(|_, _| false);
     let nudge = [0.4, -0.3];
-    let flat = localize(&scene, nudge, |_| None);
+    let flat = localize_flat_uniform(&scene, nudge);
     let mixed = localize(&scene, nudge, |k| (k != 1).then_some(&measured));
     assert_ne!(flat.keypoints[1], mixed.keypoints[1]);
     assert_ne!(flat.zncc[1], mixed.zncc[1]);

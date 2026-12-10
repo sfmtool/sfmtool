@@ -1167,7 +1167,12 @@ impl Context<'_, '_> {
             }
         };
         let planes = bitmap_planes(&bitmap, r);
-        let mut scorer = BitmapScorer::new(&planes, self.localize.window);
+        // A measured point's mask replaces the window.
+        let window = self
+            .localize
+            .window
+            .for_point(self.recon.point_set.patch_surface_is_measured(point));
+        let mut scorer = BitmapScorer::new(&planes, window);
         let rendered_from = |k: usize| {
             references.template_kind == TemplateKind::ReferenceObservation
                 && references.reference == Some(k)
@@ -1224,7 +1229,7 @@ impl Context<'_, '_> {
             column
                 .and_then(|b| stored_bitmap_planes(b.index_axis(ndarray::Axis(0), point)))
                 .map(|planes| {
-                    let score = BitmapScorer::new(&planes, self.localize.window)
+                    let score = BitmapScorer::new(&planes, window)
                         .score(&reading_tile.planes(), finite_matrix(&reading_ellipse));
                     (score.plain_zncc, score.blur_matched_zncc)
                 })
