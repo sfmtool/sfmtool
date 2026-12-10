@@ -103,7 +103,9 @@ name.
 7. **Combine tracks** — Build the final unified track data. Where an input
    carries [observation readings](../../formats/sfmr-file-format.md#observation-readings-optional),
    each merged observation takes the row of the input observation with the
-   same image name and feature index, since the merge renders nothing; an
+   same image name and feature index, since the merge renders nothing, with
+   its two scores cleared to `NaN`, since they were read against an input
+   point's stored bitmap and the merged file stores none of those bitmaps; an
    observation no input read, or one from an input whose readings stand under
    other options than the first input's that has them, is not measured.
 8. **Score the points** — Each point's RMS reprojection error is computed

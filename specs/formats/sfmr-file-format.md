@@ -43,9 +43,7 @@ version:
   this release.
   ```
 
-  `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_image_names` and
-  `read_sfmr_content_hash` return it as `SfmrError::VersionNoLongerRead`,
-  which the Python bindings raise as `OSError`, and `verify_sfmr` reports it as
+  Every reader refuses it with this message, and a verifier reports it as
   the file's one error. The version is checked before any entry whose layout
   depends on it is parsed, so a file of an older version is refused for its
   version rather than for a key or entry it lacks.
@@ -89,10 +87,9 @@ them on re-save, and its `content_xxh128` check would fail because
 
 A version 16 `sift_files` file without `tracks/keypoints_xy` reads with the
 column absent, and is written back at the current version only once the
-column is supplied: `SfmrReconstruction::load` builds it from the `.sift` files when
-they match the file's `sift_content_hashes`, and `SfmrReconstruction::save`
-reads it from them for a value that still lacks it, refusing to write when
-they cannot supply it. The column became required while version 17 was the
+column is supplied: a consumer that has the `.sift` files supplies the column
+from them, when they match the file's `sift_content_hashes`, and a writer
+refuses to write without it. The column became required while version 17 was the
 current version, after the last release, sfmtool 0.4.1, which writes version
 16. No released build writes version 17, so version 17 changed in place,
 with no new version.
@@ -120,13 +117,13 @@ label is refused; the one checked-in file that stores measurements,
 A version 16 or 17 file has no patch surface: it reads with none, and a
 consumer treats each of its patches as unmeasured, the flat square of its
 frame, every texel included at height `0` and every texel's visibility bit
-`1`. `sfm ws upgrade` rewrites it by loading and saving, which writes version
-18 without the patch surface. A reader and a verifier refuse a version 16 or
+`1`. A read followed by a write rewrites it at version 18 without the patch
+surface. A reader and a verifier refuse a version 16 or
 17 file that carries any of the three entries, or any of the patch surface's
 keys in `points3d/metadata.json` or `tracks/metadata.json` (even `false` or
 `null`), since no writer of those
 versions wrote them; every reader refuses the entries, which their names
-show, and `read_sfmr` and `verify_sfmr` the keys. The version changed
+show, and every reader of the section metadata, and a verifier, the keys. The version changed
 because a version 17 reader does not know the entries: it would read a file
 with a patch surface as one without, and drop the surface on a re-save. Version 17 is unreleased (sfmtool 0.4.1 writes
 version 16), but the checked-in `seattle_backyard_ground_truth_v01.sfmr` and
@@ -148,7 +145,7 @@ flat square, over the samples on the photograph, which is the sample rule of
 [The samples a reading covers](#the-samples-a-reading-covers) and the one
 every writer of the readings has followed since they were first stored. So
 the two definitions give the same row for every observation an older writer
-could have read, a load and a save (`sfm ws upgrade`) carry a version 16 or 17
+could have read, a read followed by a write carries a version 16 or 17
 file's rows as they are, under the `observation_reading_options` they were
 read with, and the checked-in files' readings, the version 17
 `seattle_backyard_ground_truth_v01.sfmr`'s among them, keep their meaning. A
@@ -387,7 +384,7 @@ lists it, `tracks/reference_observations` and the patch
 frame with `has_uv_frames`, the patch surface's three entries with
 `has_patch_surface`. A section's hash covers only the entries its rules call
 for, so a file holding such an entry where its rule says the file holds none
-is refused by `read_sfmr` and reported by the verifier, the message naming
+is refused by a reader and reported by a verifier, the message naming
 the entry and the flag, mode or section it is tied to. An entry is known by
 its stem, its path up to the first `.` of its last component, so the rule
 covers an entry of that stem whatever counts and dtype its name carries. An
@@ -644,7 +641,7 @@ computed renamed every file it touched. Since a point id is
 
 This also makes the identity cheap to compute for a value in memory, because it
 no longer requires redoing the derivation: see
-[core/reconstruction](../core/reconstruction/README.md) for what a caller pays.
+[core/reconstruction](../core/reconstruction/README.md) for what it costs a caller.
 
 **Note**: Per-section metadata files (`images/metadata.json.zst`, `points3d/metadata.json.zst`, `tracks/metadata.json.zst`) are included in their respective section hashes.
 
@@ -1019,11 +1016,9 @@ handling drops the trailing dots and spaces of a component, so `a./x.jpg` and
 The rule checks a name and does not change it; a writer that builds names from
 platform paths writes them with `/` itself.
 
-The rule is
-[`sfmtool_archive_io::validate_image_name`](../../crates/sfmtool-archive-io/src/image_name.rs),
-which the [`.matches`](matches-file-format.md#imagesnamesjsonzst) and
+The [`.matches`](matches-file-format.md#imagesnamesjsonzst) and
 [`.kdf`](kdf-file-format.md#sift-references-and-descriptor-origins) formats
-apply to their own image lists.
+apply the same rule to their own image lists.
 
 #### `images/camera_indexes.{N}.uint32.zst`
 
@@ -1695,11 +1690,11 @@ luma rounded to 8 bits for `opencv`); and otherwise BT.709 luma unrounded,
   about 2 significant digits at `10^-5`; 36 of Kerry's 48 `Exy` values are
   subnormal in `float16` already, with relative rounding errors up to 2%. The
   coherence `sqrt((Exx − Eyy)² + 4·Exy²) / (Exx + Eyy)` takes the difference
-  of near-equal terms, which loses those digits first (the coherence is read
-  by `ImageReadings::coherence`,
+  of near-equal terms, which loses those digits first (the coherence is
+  defined in
   [sift.md § 0. Image-to-gray conversion](../core/features/sift.md#0-image-to-gray-conversion),
-  and reported by `sfm pick-images` beside the sharpness its blur rule
-  compares, [pick-images.md § Blur](../core/analysis/pick-images.md#blur)).
+  and a consumer reads it beside the sharpness, as the blur rule of
+  [pick-images.md § Blur](../core/analysis/pick-images.md#blur) does).
   `float32` keeps about 7 significant digits down to `1.2 · 10^-38`, and the
   column is 586 bytes of the Kerry file's 182 KB compressed, so size gives no
   reason to change it.
@@ -1708,7 +1703,7 @@ luma rounded to 8 bits for `opencv`); and otherwise BT.709 luma unrounded,
   `quaternions_wxyz` does, and its suffix names the component order, as
   `principal_point_adjustments_xy` does, since three numbers named only
   "tensor" do not say which is the cross term.
-- **Kept by a minimal file.** A minimal file (`sfm xform --minimal`) drops the
+- **Kept by a minimal file.** A minimal file drops the
   thumbnails and the patch bitmaps but keeps both reading columns: they are 14
   bytes per image of the reconstruction's identity, where a thumbnail row is
   49,152 bytes and optional.
@@ -2057,7 +2052,7 @@ re-estimates the reconstruction is free to change. They annotate
     estimate. The point is `X = C + r * d` with `C` that camera centre, `r` the
     stored distance and `d` a unit vector, and a consumer may change `d` but
     not `r`. An infinite distance makes the point a direction (`w = 0`) that is
-    measured from nowhere, so it names no reference image.
+    measured from no image, so it names no reference image.
   - `held` -- the whole stored coordinate, finite or direction, is fixed. A
     consumer may not move the point or change its representation.
 - **Canonical order**: a writer always states the whole legend in the order
@@ -2085,7 +2080,7 @@ re-estimates the reconstruction is free to change. They annotate
   at whatever pose the file holds for it, so the statement stays true of the
   scene when a consumer moves the cameras. `0xFFFFFFFF` marks a row that names
   no image: every free and held point, and a ranged point at an infinite
-  distance, which is measured from nowhere.
+  distance, which is measured from no image.
 
   The reference is always a **single image**. A distance measured from the
   mean of several camera centres is not representable in this format.
@@ -2269,8 +2264,7 @@ giving no normal). Their normals, `K` of them, are stored in point order, the
 A point at infinity is neither derived nor stored: its normal is `(0, 0, 0)`,
 fixed through `-d`. A reader rebuilds the full `(N, 3)` normals: the derived
 normal for each derived point, the stored rows for the underived points in
-order, and `(0, 0, 0)` for each point at infinity. In memory, and to Python,
-the normals stay `(N, 3)`.
+order, and `(0, 0, 0)` for each point at infinity.
 
 - **Writer.** A writer sets the normal of each derived point in the value it
   is handed to `normalize(u × v)`, and each point at infinity's to
@@ -2341,8 +2335,8 @@ decide what a reader and a verifier look at: an optional entry whose flag is
 - **Format**: The in-plane half-extent vectors `u` and `v`. The patch covers
   world points `center + s·u + t·v` for `(s, t) ∈ [-1, 1]²`, where `center` is
   the point's position. Rows for points with no patch are `(0, 0, 0)`; a
-  non-zero `u` is what marks a row as present, whatever `v` holds
-  (`sfmtool_sfmr_format::patch_frame_is_stored`); a zero `v` beside it makes
+  non-zero `u` is what marks a row as present, whatever `v` holds; a zero `v`
+  beside it makes
   the frame degenerate, not absent.
 
 ##### `points3d/patch_bitmaps_y_x_rgba.{N}.{R}.{R}.4.uint8.zst` (Optional)
@@ -2677,11 +2671,13 @@ tracks it was handed moves each row with its observation.
 - **Minimal files.** A minimal file keeps the three entries and the
   resolution key, and drops the bitmaps, which a later render rebuilds at the
   field's resolution.
-- **Checked-in files.** Because the patch surface is part of the
-  reconstruction, the naming rule `AGENTS.md` gives for checked-in
-  ground-truth files applies: a ground truth whose patch surface, status
-  included, changes is written as a new `_vNN` file, while rewriting a file
-  at version 18 with no patch surface keeps its name.
+- **Checked-in files.** The patch surface is part of the reconstruction a
+  file holds, so a checked-in ground truth whose patch surface, status
+  included, changes is written as a new `_vNN` file, while rewriting a file at
+  version 18 with no patch surface keeps its name, since the `_vNN` versions
+  the reconstruction, not the format
+  ([format-versions.md § What a version change consists of](format-versions.md#what-a-version-change-consists-of),
+  [CONTRIBUTING.md § Test data](../../CONTRIBUTING.md#test-data)).
 
 ##### Validity
 
@@ -2807,13 +2803,13 @@ alone, which the file holds.
   every view ([The sampler of a render](#the-sampler-of-a-render));
   `score_window` (`uniform`, `gaussian` or `gaussian_disk`) and
   `score_window_sigma` (`null` for `uniform`) the window the scores were read
-  over. `max_radius` is
+  over ([The score window](#the-score-window)). `max_radius` is
   the self-similarity reading's `r` in grid px, the largest shift searched and
   the largest radius read; `flat_floor` the template spread, in grey levels,
   under which a channel carries no texture; `noise` the noise `n` between two
   views, in grey levels; `relative_tolerance` the deficit `ε` two views of the
   same surface show
-  ([zncc-self-similarity-radius.md](../core/patch/zncc-self-similarity-radius.md)).
+  ([The self-similarity ellipse](#the-self-similarity-ellipse)).
   `anisotropic_threshold` is the threshold `a` of the per-view rule the renders
   were made under, from which a reader works out each render's sampler from
   its stored zoom ([The sampler of a render](#the-sampler-of-a-render));
@@ -3107,8 +3103,8 @@ The entries:
 
 | Column | Shape, type | Meaning |
 |---|---|---|
-| `tracks/zncc_self_similarity_ellipse_axes.{M}.2.float16.zst` | `(M, 2)` `float16` | Semi-major and semi-minor axis lengths of the whole render's ZNCC self-similarity ellipse, grid px. The semi-major axis is the ZNCC self-similarity radius, each axis capped at `max_radius` |
-| `tracks/zncc_self_similarity_ellipse_axes_is_at_least.{M}.2.uint8.zst` | `(M, 2)` `uint8` | `1` per axis where the true length may be larger, `0` otherwise |
+| `tracks/zncc_self_similarity_ellipse_axes.{M}.2.float16.zst` | `(M, 2)` `float16` | Semi-major and semi-minor axis lengths of the whole render's ZNCC self-similarity ellipse ([The self-similarity ellipse](#the-self-similarity-ellipse)), grid px. The semi-major axis is the ZNCC self-similarity radius, each axis capped at `max_radius` |
+| `tracks/zncc_self_similarity_ellipse_axes_is_at_least.{M}.2.uint8.zst` | `(M, 2)` `uint8` | `1` per axis where the true length may be larger, `0` otherwise, by the rules of [The self-similarity ellipse](#the-self-similarity-ellipse) |
 | `tracks/zncc_self_similarity_ellipse_major_angle.{M}.float16.zst` | `(M,)` `float16` | Angle of the major axis from the patch's `u` axis towards its `v` axis, radians in `[0, π)`; `NaN` where the ellipse is a circle and has no direction |
 | `tracks/zncc_self_similarity_cos_view_angle.{M}.float16.zst` | `(M,)` `float16` | `cos θ = −n · d̂` of the render: `n` the re-anchored patch's outward normal, `d̂` the unit ray from the camera centre through the observation's keypoint. Positive where the patch faces the camera |
 | `tracks/zncc_self_similarity_tilt_angle.{M}.float16.zst` | `(M,)` `float16` | `α`, the angle of the render's tilt direction (`d̂` projected into the patch plane) from the patch's `u` axis towards its `v` axis, radians in `[0, π)`; `NaN` where the view faces the patch head on (within 0.1°) |
@@ -3216,10 +3212,113 @@ The entries:
   describes a render the file names, scores or radii, so the columns go. A
   bitmap column states its `R`, so the resolution half of that rule can be
   checked wherever bitmaps are set; nothing in the file records which sampler
-  made a bitmap, so the sampler half falls to the writer that renders the
-  bitmaps. A writer that only reads rows under other options than the stored
+  made a bitmap, so the writer that renders the bitmaps is responsible for the
+  sampler half. A writer that only reads rows under other options than the stored
   ones marks its own rows as not measured and leaves the others.
 - **Absent.** A file without the flag reads with no readings.
+
+##### The self-similarity ellipse
+
+The first three columns record the render's **ZNCC self-similarity
+ellipse**: how far the render can slide over itself, by whole grid px, and
+still look as much like itself as a true match between two views would. A
+writer computes it from the render's `R×R` samples alone, the whole render
+as the template, under the `max_radius` `r`, `flat_floor`, `noise` `n` and
+`relative_tolerance` `ε` of `observation_reading_options`. Shifts are in the
+render's grid, `x` column-right and `y` row-down.
+
+1. **The channels.** Each colour channel of the render is read on its own,
+   in its 8-bit sample values, the grey levels `0` to `255`: the one channel
+   of a grey render, or red, green and blue. Alpha is never read as a colour.
+   Which samples carry data is
+   [The samples a reading covers](#the-samples-a-reading-covers).
+2. **The surface.** For each whole-pixel shift `d = (dx, dy)` with
+   `|dx|, |dy| ≤ r`, the overlap `O_d` is the samples `k` where `k` and
+   `k + d` both lie in the render and both carry data. In channel `c`,
+   `z_c(d)` is the ZNCC of the samples at `k` with the samples at `k + d`
+   over `O_d`, every sample weighted equally and each side centred by its own
+   mean over `O_d`. A standard deviation here is the root mean square of the
+   centred values, dividing by the sample count. A channel is **textured**
+   where its standard deviation `s_c` over `O_0`, the samples that carry
+   data, is at least `flat_floor`.
+   `z(d)` is the mean of `z_c(d)` over the textured channels, leaving out at
+   that shift a channel whose samples at `k` have a standard deviation over
+   `O_d` under `flat_floor`. A channel whose samples at `k + d` have a
+   centred sum of squares under `1e-6` takes part with `z_c(d) = 0`, and a
+   shift whose overlap is empty or leaves no channel has `z(d) = 0`.
+   `z(0) = 1`.
+3. **The level.** `τ = ε + mean_c (n / s_c)²`, the mean over the textured
+   channels: the deficit a true match of the render between two views shows.
+4. **The region.** Every shift `d`, whole or fractional, of the square
+   `|dx|, |dy| ≤ r` where the surface, taken as bilinear between the
+   whole-pixel shifts, is at or above `1 − τ`. All of the square counts, so a
+   second lobe, where the texture matches itself again, is part of the region
+   as the lobe about `d = 0` is.
+5. **The ellipse.** With `A` the region's area and
+   `M = (1/A) ∫_region d dᵀ dd` its second moments about `d = 0`, not about
+   its centroid, the ellipse is `dᵀ E⁻¹ d = 1` with `E = 4M`: its semi-axes
+   are `2√λ₁ ≥ 2√λ₂` for the eigenvalues `λ₁ ≥ λ₂` of `M`, each capped at
+   `r`, and its major axis is the eigenvector of `λ₁`. In the grid the major
+   axis lies at `½·atan2(2·M_xy, M_xx − M_yy)` from `x` towards `y`, taken
+   into `[0, π)`; it has no direction where `λ₁ − λ₂` is at most
+   `1e-12·(λ₁ + λ₂)`. The grid's `x` runs along the patch's `u` and its `y`
+   along `−v`, so the stored angle, from `u` towards `v`, is the grid angle
+   negated and taken into `[0, π)`.
+6. **No texture, no data.** A render with no textured channel matches itself
+   at every shift: its ellipse is a circle of radius `r`, both axes flagged
+   and no angle. A render with no sample that carries data has no ellipse,
+   and its row is not measured.
+7. **When an axis is "at least".** An axis is flagged where the true length
+   may be larger than the stored one:
+   - **The cap.** An axis that reaches `r` is capped and flagged.
+   - **A run-off.** The region runs off the square where a whole shift at or
+     above the level on the square's border has a neighbour one step along
+     `x` or `y` outside the square. Any run-off flags the major axis.
+   - **The minor axis of a run-off** stays unflagged only where every
+     run-off is along the same grid axis `j`, each holds its width along the
+     other axis `k`, and `2·√max(M_kk, m_k)` is at most the minor axis plus
+     `1e-4`. A run-off at border shift `c` holds its width when the run
+     `a ..= b` of whole shifts at or above the level along `k` through `c`
+     on the border line has a neighbour inside the square past each end;
+     every shift `a ..= b` of the line one step inside is at or above the
+     level; the inner line's run through `a` also has a neighbour inside the
+     square past each end; and the border run's end crossings `low` and
+     `high` lie within the end crossings of the inner line's run, to within
+     `1e-4`. Each
+     crossing is interpolated linearly along the edge past the run's end,
+     `low = a − (z_a − (1 − τ)) / (z_a − z_{a−1})` and
+     `high = b + (z_b − (1 − τ)) / (z_b − z_{b+1})`. `m_k` is the largest
+     over the run-offs of `(high³ − low³) / (3·(high − low))`, the border
+     run's mean square along `k`, or `low²` where `high = low`.
+
+   The surface has a value at every shift of the square, so these are the
+   only reasons an axis is flagged: without a run-off, only the cap flags
+   one.
+
+[zncc-self-similarity-radius.md](../core/patch/zncc-self-similarity-radius.md)
+explains the reading: why the level is `τ`, why an ellipse of the whole
+region and not a curvature at its peak, and why the run-off rules bound the
+true lengths as they do.
+
+##### The score window
+
+`score_window` weights each sample of the `R×R` render, at row `i` and
+column `j`, by its place `s = (j + ½)·2/R − 1`, `t = (i + ½)·2/R − 1` on the
+patch square, which spans `[−1, 1]²`:
+
+- `uniform`: `1` at every sample.
+- `gaussian`: `exp(−(s² + t²) / (2σ²))`.
+- `gaussian_disk`: the same inside the square's inscribed disc,
+  `s² + t² ≤ 1`, and `0` outside it.
+
+`σ` is `score_window_sigma`, in the units of `s` and `t`, so a `σ` of `1` is
+half the side of the patch square. A score is the windowed ZNCC of the
+render and the bitmap over the samples with weight above `0` that carry data
+in both ([The samples a reading covers](#the-samples-a-reading-covers)): in
+each colour channel, the ZNCC with every sum weighted by the window and each
+side centred by its weighted mean, a channel left out where either side's
+weighted centred sum of squares is at most `1e-6`, and the channels' ZNCCs
+averaged.
 
 ##### The samples a reading covers
 
@@ -3232,8 +3331,7 @@ every reading, so no reading depends on what a writer puts in it:
 - **The ellipse** is the overlap reading of the render: at each shift, the
   template is correlated with the moved window over only the samples where
   both the sample and the moved sample carry data
-  ([zncc-self-similarity-radius.md](../core/patch/zncc-self-similarity-radius.md)
-  § "The overlap reading"). A render whose ellipse has no reading, as one
+  ([The self-similarity ellipse](#the-self-similarity-ellipse)). A render whose ellipse has no reading, as one
   with no sample that carries data has none, is not measured: its row has `NaN` axes, angles, zoom and scores and `0` flags.
 - **The angle, tilt and zoom** are those of the render's mapping at the
   patch centre, the patch re-anchored on the keypoint; they read no sample.
@@ -3245,8 +3343,9 @@ every reading, so no reading depends on what a writer puts in it:
   bitmap alone blurred first where it is the sharper of the two, and the
   plain score elsewhere. With `M_b` the semi-major axis of the bitmap's
   self-similarity ellipse and `m_o` the semi-minor axis of the render's, each
-  read over its own samples that carry data (the bitmap's: those with
-  colour), the bitmap is blurred when `M_b < m_o` and the target
+  read as [The self-similarity ellipse](#the-self-similarity-ellipse) reads a
+  render, over its own samples that carry data (the bitmap's: those with
+  colour) and under the same options, the bitmap is blurred when `M_b < m_o` and the target
   `t = min(m_o, 2)` grid px is at least `1.25 · max(M_b, 0.05)`. The blur is
   an isotropic Gaussian applied by normalized convolution over the bitmap's
   samples with colour, so a sample without colour neither gives nor receives
@@ -3291,9 +3390,10 @@ its observations' bits change its render.
 So the readings are those of the patch the point holds: a measured point's
 rows are the readings of its render through the surface, and an unmeasured
 point's the readings of its render through the flat square. The point's
-status says which. The writers that do not yet keep to this, the edits that
-carry a row across a change of the patch's surface, are listed in
-[sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md#what-is-built-and-what-is-not).
+status says which. A writer that carries a row across a change of the patch's
+surface without reading it again breaks this rule;
+[sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md#what-is-built-and-what-is-not)
+tracks them.
 
 ### 10. Measurements (Optional, version 17+)
 
@@ -3408,7 +3508,7 @@ Observing image pair for each measurement:
 - **Data type**: `uint32` (little-endian)
 - **Format**: Row `i` holds `[img_0, img_1]`, the indexes into `images/` of the
   images in which endpoint `0` and endpoint `1` are observed, or `0xFFFFFFFF`
-  (`u32::MAX`, the `uint32` form of `-1`) for an absent endpoint. Each other
+  (the `uint32` form of `-1`) for an absent endpoint. Each other
   index must be `< image_count`. Both endpoints may lie in the same image
   (`img_0 == img_1`), and both may be absent.
 
@@ -3781,6 +3881,18 @@ The code that reads, writes and verifies `.sfmr` files is:
   most of the Python package uses
   ([bindings](../../crates/sfmtool-py/src/reconstruction/sfmr_reconstruction.rs)).
 
+A file of a version no longer read
+([Format versions](#format-versions)) is refused by `read_sfmr`,
+`read_sfmr_metadata`, `read_sfmr_image_names` and `read_sfmr_content_hash`
+with `SfmrError::VersionNoLongerRead`, which the Python bindings raise as
+`OSError`, and `verify_sfmr` reports it as the file's one error. A version 16
+`sift_files` file without `tracks/keypoints_xy` gets the column from
+`SfmrReconstruction::load`, which builds it from the `.sift` files when they
+match the file's `sift_content_hashes`, or from `SfmrReconstruction::save`,
+which reads it from them for a value that still lacks it and refuses to write
+when they cannot supply it. `sfm ws upgrade` rewrites an older file by
+loading and saving it.
+
 `verify_sfmr` returns `(is_valid, error_messages)`. The zstandard level is
 `WriteOptions::zstd_level` in Rust and the `zstd_level` argument of the
 `write_sfmr` binding, both defaulting to 3.
@@ -3796,6 +3908,17 @@ describes. Other parts of this spec are implemented by:
   and both directions of the conversion between the JSON `parameters` object
   and the in-memory `SfmrCamera` are generated from it — see
   [camera-model-registry.md](../core/camera/camera-model-registry.md).
+- The image name rule of [`images/names.json.zst`](#imagesnamesjsonzst):
+  [`sfmtool_archive_io::validate_image_name`](../../crates/sfmtool-archive-io/src/image_name.rs),
+  applied to a whole list by `validate_image_names`, which the `.matches` and
+  `.kdf` format crates call too.
+- The image readings' coherence: `ImageReadings::coherence`, which
+  `sfm pick-images` reports beside the sharpness.
+- Minimal files: `sfm xform --minimal` writes one.
+- The patch frame: `sfmtool_sfmr_format::patch_frame_is_stored` is the test
+  that a row of `patch_u_halfvec_xyz` is present. In memory, and to Python,
+  the normals are `(N, 3)`, the rows a reader rebuilds
+  ([`points3d/underived_normals_xyz`](#points3dunderived_normals_xyzk3float32zst-optional)).
 - The thumbnail edge: `sfmtool_sfmr_format::THUMBNAIL_SIZE` is its single
   declaration, from which the entry name, the read and write paths and the
   section metadata are derived. The format crate asserts at compile time that
@@ -4064,47 +4187,9 @@ describes. Other parts of this spec are implemented by:
   store, in this column, the score against the render of the point's
   reference observation it searched with.
 - The reference observations: the pick a writer makes is the reference-view
-  rule's ([../core/patch/reference-view.md](../core/patch/reference-view.md)
-  § "The stored bitmap"), and each writer keeps the column true as follows.
-  `sfm xform --refine-keypoints` with `bitmaps`, and `sfm embed-patches`,
-  whose compaction renders an `embedded_patches` input again, are the writers
-  that align keypoints and render the bitmaps from them; a reference that can
-  no longer be rendered usefully is one whose core does not render at its
-  keypoint (out of frame) or is past the obliquity cut (`embed-patches`'
-  `--max-obliquity-deg`, or the localizer's grazing pre-filter), and it is
-  replaced by the rule's pick over the views kept. `--convert-infinity`
-  zeroes a point's patch frame where the point's patch has no extent to keep.
-  The writers that drop the bitmaps or write none are `--minimal`,
-  `--drop-patch-bitmaps`, `--localize-keypoints` (which carries each point's
-  reference to the observation of the same image in its new track, and
-  records the reference its views were aligned to only where the point
-  stored none or the stored image left its track), and `--refine-keypoints`
-  without `bitmaps` (which records, for a point at `-1`, the rule's pick its
-  views were aligned to). The writers that render the bitmaps are
-  `--add-patch-bitmaps`, `--refine-keypoints` with `bitmaps`, and
-  `sfm embed-patches` on an input that is already `embedded_patches`; SfM
-  Explorer's display bitmaps and `sfm web-export` render from the stored
-  reference too. `--refine-normals` writes, for each point it turns, the
-  commit's reference, which is the stored one or, for a point at `-1`, the
-  rule's pick, and the bitmap rendered from it where the file stores bitmaps;
-  every other point keeps its entry. In memory,
-  `SfmrReconstruction::to_sfmr_data` writes the column as the reconstruction
-  holds it, except that a pick only SfM Explorer's display render made is
-  written as `-1` (`PointSet::saved_reference_observations`) unless a bench
-  commit has made it the point's own, and `validate_point_columns` checks the
-  range and refuses the column without patch frames. Python
-  `clone_with_changes` keeps the old references unless new ones are passed,
-  whether it keeps, replaces or drops the bitmaps or passes `patches` for the
-  same points; it moves each reference with its image where the tracks are
-  replaced (the image at the same index when the image set is unchanged, the
-  same names in the same order, and otherwise the image matched by name), and
-  gives every row `-1` where the frame is new. A call that has patch frames
-  and changes the point count, or replaces the tracks and changes the image
-  set while an image a reference is in no longer has its name on exactly one
-  image, has no way to carry the references and is refused unless it passes
-  the column, where the input names any reference. A call that changes the
-  point count and keeps the input's patch frames is refused for the frames
-  first.
+  rule's, and how each writer keeps the column true is in
+  [../core/patch/reference-view.md § How each writer keeps the reference
+  column true](../core/patch/reference-view.md#how-each-writer-keeps-the-reference-column-true).
 - The sampler of a render: `Sampler`, `SamplerChoice` (the per-view rule is
   `SamplerChoice::PerView`, its default threshold
   `DEFAULT_ANISOTROPIC_THRESHOLD`, 1.5), `rule_sampler`, `minor_axis_loss` and
@@ -4134,49 +4219,33 @@ describes. Other parts of this spec are implemented by:
   that hash runs the same rounding. Passing readings to `clone_with_changes`
   at another resolution than the stored bitmaps' is refused, and since
   nothing in the file records which sampler made a bitmap,
-  `clone_with_changes` cannot check the sampler. The writers:
-  - the bench's commit writes each `in` row's readings from its evaluation,
-    under the options its tile was rendered and read with, with the scores
-    where it writes the bitmap they were read against
-    ([../core/bench/editable-track.md](../core/bench/editable-track.md) §
-    "Commit"), so Track at Pixel's tracks, which reach a file through a commit,
-    are written that way too. The evaluation reads a measured point's tiles
-    through its surface, over the texels each observation sees, as [A
-    measured point](#a-measured-point) defines its rows;
-    `--refine-normals`,
-    Refine All Normals and `refit_points`, which hold the photographs, read
-    each measured point they write again through its surface once the carry
-    rule has put the surface in its new frame, and render its bitmap again
-    with it. Add Image to Tracks writes the new view's readings
-    from its tile at the new keypoint, at the stored bitmaps' resolution where
-    there are bitmaps and the localizer's otherwise, under the localizer's
-    sampler and window, with its scores against the point's stored bitmap
-    whichever template it searched with, `NaN` where it stores none, and for
-    a measured point on its tile through the surface over the included
-    texels, the default visibility row the new observation gets;
-  - `sfm embed-patches` (after its last round, against the bitmaps it stores),
-    `sfm xform --localize-keypoints` and `--refine-keypoints` read every
-    observation again on its render, under their own resolution and sampler
-    (`PatchCloud.read_observations`), with `NaN` scores where they store no
-    bitmap;
-  - `sfm xform --refine-normals` writes the commit's rows for each point it
-    turns, and carries every other row; where the file has no readings it adds
-    the columns, with the rows it does not write not measured
-    ([../core/bench/refit-points.md](../core/bench/refit-points.md) § "Writing
-    the answers");
+  `clone_with_changes` cannot check the sampler. The writers, each linked to
+  the spec of its operation where one says what it writes:
+  - the bench's commit, and so Track at Pixel's tracks, which reach a file
+    through a commit:
+    [../core/bench/editable-track.md § The commit](../core/bench/editable-track.md#the-commit);
+  - `sfm xform --refine-normals`, Refine All Normals and `refit_points`:
+    [../core/bench/refit-points.md § Writing the answers](../core/bench/refit-points.md#writing-the-answers);
+  - Add Image to Tracks:
+    [../core/reconstruction/add-image-to-tracks.md § What happens to one point](../core/reconstruction/add-image-to-tracks.md#what-happens-to-one-point);
+  - `sfm embed-patches`:
+    [../cli/reconstruction/embed-patches-command.md § Behaviour Notes](../cli/reconstruction/embed-patches-command.md#behaviour-notes);
+  - `sfm xform --localize-keypoints`:
+    [../cli/reconstruction/xform/localize-keypoints-command.md § What it does](../cli/reconstruction/xform/localize-keypoints-command.md#what-it-does);
+  - `sfm xform --refine-keypoints`:
+    [../cli/reconstruction/xform/refine-keypoints-command.md § Write-back semantics](../cli/reconstruction/xform/refine-keypoints-command.md#write-back-semantics);
+  - `sfm xform --add-patch-bitmaps`:
+    [../cli/reconstruction/xform/xform-command.md § Heavy Columns](../cli/reconstruction/xform/xform-command.md#heavy-columns);
+  - `sfm merge`:
+    [../cli/reconstruction/merge-command.md § Merge Process](../cli/reconstruction/merge-command.md#merge-process);
   - bundle adjustment (Rust and Python), the similarity transforms, point and
     image filters, the covered-observation prune, the viewer's edits and every
-    other writer that copies, removes or reorders observations carry the rows;
-    a discovered bearing's new observations are not measured; `sfm merge`
-    carries each row to the merged observation of the same image name and
-    feature index with its scores cleared, since the merged file stores none
-    of the source points' bitmaps;
+    other writer that copies, removes or reorders observations carry the rows,
+    and a discovered bearing's new observations are not measured;
   - `clone_with_changes` clears the scores of each point whose reference
     observation is another observation than before (compared by image name,
     whether or not the tracks were replaced), and drops the columns where the
     bitmaps it leaves are at another resolution than the readings;
-    `--add-patch-bitmaps` renders through it, and also drops the columns when
-    it renders with another sampler than the readings were taken with;
   - `sfm undistort`, the one writer that replaces the photographs, writes a
     new reconstruction with no readings.
 - Normals and their confidence: `write_sfmr` sets the normal of each finite

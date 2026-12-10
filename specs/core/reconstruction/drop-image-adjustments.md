@@ -38,7 +38,7 @@ parameters](../../gui/edits/switch-camera-model.md#dropping-per-image-parameters
 `sfm xform --drop-image-adjustments` reads what each camera it names varies
 with `SfmrReconstruction.varied_image_adjustments` and calls the binding once
 for each camera that varies a parameter it names
-([../../cli/reconstruction/xform/xform-command.md](../../cli/reconstruction/xform/xform-command.md#--drop-image-adjustments-parametersnamename-camerasij)).
+([../../cli/reconstruction/xform/xform-command.md](../../cli/reconstruction/xform/xform-command.md#--drop-image-adjustments-parametersnamenamecamerasij)).
 
 ```rust
 pub fn drop_image_adjustments(
