@@ -156,8 +156,9 @@ impl From<Cancelled> for ConsensusAtlasBatchError {
 ///
 /// `progress` receives a count of `tiles` done after each batch and is polled
 /// for cancellation before each batch and, through the batch's
-/// [`refine_photometric_ransac`], which reports nothing of its own here,
-/// before each tile of its passes.
+/// [`PerSphericalTileSourceStack::build_rotation_only`] and
+/// [`refine_photometric_ransac`], which report nothing of their own here,
+/// before each source of the build and each tile of the RANSAC passes.
 ///
 /// # Errors
 ///
@@ -204,14 +205,22 @@ pub fn render_consensus_atlas<T: PatchPixel>(
 
         // Only this batch's stack is live at a time — the whole point.
         let sub_rig = rig.tiles_subset(start..end);
-        let sub_stack =
-            PerSphericalTileSourceStack::<T>::build_rotation_only(&sub_rig, sources, &params.build)
-                .map_err(|source| ConsensusAtlasBatchError::Build { batch: b, source })?;
+        // The build and the RANSAC are silenced: their counts and phases would
+        // repeat once per batch, and the count below already says how far the
+        // render is. They still poll the cancel flag.
+        let sub_stack = PerSphericalTileSourceStack::<T>::build_rotation_only(
+            &sub_rig,
+            sources,
+            &params.build,
+            &progress.silenced(),
+        )
+        .map_err(|source| match source {
+            BuildError::Cancelled => ConsensusAtlasBatchError::Cancelled,
+            source => ConsensusAtlasBatchError::Build { batch: b, source },
+        })?;
 
         let mut ransac = params.ransac.clone();
         ransac.tile_index_base = start;
-        // Silenced: the batch's RANSAC phases would repeat once per batch,
-        // and the count below already says how far the render is.
         let out = refine_photometric_ransac(&sub_stack, &ransac, &progress.silenced()).map_err(
             |source| match source {
                 RansacPhotometricError::Cancelled => ConsensusAtlasBatchError::Cancelled,

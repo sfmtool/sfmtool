@@ -120,6 +120,7 @@ fn batch_size_invariance_f32() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     assert!(
@@ -210,6 +211,7 @@ fn batch_partition_is_exact() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap()
     .total_contrib_rows();
@@ -224,6 +226,7 @@ fn batch_partition_is_exact() {
                 &sub_rig,
                 &sources,
                 &BuildParams::default(),
+                &Progress::none(),
             )
             .unwrap();
             sum += sub.total_contrib_rows();

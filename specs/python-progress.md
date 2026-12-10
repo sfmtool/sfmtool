@@ -42,6 +42,8 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `refine_keypoints`, `validate_member_coherence`, `render_bitmaps` and
 `read_observations`, `sfmtool.patches.spawn_candidate_tracks`
 ([core/patch/candidate-track-spawning.md](core/patch/candidate-track-spawning.md)),
+`sfmtool.spherical.PerSphericalTileSourceStack.build_rotation_only`
+([core/spherical/per-spherical-tile-source-stack.md](core/spherical/per-spherical-tile-source-stack.md)),
 and `sfmtool.patches.refine_photometric_ransac`
 ([core/spherical/photometric-subsets-ransac.md](core/spherical/photometric-subsets-ransac.md))
 and `render_consensus_atlas`
@@ -454,7 +456,8 @@ The bindings that pass `Watch::Polled` are `refine_normals`, `find_nearby_tracks
 `ImagePyramidSet.read`, `refine_cluster_patches`, `PatchCloud`'s
 `select_views`, `localize_keypoints`, `refine_keypoints`,
 `validate_member_coherence`, `render_bitmaps` and `read_observations`,
-`spawn_candidate_tracks`, `refine_photometric_ransac`,
+`spawn_candidate_tracks`, `PerSphericalTileSourceStack.build_rotation_only`,
+`refine_photometric_ransac`,
 `render_consensus_atlas`, `DemoScene.render`, `reconstruction` and
 `write_workspace`, and
 `SfmrReconstruction`'s `read_texel_agreement`, `render_patch_surfaces`,

@@ -151,6 +151,9 @@ photograph_failure! {
     sfmtool_core::spherical::consensus_atlas::ConsensusAtlasBatchError {
         cancelled: [Cancelled], photograph: [], wraps: [],
     },
+    sfmtool_core::spherical::per_tile_source_stack::BuildError {
+        cancelled: [Cancelled], photograph: [], wraps: [],
+    },
     sfmtool_core::bench::StageError {
         cancelled: [], photograph: [], wraps: [Fit],
     },

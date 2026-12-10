@@ -470,3 +470,36 @@ def _next_pow2(x: int) -> int:
     if x <= 1:
         return 1
     return 1 << (x - 1).bit_length()
+
+
+class TestBuildRotationOnlyProgress:
+    """The ``progress`` keyword of ``build_rotation_only``."""
+
+    @staticmethod
+    def _sources():
+        cam = _pinhole(64, 64, 60.0)
+        rotations = [
+            RotQuaternion.from_axis_angle(np.array([0.0, 1.0, 0.0]), i * np.pi / 2)
+            for i in range(3)
+        ]
+        return [(cam, r, _render_synthetic(cam, r)) for r in rotations]
+
+    def test_counts_the_sources_warped(self):
+        from sfmtool.progress import Progress
+
+        progress = Progress()
+        PerSphericalTileSourceStack.build_rotation_only(
+            _make_pow2_rig(20, 256, 8), self._sources(), progress=progress
+        )
+        count = progress.collected().count()
+        assert (count.done, count.total, count.unit) == (3, 3, "sources")
+
+    def test_a_cancelled_progress_raises_interrupted_error(self):
+        from sfmtool.progress import Progress
+
+        progress = Progress()
+        progress.cancel()
+        with pytest.raises(InterruptedError):
+            PerSphericalTileSourceStack.build_rotation_only(
+                _make_pow2_rig(20, 256, 8), self._sources(), progress=progress
+            )

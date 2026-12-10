@@ -513,7 +513,10 @@ says, with or without a `Progress`:
   and `render_consensus_atlas`
   ([tile-batched-consensus-atlas.md](core/spherical/tile-batched-consensus-atlas.md)),
   which count the `tiles` they have finished and check for cancellation
-  before each tile or batch, and a read of the photograph
+  before each tile or batch, `PerSphericalTileSourceStack.build_rotation_only`
+  ([per-spherical-tile-source-stack.md](core/spherical/per-spherical-tile-source-stack.md)),
+  which counts the `sources` it has warped and checks for cancellation
+  before each source, and a read of the photograph
   cache, `read_level`, `read_tile` or `read_region`, that the cache cannot
   answer from what it holds: one that may make a mipmap, decode the
   photograph whole, or wait while another thread does either in the same
@@ -783,7 +786,7 @@ Paths in the *Source* column are relative to
 | Source | Exposes | Spec |
 |--------|---------|------|
 | [spherical/tile_rig.rs](../crates/sfmtool-py/src/spherical/tile_rig.rs), [sphere_points.rs](../crates/sfmtool-py/src/spherical/sphere_points.rs) | `SphericalTileRig`, `evenly_distributed_sphere_points` | [spherical-tiles-rig.md](core/spherical/spherical-tiles-rig.md) |
-| [spherical/tile_source_stack.rs](../crates/sfmtool-py/src/spherical/tile_source_stack.rs) | `PerSphericalTileSourceStack` | [per-spherical-tile-source-stack.md](core/spherical/per-spherical-tile-source-stack.md) |
+| [spherical/tile_source_stack.rs](../crates/sfmtool-py/src/spherical/tile_source_stack.rs) | `PerSphericalTileSourceStack`, whose `build_rotation_only` takes `progress=None`, a `sfmtool.progress.Progress`, which receives its count of `sources` and stops it when cancelled (§ "Signal handlers during a run") | [per-spherical-tile-source-stack.md](core/spherical/per-spherical-tile-source-stack.md) |
 
 ### `explorer`
 

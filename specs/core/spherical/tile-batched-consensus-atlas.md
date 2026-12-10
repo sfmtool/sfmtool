@@ -100,9 +100,9 @@ for batch in 0 .. ceil(n_tiles / B):
     tile_range := [batch·B .. min((batch+1)·B, n_tiles))   # global tile indices
     sub_rig    := full_rig.tiles_subset(tile_range)
     sub_stack  := PerSphericalTileSourceStack::<T>::build_rotation_only(
-                      &sub_rig, &sources, &build_params)   # only this batch's buffers live
+                      &sub_rig, &sources, &build_params, &progress.silenced())   # only this batch's buffers live
     ransac_b   := ransac_params.clone(); ransac_b.tile_index_base := tile_range.start
-    ransac_out := refine_photometric_ransac(&sub_stack, &ransac_b)
+    ransac_out := refine_photometric_ransac(&sub_stack, &ransac_b, &progress.silenced())
     patches    := sub_stack.consensus_patches_per_tile(&ransac_out.primary_mask)  # Vec<Vec<f32>>, one per local tile
     for (local_t, patch) in patches.enumerate():
         blit patch into `atlas` at full_rig.tile_atlas_origin(tile_range.start + local_t)
@@ -541,13 +541,13 @@ pub fn render_consensus_atlas<T: PatchPixel>(
 ```
 
 `progress` receives a count of `tiles` done after each batch, and is polled
-for cancellation before each batch. Each batch's `refine_photometric_ransac`
-is passed `progress.silenced()`: it polls the same cancel flag before each
-tile, but its `primary RANSAC` and `secondary RANSAC` phases would repeat once
-per batch, so they are not reported. A cancelled render, including one whose
-RANSAC stopped, returns `ConsensusAtlasBatchError::Cancelled`.
-`build_rotation_only` takes no `Progress`, so a cancel during a batch's build
-is answered when the build ends.
+for cancellation before each batch. Each batch's `build_rotation_only` and
+`refine_photometric_ransac` are passed `progress.silenced()`: they poll the
+same cancel flag, the build before each source and the RANSAC before each
+tile, but the build's `sources` count and the RANSAC's `primary RANSAC` and
+`secondary RANSAC` phases would repeat once per batch, so they are not
+reported. A cancelled render, including one whose build or RANSAC stopped,
+returns `ConsensusAtlasBatchError::Cancelled`.
 
 **PyO3 surface:** a `render_consensus_atlas(rig, sources, batch_size=...,
 dtype="float16", **ransac_kwargs, progress=None)` free function, which runs

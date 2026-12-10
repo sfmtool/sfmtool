@@ -51,6 +51,7 @@ use crate::camera::CameraIntrinsics;
 use crate::camera::WarpMap;
 use crate::geometry::RotQuaternion;
 use crate::numeric::median_in_place;
+use crate::progress::{Cancelled, Progress};
 use crate::spherical::tile_rig::SphericalTileRig;
 
 /// Pixel-element storage trait for [`PerSphericalTileSourceStack`].
@@ -191,6 +192,8 @@ pub struct BuildParams {
 /// [`PerSphericalTileSourceStack::build_rotation_only`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum BuildError {
+    /// The caller asked the build to stop, and it did.
+    Cancelled,
     /// `rig.patch_size()` is not a power of two. Call
     /// `rig.set_patch_size(rig.patch_size().next_power_of_two())` (or another
     /// power of two) before invoking the builder.
@@ -206,6 +209,7 @@ pub enum BuildError {
 impl std::fmt::Display for BuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Cancelled => f.write_str("the build was asked to stop before it finished"),
             Self::PatchSizeNotPowerOfTwo(p) => write!(
                 f,
                 "rig.patch_size = {p} is not a power of two; \
@@ -224,6 +228,12 @@ impl std::fmt::Display for BuildError {
 }
 
 impl std::error::Error for BuildError {}
+
+impl From<Cancelled> for BuildError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
 
 /// Validation errors for
 /// [`PerSphericalTileSourceStack::primary_consensus_atlas`].
@@ -271,10 +281,15 @@ impl<T: PatchPixel> PerSphericalTileSourceStack<T> {
     /// Returns [`BuildError::PatchSizeNotPowerOfTwo`] if `rig.patch_size()` is
     /// not a power of two. The caller is expected to round up via
     /// `rig.set_patch_size(rig.patch_size().next_power_of_two())` first.
+    ///
+    /// `progress` receives a count of `sources` warped after each source, and
+    /// is polled for cancellation before each source; a cancelled build
+    /// returns [`BuildError::Cancelled`].
     pub fn build_rotation_only(
         rig: &SphericalTileRig,
         sources: &[(CameraIntrinsics, RotQuaternion, ImageU8)],
         _params: &BuildParams,
+        progress: &Progress<'_>,
     ) -> Result<Self, BuildError> {
         let b = rig.patch_size();
         if b == 0 || !b.is_power_of_two() {
@@ -391,6 +406,7 @@ impl<T: PatchPixel> PerSphericalTileSourceStack<T> {
         let writer = SoaWriter::new(&mut levels, channels);
 
         for (src_idx, (src_intrinsics, r_src_world, image)) in sources.iter().enumerate() {
+            progress.check_cancel()?;
             let r_sw = r_src_world.to_rotation_matrix();
             let visibility_ref = &visibility;
             let position_ref = &position;
@@ -425,6 +441,7 @@ impl<T: PatchPixel> PerSphericalTileSourceStack<T> {
                     );
                 }
             });
+            progress.count(src_idx as u64 + 1, Some(n_sources as u64), "sources");
         }
         // The writer's raw pointers alias `levels`; drop it before moving
         // `levels` into the returned struct.

@@ -95,9 +95,13 @@ fn build_fails_on_non_power_of_two_patch_size() {
     // Constructor's natural patch_size is ~21 (not a power of two).
     assert!(!rig.patch_size().is_power_of_two());
     let raw = rig.patch_size();
-    let err =
-        PerSphericalTileSourceStack::<u8>::build_rotation_only(&rig, &[], &BuildParams::default())
-            .unwrap_err();
+    let err = PerSphericalTileSourceStack::<u8>::build_rotation_only(
+        &rig,
+        &[],
+        &BuildParams::default(),
+        &Progress::none(),
+    )
+    .unwrap_err();
     assert_eq!(err, BuildError::PatchSizeNotPowerOfTwo(raw));
 }
 
@@ -114,9 +118,13 @@ fn build_succeeds_after_set_patch_size() {
     })
     .unwrap();
     rig.set_patch_size(rig.patch_size().next_power_of_two());
-    let stack =
-        PerSphericalTileSourceStack::<u8>::build_rotation_only(&rig, &[], &BuildParams::default())
-            .unwrap();
+    let stack = PerSphericalTileSourceStack::<u8>::build_rotation_only(
+        &rig,
+        &[],
+        &BuildParams::default(),
+        &Progress::none(),
+    )
+    .unwrap();
     assert_eq!(stack.n_tiles(), 80);
     assert_eq!(stack.base_patch_size(), rig.patch_size());
     assert_eq!(
@@ -154,6 +162,7 @@ fn build_rejects_mixed_channels() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap_err();
     assert_eq!(
@@ -175,6 +184,7 @@ fn pyramid_level_count_and_sizes() {
             &rig,
             &[],
             &BuildParams::default(),
+            &Progress::none(),
         )
         .unwrap();
         assert_eq!(stack.base_patch_size(), b);
@@ -203,6 +213,7 @@ fn level_buffer_sizing_matches_csr_layout() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     let total_rows = stack.total_contrib_rows();
@@ -252,6 +263,7 @@ fn tile_offsets_are_well_formed() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     let offsets = stack.tile_offsets();
@@ -288,6 +300,7 @@ fn tile_id_and_src_id_consistent_with_offsets() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     let total = stack.total_contrib_rows();
@@ -334,6 +347,7 @@ fn valid_mask_is_strictly_zero_or_one() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     for li in 0..stack.pyramid_levels() as usize {
@@ -360,6 +374,7 @@ fn empty_cull_for_distant_source() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -407,6 +422,7 @@ fn opposite_sources_have_disjoint_tiles() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     for t in 0..stack.n_tiles() {
@@ -444,6 +460,7 @@ fn level_zero_byte_equal_to_hand_warp() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -509,6 +526,7 @@ fn pyramid_constant_color_propagates() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -612,6 +630,7 @@ fn visibility_matches_base_warp_centre_pixel() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -665,6 +684,7 @@ fn determinism_param_does_not_change_output() {
         &BuildParams {
             max_in_flight_sources: Some(1),
         },
+        &Progress::none(),
     )
     .unwrap();
     let stack_b = PerSphericalTileSourceStack::<u8>::build_rotation_only(
@@ -673,6 +693,7 @@ fn determinism_param_does_not_change_output() {
         &BuildParams {
             max_in_flight_sources: None,
         },
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(stack_a.tile_offsets(), stack_b.tile_offsets());
@@ -708,12 +729,14 @@ fn f32_level_zero_byte_equivalent_to_u8() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     let stack_f32 = PerSphericalTileSourceStack::<f32>::build_rotation_only(
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -753,12 +776,14 @@ fn f32_pyramid_within_quarter_per_level_of_u8() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     let stack_f32 = PerSphericalTileSourceStack::<f32>::build_rotation_only(
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -790,6 +815,7 @@ fn f32_constant_color_means_are_exact() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -845,12 +871,14 @@ fn f16_level_zero_within_one_quantum_of_u8() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     let stack_f16 = PerSphericalTileSourceStack::<half::f16>::build_rotation_only(
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -889,12 +917,14 @@ fn f16_pyramid_close_to_f32() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     let stack_f16 = PerSphericalTileSourceStack::<half::f16>::build_rotation_only(
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -961,6 +991,7 @@ fn build_constant_color_stack() -> (
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     (rig, stack, constants)
@@ -1074,6 +1105,7 @@ fn primary_consensus_atlas_trailing_slots_are_nan() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     let n = stack.n_tiles();
@@ -1170,12 +1202,14 @@ fn primary_consensus_atlas_f16_matches_f32() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     let stack_f16 = PerSphericalTileSourceStack::<half::f16>::build_rotation_only(
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(stack_f32.tile_offsets(), stack_f16.tile_offsets());
@@ -1217,20 +1251,20 @@ fn refine_photometric_ransac_f16_matches_f32() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     let stack_f16 = PerSphericalTileSourceStack::<half::f16>::build_rotation_only(
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
 
     let params = RansacPhotometricParams::default();
-    let out_f32 =
-        refine_photometric_ransac(&stack_f32, &params, &crate::progress::Progress::none()).unwrap();
-    let out_f16 =
-        refine_photometric_ransac(&stack_f16, &params, &crate::progress::Progress::none()).unwrap();
+    let out_f32 = refine_photometric_ransac(&stack_f32, &params, &Progress::none()).unwrap();
+    let out_f16 = refine_photometric_ransac(&stack_f16, &params, &Progress::none()).unwrap();
 
     // Shape sanity (the stack→flat glue path is otherwise untested at this
     // level — `photometric_ransac/tests.rs` exercises `_flat` directly).
@@ -1337,4 +1371,62 @@ fn consensus_patches_per_tile_rejects_mismatched_mask() {
             got: r + 1,
         }
     );
+}
+
+// ── Progress ────────────────────────────────────────────────────────────
+
+/// Three sources at a quarter turn from each other about +Y.
+fn three_sources() -> SourceList {
+    let cam = pinhole_camera(64, 64, 60.0);
+    (0..3)
+        .map(|i| {
+            let r =
+                RotQuaternion::from_axis_angle(Vector3::new(0.0, 1.0, 0.0), i as f64 * PI / 2.0)
+                    .unwrap();
+            let img = render_synthetic(&cam, &r);
+            (cam.clone(), r, img)
+        })
+        .collect()
+}
+
+/// A cancelled `Progress` stops the build with its cancel error.
+#[test]
+fn a_cancelled_progress_stops_the_build() {
+    let rig = make_pow2_rig(20, 256, 8);
+    let flag = std::sync::atomic::AtomicBool::new(true);
+    let sink = |_: crate::progress::Event<'_>| {};
+    let progress = Progress::to(&sink).cancelled_by(&flag);
+    let err = PerSphericalTileSourceStack::<u8>::build_rotation_only(
+        &rig,
+        &three_sources(),
+        &BuildParams::default(),
+        &progress,
+    )
+    .unwrap_err();
+    assert_eq!(err, BuildError::Cancelled);
+}
+
+/// The build counts each source after warping it, and reports nothing else.
+#[test]
+fn the_build_counts_the_sources_warped() {
+    use crate::progress::Event;
+    let rig = make_pow2_rig(20, 256, 8);
+    let seen = std::sync::Mutex::new(Vec::new());
+    // Every event but the fractions a count also moves the bar by.
+    let sink = |event: Event<'_>| {
+        if !matches!(event, Event::Fraction { .. }) {
+            seen.lock().unwrap().push(format!("{event:?}"));
+        }
+    };
+    PerSphericalTileSourceStack::<u8>::build_rotation_only(
+        &rig,
+        &three_sources(),
+        &BuildParams::default(),
+        &Progress::to(&sink),
+    )
+    .unwrap();
+    let counts: Vec<String> = (1..=3)
+        .map(|done| format!("Count {{ done: {done}, total: Some(3), unit: \"sources\" }}"))
+        .collect();
+    assert_eq!(seen.into_inner().unwrap(), counts);
 }

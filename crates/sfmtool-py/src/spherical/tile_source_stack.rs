@@ -13,7 +13,8 @@ use sfmtool_core::spherical::per_tile_source_stack::{BuildParams, PerSphericalTi
 use crate::flow::warp::extract_image_u8;
 use crate::geometry::camera_intrinsics::PyCameraIntrinsics;
 use crate::geometry::rot_quaternion::PyRotQuaternion;
-use crate::helpers::value_err;
+use crate::helpers::{kernel_err, value_err};
+use crate::progress::{run, PyProgress, Watch};
 use crate::spherical::tile_rig::PySphericalTileRig;
 
 /// Internal storage: dispatches between u8, f16, and f32 underlying stacks.
@@ -67,17 +68,24 @@ impl PyPerSphericalTileSourceStack {
     ///         or ``"float32"``. All three preserve 0–255 range. ``"float16"``
     ///         halves memory vs ``"float32"`` while still being accepted by
     ///         :meth:`primary_consensus_atlas` and the photometric RANSAC.
+    ///     progress: A ``sfmtool.progress.Progress`` the call reports through:
+    ///         the count of ``sources`` warped, after each source. Cancelling it
+    ///         stops the call with ``InterruptedError``. The work runs with the
+    ///         GIL released on a thread of its own, so Ctrl+C stops it within
+    ///         about 50 ms, raising the signal handler's exception
+    ///         (``KeyboardInterrupt``), with or without a ``progress``.
     ///
     /// Returns:
     ///     A populated :class:`PerSphericalTileSourceStack`.
     #[staticmethod]
-    #[pyo3(signature = (rig, sources, max_in_flight_sources = None, dtype = "uint8"))]
+    #[pyo3(signature = (rig, sources, max_in_flight_sources = None, dtype = "uint8", progress = None))]
     fn build_rotation_only(
         py: Python<'_>,
         rig: &PySphericalTileRig,
         sources: &Bound<'_, PyAny>,
         max_in_flight_sources: Option<usize>,
         dtype: &str,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Self> {
         let parsed = parse_sources(sources)?;
         let params = BuildParams {
@@ -85,33 +93,30 @@ impl PyPerSphericalTileSourceStack {
         };
         let inner = match dtype {
             "uint8" | "u8" => {
-                let stack = py
-                    .detach(|| {
-                        PerSphericalTileSourceStack::<u8>::build_rotation_only(
-                            &rig.inner, &parsed, &params,
-                        )
-                    })
-                    .map_err(value_err)?;
+                let stack = run(py, progress.as_deref(), Watch::Polled, |progress| {
+                    PerSphericalTileSourceStack::<u8>::build_rotation_only(
+                        &rig.inner, &parsed, &params, progress,
+                    )
+                })?
+                .map_err(kernel_err)?;
                 Inner::U8(stack)
             }
             "float16" | "f16" | "half" => {
-                let stack = py
-                    .detach(|| {
-                        PerSphericalTileSourceStack::<half::f16>::build_rotation_only(
-                            &rig.inner, &parsed, &params,
-                        )
-                    })
-                    .map_err(value_err)?;
+                let stack = run(py, progress.as_deref(), Watch::Polled, |progress| {
+                    PerSphericalTileSourceStack::<half::f16>::build_rotation_only(
+                        &rig.inner, &parsed, &params, progress,
+                    )
+                })?
+                .map_err(kernel_err)?;
                 Inner::F16(stack)
             }
             "float32" | "f32" => {
-                let stack = py
-                    .detach(|| {
-                        PerSphericalTileSourceStack::<f32>::build_rotation_only(
-                            &rig.inner, &parsed, &params,
-                        )
-                    })
-                    .map_err(value_err)?;
+                let stack = run(py, progress.as_deref(), Watch::Polled, |progress| {
+                    PerSphericalTileSourceStack::<f32>::build_rotation_only(
+                        &rig.inner, &parsed, &params, progress,
+                    )
+                })?
+                .map_err(kernel_err)?;
                 Inner::F32(stack)
             }
             other => {
