@@ -278,6 +278,52 @@ fn images_are_resected_most_correspondences_first_and_land_on_their_true_poses()
 }
 
 #[test]
+fn a_tie_goes_to_the_lowest_index() {
+    // Image 10 sees exactly what image 2 sees, so the two counts are equal
+    // in every round; with only those two candidates, image 2 is taken first.
+    let sc = scene();
+    let (mut point, mut image, mut uv) = (Vec::new(), Vec::new(), Vec::new());
+    for k in 0..sc.point.len() {
+        point.push(sc.point[k]);
+        image.push(sc.image[k]);
+        uv.push(sc.uv[k]);
+        if sc.image[k] == 2 {
+            point.push(sc.point[k]);
+            image.push(N_IMG as u32);
+            uv.push(sc.uv[k]);
+        }
+    }
+    let mut quats = sc.quats.clone();
+    quats.push(UnitQuaternion::identity());
+    let mut trans = sc.trans.clone();
+    trans.push(Vector3::zeros());
+    let mut posed = sc.posed.clone();
+    posed.push(false);
+    let mut points = sc.points.clone();
+    let mut images = vec![false; N_IMG + 1];
+    images[2] = true;
+    images[N_IMG] = true;
+    let out = resect_images_most_correspondences_first(
+        &sc.cam,
+        &point,
+        &image,
+        &uv,
+        Some(&images),
+        &mut quats,
+        &mut trans,
+        &mut posed,
+        &mut points,
+        None,
+        &[],
+        None,
+        &MostCorrespondencesFirstOptions::default(),
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(out.resected.first(), Some(&2), "{out:?}");
+}
+
+#[test]
 fn calls_with_a_limit_of_one_equal_one_call_with_no_limit() {
     // What a caller that adjusts between calls depends on: the call carries
     // nothing but the arrays and the accepted fractions from one call to the

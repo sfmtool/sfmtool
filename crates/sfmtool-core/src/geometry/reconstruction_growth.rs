@@ -725,7 +725,7 @@ pub fn grow_reconstruction(
             // Register images, the one with the most correspondences first,
             // until the next adjustment is due or no candidate clears the
             // floor; the deferred images are not candidates.
-            let registered = st.register_images(&inp, ba_every, &phase)?;
+            let registered = st.resect_most_correspondences_first(&inp, ba_every, &phase)?;
             if registered.limit_reached {
                 st.since_ba = 0;
                 st.run_ba(&inp, &phase)?;
@@ -935,7 +935,7 @@ impl GrowState {
         adjusted
     }
 
-    /// Register images until the next adjustment is due, `ba_every`
+    /// Resect images until the next adjustment is due, `ba_every`
     /// acceptances after the last one, or no candidate clears the floor
     /// ([`resect_images_most_correspondences_first`] over the un-posed images
     /// that are not deferred, gated against the median accepted fraction):
@@ -945,7 +945,7 @@ impl GrowState {
     /// # Errors
     ///
     /// [`Cancelled`] when `progress` was cancelled before a candidate.
-    fn register_images(
+    fn resect_most_correspondences_first(
         &mut self,
         inp: &GrowInputs,
         ba_every: usize,
