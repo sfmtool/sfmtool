@@ -90,14 +90,14 @@ pub use point_subset_adjustment_at_focals::{
 };
 
 use most_correspondences_first::{init_poses, resect_checked_most_correspondences_first};
-pub(crate) use steps::gather_rows;
 #[cfg(test)]
 use steps::usable_for_resection;
-use steps::{count_finite_point_observations, fill_unplaced_points, inlier_fraction_within};
+use steps::{count_finite_point_observations, fill_unplaced_points};
 pub use steps::{
     count_observations_of_finite_points, gather_image_correspondences, pose_inlier_fraction,
     triangulate_unplaced_points, GrowthStepError, ImageCorrespondences, MAX_COUNTED_IMAGES,
 };
+pub(crate) use steps::{gather_rows, inlier_fraction_within};
 
 // ── Tuning (see the spec) ────────────────────────────────────────────────────
 
