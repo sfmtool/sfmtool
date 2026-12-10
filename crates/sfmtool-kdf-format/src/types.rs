@@ -488,10 +488,10 @@ pub(crate) struct Metadata {
     pub dimension: u16,
     pub node_kinds: Vec<String>,
     /// The `chunk_layout` legend. A reader holds it as parsed JSON and
-    /// compares it with [`chunk_layout`], so that a file of another version
-    /// whose legend has another shape still reaches the version check. After
-    /// a read it is always present: a version 3 file has none, and the reader
-    /// supplies the one the layout fixes.
+    /// compares it with [`chunk_layout`], so that a legend of another shape
+    /// is refused for what it describes rather than as JSON that does not
+    /// parse. After a read it is always present: a version 3 file has none,
+    /// and the reader supplies the one the layout fixes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chunk_layout: Option<serde_json::Value>,
     pub target_chunk_bytes: u64,

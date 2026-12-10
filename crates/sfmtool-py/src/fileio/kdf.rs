@@ -322,8 +322,8 @@ pub fn read_kdf(
 /// per-section total shows.
 ///
 /// Raises:
-///     OSError: The file is not a `.kdf`, or its metadata breaks a rule of the
-///         format.
+///     OSError: The file is not a `.kdf`, is of a version this build does not
+///         read, or its metadata breaks a rule of the format.
 ///     MemoryError: The metadata is larger than `max_metadata_bytes`.
 #[pyfunction]
 #[pyo3(signature = (path, *, max_metadata_bytes=None))]
@@ -376,7 +376,8 @@ pub fn read_kdf_metadata<'py>(
 /// failure, so a damaged file gives one message.
 ///
 /// Raises:
-///     OSError: The file cannot be read, or is not a ZIP archive.
+///     OSError: The file cannot be read, is not a ZIP archive, or holds a
+///         zstd frame that does not decode.
 ///     MemoryError: The file needs more than the default reader limits.
 #[pyfunction]
 pub fn verify_kdf(py: Python<'_>, path: PathBuf) -> PyResult<(bool, Vec<String>)> {

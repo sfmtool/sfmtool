@@ -579,6 +579,7 @@ fn metadata_version_scalar_and_declared_shape_are_checked() {
         assert_invalid(open_error(&version), &message);
         assert_invalid(read_kdf_version(&version).unwrap_err(), &message);
         assert_invalid(read_kdf_workspace(&version).unwrap_err(), &message);
+        assert_invalid(kdf_summary(&version, 1 << 20).unwrap_err(), &message);
         assert_invalid(
             upgrade_kdf(&version, &Progress::none()).unwrap_err(),
             &message,
@@ -894,18 +895,119 @@ fn missing_unexpected_and_duplicate_entries_are_rejected() {
     assert_invalid(open_error(&duplicate), "duplicate ZIP entry");
 }
 
+/// Assert that `error` is the `Io` error of kind `InvalidData` a frame that
+/// does not decode gives, naming `what`.
+fn assert_undecodable(error: KdfError, what: &str) {
+    match error {
+        KdfError::Io(e) => {
+            assert_eq!(e.kind(), std::io::ErrorKind::InvalidData, "{e}");
+            let expected = format!("zstd decode failed for {what}");
+            assert!(
+                e.to_string().contains(&expected),
+                "expected {expected:?}, got {e}"
+            );
+        }
+        other => panic!("expected an undecodable-frame Io error for {what}, got {other:?}"),
+    }
+}
+
+/// A frame that does not decode is a file the verifier cannot read, whether
+/// it is a single-frame `.zst` entry or one block of a `.frames` corpus: both
+/// are an `Io` error, which `verify_kdf` returns as an error rather than as a
+/// verdict, as every format's verifier treats an entry that does not decode.
 #[test]
-fn a_truncated_frame_reports_the_entry_decode_failure() {
+fn an_undecodable_frame_is_an_io_error_for_either_kind_of_entry() {
     let dir = tempfile::tempdir().unwrap();
     let good = write_tiny_u8(dir.path(), "good.kdf", 1);
+
+    // A tree chunk is a single-frame entry: cut short, it no longer decodes.
     let mut entries = read_stored(&good);
-    let name = entry_starting_with(&entries, "trees/0/chunks/0/chunk.");
-    stored_mut(&mut entries, &name).truncate(5);
-    let bad = dir.path().join("truncated.kdf");
-    write_stored(&bad, &entries);
+    let chunk = entry_starting_with(&entries, "trees/0/chunks/0/chunk.");
+    stored_mut(&mut entries, &chunk).truncate(5);
+    let truncated = dir.path().join("truncated-chunk.kdf");
+    write_stored(&truncated, &entries);
+    assert_undecodable(
+        verify_kdf_counts::<u8>(&truncated, roomy()).unwrap_err(),
+        &chunk,
+    );
+    assert_undecodable(verify_kdf(&truncated).unwrap_err(), &chunk);
+
+    // The descriptor corpus is one entry of frames back to back. Overwriting
+    // the first frame's magic number leaves every offset in place and the
+    // ZIP record whole, so the only fault is a frame that does not decode.
+    let mut entries = read_stored(&good);
+    let corpus = entry_starting_with(&entries, "features/corpus.");
+    stored_mut(&mut entries, &corpus)[..4].copy_from_slice(&[0; 4]);
+    let damaged = dir.path().join("damaged-corpus-frame.kdf");
+    write_stored(&damaged, &entries);
+    assert_undecodable(
+        verify_kdf_counts::<u8>(&damaged, roomy()).unwrap_err(),
+        "descriptor block 0",
+    );
+    assert_undecodable(verify_kdf(&damaged).unwrap_err(), "descriptor block 0");
+}
+
+/// A version this build does not read is refused for its version before any
+/// other field is parsed, so a newer version that gives a required field
+/// another type is refused with the version message, not a JSON error, by
+/// every entry point that reads the metadata.
+#[test]
+fn a_newer_version_that_retypes_a_required_field_is_refused_for_its_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_tiny_u8(dir.path(), "good.kdf", 1);
+    let newer = dir.path().join("newer.kdf");
+    mutate_rehashed(&good, &newer, "metadata.json.zst", |raw| {
+        let mut value: serde_json::Value = serde_json::from_slice(raw).unwrap();
+        value["version"] = 5.into();
+        value["feature_count"] = "many".into();
+        value["trees"] = serde_json::json!({"0": []});
+        *raw = serde_json::to_vec(&value).unwrap();
+    });
+    let message =
+        "this is a version 5 index and this build reads versions 3 to 4; rebuild the index";
+    assert_invalid(open_error(&newer), message);
+    assert_invalid(read_kdf_version(&newer).unwrap_err(), message);
+    assert_invalid(read_kdf_workspace(&newer).unwrap_err(), message);
+    assert_invalid(kdf_summary(&newer, 1 << 20).unwrap_err(), message);
+    assert_invalid(upgrade_kdf(&newer, &Progress::none()).unwrap_err(), message);
     assert_invalid(
-        verify_kdf_counts::<u8>(&bad, roomy()).unwrap_err(),
-        "zstd decode failed",
+        verify_kdf_counts::<u8>(&newer, roomy()).unwrap_err(),
+        message,
+    );
+    assert_eq!(
+        verify_kdf(&newer).unwrap(),
+        (false, vec![format!("invalid KDF format: {message}")])
+    );
+
+    // The same fields at a version this build reads are a JSON error, so the
+    // refusal above is the version check's and not the typed parse's.
+    let retyped = dir.path().join("retyped.kdf");
+    mutate_rehashed(&good, &retyped, "metadata.json.zst", |raw| {
+        let mut value: serde_json::Value = serde_json::from_slice(raw).unwrap();
+        value["feature_count"] = "many".into();
+        *raw = serde_json::to_vec(&value).unwrap();
+    });
+    assert!(matches!(open_error(&retyped), KdfError::Json(_)));
+}
+
+/// `target_chunk_bytes` is a positive integer: a reader refuses 0, though it
+/// is advisory and nothing a reader does depends on its value.
+#[test]
+fn a_target_chunk_size_of_zero_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_tiny_u8(dir.path(), "good.kdf", 1);
+    let zero = dir.path().join("zero-target.kdf");
+    mutate_rehashed(&good, &zero, "metadata.json.zst", |raw| {
+        let mut value: serde_json::Value = serde_json::from_slice(raw).unwrap();
+        value["target_chunk_bytes"] = 0.into();
+        *raw = serde_json::to_vec(&value).unwrap();
+    });
+    let message = "target_chunk_bytes must be positive";
+    assert_invalid(open_error(&zero), message);
+    assert_invalid(read_kdf_version(&zero).unwrap_err(), message);
+    assert_eq!(
+        verify_kdf(&zero).unwrap(),
+        (false, vec![format!("invalid KDF format: {message}")])
     );
 }
 

@@ -16,6 +16,7 @@ use std::path::Path;
 
 use zip::ZipArchive;
 
+use crate::read::{frame_decode_error, parse_metadata_of_a_read_version};
 use crate::types::{KdfError, Metadata, NODE_COLUMNS};
 
 /// One bucket of entries, named by the role its entries play.
@@ -194,6 +195,10 @@ fn section_of(name: &str) -> &'static str {
 /// `max_metadata_bytes` bounds the one payload it does decode, matching the
 /// limit [`crate::KdfOpenOptions`] applies at open.
 ///
+/// A file of a version this build does not read is refused with
+/// [`KdfError::InvalidFormat`] and the message [`crate::KdfFile::open`] gives,
+/// checked before any other metadata field is parsed.
+///
 /// # Example
 ///
 /// ```no_run
@@ -282,7 +287,9 @@ pub fn kdf_summary(path: &Path, max_metadata_bytes: usize) -> Result<KdfSummary,
         }
         let mut frame = Vec::new();
         std::io::Read::read_to_end(&mut entry, &mut frame)?;
-        serde_json::from_slice(&zstd::bulk::decompress(&frame, max_metadata_bytes)?)?
+        let raw = zstd::bulk::decompress(&frame, max_metadata_bytes)
+            .map_err(|e| frame_decode_error("metadata.json.zst", e))?;
+        parse_metadata_of_a_read_version(&raw)?
     };
 
     Ok(KdfSummary {

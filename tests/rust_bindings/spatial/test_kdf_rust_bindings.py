@@ -337,6 +337,62 @@ def test_verify_raises_for_a_file_it_cannot_read(tmp_path):
         verify_kdf(str(tmp_path / "missing.kdf"))
 
 
+def _rewrite_entry(source, target, prefix, change):
+    """Copy `source` to `target` with the stored bytes of the first entry
+    whose name starts with `prefix` replaced by `change(stored)`. The ZIP
+    record is written afresh, so its checksum matches the new bytes."""
+    import zipfile
+
+    changed = False
+    with zipfile.ZipFile(source) as src, zipfile.ZipFile(target, "w") as dst:
+        for info in src.infolist():
+            data = src.read(info.filename)
+            if not changed and info.filename.startswith(prefix):
+                data = change(data)
+                changed = True
+            dst.writestr(info, data)
+    assert changed, prefix
+
+
+def test_verify_raises_for_a_tree_chunk_frame_that_does_not_decode(tmp_path):
+    """A single-frame entry that does not decode is a file the verifier
+    cannot read, as a corpus block that does not decode is, so it raises
+    `OSError` rather than returning a verdict."""
+    forest = _forest(_descriptors())
+    path = _export(tmp_path, forest, "corpus", {"descriptor_block_bytes": _BLOCK_BYTES})
+    damaged = tmp_path / "damaged.kdf"
+    _rewrite_entry(path, damaged, "trees/0/chunks/0/chunk.", lambda data: data[:5])
+    with pytest.raises(OSError, match="zstd decode failed for trees/0/chunks/0/chunk"):
+        verify_kdf(str(damaged))
+
+
+def test_a_newer_version_is_refused_for_its_version_whatever_its_fields(tmp_path):
+    """A version this build does not read is refused for its version before
+    any other field is parsed: `verify_kdf` reports it as the file's one
+    error, and `read_kdf_metadata` raises it, even when that version gives a
+    required field another type."""
+    from compression import zstd
+
+    def newer(data):
+        metadata = json.loads(zstd.decompress(data))
+        metadata["version"] = 5
+        metadata["feature_count"] = "many"
+        return zstd.compress(json.dumps(metadata).encode())
+
+    forest = _forest(_descriptors())
+    path = _export(tmp_path, forest, "corpus", {"descriptor_block_bytes": _BLOCK_BYTES})
+    newer_path = tmp_path / "newer.kdf"
+    _rewrite_entry(path, newer_path, "metadata.json.zst", newer)
+    message = (
+        "invalid KDF format: this is a version 5 index and this build reads "
+        "versions 3 to 4; rebuild the index"
+    )
+    assert verify_kdf(str(newer_path)) == (False, [message])
+    with pytest.raises(OSError) as raised:
+        read_kdf_metadata(str(newer_path))
+    assert str(raised.value) == message
+
+
 # ── SIFT provenance ───────────────────────────────────────────────────────
 
 
