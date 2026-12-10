@@ -317,7 +317,7 @@ pub(super) fn build_track_at_pixel(
 
 /// The Python exception for a core refusal, with its attributes set.
 fn to_py_error(py: Python<'_>, e: &CoreError) -> PyErr {
-    if matches!(e, CoreError::Cancelled) {
+    if e.cancelled() {
         return pyo3::exceptions::PyInterruptedError::new_err(e.to_string());
     }
     if e.photograph().is_some() {

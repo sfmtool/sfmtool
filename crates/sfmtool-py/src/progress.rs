@@ -28,6 +28,7 @@ use sfmtool_core::progress::{Cancelled, Event, OpenPhase, Position, Progress};
 
 mod collected;
 mod event;
+mod kernel_err_cases;
 mod replay;
 mod run;
 
@@ -586,8 +587,8 @@ impl PyPhase {
 }
 
 /// Register `Progress`, `Phase`, `Event`, `Collected`, `Count`,
-/// `StageCount`, `LoggedPhase` and the test-support `_replay` on the
-/// `sfmtool.progress` submodule.
+/// `StageCount`, `LoggedPhase` and the test-support `_replay` and
+/// `_kernel_err_cases` on the `sfmtool.progress` submodule.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyProgress>()?;
     m.add_class::<PyPhase>()?;
@@ -597,5 +598,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyStageCount>()?;
     m.add_class::<PyLoggedPhase>()?;
     m.add_function(wrap_pyfunction!(replay::replay, m)?)?;
+    m.add_function(wrap_pyfunction!(kernel_err_cases::kernel_err_cases, m)?)?;
     Ok(())
 }

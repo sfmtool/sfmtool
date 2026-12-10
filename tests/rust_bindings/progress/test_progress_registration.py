@@ -15,8 +15,8 @@ _EXPECTED_CLASSES = (
     "StageCount",
 )
 
-# Test support for `run`, which the tests of this module call.
-_EXPECTED_FUNCTIONS = ("_replay",)
+# Test support for `run` and `kernel_err`, which the tests of this module call.
+_EXPECTED_FUNCTIONS = ("_kernel_err_cases", "_replay")
 
 _EVENT_VARIANTS = ("Enter", "Leave", "Message", "Status", "Count", "Fraction", "Value")
 
