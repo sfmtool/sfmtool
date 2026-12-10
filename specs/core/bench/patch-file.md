@@ -15,9 +15,9 @@ that wants the file's patch as a point composes the load with the ordinary
 bench `commit`.
 
 The semantic conversion lives in the bench because the patch is a track-stage
-value. The format itself stays in
+value. The format is implemented in
 [`sfmtool-sfmr-patch-format`](../../../crates/sfmtool-sfmr-patch-format/), and
-its I/O stays in `sfmtool.fileio` as `read_sfmr_patch`,
+its I/O is in `sfmtool.fileio` as `read_sfmr_patch`,
 `read_sfmr_patch_metadata`, `write_sfmr_patch` and `verify_sfmr_patch`.
 `SfmrReconstruction` has no patch-file methods: a patch file is the serialized
 form of one patch/track, not a reconstruction-level transaction.
@@ -27,9 +27,11 @@ form of one patch/track, not a reconstruction-level transaction.
 The functions are in
 [patch_file.rs](../../../crates/sfmtool-core/src/bench/patch_file.rs), and the
 track's provenance is [`TrackSource`](editable-track.md)
-in [track.rs](../../../crates/sfmtool-core/src/bench/track.rs). The module is
-bound as `sfmtool.bench`
-([patch_file.rs](../../../crates/sfmtool-py/src/bench/patch_file.rs)).
+in [track.rs](../../../crates/sfmtool-core/src/bench/track.rs). `save_patch`,
+`save_point_patch`, `load_patch` and `load_patch_on_bench` are bound in
+`sfmtool.bench`
+([patch_file.rs](../../../crates/sfmtool-py/src/bench/patch_file.rs));
+`patch_file_data` and `track_from_patch` are not bound.
 
 ```rust
 pub struct LoadPatchOptions {
@@ -101,15 +103,12 @@ The reference observation is the one a save of that value writes, with a
 display-only pick written as no reference (the reconstruction's `-1`).
 
 Loading returns an `EditableTrack` and the `LoadPatchReport` and adds nothing
-to the version. Because a patch file stores visibility per observation while
-the bench's `TrackPatchSurface` is per image, the track also carries
-`TrackPayload::patch_file_rows`, a `PatchFileRows`: the file's packed rows per
-track observation and the frame they were read in. Saving writes those rows,
-and a commit of the loaded track writes them back per observation. A track
-read from a point carries the same rows for a save with `apply_on_commit`
-clear, so an ordinary bench commit keeps its per-image rule. The track's
-observations are the file's observations whose image the target holds, each
-`in` and pinned, and the report says which images
+to the version. Where the file's patch surface is kept, the track also
+carries the file's per-observation visibility bits as
+`TrackPayload::patch_file_rows` ([Implementation notes](#implementation-notes)
+says why, and when a save or a commit writes them). The track's observations
+are the file's observations whose image the target holds, each `in` and
+pinned, and the report says which images
 were left off, what became of the surface, bitmap and frame, and how far the
 cameras and projections disagree. Its `point_index` is `None`, since a load
 adds no point; a caller that commits reads the new index from the commit's
@@ -192,13 +191,9 @@ confidences of zero, and no observation readings.
 
 **The patch surface.** Where the target holds patch surfaces at the file's
 resolution, the track carries the file's height field, status and visibility
-bits. The file's bits are per observation, while the bench's
-`TrackPatchSurface` is per image, so the track also carries the file's rows
-as `PatchFileRows`, which a save writes per observation and a commit of this
-loaded track writes back per observation. An ordinary track read from a
-point carries those rows for a save only, and a bench commit of it keeps the
-per-image rule it has always had. Where the target holds surfaces at another
-resolution, or the file holds no surface, the track carries an unmeasured
+bits, and the file's per-observation rows as `PatchFileRows`
+([Implementation notes](#implementation-notes)). Where the target holds
+surfaces at another resolution, or the file holds no surface, the track carries an unmeasured
 surface at the target's resolution: resampling a height field onto another
 grid would state a measurement nobody made at that grid. Where the target
 holds no patch surfaces, the track carries none, and the target is not
@@ -210,10 +205,12 @@ off.
 **The bitmap.** Where the target holds bitmaps at the file's resolution, the
 track carries the file's; where it holds them at another, or the file has
 none, the track carries an all-zero row, which stores no patch; and where it
-holds none, the track carries none: `kept`, `blank` or `not_held`. The
-reference observation is the file's, renumbered past the observations left
-off, or none where it was left off. The track's colour is the file's even
-where the bitmap's centre differs, since a patch file states it.
+holds none, the track carries none: `kept`, `blank` or `not_held`, with a
+warning where the file's bitmap was left off. The reference observation is the
+file's, renumbered past the observations left off, or none where it was left
+off or the target holds no reference-observations column. The track's colour
+is the file's even where the bitmap's centre differs, since a patch file
+states it.
 
 **The patch frame.** A target without patch frames gets a track without a
 patch frame, and a warning.
@@ -221,26 +218,39 @@ patch frame, and a warning.
 The load itself changes nothing else. A caller that wants the file's patch
 as a point of the target composes the load with `commit`; the commit writes
 the track as an appended point, or replaces the origin's point where the
-caller established one. This is what the Python convenience in the tests
-does; there is no separate load-to-point implementation.
+caller established one.
 
 ## How well the file matches
 
 Loading never refuses because the file's world coordinates are not the
 target's, which is what happens whenever the target is a later solve of the
 same photographs, a transformed copy, or a scaled one. It measures and
-reports instead. Each warning is told to `progress` and listed in the report's
-`warnings`; the Python binding raises each as a `UserWarning`:
+reports instead. The report holds:
 
 - per loaded observation, the distance between the file's camera centre and
   the target's (`None` where the target's image has no pose), and the largest
   of them;
 - per loaded observation, the pixel distance between the file's keypoint and
-  where the file's patch centre projects through the target's camera, with
-  their median and maximum;
+  where the file's patch centre projects through the target's camera (`None`
+  where the image has no pose, or the patch centre is behind the camera or
+  outside its lens model's domain), with their median and maximum;
 - the image names the target lacks.
 
-It warns where a measure passes its tolerance, derived as follows.
+Each warning is told to `progress` and listed in the report's `warnings`; the
+Python binding raises each as a `UserWarning`. Loading warns where:
+
+- some of the file's images are not in the target, naming them;
+- the largest camera-centre distance passes its tolerance;
+- some of the target's images that see the patch have no pose, naming them,
+  since nothing was measured in them;
+- the median or the largest pixel distance passes its tolerance;
+- the patch centre does not project into some posed images that see it;
+- the target holds no patch frames, so the track has no patch frame;
+- the file's patch surface is measured and the track does not carry it
+  ([Loading](#loading));
+- the file holds a bitmap and the track does not carry it.
+
+The tolerances are derived as follows.
 
 **Camera centres.** A camera centre moved by `δ` at a distance `d` from the
 point moves the point's projection by at most `f·δ/d` pixels, `f` the focal
@@ -291,16 +301,23 @@ would refuse.
 A track read from a patch file carries `color_is_explicit`, so a commit writes
 the file's colour rather than reading the bitmap's centre, which may be a
 fused mean or transparent. Its observation `reprojection_error` fields are
-the measured target errors, so a commit writes the same RMS the old
-load-to-point path wrote. Its `PatchFileRows` carry the file's
-per-observation visibility bits, because the bench's `TrackPatchSurface` is
-per image and a point that observes one image twice can have different bits
-in each row; a save writes those rows directly, and a commit of the loaded
-track puts them back per observation. A track read from a point carries the
-same rows for a save, but its `apply_on_commit` is clear, so an ordinary
-bench commit keeps the per-image rule. The track's `source` is kept separate
-from its `origin`, so provenance survives a save while the commit's
-append-versus-replace choice stays the caller's.
+the measured target errors, so a commit writes the RMS measured against the
+target's cameras.
+
+A patch file stores visibility bits per observation, while the bench's
+`TrackPatchSurface` is per image, and a point that observes one image twice
+can have different bits in each row. So a track can carry
+`TrackPayload::patch_file_rows`, a `PatchFileRows`: per track observation its
+packed row, or none, and the patch frame the rows are stated against. A save
+writes those rows directly. A track loaded with the file's surface kept
+carries them with `apply_on_commit` set, so a commit of it writes the rows
+back per observation. A track read from a point that has visibility bits
+carries its rows for a save, with `apply_on_commit` clear, so a bench commit
+of it writes visibility per image.
+
+The track's `source` is kept separate from its `origin`, so provenance
+survives a save while the commit's append-versus-replace choice stays the
+caller's.
 
 The texel pixels are rounded to a hundredth of a pixel only when written, so
 `patch_file_data` holds the warp map's own values.

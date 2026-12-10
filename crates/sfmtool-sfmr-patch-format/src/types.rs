@@ -40,9 +40,8 @@ pub(crate) fn check_resolution(r: usize) -> Result<(), String> {
 
 /// How far the stated `normal_xyz` and `half_extent` may differ from the ones
 /// `u` and `v` give: each normal component by this much, and the half-extent
-/// by this share of itself. The writer states the values `u` and `v` give, so
-/// a sound file differs only by the rounding of its decimals, far below this;
-/// a file whose `u` or `v` was edited without them is refused.
+/// by this share of itself. Why they are checked is in
+/// `specs/formats/sfmr-patch-file-format.md` § "`patch_frame`".
 const DERIVED_FRAME_TOLERANCE: f64 = 1e-5;
 
 /// What went wrong reading, writing or verifying a `.sfmr-patch.json` file.
