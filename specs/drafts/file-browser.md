@@ -41,8 +41,9 @@ the browser previews.
 - **Where it starts.** In the selected node's directory, or the workspace's
   directory when no node is selected, or the last directory it showed.
 - **The listing.** Directories, then the files of the kind being opened or
-  saved. Files that differ only in their `_v##` suffix are grouped under one
-  row for their base name, newest version first, and the group opens to show
+  saved. Files that differ only in the number just before their extension
+  (§ "Version+ on Save As") are grouped under one row for the rest of the
+  name, highest number first, and the group opens to show
   each version. Columns: name, version, modified time and size, each sortable.
 - **Navigation.** A path field that accepts a typed or pasted path, a parent
   button, the workspace's directory as a shortcut, and the directories of the
@@ -94,15 +95,18 @@ array entry each.
 The Save As browser has a **Version+** button beside the name field. It fills
 the name field with the current file's name and its version increased:
 
-- **A name ending in `_v` and digits** just before the extension gets the next
-  number, keeping the number of digits: `bull_v03.sfmr` becomes
-  `bull_v04.sfmr`, `bull_v09.sfmr` becomes `bull_v10.sfmr`, and
-  `bull_v99.sfmr` becomes `bull_v100.sfmr`.
-- **A name with no such number** gets `_v01` just before the extension:
+- **The version is the run of digits just before the extension**, whatever
+  comes before it, so any naming convention works. That number goes up by
+  one, keeping its number of digits: `bull_v03.sfmr` becomes `bull_v04.sfmr`,
+  `bull-003.sfmr` becomes `bull-004.sfmr`, `scan9.sfmr` becomes
+  `scan10.sfmr`, and `bull_v99.sfmr` becomes `bull_v100.sfmr`. Digits
+  elsewhere in the name are not read: `bull_2024_v03.sfmr` becomes
+  `bull_2024_v04.sfmr`.
+- **A name with no digits just before the extension** gets `_v01` there:
   `bull.sfmr` becomes `bull_v01.sfmr`.
 - **The number skips files that exist.** The new number is one more than the
-  highest version of that base name in the directory, so Version+ never names
-  an existing file: from `bull_v03.sfmr` with `bull_v05.sfmr` beside it, the
+  highest number among the files in the directory whose names differ from it
+  only in that number, so Version+ never names an existing file: from `bull_v03.sfmr` with `bull_v05.sfmr` beside it, the
   name is `bull_v06.sfmr`.
 
 The person can still edit the name before saving.
