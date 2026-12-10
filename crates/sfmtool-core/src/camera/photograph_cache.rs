@@ -1571,8 +1571,10 @@ impl PhotographCache {
     /// decode, such as a test fixture standing in for a photograph that is not
     /// on disk. The entry records the file's length and modification time as
     /// they are now (or that there is no file), so `get` answers with the
-    /// photograph of these tiles until the file changes, or until one of them
-    /// is evicted, when it decodes the file.
+    /// photograph of these tiles until the file changes, or until every one
+    /// of them is evicted, when it decodes the file; a read of a tile evicted
+    /// before then decodes the file too (`specs/core/camera/photograph-cache.md`
+    /// § "Rust API").
     pub fn insert(&self, path: &Path, image: ImageU8) {
         if self.shared.options.budget_bytes == 0 {
             return;
