@@ -208,3 +208,43 @@ def test_refused_input_raises_value_error(scene):
             np.zeros((1, 2)),
             2.0,
         )
+
+
+def _ry(a):
+    return np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+
+
+def _rx(a):
+    return np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]])
+
+
+def _weighted_graph():
+    """Four images where the edge 0-2 is wrong by 20 degrees and light."""
+    gt = [_ry(0.1 * i) for i in range(4)]
+    pairs = np.array([[0, 1], [1, 2], [0, 2], [0, 3]], np.uint32)
+    wrong = [0.0, 0.0, 20.0, 0.0]
+    rots = np.stack(
+        [_rx(np.radians(w)) @ gt[b] @ gt[a].T for (a, b), w in zip(pairs, wrong)]
+    )
+    return gt, pairs, rots, np.array([5.0, 5.0, 1.0, 5.0])
+
+
+def test_weights_lessen_a_light_wrong_edge():
+    gt, pairs, rots, weights = _weighted_graph()
+    heavy = average_rotations(pairs, rots, weights=weights)
+    plain = average_rotations(pairs, rots)
+    err_heavy = _aligned_rotation_errors_deg(gt, list(heavy["rotations"]))[2]
+    err_plain = _aligned_rotation_errors_deg(gt, list(plain["rotations"]))[2]
+    assert err_heavy < 4.0
+    assert err_heavy < 0.5 * err_plain
+    ones = average_rotations(pairs, rots, weights=np.ones(4))
+    npt.assert_array_equal(ones["rotations"], plain["rotations"])
+
+
+def test_bad_weights_raise_value_error():
+    _, pairs, rots, _ = _weighted_graph()
+    with pytest.raises(ValueError, match="weights"):
+        average_rotations(pairs, rots, weights=np.ones(3))
+    for bad in (0.0, -1.0, np.nan, np.inf):
+        with pytest.raises(ValueError, match="finite and positive"):
+            average_rotations(pairs, rots, weights=np.array([1.0, 1.0, bad, 1.0]))

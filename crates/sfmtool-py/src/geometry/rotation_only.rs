@@ -187,19 +187,25 @@ pub fn homography_rotation_edges<'py>(
 /// over the largest connected component of the graph the pairs form (see
 /// ``specs/core/geometry/rotation-only-start.md``).
 ///
-/// The rotations are propagated along a breadth-first spanning tree from the
-/// image with the most edges, which starts at the identity, then averaged:
-/// each image's rotation is re-estimated as the chordal mean of what its
-/// edges and its neighbours give, in sweeps over the images in ascending
-/// order until no rotation moves more than 0.1 degrees, or for 20 sweeps. The
-/// largest component is the one with the most images, the one with the
-/// lowest image index among ties. Every edge counts the same.
+/// The rotations are propagated along a maximum-weight spanning tree grown from
+/// the image with the largest summed edge weight, which starts at the
+/// identity, then averaged: each image's rotation is re-estimated as the
+/// weighted chordal mean of what its edges and its neighbours give, in sweeps
+/// over the images in ascending order until no rotation moves more than 0.1
+/// degrees, or for 20 sweeps. The largest component is the one with the most
+/// images, the one with the lowest image index among ties. Among equal weights
+/// the tree takes edges in breadth-first order, so without ``weights`` it is the
+/// breadth-first tree from the image with the most edges.
 ///
 /// Args:
 ///     image_pairs: (n_edges, 2) uint32, the two images of each edge.
 ///     rotations: (n_edges, 3, 3) float64, each edge's rotation from its
 ///         first image's camera frame to its second's (``R_b = R R_a``), as
 ///         ``homography_rotation_edges`` and ``fit_ray_rotation`` give them.
+///     weights: Optional (n_edges,) float64, how much each edge is trusted, such
+///         as the inlier count of its fit; each finite and positive. The tree
+///         prefers the heaviest edges and each edge's term in the chordal mean
+///         is scaled by its weight. None gives every edge the weight 1.
 ///
 /// Returns:
 ///     A dict ``{"image_indexes" (n,) uint32 ascending, "rotations" (n, 3, 3)
@@ -209,14 +215,17 @@ pub fn homography_rotation_edges<'py>(
 ///
 /// Raises:
 ///     ValueError: When an array has the wrong shape, the two arrays differ in
-///         length, an edge joins an image to itself, or a rotation is not
-///         finite or not orthonormal with determinant +1 to within 1e-6.
+///         length, an edge joins an image to itself, a rotation is not finite or
+///         not orthonormal with determinant +1 to within 1e-6, or ``weights``
+///         is not one finite positive value per edge.
 #[allow(rustdoc::invalid_rust_codeblocks)]
 #[pyfunction]
+#[pyo3(signature = (image_pairs, rotations, *, weights=None))]
 pub fn average_rotations<'py>(
     py: Python<'py>,
     image_pairs: PyReadonlyArray2<'py, u32>,
     rotations: PyReadonlyArray3<'py, f64>,
+    weights: Option<PyReadonlyArray1<'py, f64>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let pairs = read_pairs(&image_pairs, "image_pairs")?;
     let matrices = read_matrices(&rotations, "rotations")?;
@@ -236,8 +245,9 @@ pub fn average_rotations<'py>(
             rotation,
         })
         .collect();
+    let weights = weights.as_ref().map(|w| to_contiguous!(w).into_owned());
     let out = py
-        .detach(|| core_average(&edges))
+        .detach(|| core_average(&edges, weights.as_deref()))
         .map_err(rotation_only_err)?;
     let d = PyDict::new(py);
     d.set_item("image_indexes", PyArray1::from_vec(py, out.image_indexes))?;

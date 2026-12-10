@@ -28,7 +28,7 @@
 //! estimator derives its sampling from the input seed, so identical inputs and
 //! seed give identical output.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 
 use nalgebra::{Matrix3, Vector3};
 
@@ -163,6 +163,13 @@ pub enum RotationOnlyError {
         /// The image.
         image: u32,
     },
+    /// An edge weight is not finite and positive.
+    Weight {
+        /// The first such edge.
+        index: usize,
+        /// Its weight.
+        value: f64,
+    },
     /// `max_error_px` is not finite and positive.
     MaxError {
         /// Its value.
@@ -243,6 +250,10 @@ impl std::fmt::Display for RotationOnlyError {
             Self::DuplicatePosedImage { image } => {
                 write!(f, "image {image} is listed twice in posed_images")
             }
+            Self::Weight { index, value } => write!(
+                f,
+                "weights[{index}] is {value}, and must be finite and positive"
+            ),
             Self::MaxError { value } => write!(
                 f,
                 "max_error_px is {value}, and must be finite and positive"
@@ -752,49 +763,105 @@ fn largest_component(nbrs: &[Vec<(usize, usize)>]) -> Vec<usize> {
     best
 }
 
-/// Spanning-tree propagation of the edge rotations from the highest-degree
-/// image of the component (BFS over sorted neighbour lists). Returns the root
-/// and world-to-camera rotations in the root's gauge (`rot[root] = I`).
+/// A tree edge waiting in [`propagate_tree`]'s frontier: the heaviest pops
+/// first, and among equal weights the one pushed first.
+struct Frontier {
+    weight: f64,
+    seq: usize,
+    from: usize,
+    to: usize,
+    edge: usize,
+}
+
+impl PartialEq for Frontier {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == std::cmp::Ordering::Equal
+    }
+}
+
+impl Eq for Frontier {}
+
+impl PartialOrd for Frontier {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Frontier {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.weight
+            .total_cmp(&other.weight)
+            .then(other.seq.cmp(&self.seq))
+    }
+}
+
+/// Spanning-tree propagation of the edge rotations: a maximum-weight spanning
+/// tree grown from the image of the component with the largest summed edge
+/// weight (Prim's order), whose rotation is the identity. The frontier pops
+/// its heaviest edge, and among equal weights the edge pushed first, with each
+/// image's edges pushed in its sorted neighbour order when it joins; with
+/// every weight equal that is the breadth-first tree over the sorted
+/// neighbour lists. Returns the root and world-to-camera rotations in the
+/// root's gauge (`rot[root] = I`).
 fn propagate_tree(
     edges: &[RotationEdge],
+    weights: &[f64],
     nbrs: &[Vec<(usize, usize)>],
     comp: &[usize],
 ) -> (usize, Vec<Option<Matrix3<f64>>>) {
+    let strength = |i: usize| nbrs[i].iter().map(|&(_, e)| weights[e]).sum::<f64>();
     let mut root = comp[0];
+    let mut root_strength = strength(root);
     for &i in comp {
-        if nbrs[i].len() > nbrs[root].len() {
+        let s = strength(i);
+        if s > root_strength {
             root = i;
+            root_strength = s;
         }
     }
     let mut rot: Vec<Option<Matrix3<f64>>> = vec![None; nbrs.len()];
     rot[root] = Some(Matrix3::identity());
-    let mut queue = VecDeque::from([root]);
-    while let Some(cur) = queue.pop_front() {
-        let r_cur = rot[cur].expect("an image is queued once its rotation is set");
-        for &(nbr, eidx) in &nbrs[cur] {
-            if rot[nbr].is_some() {
-                continue;
-            }
-            let e = &edges[eidx];
-            rot[nbr] = Some(if e.image_a as usize == cur {
-                e.rotation * r_cur
-            } else {
-                e.rotation.transpose() * r_cur
+    let mut frontier = BinaryHeap::new();
+    let mut seq = 0usize;
+    let mut push_edges = |frontier: &mut BinaryHeap<Frontier>, from: usize| {
+        for &(to, edge) in &nbrs[from] {
+            frontier.push(Frontier {
+                weight: weights[edge],
+                seq,
+                from,
+                to,
+                edge,
             });
-            queue.push_back(nbr);
+            seq += 1;
         }
+    };
+    push_edges(&mut frontier, root);
+    while let Some(Frontier { from, to, edge, .. }) = frontier.pop() {
+        if rot[to].is_some() {
+            continue;
+        }
+        let r_from = rot[from].expect("an edge is pushed once its image's rotation is set");
+        let e = &edges[edge];
+        rot[to] = Some(if e.image_a as usize == from {
+            e.rotation * r_from
+        } else {
+            e.rotation.transpose() * r_from
+        });
+        push_edges(&mut frontier, to);
     }
     (root, rot)
 }
 
 /// Iterative chordal-mean rotation averaging over the component: each image's
 /// rotation is re-estimated as the chordal mean of its neighbours' propagated
-/// estimates (`R_j ← polar(Σ over edges (i,j) of R_ij · R_i)`), sweeping
+/// estimates weighted by their edges (`R_j ← polar(Σ over edges (i,j) of
+/// w_ij · R_ij · R_i)`), sweeping
 /// (Gauss–Seidel, ascending image order) until the largest single-image
 /// update falls below [`AVG_TOL_RAD`] or [`MAX_AVERAGING_SWEEPS`]. Returns the
 /// number of sweeps run.
 fn average_sweeps(
     edges: &[RotationEdge],
+    weights: &[f64],
     nbrs: &[Vec<(usize, usize)>],
     comp: &[usize],
     rot: &mut [Option<Matrix3<f64>>],
@@ -808,11 +875,12 @@ fn average_sweeps(
             let mut sum = Matrix3::<f64>::zeros();
             for &(_nbr, eidx) in &nbrs[j] {
                 let e = &edges[eidx];
-                sum += if e.image_b as usize == j {
+                let term = if e.image_b as usize == j {
                     e.rotation * get(rot, e.image_a)
                 } else {
                     e.rotation.transpose() * get(rot, e.image_b)
                 };
+                sum += term * weights[eidx];
             }
             if let Some(new_r) = polar_rotation(&sum) {
                 let old = rot[j].expect("every image of the component was propagated");
@@ -833,26 +901,31 @@ pub(crate) type AveragedByImage = (Vec<usize>, Vec<Option<Matrix3<f64>>>, Option
 
 /// The largest component of `edges` over `n_img` images and its averaged
 /// rotations, indexed by image (`None` outside the component), with the root
-/// and the sweeps run. The edges' images are below `n_img`, and no edge joins
-/// an image to itself.
-pub(crate) fn average_rotations_by_image(edges: &[RotationEdge], n_img: usize) -> AveragedByImage {
+/// and the sweeps run. The edges' images are below `n_img`, no edge joins an
+/// image to itself, and `weights` has one finite positive entry per edge.
+pub(crate) fn average_rotations_by_image(
+    edges: &[RotationEdge],
+    weights: &[f64],
+    n_img: usize,
+) -> AveragedByImage {
     let nbrs = neighbor_lists(edges, n_img);
     let comp = largest_component(&nbrs);
     if comp.is_empty() {
         return (comp, vec![None; n_img], None, 0);
     }
-    let (root, mut rot) = propagate_tree(edges, &nbrs, &comp);
-    let sweeps = average_sweeps(edges, &nbrs, &comp, &mut rot);
+    let (root, mut rot) = propagate_tree(edges, weights, &nbrs, &comp);
+    let sweeps = average_sweeps(edges, weights, &nbrs, &comp, &mut rot);
     (comp, rot, Some(root), sweeps)
 }
 
 /// World-to-camera rotations from relative rotations between image pairs,
 /// over the largest connected component of the graph the pairs form.
 ///
-/// The rotations are propagated along a breadth-first spanning tree from the
-/// image with the most edges (the lowest index among ties), which starts at
-/// the identity, and then averaged: each image's rotation is re-estimated as
-/// the chordal mean of what its edges and its neighbours' rotations give,
+/// The rotations are propagated along a maximum-weight spanning tree grown from
+/// the image with the largest summed edge weight (the lowest index among
+/// ties), which starts at the identity, and then averaged: each image's
+/// rotation is re-estimated as the weighted chordal mean of what its edges and
+/// its neighbours' rotations give,
 /// sweeping the images in ascending order until no rotation moves by more
 /// than 0.1° in a sweep, or for [`MAX_AVERAGING_SWEEPS`] sweeps. Averaging
 /// spreads over the graph's loops the error a chain of edges passes to the
@@ -861,16 +934,37 @@ pub(crate) fn average_rotations_by_image(edges: &[RotationEdge], n_img: usize) -
 ///
 /// The edges may come from [`homography_rotation_edges`] or from any other
 /// estimate of pair rotations, such as
-/// [`fit_ray_rotation`](crate::geometry::fit_ray_rotation) on a pair's rays;
-/// every edge counts the same. The work is linear in the edges for each of at
+/// [`fit_ray_rotation`](crate::geometry::fit_ray_rotation) on a pair's rays.
+/// `weights`, one per edge, say how much each edge is trusted, such as the
+/// inlier count of its fit: the tree prefers the heaviest edges, so a chain
+/// of rotations reaches each image through the best-supported path, and each
+/// edge's term in the chordal mean is scaled by its weight, so a well-supported
+/// edge pulls its images harder than a weak one. Among equal weights the tree
+/// takes edges in breadth-first order. `None` gives every edge the weight 1,
+/// and is the breadth-first tree from the image with the most edges and the
+/// plain chordal mean. The work is linear in the edges for each of at
 /// most [`MAX_AVERAGING_SWEEPS`] sweeps, so the call takes no `Progress`.
 ///
 /// # Errors
 ///
 /// [`RotationOnlyError::SelfEdge`] for an edge whose two images are the same,
-/// and [`RotationOnlyError::NotARotation`] for an edge rotation that is not
-/// finite or not orthonormal with determinant +1 to within 1e-6.
-pub fn average_rotations(edges: &[RotationEdge]) -> Result<AveragedRotations, RotationOnlyError> {
+/// [`RotationOnlyError::NotARotation`] for an edge rotation that is not
+/// finite or not orthonormal with determinant +1 to within 1e-6, and
+/// [`RotationOnlyError::Length`] or [`RotationOnlyError::Weight`] for weights
+/// not one per edge or not finite and positive.
+pub fn average_rotations(
+    edges: &[RotationEdge],
+    weights: Option<&[f64]>,
+) -> Result<AveragedRotations, RotationOnlyError> {
+    if let Some(w) = weights {
+        check_length("weights", w.len(), "edges", edges.len())?;
+        if let Some(index) = w.iter().position(|x| !(x.is_finite() && *x > 0.0)) {
+            return Err(RotationOnlyError::Weight {
+                index,
+                value: w[index],
+            });
+        }
+    }
     for (edge, e) in edges.iter().enumerate() {
         if e.image_a == e.image_b {
             return Err(RotationOnlyError::SelfEdge { edge });
@@ -903,7 +997,15 @@ pub fn average_rotations(edges: &[RotationEdge]) -> Result<AveragedRotations, Ro
             rotation: e.rotation,
         })
         .collect();
-    let (comp, rot, root, sweeps) = average_rotations_by_image(&dense, images.len());
+    let ones;
+    let weights = match weights {
+        Some(w) => w,
+        None => {
+            ones = vec![1.0; edges.len()];
+            &ones[..]
+        }
+    };
+    let (comp, rot, root, sweeps) = average_rotations_by_image(&dense, weights, images.len());
     let rotations = comp
         .iter()
         .map(|&i| rot[i].expect("every image of the component was propagated"))

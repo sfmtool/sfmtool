@@ -189,7 +189,7 @@ fn homography_edges_refuse_bad_input() {
 fn averaged_homography_edges_recover_rotations() {
     let scene = scene();
     let edges = edges_of(&scene);
-    let avg = average_rotations(&edges.edges).unwrap();
+    let avg = average_rotations(&edges.edges, None).unwrap();
     assert_eq!(avg.image_indexes, (0..10).collect::<Vec<u32>>());
     assert!(avg.sweeps >= 1 && avg.sweeps <= MAX_AVERAGING_SWEEPS);
     let gt: Vec<Matrix3<f64>> = scene.poses.iter().map(|p| p.r).collect();
@@ -226,12 +226,12 @@ fn averaging_beats_tree_only_on_noisy_chain() {
     let comp = largest_component(&nbrs);
     assert_eq!(comp.len(), n);
 
-    let (_, tree) = propagate_tree(&edges, &nbrs, &comp);
+    let (_, tree) = propagate_tree(&edges, &vec![1.0; edges.len()], &nbrs, &comp);
     let tree_rots: Vec<Matrix3<f64>> = (0..n).map(|i| tree[i].unwrap()).collect();
     let tree_errs = aligned_rotation_errors(&gt, &tree_rots);
     let tree_max = tree_errs.iter().cloned().fold(0.0, f64::max);
 
-    let avg = average_rotations(&edges).unwrap();
+    let avg = average_rotations(&edges, None).unwrap();
     assert_eq!(avg.image_indexes.len(), n);
     let avg_errs = aligned_rotation_errors(&gt, &avg.rotations);
     let avg_max = avg_errs.iter().cloned().fold(0.0, f64::max);
@@ -266,7 +266,7 @@ fn average_rotations_keeps_the_largest_component_in_its_own_indexes() {
         edge(big[3], big[2]),
         edge(big[0], big[1]),
     ];
-    let avg = average_rotations(&edges).unwrap();
+    let avg = average_rotations(&edges, None).unwrap();
     let mut want = big.to_vec();
     want.sort_unstable();
     assert_eq!(avg.image_indexes, want);
@@ -289,24 +289,115 @@ fn average_rotations_refuses_bad_edges_and_accepts_none() {
         rotation,
     };
     assert_eq!(
-        average_rotations(&[edge(0, 1, r), edge(2, 2, r)]),
+        average_rotations(&[edge(0, 1, r), edge(2, 2, r)], None),
         Err(RotationOnlyError::SelfEdge { edge: 1 })
     );
     assert_eq!(
-        average_rotations(&[edge(0, 1, r * 1.01)]),
+        average_rotations(&[edge(0, 1, r * 1.01)], None),
         Err(RotationOnlyError::NotARotation {
             array: "edges",
             index: 0
         })
     );
     // A reflection is orthonormal but not a rotation.
-    assert!(average_rotations(&[edge(0, 1, -r)]).is_err());
+    assert!(average_rotations(&[edge(0, 1, -r)], None).is_err());
     let mut nan = r;
     nan[(0, 0)] = f64::NAN;
-    assert!(average_rotations(&[edge(0, 1, nan)]).is_err());
-    let empty = average_rotations(&[]).unwrap();
+    assert!(average_rotations(&[edge(0, 1, nan)], None).is_err());
+    let empty = average_rotations(&[], None).unwrap();
     assert!(empty.image_indexes.is_empty() && empty.rotations.is_empty());
     assert_eq!((empty.root, empty.sweeps), (None, 0));
+}
+
+/// Four images where the edge 0–2 is wrong by 20° and light. Image 0 has the
+/// largest summed weight and the most edges, so it roots both trees.
+fn weighted_graph() -> (Vec<Matrix3<f64>>, Vec<RotationEdge>, Vec<f64>) {
+    let gt: Vec<Matrix3<f64>> = (0..4).map(|i| ry(0.1 * i as f64)).collect();
+    let edge = |a: usize, b: usize, wrong: f64| RotationEdge {
+        image_a: a as u32,
+        image_b: b as u32,
+        rotation: rx(wrong.to_radians()) * gt[b] * gt[a].transpose(),
+    };
+    let edges = vec![
+        edge(0, 1, 0.0),
+        edge(1, 2, 0.0),
+        edge(0, 2, 20.0),
+        edge(0, 3, 0.0),
+    ];
+    (gt, edges, vec![5.0, 5.0, 1.0, 5.0])
+}
+
+/// With weights the tree reaches image 2 through the heavy edges; with equal
+/// weights it is the breadth-first tree, which takes the light wrong edge.
+#[test]
+fn the_weighted_tree_prefers_the_heaviest_edges() {
+    let (gt, edges, weights) = weighted_graph();
+    let nbrs = neighbor_lists(&edges, 4);
+    let comp = largest_component(&nbrs);
+    let rel = |rot: &[Option<Matrix3<f64>>]| rot[2].unwrap() * rot[0].unwrap().transpose();
+    let want = gt[2] * gt[0].transpose();
+    let (root, heavy) = propagate_tree(&edges, &weights, &nbrs, &comp);
+    assert_eq!(root, 0);
+    assert!(angle_deg(&rel(&heavy), &want) < 1e-9);
+    let (root, plain) = propagate_tree(&edges, &[1.0; 4], &nbrs, &comp);
+    assert_eq!(root, 0);
+    assert!((angle_deg(&rel(&plain), &want) - 20.0).abs() < 1e-6);
+}
+
+/// The weights scale each edge's term of the chordal mean, so the light wrong
+/// edge pulls image 2 less than it does unweighted.
+#[test]
+fn weights_scale_the_chordal_mean() {
+    let (gt, edges, weights) = weighted_graph();
+    let err2 = |w: Option<&[f64]>| {
+        let avg = average_rotations(&edges, w).unwrap();
+        assert_eq!(avg.image_indexes, vec![0, 1, 2, 3]);
+        aligned_rotation_errors(&gt, &avg.rotations)[2]
+    };
+    let (heavy, plain) = (err2(Some(&weights)), err2(None));
+    assert!(heavy < 4.0, "weighted error {heavy} deg");
+    assert!(
+        heavy < 0.5 * plain,
+        "weighted {heavy} vs unweighted {plain} deg"
+    );
+}
+
+/// Equal weights other than 1 build the same tree from the same root, so the
+/// rotations match the unweighted ones to rounding, after as many sweeps.
+#[test]
+fn equal_weights_match_no_weights() {
+    let scene = scene();
+    let edges = edges_of(&scene);
+    let plain = average_rotations(&edges.edges, None).unwrap();
+    let sevens = vec![7.0; edges.edges.len()];
+    let equal = average_rotations(&edges.edges, Some(&sevens)).unwrap();
+    assert_eq!(plain.image_indexes, equal.image_indexes);
+    assert_eq!(plain.root, equal.root);
+    assert_eq!(plain.sweeps, equal.sweeps);
+    for (a, b) in plain.rotations.iter().zip(&equal.rotations) {
+        let d = (a - b).amax();
+        assert!(d < 1e-12, "entries differ by {d}");
+    }
+}
+
+#[test]
+fn average_rotations_refuses_bad_weights() {
+    let (_, edges, _) = weighted_graph();
+    assert!(matches!(
+        average_rotations(&edges, Some(&[1.0; 3])),
+        Err(RotationOnlyError::Length {
+            array: "weights",
+            len: 3,
+            expected: 4,
+            ..
+        })
+    ));
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(matches!(
+            average_rotations(&edges, Some(&[1.0, 1.0, bad, 1.0])),
+            Err(RotationOnlyError::Weight { index: 2, .. })
+        ));
+    }
 }
 
 // ── The rotation-only fit ────────────────────────────────────────────────────

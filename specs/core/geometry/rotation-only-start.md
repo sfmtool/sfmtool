@@ -68,8 +68,10 @@ pub struct AveragedRotations {
     pub sweeps: usize,
 }
 
-pub fn average_rotations(edges: &[RotationEdge])
-    -> Result<AveragedRotations, RotationOnlyError>;
+pub fn average_rotations(
+    edges: &[RotationEdge],
+    weights: Option<&[f64]>, // one per edge, finite and positive
+) -> Result<AveragedRotations, RotationOnlyError>;
 
 pub struct RotationOnlyFit {
     pub bearings: Vec<[f64; 3]>,  // per cluster id, NaN where none
@@ -97,7 +99,7 @@ let found = homography_rotation_edges(
     &clusters, &images, &positions, width, height, f0,
     &HomographyRotationEdgesOptions::default(), &progress,
 )?;
-let averaged = average_rotations(&found.edges)?;
+let averaged = average_rotations(&found.edges, None)?;
 let fit = fit_rotation_only(
     &[camera], &vec![0; image_count],
     &averaged.image_indexes, &averaged.rotations,
@@ -145,6 +147,38 @@ dino_dog_toy's 85 images and 23,432 observations, the edge builder 0.2 s on
 the same, and the averaging of 1,000 images over 2,994 noisy edges 3.7 ms
 (5 sweeps).
 
+### The seed prototype's rotation-only member
+
+The seed prototype's `rotation_only_hypothesis`, in `scripts/exp_fast_seed.py`
+on the seed work's branch, builds a rotation-only member from its own pair
+rotations: `fit_ray_rotation` on the rays of its best-covisible pairs, which
+works for a fisheye, with each pair's inlier count beside its rotation. On
+these calls it is:
+
+```python
+edges = ray_rotation_edges(...)        # its own: (inliers, a, b, R_ab) per pair
+avg = average_rotations(pairs, rotations, weights=inlier_counts)
+fit = fit_rotation_only([cam], np.zeros(n_img, np.uint32),
+                        avg["image_indexes"], avg["rotations"],
+                        obs_c, obs_i, obs_uv, 2.0)
+dirs = fit["bearings"]                  # its per-cluster directions
+keep = ~fit["refused"] & posed[obs_i]   # its membership mask
+```
+
+The weighted tree prefers the edges with the most inliers, as the
+prototype's own maximum-consensus spanning tree does, and the averaging then
+refines it. Its member differs from the prototype's in two ways. The
+rotations are averaged over every edge rather than read off the tree alone,
+and the tree is rooted at the image with the most summed weight rather than
+the largest component's first image, which changes only the world frame. And
+the direction rule differs: the prototype takes each cluster's direction
+from the world ray of its reference observation, which fits it exactly, where
+`fit_rotation_only` takes the mean viewing direction, so every observation's
+residual is a measurement and a cluster seen twice is refused only once its
+two rays are about twice the bound apart. The relaxation that reads the
+member computes its angular bound from the focal itself, so it reads nothing
+from the member that these calls do not give.
+
 ### Errors
 
 Every call returns `RotationOnlyError` for input it cannot use, never a
@@ -153,7 +187,8 @@ builder's clusters are contiguous runs), a position that is not finite, a
 focal or `max_error_px` that is not finite and positive, an image or camera
 index out of range, a rotation that is not a rotation (an entry that is not
 finite, or `RᵀR` off the identity or the determinant not positive, to within
-`1e-6`), an edge joining an image to itself, a posed image listed twice, a
+`1e-6`), an edge joining an image to itself, edge weights that are not one finite
+positive value per edge, a posed image listed twice, a
 camera with a rolling shutter the projection cannot apply, and a cancelled
 `Progress`. An image index the edge builder sizes a table by is refused at
 `MAX_ROTATION_IMAGES` (2²⁷), and a cluster index the fit sizes its bearings
@@ -171,7 +206,7 @@ homography_rotation_edges(cluster_indexes, image_indexes, positions_xy,
         "offsets" (E + 1,) int64, "cluster_indexes" (M,) uint32,
         "positions_a" (M, 2), "positions_b" (M, 2), "far_field" (M,) bool}
 
-average_rotations(image_pairs, rotations)
+average_rotations(image_pairs, rotations, *, weights=None)
     -> {"image_indexes" (N,) uint32, "rotations" (N, 3, 3),
         "root" int | None, "sweeps" int}
 
@@ -245,20 +280,47 @@ H-outliers its near field.
 
 Over the largest connected component of the edge graph (the most images,
 the one holding the lowest image index among ties): spanning-tree
-propagation from the image with the most edges (the lowest index among
-ties), whose rotation starts at the identity, then iterative rotation
-averaging. Each image's rotation is re-estimated as the chordal mean of its
-neighbours' propagated estimates, `R_j ← polar(Σ over edges (i,j) of
-R_ij · R_i)`, sweeping the component in ascending image order and using each
+propagation from the image with the largest summed edge weight (the lowest
+index among ties), whose rotation starts at the identity, then iterative
+rotation averaging. Each image's rotation is re-estimated as the weighted
+chordal mean of its neighbours' propagated estimates, `R_j ← polar(Σ over
+edges (i,j) of w_ij · R_ij · R_i)`, sweeping the component in ascending image order and using each
 update at once, until the largest single-image update in a sweep falls below
 0.1° or after 20 sweeps (`MAX_AVERAGING_SWEEPS`). Averaging reduces the error
 that accumulates along a chain of edge rotations, which tree propagation
 alone passes on to the images at the end of the chain.
 
-Every edge counts the same. A wrong edge pulls its two images toward a wrong
-rotation in proportion to how few other edges they have; the averaging has
-no robust loss and drops no edge, so a caller with edges of mixed quality
-filters them first.
+### Edge weights
+
+A caller may give each edge a weight, finite and positive, saying how far the
+edge is trusted: the inlier count of the fit that produced it is the natural
+one. The weights enter both halves, because both halves otherwise treat a
+barely supported edge like a strong one.
+
+- **The tree** is a maximum-weight spanning tree, grown in Prim's order from
+  the root: its frontier holds the edges from the images placed so far to
+  those not yet placed, and it takes the heaviest next, and among equal
+  weights the one that entered the frontier first, an image's edges entering
+  in its sorted neighbour order when it is placed. The start the averaging
+  refines then reaches every image through its best-supported path, so a
+  light wrong edge does not set the start of everything beyond it. The root
+  is the image with the largest summed edge weight, the one the most support
+  meets.
+- **The chordal mean** scales each edge's term by its weight. The mean of
+  rotations under the chordal distance with weights is exactly that weighted
+  sum projected onto the rotations, so a weight is a count of how many times
+  the edge is counted, which is what an inlier count means.
+
+Without weights every edge has the weight 1. The tie rule then makes the tree
+the breadth-first tree over the sorted neighbour lists from the image with
+the most edges, and multiplying a term by 1 changes no bit, so the result is
+the unweighted averaging bit for bit; `rotation_init` passes no weights and
+its output depends on that. Equal weights other than 1 give the same tree,
+and rotations that differ only by rounding.
+
+The averaging has no robust loss and drops no edge: a wrong edge, light or
+not, still pulls its two images toward a wrong rotation, by its share of
+their summed weight. A caller with edges it believes wrong leaves them out.
 
 ### The rotation-only fit
 
@@ -313,7 +375,10 @@ candidate; that a cancelled `Progress` stops the builder; that averaging the
 edges gives every image's rotation to within 0.5°; that averaging clearly
 beats tree propagation on a long noisy chain with skip edges; that the
 largest component comes back in the caller's own sparse image indexes,
-rooted at its highest-degree image, with exact relative rotations; that the
+rooted at its highest-degree image, with exact relative rotations; that with
+weights the tree reaches an image through heavy edges rather than a light
+wrong one, and the weighted mean lessens that edge's pull, while equal
+weights match none and bad weights are refused; that the
 fit at the true rotations keeps the far cloud and refuses the near; that its
 bearings do not depend on observation order; that a bearing behind a
 perspective camera is refused while a fisheye 100° off axis sees it; and
@@ -327,7 +392,7 @@ and errors.
 - Edges for lenses other than a pinhole at a shared focal. The builder reads
   pinhole pixels; a caller with another lens fits pair rotations on rays with
   `fit_ray_rotation` and passes them to `average_rotations`.
-- Weighting or rejecting edges in the averaging.
+- Rejecting edges in the averaging, or a robust loss in it.
 - Translations. A rotation-only start places every camera at one centre;
   [rotation-init.md](rotation-init.md) grows translations from the near
   field, and the [baseline-direction](baseline-direction.md) and
