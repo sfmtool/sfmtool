@@ -2168,6 +2168,12 @@ impl PySfmrReconstruction {
     ///         all when None.
     ///     sigma_px: Per-axis pixel noise to weight the rays by; measured from
     ///         the reconstruction's finite points when None.
+    ///     progress: A :class:`sfmtool.progress.Progress` that receives the
+    ///         phases ``reading keypoints``, with a count of ``images`` read,
+    ///         ``clustering directions`` and ``deciding tracks``; cancelling
+    ///         it stops the call. The call runs with the GIL released, and
+    ///         Ctrl+C, or an exception ``on_event`` raises, stops it and is
+    ///         raised from it.
     ///
     /// Returns:
     ///     ``(reconstruction, summary)``. ``summary`` is a dict: ``sigma_px``
@@ -2181,10 +2187,13 @@ impl PySfmrReconstruction {
     ///     ``unscored`` (dropped).
     ///
     /// Raises:
-    ///     ValueError: ``sigma_px`` is not finite and positive.
+    ///     ValueError: ``eps_deg`` is not finite or not in ``(0, 180]``;
+    ///         ``desc_thresh``, ``ratio`` or ``sigma_px`` is not finite and
+    ///         positive; or ``min_views`` is under 2.
     ///     IOError: The reconstruction is ``embedded_patches``, or a ``.sift``
     ///         file could not be read.
-    #[pyo3(signature = (eps_deg, desc_thresh=200.0, ratio=0.8, min_views=2, max_features=None, sigma_px=None))]
+    ///     InterruptedError: ``progress`` was cancelled.
+    #[pyo3(signature = (eps_deg, desc_thresh=200.0, ratio=0.8, min_views=2, max_features=None, sigma_px=None, *, progress=None))]
     #[allow(clippy::too_many_arguments)]
     fn find_points_at_infinity(
         &self,
@@ -2195,27 +2204,34 @@ impl PySfmrReconstruction {
         min_views: usize,
         max_features: Option<usize>,
         sigma_px: Option<f64>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
     ) -> PyResult<(Self, Py<PyAny>)> {
+        use crate::progress::{run, Watch};
         use sfmtool_core::analysis::point_or_bearing::PointOrBearingError;
+        use sfmtool_core::reconstruction::ReconstructionError;
 
         let recon = &self.inner;
-        let (inner, summary) = py
-            .detach(|| {
-                recon.find_points_at_infinity(
-                    eps_deg,
-                    desc_thresh,
-                    ratio,
-                    min_views,
-                    max_features,
-                    sigma_px,
-                )
-            })
-            .map_err(|e| match e {
-                PointOrBearingError::Reconstruction(_) => {
-                    pyo3::exceptions::PyIOError::new_err(e.to_string())
-                }
-                _ => PyValueError::new_err(e.to_string()),
-            })?;
+        // The search reports from the thread it runs on.
+        let (inner, summary) = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+            recon.find_points_at_infinity(
+                eps_deg,
+                desc_thresh,
+                ratio,
+                min_views,
+                max_features,
+                sigma_px,
+                p,
+            )
+        })?
+        .map_err(|e| match e {
+            PointOrBearingError::Reconstruction(ReconstructionError::Cancelled) => {
+                pyo3::exceptions::PyInterruptedError::new_err(e.to_string())
+            }
+            PointOrBearingError::Reconstruction(_) => {
+                pyo3::exceptions::PyIOError::new_err(e.to_string())
+            }
+            _ => PyValueError::new_err(e.to_string()),
+        })?;
         let dict = PyDict::new(py);
         dict.set_item("sigma_px", summary.sigma_px)?;
         match &summary.noise {

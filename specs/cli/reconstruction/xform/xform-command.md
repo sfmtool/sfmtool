@@ -347,9 +347,12 @@ it to recover more, lower it to suppress coincidental matches on feature-dense
 or self-similar scenes). `sigma_px` is the per-axis pixel noise the test
 weights each candidate's rays by; by default it is measured from the
 reconstruction's finite points, as `--classify-points-at-infinity` measures
-it, and a value given must be finite and positive. This reads the original
+it, and a value given must be finite and positive. `eps_deg` must be finite
+and in `(0, 180]` and `desc_thresh` finite and positive; a value out of range
+is refused when the step runs, before it reads any `.sift` file. This reads the original
 `.sift` files from the reconstruction's workspace, so the SIFT artifacts must
-still be present. The operation prints the noise level, how many candidate
+still be present. The operation prints each of its phases as it starts and
+the time it took, then the noise level, how many candidate
 tracks it found and appended, and how many it dropped and why (a finite
 verdict, a bearing behind a camera, too few usable rays).
 

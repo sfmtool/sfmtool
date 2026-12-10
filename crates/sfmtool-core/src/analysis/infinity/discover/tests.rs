@@ -49,7 +49,8 @@ fn finds_single_infinite_point() {
         &[0, 1, 2],
         &[0, 0, 0],
         &default_params(),
-    );
+    )
+    .unwrap();
     assert_eq!(
         tracks,
         vec![InfinityTrack {
@@ -68,7 +69,8 @@ fn distinct_descriptors_not_merged() {
         &[0, 1],
         &[0, 0],
         &default_params(),
-    );
+    )
+    .unwrap();
     assert!(tracks.is_empty(), "far descriptors must not merge");
 }
 
@@ -81,7 +83,8 @@ fn distinct_directions_not_merged() {
         &[0, 1],
         &[0, 0],
         &default_params(),
-    );
+    )
+    .unwrap();
     assert!(tracks.is_empty(), "distant directions must not merge");
 }
 
@@ -97,7 +100,8 @@ fn one_feature_per_image_after_split() {
         &[0, 1, 1, 2],
         &[0, 0, 1, 0],
         &default_params(),
-    );
+    )
+    .unwrap();
 
     assert_eq!(tracks.len(), 1, "one track");
     let imgs: Vec<u32> = tracks[0].members.iter().map(|(i, _)| *i).collect();
@@ -121,6 +125,7 @@ fn min_views_filter_drops_short_track() {
                 ..default_params()
             },
         )
+        .unwrap()
     };
     assert!(run(3).is_empty(), "2-image track dropped at min_views=3");
     assert_eq!(run(2).len(), 1, "kept at min_views=2");
@@ -138,7 +143,8 @@ fn tracks_come_out_sorted_by_members() {
         &[0, 0, 1, 1],
         &[0, 1, 0, 1],
         &default_params(),
-    );
+    )
+    .unwrap();
     let members: Vec<_> = tracks.iter().map(|t| t.members.clone()).collect();
     assert_eq!(members, vec![vec![(0, 0), (1, 0)], vec![(0, 1), (1, 1)]]);
 }
@@ -346,5 +352,154 @@ fn a_batch_that_does_not_fit_together_is_refused() {
     assert_eq!(
         decide_candidate_tracks(&rays).unwrap_err(),
         PointBearingInputError::OffsetsPastRays { last: 3, rays: 2 }
+    );
+}
+
+/// A per-keypoint slice of another length than `dirs` is refused, naming it.
+#[test]
+fn a_slice_of_another_length_is_refused() {
+    let dir = Vector3::z();
+    let dirs = [dir, dir];
+    let descs = [flat_desc(50), flat_desc(50)];
+    let p = default_params();
+    assert_eq!(
+        find_infinity_tracks(&dirs, &descs[..1], &[0, 1], &[0, 0], &p),
+        Err(InfinityInputError::Length {
+            name: "descriptors",
+            len: 1,
+            dirs: 2
+        })
+    );
+    assert_eq!(
+        find_infinity_tracks(&dirs, &descs, &[0, 1, 2], &[0, 0], &p),
+        Err(InfinityInputError::Length {
+            name: "image_index",
+            len: 3,
+            dirs: 2
+        })
+    );
+    let err = find_infinity_tracks(&dirs, &descs, &[0, 1], &[0], &p).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "feature_index holds 1 entries, but dirs holds 2; there must be one per keypoint"
+    );
+}
+
+/// Each parameter out of the range the search needs is refused, and the
+/// bounds themselves are accepted.
+#[test]
+fn a_parameter_out_of_range_is_refused() {
+    let dir = Vector3::z();
+    let run = |params: InfinityParams| {
+        find_infinity_tracks(
+            &[dir, dir],
+            &[flat_desc(50), flat_desc(50)],
+            &[0, 1],
+            &[0, 0],
+            &params,
+        )
+    };
+    let p = default_params();
+    for eps_deg in [f64::NAN, 0.0, -1.0, f64::INFINITY, 180.5] {
+        let err = run(InfinityParams { eps_deg, ..p }).unwrap_err();
+        assert!(
+            matches!(err, InfinityInputError::EpsDeg(v) if v.to_bits() == eps_deg.to_bits()),
+            "{err:?}"
+        );
+    }
+    assert_eq!(
+        run(InfinityParams {
+            eps_deg: f64::NAN,
+            ..p
+        })
+        .unwrap_err()
+        .to_string(),
+        "eps_deg must be finite, positive and at most 180, got NaN"
+    );
+    for desc_thresh in [f64::NAN, 0.0, -300.0, f64::INFINITY] {
+        assert!(matches!(
+            run(InfinityParams { desc_thresh, ..p }),
+            Err(InfinityInputError::DescThresh(_))
+        ));
+    }
+    for ratio in [f64::NAN, 0.0, -0.8, f64::INFINITY] {
+        assert!(matches!(
+            run(InfinityParams { ratio, ..p }),
+            Err(InfinityInputError::Ratio(_))
+        ));
+    }
+    for min_views in [0, 1] {
+        assert_eq!(
+            run(InfinityParams { min_views, ..p }),
+            Err(InfinityInputError::MinViews(min_views))
+        );
+    }
+    // The widest angle, 180°, takes in every direction.
+    assert_eq!(
+        run(InfinityParams {
+            eps_deg: 180.0,
+            ..p
+        })
+        .unwrap()
+        .len(),
+        1
+    );
+}
+
+/// The search refuses its parameters before it reads anything: the demo has
+/// no `.sift` files behind it, so a read would fail with another error.
+#[test]
+fn find_points_at_infinity_refuses_its_parameters_first() {
+    let recon = SfmrReconstruction::demo(4);
+    let none = Progress::none();
+    let err = recon
+        .find_points_at_infinity(f64::NAN, 200.0, 0.8, 2, None, Some(1.0), &none)
+        .err()
+        .expect("the call is refused");
+    assert!(
+        matches!(err, PointOrBearingError::Discovery(InfinityInputError::EpsDeg(v)) if v.is_nan()),
+        "{err:?}"
+    );
+    let err = recon
+        .find_points_at_infinity(0.5, 200.0, 0.8, 1, None, Some(1.0), &none)
+        .err()
+        .expect("the call is refused");
+    assert!(
+        matches!(
+            err,
+            PointOrBearingError::Discovery(InfinityInputError::MinViews(1))
+        ),
+        "{err:?}"
+    );
+}
+
+/// A cancelled `progress` stops the search before the first `.sift` read.
+#[test]
+fn a_cancelled_search_reads_nothing() {
+    let recon = SfmrReconstruction::demo(4);
+    let flag = std::sync::atomic::AtomicBool::new(true);
+    let progress = Progress::none().cancelled_by(&flag);
+    let err = recon
+        .find_points_at_infinity(0.5, 200.0, 0.8, 2, None, Some(1.0), &progress)
+        .err()
+        .expect("the call is refused");
+    assert!(
+        matches!(
+            err,
+            PointOrBearingError::Reconstruction(ReconstructionError::Cancelled)
+        ),
+        "{err:?}"
+    );
+    // Not cancelled, the same call reaches the first read, which fails.
+    let err = recon
+        .find_points_at_infinity(0.5, 200.0, 0.8, 2, None, Some(1.0), &Progress::none())
+        .err()
+        .expect("the call is refused");
+    assert!(
+        matches!(
+            err,
+            PointOrBearingError::Reconstruction(ReconstructionError::SiftRead { .. })
+        ),
+        "{err:?}"
     );
 }
