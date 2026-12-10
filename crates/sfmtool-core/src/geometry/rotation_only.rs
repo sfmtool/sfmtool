@@ -1066,10 +1066,10 @@ pub fn average_rotations(
 ///   refused.
 ///
 /// The call makes two passes over the observations, an unprojection each in
-/// the first and a projection each in the second, which on a capture of
-/// millions of observations takes seconds. `progress` gets a count of the
+/// the first and a projection each in the second, which on a capture of four
+/// million observations takes over a second. `progress` gets a count of the
 /// observations behind it over both passes, in the unit `observation` with a
-/// total of twice the observation count, and is checked for cancellation,
+/// total of twice the observation count, and is checked for cancellation
 /// every [`FIT_PROGRESS_CHUNK`] observations.
 ///
 /// # Errors

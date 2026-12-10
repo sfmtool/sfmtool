@@ -143,17 +143,17 @@ Every rotation is in the canonical camera frame (the camera looks along `−Z`,
 candidate pair, and reports a count of the pairs tried in the unit `pair`.
 `fit_rotation_only` takes one too: it makes two passes over the observations,
 an unprojection each and then a projection each, about 0.28 µs per
-observation, so a capture of millions of observations takes seconds. It
-reports a count of observations over both passes, in the unit
+observation, so a capture of four million observations takes over a second.
+It reports a count of observations over both passes, in the unit
 `observation` with a total of twice the observation count, and checks for
-cancellation, every 65,536 observations (`FIT_PROGRESS_CHUNK`).
+cancellation every 65,536 observations (`FIT_PROGRESS_CHUNK`).
 `average_rotations` takes one as well: its work is linear in the edges for
 each of at most 20 sweeps, and a chain of 100,000 images over 299,994 noisy
 edges that does not settle runs all 20 in about 1.4 s. It reports the count
 of sweeps run, in the unit `sweep` with the cap of 20 as its total, since it
 stops below the cap once the rotations settle, and checks for cancellation
-before it builds the tree and before each sweep. Measured through the bindings on the test-data ground
-truths with their tracks read as clusters, the fit takes 6.5 ms on
+before it builds the tree and before each sweep. Measured through the
+bindings on the test-data ground truths with their tracks read as clusters, the fit takes 6.5 ms on
 dino_dog_toy's 85 images and 23,432 observations, the edge builder 0.2 s on
 the same, and the averaging of 1,000 images over 2,994 noisy edges 3.7 ms
 (5 sweeps).
