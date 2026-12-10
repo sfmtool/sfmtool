@@ -300,7 +300,8 @@ def test_a_measured_points_readings_follow_its_surface_and_its_bits(
         for q in centre_unseen
         if not seen[offsets[q] + refit_references[q], 12 * 24 + 12]
     ]
-    assert len(still_unseen) >= 3, still_unseen
+    # Five of the six stay unseen; a floor of four catches the loss of two.
+    assert len(still_unseen) >= 4, still_unseen
     for q in centre_unseen:
         assert status[q] == 1
     for q in still_unseen:
