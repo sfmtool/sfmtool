@@ -331,17 +331,18 @@ impl From<PhotographReadError> for EvaluateError {
     }
 }
 
-impl From<LocalizeError> for EvaluateError {
-    fn from(e: LocalizeError) -> Self {
-        match e {
-            LocalizeError::OutOfMemory { bytes } => EvaluateError::OutOfMemory { bytes },
-            LocalizeError::Photograph(e) => EvaluateError::Photograph(e),
-            LocalizeError::Cancelled => EvaluateError::Cancelled,
-            // Every evaluation checks each observation's image against the
-            // views first (`check_observation_views`) and builds the seeds
-            // parallel to the views it localizes.
-            LocalizeError::Input(e) => panic!("an evaluation localizes only checked views: {e}"),
-        }
+/// The localizer's error as an evaluation's. Not a `From` impl, which any
+/// caller could reach with a [`LocalizeError::Input`]: an evaluation builds
+/// input the localizer cannot refuse.
+fn localize_error(e: LocalizeError) -> EvaluateError {
+    match e {
+        LocalizeError::OutOfMemory { bytes } => EvaluateError::OutOfMemory { bytes },
+        LocalizeError::Photograph(e) => EvaluateError::Photograph(e),
+        LocalizeError::Cancelled => EvaluateError::Cancelled,
+        // Every evaluation checks each observation's image against the
+        // views first (`check_observation_views`) and builds the seeds
+        // parallel to the views it localizes.
+        LocalizeError::Input(e) => panic!("an evaluation localizes only checked views: {e}"),
     }
 }
 
@@ -1989,7 +1990,8 @@ fn read_round(
         |k| surfaces[k].as_ref(),
         &params,
         progress,
-    )?;
+    )
+    .map_err(localize_error)?;
 
     for (slot, &image) in localized.views.iter().enumerate() {
         let (Some(&i), Some(&at)) = (of_image.get(&image), at_image.get(&image)) else {

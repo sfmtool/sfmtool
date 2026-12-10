@@ -312,17 +312,18 @@ impl From<Cancelled> for FitError {
     }
 }
 
-impl From<LocalizeError> for FitError {
-    fn from(e: LocalizeError) -> Self {
-        match e {
-            LocalizeError::OutOfMemory { bytes } => FitError::OutOfMemory { bytes },
-            LocalizeError::Photograph(e) => FitError::Photograph(e),
-            LocalizeError::Cancelled => FitError::Cancelled,
-            // Every fit checks each observation's image against the views
-            // first (`check_observation_views`) and builds the seeds parallel
-            // to the views it localizes.
-            LocalizeError::Input(e) => panic!("a fit localizes only checked views: {e}"),
-        }
+/// The localizer's error as a fit's. Not a `From` impl, which any caller
+/// could reach with a [`LocalizeError::Input`]: a fit builds input the
+/// localizer cannot refuse.
+fn localize_error(e: LocalizeError) -> FitError {
+    match e {
+        LocalizeError::OutOfMemory { bytes } => FitError::OutOfMemory { bytes },
+        LocalizeError::Photograph(e) => FitError::Photograph(e),
+        LocalizeError::Cancelled => FitError::Cancelled,
+        // Every fit checks each observation's image against the views
+        // first (`check_observation_views`) and builds the seeds parallel
+        // to the views it localizes.
+        LocalizeError::Input(e) => panic!("a fit localizes only checked views: {e}"),
     }
 }
 
@@ -1352,7 +1353,8 @@ fn fit_round(
             |k| views_surfaces[k].as_ref(),
             &options.localize,
             &phase,
-        )?;
+        )
+        .map_err(localize_error)?;
         progress_note!(phase, "{} views", localized.views.len());
         localized
     };
