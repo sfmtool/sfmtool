@@ -164,10 +164,10 @@ pub struct GrowOptions {
     /// every cluster). 0 admits all.
     pub ba_cluster_cap: usize,
     /// An image needs at least this many observations of valid points to be
-    /// a growth candidate.
+    /// a growth candidate; at least 1.
     pub min_obs: usize,
     /// Defer an image whose inlier fraction falls below `accept_gate ×` the
-    /// median accepted-so-far fraction.
+    /// median accepted-so-far fraction; finite and not negative.
     pub accept_gate: f64,
     /// Seed for the P3P RANSAC; same inputs + seed give identical output.
     pub seed: u64,
@@ -628,8 +628,10 @@ fn build_result(
 /// A [`GrowError`], before anything is computed, when `image_indexes` or
 /// `positions_xy` is not as long as `cluster_indexes`, `quaternions_wxyz` or
 /// `translations` is not as long as `posed_indexes`, `cluster_indexes`
-/// decreases, or `camera` carries a rolling shutter the projection cannot
-/// apply; [`GrowError::Cancelled`] when `progress` was cancelled.
+/// decreases, `camera` carries a rolling shutter the projection cannot
+/// apply, `options.accept_gate` is negative or not finite, or
+/// `options.min_obs` is 0; [`GrowError::Cancelled`] when `progress` was
+/// cancelled.
 #[allow(clippy::too_many_arguments)]
 pub fn grow_reconstruction(
     cluster_indexes: &[u32],
@@ -673,6 +675,14 @@ pub fn grow_reconstruction(
         return Err(GrowError::ClusterIndexesDecrease { index: index + 1 });
     }
     camera.check_rolling_shutter().map_err(GrowError::Camera)?;
+    if !(options.accept_gate.is_finite() && options.accept_gate >= 0.0) {
+        return Err(GrowError::AcceptGate {
+            value: options.accept_gate,
+        });
+    }
+    if options.min_obs == 0 {
+        return Err(GrowError::MinObs);
+    }
     progress.check_cancel()?;
 
     let n_img = image_indexes
@@ -787,7 +797,7 @@ pub fn grow_reconstruction(
 
 /// Why [`grow_reconstruction`] returned no growth: input it refused, or a
 /// cancellation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum GrowError {
     /// An array's length differs from that of `reference`, the array it is
     /// parallel to.
@@ -810,6 +820,14 @@ pub enum GrowError {
     /// The camera carries a rolling shutter the projection cannot apply
     /// (`CameraIntrinsics::check_rolling_shutter`), with the reason.
     Camera(String),
+    /// `accept_gate` is negative or not finite.
+    AcceptGate {
+        /// Its value.
+        value: f64,
+    },
+    /// `min_obs` is 0: an image with no observation of a finite point has
+    /// nothing to be resected against.
+    MinObs,
     /// The caller cancelled the `Progress`.
     Cancelled,
 }
@@ -838,6 +856,11 @@ impl std::fmt::Display for GrowError {
                  than the entry before it"
             ),
             Self::Camera(reason) => write!(f, "camera: {reason}"),
+            Self::AcceptGate { value } => write!(
+                f,
+                "accept_gate is {value}, and must be finite and not negative"
+            ),
+            Self::MinObs => write!(f, "min_obs is 0, and must be at least 1"),
             Self::Cancelled => write!(f, "the growth was cancelled"),
         }
     }

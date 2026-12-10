@@ -155,10 +155,10 @@ pub(crate) fn read_observations(
 ///     ba_cluster_cap: Restrict the adjustments to the best-``cap`` clusters
 ///         by span; 0 admits all (default 0).
 ///     min_obs: An image needs at least this many observations of valid
-///         points to be a growth candidate (default 8).
+///         points to be a growth candidate; at least 1 (default 8).
 ///     accept_gate: Defer an image whose inlier fraction falls below
-///         ``accept_gate ×`` the median accepted-so-far fraction
-///         (default 0.35).
+///         ``accept_gate ×`` the median accepted-so-far fraction; finite and
+///         not negative (default 0.35).
 ///     seed: RANSAC seed; same inputs + seed give identical output
 ///         (default 0).
 ///     free_points_cross: Let each adjustment's storage decision store a
@@ -186,8 +186,9 @@ pub(crate) fn read_observations(
 ///
 /// Raises:
 ///     ValueError: When the arrays' shapes or lengths do not fit,
-///         ``cluster_indexes`` decreases, or the camera carries a rolling
-///         shutter the projection cannot apply.
+///         ``cluster_indexes`` decreases, the camera carries a rolling
+///         shutter the projection cannot apply, ``accept_gate`` is negative
+///         or not finite, or ``min_obs`` is 0.
 ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
 ///     or ``progress``'s ``on_event`` raised while the call ran, which
 ///     stops it.

@@ -56,8 +56,8 @@ index list), and options:
   the cap produces is maintained whether or not the cap binds — at
   `cap = 0` it simply starts all-true — because the force-accept path
   below edits it.
-- `min_obs` (default 8), `accept_gate` (default 0.35), `seed` for the
-  RANSAC.
+- `min_obs` (default 8, at least 1), `accept_gate` (default 0.35, finite
+  and not negative), `seed` for the RANSAC.
 - `free_points` (default `FreePointPolicy::CROSS`): whether the adjustments'
   storage decision may store a point as a direction, and a direction as a
   position again ([bundle-adjustment.md](bundle-adjustment.md) § "Free points:
@@ -67,8 +67,13 @@ index list), and options:
 `grow_reconstruction` returns a `GrowError` before it computes anything
 when `image_indexes` or `positions_xy` is not as long as `cluster_indexes`,
 `quaternions_wxyz` or `translations` is not as long as `posed_indexes`,
-`cluster_indexes` decreases, or the camera carries a rolling shutter the
-projection cannot apply. The binding raises each as `ValueError`.
+`cluster_indexes` decreases, the camera carries a rolling shutter the
+projection cannot apply (`Length`, `ClusterIndexesDecrease`, `Camera`),
+`accept_gate` is negative or not finite (`AcceptGate`, worded as
+`resect_images_most_correspondences_first`'s error of that name), or
+`min_obs` is 0 (`MinObs`): a floor of 0 would let an image with no
+observation of a finite point be resected or force-accepted. The binding
+raises each as `ValueError`.
 
 Having checked its arrays once, it registers images through
 `resect_checked_most_correspondences_first` in
@@ -251,6 +256,10 @@ following the geometry submodule's conventions.
   same bits with and without a `Progress`, and returns `GrowError::Cancelled`
   for a `Progress` cancelled before the call, at a growth adjustment or at
   the finishing adjustment.
+- An `accept_gate` that is NaN, infinite or negative, and a `min_obs` of 0,
+  are refused with `AcceptGate` and `MinObs` before anything is computed,
+  and the bounds themselves (a gate of 0, a floor of 1) are accepted; the
+  binding raises `ValueError` for each refusal.
 - Synthetic orbit (known poses, known focal): a small seed grows to full
   registration; camera errors under similarity alignment within tight
   bounds; released focal near truth.

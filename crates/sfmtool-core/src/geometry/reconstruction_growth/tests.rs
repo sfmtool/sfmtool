@@ -1465,3 +1465,54 @@ fn a_cancelled_growth_returns_cancelled() {
         assert_eq!(later.load(Ordering::Relaxed), 0, "{stop_at}");
     }
 }
+
+/// Options with no meaning are refused before anything is computed: an
+/// acceptance gate that is negative or not finite, and a floor of 0, under
+/// which an image with no correspondence could be resected.
+#[test]
+fn options_without_a_meaning_are_refused() {
+    let mut rng = Lcg(11);
+    let scene = orbit_scene(6, 40, 0.2, 0.4, &mut rng);
+    let cam = test_cam(F0);
+    let (q, t, idx) = scene.seed(2);
+    let run = |opts: &GrowOptions| {
+        grow_reconstruction(
+            &scene.cluster,
+            &scene.image,
+            &scene.pos,
+            &cam,
+            &q,
+            &t,
+            &idx,
+            opts,
+            &Progress::none(),
+        )
+    };
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1] {
+        let err = run(&GrowOptions {
+            accept_gate: value,
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, GrowError::AcceptGate { value: v } if v.to_bits() == value.to_bits()),
+            "{value}: {err:?}"
+        );
+        assert!(err.to_string().starts_with("accept_gate is "), "{err}");
+    }
+    assert_eq!(
+        run(&GrowOptions {
+            min_obs: 0,
+            ..Default::default()
+        })
+        .unwrap_err(),
+        GrowError::MinObs
+    );
+    // The bounds themselves are accepted.
+    assert!(run(&GrowOptions {
+        accept_gate: 0.0,
+        min_obs: 1,
+        ..Default::default()
+    })
+    .is_ok());
+}
