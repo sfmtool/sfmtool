@@ -71,6 +71,7 @@ pub struct AveragedRotations {
 pub fn average_rotations(
     edges: &[RotationEdge],
     weights: Option<&[f64]>, // one per edge, finite and positive
+    progress: &Progress,
 ) -> Result<AveragedRotations, RotationOnlyError>;
 
 pub struct RotationOnlyFit {
@@ -100,7 +101,7 @@ let found = homography_rotation_edges(
     &clusters, &images, &positions, width, height, f0,
     &HomographyRotationEdgesOptions::default(), &progress,
 )?;
-let averaged = average_rotations(&found.edges, None)?;
+let averaged = average_rotations(&found.edges, None, &progress)?;
 let fit = fit_rotation_only(
     &[camera], &vec![0; image_count],
     &averaged.image_indexes, &averaged.rotations,
@@ -146,8 +147,12 @@ observation, so a capture of millions of observations takes seconds. It
 reports a count of observations over both passes, in the unit
 `observation` with a total of twice the observation count, and checks for
 cancellation, every 65,536 observations (`FIT_PROGRESS_CHUNK`).
-`average_rotations` takes none; its work is linear in the edges for each of
-at most 20 sweeps. Measured through the bindings on the test-data ground
+`average_rotations` takes one as well: its work is linear in the edges for
+each of at most 20 sweeps, and a chain of 100,000 images over 299,994 noisy
+edges that does not settle runs all 20 in about 1.4 s. It reports the count
+of sweeps run, in the unit `sweep` with the cap of 20 as its total, since it
+stops below the cap once the rotations settle, and checks for cancellation
+before it builds the tree and before each sweep. Measured through the bindings on the test-data ground
 truths with their tracks read as clusters, the fit takes 6.5 ms on
 dino_dog_toy's 85 images and 23,432 observations, the edge builder 0.2 s on
 the same, and the averaging of 1,000 images over 2,994 noisy edges 3.7 ms
@@ -163,7 +168,8 @@ these calls it is:
 
 ```python
 edges = ray_rotation_edges(...)        # its own: (inliers, a, b, R_ab) per pair
-avg = average_rotations(pairs, rotations, weights=inlier_counts)
+avg = average_rotations(pairs, rotations, weights=inlier_counts,
+                        progress=progress)
 fit = fit_rotation_only([cam], np.zeros(n_img, np.uint32),
                         avg["image_indexes"], avg["rotations"],
                         obs_c, obs_i, obs_uv, 2.0, progress=progress)
@@ -196,7 +202,7 @@ finite, or `RᵀR` off the identity or the determinant not positive, to within
 `1e-6`), an edge joining an image to itself, edge weights that are not one finite
 positive value per edge, a posed image listed twice, a
 camera with a rolling shutter the projection cannot apply, and a cancelled
-`Progress` given to the edge builder or the fit. An image index the edge builder sizes a table by is refused at
+`Progress` given to any of the three. An image index the edge builder sizes a table by is refused at
 `MAX_ROTATION_IMAGES` (2²⁷), and a cluster index the fit sizes its bearings
 by at `MAX_ROTATION_ONLY_CLUSTERS` (2²⁷); a table that cannot be allocated is
 `OutOfMemory`. `average_rotations` sizes its tables by the images its edges
@@ -212,7 +218,7 @@ homography_rotation_edges(cluster_indexes, image_indexes, positions_xy,
         "offsets" (E + 1,) int64, "cluster_indexes" (M,) uint32,
         "positions_a" (M, 2), "positions_b" (M, 2), "far_field" (M,) bool}
 
-average_rotations(image_pairs, rotations, *, weights=None)
+average_rotations(image_pairs, rotations, *, weights=None, progress=None)
     -> {"image_indexes" (N,) uint32, "rotations" (N, 3, 3),
         "root" int | None, "sweeps" int}
 
@@ -378,8 +384,9 @@ per-image cluster lists it built, which the translation growth reads.
 checks, on a synthetic capture of a near and a far cloud: that each edge's
 rotation is within 0.3° of the true relative rotation and its far field is
 the far cloud; that the edges are deterministic and the progress counts every
-candidate; that a cancelled `Progress` stops the builder and the fit, and an uncancelled
-one counts every observation of the fit's two passes; that averaging the
+candidate; that a cancelled `Progress` stops each of the three calls, an uncancelled one
+counts every observation of the fit's two passes, and the averaging counts
+the sweeps it ran; that averaging the
 edges gives every image's rotation to within 0.5°; that averaging clearly
 beats tree propagation on a long noisy chain with skip edges; that the
 largest component comes back in the caller's own sparse image indexes,

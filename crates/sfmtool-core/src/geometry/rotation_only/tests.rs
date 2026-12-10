@@ -189,7 +189,7 @@ fn homography_edges_refuse_bad_input() {
 fn averaged_homography_edges_recover_rotations() {
     let scene = scene();
     let edges = edges_of(&scene);
-    let avg = average_rotations(&edges.edges, None).unwrap();
+    let avg = average_rotations(&edges.edges, None, &Progress::none()).unwrap();
     assert_eq!(avg.image_indexes, (0..10).collect::<Vec<u32>>());
     assert!(avg.sweeps >= 1 && avg.sweeps <= MAX_AVERAGING_SWEEPS);
     let gt: Vec<Matrix3<f64>> = scene.poses.iter().map(|p| p.r).collect();
@@ -231,7 +231,7 @@ fn averaging_beats_tree_only_on_noisy_chain() {
     let tree_errs = aligned_rotation_errors(&gt, &tree_rots);
     let tree_max = tree_errs.iter().cloned().fold(0.0, f64::max);
 
-    let avg = average_rotations(&edges, None).unwrap();
+    let avg = average_rotations(&edges, None, &Progress::none()).unwrap();
     assert_eq!(avg.image_indexes.len(), n);
     let avg_errs = aligned_rotation_errors(&gt, &avg.rotations);
     let avg_max = avg_errs.iter().cloned().fold(0.0, f64::max);
@@ -266,7 +266,7 @@ fn average_rotations_keeps_the_largest_component_in_its_own_indexes() {
         edge(big[3], big[2]),
         edge(big[0], big[1]),
     ];
-    let avg = average_rotations(&edges, None).unwrap();
+    let avg = average_rotations(&edges, None, &Progress::none()).unwrap();
     let mut want = big.to_vec();
     want.sort_unstable();
     assert_eq!(avg.image_indexes, want);
@@ -289,22 +289,22 @@ fn average_rotations_refuses_bad_edges_and_accepts_none() {
         rotation,
     };
     assert_eq!(
-        average_rotations(&[edge(0, 1, r), edge(2, 2, r)], None),
+        average_rotations(&[edge(0, 1, r), edge(2, 2, r)], None, &Progress::none()),
         Err(RotationOnlyError::SelfEdge { edge: 1 })
     );
     assert_eq!(
-        average_rotations(&[edge(0, 1, r * 1.01)], None),
+        average_rotations(&[edge(0, 1, r * 1.01)], None, &Progress::none()),
         Err(RotationOnlyError::NotARotation {
             array: "edges",
             index: 0
         })
     );
     // A reflection is orthonormal but not a rotation.
-    assert!(average_rotations(&[edge(0, 1, -r)], None).is_err());
+    assert!(average_rotations(&[edge(0, 1, -r)], None, &Progress::none()).is_err());
     let mut nan = r;
     nan[(0, 0)] = f64::NAN;
-    assert!(average_rotations(&[edge(0, 1, nan)], None).is_err());
-    let empty = average_rotations(&[], None).unwrap();
+    assert!(average_rotations(&[edge(0, 1, nan)], None, &Progress::none()).is_err());
+    let empty = average_rotations(&[], None, &Progress::none()).unwrap();
     assert!(empty.image_indexes.is_empty() && empty.rotations.is_empty());
     assert_eq!((empty.root, empty.sweeps), (None, 0));
 }
@@ -376,7 +376,7 @@ fn the_unweighted_tree_is_breadth_first() {
 fn weights_scale_the_chordal_mean() {
     let (gt, edges, weights) = weighted_graph();
     let err2 = |w: Option<&[f64]>| {
-        let avg = average_rotations(&edges, w).unwrap();
+        let avg = average_rotations(&edges, w, &Progress::none()).unwrap();
         assert_eq!(avg.image_indexes, vec![0, 1, 2, 3]);
         aligned_rotation_errors(&gt, &avg.rotations)[2]
     };
@@ -394,9 +394,9 @@ fn weights_scale_the_chordal_mean() {
 fn equal_weights_match_no_weights() {
     let scene = scene();
     let edges = edges_of(&scene);
-    let plain = average_rotations(&edges.edges, None).unwrap();
+    let plain = average_rotations(&edges.edges, None, &Progress::none()).unwrap();
     let sevens = vec![7.0; edges.edges.len()];
-    let equal = average_rotations(&edges.edges, Some(&sevens)).unwrap();
+    let equal = average_rotations(&edges.edges, Some(&sevens), &Progress::none()).unwrap();
     assert_eq!(plain.image_indexes, equal.image_indexes);
     assert_eq!(plain.root, equal.root);
     assert_eq!(plain.sweeps, equal.sweeps);
@@ -410,7 +410,7 @@ fn equal_weights_match_no_weights() {
 fn average_rotations_refuses_bad_weights() {
     let (_, edges, _) = weighted_graph();
     assert!(matches!(
-        average_rotations(&edges, Some(&[1.0; 3])),
+        average_rotations(&edges, Some(&[1.0; 3]), &Progress::none()),
         Err(RotationOnlyError::Length {
             array: "weights",
             len: 3,
@@ -420,7 +420,7 @@ fn average_rotations_refuses_bad_weights() {
     ));
     for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
-            average_rotations(&edges, Some(&[1.0, 1.0, bad, 1.0])),
+            average_rotations(&edges, Some(&[1.0, 1.0, bad, 1.0]), &Progress::none()),
             Err(RotationOnlyError::Weight { index: 2, .. })
         ));
     }
@@ -742,4 +742,31 @@ fn rotation_only_fit_reports_progress_and_stops_when_cancelled() {
         counts.into_inner().unwrap().last(),
         Some(&(total, Some(total)))
     );
+}
+
+/// A cancelled `Progress` stops the averaging; one that is not counts the
+/// sweeps run, ending at the count the result reports.
+#[test]
+fn average_rotations_reports_sweeps_and_stops_when_cancelled() {
+    let (_, edges, weights) = weighted_graph();
+    let flag = AtomicBool::new(true);
+    assert_eq!(
+        average_rotations(
+            &edges,
+            Some(&weights),
+            &Progress::none().cancelled_by(&flag)
+        ),
+        Err(RotationOnlyError::Cancelled)
+    );
+    let counts = std::sync::Mutex::new(Vec::new());
+    let sink = |event: crate::progress::Event<'_>| {
+        if let crate::progress::Event::Count { done, total, .. } = event {
+            counts.lock().unwrap().push((done, total));
+        }
+    };
+    let avg = average_rotations(&edges, Some(&weights), &Progress::to(&sink)).unwrap();
+    let counts = counts.into_inner().unwrap();
+    let total = Some(MAX_AVERAGING_SWEEPS as u64);
+    assert_eq!(counts.first(), Some(&(0, total)));
+    assert_eq!(counts.last(), Some(&(avg.sweeps as u64, total)));
 }

@@ -206,6 +206,10 @@ pub fn homography_rotation_edges<'py>(
 ///         as the inlier count of its fit; each finite and positive. The tree
 ///         prefers the heaviest edges and each edge's term in the chordal mean
 ///         is scaled by its weight. None gives every edge the weight 1.
+///     progress: A ``sfmtool.progress.Progress`` that receives the count of
+///         sweeps run, in the unit ``sweep`` with the sweep cap of 20 as its
+///         total. Cancelling it stops the call before the next sweep. The GIL
+///         is released while it runs.
 ///
 /// Returns:
 ///     A dict ``{"image_indexes" (n,) uint32 ascending, "rotations" (n, 3, 3)
@@ -218,14 +222,18 @@ pub fn homography_rotation_edges<'py>(
 ///         length, an edge joins an image to itself, a rotation is not finite or
 ///         not orthonormal with determinant +1 to within 1e-6, or ``weights``
 ///         is not one finite positive value per edge.
+///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+///     or ``progress``'s ``on_event`` raised while the call ran.
+///     InterruptedError: When ``progress`` was cancelled.
 #[allow(rustdoc::invalid_rust_codeblocks)]
 #[pyfunction]
-#[pyo3(signature = (image_pairs, rotations, *, weights=None))]
+#[pyo3(signature = (image_pairs, rotations, *, weights=None, progress=None))]
 pub fn average_rotations<'py>(
     py: Python<'py>,
     image_pairs: PyReadonlyArray2<'py, u32>,
     rotations: PyReadonlyArray3<'py, f64>,
     weights: Option<PyReadonlyArray1<'py, f64>>,
+    progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let pairs = read_pairs(&image_pairs, "image_pairs")?;
     let matrices = read_matrices(&rotations, "rotations")?;
@@ -246,9 +254,10 @@ pub fn average_rotations<'py>(
         })
         .collect();
     let weights = weights.as_ref().map(|w| to_contiguous!(w).into_owned());
-    let out = py
-        .detach(|| core_average(&edges, weights.as_deref()))
-        .map_err(rotation_only_err)?;
+    let out = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_average(&edges, weights.as_deref(), progress)
+    })?
+    .map_err(rotation_only_err)?;
     let d = PyDict::new(py);
     d.set_item("image_indexes", PyArray1::from_vec(py, out.image_indexes))?;
     d.set_item("rotations", matrices_to_py(py, &out.rotations)?)?;

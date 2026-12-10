@@ -371,7 +371,7 @@ pub fn rotation_init(
     // Stage 2: global rotations over the largest connected component.
     let unit_weights = vec![1.0; edges.edges.len()];
     let (comp, rot, _root, _sweeps) =
-        average_rotations_by_image(&edges.edges, &unit_weights, n_img);
+        average_rotations_by_image(&edges.edges, &unit_weights, n_img, &Progress::none()).ok()?;
     if comp.len() < min_images.max(2) {
         return None;
     }

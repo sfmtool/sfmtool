@@ -868,11 +868,15 @@ fn average_sweeps(
     nbrs: &[Vec<(usize, usize)>],
     comp: &[usize],
     rot: &mut [Option<Matrix3<f64>>],
-) -> usize {
+    progress: &Progress,
+) -> Result<usize, Cancelled> {
     let get = |rot: &[Option<Matrix3<f64>>], i: u32| {
         rot[i as usize].expect("every image of the component was propagated")
     };
+    let total = Some(MAX_AVERAGING_SWEEPS as u64);
     for sweep in 0..MAX_AVERAGING_SWEEPS {
+        progress.check_cancel()?;
+        progress.count(sweep as u64, total, "sweep");
         let mut max_update = 0.0f64;
         for &j in comp {
             let mut sum = Matrix3::<f64>::zeros();
@@ -892,10 +896,12 @@ fn average_sweeps(
             }
         }
         if max_update < AVG_TOL_RAD {
-            return sweep + 1;
+            progress.count(sweep as u64 + 1, total, "sweep");
+            return Ok(sweep + 1);
         }
     }
-    MAX_AVERAGING_SWEEPS
+    progress.count(MAX_AVERAGING_SWEEPS as u64, total, "sweep");
+    Ok(MAX_AVERAGING_SWEEPS)
 }
 
 /// What [`average_rotations_by_image`] returns: the component, the rotations
@@ -910,15 +916,17 @@ pub(crate) fn average_rotations_by_image(
     edges: &[RotationEdge],
     weights: &[f64],
     n_img: usize,
-) -> AveragedByImage {
+    progress: &Progress,
+) -> Result<AveragedByImage, Cancelled> {
+    progress.check_cancel()?;
     let nbrs = neighbor_lists(edges, n_img);
     let comp = largest_component(&nbrs);
     if comp.is_empty() {
-        return (comp, vec![None; n_img], None, 0);
+        return Ok((comp, vec![None; n_img], None, 0));
     }
     let (root, mut rot) = propagate_tree(edges, weights, &nbrs, &comp);
-    let sweeps = average_sweeps(edges, weights, &nbrs, &comp, &mut rot);
-    (comp, rot, Some(root), sweeps)
+    let sweeps = average_sweeps(edges, weights, &nbrs, &comp, &mut rot, progress)?;
+    Ok((comp, rot, Some(root), sweeps))
 }
 
 /// World-to-camera rotations from relative rotations between image pairs,
@@ -945,19 +953,27 @@ pub(crate) fn average_rotations_by_image(
 /// edge pulls its images harder than a weak one. Among equal weights the tree
 /// takes edges in breadth-first order. `None` gives every edge the weight 1,
 /// and is the breadth-first tree from the image with the most edges and the
-/// plain chordal mean. The work is linear in the edges for each of at
-/// most [`MAX_AVERAGING_SWEEPS`] sweeps, so the call takes no `Progress`.
+/// plain chordal mean.
+///
+/// The work is linear in the edges for each of at most
+/// [`MAX_AVERAGING_SWEEPS`] sweeps; a long chain of 100,000 images that does
+/// not converge runs all of them in over a second. `progress` gets the count
+/// of sweeps run, in the unit `sweep` with the sweep cap as its total (the
+/// call stops below it once the rotations settle), and is checked for
+/// cancellation before the tree is built and before each sweep.
 ///
 /// # Errors
 ///
 /// [`RotationOnlyError::SelfEdge`] for an edge whose two images are the same,
 /// [`RotationOnlyError::NotARotation`] for an edge rotation that is not
-/// finite or not orthonormal with determinant +1 to within 1e-6, and
+/// finite or not orthonormal with determinant +1 to within 1e-6,
 /// [`RotationOnlyError::Length`] or [`RotationOnlyError::Weight`] for weights
-/// not one per edge or not finite and positive.
+/// not one per edge or not finite and positive, and
+/// [`RotationOnlyError::Cancelled`] when `progress` is cancelled.
 pub fn average_rotations(
     edges: &[RotationEdge],
     weights: Option<&[f64]>,
+    progress: &Progress,
 ) -> Result<AveragedRotations, RotationOnlyError> {
     if let Some(w) = weights {
         check_length("weights", w.len(), "edges", edges.len())?;
@@ -1008,7 +1024,8 @@ pub fn average_rotations(
             &ones[..]
         }
     };
-    let (comp, rot, root, sweeps) = average_rotations_by_image(&dense, weights, images.len());
+    let (comp, rot, root, sweeps) =
+        average_rotations_by_image(&dense, weights, images.len(), progress)?;
     let rotations = comp
         .iter()
         .map(|&i| rot[i].expect("every image of the component was propagated"))

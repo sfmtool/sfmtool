@@ -271,3 +271,18 @@ def test_fit_reports_progress_and_can_be_cancelled(scene):
     cancelled.cancel()
     with pytest.raises(InterruptedError):
         fit_rotation_only(*args, progress=cancelled)
+
+
+def test_average_reports_sweeps_and_can_be_cancelled():
+    from sfmtool.progress import Progress
+
+    _, pairs, rots, weights = _weighted_graph()
+    events = []
+    average_rotations(
+        pairs, rots, weights=weights, progress=Progress(on_event=events.append)
+    )
+    assert events
+    cancelled = Progress()
+    cancelled.cancel()
+    with pytest.raises(InterruptedError):
+        average_rotations(pairs, rots, progress=cancelled)
