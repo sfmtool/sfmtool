@@ -54,8 +54,9 @@ pub use pose_verification::{
 pub use reconstruction_growth::{
     bundle_adjust_point_subset, bundle_adjust_point_subset_at_focals,
     count_observations_of_finite_points, gather_image_correspondences, grow_reconstruction,
-    pose_inlier_fraction, triangulate_unplaced_points, GrowError, GrowOptions, GrowthStepError,
-    ImageCorrespondences, PointSubsetAdjustment, PointSubsetAdjustmentAtFocal,
+    pose_inlier_fraction, resect_images_most_correspondences_first, triangulate_unplaced_points,
+    GrowError, GrowOptions, GrowthStepError, ImageCorrespondences, MostCorrespondencesFirstOptions,
+    MostCorrespondencesFirstResection, PointSubsetAdjustment, PointSubsetAdjustmentAtFocal,
     PointSubsetAdjustmentAtFocalsError, PointSubsetAdjustmentError, PointSubsetAdjustmentOptions,
     ReconstructionGrowth, MAX_ADJUSTED_POINTS, MAX_ADJUSTED_POINTS_ACROSS_CAMERAS,
     MAX_COUNTED_IMAGES,

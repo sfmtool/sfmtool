@@ -36,6 +36,13 @@ pub enum GrowthStepError {
     Camera(String),
     ImageCountTooLarge { image_count: usize },
     OutOfMemory { image_count: usize },
+    // Returned only by `resect_images_most_correspondences_first`
+    // (most-correspondences-first-resection.md), which shares this error.
+    CovisibilityImageCount { covisibility_images: usize, image_count: usize },
+    NonFinitePose { image: usize },
+    AcceptGate { value: f64 },
+    AcceptedInlierFraction { index: usize, value: f64 },
+    Cancelled,
 }
 
 /// The most images `count_observations_of_finite_points` counts.

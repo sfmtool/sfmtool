@@ -96,6 +96,11 @@ pub struct PyClusterCovisibility {
 }
 
 impl PyClusterCovisibility {
+    /// The count matrix, for a binding that takes one.
+    pub(crate) fn inner(&self) -> &CoreClusterCovisibility {
+        &self.inner
+    }
+
     /// The sparse displacement neighborhood, or a ValueError when the matrix
     /// was constructed without positions.
     fn neighborhood(&self) -> PyResult<&DisplacementNeighborhood> {

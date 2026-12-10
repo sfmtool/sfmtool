@@ -322,6 +322,15 @@ def test_grow_shape_validation():
         grow_reconstruction(bad_cluster, sc["image"], sc["pos"], cam, q, t, idx)
 
 
+def test_grow_refuses_options_without_a_meaning():
+    sc = _orbit_scene(3)
+    for gate in (float("nan"), float("inf"), -0.1):
+        with pytest.raises(ValueError, match="accept_gate is"):
+            _grow(sc, accept_gate=gate)
+    with pytest.raises(ValueError, match="min_obs is 0"):
+        _grow(sc, min_obs=0)
+
+
 def test_grow_reports_through_a_progress_and_gives_the_same_result():
     sc = _orbit_scene(3)
     plain = _grow(sc)
