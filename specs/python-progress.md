@@ -29,6 +29,8 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `sfmtool.reconstruction.select_point_subset_of_tracks`,
 `sfmtool.geometry.grow_reconstruction`
 ([core/geometry/grow-reconstruction.md](core/geometry/grow-reconstruction.md)),
+`resect_images_most_correspondences_first`
+([core/geometry/most-correspondences-first-resection.md](core/geometry/most-correspondences-first-resection.md)),
 `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals`
 ([core/geometry/point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
 `NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal`,

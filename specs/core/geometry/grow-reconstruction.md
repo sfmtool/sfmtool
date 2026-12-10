@@ -18,8 +18,9 @@ The loop is `grow_reconstruction`, in
 [reconstruction_growth.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs),
 bound in `sfmtool.geometry` by
 [reconstruction_growth.rs](../../../crates/sfmtool-py/src/geometry/reconstruction_growth.rs).
-It is a growth loop built from the growth steps
-([growth-steps.md](growth-steps.md)) and the adjustment step
+It is a growth loop built from the resection most correspondences first
+([most-correspondences-first-resection.md](most-correspondences-first-resection.md)),
+the growth steps ([growth-steps.md](growth-steps.md)) and the adjustment step
 ([point-subset-adjustment.md](point-subset-adjustment.md)), with its own policy
 for the choices the steps leave open:
 which image to resect next (the one with the largest count), what to do with
@@ -69,7 +70,11 @@ when `image_indexes` or `positions_xy` is not as long as `cluster_indexes`,
 `cluster_indexes` decreases, or the camera carries a rolling shutter the
 projection cannot apply. The binding raises each as `ValueError`.
 
-Having checked its arrays once, it runs the growth steps' loops through
+Having checked its arrays once, it registers images through
+`resect_checked_most_correspondences_first` in
+[most_correspondences_first.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/most_correspondences_first.rs),
+the function behind `resect_images_most_correspondences_first` that checks
+nothing, and runs the growth steps' loops through
 crate-private functions that check nothing: `count_finite_point_observations`,
 `gather_rows`, `inlier_fraction_within` and `fill_unplaced_points` in
 [steps.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/steps.rs),
@@ -79,10 +84,11 @@ the loops behind `count_observations_of_finite_points`,
 [reconstruction_growth.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs),
 the ladder behind `resect_pose` ([absolute-pose.md](absolute-pose.md) §
 "Resect a pose"), which takes the observations' bearings from its caller. At
-its start it lists each image's observation rows and converts every
-observation's pixel to a bearing, and it gathers and resects through those
-rather than scanning the arrays and converting the pixels again for each
-candidate.
+its start it lists each image's observation rows, which every registration
+gathers through rather than scanning the arrays for each candidate, and
+converts every observation's pixel to a bearing for its force-accepts; a
+registration converts the pixels of the correspondences it gathers, which
+gives the same bearings.
 
 Its last argument is a `&Progress`
 ([python-progress.md](../../python-progress.md)). It reports a `Register
@@ -100,17 +106,32 @@ adjustment under way stops between its iterations. The binding raises that as
 
 ## Next-best-view growth
 
-Repeatedly pose the un-posed image with the most observations of finite
+Growth registers images by `resect_images_most_correspondences_first`
+([most-correspondences-first-resection.md](most-correspondences-first-resection.md)):
+it repeatedly poses the un-posed image with the most observations of finite
 points (`count_observations_of_finite_points` over the un-posed images that
 are not deferred) — at least `min_obs` of them, the same floor the batch
 primitive applies — by the same estimate-then-refine ladder as batch
 resection ([batch-resection.md](batch-resection.md); `resect_pose`'s, on
-the image's gathered correspondences)
-with one coupling addition: an image whose inlier fraction falls below
-`accept_gate ×` the median accepted-so-far fraction is deferred rather
-than rejected. That bar is a median over the growth images accepted so
-far, which leaves the first resection after the seed ungated: there are
-no accepted samples to take a median of yet.
+the image's gathered correspondences, with every image at `seed` and the
+poses of up to three covisible posed neighbours as the fallback's initial
+poses), gating it at `accept_gate ×` the median accepted-so-far fraction.
+That bar is a median over the growth images accepted so far, which growth
+passes to each call as its accepted fractions and extends with the call's,
+so the first resection after the seed is ungated: there are no accepted
+samples to take a median of yet. An image the call rejects, whose resection
+gave no pose or fell under the bar, growth defers rather than rejects: it is
+left out of the candidates of the calls that follow until an adjustment
+re-arms it.
+
+Each call is given a limit of the acceptances left before the next growth
+adjustment is due, `ba_every − since_ba` with `ba_every =
+clamp(n_img / 10, 3, 8)`. A call that reaches its limit is followed by that
+adjustment and another call. A call that stops because no candidate clears
+`min_obs` ends growth when every un-posed image, deferred or not, has no
+observation of a finite point, and otherwise passes to the retry and the
+force-accept below. The cancellation check before each candidate is the
+call's.
 
 When every candidate is deferred, one adjustment + retriangulation pass
 re-arms them; if growth still stalls, the strongest deferred candidate is
@@ -128,7 +149,8 @@ verification adjustment leaves nothing behind — and the image stays
 un-posed for good.
 
 After each accepted image, clusters that now have two or more posed views
-are triangulated in (`triangulate_unplaced_points`). The inlier fraction a
+are triangulated in (`triangulate_unplaced_points`, inside the call). The
+inlier fraction a
 force-accepted image is judged by is `pose_inlier_fraction` at 3 px over its
 correspondences gathered after the adjustment.
 

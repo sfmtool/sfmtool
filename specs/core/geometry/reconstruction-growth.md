@@ -51,8 +51,9 @@ every piece reads that form:
 | The growth steps | Four functions of the observation arrays and the points: `count_observations_of_finite_points` ranks the images a loop could resect next, `gather_image_correspondences` gathers one image's 2D-3D correspondences, `pose_inlier_fraction` scores a pose against them, and `triangulate_unplaced_points` places the unplaced points that two or more posed images see. | [growth-steps.md](growth-steps.md) |
 | The adjustment step | `bundle_adjust_point_subset`: choose a bundle adjustment's observations as a point subset, adjust poses, points and any released camera parameters over them, and score the result against a denominator that stays the same between adjustments. | [point-subset-adjustment.md](point-subset-adjustment.md) |
 | The adjustment step at several focals | `bundle_adjust_point_subset_at_focals`: from poses solved under a reference camera, run the adjustment step from the same poses at each of several focal lengths, which is how a caller scans for the focal. | [point-subset-adjustment.md](point-subset-adjustment.md) § "The adjustment step at several focals" |
+| Resection most correspondences first | `resect_images_most_correspondences_first`: the registration between two adjustments, built from the steps and `resect_pose`'s ladder. It resects the candidate with the most correspondences, gates it against the median of the accepted inlier fractions, triangulates the points it places, and repeats up to a limit or until no candidate clears a floor, returning the images it posed and those it set aside. | [most-correspondences-first-resection.md](most-correspondences-first-resection.md) |
 | Batch resection | `resect_images_batch`: pose-only resection of many images against fixed points, each image independent, in parallel. | [batch-resection.md](batch-resection.md) |
-| `grow_reconstruction` | A complete growth loop built from the steps and the adjustment step, with its own policy for order, gates, adjustment windows and finishing. | [grow-reconstruction.md](grow-reconstruction.md) |
+| `grow_reconstruction` | A complete growth loop built from the resection most correspondences first and the adjustment step, with its own policy for order, gates, adjustment windows and finishing. | [grow-reconstruction.md](grow-reconstruction.md) |
 
 The other call a loop makes is `resect_pose`
 ([absolute-pose.md](absolute-pose.md) § "Resect a pose"), which fits one
@@ -118,10 +119,21 @@ the adjustment returns every point outside its observations unplaced, so
 `triangulate_unplaced_points` follows it; and the adjustment changes which
 points are placed, so a pose is scored on correspondences gathered after it.
 
+The first half of that round, repeated, is one call:
+`resect_images_most_correspondences_first` counts, chooses, gathers, resects,
+gates and triangulates until it has resected a given number of images or no
+candidate clears its floor
+([most-correspondences-first-resection.md](most-correspondences-first-resection.md)).
+A loop that resects in that order calls it between its adjustments, passing
+the inlier fractions it has accepted and deciding what to do with the images
+it sets aside.
+
 ## `grow_reconstruction`: one such loop
 
 `grow_reconstruction` is a loop of this shape with its own policy for the
-choices the steps leave open: it resects the image with the largest count,
+choices the steps leave open: it registers images through
+`resect_images_most_correspondences_first`, the images between two adjustments
+at a time, so the image with the largest count goes first; it
 defers an image whose resection is weak and later tries it under a
 verification adjustment that it undoes if the image fails, runs its
 adjustments over every posed camera or, with a window set, over a frontier
@@ -134,9 +146,10 @@ points it does not change ([batch-resection.md](batch-resection.md)).
 Neither calls the four public growth steps or `resect_pose`: both run the
 loops of those they use, and `resect_pose`'s ladder, through crate-private
 functions that skip the checks
-([grow-reconstruction.md](grow-reconstruction.md) § "Inputs").
-`grow_reconstruction` does call the public adjustment step for each of its
-adjustments.
+([grow-reconstruction.md](grow-reconstruction.md) § "Inputs"), and
+`grow_reconstruction` calls the resection most correspondences first the same
+way, through the unchecked function beside the public one. It does call the
+public adjustment step for each of its adjustments.
 
 ## What stays the caller's policy
 
@@ -152,21 +165,23 @@ is one set of those choices.
 
 ## Where the code is
 
-The steps, the adjustment step, its form at several focals and
-`grow_reconstruction` live in
+The steps, the adjustment step, its form at several focals, the resection
+most correspondences first and `grow_reconstruction` live in
 [reconstruction_growth.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs)
 and the
 [steps.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/steps.rs),
-[point_subset_adjustment.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/point_subset_adjustment.rs)
-and
+[point_subset_adjustment.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/point_subset_adjustment.rs),
 [point_subset_adjustment_at_focals.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/point_subset_adjustment_at_focals.rs)
+and
+[most_correspondences_first.rs](../../../crates/sfmtool-core/src/geometry/reconstruction_growth/most_correspondences_first.rs)
 under it, and `resect_images_batch` in
 [batch_resection.rs](../../../crates/sfmtool-core/src/geometry/batch_resection.rs),
 all re-exported from `sfmtool_core::geometry` and bound in `sfmtool.geometry` by
 [reconstruction_growth.rs](../../../crates/sfmtool-py/src/geometry/reconstruction_growth.rs),
-[point_subset_adjustment.rs](../../../crates/sfmtool-py/src/geometry/point_subset_adjustment.rs)
+[point_subset_adjustment.rs](../../../crates/sfmtool-py/src/geometry/point_subset_adjustment.rs),
+[point_subset_adjustment_at_focals.rs](../../../crates/sfmtool-py/src/geometry/point_subset_adjustment_at_focals.rs)
 and
-[point_subset_adjustment_at_focals.rs](../../../crates/sfmtool-py/src/geometry/point_subset_adjustment_at_focals.rs).
+[most_correspondences_first.rs](../../../crates/sfmtool-py/src/geometry/most_correspondences_first.rs).
 They build on absolute-pose estimation and refinement
 ([absolute-pose.md](absolute-pose.md)), batch triangulation
 ([batch-triangulation-api.md](../reconstruction/batch-triangulation-api.md)),
