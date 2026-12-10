@@ -302,6 +302,8 @@ Each one narrows 131 specs to a handful worth close attention.
    grep finds — precise, true, and never says what the thing is for.
 5. **Coverage both ways.** Which specs are never cited from code, and which code
    surfaces cite no spec. Feeds the existing **Code without specs** section.
+   When counting links, count them as `tests/test_spec_links.py` does: a link
+   in fenced code or an HTML comment is not one, since GitHub does not render it.
 6. **Format-spec independence.** Over `specs/formats/*.md` only, and every run,
    because the corpus is small enough to cover whole: list every outbound link
    to `../core/`, `../gui/`, `../cli/`, `../../crates/` or `../../src/`, and

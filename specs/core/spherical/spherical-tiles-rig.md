@@ -131,7 +131,7 @@ closed-form approximation. The constructor:
 
 Consumers that need a different `patch_size` (e.g. one rounded up to
 the next power of two for clean image-pyramid sizing) can override it
-after construction via [`set_patch_size`](#set_patch_size); the rig
+after construction via [`set_patch_size`](#api); the rig
 keeps its other state (directions, bases, half-FOV, KD-tree) and just
 re-derives the per-tile camera and atlas dimensions from the new
 value.

@@ -1275,7 +1275,7 @@ Aligns the current reconstruction to match another using a similarity transforma
 (rotation, translation, scale) computed from shared images and 3D point correspondences.
 The images are paired as `sfm align` pairs them, by the hash of the image file first and
 then by name
-([reconstruction-alignment.md](../../../core/analysis/reconstruction-alignment.md#pairing-the-images)),
+([reconstruction-alignment.md](../../../core/analysis/reconstruction-alignment.md#pairing-the-images-image_pairingrs)),
 and the progress line ends with the pairing's summary. No paired image is an error. The
 fit is `sfm align --method points`'s: each reconstruction's tracks are triangulated again
 through the other's cameras, a track seen in only one shared image is placed on the

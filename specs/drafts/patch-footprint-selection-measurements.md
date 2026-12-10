@@ -1,5 +1,7 @@
 # Patch Footprint Selection Measurements
 
+**Status:** Draft.
+
 This file records the measurements behind [patch-footprint-selection.md](patch-footprint-selection.md), the draft that, when these measurements began, chose each track's patch half-extent from a short ladder of sizes, as the smallest size whose self-similarity radius, member coherence and sharpness readings call good, and that now sets only a per-point floor on it. The two checked-in ground truths carry patch half-extents that the maintainer set by hand, point by point, so they are a human answer to the question the draft's rule answers. The measurements bear on four decisions the draft leaves open: whether the ladder should be in multiples of the SIFT detector scale, what the rule's gates should be, whether the rule reproduces the human choice, and at what grid density the readings must be taken.
 
 ## Setup (2026-10-09)
