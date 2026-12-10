@@ -293,6 +293,66 @@ fn a_second_entry_of_a_defined_stem_is_refused_and_reported() {
 }
 
 #[test]
+fn the_only_entry_of_a_defined_stem_under_another_name_is_refused_and_reported() {
+    let tmp = temp_dir_named("matches_test_lone_misnamed_entries");
+    let dir = tmp.path();
+    let pairwise = dir.join("pairwise.matches");
+    write_matches(&pairwise, &make_test_data(), 3).unwrap();
+    let clusters = dir.join("clusters.matches");
+    write_matches(&clusters, &make_cluster_test_data(), 3).unwrap();
+
+    // Each renamed, so that no entry has the name the metadata gives.
+    let cases: [(&std::path::Path, &str, &str); 2] = [
+        // Another count.
+        (
+            &clusters,
+            "clusters/member_images.5.uint32.zst",
+            "clusters/member_images.6.uint32.zst",
+        ),
+        // Another dtype.
+        (
+            &pairwise,
+            "image_pairs/match_counts.2.uint32.zst",
+            "image_pairs/match_counts.2.uint16.zst",
+        ),
+    ];
+    // The renamed entry holds its own zstd bytes, or bytes that are not zstd.
+    for not_zstd in [false, true] {
+        for (base, expected, name) in cases {
+            let bad = dir.join("bad.matches");
+            {
+                use std::io::Write;
+                let mut archive = zip::ZipArchive::new(std::fs::File::open(base).unwrap()).unwrap();
+                let mut out = zip::ZipWriter::new(std::fs::File::create(&bad).unwrap());
+                let options = zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Stored);
+                for i in 0..archive.len() {
+                    let entry = archive.by_index_raw(i).unwrap();
+                    if entry.name().unwrap() != expected {
+                        out.raw_copy_file(entry).unwrap();
+                    } else if not_zstd {
+                        drop(entry);
+                        out.start_file(name, options).unwrap();
+                        out.write_all(b"not a zstd frame").unwrap();
+                    } else {
+                        out.raw_copy_file_rename(entry, name).unwrap();
+                    }
+                }
+                out.finish().unwrap();
+            }
+            assert_refused_and_reported(
+                &bad,
+                &format!(
+                    "{name} is present, and the metadata gives {expected} as the one entry of \
+                     its stem (a file holds each entry the format defines at most once, under \
+                     the name its metadata gives)"
+                ),
+            );
+        }
+    }
+}
+
+#[test]
 fn an_unknown_entry_is_read_as_absent_and_not_hashed() {
     let tmp = temp_dir_named("matches_test_unknown_entries");
     let dir = tmp.path();

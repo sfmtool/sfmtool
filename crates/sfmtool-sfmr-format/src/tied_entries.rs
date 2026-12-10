@@ -24,7 +24,7 @@
 //!
 //! The module also holds the rule that every entry of a stem the format
 //! defines has the name the metadata gives it, so that each such stem appears
-//! at most once ([`TiedEntryContext::entry_name_errors`]): a second entry of
+//! at most once ([`TiedEntryContext::misnamed_entry_errors`]): a second entry of
 //! a stem, or one under another count, shape or dtype, is outside every hash
 //! too. The underived normals, and the full normals of a file with the patch
 //! frame, are checked with their other rules in [`crate::patch_normals`], and
@@ -105,13 +105,19 @@ pub(crate) fn listed_adjustments(cameras: &[crate::SfmrCamera]) -> Option<[bool;
 }
 
 impl TiedEntryContext<'_> {
-    /// One message for each entry in `names` that the file's metadata rules
-    /// out, in the order of `names`: first each entry its flag, source or
-    /// section says the file does not hold ([`Self::stray_entries`]),
-    /// then each other entry whose stem the format defines but whose name is
-    /// not the one the metadata gives, such as a second entry of a stem beside
-    /// the expected one, or one under another count, shape or dtype. The
-    /// reader refuses the file with the first; the verifier reports them all.
+    /// One message for each entry in `names` whose stem the format defines
+    /// but whose name is not the one the metadata gives, such as a second
+    /// entry of a stem beside the expected one, or the only entry of its stem
+    /// under another count, shape or dtype, in the order of `names`. An entry
+    /// its flag, source or section rules out is left to
+    /// [`Self::stray_entry_errors`], so no entry is reported twice. The reader
+    /// refuses the file with the first; the verifier reports them all.
+    ///
+    /// Both call it before reading any data entry, since the reader looks
+    /// each entry up by the name the metadata gives, and would otherwise
+    /// report the only entry of a stem under another name as the expected
+    /// entry missing, naming neither. The stray-entry check runs after the
+    /// sections, so that a section's own rule on its flags is reported first.
     ///
     /// Only the names are compared, so the messages do not depend on what any
     /// entry holds. A name is checked where the counts it carries are known:
@@ -122,13 +128,13 @@ impl TiedEntryContext<'_> {
     /// [`crate::patch_normals`] in a file with the patch frame, and the
     /// underived normals' in every file; the patch surface's three entries'
     /// by [`crate::patch_surface`] in every file.
-    pub(crate) fn entry_name_errors<'n>(
+    pub(crate) fn misnamed_entry_errors<'n>(
         &self,
         names: impl IntoIterator<Item = &'n str> + Clone,
     ) -> Vec<String> {
         let stray = self.stray_entries(names.clone());
         let expected = self.expected_entry_names();
-        let misnamed = sfmtool_archive_io::misnamed_entries(&expected, names)
+        sfmtool_archive_io::misnamed_entries(&expected, names)
             .into_iter()
             .filter(|(name, _)| !stray.iter().any(|(s, _)| s == name))
             .map(|(name, expected)| {
@@ -138,11 +144,19 @@ impl TiedEntryContext<'_> {
                      the name its metadata gives)"
                 )
             })
-            .collect::<Vec<_>>();
-        stray
+            .collect()
+    }
+
+    /// One message for each entry in `names` that its flag, source or section
+    /// says the file does not hold, in the order of `names`. The reader
+    /// refuses the file with the first; the verifier reports them all.
+    pub(crate) fn stray_entry_errors<'n>(
+        &self,
+        names: impl IntoIterator<Item = &'n str>,
+    ) -> Vec<String> {
+        self.stray_entries(names)
             .into_iter()
             .map(|(_, message)| message)
-            .chain(misnamed)
             .collect()
     }
 

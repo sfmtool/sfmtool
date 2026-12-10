@@ -4283,8 +4283,14 @@ describes. Other parts of this spec are implemented by:
   metadata gives ([File Structure](#file-structure)): the same module lists
   the name the metadata gives each entry and `read_sfmr` and `verify_sfmr`
   pass it, with the archive's names, to `sfmtool_archive_io::misnamed_entries`,
-  after the tied-entry table, so an entry that table reports is not reported
-  twice. The module reads the four counts a section's own metadata gives
+  leaving out an entry the tied-entry table reports, so that no entry is
+  reported twice. Both run this check once the section metadata is read and
+  before any data entry is, since each looks an entry up by the name the
+  metadata gives and would otherwise report the only entry of a stem under
+  another name as the expected entry missing; the verifier reports such a
+  file and checks it no further. The tied-entry table runs after the
+  sections, so that a section's own rule on its flags is reported first. The
+  module reads the four counts a section's own metadata gives
   (`sensor_count`, `frame_count`, `num_histogram_buckets` and the distance
   measurements' `distance_measurement_count`) from their JSON entries, and
   leaves the normals to the derived-normals check, which names the expected

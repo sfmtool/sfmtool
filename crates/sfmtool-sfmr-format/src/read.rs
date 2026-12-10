@@ -148,11 +148,21 @@ fn refuse_entries_newer_than_version<R: std::io::Read + std::io::Seek>(
     Ok(())
 }
 
-/// Refuse an archive holding an entry that the flag, `feature_source` or
-/// section its presence is tied to says the file does not hold, or an entry
-/// of a stem the format defines under a name other than the one the metadata
-/// gives: entries no section digest covers (see `crate::tied_entries`).
-fn refuse_misnamed_entries<R: std::io::Read + std::io::Seek>(
+/// Which of the two entry-name checks of `crate::tied_entries` to run.
+#[derive(Clone, Copy)]
+enum EntryNameCheck {
+    /// An entry of a stem the format defines under a name other than the one
+    /// the metadata gives, run before any data entry is read.
+    Misnamed,
+    /// An entry that the flag, `feature_source` or section its presence is
+    /// tied to says the file does not hold, run after the sections.
+    Stray,
+}
+
+/// Refuse an archive holding an entry that `check` finds: an entry no
+/// section digest covers (see `crate::tied_entries`).
+fn refuse_entries<R: std::io::Read + std::io::Seek>(
+    check: EntryNameCheck,
     archive: &mut zip::ZipArchive<R>,
     metadata: &SfmrMetadata,
     cameras: &[SfmrCamera],
@@ -173,11 +183,12 @@ fn refuse_misnamed_entries<R: std::io::Read + std::io::Seek>(
         tracks_meta,
         section_counts: crate::tied_entries::SectionNameCounts::read(archive),
     };
-    match context
-        .entry_name_errors(names.iter().map(String::as_str))
-        .into_iter()
-        .next()
-    {
+    let names = names.iter().map(String::as_str);
+    let errors = match check {
+        EntryNameCheck::Misnamed => context.misnamed_entry_errors(names),
+        EntryNameCheck::Stray => context.stray_entry_errors(names),
+    };
+    match errors.into_iter().next() {
         Some(e) => Err(SfmrError::InvalidFormat(e)),
         None => Ok(()),
     }
@@ -258,6 +269,18 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
     let point_count = metadata.point_count as usize;
     let cameras = read_cameras(&mut archive, &metadata)?;
     let (images_meta, points3d_meta, tracks_meta) = read_section_metadata(&mut archive, &metadata)?;
+    // From the names, before any data entry is read, so that the only entry of
+    // a stem under another name is refused by name rather than as the expected
+    // entry missing.
+    refuse_entries(
+        EntryNameCheck::Misnamed,
+        &mut archive,
+        &metadata,
+        &cameras,
+        &images_meta,
+        &points3d_meta,
+        &tracks_meta,
+    )?;
     let images = read_images_section(&mut archive, &metadata, &images_meta, &cameras)?;
     let points = read_points_section(&mut archive, &metadata, &points3d_meta)?;
     let tracks = read_tracks_section(
@@ -272,7 +295,8 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
             .as_ref()
             .map(|(h, _)| h.shape()[1]),
     )?;
-    refuse_misnamed_entries(
+    refuse_entries(
+        EntryNameCheck::Stray,
         &mut archive,
         &metadata,
         &cameras,

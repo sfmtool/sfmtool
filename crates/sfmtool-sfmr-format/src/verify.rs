@@ -81,6 +81,37 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
     section_digests.push(verify_metadata_section(&metadata_raw, &stored, &mut errors));
     let (cameras_hash, cameras) = verify_cameras_section(&mut archive, &stored, &mut errors)?;
     section_digests.push(cameras_hash);
+
+    // An entry of a defined stem under a name other than the one the metadata
+    // gives, which no section digest covers. Checked from the names before any
+    // data entry is read, so that the only entry of a stem under another name
+    // is reported by name rather than as the expected entry missing; a file
+    // with one is reported and checked no further.
+    let images_meta: serde_json::Value =
+        serde_json::from_slice(&read_zst_entry(&mut archive, entries::images_metadata())?)?;
+    let points3d_meta: serde_json::Value =
+        serde_json::from_slice(&read_zst_entry(&mut archive, entries::points3d_metadata())?)?;
+    let tracks_meta: serde_json::Value =
+        serde_json::from_slice(&read_zst_entry(&mut archive, entries::tracks_metadata())?)
+            .unwrap_or(serde_json::Value::Null);
+    let names: Vec<String> = archive
+        .file_names()
+        .map(|n| n.map(|n| n.into_owned()))
+        .collect::<Result<_, _>>()?;
+    let context = crate::tied_entries::TiedEntryContext {
+        metadata: &metadata,
+        listed_adjustments: crate::tied_entries::listed_adjustments(&cameras),
+        has_rigs_metadata: archive.index_for_name(entries::rigs_metadata()).is_some(),
+        images_meta: &images_meta,
+        points3d_meta: &points3d_meta,
+        tracks_meta: &tracks_meta,
+        section_counts: crate::tied_entries::SectionNameCounts::read(&mut archive),
+    };
+    let name_errors = context.misnamed_entry_errors(names.iter().map(String::as_str));
+    if !name_errors.is_empty() {
+        errors.extend(name_errors);
+        return Ok((false, errors));
+    }
     if archive.index_for_name(entries::rigs_metadata()).is_some() {
         section_digests.push(verify_rigs_section(&mut archive, &stored, &mut errors)?);
         section_digests.push(verify_frames_section(
@@ -172,31 +203,8 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
     }
 
     // An entry its flag, feature_source or section says the file does not
-    // hold, or an entry of a defined stem under a name other than the one the
-    // metadata gives, which no section digest above covered.
-    let images_meta: serde_json::Value =
-        serde_json::from_slice(&read_zst_entry(&mut archive, entries::images_metadata())?)?;
-    let points3d_meta: serde_json::Value =
-        serde_json::from_slice(&read_zst_entry(&mut archive, entries::points3d_metadata())?)?;
-    let tracks_meta: serde_json::Value =
-        serde_json::from_slice(&read_zst_entry(&mut archive, entries::tracks_metadata())?)
-            .unwrap_or(serde_json::Value::Null);
-    let names: Vec<String> = archive
-        .file_names()
-        .map(|n| n.map(|n| n.into_owned()))
-        .collect::<Result<_, _>>()?;
-    errors.extend(
-        crate::tied_entries::TiedEntryContext {
-            metadata: &metadata,
-            listed_adjustments: crate::tied_entries::listed_adjustments(&cameras),
-            has_rigs_metadata: archive.index_for_name(entries::rigs_metadata()).is_some(),
-            images_meta: &images_meta,
-            points3d_meta: &points3d_meta,
-            tracks_meta: &tracks_meta,
-            section_counts: crate::tied_entries::SectionNameCounts::read(&mut archive),
-        }
-        .entry_name_errors(names.iter().map(String::as_str)),
-    );
+    // hold, which no section digest above covered.
+    errors.extend(context.stray_entry_errors(names.iter().map(String::as_str)));
 
     // === Overall content hash ===
     let content_hash_value = section_digests.finish();
