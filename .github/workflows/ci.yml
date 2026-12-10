@@ -1488,7 +1488,9 @@ jobs:
   # over from the earlier attempt with their results, so it is judged on all of
   # them. It leaves out this job and `prune-caches`, which runs on main only
   # and may still be running. Every other job must be in `needs`, so that it
-  # has finished by the time the step reads the list.
+  # has finished by the time the step reads the list. On a push to main that
+  # includes viewer-coverage, so main's ci-ok reports about 20-35 min after a
+  # pull request's would, and a failure there turns main's ci-ok red.
   ci-ok:
     needs:
       [

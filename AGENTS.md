@@ -370,8 +370,8 @@ empty-handed". Name the thing and say what it does.
   (`SFMTOOL_TEST_SHARD=k/3`, read by a hook in `tests/conftest.py`;
   `SFMTOOL_TEST_SHARD=2/3 pixi run test` runs one shard locally); each of the
   four uploads its own lcov to codecov, and `codecov.yml`'s `after_n_builds`
-  waits for all four. On pushes to main only, `viewer-coverage` runs its
-  `viewer` mode for `sfm-explorer` (instrumented lib tests and `ui_basic`,
+  waits for all four. On pushes to main only, `viewer-coverage` runs
+  `scripts/coverage.sh viewer` for `sfm-explorer` (instrumented lib tests and `ui_basic`,
   about 20-35 min) and uploads a fifth report under the `viewer` flag, which
   pull requests carry forward;
   Windows and macOS run the same suites without instrumentation, split across
