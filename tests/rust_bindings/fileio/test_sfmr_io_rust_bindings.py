@@ -1726,3 +1726,28 @@ def test_a_digest_column_stores_each_digest_most_significant_byte_first():
     assert read_sfmr(SEOUL_BULL_GROUND_TRUTH)["image_file_hashes"] == [
         expected[i : i + 16] for i in range(0, len(expected), 16)
     ]
+
+
+def test_an_embedded_patches_file_whose_flag_says_no_keypoints_is_refused(tmp_path):
+    """An ``embedded_patches`` file's ``keypoints_xy`` is its observation
+    coordinate, so ``has_keypoints_xy`` cannot be ``false`` there: the reader
+    refuses such a file, as the verifier reports it."""
+    import json
+
+    def flag_false(edited: bytearray) -> None:
+        tracks = json.loads(edited)
+        assert tracks["has_keypoints_xy"] is True
+        tracks["has_keypoints_xy"] = False
+        edited[:] = json.dumps(tracks).encode()
+
+    bad = tmp_path / "flagged.sfmr"
+    _rewrite_entry(SEOUL_BULL_GROUND_TRUTH, bad, "tracks/metadata.json.zst", flag_false)
+
+    message = 'has_keypoints_xy=false contradicts feature_source "embedded_patches"'
+    with pytest.raises(OSError, match=message):
+        read_sfmr(bad)
+    with pytest.raises(OSError, match=message):
+        SfmrReconstruction.load(bad)
+    valid, errors = verify_sfmr(bad)
+    assert not valid
+    assert any(message in e for e in errors), errors

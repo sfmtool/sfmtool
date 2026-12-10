@@ -56,7 +56,9 @@ version:
 
 The format crate holds the current version as `SFMR_FORMAT_VERSION`, the
 measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the patch surface
-gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the oldest version read as
+gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the version from which a
+`sift_files` file must carry `tracks/keypoints_xy` as
+`SIFT_FILES_KEYPOINTS_FORMAT_VERSION` (`17`), the oldest version read as
 `SFMR_OLDEST_READ_VERSION` and the release the refusal names as
 `SFMR_LAST_RELEASE_READING_OLDER_VERSIONS`
 ([`types.rs`](../../crates/sfmtool-sfmr-format/src/types.rs)). A writer
@@ -2748,8 +2750,14 @@ alone, which the file holds.
 {
   "observation_count": 9427,
   "has_feature_indexes": true,
-  "has_keypoints_xy": false,
+  "has_keypoints_xy": true,
   "has_observation_confidence": false,
+  "patch_visibility_coding": {
+    "bit_index": "bit i of an observation's row is texel (y, x) of its point's patch, i = y * patch_surface_resolution + x",
+    "bit_order": "bit i is bit (i mod 8) of byte floor(i / 8) of the row, bit 0 the least significant",
+    "padding": "the bits of the last byte of a row after the last texel are 0",
+    "meaning": "1 where the observation's photograph shows the patch's surface at the texel, 0 elsewhere and at every excluded texel"
+  },
   "has_observation_readings": true,
   "observation_reading_options": {
     "resolution": 24,
@@ -2776,7 +2784,9 @@ alone, which the file holds.
   present. It is a presence flag, not a mode flag: `true` in every
   version 17 or 18 file, of either mode. A version 16 `sift_files` file sets it
   exactly when that file carries the column, and a missing flag is `false`
-  there.
+  there. An `embedded_patches` file of any version carries the column, since
+  it is that mode's observation coordinate, and a reader and a verifier refuse
+  one whose flag is `false`.
 - `has_observation_confidence`: whether the optional
   `observation_confidence` column below is present. Independent of the two flags
   above — it rates observations, which exist in either mode. A missing flag is
