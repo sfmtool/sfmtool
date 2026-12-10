@@ -52,15 +52,8 @@ version:
   version: `unsupported .sfmr format version V (this build reads versions 16
   to 18)`.
 
-The format crate holds the current version as `SFMR_FORMAT_VERSION`, the
-measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the patch surface
-gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the version from which a
-`sift_files` file must carry `tracks/keypoints_xy` as
-`SIFT_FILES_KEYPOINTS_FORMAT_VERSION` (`17`), the oldest version read as
-`SFMR_OLDEST_READ_VERSION` and the release the refusal names as
-`SFMR_LAST_RELEASE_READING_OLDER_VERSIONS`
-([`types.rs`](../../crates/sfmtool-sfmr-format/src/types.rs)). A writer
-always writes the current version, whatever optional columns a file carries.
+A writer always writes the current version, whatever optional columns a
+file carries.
 How the version changes, which older versions a reader keeps reading, and how
 one stops being read are in [format-versions.md](format-versions.md)
 ([Dropping a version](format-versions.md#dropping-a-version)).
@@ -3901,7 +3894,15 @@ A file of a version no longer read
 ([Format versions](#format-versions)) is refused by `read_sfmr`,
 `read_sfmr_metadata`, `read_sfmr_image_names` and `read_sfmr_content_hash`
 with `SfmrError::VersionNoLongerRead`, which the Python bindings raise as
-`OSError`, and `verify_sfmr` reports it as the file's one error. A version 16
+`OSError`, and `verify_sfmr` reports it as the file's one error. The
+format crate holds the current version as `SFMR_FORMAT_VERSION`, the
+measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the patch surface
+gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the version from which a
+`sift_files` file must carry `tracks/keypoints_xy` as
+`SIFT_FILES_KEYPOINTS_FORMAT_VERSION` (`17`), the oldest version read as
+`SFMR_OLDEST_READ_VERSION` and the release the refusal names as
+`SFMR_LAST_RELEASE_READING_OLDER_VERSIONS`
+([`types.rs`](../../crates/sfmtool-sfmr-format/src/types.rs)). A version 16
 `sift_files` file without `tracks/keypoints_xy` gets the column from
 `SfmrReconstruction::load`, which builds it from the `.sift` files when they
 match the file's `sift_content_hashes`, or from `SfmrReconstruction::save`,

@@ -224,8 +224,8 @@ codes 7 and 8, to the names the `cluster_patches/metadata.json`
   what changed and a paragraph on how a version 9 file reads and why the
   version changed, and a Version History line for version 10.
 - **Dropping version 9.** sfmtool 0.4.1's release notes announced that the
-  next release stops reading the older `.matches` versions, and sfmtool 0.5
-  did: its reader refuses a version 9 file with the message naming 0.4.1,
-  `REFINED_SHAPE_GATES_VERSION` and the subsection went, and the Version
-  History line stayed
+  next release stops reading the older `.matches` versions, and the release
+  after 0.4.1 does: its reader refuses a version 9 file with the message
+  naming 0.4.1, `REFINED_SHAPE_GATES_VERSION` and the subsection went, and
+  the Version History line stayed
   ([matches-file-format.md § Version History](matches-file-format.md#version-history)).

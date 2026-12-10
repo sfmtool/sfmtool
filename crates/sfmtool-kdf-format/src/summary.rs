@@ -268,6 +268,7 @@ pub fn kdf_summary(path: &Path, max_metadata_bytes: usize) -> Result<KdfSummary,
         }
         let mut frame = Vec::new();
         std::io::Read::read_to_end(&mut entry, &mut frame)?;
+        sfmtool_archive_io::check_one_zst_frame(name, &frame)?;
         let decoded = zstd::bulk::decompress(&frame, max_metadata_bytes)?.len() as u64;
         payload_decoded += decoded;
         if let Some(bucket) = buckets.get_mut(section_of(name)) {
@@ -287,6 +288,7 @@ pub fn kdf_summary(path: &Path, max_metadata_bytes: usize) -> Result<KdfSummary,
         }
         let mut frame = Vec::new();
         std::io::Read::read_to_end(&mut entry, &mut frame)?;
+        sfmtool_archive_io::check_one_zst_frame("metadata.json.zst", &frame)?;
         let raw = zstd::bulk::decompress(&frame, max_metadata_bytes)
             .map_err(|e| frame_decode_error("metadata.json.zst", e))?;
         parse_metadata_of_a_read_version(&raw)?

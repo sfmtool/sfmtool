@@ -17,7 +17,7 @@ list, schemas and validation rules in its own spec:
 [sfmr-file-format.md](sfmr-file-format.md),
 [camrig-file-format.md](camrig-file-format.md),
 [kdf-file-format.md](kdf-file-format.md). The container is the part they share,
-so that the five do not drift into five different files that only look alike.
+so that the five do not diverge in layout.
 
 ## The container on disk
 
@@ -92,7 +92,11 @@ entry's layout in a `chunk_layout` field
 An entry's stored bytes are zstd frames, and the last part of its name says how
 many:
 
-- **`.zst`**: exactly one frame, decompressed as a whole. Every entry of
+- **`.zst`**: exactly one zstd frame, decompressed as a whole, with no
+  skippable frame and nothing else before or after it. A reader refuses a
+  `.zst` entry that holds anything more, naming the entry, even when its
+  frames decode. Every writer writes one frame, so the refusal is no change of
+  any format's version: it refuses only files no writer writes. Every entry of
   `.sift`, `.matches`, `.sfmr` and `.camrig` is one, as is every `.kdf` entry
   but the two below.
 - **`.frames`**: independently decodable frames, one per block of rows, stored
@@ -150,8 +154,8 @@ arrays names every count its arrays' shapes use, as `.kdf`'s
 its arrays' lengths.
 Element types are spelled as `uint8`/`uint16`/`uint32`/`uint64`,
 `int8`/`int16`/`int32`/`int64`, `float16`/`float32`/`float64`, and `uint128` for a raw
-16-byte XXH128 digest column; which of them a format uses is the format's
-business.
+16-byte XXH128 digest column; which of them a format uses is defined by each
+format.
 
 A `uint128` element is a digest rather than numeric data, and it is stored
 **most significant byte first**: its 16 bytes are XXH128's canonical form, the
@@ -179,7 +183,7 @@ Every container format stores its integrity hashes in a `content_hash.json.zst`
 entry, whose fields are 32-character lowercase hexadecimal XXH128 digests. XXH128
 is not cryptographic; it is chosen for throughput (GB/s) with collision
 resistance good enough that a digest can be used as an identity — a `.sfmr` point
-ID and the `.sift` links inside a `.matches` file both lean on that.
+ID and the `.sift` links inside a `.matches` file both rely on that.
 
 Three rules hold across all five formats:
 
@@ -211,8 +215,8 @@ numeric *data* is little-endian, while a 128-bit *digest*, whether stored in a
 `uint128` column or folded into another hash, is serialized big-endian (most
 significant byte first).
 
-`content_hash.json.zst` is the only entry no hash covers — it is where the hashes
-land. Formats add their own fields beside `content_xxh128` (a per-section digest,
+`content_hash.json.zst` is the only entry no hash covers — it holds the
+hashes. Formats add their own fields beside `content_xxh128` (a per-section digest,
 a `metadata_xxh128`, `.sift`'s `feature_tool_xxh128`); those field lists live in
 the format specs.
 
@@ -225,7 +229,9 @@ constraints only that format defines.
 In this repository the container is implemented once, in the
 [`sfmtool-archive-io`](../../crates/sfmtool-archive-io/) crate, and each format
 crate builds its reader, writer and verifier on it. That crate's interface and
-design are specified in [archive-io-crate.md](archive-io-crate.md).
+design are specified in [archive-io-crate.md](archive-io-crate.md). Its readers
+refuse a `.zst` entry that is not one frame through `check_one_zst_frame`,
+which the `.kdf` crate, decoding its `.zst` entries itself, calls too.
 
 ## Non-goals
 

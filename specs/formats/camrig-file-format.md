@@ -57,7 +57,7 @@ current version. How the version changes, which older versions a reader keeps
 reading, and how one stops being read are in
 [format-versions.md](format-versions.md)
 ([Dropping a version](format-versions.md#dropping-a-version)).
-[Version history](#version-history) at the end of this spec lists what each
+[Version History](#version-history) at the end of this spec lists what each
 version changed.
 
 ## Concepts
@@ -566,7 +566,7 @@ input the file does not store; `resample_atlas` uses the angle as the radius
 inside which a direction is taken from a single tile. `measured_max_nn_angle`
 is exposed by `measured_max_nn_angle()` and used by no algorithm.
 
-## Version history
+## Version History
 
 One line per version, newest first. sfmtool 0.4.1 is the last release that
 reads version 1; a reader reads version 2 only

@@ -751,6 +751,57 @@ fn an_empty_entry_gives_the_stream_paths_error() {
     assert_eq!(err.to_string(), expected);
 }
 
+/// A `.zst` entry is exactly one zstd frame. Two frames back to back, a
+/// skippable frame before or after the frame, and a skippable frame alone each
+/// decode, and each is refused by every reader, naming the entry.
+#[test]
+fn a_zst_entry_that_is_not_exactly_one_frame_is_refused() {
+    let payload = varied_bytes(1000);
+    let (head, tail) = payload.split_at(payload.len() / 2);
+    let one = zstd_compress(&payload, LEVEL).unwrap();
+    let two = [
+        zstd_compress(head, LEVEL).unwrap(),
+        zstd_compress(tail, LEVEL).unwrap(),
+    ]
+    .concat();
+    // A skippable frame: its magic number, a 4-byte length, then that many bytes.
+    let skippable = [
+        &0x184D_2A50_u32.to_le_bytes()[..],
+        &3_u32.to_le_bytes(),
+        &[1, 2, 3],
+    ]
+    .concat();
+    let cases = [
+        ("two frames", two, payload.as_slice()),
+        ("skippable first", [&skippable[..], &one].concat(), &payload),
+        ("skippable after", [&one[..], &skippable].concat(), &payload),
+        ("skippable alone", skippable.clone(), &[]),
+    ];
+
+    let mut archive = archive_of("e.zst", &one);
+    assert_eq!(read_zst_entry(&mut archive, "e.zst").unwrap(), payload);
+    for (case, stored, decoded) in cases {
+        assert_eq!(
+            zstd::stream::decode_all(&stored[..]).unwrap(),
+            decoded,
+            "{case} decodes"
+        );
+        let mut archive = archive_of("e.zst", &stored);
+        let errors = [
+            read_zst_entry(&mut archive, "e.zst").unwrap_err(),
+            read_binary_array::<_, u8>(&mut archive, "e.zst", decoded.len()).unwrap_err(),
+            DecodedEntries::read_all(&mut archive).unwrap_err(),
+        ];
+        for err in errors {
+            assert!(
+                matches!(&err, ArchiveIoError::InvalidFormat(m)
+                    if m.contains("e.zst is not one zstd frame")),
+                "{case}: {err}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_stored_bytes_reservation_is_capped_at_the_central_directory() {
     assert!(stored_buffer(1 << 20, 1000).capacity() < 2000);

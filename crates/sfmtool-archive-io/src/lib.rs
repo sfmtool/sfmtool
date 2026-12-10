@@ -203,6 +203,32 @@ fn stored_buffer(stored_size: u64, directory_start: u64) -> Vec<u8> {
 /// `n * 128 KiB / 4` bytes, and a frame header that claims more is lying.
 const MAX_ZSTD_EXPANSION: usize = 128 * 1024 / 4;
 
+/// The magic number that opens a zstd frame, as opposed to a skippable frame.
+const ZSTD_FRAME_MAGIC: u32 = 0xFD2F_B528;
+
+/// Refuse the stored bytes of the `.zst` entry `name` unless they are exactly
+/// one zstd frame, with no skippable frame and nothing after it.
+///
+/// Bytes whose first frame does not parse are not refused here: decoding them
+/// fails and names the entry, so they keep that error. A format crate that
+/// decodes a `.zst` entry itself, rather than through this crate's readers,
+/// calls this on the entry's stored bytes first.
+///
+/// See `specs/formats/archive-container.md` § "An entry is zstandard frames,
+/// and its suffix says how many".
+pub fn check_one_zst_frame(name: &str, stored: &[u8]) -> Result<(), ArchiveIoError> {
+    let Ok(frame_len) = zstd::zstd_safe::find_frame_compressed_size(stored) else {
+        return Ok(());
+    };
+    let magic = stored.first_chunk::<4>().map(|m| u32::from_le_bytes(*m));
+    if magic == Some(ZSTD_FRAME_MAGIC) && frame_len == stored.len() {
+        return Ok(());
+    }
+    Err(ArchiveIoError::InvalidFormat(format!(
+        "{name} is not one zstd frame: a .zst entry holds exactly one frame and nothing else"
+    )))
+}
+
 /// Expand one entry's stored zstd frames, naming the entry in the error.
 ///
 /// When [`one_call_size`] gives a size, the frames are decompressed in one
@@ -217,6 +243,7 @@ fn decode_zst(
     compressed: &[u8],
     expected_bytes: Option<usize>,
 ) -> Result<Vec<u8>, ArchiveIoError> {
+    check_one_zst_frame(name, compressed)?;
     if let Some(bytes) = decode_zst_one_call(compressed, expected_bytes) {
         return Ok(bytes);
     }
@@ -266,7 +293,6 @@ const MAX_STREAM_WINDOW_SIZE: u64 = (1 << 27) + 1;
 /// after the frame header descriptor (exponent in the high 5 bits, mantissa in
 /// the low 3).
 fn windows_fit_the_stream_decoder(mut compressed: &[u8]) -> bool {
-    const FRAME_MAGIC: u32 = 0xFD2F_B528;
     const SKIPPABLE_MAGIC_MASK: u32 = 0xFFFF_FFF0;
     const SKIPPABLE_MAGIC: u32 = 0x184D_2A50;
     while !compressed.is_empty() {
@@ -277,7 +303,7 @@ fn windows_fit_the_stream_decoder(mut compressed: &[u8]) -> bool {
             return false;
         };
         if magic & SKIPPABLE_MAGIC_MASK != SKIPPABLE_MAGIC {
-            if magic != FRAME_MAGIC {
+            if magic != ZSTD_FRAME_MAGIC {
                 return false;
             }
             let Some(&descriptor) = compressed.get(4) else {

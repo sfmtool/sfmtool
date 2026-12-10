@@ -104,6 +104,9 @@ pub fn read_binary_array<R: Read + Seek, T: bytemuck::Pod>(
     -> Result<Vec<T>, ArchiveIoError>;
 pub fn read_uint128_array<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str, count: usize)
     -> Result<Vec<[u8; 16]>, ArchiveIoError>;
+// The one-frame rule of a `.zst` entry, which every reader above applies and
+// the `.kdf` crate calls before it decodes a `.zst` entry itself.
+pub fn check_one_zst_frame(name: &str, stored: &[u8]) -> Result<(), ArchiveIoError>;
 
 // Reading a whole archive: one sequential pass, then parallel decompression
 pub struct DecodedEntries { /* … */ }
@@ -200,6 +203,14 @@ reservation that cannot be made is skipped rather than aborting. The stored
 bytes, by `read_zst_entry` and `DecodedEntries` alike, are read into a buffer
 reserved at the entry's recorded size, capped at the offset of the ZIP's
 central directory, which the entry lies before.
+
+**A `.zst` entry is one frame.** Before decoding an entry, every reader
+checks with `check_one_zst_frame` that its stored bytes are exactly one zstd
+frame, and refuses any other entry with an `InvalidFormat` error naming it:
+two frames, or a skippable frame before, after or instead of the frame
+([archive-container.md § An entry is zstandard frames](archive-container.md#an-entry-is-zstandard-frames-and-its-suffix-says-how-many)).
+Bytes whose first frame does not parse are left to the decoder, so a damaged
+entry keeps the stream path's error.
 
 **Hash strings are parsed strictly.** `parse_hash` accepts exactly 32
 characters from `0-9a-f` and nothing else: no uppercase, no sign, no other
@@ -502,7 +513,10 @@ exactly the stream path's error whatever size the caller expects. A header
 claiming 4 GiB for a few stored bytes, or a caller expecting a size the header
 does not record, gets no one-call size. So does a valid frame needing a window
 larger than the stream decoder accepts, single-segment or not, whose stream
-error every reader gives. An element count whose byte size does not fit in a
+error every reader gives. Two frames back to back, a skippable frame before or
+after the frame, and a skippable frame alone each decode, and `read_zst_entry`,
+`read_binary_array` and `DecodedEntries::read_all` each refuse them, naming the
+entry, while the same payload as one frame reads. An element count whose byte size does not fit in a
 `usize` is a `ShapeMismatch`, not an overflow. A recorded stored size larger
 than the central directory's offset reserves no more than that offset.
 

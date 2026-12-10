@@ -947,6 +947,36 @@ fn an_undecodable_frame_is_an_io_error_for_either_kind_of_entry() {
     assert_undecodable(verify_kdf(&damaged).unwrap_err(), "descriptor block 0");
 }
 
+/// A `.zst` entry is one zstd frame. `metadata.json.zst` stored as two frames
+/// decodes to the same bytes, so every digest still holds, and the reader, the
+/// verifier and the summary each refuse it for its frames.
+#[test]
+fn a_zst_entry_of_two_frames_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_tiny_u8(dir.path(), "good.kdf", 1);
+    let mut entries = read_stored(&good);
+    let metadata = decode_entry(&entries, "metadata.json.zst");
+    let (head, tail) = metadata.split_at(metadata.len() / 2);
+    *stored_mut(&mut entries, "metadata.json.zst") = [
+        zstd::encode_all(Cursor::new(head), 3).unwrap(),
+        zstd::encode_all(Cursor::new(tail), 3).unwrap(),
+    ]
+    .concat();
+    assert_eq!(decode_entry(&entries, "metadata.json.zst"), metadata);
+    let two_frames = dir.path().join("two-frames.kdf");
+    write_stored(&two_frames, &entries);
+
+    let message = "metadata.json.zst is not one zstd frame";
+    assert_invalid(open_error(&two_frames), message);
+    let (valid, errors) = verify_kdf(&two_frames).unwrap();
+    assert!(!valid);
+    assert!(
+        errors.len() == 1 && errors[0].contains(message),
+        "{errors:?}"
+    );
+    assert_invalid(kdf_summary(&two_frames, 1 << 20).unwrap_err(), message);
+}
+
 /// A version this build does not read is refused for its version before any
 /// other field is parsed, so a newer version that gives a required field
 /// another type is refused with the version message, not a JSON error, by

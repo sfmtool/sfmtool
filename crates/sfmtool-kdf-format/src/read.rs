@@ -1754,6 +1754,7 @@ fn read_exact_or_bounded(
     let mut entry = archive.by_name(name)?;
     let mut compressed = Vec::with_capacity(compressed_size as usize);
     entry.read_to_end(&mut compressed)?;
+    sfmtool_archive_io::check_one_zst_frame(name, &compressed)?;
     let decode_limit = expected.unwrap_or(limit);
     let raw = zstd::bulk::decompress(&compressed, decode_limit)
         .map_err(|e| frame_decode_error(name, e))?;
