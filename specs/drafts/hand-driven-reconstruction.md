@@ -139,7 +139,9 @@ files.
   clusters file.
 - **Reopening.** Opening a `.sfmr` loads `<stem>-cluster-patches.matches`
   beside it when that file exists, and otherwise the workspace's clusters file
-  when that exists. A file at any other path is loaded by hand each session;
+  when that exists, unless another node already holds the file: then the node
+  opens with no clusters file, and the Action Log row of the open names the
+  node that holds it. A file at any other path is loaded by hand each session;
   nothing records the choice.
 - **Image matching.** A `.matches` file lists its images by name, and the
   steps that read its clusters map them onto the reconstruction's images by
@@ -160,9 +162,13 @@ files.
   so none of them asks which file. Each refuses when there is none, naming
   *Build Cluster Patches* and *Load Clusters File...*, or when it is stale,
   naming the image that differs.
-- **The same file under two reconstructions** loads once under each. Each
-  copy belongs to its node's history, so a commit into one is not in the other
-  until it is saved and loaded again.
+- **A file is loaded under one reconstruction at a time.** Loading a clusters
+  file that another node already holds is refused, naming that node, so two
+  copies of one file are never edited and saved over each other. *Unload
+  Clusters File* on the node that holds it frees it. Two paths name the same
+  file when they resolve to the same canonical path. A step that reads
+  clusters on a node without a clusters file names the node holding the
+  workspace's file, when one does, in its refusal.
 - **The workspace's clusters file is the default.** A reconstruction with no
   clusters file of its own loads the workspace's (§ "The workspace's index
   files"), so a reconstruction saved under a new name, such as a new `_v##`
@@ -372,12 +378,6 @@ workspaces.
 
 ## Open questions
 
-- **Commits to the workspace's clusters file.** When a reconstruction's
-  clusters file is the workspace's, *Commit to Clusters* edits a file other
-  reconstructions load too, and two of them saving it in one session overwrite
-  each other's commits. Should a commit to the workspace's file first ask for a
-  new path, as *Save Clusters File As...* does, or should the viewer refuse a
-  save of a file another loaded node has changed?
 - **The workspace's images.** "Every image of the workspace that has a `.sift`
   file" needs a way to list a workspace's images. The command line's image
   ranges and named lists
@@ -385,28 +385,6 @@ workspaces.
   images by argument; is there one walk of the workspace that every caller
   shares, or does the build take its images from the reconstruction and grow
   the index when a later reconstruction needs more?
-- **Commits to the workspace's clusters file.** When a reconstruction's
-  clusters file is the workspace's, *Commit to Clusters* edits a file other
-  reconstructions load too, and two of them saving it in one session overwrite
-  each other's commits. Should a commit to the workspace's file first ask for a
-  new path, as *Save Clusters File As...* does, or should the viewer refuse a
-  save of a file another loaded node has changed?
-- **The workspace's images.** "Every image of the workspace that has a `.sift`
-  file" needs a way to list a workspace's images. The command line's image
-  ranges and named lists
-  ([../workspace/named-image-lists.md](../workspace/named-image-lists.md)) list
-  images by argument; is there one walk of the workspace that every caller
-  shares, or does the build take its images from the reconstruction and grow
-  the index when a later reconstruction needs more?
-- **How the tie survives closing the viewer.** Two ways:
-  - Record the clusters file's path, relative to the `.sfmr`, as an optional
-    entry of the `.sfmr`, written when the node is saved. Opening the `.sfmr`
-    loads it. This is a format change, with a version change, and it puts the
-    association in the file.
-  - Keep the default name as the only thing found on opening: a `.sfmr` loads
-    `<stem>-cluster-patches.matches` beside it when that file exists, as
-    today, and a file at any other path is loaded by hand each session. No
-    format change.
 - **The camera for a new reconstruction.** When neither the camera
   configuration nor the image metadata gives a focal length, should *New
   Reconstruction* refuse, or start from a default focal and leave it to *Bundle
