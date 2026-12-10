@@ -1357,7 +1357,7 @@ fit does:
 - **Image pairs**: both modes start from the two nodes' images paired by
   the hash of the image file first, and then by name, as
   `sfm align` pairs them
-  ([reconstruction-alignment.md](../core/analysis/reconstruction-alignment.md#pairing-the-images)).
+  ([reconstruction-alignment.md](../core/analysis/reconstruction-alignment.md#pairing-the-images-image_pairingrs)).
   A `sift_files` node's hashes are read from its `.sift` files' metadata, one
   file per image, on the UI thread with the rest of the fit.
 - **Correspondences by cameras** (default): the paired images' camera centers

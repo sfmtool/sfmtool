@@ -178,7 +178,7 @@ pub fn align_by_points(
 ```
 
 `align_reconstructions` aligns one loaded reconstruction to another: it pairs
-their images ([Pairing the images](#pairing-the-images)), then fits by the
+their images ([Pairing the images](#pairing-the-images-image_pairingrs)), then fits by the
 chosen mode. It is what the SfM Explorer's `Align to ▸` calls (see
 [scene-graph.md](../../gui/scene-graph.md), "Node Transforms and Alignment"),
 and the entry point any other Rust caller aligning two loaded

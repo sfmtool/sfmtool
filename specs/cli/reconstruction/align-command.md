@@ -29,7 +29,7 @@ its `.sift` files' metadata. Images renamed or moved to another folder still
 pair, and images of the same name pair whether or not their files are the same,
 so the same photographs at another resolution pair too. The rule, including a
 file held by several images, is in
-[reconstruction-alignment.md](../../core/analysis/reconstruction-alignment.md#pairing-the-images).
+[reconstruction-alignment.md](../../core/analysis/reconstruction-alignment.md#pairing-the-images-image_pairingrs).
 
 `points` matches no keypoints. Each track of one reconstruction seen in two or more shared
 images has its keypoints read as pixels of the other's paired images and is triangulated

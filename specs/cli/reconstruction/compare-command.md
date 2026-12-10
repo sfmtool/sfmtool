@@ -24,7 +24,7 @@ The `--strips*` family renders side-by-side patch-strip montages; see
 
 The two reconstructions' images are paired by the hash of the image file
 first, and then by name, as `sfm align` pairs them
-([reconstruction-alignment.md](../../core/analysis/reconstruction-alignment.md#pairing-the-images)).
+([reconstruction-alignment.md](../../core/analysis/reconstruction-alignment.md#pairing-the-images-image_pairingrs)).
 "Images present in both" below means the paired images. The "Finding matching
 images" step prints the pairing's summary under the count of matching images
 (`Images paired: 15 by file hash, 2 by name`).
