@@ -71,8 +71,9 @@ when `image_indexes` or `positions_xy` is not as long as `cluster_indexes`,
 projection cannot apply (`Length`, `ClusterIndexesDecrease`, `Camera`),
 `accept_gate` is negative or not finite (`AcceptGate`, worded as
 `resect_images_most_correspondences_first`'s error of that name), or
-`min_obs` is 0 (`MinObs`): a floor of 0 would let an image with no
-observation of a finite point be resected or force-accepted. The binding
+`min_obs` is 0 (`MinObs`): a floor of 0 would let the force-accept pose
+an image with no observation of a finite point, which the resection itself
+never takes. The binding
 raises each as `ValueError`.
 
 Having checked its arrays once, it registers images through
