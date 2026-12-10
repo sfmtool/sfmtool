@@ -14,6 +14,7 @@ and so that what they learn shapes the pipelines built from the parts later.
 Amends [../gui/scene-graph.md](../gui/scene-graph.md),
 [../gui/index-files.md](../gui/index-files.md),
 [../gui/bench.md](../gui/bench.md),
+[../gui/edits/resect-image.md](../gui/edits/resect-image.md),
 [../gui/mcp-server.md](../gui/mcp-server.md) and
 [../formats/sfmr-file-format.md](../formats/sfmr-file-format.md). Builds on
 [../core/geometry/reconstruction-growth.md](../core/geometry/reconstruction-growth.md),
@@ -199,8 +200,8 @@ MCP tool.
 |---|---|---|---|
 | *Start from Two Images* | two unposed images | `estimate_essential_rays`, `decompose_essential_rays`, then `triangulate_points_from_observations` | Estimates the relative pose from the clusters the two images share, gives the first image the identity pose and the second the decomposed pose with a unit baseline, and triangulates the shared clusters. Shows the essential-matrix inlier count and the four decompositions' scores. |
 | *Start from Images (Affine)* | three or more unposed images | `factorize_affine`, then `triangulate_points_from_observations` | Poses the images from an affine factorization of the clusters they share. |
-| *Register Image* | an unposed image | `gather_image_correspondences`, `resect_pose` | Poses one image from its correspondences with the reconstruction's points, the clusters it shares with placed points included. Differs from *Resect Image*, which re-estimates a posed image with its own observations held out. |
-| *Register Next Images* | a reconstruction | `resect_images_most_correspondences_first` | Poses up to a chosen number of unposed images, most correspondences first, and reports each image's outcome. |
+| *Resect Image* | one image, posed or not, or a selection of images | `resect_images` | The existing edit, extended to unposed images (§ "Resect Image on an unposed image"). |
+| *Resect Next Images* | a reconstruction | `resect_images_most_correspondences_first` | Poses up to a chosen number of unposed images, most correspondences first, and reports each image's outcome. |
 | *Triangulate Clusters* | a reconstruction and a `.matches` node, or a cluster table selection | `triangulate_unplaced_points` | Adds a point for each chosen cluster with at least two posed members whose triangulation passes the function's gates. Reports how many were placed and why the rest were not. |
 | *Bundle Adjust* | a reconstruction | `bundle_adjust_point_subset` | The existing edit, with the point subset's options added: the budget, the observations per image, and the order. |
 
@@ -211,6 +212,40 @@ Read-only measurements, shown where the person decides the next step:
 | Next-best-view count | a badge on the Image Browser thumbnail and the image row's hover text in the Scene tree, for every unposed image | `count_observations_of_finite_points` |
 | Inlier fraction at the current pose | the same two places, for every posed image | `pose_inlier_fraction` |
 | Inlier fraction across focal lengths | a plot in the *Bundle Adjust* dialog, for a chosen set of focal lengths | `bundle_adjust_point_subset_at_focals` |
+
+### Resect Image on an unposed image
+
+*Resect Image* already estimates an image's pose from the reconstruction's
+points and the clusters of the node's cluster-patches file, with the image's own
+contribution to the structure held out. For an unposed image there is nothing
+to hold out: an unposed image is in no triangulation, so step 2 of the
+mechanism ([../gui/edits/resect-image.md](../gui/edits/resect-image.md) §
+"Held-out structure") changes no point. Everything after it applies as it
+stands, so registering an image is the same edit, not a second one.
+
+What changes:
+
+- **Core's `resect_images` accepts unposed targets**, and so does its binding
+  `sfmtool.geometry.resect_images`. Its mechanism is specified in
+  [../gui/edits/resect-image.md](../gui/edits/resect-image.md) §
+  "Mechanism". `ResectImageError::NotPosed`
+  goes away. The rule that at least three non-target images are posed stays.
+- **The image menu stops greying the entry for an unposed image.** The other
+  two conditions stay: three other posed images, and a current cluster-patches
+  file.
+- **A refused unposed target stays unposed**, where a refused posed target
+  keeps its stored pose.
+- **The report says the image was registered** in place of the rotation and
+  translation deltas, which need a stored pose. The Action Log row reads
+  `Resected {image} ({label}): registered, inliers {k}/{n} ({f}), {m}
+  re-triangulated`.
+- **Step 4 is unchanged.** The points the newly posed image observes are
+  re-triangulated with its observations included, as for a posed target.
+
+*Resect Next Images* stays a separate step because it is a different
+operation: it chooses which images to resect, in an order, resects them one
+after another with the points each one places available to the next, and holds
+nothing out.
 
 Composites, such as growing until no image registers, come later. Each will be
 a core composite built from these steps, offered beside them, once the seed
@@ -223,7 +258,7 @@ Each item is one or more pull requests, and each leaves the viewer usable.
 1. The `.sfmr` format spec's statement on unposed images, with a reader and
    writer round-trip test of an unposed row.
 2. *New Reconstruction*, *Add Images*, and the unposed image's drawing.
-3. *Register Image*, *Register Next Images*, *Triangulate Clusters* reading the
+3. *Resect Image* on unposed images, *Resect Next Images*, *Triangulate Clusters* reading the
    reconstruction's index file, and the next-best-view count. With these and
    *Bundle Adjust*, a person can grow a reconstruction that has a start.
 4. *Start from Two Images* and *Start from Images (Affine)*.
