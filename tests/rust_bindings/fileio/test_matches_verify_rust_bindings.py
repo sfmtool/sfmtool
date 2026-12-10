@@ -16,11 +16,12 @@ compressed bytes between files verbatim: an array of the wrong length is
 grafted in by writing a smaller file's entry under the larger file's entry
 name, with no zstd codec needed here.
 
-The last two tests add an entry: one of a section the file does not hold, which
-the readers refuse and the verifier reports, and an unknown one, which they read
-as absent.
+The last three tests add an entry: one of a section the file does not hold and
+a second one of a stem the file holds, which the readers refuse and the
+verifier reports, and an unknown one, which they read as absent.
 """
 
+import re
 import zipfile
 
 import numpy as np
@@ -230,6 +231,28 @@ def test_an_entry_of_a_section_the_file_does_not_hold_is_refused(tmp_path):
         with pytest.raises(OSError, match=message):
             read(stray)
     assert verify_matches(stray) == (False, [message])
+
+
+def test_a_second_entry_of_a_defined_stem_is_refused(tmp_path):
+    # A second match_counts entry beside the one the metadata gives, with
+    # another dtype, which no section hash covers. Its bytes are not zstd, and
+    # the outcome is the same, since only the names are compared.
+    base = _write(tmp_path / "base.matches", **_FULL)
+    expected = "image_pairs/match_counts.2.uint32.zst"
+    name = "image_pairs/match_counts.2.uint16.zst"
+    second = _with_extra_entry(
+        tmp_path / "second.matches", base, name, b"not a zstd frame"
+    )
+    message = (
+        f"{name} is present, and the metadata gives {expected} as the one entry of "
+        "its stem (a file holds each entry the format defines at most once, under "
+        "the name its metadata gives)"
+    )
+
+    for read in (read_matches, MatchesFile):
+        with pytest.raises(OSError, match=re.escape(message)):
+            read(second)
+    assert verify_matches(second) == (False, [message])
 
 
 def test_an_unknown_entry_is_read_as_absent(tmp_path):

@@ -38,16 +38,22 @@ use crate::entries;
 use crate::types::*;
 use crate::validate::{
     check_backbone_counts, cluster_errors, cluster_patch_errors, config_index_errors,
-    config_type_errors, image_dims_errors, image_name_count_errors, image_name_errors,
-    inlier_errors, pair_errors, section_count_errors, stray_entry_errors, ClusterSlices,
+    config_type_errors, entry_name_errors, image_dims_errors, image_name_count_errors,
+    image_name_errors, inlier_errors, pair_errors, section_count_errors, ClusterSlices,
 };
 use sfmtool_archive_io::{format_hash, raw_to_f32, raw_to_u32, read_zst_entry};
 
 /// Check the backbone rule and metadata flag / summary-count / zip-entry
 /// consistency, and that the archive holds no entry of a section its metadata
-/// rules out ([`stray_entry_errors`]). Returns the errors found; when non-empty the caller reports
+/// rules out and no entry of a defined stem under a name other than the one
+/// its metadata gives ([`entry_name_errors`], with `inlier_count` as it
+/// takes it). Returns the errors found; when non-empty the caller reports
 /// them and stops (section hashing assumes a structurally coherent file).
-fn structure_errors(metadata: &MatchesMetadata, entry_names: &[String]) -> Vec<String> {
+fn structure_errors(
+    metadata: &MatchesMetadata,
+    inlier_count: Option<u64>,
+    entry_names: &[String],
+) -> Vec<String> {
     let mut errors = Vec::new();
     let has_prefix = |prefix: &str| entry_names.iter().any(|n| n.starts_with(prefix));
     let has_entry = |name: &str| entry_names.iter().any(|n| n == name);
@@ -110,8 +116,9 @@ fn structure_errors(metadata: &MatchesMetadata, entry_names: &[String]) -> Vec<S
             );
         }
     }
-    errors.extend(stray_entry_errors(
+    errors.extend(entry_name_errors(
         metadata,
+        inlier_count,
         entry_names.iter().map(String::as_str),
     ));
 
@@ -161,7 +168,25 @@ pub fn verify_matches(path: &Path) -> Result<(bool, Vec<String>), MatchesError> 
         .file_names()
         .map(|name| name.map(String::from))
         .collect::<Result<Vec<String>, _>>()?;
-    let structural = structure_errors(&metadata, &entry_names);
+    // The inlier column's name takes its count from the two_view_geometries
+    // metadata; a section that is absent is reported by the structure checks,
+    // and a count that does not parse by the section's own checks.
+    let inlier_count = if metadata.has_two_view_geometries
+        && !metadata.has_clusters
+        && entry_names
+            .iter()
+            .any(|n| n == entries::two_view_geometries_metadata())
+    {
+        serde_json::from_slice::<serde_json::Value>(&read_zst_entry(
+            &mut archive,
+            entries::two_view_geometries_metadata(),
+        )?)
+        .ok()
+        .and_then(|meta| meta.get("inlier_count").and_then(|v| v.as_u64()))
+    } else {
+        None
+    };
+    let structural = structure_errors(&metadata, inlier_count, &entry_names);
     if !structural.is_empty() {
         errors.extend(structural);
         return Ok((false, errors));

@@ -1013,3 +1013,43 @@ fn row_major_bytes_are_the_row_major_elements_cast_to_bytes() {
     assert!(matches!(bytes, Cow::Owned(_)));
     assert_eq!(&*bytes, &expected[..]);
 }
+
+#[test]
+fn entry_stem_ends_at_the_first_dot_of_the_last_component() {
+    assert_eq!(
+        entry_stem("tracks/reference_observations.12.int32.zst"),
+        "tracks/reference_observations."
+    );
+    assert_eq!(entry_stem("a.b/c"), "a.b/c");
+    assert_eq!(entry_stem("metadata.json.zst"), "metadata.");
+}
+
+#[test]
+fn misnamed_entries_are_those_sharing_an_expected_stem_under_another_name() {
+    let expected = vec![
+        "tracks/point_indexes.5.uint32.zst".to_string(),
+        "metadata.json.zst".to_string(),
+    ];
+    let names = [
+        "tracks/point_indexes.9.uint32.zst",
+        "metadata.json.zst",
+        "tracks/point_indexes.5.uint32.zst",
+        "tracks/unknown.5.uint8.zst",
+        "metadata.old.zst",
+        "tracks/point_indexes.5.int32.zst",
+    ];
+    assert_eq!(
+        misnamed_entries(&expected, names),
+        vec![
+            (
+                "tracks/point_indexes.9.uint32.zst",
+                "tracks/point_indexes.5.uint32.zst"
+            ),
+            ("metadata.old.zst", "metadata.json.zst"),
+            (
+                "tracks/point_indexes.5.int32.zst",
+                "tracks/point_indexes.5.uint32.zst"
+            ),
+        ]
+    );
+}

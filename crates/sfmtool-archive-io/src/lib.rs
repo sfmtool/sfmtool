@@ -833,6 +833,47 @@ where
     Ok(value)
 }
 
+// ── Entry names ─────────────────────────────────────────────────────────
+
+/// The stem of an entry name: its path up to and including the first `.` of
+/// its last component, the same whatever counts and dtype the name carries
+/// (`tracks/point_indexes.` for `tracks/point_indexes.812.uint32.zst`), or
+/// the whole name when its last component has no `.`.
+pub fn entry_stem(name: &str) -> &str {
+    let leaf_start = name.rfind('/').map_or(0, |i| i + 1);
+    match name[leaf_start..].find('.') {
+        Some(dot) => &name[..leaf_start + dot + 1],
+        None => name,
+    }
+}
+
+/// Each of `names` that has the [stem](entry_stem) of one of `expected` but
+/// is not that name, paired with the expected name, in the order of `names`.
+///
+/// A format that holds at most one entry of each stem, under the name its
+/// metadata gives, passes the names it expects and every name in the archive;
+/// a name returned here is a second entry of a stem, or the only one under
+/// another count, shape or dtype. Only names are compared, so no entry is
+/// decompressed. A name whose stem no expected name has is not returned.
+pub fn misnamed_entries<'n, 'e>(
+    expected: &'e [String],
+    names: impl IntoIterator<Item = &'n str>,
+) -> Vec<(&'n str, &'e str)> {
+    let by_stem: HashMap<&str, &str> = expected
+        .iter()
+        .map(|e| (entry_stem(e), e.as_str()))
+        .collect();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            by_stem
+                .get(entry_stem(name))
+                .filter(|&&e| e != name)
+                .map(|&e| (name, e))
+        })
+        .collect()
+}
+
 // ── Hashing ─────────────────────────────────────────────────────────────
 
 /// Format an XXH128 digest as a 32-character lowercase hex string.

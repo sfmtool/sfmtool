@@ -76,6 +76,15 @@ pub fn file_number_span(file_name: &str) -> Option<Range<usize>>;
 pub fn compare_image_names(a: &str, b: &str) -> Ordering;
 pub fn image_name_order<S: AsRef<str>>(names: &[S]) -> Vec<usize>;
 
+// Entry names: an entry name's stem, its path up to the first `.` of its
+// last component, and each archive name that has the stem of an expected
+// name but is not that name, paired with it. `.sfmr` and `.matches` refuse
+// such a name, so each entry they define appears once, under the name its
+// metadata gives; only names are compared, so no entry is decompressed.
+pub fn entry_stem(name: &str) -> &str;
+pub fn misnamed_entries<'n, 'e>(expected: &'e [String],
+    names: impl IntoIterator<Item = &'n str>) -> Vec<(&'n str, &'e str)>;
+
 // Whole-file content identity: push section digests in format-defined order.
 pub struct SectionDigests { /* streaming XXH128 hasher */ }
 impl SectionDigests {

@@ -284,7 +284,9 @@ fn test_malformed_member_cells_rejected() {
                 entry.0 = "cluster_patches/member_cell_shift_px.4.3.3.2.float32.zst".into();
                 entry.1.truncate(4 * 18 * 4);
             }),
-            "member_cell_shift_px.4.3.3.2.float32.zst does not match the member count",
+            "cluster_patches/member_cell_shift_px.4.3.3.2.float32.zst is present, and the metadata \
+             gives cluster_patches/member_cell_shift_px.5.3.3.2.float32.zst as the one entry of \
+             its stem",
         ),
         (
             "short_column",
