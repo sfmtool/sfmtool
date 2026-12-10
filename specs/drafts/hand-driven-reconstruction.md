@@ -13,9 +13,11 @@ and so that what they learn shapes the pipelines built from the parts later.
 
 Amends [../gui/scene-graph.md](../gui/scene-graph.md),
 [../gui/index-files.md](../gui/index-files.md),
+[../gui/sift-index.md](../gui/sift-index.md),
 [../gui/bench.md](../gui/bench.md),
 [../gui/edits/resect-image.md](../gui/edits/resect-image.md),
-[../gui/mcp-server.md](../gui/mcp-server.md) and
+[../gui/mcp-server.md](../gui/mcp-server.md),
+[../core/features/lazy-kdforest-query.md](../core/features/lazy-kdforest-query.md) and
 [../formats/sfmr-file-format.md](../formats/sfmr-file-format.md). Builds on
 [../core/geometry/reconstruction-growth.md](../core/geometry/reconstruction-growth.md),
 the map of the core steps this exposes.
@@ -133,10 +135,12 @@ files.
   removes it. Over MCP these are tools on the node.
 - **Building one.** *Build Cluster Patches* runs what *Build Index Files* runs
   for the cluster patches today, writes the file to a path the person chooses,
-  defaulting to `<stem>-cluster-patches.matches` beside the `.sfmr`, and loads
-  it as the node's clusters file.
-- **Reopening.** How the tie survives closing the viewer is an open question
-  below.
+  defaulting to the workspace's clusters file, and loads it as the node's
+  clusters file.
+- **Reopening.** Opening a `.sfmr` loads `<stem>-cluster-patches.matches`
+  beside it when that file exists, and otherwise the workspace's clusters file
+  when that exists. A file at any other path is loaded by hand each session;
+  nothing records the choice.
 - **Image matching.** A `.matches` file lists its images by name, and the
   steps that read its clusters map them onto the reconstruction's images by
   name, as `MatchesClusters` already does. A member in an image the
@@ -159,9 +163,52 @@ files.
 - **The same file under two reconstructions** loads once under each. Each
   copy belongs to its node's history, so a commit into one is not in the other
   until it is saved and loaded again.
-- **The SIFT index stays an index file.** The `.kdf` stays beside the node with
-  its own state ([../gui/sift-index.md](../gui/sift-index.md)), since the
-  descriptor search reads it and the cluster build reads it as input.
+- **The workspace's clusters file is the default.** A reconstruction with no
+  clusters file of its own loads the workspace's (§ "The workspace's index
+  files"), so a reconstruction saved under a new name, such as a new `_v##`
+  version, keeps its clusters. A `<stem>-cluster-patches.matches` beside the
+  `.sfmr` is loaded in preference to it, so a file built for one reconstruction
+  still opens with it.
+
+### The workspace's index files
+
+Today a reconstruction's SIFT index lives at `<stem>-sift-index.kdf` beside
+the `.sfmr`, and is current only when its image table is the node's, row for
+row ([../gui/sift-index.md](../gui/sift-index.md)). A reconstruction saved
+under a new name leaves its index behind, so every new version of a `.sfmr`
+needs its index adopted by hand or built again. The index describes the
+workspace's `.sift` files, not one reconstruction, so it moves to the
+workspace, and the clusters file built from it moves with it.
+
+- **Where they live.** A workspace's index files are under
+  `<workspace>/indexes/`, named after the last component of the feature folder
+  the `.sift` files are in: `<feature_type>-<hash>-sift-index.kdf` and
+  `<feature_type>-<hash>-cluster-patches.matches`. A workspace whose
+  reconstructions use two feature settings has a pair for each.
+- **What they cover.** *Build Index Files* builds the index over every image
+  of the workspace that has a `.sift` file under that feature folder, and the
+  clusters file from that index. It is offered on a reconstruction node and,
+  with § 1, on the workspace row.
+- **Current for a reconstruction, by name.** The index is current for a
+  reconstruction when every one of the reconstruction's images is in the
+  index's image table by name, with the `.sift` content hash on disk that the
+  index recorded. It is stale otherwise, naming the first image missing or
+  changed. Images the reconstruction does not have are not a discrepancy, and
+  neither is a change to their `.sift` files.
+- **Searches see only the reconstruction's images.** Today an index over more
+  images than the node's is stale, because the descriptors of the other images
+  would take places among the nearest neighbours that the node's own images
+  should have had ([../gui/sift-index.md](../gui/sift-index.md) § "none,
+  current, stale"). A search of the workspace's index passes the
+  reconstruction's images as a filter, so a descriptor of any other image is
+  skipped during the search and takes no place in the answer. This needs a
+  filtered search in core's k-d forest
+  ([../core/features/lazy-kdforest-query.md](../core/features/lazy-kdforest-query.md)),
+  which it does not have today. Matches are mapped from the index's image
+  table to the reconstruction's by name.
+- **Nothing lives beside the `.sfmr` by default any more.** An index at the
+  old `<stem>-sift-index.kdf` path is not looked for. *Open...* on the index
+  row still adopts a file from any path, for the session.
 
 ### The cluster table
 
@@ -291,21 +338,25 @@ pipeline's rules settle.
 
 Each item is one or more pull requests, and each leaves the viewer usable.
 
-1. The `.sfmr` format spec's statement on unposed images, with a reader and
+1. The workspace's index files: their place under `<workspace>/indexes/`,
+   current for a reconstruction by name, and the filtered search in core's k-d
+   forest. It stands alone and fixes the index lost on every new version of a
+   `.sfmr`, so it goes first.
+2. The `.sfmr` format spec's statement on unposed images, with a reader and
    writer round-trip test of an unposed row.
-2. *New Reconstruction*, *Add Images*, and the unposed image's drawing.
-3. The clusters file, replacing the cluster-patches index file: loading,
-   *Build Cluster Patches*, current and stale by `.sift` content, and the
-   existing steps (*Resect Image*, *Create Track Here*) reading it.
-4. *Resect Image* on unposed images, *Resect Next Images*, *Triangulate
+3. *New Reconstruction*, *Add Images*, and the unposed image's drawing.
+4. The clusters file, replacing the cluster-patches index file: loading,
+   current and stale by `.sift` content, and the existing steps (*Resect
+   Image*, *Create Track Here*) reading it.
+5. *Resect Image* on unposed images, *Resect Next Images*, *Triangulate
    Clusters*, and the next-best-view count. With these and *Bundle Adjust*, a
    person can grow a reconstruction that has a start.
-5. *Start from Two Images* and *Start from Images (Affine)*.
-6. The cluster table, with *Put on Bench* and *Add to Reconstruction*.
-7. *Commit to Clusters*, with the clusters file in the node's version.
-8. Workspaces in the scene graph, *Open Workspace* and *New Workspace*.
+6. *Start from Two Images* and *Start from Images (Affine)*.
+7. The cluster table, with *Put on Bench* and *Add to Reconstruction*.
+8. *Commit to Clusters*, with the clusters file in the node's version.
+9. Workspaces in the scene graph, *Open Workspace* and *New Workspace*.
 
-The order puts the steps first, since they are what people experiment with,
+After the index files, the order puts the steps first, since they are what people experiment with,
 and the workspace work last, since until it lands the command line sets up
 workspaces.
 
@@ -321,10 +372,32 @@ workspaces.
 
 ## Open questions
 
-- **The SIFT index.** It describes the workspace's `.sift` files, not one
-  reconstruction, so it could become a workspace-level file like a `.matches`
-  node, with its state judged by the same `.sift` content hashes. This draft
-  leaves it beside the reconstruction.
+- **Commits to the workspace's clusters file.** When a reconstruction's
+  clusters file is the workspace's, *Commit to Clusters* edits a file other
+  reconstructions load too, and two of them saving it in one session overwrite
+  each other's commits. Should a commit to the workspace's file first ask for a
+  new path, as *Save Clusters File As...* does, or should the viewer refuse a
+  save of a file another loaded node has changed?
+- **The workspace's images.** "Every image of the workspace that has a `.sift`
+  file" needs a way to list a workspace's images. The command line's image
+  ranges and named lists
+  ([../workspace/named-image-lists.md](../workspace/named-image-lists.md)) list
+  images by argument; is there one walk of the workspace that every caller
+  shares, or does the build take its images from the reconstruction and grow
+  the index when a later reconstruction needs more?
+- **Commits to the workspace's clusters file.** When a reconstruction's
+  clusters file is the workspace's, *Commit to Clusters* edits a file other
+  reconstructions load too, and two of them saving it in one session overwrite
+  each other's commits. Should a commit to the workspace's file first ask for a
+  new path, as *Save Clusters File As...* does, or should the viewer refuse a
+  save of a file another loaded node has changed?
+- **The workspace's images.** "Every image of the workspace that has a `.sift`
+  file" needs a way to list a workspace's images. The command line's image
+  ranges and named lists
+  ([../workspace/named-image-lists.md](../workspace/named-image-lists.md)) list
+  images by argument; is there one walk of the workspace that every caller
+  shares, or does the build take its images from the reconstruction and grow
+  the index when a later reconstruction needs more?
 - **How the tie survives closing the viewer.** Two ways:
   - Record the clusters file's path, relative to the `.sfmr`, as an optional
     entry of the `.sfmr`, written when the node is saved. Opening the `.sfmr`
