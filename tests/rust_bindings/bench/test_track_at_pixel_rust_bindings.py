@@ -19,6 +19,7 @@ from sfmtool.fileio import MatchesFile
 from sfmtool.progress import Progress
 from sfmtool.reconstruction import EditedReconstruction
 
+from ...conftest import cancel_as_called
 from .test_bench_rust_bindings import (  # noqa: F401 (fixtures)
     sift_index,
     embedded,
@@ -114,12 +115,7 @@ def test_a_cancelled_progress_stops_the_query(
     long_track_point,  # noqa: F811
 ):
     """A ``Progress`` cancelled before the call raises ``InterruptedError``
-    and starts no phase. A cancel from ``on_event`` would reach the query only
-    once the calling thread had delivered the event, by which time a query
-    this short can have ended, so the cancel of a running query is checked in
-    Rust, by a sink that cancels at each of the query's events
-    (``a_cancel_while_the_query_runs_is_its_answer`` in
-    ``bench::track_at_pixel``'s tests)."""
+    and starts no phase."""
     record = EditedReconstruction(embedded).point(long_track_point)
     image = int(record["image_indexes"][0])
     pixel = tuple(float(v) for v in record["keypoints_xy"][0])
@@ -135,6 +131,36 @@ def test_a_cancelled_progress_stops_the_query(
             progress=progress,
         )
     assert progress.collected().phases() == []
+
+
+def test_a_cancel_while_the_query_runs_raises_interrupted_error(
+    embedded,  # noqa: F811
+    images,  # noqa: F811
+    sources,
+    long_track_point,  # noqa: F811
+):
+    """A cancel that lands while the query runs reaches it, which answers
+    ``Cancelled``, raised as ``InterruptedError`` rather than a
+    ``TrackAtPixelError``. A SIGINT pending as the call is entered runs a
+    handler that cancels the ``Progress``. With no ``on_event`` the query runs
+    on the calling thread and runs the handlers at its first event, the first
+    member's phase opening, so the cancel lands while the query runs however
+    fast it is."""
+    record = EditedReconstruction(embedded).point(long_track_point)
+    image = int(record["image_indexes"][0])
+    pixel = tuple(float(v) for v in record["keypoints_xy"][0])
+    edited = held_out(embedded, long_track_point)
+    progress = Progress()
+    ended = cancel_as_called(
+        "build_track_at_pixel",
+        progress,
+        lambda: bench.build_track_at_pixel(
+            edited, images, sources, image, pixel, progress=progress
+        ),
+    )
+    assert ended == ["c_exception"]
+    assert progress.is_cancelled
+    assert len(progress.collected().phases()) >= 1
 
 
 def test_a_refusal_carries_its_stage_reason_and_what_was_measured(

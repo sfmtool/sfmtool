@@ -28,7 +28,7 @@ from sfmtool.analysis import (
     pick_images,
 )
 from sfmtool.fileio import read_sift, write_sift
-from ...conftest import rewrite_sift_as_version_1
+from ...conftest import cancel_as_called, rewrite_sift_as_version_1
 from sfmtool.geometry import CameraIntrinsics
 from sfmtool.progress import Event, Progress
 from sfmtool.sift import build_sift_files
@@ -357,11 +357,7 @@ def test_a_signal_while_the_walk_runs_with_no_progress_stops_it(steady: _Capture
 
 def test_a_cancelled_progress_stops_the_walk(steady: _Capture):
     """A ``Progress`` cancelled before the call raises ``InterruptedError``
-    and reads no frame. A cancel from ``on_event`` would reach the walk only
-    once the calling thread had delivered the event, by which time a walk this
-    short can have ended, so the cancel of a running walk is checked in Rust,
-    by a frame source that cancels at a chosen wait (``a_cancelled_run_stops``
-    in ``analysis::pick_images``'s tests)."""
+    and reads no frame."""
     seen = []
     progress = Progress(on_event=seen.append)
     progress.cancel()
@@ -369,6 +365,26 @@ def test_a_cancelled_progress_stops_the_walk(steady: _Capture):
         pick_images([steady.sequence], progress=progress, pilot_vote=False)
     assert seen == []
     assert _frames_read(progress) == 0
+
+
+def test_a_cancel_while_the_walk_runs_stops_it(steady: _Capture):
+    """A cancel that lands while the walk runs stops it, which answers
+    ``Cancelled``, raised as ``InterruptedError``, before it has read every
+    frame. A SIGINT pending as the call is entered runs a handler that
+    cancels the ``Progress``. With no ``on_event`` the walk runs on the
+    calling thread and runs the handlers at its first event, the ``walk``
+    phase opening, so the cancel lands inside the walk however fast it
+    is."""
+    progress = Progress()
+    ended = cancel_as_called(
+        "pick_images",
+        progress,
+        lambda: pick_images([steady.sequence], progress=progress, pilot_vote=False),
+    )
+    assert ended == ["c_exception"]
+    assert progress.is_cancelled
+    assert [p.name for p in progress.collected().phases()] == ["walk"]
+    assert _frames_read(progress) < 150
 
 
 def test_the_pilot_vote_is_a_phase_that_ends_with_its_message(steady: _Capture):

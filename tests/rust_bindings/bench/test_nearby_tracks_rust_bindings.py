@@ -20,6 +20,7 @@ from sfmtool import bench
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import EditedReconstruction
 
+from ...conftest import cancel_as_called
 from .test_bench_rust_bindings import (  # noqa: F401 (fixtures)
     sift_index,
     embedded,
@@ -318,9 +319,20 @@ def test_a_cancelled_progress_stops_the_query(
             edited, pyramids, sources, image, pixel, progress=stopped
         )
     assert stopped.collected().phases() == []
-    # A cancel from ``on_event`` would reach the query only once the calling
-    # thread had delivered the event, by which time a query this short can
-    # have ended, so the cancel of a running query is checked in Rust, by a
-    # sink that cancels at guided matching's first count
-    # (``finding_the_nearby_tracks_runs_each_source_under_its_phase`` in
-    # ``bench::nearby::source_tests``).
+
+    # A cancel made after the binding has accepted the progress reaches the
+    # query, which answers ``Cancelled``. A SIGINT pending as the call is
+    # entered runs a handler that cancels the progress; the binding runs the
+    # handlers once after its own check of the cancel and before it starts
+    # the query on a thread of its own, so the query starts with the cancel
+    # set however fast it is.
+    progress = Progress()
+    ended = cancel_as_called(
+        "find_nearby_tracks",
+        progress,
+        lambda: bench.find_nearby_tracks(
+            edited, pyramids, sources, image, pixel, progress=progress
+        ),
+    )
+    assert ended == ["c_exception"]
+    assert progress.is_cancelled
