@@ -17,7 +17,6 @@ use sfmtool_core::geometry::reconstruction_growth::{
     bundle_adjust_point_subset_at_focals as core_bundle_adjust_point_subset_at_focals,
     PointSubsetAdjustmentAtFocalsError, PointSubsetAdjustmentOptions,
 };
-use sfmtool_core::reconstruction::point_subset::DEFAULT_MIN_OBSERVATIONS_PER_IMAGE;
 use sfmtool_core::CameraIntrinsics;
 
 use crate::geometry::point_subset_adjustment::{adjustment_err, adjustment_to_py};
@@ -129,7 +128,7 @@ use crate::reconstruction::point_subset::order_and_options;
     *,
     max_points = None,
     max_observations_per_image = None,
-    min_observations_per_image = DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
+    min_observations_per_image = None,
     min_track_length = 2,
     order = "random",
     seed = 0,
@@ -158,7 +157,7 @@ pub fn bundle_adjust_point_subset_at_focals<'py>(
     point_count: usize,
     max_points: Option<usize>,
     max_observations_per_image: Option<usize>,
-    min_observations_per_image: usize,
+    min_observations_per_image: Option<usize>,
     min_track_length: usize,
     order: &str,
     seed: u64,

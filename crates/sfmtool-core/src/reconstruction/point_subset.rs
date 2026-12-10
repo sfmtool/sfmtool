@@ -96,6 +96,26 @@ impl Default for PointSubsetOptions {
 /// it.
 pub const DEFAULT_MIN_OBSERVATIONS_PER_IMAGE: usize = 20;
 
+/// The floor a selection takes when its caller gives none:
+/// [`DEFAULT_MIN_OBSERVATIONS_PER_IMAGE`], or the per-image cap
+/// `max_observations_per_image` where that is lower. A caller who gives only
+/// a cap is not refused for a floor it did not ask for; a floor the caller
+/// gives above the cap is still refused
+/// ([`PointSubsetError::MinimumAboveCap`]).
+///
+/// ```
+/// use sfmtool_core::reconstruction::point_subset::default_min_observations_per_image;
+///
+/// assert_eq!(default_min_observations_per_image(None), 20);
+/// assert_eq!(default_min_observations_per_image(Some(300)), 20);
+/// assert_eq!(default_min_observations_per_image(Some(10)), 10);
+/// ```
+pub fn default_min_observations_per_image(max_observations_per_image: Option<usize>) -> usize {
+    max_observations_per_image.map_or(DEFAULT_MIN_OBSERVATIONS_PER_IMAGE, |cap| {
+        cap.min(DEFAULT_MIN_OBSERVATIONS_PER_IMAGE)
+    })
+}
+
 /// What a selection kept.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PointSubset {

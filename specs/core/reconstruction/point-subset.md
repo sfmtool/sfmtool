@@ -77,6 +77,9 @@ pub fn select_point_subset_of_tracks(
     progress: &Progress<'_>,
 ) -> Result<PointSubset, PointSubsetError>;
 
+pub const DEFAULT_MIN_OBSERVATIONS_PER_IMAGE: usize = 20;
+pub fn default_min_observations_per_image(max_observations_per_image: Option<usize>) -> usize;
+
 impl SfmrReconstruction {
     pub fn select_point_subset(
         &self,
@@ -260,7 +263,12 @@ coverage pass takes little: at a share of 2% the shift was gone.
 The default floor of 20 observations comes from the pose: six degrees of
 freedom and two equations per observation make three points the minimum, and
 twenty hold a pose with several times that, so one or two bad observations do
-not decide it. The floor cannot exceed the per-image cap.
+not decide it. The floor cannot exceed the per-image cap. A caller that sets
+a cap and no floor of its own takes
+`default_min_observations_per_image(cap)`: 20, or the cap where that is lower.
+The Python bindings do so when `min_observations_per_image` is `None`, their
+default, so a cap of 10 alone selects with a floor of 10, while a floor given
+above the cap is refused.
 
 **Points at infinity.** A point with `w = 0` is a direction. It is eligible,
 ordered and taken like a finite point, since a track and its observations mean
@@ -361,4 +369,6 @@ depth statistics, that it refuses a kept point left with no observation, and tha
 an empty selection's value saves. The bindings are tested in
 [test_point_subset_rust_bindings.py](../../../tests/rust_bindings/reconstruction/test_point_subset_rust_bindings.py),
 including that `select_point_subset_of_tracks` on a reconstruction's arrays
-returns what the method returns.
+returns what the method returns and that a cap of 10 with no floor given
+selects as a floor of 10 does. The doc example of
+`default_min_observations_per_image` checks its three cases.

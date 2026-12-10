@@ -438,7 +438,7 @@ can still abort the process where the memory is not there. The binding raises
 `sfmtool.geometry.bundle_adjust_point_subset(camera, point_indexes,
 image_indexes, uv, quaternions_wxyz, translations, points, *,
 point_at_infinity=None, candidates=None, max_points=None,
-max_observations_per_image=None, min_observations_per_image=20,
+max_observations_per_image=None, min_observations_per_image=None,
 min_track_length=2, order="random", seed=0, rank=None, images=None,
 opt_f=False, opt_distortion=False, opt_pp=False, free_points_cross=True,
 schedule=None, max_iters=60, min_track=2, min_obs=12, inlier_px=3.0,
@@ -451,7 +451,7 @@ keywords `SfmrReconstruction.bundle_adjust`'s) and
 `sfmtool.geometry.bundle_adjust_point_subset_at_focals(cameras, reference_camera,
 point_indexes, image_indexes, uv, quaternions_wxyz, translations,
 point_count, *, max_points=None, max_observations_per_image=None,
-min_observations_per_image=20, min_track_length=2, order="random", seed=0,
+min_observations_per_image=None, min_track_length=2, order="random", seed=0,
 rank=None, images=None, opt_f=False, opt_distortion=False, opt_pp=False,
 free_points_cross=True, schedule=None, max_iters=60, min_track=2, min_obs=12,
 inlier_px=3.0, progress=None)` (a list with one dict per camera, each the

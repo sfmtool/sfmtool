@@ -5,6 +5,8 @@
 seoul_bull ground truth. See
 ``specs/cli/reconstruction/xform/select-points-command.md``."""
 
+import re
+
 import click
 import numpy as np
 import pytest
@@ -62,6 +64,7 @@ def test_the_command_writes_the_subset(seoul_bull_ground_truth_sfmr, tmp_path):
     )
     assert result.exit_code == 0, result.output
     assert "Kept " in result.output and "eligible points" in result.output
+    assert "at most 80 observations per image, at least 25 per image" in (result.output)
     subset = SfmrReconstruction.load(out_path)
     expected = source.select_point_subset(
         300,
@@ -74,6 +77,33 @@ def test_the_command_writes_the_subset(seoul_bull_ground_truth_sfmr, tmp_path):
     assert subset.observation_count == expected["observations_kept"]
     per_image = np.bincount(subset.track_image_indexes, minlength=subset.image_count)
     assert per_image.max() <= 80 and per_image.min() >= 25
+
+
+def test_a_cap_alone_below_the_default_floor_lowers_the_floor(
+    seoul_bull_ground_truth_sfmr, tmp_path
+):
+    """``per_image=10`` with no ``min_per_image`` runs, and tops images up to
+    the cap rather than failing on the default floor of 20."""
+    out_path = tmp_path / "subset.sfmr"
+    result = CliRunner().invoke(
+        main,
+        [
+            "xform",
+            str(seoul_bull_ground_truth_sfmr),
+            str(out_path),
+            "--select-points",
+            "5,per_image=10",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert (
+        "Select 5 points in random order (seed 0), at most 10 observations per image\n"
+    ) in result.output
+    subset = SfmrReconstruction.load(out_path)
+    per_image = np.bincount(subset.track_image_indexes, minlength=subset.image_count)
+    assert per_image.max() == 10
+    for_coverage = re.search(r"\((\d+) for image coverage", result.output)
+    assert int(for_coverage.group(1)) > 0
 
 
 def test_a_floor_above_the_cap_fails_naming_both(
