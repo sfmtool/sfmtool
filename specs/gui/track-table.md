@@ -728,12 +728,11 @@ the job still read the cache only for the version at the cursor.
   from Here*, *Set Endpoint A Here* and *Set Endpoint B Here*, with or without
   a measurement item focused: they act at the pixel a right-click lands on,
   and a row has no pixel, so they do not fit its target (G3; the row passes
-  `at_pixel: false`). Whether an
-  entry is greyed, and why, comes from `AppState::edit_refusal` for the row's
-  node, read while the menu is up, and from the point's patch for *Save
-  Patch...*, as in the 3D view. While it is up
-  the row is drawn with the hover fill, the selected point's row keeping the
-  selection colour. The chosen entry is kept for
+  `at_pixel: false`). Whether an entry is greyed, and why, comes from
+  `AppState::edit_refusal` for the row's node, read while the menu is up, and
+  from the point's patch for *Save Patch...*, as in the 3D view. While it is
+  up the row is drawn with the hover fill, the selected point's row keeping
+  the selection colour. The chosen entry is kept for
   `TrackTablePanel::take_point_gesture`, which `app.rs` drains once the dock
   is back in the state and applies through `AppState::apply_point_gesture`, as
   it applies the 3D view's and Image Detail's. An out-of-date row takes no
@@ -1017,14 +1016,15 @@ with one point at infinity:
   double-click keeps none (what the request does is tested in
   [app/tests.rs](../../crates/sfm-explorer/src/app/tests.rs), as for the Scene
   tree's `selected:` row); a right-click on a row opens the point menu with
-  *Edit on Bench*, *Retriangulate Point* and *Save Patch...*, selects nothing, writes no Action Log row and reports no
-  gesture, the row is drawn with the hover fill while the menu is up and no
-  panel hovers it and not once Escape closes it, and *Edit on Bench* reports
-  that gesture on the row's point, which selects it and puts its track on the
-  bench; the menu offers none of *New Measurement from Here*, *Set Endpoint A
-  Here* and *Set Endpoint B Here*, with or without a measurement item
-  focused, on a point where the 3D view's menu offers them; an out-of-date row opens no menu on a
-  right-click, and a menu open on a row closes when the row goes out of
+  *Edit on Bench*, *Retriangulate Point* and *Save Patch...*, selects
+  nothing, writes no Action Log row and reports no gesture, the row is drawn
+  with the hover fill while the menu is up and no panel hovers it and not
+  once Escape closes it, and *Edit on Bench* reports that gesture on the
+  row's point, which selects it and puts its track on the bench; the menu
+  offers none of *New Measurement from Here*, *Set Endpoint A Here* and *Set
+  Endpoint B Here*, with or without a measurement item focused, on a point
+  where the 3D view's menu offers them; an out-of-date row opens no menu on
+  a right-click, and a menu open on a row closes when the row goes out of
   date; hovering a row hovers its point and
   clears the hovered image, and leaving clears it; a selection made elsewhere
   scrolls its row into view, and a new sort scrolls back to the top;

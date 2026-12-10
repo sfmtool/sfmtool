@@ -46,10 +46,11 @@ pub(crate) struct PointMenuInputs<'a> {
     pub(crate) busy: Option<&'a str>,
     /// The focused measurement item, which *Set Endpoint A Here* and *Set
     /// Endpoint B Here* set an endpoint of; `None` with no measurement item
-    /// focused, which leaves the two entries out. Read only `at_pixel`.
+    /// focused, which leaves the two entries out. Read only when `at_pixel`
+    /// is true.
     pub(crate) endpoint_target: Option<&'a EndpointTarget>,
     /// Why *New Measurement from Here* is refused on each node where it is.
-    /// Read only `at_pixel`.
+    /// Read only when `at_pixel` is true.
     pub(crate) measurement_start: &'a MeasurementStart,
 }
 
