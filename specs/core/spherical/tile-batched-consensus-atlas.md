@@ -245,7 +245,7 @@ above warns about.)
 
 `build_rotation_only` and `refine_photometric_ransac` need **no** changes
 beyond the `tile_index_base` param in [Determinism](#determinism) and the
-`progress` the render passes to the RANSAC — they
+`progress` the render passes to both — they
 run on the sub-rig / sub-stack as-is. (`build_rotation_only` could
 instead grow a `tile_range` parameter; the sub-rig route is preferred
 because it keeps the builder's contract narrow.)
