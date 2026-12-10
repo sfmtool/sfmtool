@@ -1307,9 +1307,23 @@ jobs:
         run: bash scripts/ci_prune_caches.sh "${{ hashFiles('Cargo.lock') }}" Linux-cargo-home Windows-cargo-home macOS-cargo-home
 
   # Single stable check to mark as required in branch protection. Always runs
-  # and reports a status, so docs-only PRs (which skip lint/test) aren't blocked.
+  # and reports a status, so docs-only PRs (which skip lint/test) aren't blocked:
+  # a skipped job counts as passed.
   # A run that failed only because GitHub never gave some jobs a runner is
   # re-run by rerun-no-runner.yml.
+  #
+  # The `needs` results are not enough on their own. For a matrix job,
+  # `needs.<job>.result` sums up its legs, and a leg that was cancelled before
+  # it started (GitHub never gave it a runner) makes it neither `failure` nor
+  # `cancelled`. In main run 48363198185, attempt 1, `test-os-rust (macos-latest,
+  # rest)` and `test-os-python (macos-latest)` were cancelled that way, the run
+  # concluded `failure`, and this job passed. So the second step reads every
+  # job of this run attempt from the API, legs included, and fails unless each
+  # one succeeded or was skipped. A re-run attempt lists the jobs it carried
+  # over from the earlier attempt with their results, so it is judged on all of
+  # them. It leaves out this job and `prune-caches`, which runs on main only
+  # and may still be running. Every other job must be in `needs`, so that it
+  # has finished by the time the step reads the list.
   ci-ok:
     needs:
       [
@@ -1326,8 +1340,31 @@ jobs:
       ]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      # Reading the run's jobs needs this. It replaces the workflow default of
+      # `contents: read` rather than adding to it, so a step that checks out
+      # the repository needs `contents: read` added here. The read-only token
+      # of a pull request from a fork still has `actions: read`.
+      actions: read
     steps:
       - name: Fail if any required job failed or was cancelled
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
+      - name: Fail if any job or matrix leg of this run did not succeed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          bad=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[]
+              | select(.name != "ci-ok" and .name != "prune-caches")
+              | select(.conclusion != "success" and .conclusion != "skipped")
+              | "\(.name): \(.conclusion // "not finished")"')
+          if [ -n "$bad" ]; then
+            echo "These jobs did not succeed:"
+            echo "$bad"
+            exit 1
+          fi
       - run: echo "CI passed"
