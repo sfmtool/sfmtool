@@ -356,7 +356,7 @@ from ..xform._arg_parser import (
         "random or spread order: COUNT[,per_image=N,min_per_image=M,"
         "order=random|spread,seed=S] (e.g., '5000' or "
         "'5000,per_image=300,order=spread'). The per-image top-up (default "
-        "20) favours long tracks; min_per_image=0 keeps the whole's "
+        "20, or per_image where that is lower) favours long tracks; min_per_image=0 keeps the whole's "
         "distribution"
     ),
 )

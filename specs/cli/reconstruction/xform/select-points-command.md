@@ -25,8 +25,8 @@ sfm xform <input.sfmr> [<output.sfmr>] --select-points COUNT[,per_image=N][,min_
   has that many; an image under it after the main pass takes further points it
   observes, even past `COUNT`. Default 20, or `per_image` where that is
   lower; `0` turns the top-up off. The top-up takes the points an image
-  observes, so a point seen in many images is a candidate of many images and is taken more often than its place in the
-  order would give it: the top-up favours long tracks, and with them errors
+  observes, so a point seen in many images is a candidate of many images and
+  is taken more often than its place in the order would give it: the top-up favours long tracks, and with them errors
   that may be higher or lower than the whole's, depending on the scene. When
   it takes 5% or more of the kept points the step warns. Pass
   `min_per_image=0` when the subset's distribution matters more than each
@@ -68,9 +68,9 @@ A `COUNT` or value that is not an integer or is below its least value, a key
 other than the four above and an order other than `random` and `spread` are
 usage errors before the reconstruction is loaded. The binding's third order, a
 caller's rank, needs one number per point, which a command line cannot give.
-Without `min_per_image` the floor follows the cap, so `--select-points
-5000,per_image=10` tops images up to 10 where they have that many. A `min_per_image` given above
-`per_image` fails when the step runs, with the binding's message:
+Without `min_per_image` the floor is 20 or `per_image`, whichever is lower, so
+`--select-points 5000,per_image=10` tops images up to 10 where they have that
+many. A `min_per_image` given above `per_image` fails when the step runs, with the binding's message:
 
 ```
 Error: the minimum of 30 observations per image is above the cap of 10
@@ -157,5 +157,5 @@ checks that every key reaches the step and the defaults hold, that each bad
 value, a value below its least value included, is a usage error, that the
 command writes the subset the binding describes with the caps and the floor
 held and names both in its first line, that `per_image=10` alone runs and
-tops images up to the cap, that a floor above the cap fails with the binding's message
-and writes nothing, and that a large top-up share warns and no floor does not.
+tops images up to the cap, that a floor above the cap fails with the binding's
+message and writes nothing, and that a large top-up share warns and no floor does not.

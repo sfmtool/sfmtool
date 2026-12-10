@@ -42,7 +42,7 @@ runs below cover these cases:
 
 | Axis | Cases |
 |------|-------|
-| Corpus | Real 128-D `u8` SIFT: `seoul_bull_sculpture` (35k descriptors), `dino_dog_toy` (571k to 696k) and DinoLedge (9.7M) |
+| Corpus | Real 128-D `u8` SIFT: `seoul_bull_sculpture` (35k descriptors), `dino_dog_toy` (548k to 696k) and DinoLedge (9.7M) |
 | Forest | 4 trees; leaf sizes 8, 16, 32, 64 and 128; check budgets of 128, 256 and 512 leaves, or the smallest reaching a recall target; k = 2, 11 and 32 |
 | Query | Held-out descriptors and held-out images; patch constellations; single cold queries and batches of 256 to 20,000 |
 | Cache | 16 MiB to 4 GiB; 1 and 4 query workers |
@@ -168,8 +168,8 @@ The shared layout also reaches full speed on a smaller budget. On
 4 keep it. It was 3.3x smaller, faster or equal in every regime measured, insensitive
 to a chunk-size choice that changed tree-local's time by 43x, and at full speed
 on a quarter of the cache budget tree-local needed (256 MiB against 1 GiB).
-Tree-local's resident warm case was faster, but keeping a second wire representation for that one case would add permanent
-reader, verifier and test complexity. A caller whose working set fits in memory
+Tree-local's resident warm case was faster, but keeping a second wire
+representation for that one case would add permanent reader, verifier and test complexity. A caller whose working set fits in memory
 can reload the file into the in-memory forest instead.
 
 ### The pre-build cost model (2026-09-09)
@@ -652,8 +652,8 @@ Opening is two orders of magnitude quicker than either. So a `.kdf` is faster
 for a few arrivals, and slower in total once enough images have arrived to
 recover the rebuild's start-up time. At 9.6M that is after 64 to 94 images
 beyond the first: the rebuild's 13-19 s to a first answer, less the 0.22 s
-open, divided by the 0.20 s an image that querying the opened file loses. An
-earlier run on a 630k-descriptor corpus, recorded in the commit message of
+open, divided by the 0.20 s more each image takes when querying the opened
+file. An earlier run on a 630k-descriptor corpus, recorded in the commit message of
 #421, took 0.9 s to a first answer and 0.01 s an image rebuilding, against
 12 ms and 0.31 s opening, which crosses over at about three images.
 
