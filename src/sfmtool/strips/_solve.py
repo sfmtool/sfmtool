@@ -267,8 +267,8 @@ class _SolveStrips:
 
     def _surface(self, pid: int, i: int) -> BitmapSurface | None:
         """The patch surface image ``i``'s observation of ``pid`` sees, or
-        ``None`` where its render is the flat render, as an unmeasured point's
-        is."""
+        ``None`` where the point is not measured or ``i`` does not observe
+        it."""
         recon = self._refined if int(pid) in self._refined_frames else self.recon
         k = self._observation.get((int(pid), int(i)))
         if k is None:

@@ -25,7 +25,7 @@ use crate::PySfmrReconstruction;
 /// :meth:`WarpMap.from_patch`, which then maps each sample to where its place
 /// on the surface projects. There is no constructor: the two static methods
 /// look the surface up in a reconstruction, and return ``None`` where the
-/// render is the flat render, so their result is passed on as it is.
+/// point is not measured, so their result is passed on as it is.
 /// See ``specs/core/patch/reference-view.md`` § "The stored bitmap".
 #[pyclass(name = "BitmapSurface", module = "sfmtool.patches", frozen)]
 pub struct PyBitmapSurface {
@@ -47,12 +47,12 @@ fn check_point(point_set: &PointSet, point_index: usize) -> PyResult<()> {
 impl PyBitmapSurface {
     /// The surface observation ``observation`` of point ``point_index`` sees:
     /// the point's height field and that observation's visibility bits, or
-    /// ``None`` where the observation's render is the flat render, as an
-    /// unmeasured point's is.
-    ///
-    /// ``None`` where ``recon`` holds no patch surface, the point is
-    /// unmeasured, or its field is flat (every texel included at height
-    /// ``0``) and the observation sees every texel.
+    /// ``None`` where the point is not measured: ``recon`` holds no patch
+    /// surface or the point is unmeasured. A measured point whose field is
+    /// flat (every texel included at height ``0``) and whose observation sees
+    /// every texel has its surface too: its render is the flat render, but
+    /// the surface says the point is measured, so its scores weigh every
+    /// sample that carries data equally rather than by the round window.
     ///
     /// Args:
     ///     recon: The reconstruction.
@@ -92,7 +92,7 @@ impl PyBitmapSurface {
     /// The surface a view of point ``point_index`` that is not one of its
     /// observations sees: the point's height field with every included texel
     /// seen, the row an observation an edit adds takes, or ``None`` where
-    /// that render is the flat render, as an unmeasured point's is.
+    /// the point is not measured.
     ///
     /// Args:
     ///     recon: The reconstruction.
