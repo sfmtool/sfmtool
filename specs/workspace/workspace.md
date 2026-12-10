@@ -4,8 +4,8 @@
 
 An sfmtool workspace is a directory that serves as the root of a Structure from Motion
 (SfM) project. It ties together images, extracted features, and reconstructions into a coherent unit. The
-workspace makes iterative, interactive exploration of 3D structure easy and fun —
-you shouldn't have to repeat options or remember paths between commands.
+workspace supports iterative, interactive exploration of 3D structure: it lets
+you rerun a stage without repeating options or paths.
 
 A workspace is identified by the presence of a `.sfm-workspace.json` file at its root.
 
@@ -15,7 +15,7 @@ SfM works across multiple stages, starting from a set of images and
 discovering the 3D relationships between them over time. The result is an estimate
 of a point cloud of surface points and the poses and parameters of all the image cameras.
 Random sampling and consensus (RANSAC) is used at multiple stages of the pipeline,
-and there are many ways that spurious solutions can sneak in.
+and a spurious solution can be accepted at any of them.
 
 SfM pipelines have a large number of tweakable steps and parameter values. The results
 you get depend heavily on the input dataset, there isn't a single fixed pipeline that
@@ -39,8 +39,12 @@ data. Some examples of this include:
 
 1. The only pipeline step for video files is to convert them to images. That way, images
    are always individually referenceable as file paths relative in the workspace.
-2. Every data format is intended to be written once and then left untouched. There are
-   no mutable database files to incrementally update.
+2. A feature, match or reconstruction file is written whole by the step that makes it,
+   and no step updates part of one. A file is written again only as a whole:
+   [`sfm ws upgrade`](../cli/workspace/ws-upgrade-command.md) rewrites one to bring it
+   to the current file version, and the viewer's *Save* writes an edited
+   reconstruction over its own file ([saving.md](../gui/saving.md)). There are no
+   mutable database files to incrementally update.
 3. Every data format is inspectable by CLI commands (e.g. `sfm inspect`)
    and by the SfM Tool GUI.
 4. We've defined file formats for SIFT features (`.sift`), feature matches (`.matches`),
@@ -81,7 +85,7 @@ COLMAP-shaped one shown in the File Format example below.
   "feature_type": "sift-colmap",
   "feature_options": {
     "max_image_size": 4096,
-    "max_num_features": 8192,
+    "max_num_features": null,
     "domain_size_pooling": false,
     "estimate_affine_shape": false,
     "peak_threshold": 0.006666666666666667,
@@ -209,9 +213,11 @@ switch back.
 `.sfm-workspace.json` is at version 2. A writer writes version 2, and every
 command that uses a workspace requires it
 ([A command that uses a workspace requires version 2](#a-command-that-uses-a-workspace-requires-version-2)).
-A version 1 file is refused by every command, `sfm ws upgrade` included:
-sfmtool 0.4.1 is the last release that reads it, and its `sfm ws upgrade`
-converts it to version 2.
+`sfm ws upgrade` refuses a version 1 file too: sfmtool 0.4.1 is the last
+release that reads it, and its `sfm ws upgrade` converts it to version 2. The
+commands that only open the files they are given, and those that use neither
+the workspace's settings nor its `.sift` files, work in a version 1 workspace;
+the same section lists them.
 
 - **Version 2**: every tool's `feature_options` carry the `image_to_gray`
   object at their top level, and no `gray_formula`
@@ -251,12 +257,16 @@ choosing it, and extraction refuses one that differs.
 `load_workspace_config`, the one reader of the file for the commands, refuses
 at load, naming the file and what is wrong:
 
+- a file that is not valid JSON, or whose top level is not a JSON object;
+- a file with no `feature_tool` or no `feature_options` key;
 - a file with no `version` key;
 - a `version` other than `1` or `2`;
 - a version 1 file, with the refusal of a version 1 workspace
   ([below](#a-command-that-uses-a-workspace-requires-version-2));
-- a version 2 file whose `feature_options` carry `gray_formula` at the top
-  level, carry no top-level `image_to_gray`, or carry one that does not parse.
+- a version 2 file with no `feature_prefix_dir`, or one that is not a string;
+- a version 2 file whose `feature_options` are not a JSON object, carry
+  `gray_formula` at the top level, carry no top-level `image_to_gray`, or carry
+  one that does not parse.
 
 The version 2 rules apply to the top level of `feature_options` only;
 `sfmtool-undistort`'s nested `source_feature_options` is a copy of its source's
@@ -266,7 +276,8 @@ record and may hold a version 1 `gray_formula`.
 
 `feature_prefix_dir` is stored in the file so that nothing downstream has to
 compute it: every command, the viewer and every `.sfmr` use the recorded name as
-it is, and `load_workspace_config` returns it without computing it again. A
+it is, and `load_workspace_config` requires it and returns it without computing
+it again. A
 folder name is computed only when a folder is created: by `sfm ws init`,
 `sfm undistort`, `sfm sift --extract --tool` outside a workspace, and the
 viewer's switch of another tool's record to the `sfmtool` defaults. Because `image_to_gray` is part
@@ -411,7 +422,7 @@ workspace's conversion. sfmtool 0.4.1's `sfm ws upgrade` and `sfm ws init
 | An `sfmtool-undistort` tool | `image_files_to_sift_files` | says the files of an undistorted workspace are made by `sfm undistort` and cannot be extracted, and to run `sfm undistort` again |
 | `colmap` or `opencv` conversion differs | `image_files_to_sift_files` | names the tool and the one conversion it makes |
 | Version 1 `sfmtool` record | the viewer | says the node records version 1 `sfmtool` settings, from which no `.sift` file is written, and that sfmtool 0.4.1 is the last release that converts them |
-| Invalid workspace file at load | `load_workspace_config` | names the file and what is wrong: no `version`, a version other than 1 or 2, or the key that breaks version 2's rules |
+| Invalid workspace file at load | `load_workspace_config` | names the file and what is wrong, each case in [Loading checks](#loading-checks) |
 | `sfm ws upgrade` cannot upgrade | `sfm ws upgrade` | each case in [ws-upgrade-command.md § Errors](../cli/workspace/ws-upgrade-command.md#errors): no workspace file, a version 1 workspace file of the tree (naming sfmtool 0.4.1, the last release that upgrades one), a workspace file it cannot read, and a directory it cannot list; all are found before anything is written |
 
 #### Migration
@@ -423,10 +434,12 @@ No command rewrites the workspace file unless the user runs one of these:
   folders and rewrites the workspace file and every file that names them,
   keeping every option. This release's
   [`sfm ws upgrade`](../cli/workspace/ws-upgrade-command.md) rewrites the
-  `.sfmr` files of a version 2 workspace that are below the current version
-  (version 16), lists a `.sfmr` below version 16, a `.matches` below version
-  10 and a `.camrig` below version 2 as ones the reader refuses, never writes
-  the workspace file, and refuses a version 1 one.
+  files of a version 2 workspace that are below their format's current
+  version and that the current reader reads, lists those the reader refuses,
+  never writes the workspace file, and refuses a version 1 one. That command's
+  spec says which files and versions it rewrites, and
+  [format-versions.md](../formats/format-versions.md#where-the-versions-are)
+  gives each format's current version and the oldest version read.
 - **`sfm ws init` and `sfm ws init --force`** write version 2 with fresh
   options from the tool's defaults and the flags, the tool's `image_to_gray`
   row, and a new folder named from them. `--force` drops any hand-edited option,
@@ -623,38 +636,23 @@ plus path information for relocating the workspace later.
 
 ### Path Resolution Strategy
 
-When a `.sfmr` file is opened, the workspace directory is resolved using a three-step fallback
-strategy:
-
-1. **Relative path**: Join the `.sfmr` file's parent directory with `workspace.relative_path`.
-   Check that the result contains `.sfm-workspace.json`. This handles the common case where the
-   `.sfmr` file is inside the workspace or in a known relative location.
-
-2. **Absolute path**: Try `workspace.absolute_path` directly. This handles the case where the
-   `.sfmr` file has been moved outside the workspace but the workspace hasn't moved.
-
-3. **Upward search**: Search upward from the `.sfmr` file's directory for
-   `.sfm-workspace.json`. This handles the case where the `.sfmr` file is somewhere inside the
-   workspace but neither the relative nor absolute paths are valid (e.g., after the workspace
-   was moved to a new machine).
-
-Each step validates that the candidate directory actually contains `.sfm-workspace.json` before
-accepting it. A `.matches` file, and a `.kdf` file's source verification, resolve the workspace
-they record by the same three steps, through the same function (`resolve_workspace_dir` in
-[archive-io-crate.md](../formats/archive-io-crate.md)).
-The upward search is the one [Workspace Discovery](#workspace-discovery) describes, from the
+When a `.sfmr`, `.matches` or `.kdf` file is opened, the workspace it records
+is resolved by the rule
+[sfmr-file-format.md § Workspace Concept and Path Resolution](../formats/sfmr-file-format.md#workspace-concept-and-path-resolution)
+states: the recorded relative path, then the recorded absolute path, then the
+upward search [Workspace Discovery](#workspace-discovery) describes, from the
 file's path.
 
 ### Why Both Relative and Absolute Paths?
 
-The dual-path approach handles different scenarios:
+Each step finds the workspace in a different case:
 
-| Scenario | Which path works |
+| Scenario | Which step finds the workspace |
 |----------|-----------------|
 | `.sfmr` is inside the workspace, nothing moved | Relative path |
-| Whole workspace copied to another machine | Relative path |
+| Whole workspace, with the `.sfmr` inside it, moved or copied to another machine | Relative path |
 | `.sfmr` copied out of the workspace | Absolute path |
-| Workspace moved, `.sfmr` still inside it | Upward search |
+| `.sfmr` moved to a directory at another depth in its workspace, which has moved too or whose absolute path the file does not record | Upward search |
 
 ### Image Path Resolution
 
@@ -688,8 +686,8 @@ reinitialized with different settings.
 The workspace eliminates repetition across commands. Here's what a session looks like:
 
 ```bash
-# One-time setup
-sfm ws init --dsp my_project
+# One-time setup: COLMAP's SIFT with domain size pooling
+sfm ws init --feature-tool colmap --dsp my_project
 
 # Extract features — workspace provides the tool and options
 sfm sift --extract my_project/frames/
@@ -707,7 +705,7 @@ sfm solve -g my_project/frames/
 sfm inspect my_project/sfmr/20260101-00-solve.sfmr
 
 # View in the GUI — workspace resolved from the .sfmr file
-pixi run gui -- my_project/sfmr/*.sfmr
+sfm explorer my_project/sfmr/*.sfmr
 ```
 
 Without the workspace, `sfm sift` would need `--tool colmap --dsp` every time. `sfm solve`
@@ -722,20 +720,20 @@ The workspace config points to one feature configuration at a time, but the hash
 directories mean you can freely switch between configurations without losing previous work.
 
 ```bash
-# Start with default COLMAP settings
-sfm ws init my_project
+# Start with COLMAP's default settings
+sfm ws init --feature-tool colmap my_project
 sfm sift --extract my_project/frames/
 sfm solve -i my_project/frames/
 # Features are in frames/features/sift-colmap-a1b2c3d4...
 
 # Try domain size pooling — reinitialize the workspace
-sfm ws init --dsp --force my_project
+sfm ws init --feature-tool colmap --dsp --force my_project
 sfm sift --extract my_project/frames/
 sfm solve -i my_project/frames/
-# Features are in frames/features/sift-colmap-e5f6a7b8... (different hash)
+# Features are in frames/features/sift-colmap-dsp-e5f6a7b8... (different type and hash)
 
 # Switch back to the original settings
-sfm ws init --force my_project
+sfm ws init --feature-tool colmap --force my_project
 # The original features in frames/features/sift-colmap-a1b2c3d4... are still there
 # No need to re-extract — sfm sift will find them cached
 sfm sift --extract my_project/frames/
@@ -804,5 +802,7 @@ see [`rig-config.md`](rig-config.md).
 5. **Discoverable**: Upward directory search means you don't need to be in the workspace root
    to run commands — any subdirectory works.
 
-6. **Minimal footprint**: The workspace is a single JSON file. There's no database, no lock
-   file, no hidden state beyond `.sfm-workspace.json`.
+6. **Minimal footprint**: The workspace is marked by one JSON file, `.sfm-workspace.json`.
+   There's no database and no lock file. Beside it at the root are, optionally, the named
+   image lists file `.sfm-named-image-lists.json` and the `.sfm-mipmaps/` cache; the cache
+   can be deleted at any time ([Workspace Directory Layout](#workspace-directory-layout)).

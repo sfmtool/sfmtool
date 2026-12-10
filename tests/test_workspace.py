@@ -286,6 +286,22 @@ class TestLoadWorkspaceVersions:
             ),
             (_v2({"image_to_gray": "G"}), "'image_to_gray' is not valid"),
             (_v2([]), "'feature_options' is not a JSON object"),
+            (
+                {
+                    k: v
+                    for k, v in _v2({"image_to_gray": {"formula": "G"}}).items()
+                    if k != "feature_prefix_dir"
+                },
+                "a version 2 file has no 'feature_prefix_dir'",
+            ),
+            (
+                _v2({"image_to_gray": {"formula": "G"}}, feature_prefix_dir=None),
+                "its 'feature_prefix_dir' is not a string",
+            ),
+            (
+                _v2({"image_to_gray": {"formula": "G"}}, feature_prefix_dir=["f"]),
+                "its 'feature_prefix_dir' is not a string",
+            ),
         ],
     )
     def test_invalid_files_are_refused_naming_the_file(
@@ -295,6 +311,40 @@ class TestLoadWorkspaceVersions:
         with pytest.raises(RuntimeError, match=message) as info:
             load_workspace_config(tmp_path)
         assert str(path) in str(info.value)
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            ["sift", "--extract", "images"],
+            ["solve", "-i", "images"],
+            ["pick-images", "images"],
+        ],
+    )
+    def test_a_command_refuses_a_file_with_no_feature_prefix_dir(
+        self, tmp_path: Path, monkeypatch, command: list[str]
+    ):
+        """The commands that read the folder name stop at load with the
+        loader's message, not a KeyError."""
+        from click.testing import CliRunner
+
+        from sfmtool.cli import main
+
+        from .conftest import SEOUL_BULL_DIR
+
+        config = _v2({"image_to_gray": {"formula": "G"}})
+        del config["feature_prefix_dir"]
+        path = _write_workspace_config(tmp_path, config)
+        (tmp_path / "images").mkdir()
+        name = "seoul_bull_sculpture_01.jpg"
+        (tmp_path / "images" / name).write_bytes((SEOUL_BULL_DIR / name).read_bytes())
+        monkeypatch.chdir(tmp_path)
+        result = CliRunner().invoke(main, command)
+        assert result.exit_code != 0
+        assert not isinstance(result.exception, KeyError), result.output
+        assert (
+            f"Invalid workspace config at {path}: a version 2 file has no "
+            "'feature_prefix_dir'"
+        ) in " ".join(result.output.split())
 
     def test_nested_source_options_may_hold_a_gray_formula(self, tmp_path: Path):
         """The version 2 rules apply to the top level only: an undistort

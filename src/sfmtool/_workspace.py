@@ -242,8 +242,8 @@ def load_workspace_config(workspace_dir: Path) -> dict:
     names the file and says to upgrade it with sfmtool 0.4.1. A version 2 file's
     ``feature_options`` must carry a valid ``image_to_gray`` object at their
     top level and no ``gray_formula``; these rules apply to the top level of
-    ``feature_options`` only. The recorded ``feature_prefix_dir`` is returned
-    as it is, never computed again.
+    ``feature_options`` only. A version 2 file must record ``feature_prefix_dir``
+    as a string, which is returned as it is, never computed again.
 
     Args:
         workspace_dir: Path to workspace directory
@@ -287,6 +287,10 @@ def load_workspace_config(workspace_dir: Path) -> dict:
         raise invalid(f"it is version {version!r}, and this build reads version 2")
     if version == 1:
         raise _version_1_workspace_error(config_file)
+    if "feature_prefix_dir" not in config:
+        raise invalid("a version 2 file has no 'feature_prefix_dir'")
+    if not isinstance(config["feature_prefix_dir"], str):
+        raise invalid("its 'feature_prefix_dir' is not a string")
     feature_options = config["feature_options"]
     if not isinstance(feature_options, dict):
         raise invalid("its 'feature_options' is not a JSON object")
