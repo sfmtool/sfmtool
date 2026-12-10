@@ -425,7 +425,7 @@ fn apply_point_field(
                     "a 3D contiguous ndarray",
                     "int8 and shape (N, R, R)"
                 )?;
-                Some(arr.as_array().to_owned())
+                Some(arr.as_array().as_standard_layout().into_owned())
             });
         }
         "source_point_indexes" => {
@@ -437,7 +437,7 @@ fn apply_point_field(
                 None
             } else {
                 let arr = extract_array2!(value, "patch_visibility_y_x_bits", u8)?;
-                Some(arr.as_array().to_owned())
+                Some(arr.as_array().as_standard_layout().into_owned())
             });
         }
         "patch_surface_status" => {
@@ -445,7 +445,7 @@ fn apply_point_field(
                 None
             } else {
                 let arr = extract_array1!(value, "patch_surface_status", u8)?;
-                Some(arr.as_array().to_owned())
+                Some(arr.as_array().as_standard_layout().into_owned())
             });
         }
         _ => return Ok(false),
