@@ -1,6 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import contextlib
 import ctypes
 import functools
 import json
@@ -9,7 +10,7 @@ import signal
 import subprocess
 import sys
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -58,19 +59,17 @@ class _Token:
     """An object that can be weakly referenced."""
 
 
-def ctrl_c_as_called(name: str, call: Callable[[], object]) -> list[str]:
-    """Run ``call`` with a SIGINT set pending just as the C function or
-    method called ``name`` is entered, and return how that call ended, as the
-    profile hook saw it: ``["c_exception"]`` when the binding raised the
-    signal handler's ``KeyboardInterrupt`` itself, and ``[]`` when it
-    returned without running the handler, which then runs as the hook is
-    entered for the return and raises from there.
+@contextlib.contextmanager
+def _sigint_as_called(name: str) -> Iterator[list[str]]:
+    """Set a SIGINT pending just as the C function or method called ``name``
+    is entered, while the block runs, and yield how that call ended, as the
+    profile hook saw it: ``"c_exception"`` when it raised and
+    ``"c_return"`` when it returned.
 
     The SIGINT is set from C (``PyErr_SetInterruptEx``) by the weakref
     callback of a token dropped in the hook, so no Python code runs between
     it and the call: its handler first runs at the binding's first check of
-    the signals. ``call`` raises ``KeyboardInterrupt`` either way, and the
-    test fails when it does not."""
+    the signals."""
     set_interrupt = ctypes.pythonapi.PyErr_SetInterruptEx
     # The weakref passes itself to its callback, so the C function is called
     # with a second argument, which it ignores: the 64-bit calling conventions
@@ -92,10 +91,51 @@ def ctrl_c_as_called(name: str, call: Callable[[], object]) -> list[str]:
 
     sys.setprofile(profile)
     try:
-        with pytest.raises(KeyboardInterrupt):
-            call()
+        yield ended
     finally:
         sys.setprofile(None)
+
+
+def ctrl_c_as_called(name: str, call: Callable[[], object]) -> list[str]:
+    """Run ``call`` with a SIGINT set pending just as the C function or
+    method called ``name`` is entered, and return how that call ended, as the
+    profile hook saw it: ``["c_exception"]`` when the binding raised the
+    signal handler's ``KeyboardInterrupt`` itself, and ``[]`` when it
+    returned without running the handler, which then runs as the hook is
+    entered for the return and raises from there.
+
+    The handler first runs at the binding's first check of the signals.
+    ``call`` raises ``KeyboardInterrupt`` either way, and the test fails when
+    it does not."""
+    with _sigint_as_called(name) as ended:
+        with pytest.raises(KeyboardInterrupt):
+            call()
+    return ended
+
+
+def cancel_as_called(name: str, progress, call: Callable[[], object]) -> list[str]:
+    """Run ``call`` with a SIGINT set pending just as the C function or
+    method called ``name`` is entered, under a SIGINT handler that cancels
+    ``progress`` and returns, and return how that call ended, as the profile
+    hook saw it. The test fails unless ``call`` raises ``InterruptedError``.
+
+    The handler raises nothing, so the binding ends with what its call
+    returned, which is the call's own answer to the cancel. That makes the
+    cancel land at a known point, unlike a cancel from ``on_event``, which
+    the calling thread delivers only after the event, while the call goes
+    on. A binding whose call runs on the calling thread (``Watch::AtEvents``
+    with no ``on_event``) runs the handler at its first event, so the cancel
+    lands while the call runs. One whose call runs on a thread of its own
+    (``Watch::Polled``) runs it once before starting the call, which then
+    starts with the cancel already set. The previous handler is restored
+    whatever happens."""
+    previous = signal.signal(signal.SIGINT, lambda signum, frame: progress.cancel())
+    try:
+        with _sigint_as_called(name) as ended:
+            with pytest.raises(InterruptedError):
+                call()
+    finally:
+        signal.signal(signal.SIGINT, previous)
     return ended
 
 

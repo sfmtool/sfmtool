@@ -220,6 +220,37 @@ fn aligning_by_points_recovers_a_known_similarity() {
     assert_eq!(report.targets[0].target_tracks.kept, tracks);
 }
 
+/// A cancel made as the first phase opens stops a fit by points over two
+/// targets in the first target's cross-triangulation: it returns the
+/// cancelled reason and opens no phase of the second target. The sink
+/// cancels on the thread that reports the phase, so the cancel reaches the
+/// fit however fast the fit is.
+#[test]
+fn a_cancel_as_the_first_phase_opens_stops_a_fit_by_points() {
+    use crate::progress::{Event, Progress};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let a = SfmrReconstruction::demo(64);
+    let b = transformed(&a, &known_similarity());
+    let pairs: Vec<(u32, u32)> = (0..a.image_set.images.len() as u32)
+        .map(|i| (i, i))
+        .collect();
+    let flag = AtomicBool::new(false);
+    let entered = AtomicUsize::new(0);
+    let sink = |event: Event<'_>| {
+        if let Event::Enter { .. } = event {
+            entered.fetch_add(1, Ordering::Relaxed);
+            flag.store(true, Ordering::Relaxed);
+        }
+    };
+    let progress = Progress::to(&sink).cancelled_by(&flag);
+
+    let err =
+        align_by_points(&b, &[(&a, &pairs), (&a, &pairs)], true, &progress).expect_err("cancelled");
+
+    assert_eq!(err, "the alignment was cancelled");
+    assert_eq!(entered.load(Ordering::Relaxed), 1);
+}
+
 #[test]
 fn an_embedded_patches_pair_aligns_by_points() {
     let a = embedded(&SfmrReconstruction::demo(64));

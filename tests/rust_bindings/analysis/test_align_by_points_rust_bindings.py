@@ -11,9 +11,9 @@ import pytest
 
 from sfmtool.analysis import align_by_points, pair_images
 from sfmtool.geometry import RotQuaternion, Se3Transform
-from sfmtool.progress import Event, Progress
+from sfmtool.progress import Progress
 from sfmtool.reconstruction import SfmrReconstruction
-from tests.conftest import SEOUL_BULL_GROUND_TRUTH
+from tests.conftest import SEOUL_BULL_GROUND_TRUTH, cancel_as_called
 
 BULL_V02 = Path(SEOUL_BULL_GROUND_TRUTH).with_name(
     "seoul_bull_sculpture_ground_truth_v02.sfmr"
@@ -98,14 +98,34 @@ def test_a_pair_past_the_end_is_refused():
         align_by_points(a, [(a, [(0, 0), (0, 99)])])
 
 
-def test_cancelling_the_progress_stops_the_fit():
+def test_a_cancelled_progress_stops_the_fit():
+    """A ``Progress`` cancelled before the call raises ``InterruptedError``
+    and starts no phase."""
     a = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
-    progress = None
-
-    def on_event(event):
-        if isinstance(event, Event.Enter):
-            progress.cancel()
-
-    progress = Progress(on_event=on_event)
+    seen = []
+    progress = Progress(on_event=seen.append)
+    progress.cancel()
     with pytest.raises(InterruptedError):
         align_by_points(a, [(a, _pairs(a, a))], progress=progress)
+    assert seen == []
+    assert progress.collected().phases() == []
+
+
+def test_a_cancel_once_the_call_has_begun_stops_the_fit():
+    """A cancel made after the binding has accepted the ``Progress`` reaches
+    the fit, which answers ``Cancelled``, raised as ``InterruptedError``
+    rather than the ``ValueError`` of a failed fit. A SIGINT pending as the
+    call is entered runs a handler that cancels the ``Progress``; the
+    binding runs the handlers once after its own check of the cancel and
+    before it starts the fit on a thread of its own, so the fit starts with
+    the cancel set however fast it is."""
+    a = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
+    pairs = _pairs(a, a)
+    progress = Progress()
+    ended = cancel_as_called(
+        "align_by_points",
+        progress,
+        lambda: align_by_points(a, [(a, pairs)], progress=progress),
+    )
+    assert ended == ["c_exception"]
+    assert progress.is_cancelled
