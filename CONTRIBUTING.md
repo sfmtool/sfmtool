@@ -62,9 +62,10 @@ crosses the PyO3 boundary, otherwise Python tests run against a stale `.so`.
 
 CI runs the instrumented coverage suite (`scripts/coverage.sh`) on Linux and
 the same tests uninstrumented on Windows and macOS. The viewer's coverage
-comes from the Linux UI test job, which runs `scripts/coverage.sh viewer`:
-`sfm-explorer`'s lib tests and its windowed `ui_basic` suite, instrumented,
-under Xvfb. CI also runs a fast
+comes from the `viewer-coverage` job, which runs `scripts/coverage.sh viewer`
+(`sfm-explorer`'s lib tests and its windowed `ui_basic` suite, instrumented,
+under Xvfb) on pushes to main only, since it takes about 20-35 min; pull
+requests carry its coverage forward from main. CI also runs a fast
 lint job (`ruff format --check`, `ruff check`, `cargo fmt --check`,
 `cargo clippy -- -D warnings`) and a DCO check (see [Sign off your commits](#sign-off-your-commits-dco)).
 The Linux pytest run is split into three shards that run side by side;

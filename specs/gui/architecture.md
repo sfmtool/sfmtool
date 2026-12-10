@@ -1082,12 +1082,15 @@ the aim fails and says which process is on top (`explorer.exe`, whose
 `LockScreenBackstopFrame` covers every monitor).
 
 In CI the three suites are three jobs — `ui-test-windows`, `ui-test-macos`,
-`ui-test-linux`. The Windows and macOS jobs run `pixi run -e ui ui-test`,
-which passes `--features ui-tests`. The Linux job measures the crate's
-coverage as well: it runs
-[`scripts/coverage.sh viewer`](../../scripts/coverage.sh), which runs the lib
-tests and then the same `ui_basic` command under `cargo llvm-cov`, and uploads
-the report to Codecov under the `viewer` flag. That run builds in a target
+`ui-test-linux` — each running `pixi run -e ui ui-test`, which passes
+`--features ui-tests`. The crate's coverage comes from a fourth job,
+`viewer-coverage`, which runs on pushes to main only:
+[`scripts/coverage.sh viewer`](../../scripts/coverage.sh) runs the lib tests
+and then the same `ui_basic` command under `cargo llvm-cov`, on Linux, and the
+job uploads the report to Codecov under the `viewer` flag. Instrumented, the
+two suites take about 20-35 min, against about 4 min for `ui-test-linux`, so
+pull requests run only the latter and Codecov carries the `viewer` flag's
+coverage forward from main. That run builds in a target
 directory of its own, `target/llvm-cov-viewer`, so its objects never mix with
 a plain build's or with those of the `test-linux-rust` coverage job, which
 excludes `sfm-explorer`. It uses llvm-cov's continuous mode, in which the

@@ -368,10 +368,12 @@ empty-handed". Name the thing and say what it does.
   parallel jobs, `test-linux-rust` and `test-linux-python`, the latter as
   three shards that each run about a third of pytest's modules
   (`SFMTOOL_TEST_SHARD=k/3`, read by a hook in `tests/conftest.py`;
-  `SFMTOOL_TEST_SHARD=2/3 pixi run test` runs one shard locally), and
-  `ui-test-linux` runs its `viewer` mode for `sfm-explorer`; each of the
-  five uploads its own lcov to codecov, the viewer's under the `viewer` flag,
-  and `codecov.yml`'s `after_n_builds` waits for all five;
+  `SFMTOOL_TEST_SHARD=2/3 pixi run test` runs one shard locally); each of the
+  four uploads its own lcov to codecov, and `codecov.yml`'s `after_n_builds`
+  waits for all four. On pushes to main only, `viewer-coverage` runs its
+  `viewer` mode for `sfm-explorer` (instrumented lib tests and `ui_basic`,
+  about 20-35 min) and uploads a fifth report under the `viewer` flag, which
+  pull requests carry forward;
   Windows and macOS run the same suites without instrumentation, split across
   two matrix jobs that share nothing and so run in parallel — `test-os-rust`
   (`cargo test --workspace` without the doctests, which run only in
@@ -380,10 +382,9 @@ empty-handed". Name the thing and say what it does.
   Windows and macOS runners' builds are CPU-bound) and `test-os-python`
   (`maturin develop
   --release` then `pytest`); the windowed `ui_basic` suite gets a job per platform —
-  `ui-test-windows`, `ui-test-macos`, `ui-test-linux`, the first two running
-  `pixi run -e ui ui-test` and the Linux one, after apt-installing Xvfb and
-  lavapipe, `scripts/coverage.sh viewer`, which runs `sfm-explorer`'s lib
-  tests and then `ui_basic` instrumented; the Rust build is
+  `ui-test-windows`, `ui-test-macos`, `ui-test-linux`, each running
+  `pixi run -e ui ui-test` (the Linux one apt-installs Xvfb and lavapipe
+  first); the Rust build is
   cached, saved and pruned by `main` only — the "Rust caches" comment above
   `prune-caches` says why. Two things there are easy to get wrong: a **target**
   cache is keyed on `hashFiles('Cargo.lock', 'Cargo.toml',
@@ -485,13 +486,14 @@ backlog and keep them honest as findings get addressed:
   `ui_basic` has to name the feature — which is why the `lint` job's clippy
   invocation carries `--features sfm-explorer/ui-tests` (not `--all-features`,
   which would drag in the Windows-only `directmanipulation` examples). In CI the
-  lib tests execute uninstrumented in the `test-os-rust` (Windows/macOS) jobs
-  and instrumented in `ui-test-linux`, which runs them and `ui_basic` through
-  `scripts/coverage.sh viewer` for the viewer's coverage; `ui_basic` has a job
-  per platform (`ui-test-{windows,macos,linux}`). That mode builds in
-  `target/llvm-cov-viewer` with llvm-cov's continuous mode, because
-  `ui_basic` kills each viewer it starts and a killed process writes no
-  counters otherwise.
+  lib tests execute uninstrumented in the `test-os-rust` (Windows/macOS) jobs;
+  `ui_basic` has a job per platform (`ui-test-{windows,macos,linux}`). On
+  pushes to main only, `viewer-coverage` also runs both on Linux,
+  instrumented, through `scripts/coverage.sh viewer`, for the viewer's
+  coverage; it takes about 20-35 min, too long for every pull request. That
+  mode builds in `target/llvm-cov-viewer` with llvm-cov's continuous mode,
+  because `ui_basic` kills each viewer it starts and a killed process writes
+  no counters otherwise.
 - **`pixi run ui-test` on Linux needs a display and a Vulkan driver.** The
   Linux `ui-test` task routes through `scripts/display_env.sh`, which starts
   Xvfb when neither `DISPLAY` nor `WAYLAND_DISPLAY` is set and is a

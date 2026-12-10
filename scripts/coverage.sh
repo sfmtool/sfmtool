@@ -29,8 +29,10 @@
 # deselects every test module not in shard k, so each shard builds the
 # extension and runs about a third of the suite. Unset, every test runs. To run
 # one shard here: SFMTOOL_TEST_SHARD=2/3 bash scripts/coverage.sh python.
-# The ui-test-linux job runs `viewer`, under Xvfb and lavapipe, and uploads its
-# report the same way.
+# The viewer-coverage job runs `viewer`, under Xvfb and lavapipe, and uploads
+# its report the same way, on pushes to main only: instrumented, the two
+# suites make it a 20-35 min job, so pull requests run the uninstrumented
+# ui-test-linux job and carry the viewer's coverage forward (see codecov.yml).
 
 set -euo pipefail
 

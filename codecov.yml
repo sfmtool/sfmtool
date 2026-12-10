@@ -1,17 +1,45 @@
 # The sfm-explorer crate, the native GUI viewer, counts toward coverage like
 # every other crate. Its lib tests run headless, and its `ui_basic` suite runs
-# the real viewer under Xvfb and lavapipe; the ui-test-linux CI job runs both
-# instrumented (`scripts/coverage.sh viewer`) and uploads them under the
-# `viewer` flag.
+# the real viewer under Xvfb and lavapipe. The viewer-coverage CI job runs
+# both instrumented (`scripts/coverage.sh viewer`) and uploads them under the
+# `viewer` flag, on pushes to main only: instrumented, the job takes about
+# 20-35 min, against about 4 min for the uninstrumented ui-test-linux job
+# that pull requests run.
+#
+# A pull request therefore uploads no `viewer` report, and the flag is
+# carried forward: Codecov takes the `viewer` coverage of the files under
+# its paths from the most recent ancestor commit that uploaded it, which is
+# main's. The flag's paths are crates/sfm-explorer/ alone, so the lines of
+# other crates in the viewer's upload are not part of the flag; test-linux-rust
+# covers those crates. No other flag is carried forward: every other upload
+# arrives on every commit. Schema: https://docs.codecov.com/docs/flags
+# ("flag_management", "individual_flags") and
+# https://docs.codecov.com/docs/carryforward-flags.
+#
+# The Python extension links sfm-explorer: sfmtool-py depends on it for
+# `run_explorer` and for the MCP tool catalog and call check that `sfm
+# explorer-call` uses. So the python shards' pyext-lcov.info also lists
+# sfm-explorer's files (an instrumented build of the extension maps 211 of
+# them), with hits only where pytest reaches the viewer's code through those
+# entry points. Codecov merges the hits of a commit's uploads line by line,
+# so that adds to the viewer's coverage rather than conflicting with it; on a
+# pull request it sits beside the carried-forward `viewer` coverage.
+flag_management:
+  individual_flags:
+    - name: viewer
+      paths:
+        - crates/sfm-explorer/
+      carryforward: true
 
-# Linux coverage arrives as five uploads per commit: one from the
-# test-linux-rust CI job, one from each of test-linux-python's three shards,
-# and one from ui-test-linux. Each job's codecov-action call is one upload,
-# whatever number of files it sends. Wait for all five before posting a status
-# or a PR comment, so none reports a partial total. A change to the number of
-# shards or of coverage jobs changes both counts here.
+# Coverage arrives as four uploads per commit: one from the test-linux-rust CI
+# job and one from each of test-linux-python's three shards. Each job's
+# codecov-action call is one upload, whatever number of files it sends. Wait
+# for all four before posting a status or a PR comment, so none reports a
+# partial total. On a push to main viewer-coverage sends a fifth, `viewer`
+# upload, later than the others; Codecov updates the commit's status when it
+# arrives. A change to the number of shards changes both counts here.
 codecov:
   notify:
-    after_n_builds: 5
+    after_n_builds: 4
 comment:
-  after_n_builds: 5
+  after_n_builds: 4
