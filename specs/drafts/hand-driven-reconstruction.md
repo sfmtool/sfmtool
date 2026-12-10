@@ -258,7 +258,7 @@ clusters file.
   cluster-patches `.matches` file with the reconstruction's images as its image
   table, and loads it as the node's clusters file.
 
-## 3. A reconstruction with images and no poses
+## 3. A reconstruction with images and no poses or cameras
 
 - **The `.sfmr` format spec states the rule core already follows:** an image
   whose rotation or translation has a non-finite component has no pose. It
@@ -266,13 +266,37 @@ clusters file.
   other image's, and a step that needs a ray leaves them out, as bundle
   adjustment already does
   ([../core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)
-  § "What goes into the solve"). The reader and writer accept such rows. A
-  format version change is needed only if either does not today.
+  § "What goes into the solve"). The reader and writer accept such rows today:
+  a copy of the seoul_bull ground truth with every pose set to NaN writes,
+  reads back and loads.
+- **An image can have no camera.** Today every image names a camera by index,
+  and a file with no cameras is possible only with no images: a copy of the
+  seoul_bull ground truth with its one camera removed is refused by the
+  writer (`camera index 0 out of range`, checked for each observation's
+  keypoint), and core reads `cameras[camera_indexes[i]]` throughout. A
+  reconstruction made before the intrinsics are estimated has nothing to put
+  there. The format gains a **no-camera index**, `u32::MAX` in
+  `camera_indexes`, with the same standing as a non-finite pose:
+  - An image with no camera has no pose and no observations. The writer and
+    reader refuse a no-camera image with a finite pose or an observation.
+  - `camera_count` may be 0 with images present.
+  - Core gives one accessor, the image's camera as an `Option`, and every
+    reader of an image's camera goes through it. A step that needs the camera
+    refuses an image without one, naming it, as a step that needs a pose
+    refuses an unposed image.
+  - This is a format change, so it brings a version change, the reader's
+    conversion and `sfm ws upgrade` support
+    ([../formats/format-versions.md](../formats/format-versions.md)).
+  - The other way to say "unknown camera", a camera whose intrinsics are NaN,
+    is not taken: every image would still name a camera, but NaN would flow
+    into every computation that reads one, where the no-camera index stops at
+    the one accessor.
 - **New Reconstruction** (on a workspace row, and on File) makes a node
   holding a chosen set of the workspace's images, every one without a pose,
   with no points. The images default to all of the workspace's images that
   have `.sift` files. The cameras come from the workspace's camera
-  configuration, or from the images' metadata, as `sfm solve` finds them.
+  configuration or `.camrig` files, as `sfm solve` finds them. An image they
+  give no camera for has none, and *Estimate Intrinsics* (§ 4) gives it one.
 - **Add Images** adds more of the workspace's images to a reconstruction,
   without poses.
 - An unposed image draws no frustum. The Image Browser shows it with a mark
@@ -287,6 +311,8 @@ MCP tool.
 
 | Step | Acts on | Core functions | What it does |
 |---|---|---|---|
+| *Estimate Intrinsics* | a reconstruction, or a selection of its images | `estimate_intrinsics_from_matches` (the focal vote) | Estimates a focal length and camera model, pinhole or equidistant fisheye, from the clusters file alone, with no poses needed, as `sfm estimate-intrinsics` does. Shows the vote's report. On images with no camera it adds the camera and assigns it; on images that have one it opens the estimate as a camera model proposal in the Camera Intrinsics panel ([../gui/camera-intrinsics.md](../gui/camera-intrinsics.md)), which the person accepts or not. |
+| *Set Camera* | a selection of images | none | Assigns a camera the person enters (model, focal length, principal point), or one of the reconstruction's cameras, to the selected images. For images with no camera, or to try a value by hand. |
 | *Start from Two Images* | two unposed images | `estimate_essential_rays`, `decompose_essential_rays`, then `triangulate_points_from_observations` | Estimates the relative pose from the clusters the two images share, gives the first image the identity pose and the second the decomposed pose with a unit baseline, and triangulates the shared clusters. Shows the essential-matrix inlier count and the four decompositions' scores. |
 | *Start from Images (Affine)* | three or more unposed images | `factorize_affine`, then `triangulate_points_from_observations` | Poses the images from an affine factorization of the clusters they share. |
 | *Resect Image* | one image, posed or not, or a selection of images | `resect_images` | The existing edit, extended to unposed images (§ "Resect Image on an unposed image"). |
@@ -348,9 +374,10 @@ Each item is one or more pull requests, and each leaves the viewer usable.
    current for a reconstruction by name, and the filtered search in core's k-d
    forest. It stands alone and fixes the index lost on every new version of a
    `.sfmr`, so it goes first.
-2. The `.sfmr` format spec's statement on unposed images, with a reader and
-   writer round-trip test of an unposed row.
-3. *New Reconstruction*, *Add Images*, and the unposed image's drawing.
+2. The `.sfmr` format: the statement on unposed images with a round-trip test,
+   and the no-camera index with its version change.
+3. *New Reconstruction*, *Add Images*, *Estimate Intrinsics*, *Set Camera*,
+   and the drawing of an image with no pose or no camera.
 4. The clusters file, replacing the cluster-patches index file: loading,
    current and stale by `.sift` content, and the existing steps (*Resect
    Image*, *Create Track Here*) reading it.
