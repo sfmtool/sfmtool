@@ -67,15 +67,19 @@ pub(in crate::patch) fn faces_view(
 /// grazing pre-filter ([`faces_view`] at `min_grazing_cos`) are candidates: the reference-view
 /// rule, run with `reference_view`, reads the facing views' renders at their starting keypoints
 /// (a view with no seed rendered through the patch itself) and its pick is the reference, as
-/// [`render_patch_bitmap`](crate::patch::stored_bitmap::render_patch_bitmap) stores it. Where the
+/// [`render_patch_bitmap`](crate::patch::stored_bitmap::render_patch_bitmap) stores it. `surface`
+/// gives, for a position in `patch_views`, the point's measured surface as that view sees it:
+/// each tile the rule reads follows it, and a point given one is scored as a measured point
+/// ([`PatchWindow::for_point`](crate::patch::normal_refine::PatchWindow::for_point)). Where the
 /// rule finds no eligible view there is no reference. A read of a photograph that fails is
 /// returned as its error.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn resolve_reference<'r>(
+pub(crate) fn resolve_reference<'r, 's>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     patch_views: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
     seeds: &[Option<[f64; 2]>],
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     given: Option<usize>,
     min_grazing_cos: f64,
     resolution: u32,
@@ -101,7 +105,7 @@ pub(crate) fn resolve_reference<'r>(
         views,
         &mut facing_views,
         &seeds,
-        |_| None,
+        |j| surface(facing[j]),
         resolution,
         sampler,
         reference_view,
@@ -304,6 +308,7 @@ pub(super) fn align_to_reference<'r, 's>(
         .and_then(|&img| states.iter().position(|st| st.idx == img));
     let anchor = prof::REFERENCE.time(|| {
         let seeds: Vec<Option<[f64; 2]>> = states.iter().map(|st| st.seed).collect();
+        let surfaces: Vec<Option<&BitmapSurface>> = states.iter().map(|st| st.surface).collect();
         let mut set: Vec<(u32, &mut ViewRegions<'r>)> = states
             .iter_mut()
             .map(|st| (st.idx, &mut st.regions))
@@ -313,6 +318,7 @@ pub(super) fn align_to_reference<'r, 's>(
             views,
             &mut set,
             &seeds,
+            |k| surfaces[k],
             given,
             params.min_grazing_cos,
             resolution,

@@ -511,9 +511,9 @@ tile; this holds even where other views of the point have surfaces.
 sampler from the map through it (`SamplerChoice::for_observation_on_surface`),
 as every render through a surface does
 ([image-warping.md](../camera/image-warping.md#choosing-the-sampler-per-view)).
-With no reference given, the reference-view rule still picks among flat
-tiles (`resolve_reference`, shared with the localizer, which passes it no
-surface either). With `render_bitmaps`, the stored bitmap is the reference's tile
+With no reference given, the reference-view rule picks among the views'
+tiles through their surfaces (`resolve_reference`, shared with the
+localizer, which passes it the same surfaces). With `render_bitmaps`, the stored bitmap is the reference's tile
 through its surface (`render_observation_tile`).
 
 **Who passes surfaces.** `PatchCloud.refine_keypoints` (and so `sfm xform

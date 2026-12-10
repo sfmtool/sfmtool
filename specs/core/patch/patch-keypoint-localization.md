@@ -431,8 +431,9 @@ sample that carries data equally rather than by `window`: the point's mask
 takes the window's place
 ([patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)).
 The reference-view rule that picks a reference where the caller names none
-reads the views' flat tiles with no surface, and so with the window. The
-integer search reads the flat square, as above. The sub-pixel step reads the
+reads each view's tile through the surface the caller gives it, as the stored
+bitmap's writer does, and its pair ZNCCs with the same weights. The integer
+search reads the flat square, as above. The sub-pixel step reads the
 patch itself for a view the caller gives a surface, and for every view of a
 point whose reference has one:
 

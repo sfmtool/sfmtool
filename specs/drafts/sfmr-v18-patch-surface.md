@@ -131,17 +131,12 @@ What remains:
    through the surface of a patch that is now unmeasured. Keeping to the
    definition needs those rows read again, or cleared where the edit has no
    photographs.
-3. **The keypoint kernels' reference-view rule ranks flat tiles.** Where
-   the localizer or the sub-pixel refiner is given no reference, or Add Image
-   to Tracks has no stored reference observation to render its template
-   from, the reference-view rule it runs (`resolve_reference`) ranks the
-   views' flat tiles, not their renders through the surface.
-4. **Member coherence over a whole cloud.**
+3. **Member coherence over a whole cloud.**
    `validate_patch_cloud_member_coherence`
    (`PatchCloud.validate_member_coherence` in Python) takes no
    reconstruction, so it has no surface to pass and renders every member
    flat.
-5. **The release notes line**, in the release that ships version 18: the
+4. **The release notes line**, in the release that ships version 18: the
    `.sfmr` format changed to version 18, adding the optional patch surface,
    and `sfm ws upgrade` converts version 16 and 17 files. The repository holds
    no release-notes file; the line goes in the release's notes when it is

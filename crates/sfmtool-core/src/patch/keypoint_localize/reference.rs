@@ -495,6 +495,7 @@ impl TrackReferences {
                         views,
                         &mut kept,
                         &seeds,
+                        |k| surface(kept_slots[k]),
                         given,
                         params.min_grazing_cos,
                         resolution,

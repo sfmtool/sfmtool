@@ -370,6 +370,7 @@ fn refine_patch_keypoints_impl<'s>(
             views,
             &mut set,
             &seeds,
+            |k| states[k].surface,
             given,
             params.min_grazing_cos,
             resolution,

@@ -998,6 +998,7 @@ pub(super) fn grown_plane_turning(
         images,
         &mut reference_regions,
         &seeds,
+        |_| None,
         track_reference(track, &rows),
         options.fit.localize.min_grazing_cos,
         base,

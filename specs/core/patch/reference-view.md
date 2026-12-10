@@ -243,12 +243,11 @@ so every reading the rule takes of a view is of the render that view's bitmap
 and readings are: the rule picks among the tiles the bitmap can be, and the
 bitmap is its pick's tile as the rule read it. The bench's evaluation, a
 bench fit's bitmap, the writers' render of a point at `-1` and Track Table's
-picks all pass the surfaces, so they pick alike on a measured track. With
+picks all pass the surfaces, and so does the keypoint kernels' reference
+(`resolve_reference`, which the localizer and the sub-pixel refiner share),
+so they pick alike on a measured track. With
 `|_| None` the rule reads the flat tiles and pair
-ZNCCs exactly as without surfaces. The keypoint kernels' reference
-(`resolve_reference`, which the localizer and the sub-pixel refiner share)
-passes none, so there the rule ranks flat tiles
-([../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)).
+ZNCCs exactly as without surfaces.
 
 `render_view_tile` returns the tile and its readings together because they
 share the render's patch frame and warp map: the outline the clipped share reads
