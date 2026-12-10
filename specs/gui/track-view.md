@@ -2461,7 +2461,7 @@ In Edited mode only:
   `unpin_verdicts`); on an unpinned row, pin the verdict it carries
   (`AppState::set_bench_verdict` with that verdict). One version and one
   `Bench` row either way.
-- **Right-click the Keep switch**, or the row (G3, which selects nothing):
+- **Right-click the Keep switch**, or the row (G3):
   *Unpin, let the thresholds decide*, the same unpinning as a click on a solid pin, on a pinned row only
   (greyed on the others). On a row that is one of several selected, the row's
   menu acts on the selection instead: *Unpin 4 verdicts, let the thresholds
@@ -2564,9 +2564,9 @@ viewer's way to name a pixel is a right-click in **Image Detail**, so both are
 entries in that panel's context menu, *Start cluster on the bench here* and
 *Add observation to bench track here*
 ([`multi-panel-image-browser.md`](multi-panel-image-browser.md) § "Image Detail:
-the context menu"). The right-click selects nothing (G3 of
-[interaction-rules.md](interaction-rules.md)), so the focused item stays
-focused when the pixel is on another point's feature. *Start cluster* puts the cluster on the bench focused and
+the context menu"). The right-click follows G3 of
+[interaction-rules.md](interaction-rules.md), so it can name a pixel on another
+point's feature without changing the focused item. *Start cluster* puts the cluster on the bench focused and
 raises Track View on it (`AppState::start_cluster_here`); its radius is the
 node's own default patch radius in that image (`AppState::default_patch_radius`),
 converted to the cluster stage's keypoint-frame units. *Add observation* adds

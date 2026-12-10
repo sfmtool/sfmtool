@@ -712,7 +712,7 @@ the job still read the cache only for the version at the cursor.
   feature in Image Detail. The point's track goes on the bench, or the item
   already there from it is focused, Track View is raised beside the table
   (`AppState::show_panel_beside`), and the 3D view moves onto the point under
-  G4, moving nothing while a camera is held for Move Camera. The raise is a
+  G4. The raise is a
   layout operation, so the panel keeps the request for
   `TrackTablePanel::take_point_open`, which `app.rs` drains once the dock is
   back in the state and applies through `app::apply_point_open`. A Ctrl

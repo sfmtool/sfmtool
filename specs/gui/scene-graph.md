@@ -366,9 +366,7 @@ fixed-height for virtualization.
   label names.
 - Bold + accent bar when selected. The row's gestures follow the interaction
   rules ([interaction-rules.md](interaction-rules.md)). Click: G1, select this
-  reconstruction. Double-click: G2 for a set of things, zoom-to-fit this node,
-  refused with a status line while a camera is held for Move Camera
-  ([edits/move-camera.md](edits/move-camera.md)).
+  reconstruction. Double-click: G2 for a set of things and G4, zoom-to-fit this node.
 - Everything past the two toggles is **one click target spanning the row** —
   the name, the gap, the counts — carrying select, zoom-to-fit and the context
   menu alike, under an explicit id rather than an auto-generated one (egui keys
@@ -681,7 +679,7 @@ fixed-height for virtualization.
 - Context menu: the **image menu** (below), the one menu an image has, which a
   thumbnail of the Image Browser strip and a frustum in the 3D view open too
   (G8). A right click opens it
-  and selects nothing (G3).
+  (G3).
 - Selected row: highlight + auto-scroll into view when the selection changes
   from another panel (scroll-to happens only on selection *change*, so the
   user's manual scrolling isn't fought).
@@ -767,8 +765,8 @@ node with patch data the line `Style [Dots|Squares|Patches]`
   double-click on it is G2 for a point, as a double-click on the point's
   feature in Image Detail: the point's track goes on the bench, or the item
   already there from it is focused, Track View is raised beside the tree, and
-  the 3D view moves onto the point under G4, moving nothing while a camera is
-  held for Move Camera. It travels in the response as `open_point`, and the
+  the 3D view moves onto the point under G4. It travels in the response as
+  `open_point`, and the
   panel keeps it for `take_point_open`, which `app.rs` drains once the dock is
   back in the state and applies through `app::apply_point_open`, for the
   reason the Bench rows' double-click is applied there. A Ctrl double-click is
@@ -808,8 +806,8 @@ it, or focuses its item where it is on the bench already, which selects it;
 raises Measurement View beside the tree through `show_panel_beside` (G9); and
 frames the measurement's finite endpoints in the 3D view, keeping its
 orientation ([measurement-view.md](measurement-view.md) § "The Edit box"). The
-selected measurement's row is drawn selected. A secondary click (G3) selects
-nothing and opens the row's menu: *Edit on Bench*, which is the double-click,
+selected measurement's row is drawn selected. A secondary click (G3) opens
+the row's menu: *Edit on Bench*, which is the double-click,
 and *Delete*, which deletes the stored measurement as a direct edit
 (`delete_measurement` in the response, applied by the dock), greyed while a
 background task or a camera model proposal holds the node. The double-click
@@ -889,8 +887,7 @@ transition, and camera view is left (for a track at infinity, see below).
   or `Viewer3D::turn_toward_bearing` for a track at infinity, which keeps
   camera view).
 - **Nothing moves** for a cluster-stage item, which has no place in the world,
-  for a track whose observations have not been triangulated, or, under G4,
-  while a camera is held for Move Camera.
+  or for a track whose observations have not been triangulated.
 
 Only the double-click moves the view. The other ways to focus an item -- a chip
 in Track View's recent items strip, its *Edit* box, and the wire's
@@ -984,40 +981,18 @@ it — which would tear the whole thing down the moment the user set one of the
 calls `ui.close()`, and picking an alignment target calls `Popup::close_all`,
 since `ui.close()` inside the submenu would leave the row's own menu standing.
 
-For the menu to open at all on Windows, the secondary button has to survive the
-trip from the OS. `platform::windows::create_manager` enables
-`EnableMouseInPointer` so DirectManipulation can see precision-touchpad
-contacts; the side effect is that every mouse button arrives as a `WM_POINTER*`
-message, which winit 0.30 renders as a `Touch` event and egui's touch emulation
-reads as the **primary** button. Unhandled, nothing in the app is ever
-`secondary_clicked`: no context menu can open anywhere, and a right-click on a
-tree row selects it exactly as a left-click does.
-`platform::windows::restore_mouse_button` therefore rewrites the secondary and
-middle contacts back into real `MouseInput` events (preceded by the move that
-positions them), reading the button off the pointer flags the window procedure
-already decodes. Left clicks keep the touch-emulation path they have always
-taken, which the 3D viewport's drag handling is built against.
+On Windows the left mouse button reaches egui as a touch, so a long left press
+would open a menu built from `egui::Popup::context_menu`, and **every** context
+menu in this window is built from `context_menu::on_secondary_click` instead;
+the module documentation of
+[`context_menu.rs`](../../crates/sfm-explorer/src/context_menu.rs) says why, and
+how `platform::windows::restore_mouse_button` lets the right button reach egui
+as a right button.
 
-Nothing above the window can observe any of this — the panel behaves correctly
-under `Context::run_ui` — so it is guarded by a windowed test that presses
-the right mouse button through `SendInput` (`ui_basic.rs`,
+Nothing above the window can observe how the operating system's input reaches
+egui (the panel behaves correctly under `Context::run_ui`), so a windowed test
+presses the right mouse button through `SendInput` (`ui_basic.rs`,
 `a_real_right_click_opens_the_reconstruction_rows_context_menu`).
-
-The left button staying on the touch path is why **every** context menu in this
-window is built from `context_menu::on_secondary_click`
-([`context_menu.rs`](../../crates/sfm-explorer/src/context_menu.rs)) rather than
-from `egui::Popup::context_menu`. egui's own builder opens on
-`Response::secondary_clicked`, which is a right click *or* a long touch, since
-egui implements press-and-hold for a context menu on touch screens; with the
-left button arriving as a contact, resting a left press for egui's
-`max_click_duration` of 0.8 s would otherwise put the menu up under a left
-button, which is what a slow pan does before its drag begins.
-`on_secondary_click`
-keeps everything else about the builder (menu kind, layout, style, pointer
-anchoring, and the explicit close when the widget under the menu is clicked) and
-opens on `clicked_by(Secondary)` alone. Press-and-hold on a real touch screen
-therefore opens no menu here, which is the accepted cost of a window driven by a
-mouse or a touchpad.
 
 `has_pointer` ownership of hover state follows
 [cross-panel-hover.md](cross-panel-hover.md) unchanged: when the

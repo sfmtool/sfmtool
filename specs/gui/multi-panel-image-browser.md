@@ -417,9 +417,8 @@ through the same function whichever place it came from.
   menu acts on the selected one, the one the strip's header names; choosing
   another reconstruction switches the strip and with it the node a thumbnail's
   menu acts on.
-- A right click selects nothing (G3): it opens the menu on the thumbnail under
-  the pointer and leaves `selected_image` alone. A right click on the minibar
-  or between thumbnails opens no menu.
+- A right click (G3) opens the menu on the thumbnail under the pointer. A
+  right click on the minibar or between thumbnails opens no menu.
 - The strip draws its thumbnails with one painter and hit-tests them itself, so
   the menu hangs off the strip's own response and remembers which thumbnail it
   was opened on (`context_menu::on_secondary_click_where` opens it only over a
@@ -1386,16 +1385,12 @@ above, and the threshold is what tells the two apart, so a zoom gesture never
 puts a menu up. The menu is opened on egui's own `clicked_by(Secondary)` rather
 than on the raw platform button state the pan/zoom handler reads, which is what
 makes that distinction available at all. A **left** press opens nothing however
-long it is held: like every menu in this window it is built from
-`context_menu::on_secondary_click`, which drops the long touch that egui's own
-`Popup::context_menu` also opens on, because on Windows the left mouse button
-reaches egui as a touch contact
-([scene-graph.md](scene-graph.md) § "Panel plumbing").
+long it is held (G3; the module documentation of
+[`context_menu.rs`](../../crates/sfm-explorer/src/context_menu.rs) says why).
 
-The right-click selects nothing (G3 of
-[interaction-rules.md](interaction-rules.md)): the selected point stays, and a
-focused bench item stays focused, so *Add observation to bench track here* can
-name a pixel on another point's feature. The entries act at the pixel the menu
+The right-click follows G3 of
+[interaction-rules.md](interaction-rules.md), so *Add observation to bench
+track here* can name a pixel on another point's feature. The entries act at the pixel the menu
 was opened at, kept in `ImageDetail::menu_pixel`. While the menu is open and
 that pixel is on a feature that observes a point, hit-tested as *Edit on Bench*
 is, the panel draws that feature with the cyan hover highlight
