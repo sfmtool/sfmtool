@@ -13,7 +13,7 @@
 
 use nalgebra::{Matrix2x3, Matrix3x2, UnitQuaternion, Vector3};
 
-use super::tangent_basis;
+use super::{tangent_basis, PointBearingInputError};
 use crate::camera::CameraIntrinsics;
 
 /// How far, in pixels, the projection of a pixel's un-projected ray may land
@@ -92,14 +92,24 @@ pub fn isotropic_ray_weight(dir: &Vector3<f64>, sigma_rad: f64) -> Matrix2x3<f64
 }
 
 /// [`isotropic_ray_weight`] for each ray, `sigma_rad` indexed as `dirs`.
-pub fn isotropic_ray_weights(dirs: &[Vector3<f64>], sigma_rad: &[f64]) -> Vec<Matrix2x3<f64>> {
-    assert_eq!(
-        dirs.len(),
-        sigma_rad.len(),
-        "sigma_rad must have one entry per ray"
-    );
-    dirs.iter()
+///
+/// # Errors
+///
+/// [`PointBearingInputError::SigmaLength`] when `sigma_rad` does not hold one
+/// entry per ray.
+pub fn isotropic_ray_weights(
+    dirs: &[Vector3<f64>],
+    sigma_rad: &[f64],
+) -> Result<Vec<Matrix2x3<f64>>, PointBearingInputError> {
+    if sigma_rad.len() != dirs.len() {
+        return Err(PointBearingInputError::SigmaLength {
+            sigma_rad: sigma_rad.len(),
+            rays: dirs.len(),
+        });
+    }
+    Ok(dirs
+        .iter()
         .zip(sigma_rad)
         .map(|(d, &s)| isotropic_ray_weight(d, s))
-        .collect()
+        .collect())
 }

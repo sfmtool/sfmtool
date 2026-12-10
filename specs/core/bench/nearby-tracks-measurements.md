@@ -14,7 +14,19 @@ so a duplicate is kept off the bench.
 
 All three were taken with the track-at-pixel harness
 ([`scripts/track_at_pixel/harness.py`](../../../scripts/track_at_pixel/harness.py))
-on the two checked-in ground truths, `seoul_bull_sculpture` and `kerry_park`.
+on two ground truths:
+
+- **seoul_bull**: `seoul_bull_sculpture_ground_truth_v01.sfmr`, then named
+  `seoul_bull_sculpture_ground_truth.sfmr`: 17 images, 280 points (14 at
+  infinity), 1277 queries per pass.
+- **Kerry Park**: the ground-truth candidate `tk113`, a file that was never
+  checked in: 48 fisheye images from a two-lens rig, 370 points (12 at
+  infinity), 3903 queries per pass. The checked-in
+  `kerry_park_ground_truth_v01.sfmr`, added after these measurements as
+  `kerry_park_ground_truth.sfmr` (PR #710), is another reconstruction of the
+  same 48 images, with 391 points (9 at infinity) and 3767 queries; the 3767
+  other specs cite is that file's.
+
 The harness removes a ground-truth point and queries each pixel the point was
 observed at. It runs each query in two passes: the **full** pass removes only
 the point under test, and the **empty** pass removes every point, so a query
@@ -29,8 +41,8 @@ call core by default?
 
 **Method.** Measured with the code of PR #641. The harness was run with
 `finder_impl=rust` and `finder_impl=python` over both ground truths
-(seoul_bull's 1277 queries and Kerry Park's 3903), full and empty passes, with
-every source and with the default stopping rule, and the two runs' anchors,
+(seoul_bull's 1277 queries and the Kerry Park candidate's 3903), full and
+empty passes, with every source and with the default stopping rule, and the two runs' anchors,
 layers and summaries were compared.
 
 **Result.** The two return the same anchors with the same sources, sightings,

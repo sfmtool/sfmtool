@@ -223,7 +223,7 @@ fn track_rays_keeps_one_track_per_input_track() {
         (5, [960.0, 540.0]),
     ];
     // Track 0 has two rays, track 1 none, track 2 one usable of two.
-    let rays = track_rays(image_set, &observations, &[0, 2, 2, 4], 0.5);
+    let rays = track_rays(image_set, &observations, &[0, 2, 2, 4], 0.5).unwrap();
     assert_eq!(rays.offsets, vec![0, 2, 2, 3]);
     assert_eq!(rays.dirs.len(), 3);
     let last = observation_ray(image_set, 5, [960.0, 540.0], 0.5).unwrap();
@@ -236,7 +236,28 @@ fn track_rays_keeps_one_track_per_input_track() {
     assert!(scores[0].is_some());
     assert_eq!(scores[1], None);
     assert_eq!(scores[2], None);
-    assert_eq!(track_rays(image_set, &[], &[0], 0.5).offsets, vec![0]);
+    assert_eq!(
+        track_rays(image_set, &[], &[0], 0.5).unwrap().offsets,
+        vec![0]
+    );
+}
+
+#[test]
+fn track_rays_refuses_offsets_that_do_not_fit_the_observations() {
+    let recon = noisy_demo(5, [0.5, 0.5], 19);
+    let observations = [(0, [900.0, 500.0]), (1, [950.0, 520.0])];
+    assert_eq!(
+        track_rays(&recon.image_set, &observations, &[0, 2, 1], 0.5).unwrap_err(),
+        PointBearingInputError::OffsetsDecreasing {
+            index: 2,
+            value: 1,
+            previous: 2
+        }
+    );
+    assert_eq!(
+        track_rays(&recon.image_set, &observations, &[0, 3], 0.5).unwrap_err(),
+        PointBearingInputError::OffsetsPastRays { last: 3, rays: 2 }
+    );
 }
 
 /// Rays from three cameras on a line to `target`, weighted for an isotropic

@@ -26,8 +26,9 @@ use rayon::prelude::*;
 use crate::analysis::infinity::InfinityInputError;
 use crate::readable::Readable;
 use crate::reconstruction::triangulation::point_or_bearing::{
-    bearing_score_batch, check_options, fit_point_and_bearing, fit_point_and_bearing_batch,
-    observed_ray, BearingScore, PointBearingFit, PointBearingFitOptions, PointBearingInputError,
+    bearing_score_batch, check_batch_offsets, check_options, fit_point_and_bearing,
+    fit_point_and_bearing_batch, observed_ray, BearingScore, PointBearingFit,
+    PointBearingFitOptions, PointBearingInputError,
 };
 use crate::reconstruction::{ImageSet, ReconstructionError, SfmrReconstruction};
 use crate::CameraIntrinsics;
@@ -110,10 +111,12 @@ pub(crate) fn observation_ray_through(
 /// observations that give one; a track whose observations give fewer than two
 /// is still there, and the batch functions return `None` for it.
 ///
-/// # Panics
+/// # Errors
 ///
-/// When `offsets` is not non-decreasing or indexes past `observations`. A
-/// caller holding offsets from outside the crate validates them first.
+/// [`PointBearingInputError::OffsetsDecreasing`] or
+/// [`PointBearingInputError::OffsetsPastRays`] when `offsets` decreases or
+/// ends past `observations`, each observation counting as a ray. Empty
+/// `offsets` is no tracks.
 ///
 /// # Example
 ///
@@ -131,7 +134,7 @@ pub(crate) fn observation_ray_through(
 ///     (1, [10.0, 20.0]),
 ///     (2, [12.5, 19.0]),
 /// ];
-/// let rays = track_rays(&recon.image_set, &observations, &[0, 2, 4], sigma_px);
+/// let rays = track_rays(&recon.image_set, &observations, &[0, 2, 4], sigma_px)?;
 /// let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)?;
 /// # Ok(())
 /// # }
@@ -141,7 +144,8 @@ pub fn track_rays(
     observations: &[(usize, [f64; 2])],
     offsets: &[usize],
     sigma_px: f64,
-) -> RayBatch {
+) -> Result<RayBatch, PointBearingInputError> {
+    check_batch_offsets(offsets, observations.len())?;
     let m = offsets.len().saturating_sub(1);
     let intrinsics = image_set.all_image_intrinsics();
     let per_track: Vec<Vec<ObservationRay>> = (0..m)
@@ -172,7 +176,7 @@ pub fn track_rays(
         }
         rays.offsets.push(rays.dirs.len());
     }
-    rays
+    Ok(rays)
 }
 
 /// Whether `x` is a position a consumer of the test stores for a track with
@@ -455,7 +459,7 @@ impl SfmrReconstruction {
             }
             offsets.push(observations.len());
         }
-        let rays = track_rays(&self.image_set, &observations, &offsets, sigma_px);
+        let rays = track_rays(&self.image_set, &observations, &offsets, sigma_px)?;
 
         let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)?;
         let fits = fit

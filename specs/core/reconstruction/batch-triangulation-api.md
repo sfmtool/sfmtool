@@ -19,39 +19,32 @@ Related: [the decision layer over this API](triangulation-rules.md), which judge
 cluster against an angular floor, cheirality and a reprojection bar and returns
 a position or a bearing;
 [finding points at infinity in an existing solve](../../cli/reconstruction/xform/find-points-at-infinity.md),
-[the v2 points-at-infinity format model](../../formats/sfmr-file-format.md) (§7), and
+[how the format stores a point at infinity](../../formats/sfmr-file-format.md#8-points3d), and
 [rendering points at infinity in the GUI](../../gui/point-cloud-rendering.md).
 
-## The Problem
+## What the functions decide
 
 A point at infinity is a track whose observation rays are parallel to within
-measurement noise: its depth is unobservable. The current finite-vs-infinity
-test is `parallax_px = alpha_max · f_max` against a 1 px floor, where
-`alpha_max = max_viewing_angle(rays)` is the single widest angle among all
-`K(K−1)/2` ray pairs (`geometry/viewing_angle.rs:28`). That statistic is wrong for this
-job:
+measurement noise: its depth is unobservable. Whether a track is stored as a
+finite point or as a bearing is decided by the likelihood-ratio test of
+§ "Point or bearing", which fits a bearing and a point to the same rays and
+whose statistic does not grow with the view count.
 
-- Under pure 1 px localization noise (no real parallax) the **expected** max
-  pairwise angle already exceeds the floor once a track has a handful of views,
-  and it keeps rising with `K` — so more observations make a true infinity point
-  *more* likely to be called finite. (Measured: a 27-view distant track scored
-  2.27 px; a direction-only model reprojected it at 0.61 px RMS, and adding a
-  finite depth improved RMS by only 0.025 px — the depth explains nothing.)
-- The midpoint solve in `classify_track` (then inline in
-  `analysis/infinity/discover.rs`) already
-  built the normal matrix `A = Σ(I − dᵢdᵢᵀ)` and computed `det(A)`, but only
-  used `det` against an ultra-loose gate (`det < 1e-9·‖A‖³`)
-  that fires only for *exactly* singular `A`. The
-  eigenvalues of `A` — a 1000× separation between genuine and degenerate tracks
-  (population medians: condition number 82 vs 89,599; relative depth uncertainty
-  1.6% vs 33%) — are discarded.
+The widest pairwise angle between a track's rays, `max_viewing_angle`
+(§ "Relationship to the max-track-angle statistic"), is not used for that
+decision. It is the largest of `K(K−1)/2` angles, so under keypoint noise
+alone it grows with the view count `K`, and a far track seen by many cameras
+reads as finite. In one measured case a 27-view distant track scored 2.27 px
+of parallax by it (the widest angle times the largest focal length), while a
+direction alone reprojected the track at 0.61 px RMS and a finite depth
+improved that by only 0.025 px.
 
-So the fix and the refactor are the same change: make the triangulation a
-reusable batch operation that returns its conditioning, and give the
-classifiers a statistic that does not grow with the view count. They decide on
-the likelihood-ratio test of "Point or bearing", which fits a bearing and a
-point to the same rays; the conditioning and the depth uncertainty are the
-diagnostics beside it.
+`triangulate_batch` returns, with each point, the spectrum of the normal
+matrix `A = Σ(I − dᵢdᵢᵀ)` that the midpoint solve builds, and
+`depth_uncertainty_batch` a noise-calibrated depth uncertainty. These separate
+genuine tracks from degenerate ones: the population medians of the condition
+number are 82 and 89,599, and of the relative depth uncertainty 1.6% and 33%.
+They are diagnostics beside the test, not the decision.
 
 ## Relationship to the max-track-angle statistic
 
@@ -118,6 +111,14 @@ pub fn triangulate_batch(
     centers: &[Point3<f64>],
     offsets: &[usize],
 ) -> Result<Vec<Triangulation>, TriangulationInputError>;
+
+/// triangulate_batch over one track, or None when the solve is unusable: a
+/// non-finite position, an infinite condition number, or a point behind one
+/// of the cameras. The edits that re-solve one track share it.
+pub fn triangulate_track(
+    dirs: &[Vector3<f64>],
+    centers: &[Point3<f64>],
+) -> Result<Option<Triangulation>, TriangulationInputError>; // CentersLength only
 
 /// What triangulate_batch, triangulate_track and depth_uncertainty_batch refuse.
 pub enum TriangulationInputError {
@@ -343,7 +344,8 @@ pub fn fit_point_and_bearing_batch(dirs: &[Vector3<f64>], centers: &[Point3<f64>
     anchors: Option<&[Point3<f64>]>, options: &PointBearingFitOptions)
     -> Result<Vec<Option<PointBearingFit>>, PointBearingInputError>;
 
-/// What the four functions above refuse, checked before any track is read.
+/// What the four functions above refuse, checked before any track is read,
+/// and what isotropic_ray_weights and track_rays refuse.
 pub enum PointBearingInputError {
     CentersLength { dirs: usize, centers: usize },
     WeightsLength { weights: usize, rays: usize },
@@ -352,6 +354,7 @@ pub enum PointBearingInputError {
     StartsLength { starts: usize, tracks: usize },                      // fit batch
     AnchorsLength { anchors: usize, tracks: usize },                    // fit batch
     SoftL1Scale(f64),       // fits: Some(c) with c not finite and positive
+    SigmaLength { sigma_rad: usize, rays: usize },  // isotropic_ray_weights
 }
 
 /// Finite when bearing_cost ≥ threshold and depth_score or midpoint_bound
@@ -368,7 +371,8 @@ pub fn observed_ray(camera: &CameraIntrinsics, cam_from_world: &UnitQuaternion<f
 /// The weight of isotropic angular noise σ (radians): (1/σ)·Bᵀ, B any
 /// orthonormal basis perpendicular to the ray.
 pub fn isotropic_ray_weight(dir: &Vector3<f64>, sigma_rad: f64) -> Matrix2x3<f64>;
-pub fn isotropic_ray_weights(dirs: &[Vector3<f64>], sigma_rad: &[f64]) -> Vec<Matrix2x3<f64>>;
+pub fn isotropic_ray_weights(dirs: &[Vector3<f64>], sigma_rad: &[f64])
+    -> Result<Vec<Matrix2x3<f64>>, PointBearingInputError>;
 ```
 
 ```rust
@@ -838,9 +842,10 @@ pub struct RayBatch {
 pub fn observation_ray(image_set: &ImageSet, image_index: usize, pixel: [f64; 2],
     sigma_px: f64) -> Option<ObservationRay>;
 /// One output track per input track (CSR over observations), holding the
-/// observations that give a ray.
+/// observations that give a ray. Refuses offsets that decrease or end past
+/// the observations (OffsetsDecreasing, OffsetsPastRays).
 pub fn track_rays(image_set: &ImageSet, observations: &[(usize, [f64; 2])],
-    offsets: &[usize], sigma_px: f64) -> RayBatch;
+    offsets: &[usize], sigma_px: f64) -> Result<RayBatch, PointBearingInputError>;
 
 pub struct PointOrBearingScores {
     /// The noise the rays were weighted by: the caller's, or reprojection_noise_px.
@@ -1017,7 +1022,12 @@ says.
   `anchors` of the wrong length, decreasing offsets or offsets past the rays,
   and a `soft_l1_scale` that is not finite and positive. The bindings check
   only what the core cannot see: a negative offset, and a `dirs`, `centers`
-  or `weights` array of the wrong width.
+  or `weights` array of the wrong width. Those are `ValueError` too, as are a
+  `threshold` that is negative or not finite, a `sigma_px` that is not finite
+  and positive, and `observed_rays`' `pixels` and `cam_from_world_wxyz` of
+  the wrong shape. `point_or_bearing_scores` raises `IndexError` for a point
+  index that is negative or past the points, `TypeError` for `point_indexes`
+  that are not integers, and `OSError` when the pixels cannot be read.
 
 The GUI (`sfm-explorer`, Rust) consumes the core functions directly; the binding
 is for the CLI/inspect/analyze/notebook paths.
@@ -1326,13 +1336,3 @@ point-track header and in the Image Detail tooltip, next to the max track angle.
   glossary row for them, is open.
 - Weighted vs unweighted midpoint as the default (unweighted matches current
   behavior; inverse-depth² is closer to reprojection error).
-
-## Reuse map
-
-| Need | Existing piece |
-|---|---|
-| pixel → world ray (all models, fisheye) | `CameraIntrinsics::pixel_to_ray[_batch]` |
-| camera center | `SfmrImage::camera_center` (`= −Rᵀt`) |
-| max pairwise angle (pre-filter only) | `geometry/viewing_angle.rs::max_viewing_angle` |
-| existing 2-view algebraic triangulation | `features/feature_match/geometric_filter.rs::triangulate_point_dlt` |
-| per-track observation slices (CSR) | `observation_offsets`, indexed directly |

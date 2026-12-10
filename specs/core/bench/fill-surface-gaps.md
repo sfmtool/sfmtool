@@ -90,6 +90,10 @@ pub struct SiteRefusals {
     pub next_to_site: usize,
 }
 
+impl SiteRefusals {
+    pub fn total(&self) -> usize; // the pairs refused for any reason
+}
+
 pub struct FillSite {
     pub neighbours: [u32; 2], // point indexes, the lower first
     pub centre: [f64; 3],     // where the fill-in was placed
@@ -132,6 +136,11 @@ pub enum FillInDrop {
     MovedOffSite { moved_half_extents: f64 },
 }
 
+impl FillInDrop {
+    pub const NAMES: [&'static str; 7]; // every drop's name, in variant order
+    pub fn name(&self) -> &'static str; // one of NAMES
+}
+
 pub enum FillSurfaceGapsError {
     NoKeypoints,
     NoPatchFrames,
@@ -156,9 +165,13 @@ pub enum FillSurfaceGapsError {
   `SfmrReconstruction` a command can save and a viewer can push as one
   version. The input's points keep their indexes and every column, and the
   fill-ins follow them, so a caller holding point indexes holds them still.
-- **The report lists sites, not pairs.** A capture of a few thousand points
-  has a hundred times as many candidate pairs as sites, so the refused pairs
-  are counted by reason and only the sites are listed, each with its outcome.
+- **The report lists sites, not pairs.** The candidate pairs outnumber the
+  sites: on the dino ground truth a first run has 3,594 pairs for 992 sites,
+  3.6 times as many, and a second run over its answer 13,905 for 244, 57
+  times as many
+  ([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md)
+  § "The dino ground truth"). So the refused pairs are counted by reason and
+  only the sites are listed, each with its outcome.
   The counts add up: `candidate_pairs` is `refusals.total()` plus
   `sites.len()`, and every site is accepted or dropped.
 - **One entry per site carries what a review needs**: the fill-in's point
@@ -177,7 +190,7 @@ pub enum FillSurfaceGapsError {
 ### Example
 
 ```rust
-use sfmtool_core::bench::{fill_surface_gaps, FillSurfaceGapsOptions};
+use sfmtool_core::bench::{fill_surface_gaps, FillIn, FillSurfaceGapsOptions};
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::progress::Progress;
 
@@ -190,7 +203,9 @@ let (filled, report) = fill_surface_gaps(
 )?;
 assert_eq!(filled.point_count(), recon.point_count() + report.accepted());
 let mut review: Vec<_> = report.fill_ins().collect();
-review.sort_by(|a, b| b.1.worst_abs_z().partial_cmp(&a.1.worst_abs_z()).unwrap());
+// Worst first; a fill-in with no agreement on either side goes last.
+let key = |f: &FillIn| f.worst_abs_z().unwrap_or(-1.0);
+review.sort_by(|a, b| key(b.1).total_cmp(&key(a.1)));
 ```
 
 ## Theory
@@ -364,8 +379,9 @@ Mode"):
 1. **Seeds.** One pixel seed per image that observes both neighbours and
    sees the placed centre inside its photograph: the centre's projection,
    with the radius in pixels a patch of half-extent `e_m` facing that camera
-   has there. The reference is the seed's image whose line of sight is
-   nearest the mean viewing direction of the seeds' images, the normal the
+   has there. A site with fewer than two seeds is dropped as `TooFewViews`
+   before any step runs. The reference is the seed's image whose line of
+   sight is nearest the mean viewing direction of the seeds' images, the normal the
    next step frames the patch with. Every seed is `in`.
 2. **`set_stage` to the track stage** triangulates the seeds, frames the
    patch from the reference seed's size with **the mean viewing direction as
@@ -375,7 +391,11 @@ Mode"):
    track evaluated, so an image whose content does not match is turned `out`
    by the same bars that judge a track on the bench.
 4. **`search_geometry`** from the reference's observation proposes more
-   images, and an evaluation judges them.
+   images, and an evaluation judges them. Where step 3 turned the reference
+   `out`, the search starts from the first `in` observation that has a pixel,
+   and where there is none it is skipped. A search that refuses the track for
+   any reason but a cancelled run or a photograph that cannot be read adds no
+   image, and the steps that follow judge the track as it stands.
 5. **`masked_plane_normal`** turns the patch to the plane the photographs
    show and measures its patch surface, with no per-cell state to start
    from.
@@ -410,7 +430,8 @@ and otherwise its site's outcome is the first that does not:
 
 A bench step that refuses the track drops the fill-in as `Step`, with the
 step's name and its sentence, except that a refusal for too few observations
-is `TooFewViews`. A read of a photograph that fails is not a drop: it fails
+is `TooFewViews`, and that a geometry search that cannot run drops nothing
+(step 4 of § "Measurement"). A read of a photograph that fails is not a drop: it fails
 the run.
 
 **Settled.** 0.05 half-extents is under one texel of a 24-texel patch, 0.083
@@ -557,8 +578,8 @@ positions are `f64` world coordinates, and the quantities compared are
 differences between them of a few ten-thousandths of a half-extent (the
 finest height step is 0.0016 half-extents), which `f32` loses for a patch
 far from the world origin. The loops are over at most `R²` texels per patch,
-576 at the default resolution, so the width costs nothing that matters. The
-reported `gap_px`, `parallax_px`, `z`, `included_share` and
+576 at the default resolution, so computing in `f64` adds no measurable
+time. The reported `gap_px`, `parallax_px`, `z`, `included_share` and
 `moved_half_extents` are `f32`: they are read to two or three significant
 digits.
 
@@ -584,9 +605,9 @@ Defined by `impl Default for FillSurfaceGapsOptions`.
 
 `check` refuses a `keypoint_sigma_px`, `noise_bar_sigmas`, `min_separation`
 or `settled_half_extents` that is not a positive number, a `max_size_ratio`
-under 1, a `max_separation` under `min_separation` or not finite, a
-`min_shared_share` outside `(0, 1]`, a `max_slope_difference` that is
-negative or not a number, a `min_views` under 2, a `min_included_share`
+under 1 or not finite, a `max_separation` under `min_separation` or not
+finite, a `min_shared_share` outside `(0, 1]`, a `max_slope_difference` that
+is negative or not finite, a `min_views` under 2, a `min_included_share`
 outside `[0, 1]`, a `max_fits` of 0, and whatever the masked-plane normal's
 own check refuses.
 
@@ -704,7 +725,8 @@ counts, a second run, the keywords, the progress and the refusals.
 - **It does not mark its points.** A fill-in is an ordinary point
   (§ "Fill-ins are ordinary points").
 - **It does not derive the keypoint noise.** The caller states it, or takes
-  the default.
+  the default; what deriving it would take is in
+  [`../../drafts/fill-surface-gaps-amendment.md`](../../drafts/fill-surface-gaps-amendment.md#what-the-core-function-may-need-for-this).
 - **It moves and removes nothing.** The input's points, cameras and poses are
   as they were; a pair that disagrees is reported, not corrected.
 - **It does not fill past the neighbours.** A fill-in goes between two

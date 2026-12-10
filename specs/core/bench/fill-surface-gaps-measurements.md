@@ -70,7 +70,7 @@ defaults, on 8 threads of a machine shared with other work.
 | | |
 |---|---|
 | Candidate pairs | 3,594 |
-| Refused: dissimilar size / too close / too few shared images | 238 / 362 / 182 |
+| Refused: dissimilar size / too close / too few shared images / too few edge texels | 238 / 362 / 182 / 0 |
 | Refused: depth edge / crease | 427 / 30 |
 | Refused: covered / next to a site | 476 / 887 |
 | Sites | 992 |

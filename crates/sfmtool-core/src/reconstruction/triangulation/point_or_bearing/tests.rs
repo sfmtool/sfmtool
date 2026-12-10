@@ -81,7 +81,7 @@ fn rays_along(
 
 /// Isotropic weights at one angular noise for every ray.
 fn iso(dirs: &[Vector3<f64>], sigma: f64) -> Vec<Matrix2x3<f64>> {
-    isotropic_ray_weights(dirs, &vec![sigma; dirs.len()])
+    isotropic_ray_weights(dirs, &vec![sigma; dirs.len()]).unwrap()
 }
 
 fn far_bearing() -> Vector3<f64> {
@@ -154,7 +154,7 @@ fn closed_form_bearing_is_the_least_squares_bearing() {
     let centers = spread_centers(9);
     let sigma: Vec<f64> = (0..9).map(|i| 1e-3 * (1.0 + 0.2 * i as f64)).collect();
     let dirs = rays_along(&far_bearing(), &centers, 2e-3, &mut rng);
-    let weights = isotropic_ray_weights(&dirs, &sigma);
+    let weights = isotropic_ray_weights(&dirs, &sigma).unwrap();
     let track = Track::new(&dirs, &centers, &weights, None).unwrap();
     let (u, cost) = track.closed_form_bearing();
 
@@ -359,7 +359,7 @@ fn score_agrees_with_likelihood_ratio_where_the_decision_is_close() {
             .zip(&sigma)
             .map(|(c, &s)| perturb(&(target - c).normalize(), s, &mut rng))
             .collect();
-        let weights = isotropic_ray_weights(&dirs, &sigma);
+        let weights = isotropic_ray_weights(&dirs, &sigma).unwrap();
         let s = bearing_score(&dirs, &centers, &weights).unwrap().unwrap();
         let f = fit_point_and_bearing(&dirs, &centers, &weights, None, None, &PLAIN)
             .unwrap()
@@ -598,7 +598,7 @@ fn isotropic_weights_are_the_scalar_noise_form() {
         .zip(&sigma)
         .map(|(c, &s)| perturb(&(target - c).normalize(), s, &mut rng))
         .collect();
-    let weights = isotropic_ray_weights(&dirs, &sigma);
+    let weights = isotropic_ray_weights(&dirs, &sigma).unwrap();
     // The same noise in a basis turned by a different angle per ray.
     let turned: Vec<Matrix2x3<f64>> = weights
         .iter()
@@ -823,7 +823,7 @@ fn batch_matches_single_track_and_skips_short_tracks() {
             // Two rays, one unusable: fewer than two usable.
             d[1] = Vector3::new(f64::NAN, 0.0, 1.0);
         }
-        let mut w = isotropic_ray_weights(&d, &s);
+        let mut w = isotropic_ray_weights(&d, &s).unwrap();
         if t % 10 == 3 {
             w[0] = Matrix2x3::zeros();
         }
@@ -1231,6 +1231,13 @@ fn mismatched_input_is_refused() {
     assert_eq!(
         bearing_score_batch(&dirs, &centers, &[0, 3], &weights[..2]).unwrap_err(),
         weights_length
+    );
+    assert_eq!(
+        isotropic_ray_weights(&dirs, &[1e-3; 2]).unwrap_err(),
+        PointBearingInputError::SigmaLength {
+            sigma_rad: 2,
+            rays: 3
+        }
     );
 
     let decreasing = PointBearingInputError::OffsetsDecreasing {

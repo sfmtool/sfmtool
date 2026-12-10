@@ -1,6 +1,6 @@
 # Fill Surface Gaps
 
-An action on a reconstruction's row in the Scene Graph that makes the
+An action on a reconstruction's row in the Scene tree that makes the
 reconstruction's patches denser. A reconstruction whose points carry patches,
 small oriented squares of surface each measured from the photographs that see
 it, often has neighbouring patches that look like parts of one surface with a
@@ -50,7 +50,7 @@ in the viewer, where the points they name can be selected and seen.
 
 ## Invocation
 
-Right-click a reconstruction's row in the Scene Graph and choose `Fill Surface
+Right-click a reconstruction's row in the Scene tree and choose `Fill Surface
 Gaps` (G3 of [../interaction-rules.md](../interaction-rules.md) opens the menu;
 the entry is a control, G10). The whole-reconstruction entries read `Bundle
 Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All
@@ -232,7 +232,11 @@ until the sentence and the wire count it.
 A **cancelled** run pushes no version and writes one failed entry, `Fill
 surface gaps of seoul_bull cancelled`. A **refusal**, from the gate, from the
 options' check or on the worker, pushes no version and writes one failed entry
-beginning `Fill surface gaps of seoul_bull refused:`.
+beginning `Fill surface gaps of seoul_bull refused:`. A camera model proposal
+open on the node is the one refusal without that beginning: over the wire the
+gate does not ask it, and the start of the worker task refuses with the
+proposal's sentence alone, *"Apply or cancel the camera model proposal
+first."*
 
 ---
 
@@ -274,8 +278,7 @@ index moved by a later bulk edit is given as it is now.
   takes each index and selects the point.
 - **The Track Table** ([../track-table.md](../track-table.md)) in point order
   lists the fill-ins as its last rows, since they are the points after the
-  input's; a click on one selects it (G1) and a double-click puts its track on
-  the bench and raises Track View (G2).
+  input's; a click on one selects it (G1; double-click: G2).
 - **MCP `get_fill_surface_gaps_report`** returns the run's counts and the
   fill-ins worst first, a page at a time, each with its point index and point
   ID, its two neighbours, and its agreement with each
