@@ -2565,8 +2565,8 @@ entries in that panel's context menu, *Start cluster on the bench here* and
 *Add observation to bench track here*
 ([`multi-panel-image-browser.md`](multi-panel-image-browser.md) § "Image Detail:
 the context menu"). The right-click follows G3 of
-[interaction-rules.md](interaction-rules.md), so the pixel may be on another
-point's feature. *Start cluster* puts the cluster on the bench focused and
+[interaction-rules.md](interaction-rules.md), so it can name a pixel on another
+point's feature without changing the focused item. *Start cluster* puts the cluster on the bench focused and
 raises Track View on it (`AppState::start_cluster_here`); its radius is the
 node's own default patch radius in that image (`AppState::default_patch_radius`),
 converted to the cluster stage's keypoint-frame units. *Add observation* adds

@@ -366,9 +366,7 @@ fixed-height for virtualization.
   label names.
 - Bold + accent bar when selected. The row's gestures follow the interaction
   rules ([interaction-rules.md](interaction-rules.md)). Click: G1, select this
-  reconstruction. Double-click: G2 for a set of things, zoom-to-fit this node,
-  refused with a status line while a camera is held for Move Camera
-  ([edits/move-camera.md](edits/move-camera.md)).
+  reconstruction. Double-click: G2 for a set of things and G4, zoom-to-fit this node.
 - Everything past the two toggles is **one click target spanning the row** —
   the name, the gap, the counts — carrying select, zoom-to-fit and the context
   menu alike, under an explicit id rather than an auto-generated one (egui keys

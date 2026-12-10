@@ -644,8 +644,7 @@ endpoint's letter beside the image drop-down takes their place in the target.
   image turned toward its pixel, in one animated transition
   (`Viewer3D::look_through_toward_feature`), as a double-click on a Track View
   row does.
-- **Hover** (G6): the panel owns the hover while the pointer is over it; an
-  endpoint block sets the hovered image to the endpoint's, which brightens its
+- **Hover** (G6): an endpoint block sets the hovered image to the endpoint's, which brightens its
   frustum and outlines its thumbnail, and clears the hovered point.
 - **Right-click** (G3): on a stored measurement it opens no menu; in the
   edited mode it opens the block's menu, *Switch Image…*
