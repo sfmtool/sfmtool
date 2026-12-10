@@ -36,6 +36,7 @@ _EXPECTED_FUNCTIONS = (
     "gather_image_correspondences",
     "pose_inlier_fraction",
     "triangulate_unplaced_points",
+    "resect_images_most_correspondences_first",
     "bundle_adjust_point_subset",
     "bundle_adjust_point_subset_at_focals",
     "resect_images_batch",

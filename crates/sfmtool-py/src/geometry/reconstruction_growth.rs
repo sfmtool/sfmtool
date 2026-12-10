@@ -77,6 +77,35 @@ pub(crate) fn read_rows<const W: usize>(
         .collect())
 }
 
+/// The world-to-camera rotations of `(n, 4)` WXYZ rows, a posed image's taken
+/// as given rather than renormalised, as `triangulate_points` takes them, so a
+/// caller holding a unit quaternion gets its own rotation; one that is not
+/// unit within `1e-9` would scale every ray and is refused. The row of an
+/// image that `posed` does not mark is not read, so it is not checked, and
+/// stands as the identity.
+pub(crate) fn posed_rotations(
+    rows: &[[f64; 4]],
+    posed: &[bool],
+) -> PyResult<Vec<UnitQuaternion<f64>>> {
+    let mut quats = Vec::with_capacity(rows.len());
+    for (i, q) in rows.iter().enumerate() {
+        if !posed.get(i).copied().unwrap_or(false) {
+            quats.push(UnitQuaternion::identity());
+            continue;
+        }
+        let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+        if !(n - 1.0).abs().le(&1e-9) {
+            return Err(PyValueError::new_err(format!(
+                "quaternions_wxyz[{i}] has norm {n}, which is not a rotation"
+            )));
+        }
+        quats.push(UnitQuaternion::new_unchecked(Quaternion::new(
+            q[0], q[1], q[2], q[3],
+        )));
+    }
+    Ok(quats)
+}
+
 /// The observation arrays: cluster ids, image ids, and positions.
 pub(crate) type Observations = (Vec<u32>, Vec<u32>, Vec<[f64; 2]>);
 
@@ -611,27 +640,8 @@ pub fn triangulate_unplaced_points<'py>(
     let image_idx = to_contiguous!(image_indexes).into_owned();
     let uv_rows = read_rows::<2>(&uv, "uv")?;
     let posed = to_contiguous!(posed).into_owned();
-    // The rotations are taken as given rather than renormalised, as
-    // `triangulate_points` takes them, so a caller holding a unit quaternion
-    // gets its own rotation; one that is not unit would scale every ray. The
-    // row of an image that is not posed is not read, so it is not checked.
     let quat_rows = read_rows::<4>(&quaternions_wxyz, "quaternions_wxyz")?;
-    let mut quats = Vec::with_capacity(quat_rows.len());
-    for (i, q) in quat_rows.iter().enumerate() {
-        if !posed.get(i).copied().unwrap_or(false) {
-            quats.push(UnitQuaternion::identity());
-            continue;
-        }
-        let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
-        if !(n - 1.0).abs().le(&1e-9) {
-            return Err(PyValueError::new_err(format!(
-                "quaternions_wxyz[{i}] has norm {n}, which is not a rotation"
-            )));
-        }
-        quats.push(UnitQuaternion::new_unchecked(Quaternion::new(
-            q[0], q[1], q[2], q[3],
-        )));
-    }
+    let quats = posed_rotations(&quat_rows, &posed)?;
     let trans: Vec<Vector3<f64>> = read_rows::<3>(&translations, "translations")?
         .into_iter()
         .map(Vector3::from)
