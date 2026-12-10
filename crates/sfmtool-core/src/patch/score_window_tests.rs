@@ -278,7 +278,9 @@ fn one_view_refinement_reads_a_measured_point_s_corners() {
     let views = scene().views();
     let truth = truth(&views);
     let localize = KeypointLocalizeParams::default();
-    let refine = |surface: Option<&BitmapSurface>| {
+    // `references` is the surface the references are built through, and
+    // `target` the one the refined view is read through.
+    let refine = |references: Option<&BitmapSurface>, target: Option<&BitmapSurface>| {
         let built = TrackReferences::build(
             &patch(),
             &views,
@@ -289,7 +291,7 @@ fn one_view_refinement_reads_a_measured_point_s_corners() {
             &truth[..3],
             Some(0),
             None,
-            |_| surface,
+            |_| references,
             &localize,
             &Progress::none(),
         )
@@ -302,7 +304,7 @@ fn one_view_refinement_reads_a_measured_point_s_corners() {
             built.refine_template(),
             3,
             truth[3],
-            surface,
+            target,
             &KeypointSubpixelParams::default(),
             &Progress::none(),
         )
@@ -310,10 +312,21 @@ fn one_view_refinement_reads_a_measured_point_s_corners() {
         .expect("the view refines")
         .1
     };
-    let (flat, measured) = (refine(None), refine(Some(&flat_measured())));
+    let surface = flat_measured();
+    let flat = refine(None, None);
     assert!(flat > 0.995, "flat reads {flat}");
-    assert!(
-        measured < flat - 0.02,
-        "measured reads {measured}, flat {flat}"
-    );
+    // The point is measured where the target follows its surface, and where
+    // only the template does.
+    for (name, measured) in [
+        (
+            "target and template",
+            refine(Some(&surface), Some(&surface)),
+        ),
+        ("template only", refine(Some(&surface), None)),
+    ] {
+        assert!(
+            measured < flat - 0.02,
+            "{name}: measured reads {measured}, flat {flat}"
+        );
+    }
 }
