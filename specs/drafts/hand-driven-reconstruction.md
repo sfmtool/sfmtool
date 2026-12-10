@@ -36,7 +36,9 @@ adding a second way to do the same thing:
 - Each reconstruction has **index files** beside it, a SIFT index and a
   cluster-patches `.matches` file, built by *Build Index Files*, with a none /
   current / stale state ([../gui/index-files.md](../gui/index-files.md)).
-  *Resect Image* and *Create Track Here* read the clusters from it.
+  *Resect Image* and *Create Track Here* read the clusters from it. This draft
+  replaces the cluster-patches half of that arrangement (§ "Cluster patches
+  are a node, not an index file").
 - The bench's cluster stage is a `.matches` cluster with its cluster-patches
   section, held in memory
   ([../core/bench/editable-track.md](../core/bench/editable-track.md) § "The
@@ -127,12 +129,48 @@ viewer does, by image name.
   `MatchesClusters` already does. A member in an image the reconstruction does
   not have is shown as such, and the steps that add clusters skip it.
 - **Choosing a source.** A step that reads clusters takes a `.matches` node as
-  an input. The default is the reconstruction's own current cluster-patches
-  index file when it has one, then the single `.matches` node in its
-  workspace. When there are several, the step's dialog offers a choice. A
-  `.matches` node is not checked against a SIFT index the way an index file is
-  ([../gui/index-files.md](../gui/index-files.md) § "When the cluster patches
-  are stale"): it is read as the file it is.
+  an input. The default is the single `.matches` node in the reconstruction's
+  workspace. When there are several, the step's dialog offers a choice, and
+  the reconstruction remembers the last one chosen for the rest of the
+  session. Over MCP the tool takes the node as an argument, with the same
+  default.
+
+### Cluster patches are a node, not an index file
+
+Today a reconstruction's cluster-patches file is one of its two index files:
+it lives at `<stem>-cluster-patches.matches` beside the `.sfmr`, opens on
+sight, shows in the node's Index Files group, and is current only when its
+image table is the node's row for row and it records the content hash of the
+SIFT index open beside the node
+([../gui/index-files.md](../gui/index-files.md)). That arrangement goes away.
+A cluster-patches file is a `.matches` node like any other.
+
+- **Building one.** *Build Cluster Patches* (on a reconstruction node, and
+  over MCP) runs what *Build Index Files* runs for the cluster patches today,
+  writes the file to a path the person chooses, defaulting to
+  `<stem>-cluster-patches.matches` beside the `.sfmr`, and opens it as a
+  `.matches` node beside the reconstruction. The name is only a default:
+  nothing finds the file by it.
+- **No opening on sight.** Loading a `.sfmr` opens no `.matches` file. The
+  person opens the ones they want, as they open reconstructions.
+- **Current and stale, by `.sift` content.** A `.matches` file records each of
+  its images' `.sift` content hash
+  ([../formats/matches-file-format.md](../formats/matches-file-format.md)
+  § "3. Images", `sift_content_hashes`). A `.matches` node is current for a reconstruction when it
+  has the clusters and cluster-patches sections and every image the two share
+  by name has the `.sift` content hash on disk that the file records. It is
+  stale otherwise, with a sentence naming the first image that differs. Images
+  the file does not have are not a discrepancy: their members are absent. This
+  replaces the chain of tests through the SIFT index's hash, and a file the
+  command line wrote reads as current under it.
+- **The SIFT index stays an index file.** The `.kdf` stays beside the node with
+  its own state ([../gui/sift-index.md](../gui/sift-index.md)), since the
+  descriptor search reads it and the cluster build reads it as input. Whether
+  it should become a workspace-level file too is an open question below.
+- **The steps that read clusters** (*Resect Image*, *Create Track Here*,
+  *Triangulate Clusters*, the cluster table) take their `.matches` node as
+  above, and refuse naming it when it is stale, or when there is none, with
+  *Build Cluster Patches* or *Open...* as what to do.
 
 ### The cluster table
 
@@ -231,8 +269,8 @@ What changes:
   "Mechanism". `ResectImageError::NotPosed`
   goes away. The rule that at least three non-target images are posed stays.
 - **The image menu stops greying the entry for an unposed image.** The other
-  two conditions stay: three other posed images, and a current cluster-patches
-  file.
+  two conditions stay: three other posed images, and a current `.matches`
+  node to read clusters from.
 - **A refused unposed target stays unposed**, where a refused posed target
   keeps its stored pose.
 - **The report says the image was registered** in place of the rotation and
@@ -258,14 +296,17 @@ Each item is one or more pull requests, and each leaves the viewer usable.
 1. The `.sfmr` format spec's statement on unposed images, with a reader and
    writer round-trip test of an unposed row.
 2. *New Reconstruction*, *Add Images*, and the unposed image's drawing.
-3. *Resect Image* on unposed images, *Resect Next Images*, *Triangulate Clusters* reading the
-   reconstruction's index file, and the next-best-view count. With these and
-   *Bundle Adjust*, a person can grow a reconstruction that has a start.
-4. *Start from Two Images* and *Start from Images (Affine)*.
-5. `.matches` nodes and the cluster table, with *Put on Bench* and *Add to
-   Reconstruction*.
-6. *Commit to Clusters* and `.matches` documents with their history.
-7. Workspaces in the scene graph, *Open Workspace* and *New Workspace*.
+3. `.matches` nodes, replacing the cluster-patches index file: opening,
+   *Build Cluster Patches*, current and stale by `.sift` content, and the
+   existing steps (*Resect Image*, *Create Track Here*) reading their clusters
+   from a chosen node.
+4. *Resect Image* on unposed images, *Resect Next Images*, *Triangulate
+   Clusters*, and the next-best-view count. With these and *Bundle Adjust*, a
+   person can grow a reconstruction that has a start.
+5. *Start from Two Images* and *Start from Images (Affine)*.
+6. The cluster table, with *Put on Bench* and *Add to Reconstruction*.
+7. *Commit to Clusters* and `.matches` documents with their history.
+8. Workspaces in the scene graph, *Open Workspace* and *New Workspace*.
 
 The order puts the steps first, since they are what people experiment with,
 and the workspace work last, since until it lands the command line sets up
@@ -283,11 +324,14 @@ workspaces.
 
 ## Open questions
 
-- **Index files and `.matches` nodes.** The per-reconstruction cluster-patches
-  index file and a `.matches` node hold the same kind of file. Should the index
-  file show as a `.matches` node, with the cluster table and commits working on
-  it too, or stay as it is, with `.matches` nodes as a separate thing? This
-  draft keeps them separate and lets a step read either.
+- **The SIFT index.** It describes the workspace's `.sift` files, not one
+  reconstruction, so it could become a workspace-level file like a `.matches`
+  node, with its state judged by the same `.sift` content hashes. This draft
+  leaves it beside the reconstruction.
+- **Reopening a session.** With no opening on sight, a person reopens a
+  reconstruction's `.matches` file by hand each session. Should the workspace
+  (§ 1) remember which files were open, or should opening a `.sfmr` offer the
+  `.matches` files in its workspace?
 - **Which bench holds a cluster from the table.** The bench belongs to a
   reconstruction, so *Put on Bench* needs a reconstruction. With one
   reconstruction in the workspace that is obvious; with several, is it the
