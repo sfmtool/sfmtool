@@ -10,6 +10,7 @@ use super::record::MipLevelRecord;
 use super::region::{index_intervals, read_header};
 use super::tile::{
     check_rectangle, decode_mip_level_region, ycbcr_to_rgb, RestartIndex, TileGeometry,
+    DECODED_ON_THE_CALLING_THREAD,
 };
 use super::{MipmapError, PyramidLayout};
 use crate::camera::image::{ImageEncodeOptions, ImageU8, JpegChroma};
@@ -195,6 +196,13 @@ impl MipLevelFile {
             Some(r) if r > 0 && r == record.restart_interval_mcus => r,
             _ => return Err("it has not the restart interval its record names".to_string()),
         };
+        // An interval decodes in a frame as wide as it is, which must be
+        // narrow enough to decode on the calling thread.
+        if 8 * u32::from(r) > DECODED_ON_THE_CALLING_THREAD {
+            return Err(format!(
+                "its restart interval of {r} MCUs is wider than {DECODED_ON_THE_CALLING_THREAD} px"
+            ));
+        }
         // Test 2, the file's part: the original's path up to letter case,
         // and the level's size.
         if record.source.to_lowercase() != expected.source.to_lowercase() {
@@ -246,6 +254,12 @@ impl MipLevelFile {
     /// gives the same pixels. A grey file gives its value in all three
     /// channels.
     ///
+    /// The decode is one frame as wide as the level, which the decoder
+    /// decodes on threads it starts when the level is more than 128 px wide.
+    /// A reader that may run while other threads keep every core busy reads
+    /// the whole level with [`decode_region`](Self::decode_region) instead,
+    /// which decodes it on the calling thread.
+    ///
     /// # Errors
     ///
     /// [`MipmapError::Stale`] when the scan does not decode.
@@ -279,7 +293,9 @@ impl MipLevelFile {
 
     /// Pixels `x0..x1` by `y0..y1` of the level as RGB, decoded from only
     /// the restart intervals that hold them, equal to the same pixels of
-    /// [`decode`](Self::decode).
+    /// [`decode`](Self::decode). Each frame it decodes is at most 128 px
+    /// wide, so the decoder decodes it on the calling thread and starts no
+    /// thread of its own.
     ///
     /// # Errors
     ///

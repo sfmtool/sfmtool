@@ -4,7 +4,6 @@
 //! Tile decodes of synthetic mip level files and region decodes of synthetic
 //! originals, each compared with the same pixels of the whole decode.
 
-use std::cell::RefCell;
 use std::sync::Arc;
 
 use jpeg_encoder::SamplingFactor;
@@ -14,30 +13,8 @@ use crate::camera::image::ImageU8;
 use crate::camera::mipmap::file::encode_mip_level;
 use crate::camera::mipmap::record::{MipLevelRecord, ENCODER, MIP_LEVEL_RECORD_VERSION};
 use crate::camera::mipmap::region::index_intervals;
-use crate::camera::mipmap::test_support::{encode_jpeg, synthetic_rgb, JpegOptions};
+use crate::camera::mipmap::test_support::{encode_jpeg, frame_widths, synthetic_rgb, JpegOptions};
 use crate::camera::mipmap::{ExpectedMipLevel, MipLevelFile, MipmapError};
-
-thread_local! {
-    /// The width of each frame a region read of an original decoded on this
-    /// thread, while a test records them.
-    static FRAME_WIDTHS: RefCell<Option<Vec<u32>>> = const { RefCell::new(None) };
-}
-
-/// Note a frame of `width` px that a region read of an original decodes.
-pub(super) fn note_frame_width(width: u32) {
-    FRAME_WIDTHS.with(|w| {
-        if let Some(widths) = w.borrow_mut().as_mut() {
-            widths.push(width);
-        }
-    });
-}
-
-/// The widths of the frames `read` decodes on this thread.
-fn frame_widths(read: impl FnOnce()) -> Vec<u32> {
-    FRAME_WIDTHS.with(|w| *w.borrow_mut() = Some(Vec::new()));
-    read();
-    FRAME_WIDTHS.with(|w| w.borrow_mut().take().unwrap_or_default())
-}
 
 /// What a mip level file of `image` must say to be read.
 fn expected_for(record: &MipLevelRecord) -> ExpectedMipLevel {
@@ -199,6 +176,32 @@ fn every_tile_of_a_mip_level_equals_the_same_pixels_of_its_whole_decode() {
             }
         }
     }
+}
+
+#[test]
+fn a_whole_level_read_as_a_rectangle_decodes_only_frames_the_calling_thread_decodes() {
+    for grey in [false, true] {
+        let file = mip_level(&synthetic_rgb(301, 203), grey, 16);
+        let whole = file.decode().unwrap();
+        let mut region = None;
+        let widths = frame_widths(|| region = Some(file.decode_region(0, 0, 301, 203)));
+        assert!(
+            region.unwrap().unwrap().data() == whole.data(),
+            "grey {grey}"
+        );
+        // One frame of whole intervals and one of the short last interval.
+        assert_eq!(widths, vec![128, 8 * (38 * 26 % 16)], "grey {grey}");
+    }
+}
+
+#[test]
+fn a_mip_level_file_with_an_interval_wider_than_128_px_is_stale() {
+    let (bytes, expected) = mip_level_bytes(&synthetic_rgb(301, 203), false, 17);
+    let opened = MipLevelFile::from_bytes(bytes.into(), &expected);
+    assert!(
+        matches!(&opened, Err(MipmapError::Stale { why, .. }) if why.contains("wider than 128 px")),
+        "{opened:?}"
+    );
 }
 
 #[test]
