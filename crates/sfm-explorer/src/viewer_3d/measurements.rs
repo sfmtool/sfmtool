@@ -28,16 +28,9 @@ use super::{Viewer3D, ViewportCamera};
 mod tests;
 
 /// How far toward the eye a measurement's pieces are drawn, in panel points
-/// at each piece's own depth: the selected ring's radius and its halo.
-///
-/// An endpoint lies on the surface it was read from, so a mark or a line
-/// drawn exactly there would be in front of that surface on some pixels and
-/// behind it on others. Pulled toward the eye by as far as the selected
-/// ring's halo reaches from its centre, measured in the same world length at
-/// its depth, a mark and its halo on a surface turned up to 45 degrees from
-/// the view stay in front of it whatever the field of view and the panel's
-/// size, while an occluder more than that length in front of it still hides
-/// it.
+/// at each piece's own depth: the selected ring's radius and its halo. Why,
+/// and why that length: `specs/gui/measurement-view.md` § "Drawing
+/// measurements", "The pull toward the eye".
 pub(crate) const PULL_POINTS: f64 = (measurement_marks::MARK_RADIUS
     * measurement_marks::SELECTED_MARK_SCALE
     + (measurement_marks::EMPHASISED_LINE_WIDTH + measurement_marks::HALO_EXTRA_WIDTH) / 2.0)

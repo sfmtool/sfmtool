@@ -2,39 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The Measurement View panel: one measurement of the selected reconstruction,
-//! in the way Track View shows one track.
-//!
-//! See `specs/gui/measurement-view.md`. The panel opens with Track View's
-//! **Edit** box, ticked exactly when the focused item is a measurement on the
-//! selected node's bench. With it clear, the panel shows the selected stored
-//! measurement, read-only: its header, then the body for its kind. With it
-//! ticked, it shows the focused item instead, with a toolbar (*Auto-Commit*,
-//! *Commit*, *Discard*, *Rename*), fields that set its label and stated
-//! distance, and the item's **live readings**, read from the item rather than
-//! from a stored row. A distance measurement's body is its two
-//! endpoint blocks side by side, `A` and `B`, then the result block. Each
-//! block shows the endpoint's photograph and pixel, a crop of the photograph
-//! around it with a larger view on hover, the stored patch of the point it
-//! resolves to with a cross at its texel, and how it was resolved.
-//!
-//! An endpoint block takes Track View's row gestures: a click selects the
-//! endpoint and its image and reveals its pixel in Image Detail, a
-//! double-click enters camera view through its image turned toward the pixel,
-//! and a hover sets the cross-panel hover to its image. The block's own
-//! buttons keep their clicks. In the edited mode each block's image name is a
-//! drop-down of the reconstruction's images and its pixel two number fields,
-//! each of which sets the endpoint's image and pixel in one step, and the block
-//! also has *Switch image…*, and a right-click menu holding *Switch Image…*, which open a
-//! popup of the other photographs that show the endpoint's place (core's
-//! `endpoint_views`); a click on one of its rows asks for the step that moves
-//! the endpoint there. The blocks stand side by side where the panel is wide
-//! enough for two, and one above the other where it is not.
+//! in the way Track View shows one track. With the **Edit** box clear it shows
+//! the selected stored measurement, read-only; with it ticked, the focused
+//! measurement item on the bench, with its live readings and the controls that
+//! edit it. The layout, the endpoint blocks and their gestures are specified
+//! in `specs/gui/measurement-view.md`.
 //!
 //! The panel decides nothing. What a person does lands in
 //! [`MeasurementViewResponse`], and the dock applies it through `AppState`.
 //! A stored measurement's reading is the node's cached one
-//! ([`crate::measurements::readings`]); an item's is kept here per item value
-//! and document serial.
+//! ([`crate::measurements::readings`]), and the focused item's is the node's
+//! too (`SceneNode::item_reading`).
 
 use std::collections::HashMap;
 use std::sync::Arc;

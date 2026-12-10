@@ -260,6 +260,12 @@ it does (`viewer_3d/mod.rs:572-577`); on a feature in Image Detail it does not
 > and
 > `a_right_click_on_a_feature_selects_nothing_and_marks_its_point_while_the_menu_is_open`,
 > branch `fix-1207b-07-right-click-selects-nothing`._
+>
+> _Status (2026-12-09): `measurement-view.md` § "Setting an endpoint by hand"
+> and its Testing list, and `viewport-navigation.md` § "The point context
+> menu", still said a right-click on a point selects it; they now say the
+> point is selected only when an entry is chosen, branch
+> `fix-1208-10-measurement-view-spec`._
 
 ### 16. A Bench row's double-click raises Track View over the panel it was made in
 

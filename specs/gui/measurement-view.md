@@ -86,6 +86,13 @@ pub(crate) selected_endpoint: Option<EndpointSide>,
 impl AppState {
     pub(crate) fn select_measurement(&mut self, measurement: MeasurementRef);
     pub(crate) fn select_endpoint(&mut self, measurement: MeasurementRef, side: EndpointSide);
+    /// A click (G1): `select_measurement`, or on the one selected a
+    /// Ctrl-click deselects it and its endpoint.
+    pub(crate) fn click_measurement(&mut self, measurement: MeasurementRef, click: Click);
+    /// A click (G1): `select_endpoint`, or on the one selected a Ctrl-click
+    /// deselects the endpoint alone.
+    pub(crate) fn click_endpoint(&mut self, measurement: MeasurementRef, side: EndpointSide,
+                                 click: Click);
     pub(crate) fn prune_measurement_selection(&mut self);
 
     // The bench (bench.md § "Measurement items").
@@ -140,8 +147,14 @@ impl AppState {
     pub(crate) fn endpoint_target(&self) -> Option<EndpointTarget>;
     pub(crate) fn delete_measurement(&mut self, measurement: MeasurementRef)
         -> Result<(), String>;
-    /// A click on an endpoint block of the focused item.
+    /// Select endpoint `side` of the focused item, as `select_endpoint` does
+    /// for a stored row.
     pub(crate) fn select_item_endpoint(&mut self, id: ReconId, side: EndpointSide);
+    /// A click on an endpoint block or mark of the focused item (G1):
+    /// `select_item_endpoint`, or on the one selected a Ctrl-click deselects
+    /// the endpoint alone.
+    pub(crate) fn click_item_endpoint(&mut self, id: ReconId, side: EndpointSide,
+                                      click: Click);
 }
 
 /// The readings of the version a node shows, resolved once per version.
@@ -169,9 +182,12 @@ pub(crate) fn spot_pixel(edited: &EditedReconstruction, point: u32,
                          texel: Option<[f64; 2]>) -> Result<ReferencePixel, String>;
 /// The texel of a patch frame's square, drawn at `surfel_scale`, that a ray
 /// meets, in the reconstruction's own coordinates; `None` off the square, on
-/// its back, or grazing it.
-pub(crate) fn texel_under_ray(patch_frame: &OrientedPatch, origin: Point3<f64>,
-                              direction: Vector3<f64>, surfel_scale: f64)
+/// its back, or grazing it. Where the point is drawn as its measured surface
+/// (`surface`), the texel where the ray first meets that surface from above.
+pub(crate) fn texel_under_ray(patch_frame: &OrientedPatch,
+                              surface: Option<&PatchSurfaceHeights>,
+                              origin: Point3<f64>, direction: Vector3<f64>,
+                              surfel_scale: f64)
     -> Option<[f64; 2]>;
 
 // on AppState: Measurement View's Auto-Commit, ticked at launch
@@ -237,8 +253,8 @@ impl MeasurementLayerCache {
 }
 /// What a click, a double-click or a handle drag asks of the app.
 pub(crate) enum MeasurementGesture {
-    Select(DrawnId),
-    SelectEndpoint(DrawnId, EndpointSide),
+    Select(DrawnId, Click),
+    SelectEndpoint(DrawnId, EndpointSide, Click),
     LookThrough(DrawnId, EndpointSide),
     SetEndpoint(EndpointSet),
 }
@@ -272,9 +288,14 @@ disagree (G8):
 ```rust
 // A click on endpoint B's mark of distance #2, in either view.
 MeasurementGesture::SelectEndpoint(DrawnId::Stored(MeasurementRef::distance(id, 2)),
-                                   EndpointSide::B)
-// applied as state.select_endpoint(MeasurementRef::distance(id, 2), EndpointSide::B)
+                                   EndpointSide::B, Click::Select)
+// applied as
+state.click_endpoint(MeasurementRef::distance(id, 2), EndpointSide::B, Click::Select);
 ```
+
+On the focused item a mark's click is applied through
+`AppState::click_item_endpoint`, as the click on the item's endpoint block is,
+and a click on the item's line asks for nothing.
 
 The reference pixel and the spot's pixel are in
 [measurements.rs](../../crates/sfm-explorer/src/measurements.rs) rather than
@@ -285,15 +306,19 @@ core's `texel_pixel`, the one `endpoint_views` offers its views through.
 
 The reference carries the kind because each kind's rows are numbered within
 their own subsection of the file, and a later kind would otherwise reuse the
-same indexes. A Scene tree row, a link in the panel's empty state and the
-`select_measurement` tool all select through `AppState::select_measurement`, and
-a click on an endpoint block and the tool's `endpoint` argument through
+same indexes. A click on a Scene tree row or on a link in the panel's empty
+state goes through `AppState::click_measurement`, and a click on an endpoint
+block through `AppState::click_endpoint`, the G1 path that tells a Ctrl-click
+from a click. Their click, and the `select_measurement` tool without and with
+its `endpoint` argument, select through `AppState::select_measurement` and
 `AppState::select_endpoint`, so the gestures and the wire cannot disagree:
 
 ```rust
 // A row click.
-state.select_measurement(MeasurementRef::distance(id, 2));
+state.click_measurement(MeasurementRef::distance(id, 2), Click::Select);
 // A click on endpoint A's block.
+state.click_endpoint(MeasurementRef::distance(id, 2), EndpointSide::A, Click::Select);
+// The select_measurement tool with endpoint "A".
 state.select_endpoint(MeasurementRef::distance(id, 2), EndpointSide::A);
 ```
 
@@ -613,12 +638,10 @@ patch are one target. In the edited mode the name and the pixel are fields
 (§ "Setting an endpoint by hand"), which keep their own clicks, and the
 endpoint's letter beside the image drop-down takes their place in the target.
 
-- **Click** (G1, G5): select the endpoint and its image, and reveal the
-  endpoint's pixel: Image Detail pans, never zooms, to show it when its view
-  is not showing it (`Look::Reveal`). The 3D view does not move.
+- **Click** (G1): select the endpoint and its image, and reveal the
+  endpoint's pixel in Image Detail (G5). The 3D view does not move.
 - **Double-click** (G2): the click, then camera view through the endpoint's
-  image, turned until the pixel is inside the middle half of the viewport on
-  both axes, in one animated transition
+  image turned toward its pixel, in one animated transition
   (`Viewer3D::look_through_toward_feature`), as a double-click on a Track View
   row does.
 - **Hover** (G6): the panel owns the hover while the pointer is over it; an
@@ -629,7 +652,7 @@ endpoint's letter beside the image drop-down takes their place in the target.
   (§ "Switching an endpoint's image").
 
 In the edited mode a click on a block selects the endpoint and its image with a
-reveal of the item's pixel (`AppState::select_item_endpoint`), and a
+reveal of the item's pixel (`AppState::click_item_endpoint`), and a
 double-click enters camera view toward it, as for a stored row.
 
 ## The Edit box
@@ -650,7 +673,8 @@ Track View's box is clear, and the reverse.
   node's sentence then.
 - **Ticking it with none selected** focuses the most recently focused
   measurement item still on a bench (`AppState::most_recent_item_of`), and with
-  none of those the box is greyed, naming the ways in.
+  none of those the box is greyed, naming the gestures that put a measurement
+  on the bench.
 - **Clearing it** unfocuses the item, which stays on the bench; the selection
   is left as it is.
 
@@ -883,13 +907,15 @@ this is where a person zoomed in on a photograph places an endpoint precisely.
 Any pixel of the photograph is taken; the endpoint does not have to resolve,
 since the pixel is what the file stores.
 
-**In the 3D view.** With a measurement item focused, a right-click on a point,
-which selects it (G3) and keeps the item focused since the point is on the
-item's node, offers the same two entries after the point's own, which set the
-endpoint to the pixel that shows the **spot right-clicked** on the point's
+**In the 3D view.** With a measurement item focused, the menu a right-click
+opens on a point (G3) offers the same two entries after the point's own, which
+set the endpoint to the pixel that shows the **spot right-clicked** on the point's
 patch, or to the point's reference pixel where the right-click was not on its
 drawn patch (§ "The spot under the pointer")
 ([viewport-navigation.md](viewport-navigation.md) § "The point context menu").
+Choosing one selects the point and then sets the endpoint
+(`AppState::apply_point_gesture`); the point is on the item's node, so the
+item stays focused.
 
 The entries of both menus are offered only while a measurement item is
 focused, and either menu places an endpoint that is not placed (`Set endpoint B
@@ -897,11 +923,10 @@ of distance #2 to ...`). They are greyed with the reason as hover text
 (`EndpointTarget::refusal_on`) while a step on the item would be refused, and
 on a node other than the item's, naming the item's node (*The measurement
 being edited, distance #2, is on dino, so its endpoints are set from that
-reconstruction's images and points.*). A selection on another node unfocuses
-the item ([bench.md](bench.md) § "The focused item") and Image Detail shows a
-photograph of the selected node, so the menus meet this last case only on the
-frame a right-click in the 3D view lands on a point of another node; once that
-point is selected no measurement item is focused, and the entries are gone.
+reconstruction's images and points.*). Image Detail shows a photograph of the
+selected node, which is the item's node while the item is focused
+([bench.md](bench.md) § "The focused item"), so only the 3D view's menu meets
+this last case, when it is opened on a point of another node.
 
 #### The spot under the pointer
 
@@ -1024,7 +1049,7 @@ refuses does not either, since the pixel is what the file stores.
 ### Auto-Commit
 
 A person who changes a measurement wants the file to hold the change, and a
-separate *Commit* after each step is a click that says nothing new. So the
+separate *Commit* after each step is a click that adds no information. So the
 toolbar's **Auto-Commit** checkbox, ticked at launch, commits the item with
 each step on it. It is one setting for the viewer,
 `AppState::measurement_auto_commit`, kept for the session only, as the other
@@ -1053,9 +1078,9 @@ Auto-Commit.
 **A step and its commit are one version.** The item as the step leaves it is
 committed by core's `commit_measurement`, as *Commit* commits it, and the
 step's bench and the commit's value are pushed together through
-`History::push_pair`, the version *Commit* itself pushes, so `History` needs
-nothing new. A person made one change, so one `Ctrl+Z` takes back both the
-step on the bench and the row, and a redo puts back both. The version has one
+`History::push_pair`, the version *Commit* itself pushes. A person made one
+change, so one `Ctrl+Z` takes back both the step on the bench and the row,
+and a redo puts back both. The version has one
 `Edit` row and the node is marked dirty. Its label is the step's followed by
 the commit's:
 
@@ -1101,9 +1126,9 @@ that commit would be refused, nothing is committed and the line says why.
 Clearing the box commits nothing: steps then stay on the bench until *Commit*,
 as with no Auto-Commit at all.
 
-**Undo, Discard and Delete stay as they were.** An undo of a step's version
-takes back the item and the row together. *Discard* takes the item off the
-bench in a bench version and leaves the committed row. Deleting the stored
+**Undo, Discard and Delete do not depend on Auto-Commit.** An undo of a step's
+version takes back the item and the row together. *Discard* takes the item
+off the bench in a bench version and leaves the committed row. Deleting the stored
 row is a direct edit that leaves the item with no row (§ "Deleting a
 measurement"); *Commit* is then shown, and it or the item's next step adds
 the row back as a new one, as committing an item with no origin does.
@@ -1217,65 +1242,79 @@ and line has a dark halo so it reads over a bright photograph or cloud.
 **In the 3D view** a drawn measurement puts a mark, a ring with a dot at its
 centre, at each endpoint that resolves to a finite position, and a line between
 the two where both do. The positions are the resolved ones put through the
-node's display transform, as its points are. **The marks and lines are drawn
-in the scene**, by the bench figure's shader into a layer of their own
+node's display transform, as its points are. An endpoint at infinity or
+refused draws nothing, and the other endpoint still draws its mark.
+
+**The marks and lines are drawn in the scene**, by the bench figure's shader
+into a layer of their own
 ([viewer-3d-bench-layer.md](viewer-3d-bench-layer.md) § "Depth against the
 scene"), so a person sees how a measurement meets the geometry around it, as
 the hidden part of a highlighted surfel's outline shows
-([patch-rendering.md](patch-rendering.md)): a piece in front of the scene is
+([patch-rendering.md](patch-rendering.md)). A piece in front of the scene is
 drawn at full strength, and a piece behind it at `BEHIND_OPACITY` (0.45) with
 no fade with distance, so a measurement far behind the cloud is as findable as
-one just behind it. Each piece is one instance of the overlay ribbon store,
-the buffer the bench figure's segments share
+one just behind it. A finite endpoint behind the near plane draws no mark, and
+a line with one end behind it is clipped at the near plane, both by the pass
+as it clips the bench figure's segments.
+
+**The pieces.** Each piece is one instance of the overlay ribbon store, the
+buffer the bench figure's segments share
 ([viewer-3d-bench-layer.md](viewer-3d-bench-layer.md) § "The overlay ribbon
 store"), carrying its own colour and its sizes in points
-(`viewer_3d::measurements::instances`): the line and its halo are segments,
-and a mark is three instances, its ring's halo, its ring and its dot, the ring
-and its halo each a ring and the dot a disc about the endpoint, which the pass
-turns to face the eye, so a mark keeps its size on screen. Its edges, and the
-line's, are anti-aliased over about one point. The line and its halo stop on
-screen at the outer edge of each end's ring, inset there by the ring's radius
-and half its stroke (`OverlayInstance::inset`): drawn to the endpoint, the
-line's stroke would cross the inside of the ring to the dot, so the mark would
-read as a spiral rather than a ring around a dot, and would lie over the ring's
-stroke, where the two translucent strokes of a dimmed measurement add up to a
-brighter spot. The ring's halo, drawn before every stroke, bounds the join. An
-end clipped at the near plane has no ring and is not inset. Within the region every halo
-comes first, then every stroke (each measurement's line and then its rings),
-then every dot, each in the layer's order, so one measurement's halo never
-crosses another's stroke. Nothing in an instance depends on the camera, so the
-instances are built only when the layer is: the 3D view builds them when its
+(`viewer_3d::measurements::instances`):
+
+- The line and its halo are segments.
+- A mark is three instances: its ring's halo and its ring, each a ring, and
+  its dot, a disc. Each is about the endpoint, and the pass turns it to face
+  the eye, so a mark keeps its size on screen.
+- The edges of a mark and of a line are anti-aliased over about one point.
+- The line and its halo stop on screen at the outer edge of each end's ring,
+  inset there by the ring's radius and half its stroke
+  (`OverlayInstance::inset`). Drawn to the endpoint, the line's stroke would
+  cross the inside of the ring to the dot, so the mark would read as a spiral
+  rather than a ring around a dot, and would lie over the ring's stroke, where
+  the two translucent strokes of a dimmed measurement add up to a brighter
+  spot. The ring's halo, drawn before every stroke, bounds the join. An end
+  clipped at the near plane has no ring and is not inset.
+- Within the region every halo comes first, then every stroke (each
+  measurement's line and then its rings), then every dot, each in the layer's
+  order, so one measurement's halo never crosses another's stroke.
+
+**The instances are built only when the layer is.** Nothing in an instance
+depends on the camera, so the 3D view builds them when its
 `MeasurementLayerCache` holds a layer other than the one they were built from
-(by `Arc` pointer), which happens only when the layer's key changes, and writes
-them into the measurements' region only then. Orbiting, zooming and
+(by `Arc` pointer), which happens only when the layer's key changes, and
+writes them into the measurements' region only then. Orbiting, zooming and
 resizing the panel build and write nothing, even with *Show all measurements*
-on over a thousand measurements. The layer is a texture of its own, cleared to transparent
-every frame, that holds egui's premultiplied colours as egui's own textures
-hold them; the view paints it over the scene, the grid and the axes, where
-the overlay was painted, so egui composites a translucent colour (the dimmed
-others, the halo) as it composited the overlay's, to within one level in 255,
-on an sRGB window surface or an encoded one. Every piece
-is drawn toward the eye by `PULL_POINTS`
-(10.75: the selected ring's radius and its halo) as a world length at its own
-depth, since an endpoint lies on the surface it was read from and a mark
-exactly there would be half in front of that surface and half behind it.
+on over a thousand measurements.
+
+**The layer's colours.** The layer is a texture of its own, cleared to
+transparent every frame, that holds egui's premultiplied colours as egui's own
+textures hold them. The view paints it over the scene, the grid and the axes,
+where the overlay was painted, so egui composites a translucent colour (the
+dimmed others, the halo) as it composited the overlay's, to within one level
+in 255, on an sRGB window surface or an encoded one.
+
+**The pull toward the eye.** An endpoint lies on the surface it was read from,
+so a mark exactly there would be half in front of that surface and half behind
+it. Every piece is therefore drawn toward the eye by `PULL_POINTS` (10.75: the
+selected ring's radius and its halo) as a world length at its own depth.
 Sized in points, the pull keeps a mark and its halo in front of a surface
 turned up to 45 degrees from the view whatever the field of view and the
-panel's height. One panel point at view depth `d` is
+panel's height, while an occluder more than that length in front of the mark
+still hides it. One panel point at view depth `d` is
 `d · 2·tan(vfov/2) / height` long, so the pull is the same fraction of every
 piece's depth (`toward_eye_fraction`, at most a quarter, and none for a panel
 with no height), a uniform scale toward the eye: each piece moves along its
 own line of sight, which leaves its projection where it was. The 3D view
 computes the fraction once a frame and hands it to the pass with the panel's
 pixels per point, and the vertex shader moves each piece by it, so the
-instances need not change when the field of view or the panel does. An
-endpoint at infinity or refused draws nothing, and the other endpoint still
-draws its mark; a finite endpoint behind the near plane draws no mark, and a
-line with one end behind it is clipped at the near plane, both by the pass as
-it clips the bench figure's segments. The pass writes no pick id and no depth,
-and the hit test below reads the projected positions alone, so a measurement
-behind the scene is hovered and clicked as one in front of it is. The hover
-text and the off-screen indicator are drawn over the view.
+instances need not change when the field of view or the panel does.
+
+**Picking.** The pass writes no pick id and no depth, and the hit test below
+reads the projected positions alone, so a measurement behind the scene is
+hovered and clicked as one in front of it is. The hover text and the
+off-screen indicator are drawn over the view.
 
 **In Image Detail** a drawn measurement with an endpoint in the image shown
 puts a mark at that endpoint's pixel, and a line between the two where both are
@@ -1289,9 +1328,8 @@ one endpoint placed, such as a new one, draws that mark alone.
 measurement's row text beside the pointer: the Scene tree row's for a stored
 measurement and, for the item, its label with its stated distance, where it
 has one, and the reading, or with where each endpoint is while one is not
-placed. The text
-sits right of and below the pointer where that fits and on another side of it
-where it does not (G6), and the pointer takes the pointing hand. A click on a
+placed. The text is placed beside the pointer as G6 says, right of and below
+it by default, and the pointer takes the pointing hand. A click on a
 stored measurement's line selects the measurement (G1); a click on a mark selects the measurement and that endpoint,
 as a click on the endpoint block does (§ "Endpoint gestures"), and a
 double-click on it does what a double-click on the block does, camera view
@@ -1401,12 +1439,17 @@ The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
 
 ## Artificial measurements
 
-No checked-in reconstruction has measurements, and the panel cannot be judged
-or tested without them. They are made, never checked in, in three ways. The
-first real ones will be `dino_dog_toy`'s four tape-measured distances, entered
-by hand with the panel; when they are checked in the file keeps its name, since
-the `_vNN` suffix versions the reconstruction's cameras, poses, points, tracks
-and patch frames, and adding measurements changes none of those.
+One checked-in reconstruction has measurements:
+`seattle_backyard_ground_truth_v01.sfmr` holds the three tape-measured
+distances its scale comes from, all with both endpoints in one image, and no
+test reads them. The `dino_dog_toy` ground truth holds none of the four
+tape-measured distances its own scale comes from. Three
+distances in one image do not cover the cases the panel shows, such as
+endpoints in two images, a refused endpoint or a bad measurement among good
+ones, so measurements for those are made, never checked in, in three ways.
+Adding measurements to a checked-in file keeps its name, since the `_vNN`
+suffix versions the reconstruction's cameras, poses, points, tracks and patch
+frames, and measurements change none of those.
 
 **In Rust tests** (`sfm-explorer` lib tests, headless): a small synthetic
 reconstruction built in the test
@@ -1584,15 +1627,14 @@ at-infinity case is covered by the Rust tests.
   refused number a failed row. (`image_detail/tests.rs`): *Set Endpoint A
   Here* and *Set Endpoint B Here* absent with no measurement item focused,
   drawn after the bench entries with one, and greyed with the dock's sentence.
-  (`viewer_3d/tests.rs`): the right-click on a point asking for it to be
-  selected and offering the two entries after the point's own with a
-  measurement item focused, and not without; an entry reporting its endpoint
-  and point; both greyed, asking for nothing, on a point with no reference
+  (`viewer_3d/tests.rs`): the right-click on a point offering the two entries
+  after the point's own with a measurement item focused, and not without; an
+  entry reporting its endpoint and point; both greyed, asking for nothing, on a point with no reference
   pixel; each entry setting its endpoint to the pixel that shows the spot
   right-clicked under a display transform, resolving back to the point at that
-  texel. (`bench/measurement/tests.rs`): the point menu's selection keeping
-  the item focused; *Set Endpoint B Here* moving B to the reference pixel in
-  one step that leaves the node clean; *Set Endpoint A Here* placing an
+  texel. (`bench/measurement/tests.rs`): *Set Endpoint B Here* moving B to the
+  reference pixel in one step that selects the point, keeps the item focused
+  and leaves the node clean; *Set Endpoint A Here* placing an
   endpoint not placed; a point with no reference pixel a failed row; the
   target absent with nothing or a track focused, and its refusals on another
   node, while busy and on a view-only bench.
