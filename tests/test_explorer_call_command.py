@@ -14,12 +14,14 @@ canned results. A live call to a real viewer is described in
 import base64
 import copy
 import json
+import re
 import socket
 import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -39,12 +41,20 @@ def _run(args, input=None):
 
 
 class _FakeViewer:
-    """A JSON-RPC endpoint that records each `tools/call` it is sent."""
+    """A JSON-RPC endpoint that records each `tools/call` it is sent.
 
-    def __init__(self, tools=None, answer=None):
+    `list_result` replaces the `tools/list` result, and `envelope=False` sends
+    what `answer` returns as the whole JSON-RPC reply, without the `result` it
+    is otherwise wrapped in: both stand for a server that is not an MCP
+    endpoint.
+    """
+
+    def __init__(self, tools=None, answer=None, list_result=None, envelope=True):
         self.tools = (
             tools if tools is not None else [t["advertised"] for t in tool_catalog()]
         )
+        self.list_result = list_result
+        self.envelope = envelope
         self.answer = answer or (
             lambda name, arguments: {
                 "content": [{"type": "text", "text": json.dumps(arguments)}]
@@ -57,12 +67,15 @@ class _FakeViewer:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if body["method"] == "tools/list":
-                    reply = {"result": {"tools": fake.tools}}
+                    if fake.list_result is not None:
+                        reply = {"result": fake.list_result}
+                    else:
+                        reply = {"result": {"tools": fake.tools}}
                 else:
                     params = body["params"]
                     fake.calls.append((params["name"], params["arguments"]))
                     reply = fake.answer(params["name"], params["arguments"])
-                    if "error" not in reply:
+                    if fake.envelope and "error" not in reply:
                         reply = {"result": reply}
                 data = json.dumps({"jsonrpc": "2.0", "id": body["id"], **reply})
                 self.send_response(200)
@@ -75,7 +88,11 @@ class _FakeViewer:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        # `shutdown` waits for the serving loop's next poll, half a second
+        # apart by default, which would be most of each test's time.
+        self.thread = threading.Thread(
+            target=self.server.serve_forever, args=(0.01,), daemon=True
+        )
 
     def __enter__(self):
         self.thread.start()
@@ -117,6 +134,18 @@ def test_an_unknown_tool_is_refused_with_the_nearest_names():
     assert "--list-tools lists them" in result.output
 
 
+def test_a_tool_the_viewer_lacks_is_not_pointed_at_this_catalog():
+    """Under --validate-tool-names-only the refusal is about the viewer's
+    list, which --list-tools does not print."""
+    with _FakeViewer() as viewer:
+        result = _run(["--mcp", str(viewer.port), "zzzz", "--validate-tool-names-only"])
+    assert result.exit_code == 1
+    count = len(tool_catalog())
+    assert f"None of the viewer's {count} tools has a close name." in result.output
+    assert "--list-tools" not in result.output
+    assert viewer.calls == []
+
+
 def test_a_bad_argument_is_refused_with_the_viewer_s_own_message():
     arguments = {"offset": "soon"}
     expected = validate_tool_call("list_camera_images", arguments)
@@ -150,6 +179,36 @@ def test_no_endpoint_exits_4():
     assert f"No SfM Explorer MCP endpoint answered at http://127.0.0.1:{port}/mcp" in (
         result.output
     )
+
+
+@pytest.mark.parametrize(
+    "list_result", [{"other": []}, {"tools": "get_scene"}, ["get_scene"]]
+)
+def test_a_tools_list_result_with_no_list_of_tools_exits_4(list_result):
+    with _FakeViewer(list_result=list_result) as viewer:
+        result = _run(["--mcp", str(viewer.port), "get_scene"])
+    assert result.exit_code == 4, result.output
+    assert "is not an MCP endpoint: its tools/list result has no list of tools" in (
+        result.output
+    )
+    assert viewer.calls == []
+
+
+def test_a_reply_with_neither_result_nor_error_exits_4():
+    with _FakeViewer(answer=lambda name, arguments: {}, envelope=False) as viewer:
+        result = _run(["--mcp", str(viewer.port), "get_scene"])
+    assert result.exit_code == 4, result.output
+    assert "its reply has neither a result nor an error" in result.output
+    assert viewer.calls == [("get_scene", {})]
+
+
+def test_a_tools_call_result_that_is_not_an_object_exits_4():
+    with _FakeViewer(
+        answer=lambda name, arguments: {"result": [1]}, envelope=False
+    ) as viewer:
+        result = _run(["--mcp", str(viewer.port), "get_scene"])
+    assert result.exit_code == 4, result.output
+    assert "its tools/call result is not an object" in result.output
 
 
 def test_explorer_call_help_imports_no_heavy_library():
@@ -214,27 +273,39 @@ def test_no_args_sends_an_empty_object():
     assert viewer.calls == [("get_scene", {})]
 
 
+def _field_help_example():
+    """The dotted path `--field`'s help gives as its example."""
+    command = main.get_command(click.Context(main), "explorer-call")
+    (option,) = [p for p in command.params if p.name == "field_path"]
+    match = re.search(r"such as (\S+?)\.$", option.help)
+    assert match, option.help
+    return match.group(1)
+
+
 def test_field_prints_one_field_of_the_reply():
-    reply = {"track": [{"camera_image": "a.jpg"}, {"camera_image": "b.jpg"}]}
+    # A `get_point` reply cut down to the fields of its track rows, which
+    # `get_point_takes_both_id_shapes` in crates/sfm-explorer/src/mcp/tests/
+    # read.rs checks the viewer sends.
+    rows = [
+        {"camera_image_index": 0, "name": "a.jpg", "xy": [1.5, 2.5]},
+        {"camera_image_index": 4, "name": "b.jpg", "xy": [3.0, 4.0]},
+    ]
+    for row in rows:
+        row["reproj_error"] = 0.25
+    reply = {"index": 1, "track": rows}
 
     def answer(name, arguments):
         return {"content": [{"type": "text", "text": json.dumps(reply)}]}
 
+    example = _field_help_example()
+    assert example == "track.0.name"
     with _FakeViewer(answer=answer) as viewer:
         port = str(viewer.port)
         one = _run(["--mcp", port, "get_point", '{"point": 1}', "--field", "track.1"])
-        text = _run(
-            [
-                "--mcp",
-                port,
-                "get_point",
-                '{"point": 1}',
-                "--field",
-                "track.0.camera_image",
-            ]
-        )
+        text = _run(["--mcp", port, "get_point", '{"point": 1}', "--field", example])
         missing = _run(["--mcp", port, "get_point", '{"point": 1}', "--field", "nope"])
-    assert json.loads(one.output) == {"camera_image": "b.jpg"}
+    assert json.loads(one.output) == rows[1]
+    assert text.exit_code == 0, text.output
     assert text.output == "a.jpg\n"
     assert missing.exit_code == 1 and "no field 'nope'" in missing.output
 

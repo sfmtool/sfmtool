@@ -3,9 +3,11 @@
 
 //! Bindings for what `sfm explorer-call` checks before it calls a running SfM
 //! Explorer's MCP endpoint: the viewer's tool catalog, and the parse its
-//! `tools/call` runs on a call's arguments. Both come from the `sfm-explorer`
-//! crate this extension also runs the viewer from, so they are the catalog and
-//! the parser of the viewer `sfm explorer` starts.
+//! `tools/call` runs on a call's arguments; and `DEFAULT_MCP_PORT`, the port
+//! the viewer's `--mcp` binds when given no number, which both `sfm explorer`
+//! and `sfm explorer-call` default to. All three come from the `sfm-explorer`
+//! crate this extension also runs the viewer from, so they are the catalog, the
+//! parser and the port of the viewer `sfm explorer` starts.
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -94,5 +96,6 @@ fn validate_tool_call(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(tool_catalog, m)?)?;
     m.add_function(wrap_pyfunction!(validate_tool_call, m)?)?;
+    m.add("DEFAULT_MCP_PORT", sfm_explorer::DEFAULT_MCP_PORT)?;
     Ok(())
 }

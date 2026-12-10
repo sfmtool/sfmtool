@@ -88,6 +88,7 @@ mod viewer_3d;
 mod widget_name;
 mod window;
 
+pub use cli::DEFAULT_MCP_PORT;
 #[cfg(feature = "mcp")]
 pub use mcp::{tool_catalog, validate_tool_call, CatalogTool};
 

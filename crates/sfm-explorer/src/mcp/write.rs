@@ -270,7 +270,7 @@ pub(super) const QUITTING: &str = "The viewer is quitting, so this call was not 
 /// The refusal asks what File ▸ Quit asks before it puts up the close prompt,
 /// [`AppState::dirty_labels`], and names the same reconstructions in the
 /// prompt's own sentence. The agent cannot answer a modal, so where the menu
-/// would ask, this says no and names the two ways on. With `discard_unsaved`
+/// would ask, this says no and names the two remedies. With `discard_unsaved`
 /// the answer is the prompt's Don't Save, given in advance.
 ///
 /// Nothing ends here: the caller carries the quit out once the reply is on its
