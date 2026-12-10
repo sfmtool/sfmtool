@@ -230,7 +230,9 @@ def mipmaps(paths, check, prune):
             if check:
                 with _echo_progress() as progress:
                     report = check_mipmaps(images, progress=progress)
-                    orphans = prune_mipmaps(list(paths), dry_run=True)
+                    orphans = prune_mipmaps(
+                        list(paths), dry_run=True, progress=progress
+                    )
                 lines, failed = check_lines(report, orphans)
                 to_do = bool(report["missing"] or report["stale"] or orphans["orphans"])
             else:

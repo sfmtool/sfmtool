@@ -51,7 +51,9 @@ nested workspace's own mipmap directory.
 
 Each photograph's header and its workspace's `mipmap_options` are read
 first, and a photograph in core is read no further: one outside every
-workspace, or with no side over 1536 px. A photograph with a side over 65535
+workspace, with no side over 1536 px, or so thin (1 px high or wide) that it
+stores no reduced level, which the photograph cache reads whole in core. A
+photograph with a side over 65535
 px, one whose file cannot be read, and every photograph of a workspace whose
 `mipmap_options` is invalid is a failure, named in a warning; it does not stop
 the others.
@@ -76,7 +78,9 @@ files say the original is not region-readable. A photograph is **missing**
 with no coarsest file (no mipmap was made, or it was made at another
 quality), **stale** when a file fails a test, the first such file and why
 given, and **current** otherwise. The original is hashed only when its length
-matches a record and its modification time does not. It then lists the files
+matches a record and the record's modification time is not the original's or
+is `null`, or the record's `source` is the photograph's relative path only up
+to letter case. It then lists the files
 a prune of the same paths would delete, from a dry run of the prune. Nothing
 is written: no mip level file, no mipmap directory and no `CACHEDIR.TAG`.
 
@@ -277,7 +281,7 @@ is, so the check lists exactly what a prune of the same paths would delete.
 checks a current, a missing, a stale and an in-core photograph and a deleted one in
 one call, writing nothing; a mipmap made at quality 90 in a workspace
 without the object as missing, and made again at quality 95 as current; a
-cancelled check; and the counts
+1600 x 1 photograph as in core after a build; a cancelled check; and the counts
 of `images` arriving in order from four workers through a sink that holds an
 earlier count longer than a later one.
 [prune/tests.rs](../../../crates/sfmtool-core/src/camera/mipmap/prune/tests.rs)

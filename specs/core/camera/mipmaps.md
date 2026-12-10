@@ -1,7 +1,7 @@
 # Mipmaps
 
-A photograph of 200 megapixels takes a second or more to decode and about a
-gigabyte to hold, and a viewer or kernel that needs only a corner of it, or a
+A photograph of 200 megapixels takes a second or more to decode and 571.5 MiB
+to hold as RGB, and a viewer or kernel that needs only a corner of it, or a
 small copy of it, should not pay that each time. A photograph's **mipmap** is
 its stored chain of reduced levels, each a JPEG file under the workspace's
 **mipmap directory**, `.sfm-mipmaps/`, made once from one decode of the
@@ -158,7 +158,7 @@ Why it is shaped this way:
   original at most once however many files are checked against it, so a
   caller that keeps one per original and spelling of its path hashes once.
 - **No builder object.** `build_mipmaps` is a function: the photograph cache
-  is to call it in a path's slot, so only one build per path and cache runs.
+  calls it in a path's slot, so only one build per path and cache runs.
 - **A file is read and indexed once, then decoded a rectangle at a time.**
   `MipLevelFile` and `OriginalRegions` hold the bytes and the restart index,
   so each tile costs only the intervals it needs; the photograph cache keeps
@@ -431,8 +431,8 @@ level's file is written last, after `-mip0`: a reader that checks only the
 coarsest file, as the photograph cache does when it first needs a
 photograph, never finds it current beside finer files a stopped build did
 not write. A file at a level's name whose `source` differs from the
-photograph's relative path only in letter case and that the hash finds is
-another original's is made over, with one warning through the caller's
+photograph's relative path only in letter case and that fails any of tests 2
+to 4 for the photograph is made over, with one warning through the caller's
 `Progress` naming both paths.
 
 It reports the phases `decode`, `reduce` and `encode` through the caller's
@@ -463,7 +463,10 @@ has dropped them makes them again rather than keep them for its life
 
 `check_mipmap` checks every stored level from the coarsest, then `-mip0` when
 the records say the original is not region-readable. A file is current when
-all of these hold, in order, and stale naming the first that fails:
+all of these hold, and stale otherwise, `Stale` naming the first file found so
+and the first test it failed. The tests run in this order, except that test
+1's indexing of the scan runs after the parts of tests 2 and 3 that the
+file's own record answers:
 
 1. It reads as a JPEG with a record of a known version, the record's `level`
    and `jpeg_quality` equal those in its name, its frame is the record's
@@ -475,14 +478,18 @@ all of these hold, in order, and stale naming the first that fails:
    letter case (both `str::to_lowercase`d compare equal), and its size is the
    level's size for the original's.
 3. The original's header size is `source_width` x `source_height`.
-4. The original's length is `source_size` and its modification time
-   `source_modified_ns`. When the length matches and the time does not, or
-   when `source` matched only after lower-casing, the original is hashed and
-   compared with `source_xxh128`. A different length is stale without a hash.
+4. The original's length is `source_size`; a different length is stale
+   without a hash. When the length matches, the original is hashed and
+   compared with `source_xxh128` if its modification time is not
+   `source_modified_ns`, if the record's `source_modified_ns` is `null`, or
+   if `source` matched only after lower-casing; otherwise the test passes
+   without a hash.
    So one original reached by two spellings shares its mipmap, and two
    originals whose names differ only in case, sharing one file on a
    case-insensitive file system, never read each other's pixels.
-5. Its `region_readable_original` and `stored_levels` equal the other files'.
+5. For a reduced level, its `stored_levels` is the layout's `K` and its
+   `region_readable_original` equals the coarser levels'; for `-mip0`, its
+   `region_readable_original` is false.
 6. When the records say the original is not region-readable, its `-mip0` is
    present and current.
 

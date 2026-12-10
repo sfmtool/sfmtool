@@ -353,8 +353,8 @@ pub fn build_mipmaps(
                 continue;
             }
             Ok(existing) => {
-                // Only a file the hash finds is from other bytes, not one
-                // stale for its number of levels or region answer.
+                // Only a file that fails tests 2 to 4 for this original, not
+                // one stale only for its number of levels or region answer.
                 let other = &existing.record().source;
                 if !warned
                     && *other != relative
