@@ -37,8 +37,9 @@ of it, as an unsupported version: `unsupported .sfmr-patch.json format
 version V (this build reads version 1)`. A `version` that is not an unsigned
 integer is refused as JSON of the wrong shape, not as an unsupported version.
 How a format's version changes, and which older versions a reader keeps
-reading, is in [format-versions.md](format-versions.md). [Version History](#version-history)
-at the end of this spec lists what each version changed.
+reading, is in [format-versions.md](format-versions.md).
+[Version History](#version-history) at the end of this spec lists what each
+version changed.
 
 ## Conventions
 

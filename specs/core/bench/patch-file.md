@@ -108,9 +108,8 @@ carries the file's per-observation visibility bits as
 `TrackPayload::patch_file_rows` ([Implementation notes](#implementation-notes)
 says why, and when a save or a commit writes them). The track's observations
 are the file's observations whose image the target holds, each `in` and
-pinned, and the report says which images
-were left off, what became of the surface, bitmap and frame, and how far the
-cameras and projections disagree. Its `point_index` is `None`, since a load
+pinned, and the report says which images were left off, what became of the
+surface, bitmap and frame, and how far the cameras and projections disagree. Its `point_index` is `None`, since a load
 adds no point; a caller that commits reads the new index from the commit's
 report. `load_patch_on_bench` puts that track on a bench under `label` or
 `patch_<source point index>`; `Bench::put` is the same operation for a caller
@@ -193,8 +192,8 @@ confidences of zero, and no observation readings.
 resolution, the track carries the file's height field, status and visibility
 bits, and the file's per-observation rows as `PatchFileRows`
 ([Implementation notes](#implementation-notes)). Where the target holds
-surfaces at another resolution, or the file holds no surface, the track carries an unmeasured
-surface at the target's resolution: resampling a height field onto another
+surfaces at another resolution, or the file holds no surface, the track
+carries an unmeasured surface at the target's resolution: resampling a height field onto another
 grid would state a measurement nobody made at that grid. Where the target
 holds no patch surfaces, the track carries none, and the target is not
 converted into patch surfaces: that is a change to every point, which
