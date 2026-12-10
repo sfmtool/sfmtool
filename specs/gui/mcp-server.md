@@ -6870,7 +6870,7 @@ testable without a window:
 
 | Module | What it owns |
 |--------|--------------|
-| `tools` | The wire parse from JSON arguments to a `Command`; its `catalog` child groups tool names, descriptions, and `inputSchema` by reads, viewer controls, edits, bench, and background/screenshot tools while preserving `tools/list` order |
+| `tools` | The wire parse from JSON arguments to a `Command`; its `catalog` child declares each tool's name, description, category and `inputSchema` in families (reads, viewer controls, edits, bench, background/screenshot and input tools), and sorts them by category into `tools/list` order |
 | `mod` + `read` / `write` / `view` / `render` | The command vocabulary, applied to `(&mut AppState, &mut Viewer3D)` |
 | `layout` | The four layout tools and their shared reply, over `AppState`'s own document and panel operations |
 | `display` | The `image_detail_display` document: its render, the parse of a change into `ImageDetailDisplayChange`, and the apply — over the two settings structs and the diff-and-record function in `crate::state` that the toolbar shares, unconditional because the human's changes are logged in every build |
