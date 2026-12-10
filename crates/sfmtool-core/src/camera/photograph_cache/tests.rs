@@ -584,9 +584,16 @@ pub(super) fn cache_holding_its_first_decode() -> HeldDecode {
     let counted = Arc::clone(&decodes);
     let mut cache = PhotographCache::new(with_budget(GIB));
     cache.set_slot_hook(Box::new(move |cache, event, _| {
-        // A build's publishing of its coarsest level is not among the events
-        // these tests wait for.
-        if event == SlotEvent::CoarsestPublished {
+        // A build's publishing of its coarsest level, and a tile read's claim
+        // of the tiles it decodes or its wait on another's, are not among the
+        // events these tests wait for.
+        if matches!(
+            event,
+            SlotEvent::CoarsestPublished
+                | SlotEvent::TilesDecodeStarted
+                | SlotEvent::FileOpenStarted
+                | SlotEvent::ClaimWaitStarted
+        ) {
             return;
         }
         let first =

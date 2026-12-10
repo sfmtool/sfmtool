@@ -6,6 +6,7 @@
 //! workspace, read with tiles of 128, so each is out of core with levels 1 to
 //! 4 stored, and its mipmap made with `build_mipmaps`.
 
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
 
 use jpeg_encoder::SamplingFactor;
@@ -641,4 +642,164 @@ fn a_read_waits_on_nothing_only_once_its_slot_holds_the_photograph() {
     let unkept = cache_of(0);
     unkept.get(&in_core, &Progress::none()).unwrap();
     assert!(!unkept.reads_without_waiting(&in_core));
+}
+
+/// A cache of a GiB whose first `held` event, a read's claim of the tiles
+/// it decodes or of the file it opens, waits until the test sends on the
+/// answer's `release`; `events` receives each claim and each wait on one,
+/// and `decodes` counts the `held` events.
+fn cache_holding_its_first(held: SlotEvent) -> super::tests::HeldDecode {
+    let (event_tx, events) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel::<()>();
+    let release_rx = Mutex::new(release_rx);
+    let decodes = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&decodes);
+    let mut cache = cache_of(GIB);
+    cache.set_slot_hook(Box::new(move |_, event, _| {
+        if !matches!(
+            event,
+            SlotEvent::TilesDecodeStarted
+                | SlotEvent::FileOpenStarted
+                | SlotEvent::ClaimWaitStarted
+        ) {
+            return;
+        }
+        let first = event == held && counted.fetch_add(1, Ordering::SeqCst) == 0;
+        let _ = event_tx.send((event, 0));
+        if first {
+            let _ = release_rx.lock().unwrap().recv_timeout(super::tests::HANG);
+        }
+    }));
+    super::tests::HeldDecode {
+        cache: Arc::new(cache),
+        events,
+        release,
+        decodes,
+    }
+}
+
+/// Two reads that miss the same tile at once decode it once: the second
+/// waits for the first, held in its decode, and is answered the tile it
+/// kept. The operation's totals count one tile decoded, none again, and one
+/// wait.
+#[test]
+fn two_reads_missing_the_same_tile_decode_it_once() {
+    let ws = Workspace::new();
+    let path = ws.photograph("a.jpg", &restartless_jpeg());
+    build(&path);
+    let held = cache_holding_its_first(SlotEvent::TilesDecodeStarted);
+    // The tier is decided, and the coarsest file opened, before the reads.
+    held.cache.get(&path, &Progress::none()).unwrap();
+    let key = TileKey {
+        level: 0,
+        col: 3,
+        row: 1,
+    };
+    let totals = Arc::new(PhotographReadTotals::default());
+    let read = || {
+        let (cache, path, totals) = (Arc::clone(&held.cache), path.clone(), Arc::clone(&totals));
+        super::tests::on_a_thread(move || {
+            cache.get_tile(&path, key, &Progress::none().tallying(&*totals))
+        })
+    };
+    let first = read();
+    held.expect(SlotEvent::TilesDecodeStarted);
+    let second = read();
+    held.expect(SlotEvent::ClaimWaitStarted);
+    held.release.send(()).unwrap();
+    let hang = super::tests::HANG;
+    let a = first.recv_timeout(hang).expect("the first read").unwrap();
+    let b = second.recv_timeout(hang).expect("the second read").unwrap();
+    assert!(
+        Arc::ptr_eq(&a, &b),
+        "the second read is answered the tile kept"
+    );
+    let count = |n: &AtomicU64| n.load(Ordering::Relaxed);
+    assert_eq!(count(&totals.tiles_decoded), 1);
+    assert_eq!(count(&totals.decoded_again), 0);
+    assert_eq!(totals.waits.count(), 1);
+    assert_eq!(held.decodes.load(Ordering::SeqCst), 1);
+}
+
+/// A read waiting on another read's decode of the same tile stops when it
+/// is cancelled, while that decode is still held, and the decode goes on
+/// for its reader, whose tile a third read then finds kept.
+#[test]
+fn a_cancelled_read_stops_waiting_on_another_s_tile_decode() {
+    let ws = Workspace::new();
+    let path = ws.photograph("a.jpg", &restartless_jpeg());
+    build(&path);
+    let held = cache_holding_its_first(SlotEvent::TilesDecodeStarted);
+    held.cache.get(&path, &Progress::none()).unwrap();
+    let key = TileKey {
+        level: 1,
+        col: 2,
+        row: 0,
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    let first = {
+        let (cache, path) = (Arc::clone(&held.cache), path.clone());
+        super::tests::on_a_thread(move || cache.get_tile(&path, key, &Progress::none()))
+    };
+    held.expect(SlotEvent::TilesDecodeStarted);
+    let waiter = {
+        let (cache, path, cancel) = (Arc::clone(&held.cache), path.clone(), Arc::clone(&cancel));
+        super::tests::on_a_thread(move || {
+            cache.get_tile(&path, key, &Progress::none().cancelled_by(&cancel))
+        })
+    };
+    held.expect(SlotEvent::ClaimWaitStarted);
+    cancel.store(true, Ordering::SeqCst);
+    let hang = super::tests::HANG;
+    assert_eq!(
+        waiter
+            .recv_timeout(hang)
+            .expect("the waiter never stopped")
+            .err(),
+        Some(TileError::Cancelled)
+    );
+    held.release.send(()).unwrap();
+    let tile = first.recv_timeout(hang).expect("the first read").unwrap();
+    let again = held.cache.get_tile(&path, key, &Progress::none()).unwrap();
+    assert!(Arc::ptr_eq(&tile, &again));
+    assert_eq!(held.decodes.load(Ordering::SeqCst), 1);
+}
+
+/// Two reads of different tiles of one level that find no file entry for it
+/// open its file once: the second waits for the first, held as it opens the
+/// file, and decodes its tile from the entry the first kept.
+#[test]
+fn two_reads_of_one_level_open_its_file_once() {
+    let ws = Workspace::new();
+    let path = ws.photograph("a.jpg", &restartless_jpeg());
+    build(&path);
+    let held = cache_holding_its_first(SlotEvent::FileOpenStarted);
+    held.cache.get(&path, &Progress::none()).unwrap();
+    let totals = Arc::new(PhotographReadTotals::default());
+    let read = |col: u32| {
+        let (cache, path, totals) = (Arc::clone(&held.cache), path.clone(), Arc::clone(&totals));
+        let key = TileKey {
+            level: 0,
+            col,
+            row: 0,
+        };
+        super::tests::on_a_thread(move || {
+            cache.get_tile(&path, key, &Progress::none().tallying(&*totals))
+        })
+    };
+    let first = read(0);
+    held.expect(SlotEvent::TilesDecodeStarted);
+    held.expect(SlotEvent::FileOpenStarted);
+    let second = read(1);
+    held.expect(SlotEvent::TilesDecodeStarted);
+    held.expect(SlotEvent::ClaimWaitStarted);
+    held.release.send(()).unwrap();
+    let hang = super::tests::HANG;
+    first.recv_timeout(hang).expect("the first read").unwrap();
+    second.recv_timeout(hang).expect("the second read").unwrap();
+    let count = |n: &AtomicU64| n.load(Ordering::Relaxed);
+    assert_eq!(totals.files.count(), 1);
+    assert_eq!(count(&totals.files_again), 0);
+    assert_eq!(count(&totals.tiles_decoded), 2);
+    assert_eq!(held.decodes.load(Ordering::SeqCst), 1, "one file opened");
 }

@@ -33,7 +33,7 @@
 //! its two siblings. The design is in the spec
 //! `specs/core/camera/photograph-cache.md`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -58,7 +58,7 @@ mod pixels;
 mod tiles;
 
 use build::Make;
-use files::{Failure, FileEntry, LevelSource, Tier, Unmapped};
+use files::{Claim, Failure, FileEntry, LevelSource, Tier, Unmapped};
 pub use pixels::PhotographLayout;
 pub use tiles::{
     CoarsestLevel, PeekedLayout, PeekedTile, TileError, TryDecode, COARSEST_PUBLISHED,
@@ -712,6 +712,12 @@ struct SlotData {
     /// on [`Slot::ready`]. The tiles kept from an earlier decode stay
     /// readable while it runs.
     making: bool,
+    /// What reads are making from the slot's mip level files: the tiles they
+    /// decode, a coarse tile as level `K`'s, which one decode of level `K`
+    /// makes with the others, and the file entries they open. Another read
+    /// that needs one of them waits on [`Slot::ready`] until the read making
+    /// it has kept it, rather than make it too.
+    claimed: HashSet<Claim>,
     /// The photograph's layout once a decode made it, or the failure
     /// remembered for the file; `None` before any decode finished.
     made: Option<Result<Arc<PyramidLayout>, GetError>>,
@@ -868,7 +874,8 @@ fn tile_bytes(tile: &PhotographTile) -> u64 {
 /// the map's.
 struct Slot {
     data: Mutex<SlotData>,
-    /// Woken when `making` is cleared.
+    /// Woken when `making` is cleared, and when a read takes its claims out
+    /// of `claimed`.
     ready: Condvar,
     stamp: FileStamp,
     /// The workspace setting the slot was made under.
@@ -1080,6 +1087,14 @@ pub(crate) enum SlotEvent {
     /// A build has published the photograph's coarsest level, and goes on to
     /// make the rest.
     CoarsestPublished,
+    /// A read has claimed the tiles it misses of an out-of-core photograph
+    /// and is about to decode them from its files.
+    TilesDecodeStarted,
+    /// A read has claimed a level's file and is about to open it.
+    FileOpenStarted,
+    /// A read found a tile it misses, or a file it needs, claimed by another
+    /// read, and waits for it.
+    ClaimWaitStarted,
 }
 
 impl std::fmt::Debug for PhotographCache {

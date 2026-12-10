@@ -718,14 +718,16 @@ note the counts:
 | › `whole decodes` | `N photographs (A again), B bytes` | photographs decoded whole, by a `get` or `get_many` or by a read of an in-core photograph's evicted tile, each timed from the read of the file to the last tile cut: how many the operation had decoded whole before, and the pixel bytes of their level 0 |
 | › › `read and decode` | `N files` | within those, reading the file and decoding it |
 | › › `cut tiles` | `N photographs` | within those, cutting the decode into the tiles of every level |
-| › `waits on another decode` | `N waits` | waits on the slot while another caller decodes the same in-core photograph whole |
+| › `waits on another decode` | `N waits` | waits on the slot while another caller decodes the same in-core photograph whole, or another read decodes a tile of an out-of-core photograph that this read misses (§ "Implementation notes"); a tile read that waited is timed in `kept tiles` or `tile misses` from the end of its wait |
 
 `(A again)` is left out when `A` is 0. A tile, a coarse level, a whole
 photograph or a file entry counts as *again* when this operation decoded or
-opened the same one earlier, whether its first copy was evicted in between or
-two of the operation's threads decoded it at once; the totals remember each
-by a hash of the photograph's path, under a lock taken once for each decode
-or open and never for a read the cache answers.
+opened the same one earlier; the totals remember each by a hash of the
+photograph's path, under a lock taken once for each decode or open and never
+for a read the cache answers. Its first copy was then evicted in between, or
+never kept: under a budget of 0, or by a slot that left the map. Two of the
+operation's threads that miss the same tile, or the same file entry, at once
+make it once, the second waiting for the first (§ "Implementation notes").
 
 **The times are wall times summed over threads.** Each is read on whichever
 thread made the read, with `std`'s clock, which reads no per-thread CPU time.
@@ -1334,6 +1336,30 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   settings the cache has read are behind a lock of their own, taken with no
   other lock held and held while a workspace file is read, so callers that
   find a file changed at once read it once.
+- **One decode of a tile, and one open of a file, at a time.** A read of an
+  out-of-core photograph's tiles from its mip level files does not mark the
+  slot as being made: reads of different tiles of one photograph decode at
+  the same time. Instead, under the slot's lock, it claims the tiles it
+  misses in the slot's set of claims (a coarse tile as level `K`'s, since
+  one decode makes every coarse tile) and decodes them with no lock held. A
+  read that misses a tile another read has claimed claims nothing: it waits
+  on the slot's condition variable, as a whole decode's waiters do, polling
+  its own `Progress` every `SLOT_WAIT_POLL` and stopping with `Cancelled`,
+  and then looks again, finding the tile kept, or claiming it when the read
+  that held it kept nothing (it failed or was cancelled, or its slot left the
+  map). A read claims every tile it misses at once, and waits on tiles
+  holding no claim. Opening a level's file entry is claimed the same way,
+  so reads of two tiles of one level that find no entry open the file once;
+  a read waits on a file claim holding its tile claims, but a read holding
+  a file claim waits on nothing, so no two reads wait on each other. A claim is let go when its read ends, however it
+  ends, after what it made is kept. A level of a mipmap held in memory made
+  again by a build is not claimed: its read waits on the slot's build as a
+  build's waiters do. On 32 threads, *Refine normals* over 300 points of
+  `dino_dog_toy`, whose photographs are out of core, decoded 34 to 40 tiles
+  and opened 11 to 13 file entries a second time without the claims, under
+  a budget that holds every tile, and decodes and opens none twice with
+  them; under a 100 MB budget, where tiles are evicted and decoded again,
+  it decodes about a tenth fewer tiles.
 - **Cancellation, and a maker that stops.** The maker looks at its
   `Progress` once more after the decode, before it cuts the tiles; when it
   is cancelled it cuts nothing, remembers nothing, leaves the slot as it
@@ -1480,7 +1506,12 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   entries; the coarse tiles of a 2400 x 200 photograph read with tiles of 256,
   whose level `K` is 150 px wide, equal to those cut from `decode` of its
   file, every frame decoded for them at most 128 px wide; the coarse tiles
-  outliving every other entry under a small budget; a file replaced with
+  outliving every other entry under a small budget; two reads missing the
+  same tile at once decoding it once, the second waiting for the first, held
+  in its decode, and answered the tile it kept; a read waiting on another's
+  decode of the tile it misses stopping with `Cancelled` when cancelled, the
+  decode going on for its reader; two reads of different tiles of one level
+  that find no file entry opening its file once; a file replaced with
   another record after a kernel's read first opened it failing `get_tile` and a read through the photograph `get`
   answered with `Changed` naming it, the next `get_tile` answering
   `Changed` naming the photograph until a `get` makes the mipmap again,
