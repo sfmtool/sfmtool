@@ -1,20 +1,17 @@
-# The sfm-explorer crate is the native GUI viewer (winit + wgpu + egui).
-# Its rendering pipelines and UI callbacks can't be exercised without a GPU
-# and a window, so the bulk of it is untestable and shouldn't count toward
-# coverage. (The parts that *are* testable — auto_point_size, and the
-# scene_renderer/upload tests on wgpu's noop backend — run in the test-os
-# jobs, outside the instrumented coverage run; see scripts/coverage.sh.)
-ignore:
-  - "crates/sfm-explorer"
+# The sfm-explorer crate, the native GUI viewer, counts toward coverage like
+# every other crate. Its lib tests run headless, and its `ui_basic` suite runs
+# the real viewer under Xvfb and lavapipe; the ui-test-linux CI job runs both
+# instrumented (`scripts/coverage.sh viewer`) and uploads them under the
+# `viewer` flag.
 
-# Linux coverage arrives as four uploads per commit: one from the
-# test-linux-rust CI job and one from each of test-linux-python's three
-# shards. Each job's codecov-action call is one upload, whatever number of
-# files it sends. Wait for all four before posting a status or a PR comment,
-# so none reports a partial total. A change to the number of shards changes
-# both counts here.
+# Linux coverage arrives as five uploads per commit: one from the
+# test-linux-rust CI job, one from each of test-linux-python's three shards,
+# and one from ui-test-linux. Each job's codecov-action call is one upload,
+# whatever number of files it sends. Wait for all five before posting a status
+# or a PR comment, so none reports a partial total. A change to the number of
+# shards or of coverage jobs changes both counts here.
 codecov:
   notify:
-    after_n_builds: 4
+    after_n_builds: 5
 comment:
-  after_n_builds: 4
+  after_n_builds: 5

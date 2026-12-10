@@ -5,12 +5,16 @@
 # Generate combined Rust + Python coverage.
 # Run via: pixi run -e test coverage-all
 #
-# Usage: coverage.sh [all|rust|python]
+# Usage: coverage.sh [all|rust|python|viewer]
 #
-#   all     (default) both halves below
+#   all     (default) the rust and python modes below
 #   rust    the Rust test suite only; writes lcov.info
 #   python  the Python extension build and pytest only; writes
 #           pyext-lcov.info (Rust) and python-lcov.info (Python)
+#   viewer  sfm-explorer's lib tests and its windowed `ui_basic` suite, in a
+#           target dir of their own; writes viewer-lcov.info. Not part of
+#           `all`, because `ui_basic` needs a display and a GPU surface (see
+#           the viewer section below)
 #
 # The halves build different profiles: `cargo test` builds target/debug and
 # `maturin develop --release` builds target/release. `cargo llvm-cov report`
@@ -25,17 +29,63 @@
 # deselects every test module not in shard k, so each shard builds the
 # extension and runs about a third of the suite. Unset, every test runs. To run
 # one shard here: SFMTOOL_TEST_SHARD=2/3 bash scripts/coverage.sh python.
+# The ui-test-linux job runs `viewer`, under Xvfb and lavapipe, and uploads its
+# report the same way.
 
 set -euo pipefail
 
 mode=${1:-all}
 case "$mode" in
-  all | rust | python) ;;
+  all | rust | python | viewer) ;;
   *)
-    echo "usage: $0 [all|rust|python]" >&2
+    echo "usage: $0 [all|rust|python|viewer]" >&2
     exit 2
     ;;
 esac
+
+# The viewer's coverage, sfm-explorer's two test suites under instrumentation.
+#
+# `ui_basic` starts the `sfm-explorer` binary as a child process, drives it
+# over MCP and ends it with `Child::kill`: SIGKILL on Linux, TerminateProcess
+# on Windows. A killed process runs no exit handler, and the LLVM profile
+# runtime writes its counters from one, so in the usual mode a killed viewer
+# leaves no .profraw and the report would show none of what it ran.
+# `--continuous-mode` puts `%c` in LLVM_PROFILE_FILE and builds with
+# `-C llvm-args=--runtime-counter-relocation`, so the counters live in a
+# memory-mapped .profraw from the start and a killed process has already
+# written them. (On Windows the same is true of a test binary that exits
+# through `std::process::exit`, as libtest does when a test fails.)
+#
+# Run it on Linux. There continuous mode cost the suites nothing measurable,
+# but on Windows it slowed the viewer so much that its demo load was 2% done
+# after 37 s, and most `ui_basic` tests ran out of their 30 s budgets.
+#
+# The run gets its own target dir. cargo does not fingerprint the flags
+# llvm-cov's RUSTC_WRAPPER adds, so objects built without counter relocation,
+# by the other modes or by a plain build, would look fresh here and keep their
+# counters out of the file, and this mode's objects would look fresh to them.
+#
+# RAYON_NUM_THREADS is left alone here, unlike in the other modes (see below):
+# some of sfm-explorer's code sizes its work by the rayon pool, and two of the
+# mipmap-build lib tests check chunks of two photographs, which a one-thread
+# pool never makes, so they fail with RAYON_NUM_THREADS=1 even uninstrumented.
+#
+# Both suites run with `--features ui-tests`, so they share one build of the
+# crate's library and its dependencies; the lib tests do not depend on it.
+if [ "$mode" = viewer ]; then
+  export CARGO_TARGET_DIR="$PWD/target/llvm-cov-viewer"
+  eval "$(cargo llvm-cov show-env --sh --continuous-mode)"
+  cargo llvm-cov clean --profraw-only
+  cargo test -p sfm-explorer --features ui-tests --lib
+  # The `ui-test` task's command. The wrapper starts Xvfb on a headless Linux
+  # box and only runs the command anywhere else.
+  bash scripts/display_env.sh cargo test -p sfm-explorer --features ui-tests \
+    --test ui_basic -- --test-threads=1 --nocapture
+  echo ""
+  cargo llvm-cov report --lcov --output-path viewer-lcov.info
+  echo "Viewer coverage written to viewer-lcov.info"
+  exit 0
+fi
 
 # Set up LLVM coverage environment
 eval "$(cargo llvm-cov show-env --sh)"
@@ -87,17 +137,16 @@ export RAYON_NUM_THREADS=1
 
 # Run Rust tests (generates Rust-side coverage).
 #
-# sfm-explorer stays out. Its windowed `ui_basic` suite is not the reason: that
-# sits behind the crate's non-default `ui-tests` feature, so a plain
-# `cargo test --workspace` skips it anyway. The reasons are that instrumenting
-# the whole wgpu/egui/winit tree is a large build for a GUI crate whose line
-# coverage the report does not chase, and that this target dir must stay
-# *uniformly* instrumented: cargo does not fingerprint llvm-cov's
-# RUSTC_WRAPPER, so objects from an uninstrumented pass beside this one would
-# look fresh, survive into the shared CI cache and silently degrade the next
-# run's coverage. So the lib tests do not run here under a second invocation;
-# they run uninstrumented in `test-os-rust`. Locally, use
-# `cargo test -p sfm-explorer --lib`, or just `cargo test --workspace`.
+# sfm-explorer stays out of this run and gets the `viewer` mode's instead. That
+# mode needs a display for `ui_basic` and continuous-mode counters for the
+# viewer processes `ui_basic` kills, which this run has no use for, and
+# building the viewer here would put the wgpu/egui/winit tree into this
+# job's build and cache as well. The target dirs must stay *uniformly*
+# instrumented: cargo does not fingerprint llvm-cov's RUSTC_WRAPPER, so
+# objects built with other flags beside these would look fresh, survive into
+# the shared CI cache and silently degrade the next run's coverage. That is
+# why `viewer` builds in a target dir of its own rather than adding a second
+# invocation here.
 if [ "$mode" != python ]; then
   cargo test --workspace --exclude sfm-explorer
 fi

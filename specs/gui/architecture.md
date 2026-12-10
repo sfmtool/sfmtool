@@ -1082,10 +1082,19 @@ the aim fails and says which process is on top (`explorer.exe`, whose
 `LockScreenBackstopFrame` covers every monitor).
 
 In CI the three suites are three jobs — `ui-test-windows`, `ui-test-macos`,
-`ui-test-linux` — each running `pixi run -e ui ui-test`, which passes
-`--features ui-tests`, and separate from the coverage job, which excludes
-`sfm-explorer` entirely so that uninstrumented artifacts never land in its
-target directory. The lib tests run instead in `test-os-rust`: on Windows and
-on macOS its `rest` job's `cargo test --workspace --exclude sfmtool-core
+`ui-test-linux`. The Windows and macOS jobs run `pixi run -e ui ui-test`,
+which passes `--features ui-tests`. The Linux job measures the crate's
+coverage as well: it runs
+[`scripts/coverage.sh viewer`](../../scripts/coverage.sh), which runs the lib
+tests and then the same `ui_basic` command under `cargo llvm-cov`, and uploads
+the report to Codecov under the `viewer` flag. That run builds in a target
+directory of its own, `target/llvm-cov-viewer`, so its objects never mix with
+a plain build's or with those of the `test-linux-rust` coverage job, which
+excludes `sfm-explorer`. It uses llvm-cov's continuous mode, in which the
+counters are written to a memory-mapped `.profraw` file as they change: a
+`ui_basic` test ends its viewer with `Child::kill`, and a killed process runs
+no exit handler, which is where the profile runtime otherwise writes them.
+The lib tests also run uninstrumented in `test-os-rust`: on Windows and on
+macOS its `rest` job's `cargo test --workspace --exclude sfmtool-core
 --tests --examples` reaches them precisely because `ui_basic` is gated out of
 it.

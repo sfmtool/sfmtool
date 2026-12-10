@@ -720,15 +720,12 @@ jobs:
       # sfmtool-core's 141. sfm-explorer's only doctest is an `ignore` block,
       # which no job runs.
       #
-      # The Linux coverage job excludes sfm-explorer, for an unrelated
-      # reason: adding an uninstrumented `cargo test` beside the instrumented
-      # one would write non-instrumented artifacts into the same target dir
-      # (cargo does not fingerprint llvm-cov's RUSTC_WRAPPER), silently
-      # degrading the next run's coverage via the shared cache. So these jobs
-      # are the only ones that *execute* sfm-explorer's lib tests. Linux still
-      # *compiles* them, and `ui_basic` with them, through `clippy --workspace
-      # --all-targets --features sfm-explorer/ui-tests -D warnings` in the lint
-      # job, so a broken test still fails fast there.
+      # On Linux, sfm-explorer's lib tests run instrumented in ui-test-linux,
+      # beside `ui_basic`, for the viewer's coverage; test-linux-rust excludes
+      # the crate (see scripts/coverage.sh). The lint job's `clippy --workspace
+      # --all-targets --features sfm-explorer/ui-tests -D warnings` also
+      # compiles them, and `ui_basic` with them, so a broken test fails fast
+      # there.
       #
       # `--timings` writes target/cargo-timings/cargo-timing.html, a report of
       # when each crate's build started and finished, so the step's compile
@@ -1109,9 +1106,27 @@ jobs:
           KEY: ${{ steps.target-cache.outputs.cache-primary-key }}
         run: bash scripts/ci_prune_caches.sh "${KEY##*-}" "${KEY%-*}"
 
-  # Linux UI tests. The same suite as the Windows and macOS jobs, run through
-  # the same pixi task. A bare runner has no display, so the task's
-  # `scripts/display_env.sh` wrapper starts Xvfb when `DISPLAY` is unset; this
+  # Linux UI tests, and the viewer's coverage. The same `ui_basic` suite as the
+  # Windows and macOS jobs, run with the same command, but instrumented, and
+  # after sfm-explorer's lib tests: `scripts/coverage.sh viewer` runs both
+  # under `cargo llvm-cov` and writes viewer-lcov.info, which this job uploads
+  # to Codecov under the `viewer` flag. The script's viewer section says why
+  # the run uses llvm-cov's continuous mode (the suite kills each viewer it
+  # starts) and a target dir of its own. The lib tests also run uninstrumented
+  # in test-os-rust's `rest` jobs on Windows and macOS; this is the only job
+  # that runs them on Linux.
+  #
+  # Instrumented, the two suites take far longer than `ui_basic` alone did
+  # (about 3.5 min). Pinned to 4 CPUs of a desktop machine under WSL, over two
+  # runs, the lib tests took 12.4 and 13.4 min and `ui_basic` 2.4 and 3.7 min,
+  # against 1.7 min for the lib tests uninstrumented on 32 CPUs; this runner's
+  # cores are slower. Under
+  # instrumentation the `sift_files` lib tests each ran for more than 60 s,
+  # against the 120 s for which their background operation may go without a
+  # report.
+  #
+  # A bare runner has no display, so the script runs `ui_basic` through
+  # `scripts/display_env.sh`, which starts Xvfb when `DISPLAY` is unset; this
   # job installs it. It also installs the X client libraries winit loads at
   # run time (`libxkbcommon-x11-0` for the keyboard, and the Xlib extensions)
   # so the job does not depend on what the runner image happens to carry.
@@ -1129,15 +1144,20 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Let codecov authenticate via the GitHub OIDC token (use_oidc below).
+      # See test-linux-rust.
+      id-token: write
       # `gh cache delete` in the prune step, which runs on main only.
       actions: write
     steps:
       - uses: actions/checkout@v7
+      # `test-ci` for cargo-llvm-cov, which the `ui` environment does not
+      # carry. Its editable-free install compiles nothing.
       - uses: prefix-dev/setup-pixi@v0.11.2
         with:
-          environments: ui
-          # No env cache: the ui env installs in 4s and restores in 8s.
-          # See the lint job.
+          environments: test-ci
+          # No env cache: installing test-ci takes about 19s and restoring it
+          # 21s. See the lint job.
           cache: false
       - name: Restore cargo home
         id: home-cache
@@ -1157,17 +1177,24 @@ jobs:
         id: target-cache
         uses: actions/cache/restore@v6
         with:
+          # The viewer's .profraw files are left out: the script deletes them
+          # before the next run reads anything.
           path: |
             target
             !target/**/incremental/**
+            !target/llvm-cov-viewer/*.profraw
           # Content-addressed on the lockfile *and* the manifests -- see "Rust
           # caches" above prune-caches for why the manifests belong in it. It
           # hits outright whenever neither has moved, and the Save step below
           # then leaves the existing entry alone. The prefix fallback warms a
           # pull request whose key has moved; main does without it, so each
           # generation it saves holds only what that key builds.
-          key: ${{ runner.os }}-cargo-ui-target-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
-          restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-cargo-ui-target-', runner.os) || '' }}
+          #
+          # Its own prefix, not ui-test-windows' and ui-test-macos'
+          # `cargo-ui-target`: everything in it is built instrumented, with
+          # continuous-mode counters, and a plain build must never share it.
+          key: ${{ runner.os }}-cargo-ui-coverage-target-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-cargo-ui-coverage-target-', runner.os) || '' }}
 
       - name: Install display and Vulkan driver
         run: |
@@ -1176,8 +1203,20 @@ jobs:
             xvfb mesa-vulkan-drivers \
             libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxrandr2 libxi6
 
-      - name: UI tests
-        run: pixi run -e ui ui-test
+      - name: Lib and UI tests with coverage
+        run: pixi run -e test-ci bash scripts/coverage.sh viewer
+
+      - name: Upload coverage
+        # Its own flag, so the viewer's coverage can be read apart from the
+        # rest; not `ubuntu-latest` as well, which then stays the flag of the
+        # coverage.sh rust and python runs. Codecov's total for a commit
+        # counts every upload whatever its flags.
+        if: always()
+        uses: codecov/codecov-action@v7
+        with:
+          use_oidc: true
+          files: viewer-lcov.info
+          flags: viewer
 
       - name: Save Rust target
         # Main only, and only a new generation (the cache-hit guard): a PR's
@@ -1190,6 +1229,7 @@ jobs:
           path: |
             target
             !target/**/incremental/**
+            !target/llvm-cov-viewer/*.profraw
           key: ${{ steps.target-cache.outputs.cache-primary-key }}
 
       - name: Prune superseded Rust caches
@@ -1289,6 +1329,11 @@ jobs:
   # entry at a new generation, so the script keeps its last entry; nothing
   # restores it any more, and GitHub deletes it once it has gone 7 days
   # unused.
+  #
+  # The same holds for `Linux-cargo-ui-target`, which ui-test-linux used until
+  # it began building instrumented for the viewer's coverage under
+  # `Linux-cargo-ui-coverage-target`. ui-test-windows and ui-test-macos keep
+  # `<OS>-cargo-ui-target`.
   prune-caches:
     needs:
       [
