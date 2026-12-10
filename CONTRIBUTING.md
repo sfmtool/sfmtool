@@ -64,6 +64,9 @@ CI runs the instrumented coverage suite (`scripts/coverage.sh`) on Linux and
 the same tests uninstrumented on Windows and macOS, plus a fast
 lint job (`ruff format --check`, `ruff check`, `cargo fmt --check`,
 `cargo clippy -- -D warnings`) and a DCO check (see [Sign off your commits](#sign-off-your-commits-dco)).
+The Linux pytest run is split into three shards that run side by side;
+`SFMTOOL_TEST_SHARD=2/3 pixi run test` runs the second of them locally, and
+with the variable unset every test runs.
 The lint job gates the test matrix, so a formatting slip won't burn the
 full test budget. When a run fails only because GitHub cancelled jobs it
 never gave a runner, `.github/workflows/rerun-no-runner.yml` re-runs the
