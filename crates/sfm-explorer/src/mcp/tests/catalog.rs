@@ -1561,7 +1561,10 @@ fn the_spec_s_tool_tables_name_the_catalog_by_category() {
     let spec = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs/gui/mcp-server.md"),
     )
-    .expect("specs/gui/mcp-server.md is in the repo beside the crate");
+    .expect("specs/gui/mcp-server.md is in the repo beside the crate")
+    // A Windows checkout with core.autocrlf has the spec in CRLF, and the
+    // headings are found by the line breaks around them.
+    .replace("\r\n", "\n");
     const HEADER: &str = "| Tool | Kind | What it does |";
     assert_eq!(
         spec.matches(HEADER).count(),
