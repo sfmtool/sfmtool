@@ -7,11 +7,14 @@
 ignore:
   - "crates/sfm-explorer"
 
-# Linux coverage arrives as two uploads per commit, one from each of the
-# test-linux-rust and test-linux-python CI jobs. Wait for both before posting
-# a status or a PR comment, so neither reports a partial total.
+# Linux coverage arrives as four uploads per commit: one from the
+# test-linux-rust CI job and one from each of test-linux-python's three
+# shards. Each job's codecov-action call is one upload, whatever number of
+# files it sends. Wait for all four before posting a status or a PR comment,
+# so none reports a partial total. A change to the number of shards changes
+# both counts here.
 codecov:
   notify:
-    after_n_builds: 2
+    after_n_builds: 4
 comment:
-  after_n_builds: 2
+  after_n_builds: 4

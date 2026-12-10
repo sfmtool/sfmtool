@@ -292,8 +292,9 @@ jobs:
   # that finished CI last in 61% of runs, at a median of 19.6 min; the Rust half
   # (~6 min: 4.2 to build the test profile, 1.3 to run) needs nothing from the
   # Python half (~14 min), so running it alongside takes it off the critical
-  # path. Each uploads its own reports and Codecov merges the uploads for a
-  # commit; codecov.yml waits for both before it reports.
+  # path. test-linux-python is itself three shards (see there). Each job uploads
+  # its own reports and Codecov merges the uploads for a commit; codecov.yml
+  # waits for all four before it reports.
   #
   # The two build disjoint trees -- `cargo test` fills target/debug, `maturin
   # develop --release` fills target/release -- so, like test-os-rust and
@@ -408,9 +409,32 @@ jobs:
 
   # The Python half of the Linux coverage run. See test-linux-rust above for why
   # the two are separate jobs.
+  #
+  # Split again into three shards that run side by side, each building the
+  # instrumented extension and running about a third of pytest's modules under
+  # coverage. As one job it was CI's slowest: its coverage step took 9.4, 35
+  # and 31.5 min on three main runs, ~3.3 min of it the extension build and
+  # the rest pytest, CPU-bound on the 4-CPU runner. The tests/conftest.py hook
+  # reads SFMTOOL_TEST_SHARD=k/N and deselects every module not in shard k; it
+  # keeps a module's tests together and places the few slowest modules by
+  # their measured times (see `SLOW_MODULE_SECONDS` there). Each shard
+  # uploads its own reports and Codecov merges them with test-linux-rust's;
+  # codecov.yml waits for all four uploads.
+  #
+  # All three restore the same target cache, since they build the same
+  # extension. Only shard 1 saves it and prunes, so the three do not race to
+  # save one key.
   test-linux-python:
+    # Without a name GitHub would list the matrix value bare.
+    name: test-linux-python (shard ${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # The 3 in `name` and in SFMTOOL_TEST_SHARD below is this list's
+        # length, and codecov.yml's after_n_builds counts one upload per entry.
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -462,11 +486,11 @@ jobs:
       - name: Run Python tests with coverage
         shell: bash
         run: |
-          # Sample system memory throughout the run. This is the only job that
-          # runs the whole Python suite under instrumentation, so it's where we
-          # learn the peak footprint + whether the box swaps — the data needed
-          # to decide how many pytest-xdist workers the 16 GB / 4-core runner
-          # can take.
+          # Sample system memory throughout the run. These shards are the only
+          # jobs that run the Python suite under instrumentation, so they are
+          # where we learn the peak footprint + whether the box swaps — the
+          # data needed to decide how many pytest-xdist workers the 16 GB /
+          # 4-core runner can take.
           echo "== runner resources =="
           nproc || true
           free -h || true
@@ -475,7 +499,9 @@ jobs:
           trap 'kill "$sampler" 2>/dev/null || true' EXIT
           set +e
           # The script, not the `coverage-all` task: see test-linux-rust.
-          pixi run -e test-ci bash scripts/coverage.sh python
+          # pytest's xdist workers inherit SFMTOOL_TEST_SHARD from it.
+          SFMTOOL_TEST_SHARD="${{ matrix.shard }}/3" \
+            pixi run -e test-ci bash scripts/coverage.sh python
           rc=$?
           set -e
           kill "$sampler" 2>/dev/null || true
@@ -488,7 +514,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: linux-coverage-mem-samples
+          name: linux-coverage-mem-samples-shard-${{ matrix.shard }}
           path: mem-samples.tsv
           if-no-files-found: ignore
 
@@ -498,7 +524,10 @@ jobs:
         with:
           use_oidc: true
           # pyext-lcov.info is the extension's Rust coverage, reported
-          # from target/release (see scripts/coverage.sh).
+          # from target/release (see scripts/coverage.sh). One call is one
+          # upload, which codecov.yml's after_n_builds counts. Every shard
+          # uploads under the same flag: the flag names the platform, and
+          # Codecov merges the shards' reports into it.
           files: pyext-lcov.info,python-lcov.info
           flags: ubuntu-latest
 
@@ -506,8 +535,10 @@ jobs:
         # Main only, and only a new generation (the cache-hit guard): a PR's
         # entry is scoped to its merge ref, where nothing else can restore it.
         # The key is the one the restore step computed, not a fresh
-        # hashFiles, so what is saved is always what was asked for.
-        if: ${{ always() && github.ref == 'refs/heads/main' && steps.target-cache.outputs.cache-hit != 'true' }}
+        # hashFiles, so what is saved is always what was asked for. Shard 1
+        # only: the shards build the same tree, and all three would save the
+        # one key at once.
+        if: ${{ always() && matrix.shard == 1 && github.ref == 'refs/heads/main' && steps.target-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -517,8 +548,9 @@ jobs:
 
       - name: Prune superseded Rust caches
         # Delete the previous generation of what this job just saved, now,
-        # rather than when the slowest job finishes. See "Rust caches".
-        if: ${{ always() && github.ref == 'refs/heads/main' }}
+        # rather than when the slowest job finishes. See "Rust caches". Shard
+        # 1 only, as it is the one that saves.
+        if: ${{ always() && matrix.shard == 1 && github.ref == 'refs/heads/main' }}
         continue-on-error: true
         shell: bash
         env:

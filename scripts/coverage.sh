@@ -17,9 +17,14 @@
 # reads the objects of one profile, so each half gets its own Rust report, and
 # `all` writes all three files.
 #
-# CI runs `rust` and `python` as two parallel jobs (test-linux-rust and
+# CI runs `rust` and `python` as parallel jobs (test-linux-rust and
 # test-linux-python in ci.yml), each uploading its own reports; Codecov merges
-# the uploads for a commit.
+# the uploads for a commit. test-linux-python is three shards, each running
+# this script's `python` mode with SFMTOOL_TEST_SHARD=k/3 in the environment.
+# pytest and its xdist workers inherit it, and a hook in tests/conftest.py
+# deselects every test module not in shard k, so each shard builds the
+# extension and runs about a third of the suite. Unset, every test runs. To run
+# one shard here: SFMTOOL_TEST_SHARD=2/3 bash scripts/coverage.sh python.
 
 set -euo pipefail
 

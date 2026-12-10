@@ -364,9 +364,13 @@ empty-handed". Name the thing and say what it does.
   and an independent auditor agent. `fix-report-findings` picks and orders
   open report findings and runs `implement-change` for each, one branch per
   finding.
-- `.github/workflows/` — `ci.yml` (Linux runs `scripts/coverage.sh` as two
-  parallel jobs, `test-linux-rust` and `test-linux-python`, each uploading
-  its own lcov to codecov;
+- `.github/workflows/` — `ci.yml` (Linux runs `scripts/coverage.sh` as
+  parallel jobs, `test-linux-rust` and `test-linux-python`, the latter as
+  three shards that each run about a third of pytest's modules
+  (`SFMTOOL_TEST_SHARD=k/3`, read by a hook in `tests/conftest.py`;
+  `SFMTOOL_TEST_SHARD=2/3 pixi run test` runs one shard locally); each of the
+  four uploads its own lcov to codecov, and `codecov.yml`'s `after_n_builds`
+  waits for all four;
   Windows and macOS run the same suites without instrumentation, split across
   two matrix jobs that share nothing and so run in parallel — `test-os-rust`
   (`cargo test --workspace` without the doctests, which run only in

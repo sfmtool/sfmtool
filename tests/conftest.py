@@ -4,7 +4,9 @@
 import contextlib
 import ctypes
 import functools
+import hashlib
 import json
+import os
 import shutil
 import signal
 import subprocess
@@ -53,6 +55,104 @@ SFMTOOL_VERSION_1_WORKSPACE = {
     },
     "feature_prefix_dir": "features/sift-sfmtool-3dcd2b2f8c892d12c3ffe28cedce19c9",
 }
+
+# Sharding. CI's test-linux-python job runs the suite in shards that run side
+# by side, each with SFMTOOL_TEST_SHARD=k/N, and the hook below deselects every
+# test not in shard k. Unset, the hook does nothing. A module's tests all go to
+# one shard, so its module- and class-scoped fixtures are built in one shard
+# only.
+SHARD_ENV = "SFMTOOL_TEST_SHARD"
+
+# The ten modules that took the most time on a 31-minute run of
+# test-linux-python under coverage, with the seconds that their tests' setup,
+# call and teardown phases of 10 s or more took there. Together they took about
+# half the four workers' time, so with a hash alone one of three shards got
+# 1.8 times the time of another. They are placed first, slowest first, each on
+# the shard with the least of their time so far; every other module goes by a
+# hash of its path. That put the slowest shard 7% above the three's mean on that
+# run and on a 10-minute one. A module renamed out of this list, or one whose
+# time has changed, still runs in exactly one shard: the list only moves time
+# between shards. Refresh it from a CI run's `--durations` list when the
+# shards' times drift apart.
+SLOW_MODULE_SECONDS = {
+    "tests/patch/test_cluster_patches.py": 597,
+    "tests/patch/test_embed_patches_command.py": 573,
+    "tests/test_estimate_intrinsics.py": 512,
+    "tests/xform/test_stored_references.py": 467,
+    "tests/xform/test_refine_normals.py": 467,
+    "tests/xform/test_observation_readings_writers.py": 381,
+    "tests/test_pick_images_command.py": 310,
+    "tests/rust_bindings/bench/test_refine_normals_rust_bindings.py": 192,
+    "tests/test_solve.py": 184,
+    "tests/matching/test_cluster_matching.py": 174,
+}
+
+
+def parse_shard(value: str) -> tuple[int, int]:
+    """Parse a ``k/N`` shard setting into ``(k, N)``, with ``1 <= k <= N``.
+
+    Raises ``ValueError`` for anything else."""
+    index, sep, count = value.strip().partition("/")
+    if not sep or not index.isdecimal() or not count.isdecimal():
+        raise ValueError(f"{SHARD_ENV} must be k/N, as in 2/3, not {value!r}")
+    k, n = int(index), int(count)
+    if not 1 <= k <= n:
+        raise ValueError(f"{SHARD_ENV}={value!r} needs 1 <= k <= N")
+    return k, n
+
+
+@functools.cache
+def _slow_module_shards(count: int) -> dict[str, int]:
+    """Shard each of :data:`SLOW_MODULE_SECONDS`'s modules, slowest first,
+    to the shard with the least time so far, the lowest-numbered on a tie."""
+    load = [0.0] * count
+    shards = {}
+    for module, seconds in sorted(
+        SLOW_MODULE_SECONDS.items(), key=lambda kv: (-kv[1], kv[0])
+    ):
+        shard = min(range(count), key=lambda i: (load[i], i))
+        load[shard] += seconds
+        shards[module] = shard + 1
+    return shards
+
+
+def shard_of(module: str, count: int) -> int:
+    """The shard, from 1 to ``count``, that runs the tests of ``module``, a
+    test file's path relative to the repository root with ``/`` separators
+    (the part of a pytest node id before ``::``)."""
+    shard = _slow_module_shards(count).get(module)
+    if shard is not None:
+        return shard
+    digest = hashlib.sha256(module.encode()).digest()
+    return 1 + int.from_bytes(digest[:8], "big") % count
+
+
+def _shard_setting() -> tuple[int, int] | None:
+    value = os.environ.get(SHARD_ENV)
+    return parse_shard(value) if value else None
+
+
+def pytest_configure(config):
+    # Checked here, where it stops the run before any xdist worker starts,
+    # rather than only in the workers' collection.
+    try:
+        _shard_setting()
+    except ValueError as error:
+        raise pytest.UsageError(str(error)) from None
+
+
+def pytest_collection_modifyitems(config, items):
+    setting = _shard_setting()
+    if setting is None:
+        return
+    shard, count = setting
+    selected, deselected = [], []
+    for item in items:
+        module = item.nodeid.split("::", 1)[0]
+        (selected if shard_of(module, count) == shard else deselected).append(item)
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = selected
 
 
 class _Token:
