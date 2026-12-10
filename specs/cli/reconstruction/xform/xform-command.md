@@ -179,7 +179,8 @@ algorithm, and parameters.
 Keeps at most `COUNT` points and their observations, taken in a seeded random
 order (the default, which favours no point for its error or track) or a spread
 order, with an optional cap on each image's observations and a floor (default
-20) that an image left with fewer is topped up to. The top-up favours long
+20, or the cap where that is lower) that an image left with fewer is topped
+up to. The top-up favours long
 tracks, so where it takes a large share of a small subset the subset's track
 lengths and errors move away from the whole's, and the step warns;
 `min_per_image=0` turns it off where the distribution matters. Every image

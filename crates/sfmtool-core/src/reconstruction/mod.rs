@@ -43,8 +43,8 @@ pub use prune_covered::{
 };
 
 pub use point_subset::{
-    PointOrder, PointSubset, PointSubsetError, PointSubsetOptions, PointSubsetReport,
-    DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
+    default_min_observations_per_image, PointOrder, PointSubset, PointSubsetError,
+    PointSubsetOptions, PointSubsetReport, DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
 };
 
 pub use repeat_observations::RepeatObservationsReport;

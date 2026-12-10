@@ -501,7 +501,8 @@ which says why that measurement was taken and what it decided.
 
 - **One shared descriptor corpus.** It is 3.3-3.4x smaller than a copy per tree
   at every scale measured, faster or equal in every regime measured, and at full
-  speed on a cache a third the size. A copy per tree was faster only for a fully
+  speed on a quarter of the cache a copy per tree needed (256 MiB against
+  1 GiB on `dino_dog_toy`). A copy per tree was faster only for a fully
   resident warm batch, and a caller in that position can reload the file into the
   in-memory forest
   ([measurements](lazy-kdforest-query-measurements.md#shared-corpus-versus-per-tree-copies)).
@@ -512,7 +513,7 @@ which says why that measurement was taken and what it decided.
 - **2 KiB descriptor blocks.** Reads from trees other than tree 0 are scattered,
   so a smaller block decodes less unwanted data per descriptor. 2 KiB with
   16-feature leaves gave the fastest whole-image queries on DinoLedge under a
-  256 MiB cache, at 2.8% more file than the 4-8 KiB range
+  256 MiB cache, at 1.6% more file than 4 KiB blocks and 2.4% more than 8 KiB
   ([measurements](lazy-kdforest-query-measurements.md#descriptor-block-size)).
 - **A 1 MiB tree-chunk target.** Tree chunks carry no descriptors, so chunk size
   has little effect on cold or sparse queries
@@ -525,6 +526,22 @@ which says why that measurement was taken and what it decided.
   measured, but it is not a working-set size: repeated searches against a
   1.4 GB index ran 37x faster on a second identical search at 512 MiB
   ([measurements](lazy-kdforest-query-measurements.md#cache-budget-for-repeated-searches)).
+- **Limits that do not grow with the corpus.** `cache_bytes`,
+  `max_in_flight_bytes` and `max_chunk_bytes` bound a decoded item or a set of
+  them, and an item is a block or a chunk whose size the write options target
+  at a megabyte or less however large the corpus is; `max_leaf_features`
+  bounds one leaf. Their defaults are the same for every corpus.
+- **A 768 MiB address map and 384 MiB of compressed bytes.** What these two
+  limits bound grows linearly with the corpus, so their defaults are set by the
+  largest index worth opening, taken as a hundred million descriptors. The
+  address map is the row map's four bytes a feature plus a one-byte-a-feature
+  validation scratch, 0.5 GB at a hundred million; 768 MiB holds about 161 M
+  features. The largest
+  compressed entry a reader buffers is the corpus row map, which is a
+  permutation and so compresses little: 0.0328 GB at 9.7 M features
+  ([kdf-layout-measurements.md](kdf-layout-measurements.md#the-file-this-projected-measured)),
+  about 3.4 bytes a feature, or 0.34 GB at a hundred million; 384 MiB holds
+  about 119 M features.
 
 ## Which workloads this path suits
 

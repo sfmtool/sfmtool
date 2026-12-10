@@ -168,21 +168,8 @@ impl Default for KdfWriteOptions {
 
 /// Limits for lazy opening, decoding, caching, and query scratch.
 ///
-/// The defaults divide into two kinds, and the difference is what a limit is
-/// there to bound. Three of them — [`cache_bytes`](Self::cache_bytes),
-/// [`max_in_flight_bytes`](Self::max_in_flight_bytes),
-/// [`max_chunk_bytes`](Self::max_chunk_bytes) — bound a decoded item or a set of
-/// them, and an item is a block or a chunk whose size the write options fix at a
-/// megabyte or less however large the corpus is; so is
-/// [`max_leaf_features`](Self::max_leaf_features), which bounds one leaf. Those
-/// do not move with the corpus and their defaults do not either.
-///
-/// Two do move with it, linearly, and their defaults are set by what the largest
-/// index worth opening needs. A hundred-million-descriptor index is about
-/// 0.5 GB of corpus row map and 0.34 GB of it compressed on disk, so
-/// [`max_address_map_bytes`](Self::max_address_map_bytes) is 768 MiB and
-/// [`max_compressed_bytes`](Self::max_compressed_bytes) is 384 MiB, which reach
-/// about 160 M and about 112 M descriptors respectively at 128-D uint8.
+/// Why each default is what it is: `specs/core/features/lazy-kdforest-query.md`
+/// § "Why the defaults are what they are".
 #[derive(Clone, Debug)]
 pub struct KdfOpenOptions {
     /// Maximum bytes used by the eagerly loaded feature-ID-to-storage-row map.
@@ -207,12 +194,8 @@ pub struct KdfOpenOptions {
     pub max_in_flight_bytes: usize,
     /// Maximum compressed bytes buffered for any one entry or frame read.
     ///
-    /// Two quite different reads meet here. A block frame is a couple of KiB and
-    /// a tree chunk about a megabyte, whatever the corpus; the corpus row map is
-    /// four bytes a feature and compresses to about three and a half, because it
-    /// is a permutation and a permutation has little to compress. That entry is
-    /// what sets this default: 384 MiB, which is about 112 M features at 128-D
-    /// uint8. Must be positive.
+    /// Must be positive; defaults to 384 MiB, a size set by the largest such
+    /// entry, the compressed corpus row map.
     pub max_compressed_bytes: usize,
     /// Maximum decoded metadata bytes and approximate ZIP-directory bookkeeping bytes.
     ///

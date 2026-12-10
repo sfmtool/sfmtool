@@ -19,7 +19,7 @@ The questions it answers are the ones a person asks while judging a solve:
 points does this image see, and which of them have a large error?". Without it
 each of those needs a script against the `.sfmr` file.
 
-The panel is the viewer's face of the **track table**
+The panel shows the **track table**
 ([core/analysis/track-table.md](../core/analysis/track-table.md)): named
 per-point values computed on demand for one version of a reconstruction, one
 row per track keyed by point index, and a query that filters and sorts them.
@@ -46,7 +46,7 @@ filter to the 3D Viewer, dimming or hiding the points it does not list
 
 ## Placement
 
-`Tab::TrackTable`, titled **Track Table**, wire name `track_table`, the tenth
+`Tab::TrackTable`, titled **Track Table**, wire name `track_table`, the eleventh
 panel. Its state is `TrackTablePanel`, in
 [track_table_panel.rs](../../crates/sfm-explorer/src/track_table_panel.rs),
 with its table job in
@@ -56,8 +56,8 @@ Its home is the centre group, the node of the 3D Viewer and Image Detail
 ([panel-layout.md](panel-layout.md) § "Home positions"). That is the largest
 area of the window, with the height for many rows. In `Layout::default()` it is
 the last tab of that node, after the 3D Viewer and Image Detail, and the 3D
-Viewer stays the raised tab, so the default layout opens showing the same
-panels as it did before the table existed, with the table behind both until
+Viewer stays the raised tab, so the default layout opens with the table
+behind both until
 its tab is clicked or `show_panel {"panel_name": "track_table"}` raises it. Its
 Panels menu entry is ticked from the start, since the panel is open.
 
@@ -705,9 +705,11 @@ the job still read the cache only for the version at the cursor.
 
 - **Clicking a row**: G1 of the interaction rules
   ([interaction-rules.md](interaction-rules.md)). It calls
-  `AppState::select_point`, so Track View, Image
+  `AppState::click_point`, which selects the row's point
+  (`AppState::select_point`), so Track View, Image
   Detail and the 3D viewer follow it as they follow any other selection, and
-  the Action Log gets its *Selected point* row.
+  the Action Log gets its *Selected point* row. A Ctrl-click on the row of
+  the point already selected deselects it (`AppState::deselect_point`).
 - **Double-clicking a row**: G2 for a point, as a double-click on the point's
   feature in Image Detail. The point's track goes on the bench, or the item
   already there from it is focused, Track View is raised beside the table
@@ -869,7 +871,7 @@ columns* (`Operation::TRACK_TABLE_COLUMNS`;
   Back-facing obs. where the reconstruction has patch frames, until it is
   ticked or unticked; the condition number, the inverse-depth z and the other
   quality columns are computed the first time one is ticked in the Columns
-  menu, and a table nobody ticks them in never pays for them. Each run computes the columns needed then; a
+  menu, and they are not computed for a table in which none is ticked. Each run computes the columns needed then; a
   column ticked while a run is under way is computed by the run after it. A
   run still waiting in the queue whose columns are no longer the ones needed
   is replaced.
@@ -947,7 +949,7 @@ runs the panel through real egui frames with no GPU (`Context::run_ui`) and the
 table job through the fast queue on a real worker, over a demo reconstruction
 with one point at infinity:
 
-- the panel is the tenth tab, titled Track Table, wire name `track_table`, and
+- the panel is the eleventh tab, titled Track Table, wire name `track_table`, and
   the default layout puts it last in the centre node with the 3D Viewer
   raised;
 - the panel's first frame queues the job, whose first run fills the cache with
@@ -988,7 +990,9 @@ with one point at infinity:
   query `set_track_table_query` left there on a frame it is not drawn, and a
   person's edit after it is published in turn, and a `columns` set that leaves
   out a defect count stops it showing itself;
-- a click on a row selects its point; a double-click on a row keeps a request
+- a click on a row selects its point, and a Ctrl-click on the row of the
+  selected point deselects it while a click on it keeps it selected; a
+  double-click on a row keeps a request
   to open its point for `take_point_open`, once, and a single click or a Ctrl
   double-click keeps none (what the request does is tested in
   [app/tests.rs](../../crates/sfm-explorer/src/app/tests.rs), as for the Scene

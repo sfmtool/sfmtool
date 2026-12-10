@@ -13,11 +13,8 @@ from .._sfmtool.reconstruction import SfmrReconstruction
 
 
 # The share of the kept points the per-image top-up may take before the step
-# warns that the subset's distribution has moved. Over 40 seeds of random
-# subsets of the test-data ground truths, the kept points' mean place in the
-# sorted errors (0.50 unbiased) was 0.53 to 0.55, or 0.49 on seattle_backyard,
-# at a top-up share of about a third, 0.496 to 0.512 at 6 to 8 percent, and
-# 0.500 at 2 percent.
+# warns that the subset's distribution has moved. The spec's § "Output" gives
+# the measurement behind it.
 _COVERAGE_WARNING_SHARE = 0.05
 
 
@@ -25,7 +22,8 @@ class SelectPointsFilter:
     """Keep at most ``count`` points, taken in a random or spread order.
 
     ``per_image`` caps each image's observations, ``min_per_image`` is the
-    floor an image is topped up to (the binding's default when ``None``), and
+    floor an image is topped up to (when ``None``, the binding's default: 20,
+    or ``per_image`` where that is lower), and
     ``order`` is ``"random"`` or ``"spread"``, fixed by ``seed``.
     """
 

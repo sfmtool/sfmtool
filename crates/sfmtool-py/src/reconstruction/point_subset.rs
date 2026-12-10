@@ -16,8 +16,8 @@ use pyo3::types::PyDict;
 
 use sfmtool_core::progress::Progress;
 use sfmtool_core::reconstruction::point_subset::{
-    select_point_subset_of_tracks, PointOrder, PointSubset, PointSubsetError, PointSubsetOptions,
-    PointSubsetTracks, DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
+    default_min_observations_per_image, select_point_subset_of_tracks, PointOrder, PointSubset,
+    PointSubsetError, PointSubsetOptions, PointSubsetTracks,
 };
 use sfmtool_core::reconstruction::ReconstructionError;
 
@@ -50,7 +50,7 @@ fn flags(array: &PyReadonlyArray1<'_, bool>, name: &str) -> PyResult<Vec<bool>> 
 pub(crate) fn order_and_options(
     max_points: Option<usize>,
     max_observations_per_image: Option<usize>,
-    min_observations_per_image: usize,
+    min_observations_per_image: Option<usize>,
     min_track_length: usize,
     order: &str,
     seed: u64,
@@ -86,7 +86,8 @@ pub(crate) fn order_and_options(
     let options = PointSubsetOptions {
         max_points,
         max_observations_per_image,
-        min_observations_per_image,
+        min_observations_per_image: min_observations_per_image
+            .unwrap_or_else(|| default_min_observations_per_image(max_observations_per_image)),
         min_track_length,
         images: images.map(|i| flags(&i, "images")).transpose()?,
     };
@@ -179,7 +180,7 @@ fn indexes<'a>(array: &'a PyReadonlyArray1<'_, u32>, name: &str) -> PyResult<&'a
     *,
     positions_xyzw = None,
     max_observations_per_image = None,
-    min_observations_per_image = DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
+    min_observations_per_image = None,
     min_track_length = 2,
     order = "random",
     seed = 0,
@@ -197,7 +198,7 @@ fn select_point_subset_of_tracks_py<'py>(
     max_points: Option<usize>,
     positions_xyzw: Option<PyReadonlyArray2<'py, f64>>,
     max_observations_per_image: Option<usize>,
-    min_observations_per_image: usize,
+    min_observations_per_image: Option<usize>,
     min_track_length: usize,
     order: &str,
     seed: u64,
@@ -273,7 +274,9 @@ impl PySfmrReconstruction {
     ///         the points an image observes, so it favours long tracks, and
     ///         where it takes a large share of the kept points the subset's
     ///         track lengths and errors move away from the whole's; pass ``0``
-    ///         where that distribution matters.
+    ///         where that distribution matters. ``None`` (the default) is 20,
+    ///         or ``max_observations_per_image`` where that is lower; a floor
+    ///         given above the cap is refused.
     ///     min_track_length: The fewest observations a kept point keeps.
     ///     order: ``"random"`` (a seeded random order, whose main pass keeps
     ///         the distribution of every per-point quantity in expectation),
@@ -312,7 +315,7 @@ impl PySfmrReconstruction {
         max_points = None,
         *,
         max_observations_per_image = None,
-        min_observations_per_image = DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
+        min_observations_per_image = None,
         min_track_length = 2,
         order = "random",
         seed = 0,
@@ -326,7 +329,7 @@ impl PySfmrReconstruction {
         py: Python<'py>,
         max_points: Option<usize>,
         max_observations_per_image: Option<usize>,
-        min_observations_per_image: usize,
+        min_observations_per_image: Option<usize>,
         min_track_length: usize,
         order: &str,
         seed: u64,

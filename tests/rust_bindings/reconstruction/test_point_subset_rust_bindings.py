@@ -60,6 +60,17 @@ def test_the_caps_and_the_floor_hold(recon):
     assert _kept_track_lengths(recon, subset).min() >= 2
 
 
+def test_with_no_floor_given_a_cap_below_20_is_the_floor(recon):
+    """A cap of 10 alone selects as a floor of 10 would, topping images up
+    rather than refusing the default floor of 20."""
+    alone = recon.select_point_subset(5, max_observations_per_image=10)
+    floored = recon.select_point_subset(
+        5, max_observations_per_image=10, min_observations_per_image=10
+    )
+    assert alone["points_kept_for_coverage"] > 0
+    assert np.array_equal(alone["keep_observation"], floored["keep_observation"])
+
+
 def test_a_rank_takes_the_lowest_first(recon):
     errors = recon.rms_reprojection_errors.astype(np.float64)
     subset = recon.select_point_subset(
@@ -156,7 +167,10 @@ def test_the_filter_builds_a_value_that_saves(recon, tmp_path):
         ({"order": "rank"}, 'order="rank" needs a rank'),
         ({"rank": np.zeros(3)}, 'read only with order="rank"'),
         ({"order": "rank", "rank": np.zeros(3)}, "the rank has 3 entries"),
-        ({"max_observations_per_image": 10}, "above the cap of 10"),
+        (
+            {"max_observations_per_image": 10, "min_observations_per_image": 30},
+            "the minimum of 30 observations per image is above the cap of 10",
+        ),
         ({"min_track_length": 0}, "minimum track length is zero"),
         ({"images": np.ones(2, dtype=bool)}, "image flags have 2 entries"),
     ],

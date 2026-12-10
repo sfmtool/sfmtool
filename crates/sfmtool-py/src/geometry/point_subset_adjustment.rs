@@ -16,7 +16,6 @@ use sfmtool_core::geometry::reconstruction_growth::{
     bundle_adjust_point_subset as core_bundle_adjust_point_subset, PointSubsetAdjustment,
     PointSubsetAdjustmentError, PointSubsetAdjustmentOptions,
 };
-use sfmtool_core::reconstruction::point_subset::DEFAULT_MIN_OBSERVATIONS_PER_IMAGE;
 
 use crate::geometry::bundle_adjust::free_point_decision_to_py;
 use crate::geometry::reconstruction_growth::{read_rows, rows_to_py};
@@ -143,7 +142,7 @@ pub(crate) fn adjustment_err(e: PointSubsetAdjustmentError) -> PyErr {
     candidates = None,
     max_points = None,
     max_observations_per_image = None,
-    min_observations_per_image = DEFAULT_MIN_OBSERVATIONS_PER_IMAGE,
+    min_observations_per_image = None,
     min_track_length = 2,
     order = "random",
     seed = 0,
@@ -173,7 +172,7 @@ pub fn bundle_adjust_point_subset<'py>(
     candidates: Option<PyReadonlyArray1<'py, bool>>,
     max_points: Option<usize>,
     max_observations_per_image: Option<usize>,
-    min_observations_per_image: usize,
+    min_observations_per_image: Option<usize>,
     min_track_length: usize,
     order: &str,
     seed: u64,

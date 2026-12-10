@@ -38,16 +38,16 @@ would be measuring a different index.
 
 One MiB is 1,048,576 decoded bytes. Packing is compared by decoded size. A
 comparison holds vectors, topology, query order, k and check budget fixed. The
-axes the sweeps draw from:
+runs below cover these cases:
 
 | Axis | Cases |
 |------|-------|
-| Corpus | Real 128-D SIFT at 100k, 1M, and a size exceeding RAM; clustered/duplicate byte data; finite 32-D and 128-D float data |
-| Forest | 4, 8 and 20 trees; leaf sizes 8, 16, 32; checks 32, 128, 512; k = 1, 2, 10 |
-| Query | Independent held-out queries; self-query with self excluded for recall; random and locality-grouped batches; single-query and large batches |
-| Cache | 64, 256, 1024 MiB where limits admit chunks; cache smaller than total corpus; worker counts 1, 4, 8 |
-| Storage | Local SSD; HDD if available; record OS, device, filesystem and compression level |
-| Warmth | Fresh process/application cache with warm OS cache; controlled cold OS cache where available; fully warm repeat |
+| Corpus | Real 128-D `u8` SIFT: `seoul_bull_sculpture` (35k descriptors), `dino_dog_toy` (548k to 696k) and DinoLedge (9.7M) |
+| Forest | 4 trees; leaf sizes 8, 16, 32, 64 and 128; check budgets of 128, 256 and 512 leaves, or the smallest reaching a recall target; k = 2, 11 and 32 |
+| Query | Held-out descriptors and held-out images; patch constellations; single cold queries and batches of 256 to 20,000 |
+| Cache | 16 MiB to 4 GiB; 1 and 4 query workers |
+| Storage | One Windows desktop with a local NVMe SSD; zstd level 3 |
+| Warmth | A fresh reader with an empty application cache and a warm OS cache; a fully warm repeat |
 
 The sweep is staged rather than the entire Cartesian product. Chunk sizes are
 screened first on four trees and 16-feature leaves, and then the best candidates
@@ -88,6 +88,16 @@ timing claim that was not measured this way with suspicion.
 distances identical to the in-memory forest. Recall@1 against exhaustive search
 was the same across layouts within a corpus: 0.433, 0.557 and 0.657 at a
 128-leaf budget on the three corpora below.
+
+**The `dino_dog_toy` descriptors differ between runs.** The layout comparison
+indexed 694,320 descriptors from the dataset's 85 images. The leaf-size runs
+read 570,889, as many as the end-to-end held-out image runs indexed (547,651)
+and held out (23,238) together. The patch-localization run used a 696k corpus
+of the 85 images. Each script reads the first `sift-*` feature directory of the
+workspace it is given, or the one `--features` names, and two of them take a
+`--limit` on the descriptor count. Neither the scripts nor the recorded JSON
+files say which directory, SIFT settings or limit a run used, so which
+extraction each count comes from is not recorded.
 
 ## Shared corpus versus per-tree copies
 
@@ -157,9 +167,9 @@ The shared layout also reaches full speed on a smaller budget. On
 **Decision.** Format version 2 kept only the shared corpus, and versions 3 and
 4 keep it. It was 3.3x smaller, faster or equal in every regime measured, insensitive
 to a chunk-size choice that changed tree-local's time by 43x, and at full speed
-on a budget a third the size. Tree-local's resident warm case was faster, but
-keeping a second wire representation for that one case would add permanent
-reader, verifier and test complexity. A caller whose working set fits in memory
+on a quarter of the cache budget tree-local needed (256 MiB against 1 GiB).
+Tree-local's resident warm case was faster, but keeping a second wire
+representation for that one case would add permanent reader, verifier and test complexity. A caller whose working set fits in memory
 can reload the file into the in-memory forest instead.
 
 ### The pre-build cost model (2026-09-09)
@@ -280,7 +290,7 @@ may supply another permutation without changing results.
 
 **Why these measurements.** Once descriptor blocks stopped being one ZIP entry
 each, block size no longer affected the number of entries, which had been the
-whole cost of small blocks. Two costs remain and pull in opposite directions.
+whole cost of small blocks. Two costs remain, and one rises as the other falls.
 Large blocks decode bytes no query wanted, because reads are scattered. Small
 blocks compress worse and need a larger offsets array. A sweep on the largest
 corpus shows where the balance lies.
@@ -335,10 +345,12 @@ whole-image result favours 2 KiB / 16 clearly; the patch ranges overlap.
 [The per-round measurements](kdf-default-2026-09-12.json) keep the run order,
 times, read counts and file sizes.
 
-**Decision.** The writer's default descriptor block is 2 KiB. That choice costs
-2.8% more file and roughly twice the open time of the 4-8 KiB range. It was made
-because whole-image queries under a pressured cache were fastest at 2 KiB.
-Callers can change it.
+**Decision.** The writer's default descriptor block is 2 KiB. In the first
+table that choice costs 1.6% more file than 4 KiB blocks and 2.4% more than
+8 KiB, and 1.45 and 1.65 times their open time, which then included parsing one
+digest per block; the follow-up's 2 KiB files are 1.6% larger than its 4 KiB
+ones at both leaf sizes. It was made because whole-image queries under a
+pressured cache were fastest at 2 KiB. Callers can change it.
 
 This default moved twice during measurement. Both times something other than the
 layout dominated the result: first a cache whose hit cost grew with its size,
@@ -401,8 +413,9 @@ batches:
 | 128 | 524–548 | **71.4 MB** | 217 ms | **132 ms** |
 
 At 64 MiB, leaf 32 is fastest and leaf 64 is within 4%. At 256 MiB, leaves
-32–128 differ by 6 ms. Leaf 128 saves only 1.2% of file size over leaf 64 and
-has the widest timing range under a pressured cache.
+32–128 differ by 6 ms. Leaf 128 saves only 1.2% of file size over leaf 64, and
+at 64 MiB its three seeds' times span 42 ms, the widest range of leaves 16 to
+128; only leaf 8's, 73 ms, is wider.
 
 Whole-image and patch holdouts, comparing leaf 16 at budget 210 with leaf 64 at
 budget 384 (seed-zero calibrated budgets, leaf 64 rounded up from 383):
@@ -635,15 +648,25 @@ descriptors and 1,186 images:
 Loading is slower than rebuilding. The median splits take about 9 s, while
 loading decompresses the corpus and every tree array and then writes 9.7M
 descriptors into feature-ID order, a random write across a 1.24 GB array.
-Opening is two orders of magnitude quicker than either. So a `.kdf` wins for a
-few arrivals and loses once a rebuild has paid for itself: the crossover is
-about three images at 630k descriptors and about fifty at 9.6M.
+Opening is two orders of magnitude quicker than either. So a `.kdf` is faster
+for a few arrivals, and slower in total once enough images have arrived to
+recover the rebuild's start-up time. At 9.6M that is after 64 to 94 images
+beyond the first: the rebuild's 13-19 s to a first answer, less the 0.22 s
+open, divided by the 0.20 s more each image takes when querying the opened
+file. An earlier run on a 630k-descriptor corpus, recorded in the commit message of
+#421, took 0.9 s to a first answer and 0.01 s an image rebuilding, against
+12 ms and 0.31 s opening, which crosses over at about three images.
 
 A whole image is not a sparse query. 8,192 descriptors at a 128-leaf budget make
 about a million checks, which reach 279,658 of a DinoLedge file's ~303,000
 descriptor blocks (92%). At 256 MiB against that 1.2 GB file an image takes
 24 s, with 730,000 evictions. At 4 GiB it takes 0.47 s with none. A cache large
-enough to be fast is as large as the corpus.
+enough to be fast is as large as the corpus. These two times were measured
+before the 2026-09-11 access-path revision, on a file of 4 KiB blocks with one
+digest per block, as the ~303,000 blocks show. The whole-image times at 256 MiB
+in [Descriptor block size](#descriptor-block-size) (4.12 s, on 2026-09-12) and
+[Leaf size](#leaf-size) (3.77 s) come from later runs, the first with 2 KiB
+blocks and 109 checks, and no run isolates what the difference comes from.
 
 **Localizing a patch.** Take the features inside a rectangle in one image, look
 each one up with `k = 32`, group the hits by image, and keep the images whose

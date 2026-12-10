@@ -3,9 +3,9 @@
 
 //! Dock tab identity and tab rendering.
 //!
-//! Names the ten panels (Scene, Background, 3D Viewer, Image Browser, Image
-//! Detail, Track View, Camera Intrinsics, Action Log, Edit History, Track
-//! Table) and holds the `TabViewer`
+//! Names the eleven panels (Scene, Background, 3D Viewer, Image Browser, Image
+//! Detail, Track View, Measurement View, Camera Intrinsics, Action Log, Edit
+//! History, Track Table) and holds the `TabViewer`
 //! implementation that renders each panel's content. How they are *arranged* —
 //! the default grid, the Panels menu, the layout file — is [`crate::layout`].
 
