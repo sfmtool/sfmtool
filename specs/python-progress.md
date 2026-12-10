@@ -38,9 +38,11 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal`,
 `pairwise_flow_normal` and `masked_plane_normal`,
 `sfmtool.matching.refine_cluster_patches`, `PatchCloud`'s
-`select_views`, `localize_keypoints`, `refine_keypoints`,
-`validate_member_coherence`, `render_bitmaps` and `read_observations`, and
-`sfmtool.patches.refine_photometric_ransac`
+`from_reconstruction`, `from_tracks`, `select_views`, `localize_keypoints`,
+`refine_keypoints`, `validate_member_coherence`, `render_bitmaps` and
+`read_observations`, `sfmtool.patches.spawn_candidate_tracks`
+([core/patch/candidate-track-spawning.md](core/patch/candidate-track-spawning.md)),
+and `sfmtool.patches.refine_photometric_ransac`
 ([core/spherical/photometric-subsets-ransac.md](core/spherical/photometric-subsets-ransac.md))
 and `render_consensus_atlas`
 ([core/spherical/tile-batched-consensus-atlas.md](core/spherical/tile-batched-consensus-atlas.md));
@@ -452,7 +454,9 @@ The bindings that pass `Watch::Polled` are `refine_normals`, `find_nearby_tracks
 `ImagePyramidSet.read`, `refine_cluster_patches`, `PatchCloud`'s
 `select_views`, `localize_keypoints`, `refine_keypoints`,
 `validate_member_coherence`, `render_bitmaps` and `read_observations`,
-`refine_photometric_ransac`, `render_consensus_atlas`, `DemoScene.render`, `reconstruction` and `write_workspace`, and
+`spawn_candidate_tracks`, `refine_photometric_ransac`,
+`render_consensus_atlas`, `DemoScene.render`, `reconstruction` and
+`write_workspace`, and
 `SfmrReconstruction`'s `read_texel_agreement`, `render_patch_surfaces`,
 `drop_patch_surfaces` and `save`: their work runs on the rayon pool, or, for
 `prune_mipmaps`, walks directories for long stretches with nothing to report,
