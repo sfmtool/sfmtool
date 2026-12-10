@@ -910,6 +910,17 @@ fn the_reader_and_the_verifier_refuse_keys_and_entries_that_disagree() {
         &bad,
         "points3d/patch_surface_status.6.uint8.zst does not match the 5 points",
     );
+    // Reported once, by the patch surface's entry check, and not again by
+    // the rule that each defined entry has the name its metadata gives.
+    let (_, errors) = verify_sfmr(&bad).unwrap();
+    assert_eq!(
+        errors
+            .iter()
+            .filter(|e| e.contains("points3d/patch_surface_status.6.uint8.zst"))
+            .count(),
+        1,
+        "{errors:?}"
+    );
 
     // Flag `false`, only the status entry present.
     let bad = next();

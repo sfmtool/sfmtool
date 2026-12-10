@@ -1602,16 +1602,18 @@ holds whose stem the format defines, so `read_matches` takes the container's
 whole-archive path for those entries — one pass over the ZIP, then the frames
 expanded in parallel — and each section reader looks its entries up by name in
 that batch. An unknown entry is left out of the batch, so its bytes are never
-decompressed and cannot fail the read. Before the batch, `read_matches` checks
-the archive's names against the name the metadata gives each entry, through
-`sfmtool_archive_io::misnamed_entries`, so a second entry of a defined stem is
-refused before its bytes are read; `two_view_geometries/metadata.json` is
-decompressed first for its `inlier_count`. `verify_matches` runs the same
-check, in `validate.rs`, before it hashes anything, and the per-cell columns'
-names are checked against the cell legend in
-[`cells.rs`](../../crates/sfmtool-matches-format/src/cells.rs). `verify_matches` and
-`read_matches_metadata` do not: the verifier walks the archive in the order the
-hashes were taken, and a metadata-only read wants one small entry.
+decompressed and cannot fail the read. `verify_matches` and
+`read_matches_metadata` do not take that path: the verifier walks the archive
+in the order the hashes were taken, and a metadata-only read wants one small
+entry.
+
+Before the batch, `read_matches` checks the archive's names against the name
+the metadata gives each entry, through `sfmtool_archive_io::misnamed_entries`,
+so a second entry of a defined stem is refused before its bytes are read;
+`two_view_geometries/metadata.json` is decompressed first for its
+`inlier_count`. `verify_matches` runs the same check, in `validate.rs`, before
+it hashes anything, and the per-cell columns' names are checked against the
+cell legend in [`cells.rs`](../../crates/sfmtool-matches-format/src/cells.rs).
 
 The writers in this repository and the `matching_method` they record:
 

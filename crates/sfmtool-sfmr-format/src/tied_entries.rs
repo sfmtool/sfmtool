@@ -27,7 +27,9 @@
 //! at most once ([`TiedEntryContext::entry_name_errors`]): a second entry of
 //! a stem, or one under another count, shape or dtype, is outside every hash
 //! too. The underived normals, and the full normals of a file with the patch
-//! frame, are checked with their other rules in [`crate::patch_normals`].
+//! frame, are checked with their other rules in [`crate::patch_normals`], and
+//! the patch surface's three entries in [`crate::patch_surface`], so that no
+//! entry is reported twice.
 
 use std::io::{Read, Seek};
 
@@ -114,11 +116,12 @@ impl TiedEntryContext<'_> {
     /// Only the names are compared, so the messages do not depend on what any
     /// entry holds. A name is checked where the counts it carries are known:
     /// the `rigs/` and `frames/` columns where their section metadata states
-    /// them, the patch bitmaps and the patch surface where
-    /// `points3d/metadata.json` gives their resolution, the distance
-    /// measurements where their section metadata gives their count. The
-    /// normals' names are checked by [`crate::patch_normals`] in a file with
-    /// the patch frame, and the underived normals' in every file.
+    /// them, the patch bitmaps where `points3d/metadata.json` gives their
+    /// resolution, the distance measurements where their section metadata
+    /// gives their count. The normals' names are checked by
+    /// [`crate::patch_normals`] in a file with the patch frame, and the
+    /// underived normals' in every file; the patch surface's three entries'
+    /// by [`crate::patch_surface`] in every file.
     pub(crate) fn entry_name_errors<'n>(
         &self,
         names: impl IntoIterator<Item = &'n str> + Clone,
@@ -145,7 +148,8 @@ impl TiedEntryContext<'_> {
 
     /// The name the metadata gives each entry whose counts it states, at most
     /// one per stem, leaving out the normals' where [`crate::patch_normals`]
-    /// checks them.
+    /// checks them and the patch surface's, which [`crate::patch_surface`]
+    /// checks.
     fn expected_entry_names(&self) -> Vec<String> {
         let metadata = self.metadata;
         let n = metadata.image_count;
@@ -191,7 +195,6 @@ impl TiedEntryContext<'_> {
             entries::points3d_constraint_reference_images(p),
             entries::points3d_patch_u_halfvec_xyz(p),
             entries::points3d_patch_v_halfvec_xyz(p),
-            entries::points3d_patch_surface_status(p),
             entries::tracks_metadata().into(),
             entries::tracks_image_indexes(m),
             entries::tracks_feature_indexes(m),
@@ -226,15 +229,6 @@ impl TiedEntryContext<'_> {
         }
         if let Some(r) = points_u64("patch_bitmap_resolution") {
             expected.push(entries::points3d_patch_bitmaps_y_x_rgba(p, r));
-        }
-        if let Some(r) = points_u64("patch_surface_resolution") {
-            expected.push(entries::points3d_patch_height_codes_y_x(p, r));
-            if let Some(b) = usize::try_from(r)
-                .ok()
-                .and_then(crate::visibility_row_bytes)
-            {
-                expected.push(entries::tracks_patch_visibility_y_x_bits(m, b));
-            }
         }
         if let Some(d) = self.section_counts.distance_measurement_count {
             expected.extend([

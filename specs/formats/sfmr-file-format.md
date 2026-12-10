@@ -4289,7 +4289,11 @@ describes. Other parts of this spec are implemented by:
   measurements' `distance_measurement_count`) from their JSON entries, and
   leaves the normals to the derived-normals check, which names the expected
   `points3d/underived_normals_xyz` entry and refuses a full `normals_xyz`
-  column in a file with the patch frame.
+  column in a file with the patch frame, and the patch surface's three
+  entries to its own entry check
+  ([Patch surface](#patch-surface-optional-version-18)), which refuses one
+  of their stems under any name but the one its keys give, so that no entry
+  is reported twice.
 - The fill-in of missing normals: `write_sfmr` replaces each `normals_xyz` row
   whose squared length is at most `1e-6` with the unit vector from the point
   toward the mean of its observing camera centres, leaving the row zero when
