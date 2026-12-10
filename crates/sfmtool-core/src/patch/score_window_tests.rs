@@ -5,7 +5,11 @@
 //! ([`PatchWindow::for_point`]): the round window for a point read on its flat
 //! square, and every sample that carries data weighted equally for a point
 //! whose patch surface is measured, through each operation that scores a
-//! point.
+//! point: localization, the one-view search references and step,
+//! sub-pixel refinement, member coherence and view selection. The stored
+//! readings' rule is checked on real photographs in
+//! `observation_reading/tests.rs`, and the bench's scores in
+//! `bench/tests/masked_plane_surface.rs`.
 //!
 //! The scene is a flat textured plane seen by four cameras. Views 1 to 3 see
 //! the plane as view 0 does except in the corners of the patch square,
@@ -16,11 +20,15 @@
 //! the views differ.
 
 use crate::camera::image::ImageU8Pyramid;
-use crate::camera::sampler::test_pool;
+use crate::camera::sampler::{test_pool, test_regions};
 use crate::camera::{CameraIntrinsics, TiledPhotograph};
 use crate::geometry::RigidTransform;
-use crate::patch::keypoint_localize::{localize_patch_keypoints, KeypointLocalizeParams};
-use crate::patch::keypoint_subpixel::{refine_patch_keypoints, KeypointSubpixelParams};
+use crate::patch::keypoint_localize::{
+    localize_patch_keypoints, KeypointLocalizeParams, TrackReferences,
+};
+use crate::patch::keypoint_subpixel::{
+    refine_patch_keypoints, refine_view_against_reference, KeypointSubpixelParams,
+};
 use crate::patch::member_coherence::{member_regions, member_zncc_matrix, MemberCoherenceParams};
 use crate::patch::normal_refine::{window_weights, PatchWindow, ProjectedImage};
 use crate::patch::relief_scene::{patch, pinhole, pose, render_plane, truth, HALF};
@@ -237,4 +245,75 @@ fn view_selection_reads_a_measured_point_s_corners() {
         assert_eq!(out.admitted, vec![0, 1, 2, 3]);
         out.scores[1..].to_vec()
     });
+}
+
+#[test]
+fn track_references_read_a_measured_point_s_corners() {
+    let views = scene().views();
+    let truth = truth(&views);
+    let params = KeypointLocalizeParams::default();
+    check("references", 0.02, |surface| {
+        let built = TrackReferences::build(
+            &patch(),
+            &views,
+            &mut [0u32, 1, 2, 3]
+                .iter()
+                .map(|&v| (v, test_regions(views[v as usize].source)))
+                .collect::<Vec<_>>(),
+            &truth,
+            Some(0),
+            None,
+            |_| surface,
+            &params,
+            &Progress::none(),
+        )
+        .expect("photographs in memory read")
+        .expect("textured references");
+        built.zncc[1..].to_vec()
+    });
+}
+
+#[test]
+fn one_view_refinement_reads_a_measured_point_s_corners() {
+    let views = scene().views();
+    let truth = truth(&views);
+    let localize = KeypointLocalizeParams::default();
+    let refine = |surface: Option<&BitmapSurface>| {
+        let built = TrackReferences::build(
+            &patch(),
+            &views,
+            &mut [0u32, 1, 2]
+                .iter()
+                .map(|&v| (v, test_regions(views[v as usize].source)))
+                .collect::<Vec<_>>(),
+            &truth[..3],
+            Some(0),
+            None,
+            |_| surface,
+            &localize,
+            &Progress::none(),
+        )
+        .expect("photographs in memory read")
+        .expect("textured references");
+        refine_view_against_reference(
+            &patch(),
+            &views,
+            &mut test_regions(views[3].source),
+            built.refine_template(),
+            3,
+            truth[3],
+            surface,
+            &KeypointSubpixelParams::default(),
+            &Progress::none(),
+        )
+        .expect("photographs in memory read")
+        .expect("the view refines")
+        .1
+    };
+    let (flat, measured) = (refine(None), refine(Some(&flat_measured())));
+    assert!(flat > 0.995, "flat reads {flat}");
+    assert!(
+        measured < flat - 0.02,
+        "measured reads {measured}, flat {flat}"
+    );
 }
