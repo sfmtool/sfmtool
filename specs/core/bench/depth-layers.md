@@ -218,7 +218,10 @@ lone layer can be wrong with nothing ranked above it, which is what the
 confidence lets a later step refuse.
 
 **Where the constants came from.** Both were fitted on the harness's rows of
-both ground truths (seoul_bull's 1277 queries and Kerry Park's 3903), full and
+two ground truths, seoul_bull's 1277 queries and the 3903 of the Kerry Park
+ground-truth candidate `tk113`, a file that was never checked in (the
+checked-in `kerry_park_ground_truth_v01.sfmr`, added later in PR #710, is
+another reconstruction of the same 48 images, with 3767 queries), full and
 empty passes, with every source run and with the default stopping rule. The
 key was fitted as a ranking over every layer feature on one ground truth and
 tested on the other: three features carried it, and the middle's reading and
@@ -251,7 +254,7 @@ whole's; the harness does the same.
 them, so the harness and core read the same planes.
 
 **The ZNCCs are `f64`** where the harness's Python read in `f32`, sampling
-at `f32` coordinates. Over both ground truths, full and empty passes, with
+at `f32` coordinates. Over the same two ground truths, full and empty passes, with
 every source run and with the default stopping rule, the two give the same
 support, layers, members, votes and ranks, and the harness's summaries are
 identical. The scores, keys and confidences differ in the last bits of a

@@ -101,7 +101,6 @@ exactly, so the CLI re-specifies nothing and the two layers cannot drift.
 | `window`               | `gaussian_disk` | `refine_keypoints` (`gaussian_disk`/`gaussian`/`uniform`) |
 | `window_sigma`         | `0.6`           | `refine_keypoints`                             |
 | `sampler`              | `per_view`      | `refine_keypoints` (`per_view`/`bilinear`/`bilinear_mip`/`anisotropic`; `per_view` applies the sampler rule to each view, `anisotropic` where `bilinear_mip` would read its less compressed axis at least 1.5× too coarsely and `bilinear_mip` otherwise; `bilinear_mip` takes one bilinear tap from the mip level nearest the warp's compression, bounding the aliasing `bilinear` suffers on cross-scale views at the same cost; `anisotropic` resolves oblique footprints; the value+gradient render this step reads has no AVX2 kernel and costs 2.8–7× the `bilinear_mip` one) |
-
 | `max_gn_steps`         | `10`            | `refine_keypoints` (Gauss–Newton steps per view) |
 | `convergence_px`       | `0.01`          | `refine_keypoints` (per-view stop, patch-grid px) |
 | `max_offset_px`        | `2.0`           | `refine_keypoints` (max per-view drift from the seed, patch-grid px) |

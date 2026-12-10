@@ -512,7 +512,7 @@ two, which agreed within 2%.
 | | seoul_bull ground truth | kerry_park ground truth |
 |---|---|---|
 | Images | 17 at 270 × 480 | 48 at 480 × 480 |
-| Points (at infinity) | 280 (0) | 391 (9) |
+| Points (at infinity) | 280 (14) | 391 (9) |
 | Observations | 1277 | 3767 |
 | Decode | 0.10 s | 0.17 s |
 | Pyramids | 0.004 s | 0.013 s |

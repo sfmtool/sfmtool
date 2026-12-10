@@ -171,7 +171,6 @@ the binding's own default. The "Default" column lists those binding defaults.
 | `window`                       | `gaussian_disk` | `localize_keypoints` (`gaussian_disk`/`gaussian`/`uniform`) |
 | `window_sigma`                 | `0.6`           | `localize_keypoints`                           |
 | `sampler`                      | `per_view`      | `localize_keypoints` (`per_view`/`bilinear`/`bilinear_mip`/`anisotropic`; `per_view` picks `anisotropic` or `bilinear_mip` for each view by the rule in [image-warping.md](../../../core/camera/image-warping.md#choosing-the-sampler-per-view), which also gives each sampler's cost) |
-
 | `search_strategy`              | `exhaustive`    | `localize_keypoints` (`exhaustive`/`plus_descent`) |
 
 Unknown keys, malformed `key=value` tokens (no `=`, empty key), duplicate keys,

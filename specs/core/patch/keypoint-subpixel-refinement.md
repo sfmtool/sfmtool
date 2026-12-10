@@ -327,7 +327,6 @@ over the same pixels, and the solve made again at the reached keypoint
 | `resolution` | 24 | the `R×R` grid the template and the per-view ECC are scored on |
 | `window` | `GaussianDisk { sigma: 0.6 }` | per-pixel scoring weight and support |
 | `sampler` | the sampler rule | which sampler renders each view, chosen once per view at its seed keypoint ("Sampling") |
-
 | `max_gn_steps` | 10 | Gauss–Newton steps per view |
 | `convergence_px` | 0.01 | stop once an accepted step is below this, patch-grid px |
 | `max_offset_px` | 2 | the furthest a view may move from its seed, patch-grid px |
