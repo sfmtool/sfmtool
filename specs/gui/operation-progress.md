@@ -794,7 +794,7 @@ impl Collector {
     pub(crate) fn count(&self) -> Option<Count>;
     pub(crate) fn fraction(&self) -> Option<f32>;
     /// The newest count of each stage still open that reported one,
-    /// outermost first; the newest count alone where none is open. Each
+    /// outermost first; none where none is open. Each
     /// with `under_way`, whether a stage is open inside the one that
     /// reported it.
     pub(crate) fn counts(&self) -> Vec<StageCount>;
@@ -811,8 +811,12 @@ iteration count does not stand beside the next round's. `Event::Count` carries
 no depth of its own: the stack of open stages, followed from the `Enter` and
 `Leave` events by depth, is what places it, and a stage is named by its run, a
 number given to each phase entered, which no later run reuses. Where no stage
-that counted is still open, `counts` is the newest count, which is what `count`
-returns and what the wire's `progress` carries. Nothing in the kernels changes
+that counted is still open, `counts` is empty, so a closed stage's count does
+not stand beside a later stage that has not counted: Find Nearby Tracks counts
+its images in its `guided` phase and then runs `depth layers` without a count,
+and its title line once read `image 84/84` through the depth layers. The newest
+count of any stage is what `count` returns and what the wire's `progress`
+carries. Nothing in the kernels changes
 for this: each loop already reports its own count through the `Progress` it was
 handed.
 

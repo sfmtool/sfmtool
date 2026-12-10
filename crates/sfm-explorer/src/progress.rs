@@ -218,8 +218,8 @@ impl Collector {
     }
 
     /// The newest count of each stage that reported one and is still open,
-    /// outermost first, or the newest count alone where none of those stages
-    /// is still open: [`LiveState::counts`].
+    /// outermost first, and none where none of those stages is still open:
+    /// [`LiveState::counts`].
     pub(crate) fn counts(&self) -> Vec<StageCount> {
         lock(&self.state).live.counts()
     }

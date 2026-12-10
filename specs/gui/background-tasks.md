@@ -1846,7 +1846,10 @@ Panel, through `test_support::run_frame_headless`:
   rule on hover. Between rounds, with nothing open inside the solve, it paints
   `round 4/9`. In the collector a closed round's iteration count goes with it,
   a count is `under_way` exactly while a stage is open inside its own, and with
-  no counting stage open the newest count is what is left.
+  no counting stage open there is no count. A Find Nearby Tracks run that
+  counted `image 84/84` in its `guided` phase paints that count while the
+  phase is open, and no count once `depth layers` has opened beside it
+  without one, while the wire's `progress` is still `image 84/84`.
 - Once a running task is asked to stop, `stopping…` is painted on its title
   line while it is the chosen task, and on its queue's line too where the word
   fits beside the names, at 260 px both while it is chosen and while another

@@ -258,7 +258,7 @@ mutex. It keeps what the viewer's collector keeps, through the same type,
 - `counts()`: the newest count of each stage that reported one and is still
   open, outermost first. A count belongs to the stage innermost when it arrived
   (the top when no phase was open) and goes when that stage closes. Where no
-  stage that counted is still open, the list is the newest count alone.
+  stage that counted is still open, the list is empty.
   `under_way` is true while a stage is open inside the one that reported the
   count.
 - `fraction()`: the greatest fraction reported, so it never runs backwards, or

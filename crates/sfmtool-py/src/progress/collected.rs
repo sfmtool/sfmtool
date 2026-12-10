@@ -107,8 +107,9 @@ impl PyCollected {
     /// The newest count of each stage that reported one and is still open,
     /// outermost first, as a list of ``StageCount``. A count belongs to the
     /// stage that was innermost when it arrived (the top of the operation
-    /// when no phase was open) and goes when that stage closes. Where no
-    /// stage that counted is still open, the list is the newest count alone.
+    /// when no phase was open) and goes when that stage closes, so where no
+    /// stage that counted is still open the list is empty; ``count()`` is the
+    /// newest count of any stage.
     fn counts(&self) -> Vec<PyStageCount> {
         self.counts
             .iter()
@@ -206,8 +207,7 @@ impl PyCount {
 /// One stage's newest count, as ``Collected.counts()`` lists it: the
 /// ``count``, a ``Count``, and ``under_way``, true while a stage is open
 /// inside the one that reported it (a solve that has counted four rounds and
-/// has its fifth open is under way on the fifth), and false for the newest
-/// count standing in for a stage that has closed.
+/// has its fifth open is under way on the fifth), and false between rounds.
 #[pyclass(name = "StageCount", module = "sfmtool.progress", frozen, eq)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PyStageCount {
