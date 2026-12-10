@@ -6,7 +6,8 @@
 //! under the workspace's mipmap directory, `.sfm-mipmaps/`.
 //!
 //! A photograph in a workspace is out of core when a side is over
-//! [`OUT_OF_CORE_LONG_SIDE`]; [`PyramidLayout`] says so and gives every
+//! [`OUT_OF_CORE_LONG_SIDE`] and both sides are at least 2 px;
+//! [`PyramidLayout`] says so and gives every
 //! level's size and how many levels are stored. The JPEG qualities of its mip
 //! level files are the workspace's [`MipmapOptions`], read by
 //! [`crate::workspace::read_mipmap_options`].
@@ -133,8 +134,8 @@ pub enum MipmapError {
         width: u32,
         height: u32,
     },
-    /// The photograph has no mipmap: it is in no workspace, or neither side
-    /// is over [`OUT_OF_CORE_LONG_SIDE`].
+    /// The photograph has no mipmap: it is in no workspace, neither side is
+    /// over [`OUT_OF_CORE_LONG_SIDE`], or it is 1 px high or wide.
     NotOutOfCore { path: PathBuf },
     /// A rectangle asked of a mip level file is empty or not inside its
     /// level; `why` says which. The path is empty for bytes that were not

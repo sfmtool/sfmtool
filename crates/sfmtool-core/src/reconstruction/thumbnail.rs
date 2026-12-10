@@ -356,8 +356,8 @@ pub fn display_thumbnail_row(
 /// An in-core photograph is decoded whole, outside `photographs`, and resized
 /// by [`thumbnail_from_rgb`], so its row is the one a `.sift` extractor makes
 /// from it. An out-of-core photograph (one in a workspace with a side over
-/// [`OUT_OF_CORE_LONG_SIDE`](crate::camera::mipmap::OUT_OF_CORE_LONG_SIDE))
-/// is resized from level `K`, read from its coarsest mip
+/// [`OUT_OF_CORE_LONG_SIDE`](crate::camera::mipmap::OUT_OF_CORE_LONG_SIDE)
+/// and no side of 1 px) is resized from level `K`, read from its coarsest mip
 /// level file through `photographs`, which turns a decode of the whole
 /// photograph into one of a file at most a photograph tile on a side; its row
 /// differs slightly from one made from level 0, and is for display only. When

@@ -119,8 +119,8 @@ consumer reads the cells.
    ([index-files.md](../../gui/index-files.md)): the set holds no pixel, and
    the cache keeps the photographs' tiles under its budget, decoding an
    in-core photograph again for a tile it has evicted. A photograph out of
-   core, one in a workspace with a side over 1536 px and no side of 1 px, is read from its
-   mipmap, which is made first when it is missing or stale
+   core, one in a workspace with a side over 1536 px and no side of 1 px, is
+   read from its mipmap, which is made first when it is missing or stale
    ([mipmaps.md](../../core/camera/mipmaps.md)). In core the pixels are
    those of `sfmtool.fileio.read_image_rgb`, RGB, as the kernel takes them.
    After the refinement the command prints the cache's count of whole decodes

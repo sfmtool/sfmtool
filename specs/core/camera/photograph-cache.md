@@ -847,10 +847,10 @@ level's edge, so tiles drawn side by side with linear filtering show no seam.
   level file as `get_level` reads a level, decoding nothing else. It
   answers `None`, reading no more than the workspace file and the header,
   for a photograph its caller decodes itself: one outside every workspace
-  (no header is read then), in core, or whose header cannot be read or is refused. Asked to
-  make, it makes a missing or stale mipmap first as a `get_many` member
-  makes it, passing on only the build's messages; otherwise such a
-  photograph is `TileError::Changed`, as `get_level` answers it.
+  (no header is read then), in core, or whose header cannot be read or is
+  refused. Asked to make, it makes a missing or stale mipmap first as a
+  `get_many` member makes it, passing on only the build's messages; otherwise
+  such a photograph is `TileError::Changed`, as `get_level` answers it.
 - **Cancellation.** A whole decode can take over a second, so the four
   calls that can make one, `try_decode_tiles`, `get_tile`,
   `view_region_pyramid` and `get_level`, take the caller's `&Progress`,

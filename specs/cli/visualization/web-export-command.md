@@ -45,8 +45,8 @@ or a flat grey placeholder, in that order: the rows SfM Explorer's open builds
 for its display thumbnails ([GLOSSARY](../../GLOSSARY.md) "display thumbnails"),
 made by the same function. When no image yields a row, the thumbnail atlas is
 left out. A photograph out of core, one in a workspace with a side over
-1536 px and no side of 1 px, is resized from its coarsest mip level file rather than from a whole
-decode. An
+1536 px and no side of 1 px, is resized from its coarsest mip level file rather
+than from a whole decode. An
 export writes its thumbnails once, so for such a photograph whose mipmap is
 missing or stale it makes the mipmap first, through the photograph cache the
 patch bitmap render reads with, writing its files into the workspace, and then

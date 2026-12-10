@@ -240,8 +240,8 @@ Level `l` is `floor(width / 2^l)` by `floor(height / 2^l)`, as repeated
 height)` levels. An out-of-core photograph's mipmap stores levels 1 to `K`,
 where `K` is the first level whose longer side is at most one photograph tile
 (512 px), or the last level whose sides are both at least 1 px if that comes
-first, and so at least 1; the photograph cache box-filters the levels below `K` from it in
-memory
+first, and so at least 1; the photograph cache box-filters the levels below `K`
+from it in memory
 ([photograph-cache.md § "Out-of-core photographs"](photograph-cache.md#out-of-core-photographs)).
 It also stores level 0, `-mip0`, exactly when its original is not
 region-readable.

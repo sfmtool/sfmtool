@@ -2,10 +2,10 @@
 
 `sfm ws mipmaps` prepares, checks and cleans the mipmaps of a workspace's
 large photographs. A photograph in a workspace with a side over 1536 px and
-no side of 1 px is **out of core**: its reduced levels, and its full-resolution copy when the
-original cannot be read a rectangle at a time, are JPEG **mip level files**
-under the workspace's **mipmap directory**, `.sfm-mipmaps/`, encoded at the
-JPEG qualities of the workspace's `mipmap_options`
+no side of 1 px is **out of core**: its reduced levels, and its full-resolution
+copy when the original cannot be read a rectangle at a time, are JPEG **mip
+level files** under the workspace's **mipmap directory**, `.sfm-mipmaps/`,
+encoded at the JPEG qualities of the workspace's `mipmap_options`
 ([mipmaps.md](../../core/camera/mipmaps.md)). `sfm sift --extract`, the
 viewer and every reader of the photograph cache make the mipmaps they need;
 this command makes them for the photographs under its paths at once, which is

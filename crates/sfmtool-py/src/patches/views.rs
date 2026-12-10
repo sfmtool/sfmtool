@@ -481,8 +481,9 @@ impl PyImagePyramidSet {
     /// photograph again for a tile it has evicted. An out-of-core photograph
     /// (one in a workspace with a side over 1536 px and no side of 1 px)
     /// whose mipmap is missing or stale has it made first, in its
-    /// workspace's mipmap directory; its levels are then the stored ones, which the constructor's exact levels
-    /// are not. The GIL is released while it reads.
+    /// workspace's mipmap directory; its levels are then the stored ones,
+    /// which the constructor's exact levels are not. The GIL is released
+    /// while it reads.
     ///
     /// Args:
     ///     recon_or_paths: An :class:`SfmrReconstruction`, whose

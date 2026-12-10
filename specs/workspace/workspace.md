@@ -130,8 +130,8 @@ carry the `image_to_gray` object
 
 The file `sfm ws init` writes has one more key, after `feature_prefix_dir`: a
 `mipmap_options` object, the JPEG qualities of the workspace's mipmaps, the
-stored reduced copies of its photographs with a side over 1536 px and no side of 1 px, read and
-validated by `read_mipmap_options`
+stored reduced copies of its photographs with a side over 1536 px and no side of
+1 px, read and validated by `read_mipmap_options`
 ([mipmaps.md](../core/camera/mipmaps.md#the-workspace-setting)):
 
 ```json
@@ -493,8 +493,8 @@ A workspace has no mandatory internal structure beyond the `.sfm-workspace.json`
 live in any subdirectory. The one directory that holds files derived from its
 images as a cache is `.sfm-mipmaps/` at the root, the
 [mipmap directory](../core/camera/mipmaps.md#the-mipmap-directory): reduced
-copies of its photographs with a side over 1536 px and no side of 1 px and a full-resolution copy
-of those whose originals cannot be read by region. It
+copies of its photographs with a side over 1536 px and no side of 1 px and a
+full-resolution copy of those whose originals cannot be read by region. It
 holds a `CACHEDIR.TAG`, can be deleted at any time, and every search for the
 workspace's images skips it.
 A typical workspace looks like this:
