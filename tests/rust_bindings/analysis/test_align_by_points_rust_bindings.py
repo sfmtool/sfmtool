@@ -11,7 +11,7 @@ import pytest
 
 from sfmtool.analysis import align_by_points, pair_images
 from sfmtool.geometry import RotQuaternion, Se3Transform
-from sfmtool.progress import Event, Progress
+from sfmtool.progress import Progress
 from sfmtool.reconstruction import SfmrReconstruction
 from tests.conftest import SEOUL_BULL_GROUND_TRUTH
 
@@ -98,14 +98,19 @@ def test_a_pair_past_the_end_is_refused():
         align_by_points(a, [(a, [(0, 0), (0, 99)])])
 
 
-def test_cancelling_the_progress_stops_the_fit():
+def test_a_cancelled_progress_stops_the_fit():
+    """A ``Progress`` cancelled before the call raises ``InterruptedError``
+    and starts no phase. A cancel from ``on_event`` would reach the fit only
+    once the calling thread had delivered the event, by which time a fit this
+    short can have ended, so the cancel of a running fit is checked in Rust,
+    by a sink that cancels as a phase opens: in ``sfmtool-core``'s
+    ``alignment::reconstructions`` and ``alignment::cross_triangulation``
+    tests."""
     a = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
-    progress = None
-
-    def on_event(event):
-        if isinstance(event, Event.Enter):
-            progress.cancel()
-
-    progress = Progress(on_event=on_event)
+    seen = []
+    progress = Progress(on_event=seen.append)
+    progress.cancel()
     with pytest.raises(InterruptedError):
         align_by_points(a, [(a, _pairs(a, a))], progress=progress)
+    assert seen == []
+    assert progress.collected().phases() == []

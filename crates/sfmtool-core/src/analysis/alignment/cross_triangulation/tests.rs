@@ -133,6 +133,44 @@ fn a_cancelled_progress_stops_it() {
     assert_eq!(err, CrossTriangulationError::Cancelled);
 }
 
+/// A cancel made as each phase opens stops the run in that phase: it returns
+/// `Cancelled` and opens no later phase. The sink cancels on the thread that
+/// reports the phase, before the phase's work runs, so the cancel reaches the
+/// run however fast the run is.
+#[test]
+fn a_cancel_as_each_phase_opens_stops_it_in_that_phase() {
+    use crate::progress::Event;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+    let a = SfmrReconstruction::demo(64);
+    let b = moved(&a);
+    let phases = [
+        "Triangulating each reconstruction's own tracks",
+        "Cross-triangulating the tracks",
+        "Placing tracks seen in one shared image",
+    ];
+    for at in phases {
+        let flag = AtomicBool::new(false);
+        let entered = Mutex::new(Vec::new());
+        let sink = |event: Event<'_>| {
+            if let Event::Enter { phase, .. } = event {
+                entered.lock().unwrap().push(phase.to_string());
+                if phase == at {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            }
+        };
+        let progress = Progress::to(&sink).cancelled_by(&flag);
+        let err = cross_triangulate(&a, &b, &every_image(&a), &progress).unwrap_err();
+        assert_eq!(err, CrossTriangulationError::Cancelled, "cancelled at {at}");
+        assert_eq!(
+            entered.into_inner().unwrap().last().map(String::as_str),
+            Some(at),
+            "cancelled at {at}"
+        );
+    }
+}
+
 #[test]
 fn a_track_seen_in_one_shared_image_is_counted_and_left_out_without_patch_frames() {
     let a = SfmrReconstruction::demo(64);

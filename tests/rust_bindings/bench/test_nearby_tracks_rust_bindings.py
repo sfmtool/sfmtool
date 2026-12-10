@@ -318,17 +318,9 @@ def test_a_cancelled_progress_stops_the_query(
             edited, pyramids, sources, image, pixel, progress=stopped
         )
     assert stopped.collected().phases() == []
-
-    # A cancel as the first source opens reaches the query while it runs.
-    progress = None
-
-    def on_event(event):
-        if isinstance(event, Event.Enter):
-            progress.cancel()
-
-    progress = Progress(on_event=on_event)
-    with pytest.raises(InterruptedError):
-        bench.find_nearby_tracks(
-            edited, pyramids, sources, image, pixel, progress=progress
-        )
-    assert progress.is_cancelled
+    # A cancel from ``on_event`` would reach the query only once the calling
+    # thread had delivered the event, by which time a query this short can
+    # have ended, so the cancel of a running query is checked in Rust, by a
+    # sink that cancels at guided matching's first count
+    # (``finding_the_nearby_tracks_runs_each_source_under_its_phase`` in
+    # ``bench::nearby::source_tests``).

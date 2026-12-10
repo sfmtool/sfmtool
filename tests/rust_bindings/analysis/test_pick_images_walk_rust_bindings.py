@@ -355,19 +355,20 @@ def test_a_signal_while_the_walk_runs_with_no_progress_stops_it(steady: _Capture
     assert ended == ["c_exception"]
 
 
-def test_cancelling_the_progress_stops_the_walk(steady: _Capture):
-    """``Progress.cancel()`` from ``on_event`` stops the walk, which raises
-    ``InterruptedError``."""
-    progress = None
-
-    def on_event(event):
-        if isinstance(event, Event.Count):
-            progress.cancel()
-
-    progress = Progress(on_event=on_event)
+def test_a_cancelled_progress_stops_the_walk(steady: _Capture):
+    """A ``Progress`` cancelled before the call raises ``InterruptedError``
+    and reads no frame. A cancel from ``on_event`` would reach the walk only
+    once the calling thread had delivered the event, by which time a walk this
+    short can have ended, so the cancel of a running walk is checked in Rust,
+    by a frame source that cancels at a chosen wait (``a_cancelled_run_stops``
+    in ``analysis::pick_images``'s tests)."""
+    seen = []
+    progress = Progress(on_event=seen.append)
+    progress.cancel()
     with pytest.raises(InterruptedError):
         pick_images([steady.sequence], progress=progress, pilot_vote=False)
-    assert 0 < _frames_read(progress) < 150
+    assert seen == []
+    assert _frames_read(progress) == 0
 
 
 def test_the_pilot_vote_is_a_phase_that_ends_with_its_message(steady: _Capture):
