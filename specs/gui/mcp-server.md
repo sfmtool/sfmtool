@@ -171,6 +171,10 @@ for it: it reaches a reader outside the viewer as `category` in
 | `jump_to_version` | write | Move its cursor straight to a version |
 | `save_reconstruction` | write file | Write the version at the cursor to disk, or with `minimal` a minimal copy of it, with `workspace_path` stating the workspace path it records |
 | `save_point_patch` | write file | Write one point of the version at the cursor as a patch file (`.sfmr-patch.json`) at a path, as the point menus' *Save Patch...* does |
+| `open_index_files` | write | Open one reconstruction's index files, its SIFT index and its cluster patches, from its own paths or from files the caller names |
+| `build_sift_files` | write | Build the `.sift` file of every image of one reconstruction in its workspace with the sfmtool feature tool, after switching its recorded feature tool to sfmtool in the viewer only when it names another, on a worker thread |
+| `build_index_files` | write | Build one reconstruction's SIFT index and, from it, its cluster patches, beside its `.sfmr`, and open both, on a worker thread |
+| `close_index_files` | write | Let go of the index files open beside one reconstruction |
 
 **Camera images, intrinsics and points**
 
@@ -247,10 +251,6 @@ for it: it reaches a reader outside the viewer as `category` in
 | `split_bench_track` | write | Move some observations onto a second track beside this one |
 | `commit_bench_track` | write | Write a bench track into the reconstruction |
 | `set_bench_track_stage` | write | Move a track between its cluster and track representations, on a worker thread |
-| `open_index_files` | write | Open one reconstruction's index files, its SIFT index and its cluster patches, from its own paths or from files the caller names |
-| `build_sift_files` | write | Build the `.sift` file of every image of one reconstruction in its workspace with the sfmtool feature tool, after switching its recorded feature tool to sfmtool in the viewer only when it names another, on a worker thread |
-| `build_index_files` | write | Build one reconstruction's SIFT index and, from it, its cluster patches, beside its `.sfmr`, and open both, on a worker thread |
-| `close_index_files` | write | Let go of the index files open beside one reconstruction |
 
 **Bench track observations and patches**
 

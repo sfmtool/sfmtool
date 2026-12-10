@@ -1398,7 +1398,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           for files somewhere else, or for asking again about files that \
                           changed on disk.",
             kind: Write,
-            category: ToolCategory::Bench,
+            category: ToolCategory::FilesAndVersions,
             schema: object(
                 &[
                     (
@@ -1444,7 +1444,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           every photograph, so it runs on a worker thread and answers as \
                           fit_bench_track does.",
             kind: Write,
-            category: ToolCategory::Bench,
+            category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -1465,7 +1465,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           descriptor and photograph of the capture, so it runs on a worker \
                           thread and answers as fit_bench_track does.",
             kind: Write,
-            category: ToolCategory::Bench,
+            category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -1475,7 +1475,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           and a search is refused until they are built or opened again. \
                           Refused when neither is open.",
             kind: Write,
-            category: ToolCategory::Bench,
+            category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
     ]
