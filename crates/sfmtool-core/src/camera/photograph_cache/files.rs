@@ -504,7 +504,9 @@ impl PhotographCache {
     /// and whether its coarsest mip level file is current, with the mipmap
     /// and that file when it is. Reads the header, and for an out-of-core
     /// photograph the coarsest file and the original's length and time,
-    /// hashing the original only when its time is not the record's.
+    /// hashing the original only when its length is the record's and its
+    /// time is not the record's or the record's is `None`, or the record's
+    /// `source` is the photograph's relative path only up to letter case.
     pub(super) fn check_files(&self, path: &Path, setting: &WorkspaceSetting) -> Checked {
         let Ok(Some(options)) = &setting.options else {
             return Checked::InCore;

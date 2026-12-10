@@ -542,7 +542,7 @@ environment variable `SFM_EXPLORER_PHOTOGRAPH_CACHE_MB` overrides it with a
 whole number of megabytes of 10^6 bytes; `0` gives a cache that keeps nothing,
 and a value that does not parse is ignored. On the 64 GB test machine the
 default is 16 GiB, the tiles of about 510 photographs at 3840×2160, of
-about 33.4 MB each.
+about 33.5 MB each.
 
 ## The build budget
 

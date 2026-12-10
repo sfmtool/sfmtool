@@ -522,7 +522,9 @@ fn pairs<'py, M: ToString>(
 /// out-of-core photograph's mipmap is missing when there is no file at its
 /// coarsest mip level's name, and otherwise current or stale as the files'
 /// records say, the original hashed only when its length matches a record
-/// and its modification time does not. The GIL is released while it runs.
+/// and the record's modification time is not the original's or is ``None``,
+/// or the record's ``source`` is the photograph's relative path only up to
+/// letter case. The GIL is released while it runs.
 ///
 /// Args:
 ///     paths: The photographs' paths; a directory is not expanded.
