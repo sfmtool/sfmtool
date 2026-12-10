@@ -1016,20 +1016,9 @@ impl Viewer3D {
         shown.is_some()
     }
 
-    /// The point's entries: `Edit on Bench` and `Retriangulate Point`, then
-    /// `New Measurement from Here`, which starts a measurement at the pixel
-    /// that shows the spot the menu was opened on
-    /// ([`crate::measurements::spot_pixel`]), and, with a measurement item
-    /// focused, `Set Endpoint A Here` and `Set Endpoint B Here`, which set
-    /// that endpoint to it; and last, after a separator, `Save Patch...`,
-    /// which writes the point as a patch file through the save dialog.
-    ///
-    /// The measurement entries are greyed with the reason where a step on the
-    /// bench they edit is refused, the point has no reference pixel
-    /// ([`crate::measurements::reference_pixel`]), or, for the endpoint
-    /// entries, the point is on a node other than the item's. `Save Patch...`
-    /// is greyed with the reason where the point has no patch to save
-    /// ([`crate::save_patch::save_patch_refusal`]).
+    /// The point's entries, laid out by [`crate::point_menu::show`], the
+    /// function a Track Table row's menu calls too, so the two places offer
+    /// one menu (G8). Returns whether the menu is shown on this frame.
     fn show_point_entries(
         &mut self,
         response: &egui::Response,
@@ -1038,99 +1027,20 @@ impl Viewer3D {
         busy: Option<&str>,
         scene: &[SceneNode],
     ) -> bool {
-        let point = spot.point;
-        let endpoint_refusal = self
-            .endpoint_target
-            .as_ref()
-            .map(|target| target.at_point(scene, spot).err());
-        let start_refusal = self.measurement_start.at_point(scene, spot).err();
-        let save_refusal = scene
-            .iter()
-            .find(|node| node.id == point.recon)
-            .and_then(|node| crate::save_patch::save_patch_refusal(node.edited(), point.point));
+        let inputs = crate::point_menu::PointMenuInputs {
+            busy,
+            endpoint_target: self.endpoint_target.as_ref(),
+            measurement_start: &self.measurement_start,
+        };
         let mut rects = Vec::with_capacity(6);
         let shown = crate::context_menu::once_decided(response, open, self.menu_at).show(|ui| {
-            let mut entry = |ui: &mut egui::Ui,
-                             text: &'static str,
-                             refusal: Option<&str>,
-                             hint: &str|
-             -> bool {
-                let button = egui::Button::new(text);
-                let (response, clicked) = match refusal {
-                    None => {
-                        let response = ui.add(button);
-                        let clicked = response.clicked();
-                        (response.on_hover_text(hint), clicked)
-                    }
-                    Some(why) => (
-                        ui.add_enabled(false, button).on_disabled_hover_text(why),
-                        false,
-                    ),
-                };
-                rects.push((text, response.rect));
-                clicked
-            };
-            if entry(
-                ui,
-                EDIT_ON_BENCH_LABEL,
-                busy,
-                "Put this point's track on the bench and open Track View on it.",
-            ) {
-                self.point_menu = Some(PointGesture::EditOnBench(point));
-                ui.close();
-            }
-            if entry(
-                ui,
-                RETRIANGULATE_POINT_LABEL,
-                busy,
-                "Re-solve this point from its own observations at these poses and these \
-                 lenses, as one version.",
-            ) {
-                self.point_menu = Some(PointGesture::Retriangulate(point));
-                ui.close();
-            }
-            ui.separator();
-            if entry(
-                ui,
-                crate::bench::measurement::NEW_MEASUREMENT_HERE_LABEL,
-                start_refusal.as_deref(),
-                "Start a distance measurement with endpoint A at the spot on this point's \
-                 patch that was right-clicked, as the image its patch is rendered from shows \
-                 it, and open Measurement View on it.",
-            ) {
-                self.point_menu = Some(PointGesture::NewMeasurementHere(spot));
-                ui.close();
-            }
-            if let Some(refusal) = &endpoint_refusal {
-                for side in crate::measurements::EndpointSide::BOTH {
-                    let hint = format!(
-                        "Set endpoint {} of the measurement being edited to the spot on this \
-                         point's patch that was right-clicked, as the image its patch is \
-                         rendered from shows it.",
-                        side.letter()
-                    );
-                    if entry(
-                        ui,
-                        crate::bench::measurement::set_endpoint_here_label(side),
-                        refusal.as_deref(),
-                        &hint,
-                    ) {
-                        self.point_menu = Some(PointGesture::SetEndpointHere(spot, side));
-                        ui.close();
-                    }
-                }
-            }
-            ui.separator();
-            if entry(
-                ui,
-                crate::save_patch::SAVE_PATCH_LABEL,
-                save_refusal.as_deref(),
-                crate::save_patch::SAVE_PATCH_HINT,
-            ) {
-                self.point_menu = Some(PointGesture::SavePatch(point));
-                ui.close();
-            }
+            crate::point_menu::show(ui, spot, scene, &inputs, &mut |text, rect| {
+                rects.push((text, rect));
+            })
         });
+        if let Some(gesture) = shown.as_ref().and_then(|shown| shown.inner) {
+            self.point_menu = Some(gesture);
+        }
         self.menu_entry_rects = rects;
         shown.is_some()
     }

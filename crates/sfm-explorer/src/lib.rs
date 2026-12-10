@@ -65,6 +65,7 @@ mod motion;
 mod patch_pictures;
 mod platform;
 mod point_ids;
+mod point_menu;
 mod pointer_label;
 mod progress;
 mod repaint;

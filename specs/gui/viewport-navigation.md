@@ -181,9 +181,17 @@ sentence.
 
 The menu **reports** rather than acts: the viewport holds the selected node
 borrowed out of `AppState` while it draws, so what it leaves behind is a request
-the frame carries out afterwards. Selecting the point is part of opening, not
-part of choosing, so a menu dismissed without a choice still leaves the viewer
-looking at the point it was opened on.
+the frame carries out afterwards. Selecting the point is part of choosing, not
+part of opening (G3): `AppState::apply_point_gesture` selects the point before
+it carries out the entry, and a menu dismissed without a choice leaves the
+selection as it was.
+
+The same menu opens on a right-click of a Track Table row
+([track-table.md](track-table.md) § "Selection and hover"). Both places lay its
+entries out through `point_menu::show`
+([point_menu.rs](../../crates/sfm-explorer/src/point_menu.rs)), so the entries,
+their order and their greyed states are the same (G8); the 3D view passes the
+spot under the click and a row the point's centre.
 
 **A double-click on a point is `Edit on Bench` without the menu** -- the dot or
 its patch, since the pick gives the two one id. It is the same request the entry

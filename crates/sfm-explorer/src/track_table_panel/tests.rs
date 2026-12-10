@@ -1187,6 +1187,209 @@ fn a_double_click_on_a_row_asks_to_open_its_point() {
     assert_eq!(panel.take_point_open(), None, "a Ctrl double-click opened");
 }
 
+/// One frame of the panel with `events`, after which the hover no panel owned
+/// is forgotten, as the dock forgets it.
+fn frame_with(
+    ctx: &egui::Context,
+    panel: &mut TrackTablePanel,
+    state: &mut AppState,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let mut raw = input(1200.0);
+    raw.events = events;
+    let mut output = ctx.run_ui(raw, |ui| panel.show(ui, state));
+    output.textures_delta.clear();
+    state.forget_unowned_hover();
+    output
+}
+
+/// Press and release the secondary button at `at`, then a frame with the
+/// pointer still: egui lays a menu out unseen on the frame it opens, so its
+/// entries take a press from the next.
+fn right_click(
+    ctx: &egui::Context,
+    panel: &mut TrackTablePanel,
+    state: &mut AppState,
+    at: egui::Pos2,
+) {
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for events in [
+        vec![egui::Event::PointerMoved(at)],
+        vec![button(true)],
+        vec![button(false)],
+        Vec::new(),
+    ] {
+        frame_with(ctx, panel, state, events);
+    }
+}
+
+/// The fill a frame's output painted exactly over `rect`, if any.
+fn fill_over(output: &egui::FullOutput, rect: egui::Rect) -> Option<egui::Color32> {
+    fn find(shape: &egui::Shape, rect: egui::Rect) -> Option<egui::Color32> {
+        match shape {
+            egui::Shape::Rect(painted) if painted.rect == rect => Some(painted.fill),
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, rect)),
+            _ => None,
+        }
+    }
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| find(&clipped.shape, rect))
+}
+
+/// The labels of the point menu's entries the last frame laid out.
+fn offered(panel: &TrackTablePanel) -> Vec<&'static str> {
+    panel
+        .menu_entries()
+        .iter()
+        .map(|&(label, _)| label)
+        .collect()
+}
+
+/// A right-click on a row opens the point menu the 3D view opens on a point
+/// drawn as a dot, with the same entries, and selects nothing (G3): the
+/// selection, the hover and the Action Log stay as they were and no gesture
+/// is reported. While the menu is up its row is drawn with the hover fill,
+/// though no panel hovers it, and Escape closes the menu and the row goes
+/// back to its own fill. Choosing *Edit on Bench* reports that gesture on the
+/// row's point, which, applied as `app.rs` applies it, selects the point and
+/// puts its track on the bench.
+#[test]
+fn a_right_click_on_a_row_opens_the_point_menu_and_selects_nothing() {
+    use crate::bench::measurement::NEW_MEASUREMENT_HERE_LABEL;
+    use crate::save_patch::SAVE_PATCH_LABEL;
+    use crate::state::edits::PointGesture;
+    use crate::viewer_3d::{EDIT_ON_BENCH_LABEL, RETRIANGULATE_POINT_LABEL};
+
+    let (mut state, id) = state();
+    let selected = PointRef {
+        recon: id,
+        point: 4,
+    };
+    state.select_point(selected);
+    let (ctx, mut panel) = shown(&mut state);
+    let actions = state.action_log.len();
+    let &(point, rect) = panel.drawn().iter().find(|(p, _)| *p == 5).unwrap();
+    let reference = PointRef { recon: id, point };
+    let hover_fill = ctx.global_style().visuals.widgets.hovered.weak_bg_fill;
+
+    right_click(&ctx, &mut panel, &mut state, rect.center());
+    assert_eq!(
+        offered(&panel),
+        [
+            EDIT_ON_BENCH_LABEL,
+            RETRIANGULATE_POINT_LABEL,
+            NEW_MEASUREMENT_HERE_LABEL,
+            SAVE_PATCH_LABEL,
+        ]
+    );
+    assert_eq!(
+        state.selected_point,
+        Some(selected),
+        "the right-click selected"
+    );
+    assert_eq!(
+        state.action_log.len(),
+        actions,
+        "the right-click wrote a row"
+    );
+    assert_eq!(
+        panel.take_point_gesture(),
+        None,
+        "opening the menu asked for a gesture"
+    );
+    assert_eq!(panel.menu_point(), Some(reference));
+    // With the pointer gone no panel hovers the row, and the menu stays up:
+    // the fill is the menu target's.
+    let output = frame_with(&ctx, &mut panel, &mut state, vec![egui::Event::PointerGone]);
+    assert_eq!(state.hovered_point, None);
+    assert_eq!(
+        fill_over(&output, rect),
+        Some(hover_fill),
+        "the row is not marked"
+    );
+
+    let escape = egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame_with(&ctx, &mut panel, &mut state, vec![escape]);
+    let output = frame_with(&ctx, &mut panel, &mut state, vec![egui::Event::PointerGone]);
+    assert_eq!(panel.menu_point(), None, "Escape left the menu up");
+    assert!(offered(&panel).is_empty(), "Escape left the menu up");
+    assert_ne!(
+        fill_over(&output, rect),
+        Some(hover_fill),
+        "the closed menu marks the row"
+    );
+
+    right_click(&ctx, &mut panel, &mut state, rect.center());
+    let entry = panel
+        .menu_entries()
+        .iter()
+        .find(|&&(label, _)| label == EDIT_ON_BENCH_LABEL)
+        .map(|&(_, rect)| rect)
+        .expect("the menu offers Edit on Bench");
+    click(&ctx, &mut panel, &mut state, entry.center());
+    assert_eq!(
+        state.selected_point,
+        Some(selected),
+        "the entry selected in the panel"
+    );
+    let gesture = panel.take_point_gesture();
+    assert_eq!(gesture, Some(PointGesture::EditOnBench(reference)));
+    state.apply_point_gesture(gesture.unwrap(), crate::dock::Tab::TrackTable);
+    assert_eq!(state.selected_point, Some(reference));
+    assert_eq!(state.focused_origin(), Some(reference));
+    frame(&ctx, &mut panel, &mut state);
+    assert_eq!(
+        panel.menu_point(),
+        None,
+        "the chosen entry left the menu up"
+    );
+}
+
+/// The row's point menu reads the focused measurement item from the state, as
+/// the dock hands it to the 3D view: with one focused it offers *Set Endpoint A
+/// Here* and *Set Endpoint B Here* after *New Measurement from Here*, as the 3D
+/// view's menu does.
+#[test]
+fn a_focused_measurement_adds_the_set_endpoint_entries_to_the_row_menu() {
+    use crate::bench::measurement::{set_endpoint_here_label, NEW_MEASUREMENT_HERE_LABEL};
+    use crate::measurements::EndpointSide;
+    use crate::save_patch::SAVE_PATCH_LABEL;
+    use crate::viewer_3d::{EDIT_ON_BENCH_LABEL, RETRIANGULATE_POINT_LABEL};
+
+    let (mut state, id) = crate::measurements::fixture::referenced_state(Some("m"));
+    state.select_recon(id);
+    state
+        .put_measurement_on_bench(crate::measurements::MeasurementRef::distance(id, 0))
+        .unwrap();
+    let (ctx, mut panel) = shown(&mut state);
+    let &(_, rect) = panel.drawn().first().expect("a row is drawn");
+    right_click(&ctx, &mut panel, &mut state, rect.center());
+    assert_eq!(
+        offered(&panel),
+        [
+            EDIT_ON_BENCH_LABEL,
+            RETRIANGULATE_POINT_LABEL,
+            NEW_MEASUREMENT_HERE_LABEL,
+            set_endpoint_here_label(EndpointSide::A),
+            set_endpoint_here_label(EndpointSide::B),
+            SAVE_PATCH_LABEL,
+        ]
+    );
+}
+
 /// [`click`] with `modifiers` held, let go after it.
 fn ctrl_click(
     ctx: &egui::Context,
