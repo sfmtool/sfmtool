@@ -28,6 +28,7 @@ pub mod rigid_transform;
 pub mod rot_quaternion;
 pub mod rotation;
 pub mod rotation_init;
+pub mod rotation_only;
 pub mod se3_transform;
 pub(crate) mod simd;
 pub mod translation_averaging;
@@ -77,4 +78,10 @@ pub use resect_translation::{resect_translation, TranslationResection};
 pub use rigid_transform::RigidTransform;
 pub use rot_quaternion::RotQuaternion;
 pub use rotation_init::{rotation_init, RotationInit, RotationInitOptions};
+pub use rotation_only::{
+    average_rotations, fit_rotation_only, homography_rotation_edges, AveragedRotations,
+    EdgeCorrespondences, HomographyRotationEdges, HomographyRotationEdgesOptions, RotationEdge,
+    RotationOnlyError, RotationOnlyFit, MAX_AVERAGING_SWEEPS, MAX_ROTATION_IMAGES,
+    MAX_ROTATION_ONLY_CLUSTERS,
+};
 pub use se3_transform::Se3Transform;

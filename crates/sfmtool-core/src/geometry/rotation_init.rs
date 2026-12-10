@@ -9,20 +9,20 @@
 //! through conjugate homographies `H = K R K⁻¹`, independent of baseline;
 //! parallax-bearing (near-field) correspondences then supply the metric side —
 //! a seed baseline, structure, and translation growth — with rotations held.
-//! Four stages, in order: the rotation edge graph (`build_pair_tables`,
-//! `build_edges`), global rotations (`average_rotations`), the seed baseline
-//! and its structure (`seed_baseline`), and rotation-locked translation growth.
+//! Four stages, in order: the rotation edge graph and global rotations, which
+//! are the rotation-only start's
+//! [`homography_rotation_edges`](crate::geometry::rotation_only::homography_rotation_edges())
+//! and
+//! [`average_rotations`](crate::geometry::rotation_only::average_rotations())
+//! (`specs/core/geometry/rotation-only-start.md`), then the seed baseline and
+//! its structure (`seed_baseline`), and rotation-locked translation growth.
 //!
 //! Everything runs in the canonical camera frame (the camera looks along
-//! `−Z`); the conjugate-homography rotation is extracted in the optical pixel
-//! frame and conjugated by `S = diag(1, −1, −1)` at the boundary. The pair
-//! table pass and all selections are deterministic, and the RANSAC estimator
-//! derives its sampling from the input seed, so identical inputs and seed
-//! reproduce identical output.
+//! `−Z`). The pair table pass and all selections are deterministic, and the
+//! RANSAC estimator derives its sampling from the input seed, so identical
+//! inputs and seed reproduce identical output.
 //!
 //! See `specs/core/geometry/rotation-init.md` for the design.
-
-use std::collections::{HashMap, HashSet, VecDeque};
 
 use nalgebra::{Matrix3, Point3, Rotation3, UnitQuaternion, Vector3};
 
@@ -30,35 +30,17 @@ use crate::camera::CameraModel;
 use crate::geometry::bundle_adjust::{
     bundle_adjust, BaCameras, FreePointPolicy, DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
 };
-use crate::geometry::focal_vote::ortho_cost;
-use crate::geometry::homography_estimation::{estimate_homography, HomographyOptions};
 use crate::geometry::resect_translation::resect_translation;
-use crate::geometry::rotation::{polar_rotation, rotation_angle};
+use crate::geometry::rotation_only::{
+    average_rotations_by_image, homography_rotation_edges_and_clusters, HomographyRotationEdges,
+    HomographyRotationEdgesOptions, ImageClusters,
+};
 use crate::progress::Progress;
 use crate::reconstruction::triangulation::{triangulate_batch, Triangulation};
 use crate::CameraIntrinsics;
 
 // ── Tuning (see the spec) ────────────────────────────────────────────────────
 
-/// Candidate pairs need at least this many shared clusters.
-const MIN_SHARED_CLUSTERS: usize = 25;
-/// … and a mean feature displacement of at least this fraction of the image
-/// diagonal.
-const MIN_DISP_FRAC: f64 = 0.05;
-/// Rotation-edge candidates per image (largest mean displacement first).
-const MAX_EDGES_PER_IMAGE: usize = 3;
-/// Inlier gate (px, symmetric transfer) for the per-edge homography.
-const H_MAX_ERROR_PX: f64 = 3.0;
-/// A homography supported by fewer inliers than this is rejected.
-const MIN_H_INLIERS: usize = 12;
-/// Conjugate-rotation orthogonality residual ceiling at `f0` (a finite-plane
-/// homography never passes).
-const ORTHO_MAX_RESIDUAL: f64 = 0.12;
-/// Rotation-averaging convergence: stop when the largest single-image update
-/// falls below this (radians; 0.1°).
-const AVG_TOL_RAD: f64 = 0.1 * std::f64::consts::PI / 180.0;
-/// Rotation-averaging sweep budget.
-const MAX_AVG_SWEEPS: usize = 20;
 /// The seed sign needs at least this many in-front triangulations.
 const SEED_MIN_CHEIRALITY: usize = 10;
 /// An unposed image must observe at least this many triangulated points to
@@ -129,321 +111,6 @@ pub struct RotationInit {
     pub inlier_fractions: Vec<f64>,
 }
 
-/// One validated rotation edge: the canonical relative rotation
-/// (`x_b = r_ab · x_a`) and the pair's shared-cluster correspondences with
-/// their H-inlier partition (`far[k]` ⇒ far field).
-struct RotationEdge {
-    a: usize,
-    b: usize,
-    r_ab: Matrix3<f64>,
-    clusters: Vec<u32>,
-    x1: Vec<[f64; 2]>,
-    x2: Vec<[f64; 2]>,
-    far: Vec<bool>,
-}
-
-impl RotationEdge {
-    fn near_count(&self) -> usize {
-        self.far.iter().filter(|&&f| !f).count()
-    }
-}
-
-// ── Pair tables (the focal-vote pattern) ─────────────────────────────────────
-
-/// Per-image-pair accumulator: shared-cluster count and summed feature
-/// displacement.
-#[derive(Clone, Copy, Default)]
-struct PairAccum {
-    count: f64,
-    disp_sum: f64,
-}
-
-impl PairAccum {
-    fn mean_disp(&self) -> f64 {
-        if self.count > 0.0 {
-            self.disp_sum / self.count
-        } else {
-            0.0
-        }
-    }
-}
-
-/// Per-image observation list (cluster id, pixel position), sorted by cluster
-/// id.
-type ImageClusters = Vec<Vec<(u32, [f64; 2])>>;
-
-/// One pass over the cluster runs: per-image (cluster, position) lists (per
-/// image deduped, last observation wins) and the covisible-pair displacement
-/// table.
-fn build_pair_tables(
-    cluster_indexes: &[u32],
-    image_indexes: &[u32],
-    positions_xy: &[[f64; 2]],
-    n_img: usize,
-) -> (ImageClusters, HashMap<(u32, u32), PairAccum>) {
-    let n_obs = cluster_indexes.len();
-    let mut image_clusters: ImageClusters = vec![Vec::new(); n_img];
-    let mut pair_accum: HashMap<(u32, u32), PairAccum> = HashMap::new();
-
-    let mut run_start = 0usize;
-    while run_start < n_obs {
-        let cid = cluster_indexes[run_start];
-        let mut run_end = run_start + 1;
-        while run_end < n_obs && cluster_indexes[run_end] == cid {
-            run_end += 1;
-        }
-
-        let mut last_seen: HashMap<u32, [f64; 2]> = HashMap::new();
-        for r in run_start..run_end {
-            last_seen.insert(image_indexes[r], positions_xy[r]);
-        }
-        let mut members: Vec<(u32, [f64; 2])> = last_seen.into_iter().collect();
-        members.sort_by_key(|m| m.0);
-        for &(img, pos) in &members {
-            image_clusters[img as usize].push((cid, pos));
-        }
-
-        for a in 0..members.len() {
-            for b in (a + 1)..members.len() {
-                let (ia, pa) = members[a];
-                let (ib, pb) = members[b];
-                let d = (pa[0] - pb[0]).hypot(pa[1] - pb[1]);
-                let e = pair_accum.entry((ia, ib)).or_default();
-                e.count += 1.0;
-                e.disp_sum += d;
-            }
-        }
-
-        run_start = run_end;
-    }
-    (image_clusters, pair_accum)
-}
-
-/// Full-correspondence merge-join of two images over their shared clusters.
-/// Returns `(cluster ids, positions in a, positions in b)`.
-fn pair_correspondences(
-    image_clusters: &ImageClusters,
-    a: usize,
-    b: usize,
-) -> (Vec<u32>, Vec<[f64; 2]>, Vec<[f64; 2]>) {
-    let (la, lb) = (&image_clusters[a], &image_clusters[b]);
-    let mut cids = Vec::new();
-    let mut x1 = Vec::new();
-    let mut x2 = Vec::new();
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < la.len() && j < lb.len() {
-        match la[i].0.cmp(&lb[j].0) {
-            std::cmp::Ordering::Less => i += 1,
-            std::cmp::Ordering::Greater => j += 1,
-            std::cmp::Ordering::Equal => {
-                cids.push(la[i].0);
-                x1.push(la[i].1);
-                x2.push(lb[j].1);
-                i += 1;
-                j += 1;
-            }
-        }
-    }
-    (cids, x1, x2)
-}
-
-// ── Stage 1: rotation edge graph ─────────────────────────────────────────────
-
-/// Build the validated rotation edges: per image the top
-/// [`MAX_EDGES_PER_IMAGE`] covisible partners by mean displacement (gated on
-/// [`MIN_SHARED_CLUSTERS`] / [`MIN_DISP_FRAC`]), each candidate validated as a
-/// conjugate rotation at `f0`.
-fn build_edges(
-    image_clusters: &ImageClusters,
-    pair_accum: &HashMap<(u32, u32), PairAccum>,
-    diag: f64,
-    pp: [f64; 2],
-    f0: f64,
-    seed: u64,
-) -> Vec<RotationEdge> {
-    let n_img = image_clusters.len();
-    let mut partners: Vec<Vec<(f64, u32)>> = vec![Vec::new(); n_img];
-    for (&(a, b), acc) in pair_accum {
-        if (acc.count as usize) < MIN_SHARED_CLUSTERS {
-            continue;
-        }
-        let d = acc.mean_disp();
-        if d < MIN_DISP_FRAC * diag {
-            continue;
-        }
-        partners[a as usize].push((d, b));
-        partners[b as usize].push((d, a));
-    }
-
-    let h_opts = HomographyOptions {
-        max_error_px: H_MAX_ERROR_PX,
-        seed,
-        min_inliers: MIN_H_INLIERS,
-        ..Default::default()
-    };
-    // Optical ↔ canonical conjugation and the calibration at f0.
-    let s = Matrix3::from_diagonal(&Vector3::new(1.0, -1.0, -1.0));
-    let k = Matrix3::new(f0, 0.0, 0.0, 0.0, f0, 0.0, 0.0, 0.0, 1.0);
-    let kinv = Matrix3::new(1.0 / f0, 0.0, 0.0, 0.0, 1.0 / f0, 0.0, 0.0, 0.0, 1.0);
-
-    let mut edges: Vec<RotationEdge> = Vec::new();
-    let mut tried: HashSet<(usize, usize)> = HashSet::new();
-    for (i, plist) in partners.iter_mut().enumerate() {
-        // Deterministic despite the hash-map source: displacement descending,
-        // then partner index ascending.
-        plist.sort_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)));
-        for &(_d, j) in plist.iter().take(MAX_EDGES_PER_IMAGE) {
-            let (a, b) = (i.min(j as usize), i.max(j as usize));
-            if !tried.insert((a, b)) {
-                continue;
-            }
-            let (cids, x1, x2) = pair_correspondences(image_clusters, a, b);
-            // Centre on the principal point: H = K R K⁻¹ has K at the origin.
-            let x1c: Vec<[f64; 2]> = x1.iter().map(|p| [p[0] - pp[0], p[1] - pp[1]]).collect();
-            let x2c: Vec<[f64; 2]> = x2.iter().map(|p| [p[0] - pp[0], p[1] - pp[1]]).collect();
-            let Some(hest) = estimate_homography(&x1c, &x2c, &h_opts) else {
-                continue;
-            };
-            if ortho_cost(&hest.h_matrix, f0) >= ORTHO_MAX_RESIDUAL {
-                continue;
-            }
-            let m = kinv * hest.h_matrix * k;
-            let Some(r_opt) = polar_rotation(&m) else {
-                continue;
-            };
-            edges.push(RotationEdge {
-                a,
-                b,
-                r_ab: s * r_opt * s,
-                clusters: cids,
-                x1,
-                x2,
-                far: hest.inliers,
-            });
-        }
-    }
-    edges
-}
-
-// ── Stage 2: global rotations ────────────────────────────────────────────────
-
-/// Per-image neighbour lists `(neighbor, edge index)`, sorted for
-/// deterministic traversal.
-fn neighbor_lists(edges: &[RotationEdge], n_img: usize) -> Vec<Vec<(usize, usize)>> {
-    let mut nbrs: Vec<Vec<(usize, usize)>> = vec![Vec::new(); n_img];
-    for (idx, e) in edges.iter().enumerate() {
-        nbrs[e.a].push((e.b, idx));
-        nbrs[e.b].push((e.a, idx));
-    }
-    for l in nbrs.iter_mut() {
-        l.sort_unstable();
-    }
-    nbrs
-}
-
-/// Largest connected component of the edge graph (ties: the one containing
-/// the smallest image index), sorted ascending.
-fn largest_component(nbrs: &[Vec<(usize, usize)>]) -> Vec<usize> {
-    let n_img = nbrs.len();
-    let mut seen = vec![false; n_img];
-    let mut best: Vec<usize> = Vec::new();
-    for start in 0..n_img {
-        if seen[start] || nbrs[start].is_empty() {
-            continue;
-        }
-        let mut comp = vec![start];
-        seen[start] = true;
-        let mut queue = VecDeque::from([start]);
-        while let Some(x) = queue.pop_front() {
-            for &(y, _) in &nbrs[x] {
-                if !seen[y] {
-                    seen[y] = true;
-                    comp.push(y);
-                    queue.push_back(y);
-                }
-            }
-        }
-        if comp.len() > best.len() {
-            best = comp;
-        }
-    }
-    best.sort_unstable();
-    best
-}
-
-/// Spanning-tree propagation of the edge rotations from the highest-degree
-/// image of the component (BFS over sorted neighbour lists). Returns
-/// world-to-camera rotations in the root's gauge (`rot[root] = I`).
-fn propagate_tree(
-    edges: &[RotationEdge],
-    nbrs: &[Vec<(usize, usize)>],
-    comp: &[usize],
-) -> Vec<Option<Matrix3<f64>>> {
-    let mut root = comp[0];
-    for &i in comp {
-        if nbrs[i].len() > nbrs[root].len() {
-            root = i;
-        }
-    }
-    let mut rot: Vec<Option<Matrix3<f64>>> = vec![None; nbrs.len()];
-    rot[root] = Some(Matrix3::identity());
-    let mut queue = VecDeque::from([root]);
-    while let Some(cur) = queue.pop_front() {
-        let r_cur = rot[cur].unwrap();
-        for &(nbr, eidx) in &nbrs[cur] {
-            if rot[nbr].is_some() {
-                continue;
-            }
-            let e = &edges[eidx];
-            rot[nbr] = Some(if e.a == cur {
-                e.r_ab * r_cur
-            } else {
-                e.r_ab.transpose() * r_cur
-            });
-            queue.push_back(nbr);
-        }
-    }
-    rot
-}
-
-/// Iterative chordal-mean rotation averaging over the component: each image's
-/// rotation is re-estimated as the chordal mean of its neighbours' propagated
-/// estimates (`R_j ← polar(Σ over edges (i,j) of R_ij · R_i)`), sweeping
-/// (Gauss–Seidel, ascending image order) until the largest single-image
-/// update falls below [`AVG_TOL_RAD`] or [`MAX_AVG_SWEEPS`]. Averaging
-/// absorbs the drift a chain of edge rotations passes to a tree's leaves.
-/// Returns the number of sweeps run.
-fn average_rotations(
-    edges: &[RotationEdge],
-    nbrs: &[Vec<(usize, usize)>],
-    comp: &[usize],
-    rot: &mut [Option<Matrix3<f64>>],
-) -> usize {
-    for sweep in 0..MAX_AVG_SWEEPS {
-        let mut max_update = 0.0f64;
-        for &j in comp {
-            let mut sum = Matrix3::<f64>::zeros();
-            for &(_nbr, eidx) in &nbrs[j] {
-                let e = &edges[eidx];
-                sum += if e.b == j {
-                    e.r_ab * rot[e.a].unwrap()
-                } else {
-                    e.r_ab.transpose() * rot[e.b].unwrap()
-                };
-            }
-            if let Some(new_r) = polar_rotation(&sum) {
-                let old = rot[j].unwrap();
-                max_update = max_update.max(rotation_angle(&(new_r * old.transpose())));
-                rot[j] = Some(new_r);
-            }
-        }
-        if max_update < AVG_TOL_RAD {
-            return sweep + 1;
-        }
-    }
-    MAX_AVG_SWEEPS
-}
-
 // ── Stage 3: seed baseline and structure ─────────────────────────────────────
 
 /// Two-view triangulation of per-correspondence ray pairs for a candidate
@@ -481,39 +148,43 @@ fn triangulate_two_view(
 /// and the second camera's translation (unit scale).
 fn seed_baseline(
     cam: &CameraIntrinsics,
-    edges: &[RotationEdge],
+    edges: &HomographyRotationEdges,
     in_comp: &[bool],
     rot: &[Option<Matrix3<f64>>],
     points: &mut [[f64; 3]],
 ) -> Option<(usize, usize, Vector3<f64>)> {
     let mut best: Option<(usize, usize)> = None; // (near count, edge index)
-    for (idx, e) in edges.iter().enumerate() {
-        if !in_comp[e.a] || !in_comp[e.b] {
+    for (idx, (e, c)) in edges.edges.iter().zip(&edges.correspondences).enumerate() {
+        if !in_comp[e.image_a as usize] || !in_comp[e.image_b as usize] {
             continue;
         }
-        let nc = e.near_count();
+        let nc = c.far_field.iter().filter(|&&f| !f).count();
         if best.is_none_or(|(bc, _)| nc > bc) {
             best = Some((nc, idx));
         }
     }
     let (_, eidx) = best?;
-    let e = &edges[eidx];
-    let (rw_a, rw_b) = (rot[e.a]?, rot[e.b]?);
+    let (a, b) = (
+        edges.edges[eidx].image_a as usize,
+        edges.edges[eidx].image_b as usize,
+    );
+    let c = &edges.correspondences[eidx];
+    let (rw_a, rw_b) = (rot[a]?, rot[b]?);
     let r_rel = rw_b * rw_a.transpose();
 
     // Near-field unit rays and cluster ids.
     let mut r1 = Vec::new();
     let mut r2 = Vec::new();
     let mut cids = Vec::new();
-    for k in 0..e.clusters.len() {
-        if e.far[k] {
+    for k in 0..c.cluster_indexes.len() {
+        if c.far_field[k] {
             continue;
         }
-        let d1 = cam.pixel_to_ray(e.x1[k][0], e.x1[k][1]);
-        let d2 = cam.pixel_to_ray(e.x2[k][0], e.x2[k][1]);
+        let d1 = cam.pixel_to_ray(c.positions_a[k][0], c.positions_a[k][1]);
+        let d2 = cam.pixel_to_ray(c.positions_b[k][0], c.positions_b[k][1]);
         r1.push(Vector3::new(d1[0], d1[1], d1[2]).normalize());
         r2.push(Vector3::new(d2[0], d2[1], d2[2]).normalize());
-        cids.push(e.clusters[k]);
+        cids.push(c.cluster_indexes[k]);
     }
     if r1.len() < SEED_MIN_CHEIRALITY {
         return None;
@@ -569,7 +240,7 @@ fn seed_baseline(
             points[cids[k] as usize] = [xw.x, xw.y, xw.z];
         }
     }
-    Some((e.a, e.b, t))
+    Some((a, b, t))
 }
 
 // ── Stage 4: translation growth ──────────────────────────────────────────────
@@ -645,7 +316,10 @@ fn retriangulate_posed(
 /// with no error.
 ///
 /// Returns `None` when the arrays are empty or their lengths differ, `f0` is
-/// not finite and positive, `options.max_images < 2`, no rotation edge
+/// not finite and positive, `options.max_images < 2`, the edge builder
+/// refuses the observations (`cluster_indexes` decreases, a position is not
+/// finite, or an image index is at or above
+/// [`MAX_ROTATION_IMAGES`](crate::geometry::rotation_only::MAX_ROTATION_IMAGES)), no rotation edge
 /// validates, the largest connected component has fewer than
 /// `options.min_images` (or 2) images, or the seed baseline fails: fewer than
 /// 10 near-field rows, no usable translation direction, or fewer than 10
@@ -671,27 +345,34 @@ pub fn rotation_init(
     if !(f0.is_finite() && f0 > 0.0) || max_images < 2 {
         return None;
     }
-    let n_img = *image_indexes.iter().max().unwrap() as usize + 1;
-    let n_pts = *cluster_indexes.iter().max().unwrap() as usize + 1;
+    let n_pts = *cluster_indexes.iter().max()? as usize + 1;
     let pp = [width as f64 / 2.0, height as f64 / 2.0];
-    let diag = (width as f64).hypot(height as f64);
 
-    // Stage 1: rotation edge graph.
-    let (image_clusters, pair_accum) =
-        build_pair_tables(cluster_indexes, image_indexes, positions_xy, n_img);
-    let edges = build_edges(&image_clusters, &pair_accum, diag, pp, f0, seed);
-    if edges.is_empty() {
+    // Stage 1: rotation edge graph. The builder refuses what this function
+    // reports as `None`: unsorted clusters, non-finite positions, an image
+    // index past its table limit.
+    let (edges, image_clusters): (HomographyRotationEdges, ImageClusters) =
+        homography_rotation_edges_and_clusters(
+            cluster_indexes,
+            image_indexes,
+            positions_xy,
+            width,
+            height,
+            f0,
+            &HomographyRotationEdgesOptions { seed },
+            &Progress::none(),
+        )
+        .ok()?;
+    if edges.edges.is_empty() {
         return None;
     }
+    let n_img = image_clusters.len();
 
     // Stage 2: global rotations over the largest connected component.
-    let nbrs = neighbor_lists(&edges, n_img);
-    let comp = largest_component(&nbrs);
+    let (comp, rot, _root, _sweeps) = average_rotations_by_image(&edges.edges, n_img);
     if comp.len() < min_images.max(2) {
         return None;
     }
-    let mut rot = propagate_tree(&edges, &nbrs, &comp);
-    average_rotations(&edges, &nbrs, &comp, &mut rot);
 
     // Stage 3: seed baseline and structure.
     let cam = CameraIntrinsics {
@@ -787,13 +468,13 @@ pub fn rotation_init(
     // at zero inverse depth, which carries no translation column; the storage
     // decision at the end of the adjustment then stores each by its rays.
     let mut far_mask = vec![false; n_pts];
-    for e in &edges {
-        if !in_comp[e.a] || !in_comp[e.b] {
+    for (e, c) in edges.edges.iter().zip(&edges.correspondences) {
+        if !in_comp[e.image_a as usize] || !in_comp[e.image_b as usize] {
             continue;
         }
-        for k in 0..e.clusters.len() {
-            if e.far[k] {
-                far_mask[e.clusters[k] as usize] = true;
+        for k in 0..c.cluster_indexes.len() {
+            if c.far_field[k] {
+                far_mask[c.cluster_indexes[k] as usize] = true;
             }
         }
     }

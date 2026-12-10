@@ -44,6 +44,9 @@ _EXPECTED_FUNCTIONS = (
     "repair_poses",
     "estimate_essential_rays",
     "fit_ray_rotation",
+    "homography_rotation_edges",
+    "average_rotations",
+    "fit_rotation_only",
 )
 
 
