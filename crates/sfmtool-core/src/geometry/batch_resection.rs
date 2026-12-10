@@ -4,7 +4,7 @@
 //! Batch pose-only registration against fixed structure.
 //!
 //! [`resect_images_batch`] is the standalone registration primitive of
-//! `specs/core/geometry/reconstruction-growth.md`: each requested image is resected
+//! `specs/core/geometry/batch-resection.md`: each requested image is resected
 //! independently against the supplied points (no adjustment, no cross-image
 //! coupling), parallelized across images. The per-image estimate-then-refine
 //! ladder is shared with the growth kernel
@@ -19,9 +19,9 @@ use crate::geometry::reconstruction_growth::{
 use crate::geometry::resect_pose::ResectPoseOptions;
 use crate::CameraIntrinsics;
 
-/// Batch-registration P3P consensus floor.
+/// Batch-resection P3P consensus floor.
 const P3P_MIN_CONSENSUS_BATCH: usize = 8;
-/// Covisible-neighbour inits tried by the batch-registration fallback.
+/// Covisible-neighbour inits tried by the batch-resection fallback.
 const BATCH_FALLBACK_INITS: usize = 2;
 
 /// The most images [`resect_images_batch`], `verify_poses` and `repair_poses`
@@ -94,7 +94,7 @@ pub struct BatchResection {
 
 /// Pose-only resection of many images against fixed structure, each image
 /// independent (no adjustment, no cross-image coupling), parallelized across
-/// images. See `specs/core/geometry/reconstruction-growth.md`.
+/// images. See `specs/core/geometry/batch-resection.md`.
 ///
 /// For each image of `image_list`: gather its observations of clusters with a
 /// finite `points` row; below `min_obs` skip. Estimate by RANSAC P3P polished

@@ -3,7 +3,7 @@
 
 //! Binding for the adjustment step at several focal lengths
 //! (``sfmtool._sfmtool.geometry.bundle_adjust_point_subset_at_focals``; see
-//! ``specs/core/geometry/reconstruction-growth.md`` § "The adjustment step at
+//! ``specs/core/geometry/point-subset-adjustment.md`` § "The adjustment step at
 //! several focals").
 
 use nalgebra::{Quaternion, UnitQuaternion, Vector3};
@@ -27,7 +27,7 @@ use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::point_subset::order_and_options;
 
 /// Run the adjustment step from the same poses at each of several focal
-/// lengths (see ``specs/core/geometry/reconstruction-growth.md`` § "The
+/// lengths (see ``specs/core/geometry/point-subset-adjustment.md`` § "The
 /// adjustment step at several focals").
 ///
 /// ``quaternions_wxyz`` and ``translations`` are poses solved under

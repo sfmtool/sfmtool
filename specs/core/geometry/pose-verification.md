@@ -24,7 +24,7 @@ whose queries and compact array serialization hang off the
 `ClusterCovisibility` pyclass
 ([cluster-covisibility.md](../features/cluster-covisibility.md)). The
 kernels build on homography estimation ([focal-vote.md](focal-vote.md)),
-batch registration ([reconstruction-growth.md](reconstruction-growth.md)),
+batch resection ([batch-resection.md](batch-resection.md)),
 and absolute-pose refinement ([absolute-pose.md](absolute-pose.md)).
 
 ```rust
@@ -63,13 +63,13 @@ images are independent in both screens and run in parallel.
 
 Both kernels check their input before computing anything and return a
 `PoseVerificationError` for what they refuse. The observations, the
-points, the camera and the poses are the input of batch registration, so
+points, the camera and the poses are the input of batch resection, so
 one function checks them for all three
 (`check_resection_inputs` in
 [batch_resection.rs](../../../crates/sfmtool-core/src/geometry/batch_resection.rs)),
 and what it refuses is `PoseVerificationError::Input`, holding the
 `BatchResectionError` that
-[reconstruction-growth.md](reconstruction-growth.md#batch-registration)
+[batch-resection.md](batch-resection.md#batch-resection)
 lists: arrays of different lengths, a cluster index that decreases or has
 no `points` row, an image index of `MAX_RESECTION_IMAGES` (2²³) or more, an
 image `posed_indexes` names twice, a pose that is not finite or whose
@@ -172,7 +172,7 @@ neighborhood.
 ## Screen A: self-resection
 
 Re-resect every registered camera's own observations against the shared
-structure with the batch registration primitive
+structure with the batch resection primitive
 (`resect_images_batch`). A camera whose pose cannot be re-derived from
 its own 2D–3D support is flagged: fewer than `resect_min_obs`
 observations of valid points, or a re-resection whose all-observation
@@ -269,7 +269,7 @@ same file.
 | `min_obs` (`RepairOptions`) | `12` | Skip repairing a flagged camera observing fewer valid points |
 | `inlier_floor` | `0.10` | Absolute inlier-fraction floor an accepted repair must reach |
 | `inlier_margin` | `0.05` | Improvement over the pre-repair inlier fraction an accepted repair must reach |
-| `INLIER_PX` | `3.0` | Repair: final-inlier pixel bound of the pose-only refinement and of the before/after inlier fractions its acceptance compares (the same value as the growth kernel's; the screens do not read it — Screen A scores at batch registration's own 3 px and Screen B's homography uses `HomographyOptions`' default 3 px) |
+| `INLIER_PX` | `3.0` | Repair: final-inlier pixel bound of the pose-only refinement and of the before/after inlier fractions its acceptance compares (the same value as the growth kernel's; the screens do not read it — Screen A scores at batch resection's own 3 px and Screen B's homography uses `HomographyOptions`' default 3 px) |
 | `REFINE_TRIM_ROUNDS` | `5` | Trim rounds in the repair's pose-only refinement |
 | `REFINE_KEEP_FRACTION` | `0.6` | Observations retained per trim round |
 | `REPAIR_INIT_NEIGHBORS` | `2` | Registered neighbours a repair blends its initial pose from |

@@ -1054,7 +1054,7 @@ fn empty_inputs_return_empty_growth() {
 
 // ── resect_images_batch ──────────────────────────────────────────────────────
 
-/// Ground-truth structure and seed poses for the batch registration tests.
+/// Ground-truth structure and seed poses for the batch resection tests.
 type BatchFixture = (Vec<[f64; 3]>, Vec<[f64; 4]>, Vec<[f64; 3]>, Vec<u32>);
 
 fn batch_fixture(scene: &Scene) -> BatchFixture {

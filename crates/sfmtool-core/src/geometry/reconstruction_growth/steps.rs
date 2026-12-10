@@ -7,7 +7,7 @@
 //! image's 2D-3D correspondences ([`gather_image_correspondences`]), score a
 //! pose against correspondences ([`pose_inlier_fraction`]), and triangulate
 //! the points that have no row yet ([`triangulate_unplaced_points`]). See
-//! `specs/core/geometry/reconstruction-growth.md` § "Steps".
+//! `specs/core/geometry/growth-steps.md`.
 //!
 //! The observations are parallel arrays, one entry per observation: the point
 //! observed (`point_indexes`), the image observing it (`image_indexes`) and

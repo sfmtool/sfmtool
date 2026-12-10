@@ -10,7 +10,7 @@ the mean pixel distance between matched features of two covisible images.
 Thinning keeps a spread-out subset by dropping images that share too many
 clusters with one already kept. Reach gives the fraction of all images that a
 subset shares enough clusters with. Reconstruction growth
-([reconstruction-growth.md](../geometry/reconstruction-growth.md)) calls
+([grow-reconstruction.md](../geometry/grow-reconstruction.md)) calls
 `thin_to` to pick the cameras of its periodic anchor bundle adjustment and of
 its finishing bundle adjustment. Every result is deterministic for a given
 `seed`.

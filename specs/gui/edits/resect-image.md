@@ -15,7 +15,7 @@ Related specs: [../scene-graph.md](../scene-graph.md) (nodes, context
 menus, `Align to…` as the template for a per-node action),
 [../index-files.md](../index-files.md) (the cluster-patches file and its
 none / current / stale state),
-[../../core/geometry/reconstruction-growth.md](../../core/geometry/reconstruction-growth.md)
+[../../core/geometry/batch-resection.md](../../core/geometry/batch-resection.md)
 (`resect_images_batch`, the registration primitive whose consensus floor,
 refinement schedule and 3 px bound the finite path shares),
 [../document-model.md](../document-model.md) and
@@ -186,7 +186,7 @@ of the others.
     are sampled with the clusters rather than set aside. No pair is filtered
     for being a track.
   - **Refinement.** A best hypothesis with fewer than 8 inliers (the
-    batch-registration primitive's P3P consensus floor) refuses the estimate.
+    batch-resection primitive's P3P consensus floor) refuses the estimate.
     Otherwise its inliers are refit by trimmed Levenberg-Marquardt, five
     rounds each keeping the best-fitting 60% of them, and the result is refit
     once more on every pair within 3 px when at least six are. A bearing's

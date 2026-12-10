@@ -377,7 +377,7 @@ use `read_matches` + numpy + `from_arrays`.
   `seed_shared` against a direct count of the clusters whose accepted
   members reach both seed-pair images.
 - Consumers in the tree: reconstruction growth
-  ([reconstruction-growth.md](../geometry/reconstruction-growth.md)) ranks
+  ([grow-reconstruction.md](../geometry/grow-reconstruction.md)) ranks
   posed neighbours with `rank_by_covisibility` and picks anchor and finishing
   bundle-adjustment cameras with `thin_to`; batch resection
   (`resect_images_batch`) orders its fallback pose seeds with

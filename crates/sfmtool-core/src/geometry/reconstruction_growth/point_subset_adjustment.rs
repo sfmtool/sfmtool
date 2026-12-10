@@ -5,7 +5,7 @@
 //! choose a bundle adjustment's observations as a point subset, adjust the
 //! poses, the points and the released camera parameters over them, and count
 //! the adjusted observations that end as inliers. See
-//! `specs/core/geometry/reconstruction-growth.md` § "The adjustment step".
+//! `specs/core/geometry/point-subset-adjustment.md`.
 //!
 //! The observations, points and poses are in the form the other growth steps
 //! read (the [module](super::steps) beside this one states it): parallel

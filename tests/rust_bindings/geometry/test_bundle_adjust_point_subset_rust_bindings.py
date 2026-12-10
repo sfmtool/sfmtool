@@ -3,7 +3,7 @@
 
 """The adjustment step of a growth loop
 (``sfmtool.geometry.bundle_adjust_point_subset``; see
-``specs/core/geometry/reconstruction-growth.md`` § "The adjustment step").
+``specs/core/geometry/point-subset-adjustment.md``).
 
 The binding is compared, bit for bit, with the three calls it replaces in a
 solver written in Python: the point subset of the placed observations

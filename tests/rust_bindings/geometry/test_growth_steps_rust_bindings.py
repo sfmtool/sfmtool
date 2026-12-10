@@ -5,7 +5,7 @@
 (``sfmtool.geometry.count_observations_of_finite_points``,
 ``gather_image_correspondences``, ``pose_inlier_fraction`` and
 ``triangulate_unplaced_points``; see
-``specs/core/geometry/reconstruction-growth.md`` § "Steps").
+``specs/core/geometry/growth-steps.md``).
 
 Each step is compared, bit for bit, with the NumPy lines it replaces in a
 growth loop written in Python, on the observations, poses and points of a

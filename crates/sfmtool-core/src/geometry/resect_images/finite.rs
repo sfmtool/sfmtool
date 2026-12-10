@@ -19,7 +19,7 @@
 //! outliers is never proposed, however many clusters agree with it.
 //!
 //! The winning hypothesis is refined by trimmed least squares on its inliers
-//! (the rounds and the kept fraction of the batch-registration primitive's
+//! (the rounds and the kept fraction of the batch-resection primitive's
 //! refinement), then refit once on every pair within the inlier bound.
 
 use nalgebra::{Matrix6, Point3, UnitQuaternion, Vector3, Vector6};
@@ -33,7 +33,7 @@ use crate::numeric::{quantile, splitmix64};
 use super::{Pose, INLIER_PX};
 
 /// Fewest inliers a hypothesis needs before it is refined, the
-/// batch-registration primitive's own P3P consensus floor.
+/// batch-resection primitive's own P3P consensus floor.
 pub(super) const MIN_CONSENSUS: usize = 8;
 /// Largest number of minimal samples drawn. A pool small enough to have at most
 /// this many triples is enumerated whole instead.

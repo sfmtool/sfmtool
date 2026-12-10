@@ -6,7 +6,7 @@
 //! camera, and for each of several cameras that differ from it in focal
 //! length, scale the translations to that focal, triangulate every point
 //! again, and run the adjustment step ([`bundle_adjust_point_subset`]) from
-//! there. See `specs/core/geometry/reconstruction-growth.md` § "The
+//! there. See `specs/core/geometry/point-subset-adjustment.md` § "The
 //! adjustment step at several focals".
 //!
 //! The observations and poses are in the form the growth steps read (the
