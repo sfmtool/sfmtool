@@ -814,7 +814,8 @@ number given to each phase entered, which no later run reuses. Where no stage
 that counted is still open, `counts` is empty, so a closed stage's count does
 not stand beside a later stage that has not counted: Find Nearby Tracks counts
 its images in its `guided` phase and then runs `depth layers` without a count,
-and its title line once read `image 84/84` through the depth layers. The newest
+and its title line shows no count through the depth layers rather than the
+`image 84/84` that would read as theirs. The newest
 count of any stage is what `count` returns and what the wire's `progress`
 carries. Nothing in the kernels changes
 for this: each loop already reports its own count through the `Progress` it was
