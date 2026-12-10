@@ -770,25 +770,23 @@ pub(crate) struct AppState {
     /// none.
     pub(crate) cluster_patches: HashMap<ReconId, Option<crate::cluster_patches::ClusterPatches>>,
 
-    /// The reconstructions' photographs, decoded to RGB and pyramided at the
-    /// decode ([`PhotographCache`]), keyed by the path each is read from.
-    /// Shared by Image Detail (builds its GPU texture from level 0), Track View
-    /// (CPU-samples it to render per-observation patch tiles) and every
-    /// background step that reads pixels ([`crate::state::edits::ViewSources`]).
-    ///
-    /// Behind an [`Arc`] because the workers use it too: a job captures a clone,
-    /// decodes what is missing into it in parallel, and leaves what it decoded
-    /// for the next job and the panels. A consumer reads a photograph's pixels
-    /// through the tiled photograph the cache answers, or through the cache's
-    /// layout and tile requests, rather than holding a copy of its own.
+    /// The reconstructions' photographs as tiles under a byte budget
+    /// ([`PhotographCache`]), keyed by the path each is read from. Every
+    /// reader of a photograph's pixels in the viewer but the display
+    /// thumbnails of in-core photographs goes through it: the panels through
+    /// [`Self::photograph_requests`], which decode nothing on the GUI thread,
+    /// and the background jobs through a clone of the [`Arc`] they carry (a
+    /// step's is in its [`crate::state::edits::ViewSources`]), which they
+    /// decode into, leaving what they decoded for the next job and the panels
+    /// (`specs/core/camera/photograph-cache.md` § "In the viewer").
     ///
     /// Keyed by path rather than by [`ImageRef`], so an edit that renumbers a
     /// node's images leaves its photographs where they are, and two nodes over
     /// one workspace share them. Closing a node or the whole scene does **not**
-    /// clear it: reopening the same file then reuses the pixels, and the byte
-    /// budget the cache was made with ([`PhotographCacheOptions::default`],
-    /// whose budget is [`default_budget_bytes`]) bounds the memory, dropping
-    /// the least recently used photographs first.
+    /// clear it: reopening the same file then reuses the tiles still kept, and
+    /// the budget the cache was made with ([`PhotographCacheOptions::default`],
+    /// whose budget is [`default_budget_bytes`]) bounds the memory (§ "Budget
+    /// and eviction" of that spec).
     ///
     /// [`default_budget_bytes`]: sfmtool_core::camera::photograph_cache::default_budget_bytes
     pub(crate) photographs: Arc<PhotographCache>,

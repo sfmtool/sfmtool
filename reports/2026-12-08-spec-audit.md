@@ -187,6 +187,7 @@ Every 2026-11-14 check-6 status line was re-checked against the specs and the fo
 **Shape / prose:** Failure 5 at 121–123 and 136–138 ("The old arrangement wrote each key …", "Before the registry, the two directions were independent 100+ line matches …") → "The last row is the reason the registry exists: two hand-written matches can disagree about a key, and a camera would then write but not read back, with no build or test failure." Failure 7 at 127, "The registry is not a convention; each of these is a build failure" → "Each of these mistakes fails the build."
 **Checked:** Defaults 0. Non-goals/deferrals 1 (0 stale). Model rows 15, Python table entries 12, generated items 6, testing bullets 5.
 **Recommendation:** update code — STANDARDS § "Logic lives in Rust, not in Python wrappers": expose the registry's ordered `parameter_names` through the binding and derive the Python table from it; cut the `registry.rs` module doc. Update spec for the section reference and the three omissions.
+> _Status (2026-12-09): **Partially done** — the `registry.rs` module doc is cut to the contract (one table, both conversions generated from it, field identifiers as keys, the two `custom` models by name) and links this spec and `sfmr-file-format.md` § "4. Cameras" in place of "§3", so its stale "the one `custom` model" is gone, branch `fix-1208-16-wrong-doc-comments`; the Python parameter-name table, the spec's "§3" reference and its three omissions are open._
 **Unclear / incorrect / suspicious:** Line 36–37 says "the parameter names are COLMAP's"; COLMAP's are the short ones (`f`, `cx`, `k1`). Tests import the private `_CAMERA_PARAM_NAMES` from outside `src/sfmtool/` (AGENTS.md, leading-underscore rule).
 
 ### specs/cli/other/version-command.md
@@ -201,6 +202,7 @@ Every 2026-11-14 check-6 status line was re-checked against the specs and the fo
 **Shape / prose:** no findings. A departure that works: one literal output block, then one table row per output line (label, JSON key, meaning, source). A candidate shape in `specs/TEMPLATE.md` for commands whose product is a report.
 **Checked:** Defaults 7 (0 wrong). Non-goals/deferrals 0. Output lines 14, JSON keys 13 (0 wrong).
 **Recommendation:** update spec — three small additions; correct two code comments.
+> _Status (2026-12-09): **Partially done** — the two `crates/sfmtool-py/src/lib.rs` comments (crate doc and the `_build_git_describe` registration) now name `sfmtool/_version.py`, branch `fix-1208-16-wrong-doc-comments`; the three spec additions and the `build.rs` and `machine.rs` copies are open._
 **Unclear / incorrect / suspicious:** none.
 
 ### specs/core/camera/mipmaps.md
@@ -503,6 +505,7 @@ Every 2026-11-14 check-6 status line was re-checked against the specs and the fo
 **Shape / prose:** Failure 4: Testing (1335–1674, 340 lines) lists every test case in prose; one sentence per test file on what it proves would serve the reader. A departure that works: "Why it exists", before the Rust API, gives the measured case that shaped the design; worth offering in `specs/TEMPLATE.md` for caches, pools and budgets.
 **Checked:** Defaults 17 (0 wrong). Non-goals/deferrals 5 (0 stale).
 **Recommendation:** update spec for the reader list and the two figures; fix the three doc comments; discuss the five public methods only tests call.
+> _Status (2026-12-09): **Partially done** — the three doc comments are fixed: `insert` says `get` answers with the inserted tiles until every one is evicted and that a read of a tile evicted before then decodes the file, as the spec does, and links the spec; `coarsest_level` links `photograph_thumbnail_row`, its caller; `AppState::photographs` is cut to what the cache holds, who reads through it, its keying and its lifetime, with a link to § "In the viewer" in place of the earlier design's level-0 texture, CPU sampling and whole-photograph eviction, branch `fix-1208-16-wrong-doc-comments`; the reader list, the two figures, the long struct, `get` and `get_many` docs and the five test-only methods are open._
 **Unclear / incorrect / suspicious:** `read_layout` (`photograph_cache/pixels.rs:63`) takes no `Progress` and, when the mipmap is not current, reads the whole original with `std::fs::read`; not timed on a large file.
 ### specs/formats/matches-file-format.md
 **Summary:** The `.matches` archive: the images section, the pairwise or cluster backbone, the optional `cluster_patches/` and `two_view_geometries/`, hashes, constraints and versions. All 31 entry names and dtypes, the legends, the hash order and the stated constraints match the crate. The byte order of the hash columns is stated wrongly, four validity rules and a stray-entry rule are missing, and the format proper names this library in several places.

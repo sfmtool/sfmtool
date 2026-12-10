@@ -1,51 +1,18 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The camera model registry: every model declared once, both
-//! [`SfmrCamera`] conversions derived from that declaration.
+//! The camera model registry: every model declared once, in the
+//! `camera_models!` table below, and both conversions between the wire type
+//! [`SfmrCamera`] and the computation type [`CameraModel`] generated from it.
 //!
-//! # Why there are two camera types
-//!
-//! [`SfmrCamera`] is the **wire type** — a `model: String` plus a
-//! `BTreeMap<String, f64>`, which is literally the shape of the
-//! `cameras/metadata.json.zst` payload, with COLMAP's parameter names. It
-//! lives in `sfmtool-sfmr-format`, which does not depend on this crate, so
-//! `sfmtool-colmap` and `sfmtool-camrig-format` can move cameras across the disk
-//! boundary without acquiring the geometry layer.
-//!
-//! [`CameraModel`] is the **computation type** — a closed enum, so every
-//! projection, Jacobian and distortion path is exhaustively matched by the
-//! compiler.
-//!
-//! Neither absorbs the other. Pushing the enum down into `sfmtool-sfmr-format` would
-//! invert the workspace layering; computing over the map would trade
-//! compile-time exhaustiveness for runtime lookups. And the map can carry a
-//! model this build does not know, which is exactly why
-//! `TryFrom<&SfmrCamera>` is fallible while `From<&CameraIntrinsics>` is not.
-//!
-//! # The naming invariant
-//!
-//! For every fixed-arity model, **the struct field name is byte-identical to
-//! the serialized parameter name**: `CameraModel::Pinhole { focal_length_x }`
-//! serializes as `"focal_length_x"` and nothing else. That invariant holds
-//! across all 13 fixed-arity variants in both directions, which is what lets
-//! the `camera_models!` macro below recover every key from the field
-//! identifier with `stringify!` instead of respelling it.
-//!
-//! For a fixed-arity model the serialized key is therefore never written as a
-//! string at all: the name appears twice as an *identifier* — the field
-//! declaration in [`CameraModel`] and the registry entry below — and the
-//! compiler checks the two against each other, so they cannot drift. Before
-//! this registry each key was a string literal in two independent 100+ line
-//! matches that nothing compared, and a one-sided edit produced a camera that
-//! wrote but would not read back, with nothing watching.
-//!
-//! The string literals that remain belong to the one `custom` model, whose
-//! hand-written arms are exempt by design.
-//!
-//! See `specs/core/camera/camera-model-registry.md`; the authoritative
-//! human-readable model/parameter table is `specs/formats/sfmr-file-format.md`
-//! §3.
+//! For a fixed-arity model each serialized parameter name is the
+//! `CameraModel` field's identifier, so the compiler checks the table against
+//! the enum; the models in the `custom` block (`SFMTOOL_FISHEYE` and
+//! `SFMTOOL_PINHOLE`) have hand-written conversions. Why the two types are
+//! kept apart and what the compiler enforces are in
+//! `specs/core/camera/camera-model-registry.md`; the models and their
+//! parameter names are listed in `specs/formats/sfmr-file-format.md`
+//! § "4. Cameras".
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;

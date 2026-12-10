@@ -24,7 +24,7 @@
 //! `run_explorer` (the viewer, which `sfm explorer`
 //! calls from `sfmtool/_commands/explorer.py`), `_build_git_describe`
 //! (the commit the extension was built from, which `sfm version` reads in
-//! `sfmtool/cli.py`) and `_machine_facts` (the SIMD level, CPU, thread pool,
+//! `sfmtool/_version.py`) and `_machine_facts` (the SIMD level, CPU, thread pool,
 //! memory and GPU adapter, which `sfm version` reads in
 //! `sfmtool/_machine_report.py`). The first two are re-exported by
 //! `sfmtool/__init__.py`; `run_explorer`, `_build_git_describe` and
@@ -332,7 +332,7 @@ fn _sfmtool(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Build introspection
     m.add_function(wrap_pyfunction!(build_profile, m)?)?;
     // Internal (`_build_git_describe`): `sfm version` reads it in
-    // `sfmtool/cli.py`. Not re-exported by `sfmtool/__init__.py`.
+    // `sfmtool/_version.py`. Not re-exported by `sfmtool/__init__.py`.
     m.add_function(wrap_pyfunction!(build_git_describe, m)?)?;
     // Internal (`_machine_facts`): `sfm version` reads it in
     // `sfmtool/_machine_report.py`. Not re-exported by `sfmtool/__init__.py`.

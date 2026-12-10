@@ -516,7 +516,7 @@ impl PhotographCache {
     /// Level `K` of an out-of-core photograph whole, read from its coarsest
     /// mip level file and decoding nothing else: what a display thumbnail of
     /// such a photograph is made from
-    /// ([`display_thumbnail_row`](crate::reconstruction::thumbnail::display_thumbnail_row)).
+    /// ([`photograph_thumbnail_row`](crate::reconstruction::thumbnail::photograph_thumbnail_row)).
     ///
     /// `Ok(None)`, reading no more than the workspace file and the header,
     /// for a photograph the caller reads otherwise: one in a workspace whose
