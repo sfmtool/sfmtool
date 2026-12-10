@@ -221,6 +221,7 @@ rule stays one code path (G8):
   § "Tree rows" describes it.
 - [point_menu.rs](../../crates/sfm-explorer/src/point_menu.rs):
   `point_menu::show`, the one point menu (G8), which a point in the 3D view
-  and a Track Table row open;
+  and a Track Table row open, the row's without the entries that act at the
+  pixel right-clicked, which do not fit a row (G3);
   [viewport-navigation.md](viewport-navigation.md) § "The point context menu"
   describes it.

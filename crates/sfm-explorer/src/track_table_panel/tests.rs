@@ -1252,8 +1252,8 @@ fn offered(panel: &TrackTablePanel) -> Vec<&'static str> {
         .collect()
 }
 
-/// A right-click on a row opens the point menu the 3D view opens on a point
-/// drawn as a dot, with the same entries, and selects nothing (G3): the
+/// A right-click on a row opens the point menu the 3D view opens on a point,
+/// without the entries that act at a pixel, and selects nothing (G3): the
 /// selection, the hover and the Action Log stay as they were and no gesture
 /// is reported. While the menu is up its row is drawn with the hover fill,
 /// though no panel hovers it, and Escape closes the menu and the row goes
@@ -1262,7 +1262,6 @@ fn offered(panel: &TrackTablePanel) -> Vec<&'static str> {
 /// puts its track on the bench.
 #[test]
 fn a_right_click_on_a_row_opens_the_point_menu_and_selects_nothing() {
-    use crate::bench::measurement::NEW_MEASUREMENT_HERE_LABEL;
     use crate::save_patch::SAVE_PATCH_LABEL;
     use crate::state::edits::PointGesture;
     use crate::viewer_3d::{EDIT_ON_BENCH_LABEL, RETRIANGULATE_POINT_LABEL};
@@ -1285,8 +1284,7 @@ fn a_right_click_on_a_row_opens_the_point_menu_and_selects_nothing() {
         [
             EDIT_ON_BENCH_LABEL,
             RETRIANGULATE_POINT_LABEL,
-            NEW_MEASUREMENT_HERE_LABEL,
-            SAVE_PATCH_LABEL,
+            SAVE_PATCH_LABEL
         ]
     );
     assert_eq!(
@@ -1358,36 +1356,57 @@ fn a_right_click_on_a_row_opens_the_point_menu_and_selects_nothing() {
     );
 }
 
-/// The row's point menu reads the focused measurement item from the state, as
-/// the dock hands it to the 3D view: with one focused it offers *Set Endpoint A
-/// Here* and *Set Endpoint B Here* after *New Measurement from Here*, as the 3D
-/// view's menu does.
+/// A row has no pixel, so its point menu never offers *New Measurement from
+/// Here*, *Set Endpoint A Here* or *Set Endpoint B Here*, which act at the
+/// spot pointed at, not even with a measurement item focused, where the 3D
+/// view's menu on the same point offers all three. The row's point is one the
+/// 3D view's menu offers them on: it has a reference pixel.
 #[test]
-fn a_focused_measurement_adds_the_set_endpoint_entries_to_the_row_menu() {
-    use crate::bench::measurement::{set_endpoint_here_label, NEW_MEASUREMENT_HERE_LABEL};
-    use crate::measurements::EndpointSide;
+fn the_row_menu_never_offers_the_measurement_entries() {
+    use crate::measurements::PointSpot;
     use crate::save_patch::SAVE_PATCH_LABEL;
     use crate::viewer_3d::{EDIT_ON_BENCH_LABEL, RETRIANGULATE_POINT_LABEL};
 
     let (mut state, id) = crate::measurements::fixture::referenced_state(Some("m"));
     state.select_recon(id);
+    let (ctx, mut panel) = shown(&mut state);
+    let &(point, rect) = panel.drawn().first().expect("a row is drawn");
+    let spot = PointSpot {
+        point: PointRef { recon: id, point },
+        texel: None,
+    };
+    assert_eq!(
+        state.measurement_start().at_point(&state.scene, spot).err(),
+        None,
+        "the 3D view would grey New Measurement from Here on this point"
+    );
+    let only = [
+        EDIT_ON_BENCH_LABEL,
+        RETRIANGULATE_POINT_LABEL,
+        SAVE_PATCH_LABEL,
+    ];
+
+    right_click(&ctx, &mut panel, &mut state, rect.center());
+    assert_eq!(offered(&panel), only, "with no measurement item focused");
+
+    let escape = egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame_with(&ctx, &mut panel, &mut state, vec![escape]);
     state
         .put_measurement_on_bench(crate::measurements::MeasurementRef::distance(id, 0))
         .unwrap();
-    let (ctx, mut panel) = shown(&mut state);
-    let &(_, rect) = panel.drawn().first().expect("a row is drawn");
-    right_click(&ctx, &mut panel, &mut state, rect.center());
-    assert_eq!(
-        offered(&panel),
-        [
-            EDIT_ON_BENCH_LABEL,
-            RETRIANGULATE_POINT_LABEL,
-            NEW_MEASUREMENT_HERE_LABEL,
-            set_endpoint_here_label(EndpointSide::A),
-            set_endpoint_here_label(EndpointSide::B),
-            SAVE_PATCH_LABEL,
-        ]
+    assert!(
+        state.endpoint_target().is_some(),
+        "no measurement item is focused"
     );
+    frame(&ctx, &mut panel, &mut state);
+    right_click(&ctx, &mut panel, &mut state, rect.center());
+    assert_eq!(offered(&panel), only, "with a measurement item focused");
 }
 
 /// [`click`] with `modifiers` held, let go after it.

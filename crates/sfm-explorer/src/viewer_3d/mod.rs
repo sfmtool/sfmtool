@@ -1028,6 +1028,7 @@ impl Viewer3D {
         scene: &[SceneNode],
     ) -> bool {
         let inputs = crate::point_menu::PointMenuInputs {
+            at_pixel: true,
             busy,
             endpoint_target: self.endpoint_target.as_ref(),
             measurement_start: &self.measurement_start,

@@ -2298,20 +2298,22 @@ impl RowsView<'_> {
     /// and selects nothing (G3); the entry chosen goes into `asked`, for
     /// `app.rs` to apply through `AppState::apply_point_gesture`.
     ///
-    /// The menu stands on the point's centre, as the 3D view's does on a point
-    /// drawn as a dot: a row names no texel of the point's patch.
+    /// The menu stands on the point's centre: a row names no texel of the
+    /// point's patch. A row has no pixel either, so the menu leaves out *New
+    /// Measurement from Here*, *Set Endpoint A Here* and *Set Endpoint B
+    /// Here*, which act at the spot pointed at, and reads neither the focused
+    /// measurement item nor where a measurement could start.
     fn show_point_menu(&self, response: &egui::Response, point: PointRef, asked: &mut Asked) {
         #[cfg(test)]
         let mut entries = Vec::new();
         let shown = crate::context_menu::on_secondary_click(response).show(|ui| {
             // Read only while the menu is up, rather than for every row drawn.
             let busy = self.state.edit_refusal(point.recon);
-            let endpoint_target = self.state.endpoint_target();
-            let measurement_start = self.state.measurement_start();
             let inputs = crate::point_menu::PointMenuInputs {
+                at_pixel: false,
                 busy: busy.as_deref(),
-                endpoint_target: endpoint_target.as_ref(),
-                measurement_start: &measurement_start,
+                endpoint_target: None,
+                measurement_start: &crate::bench::measurement::MeasurementStart::default(),
             };
             let spot = crate::measurements::PointSpot { point, texel: None };
             crate::point_menu::show(ui, spot, &self.state.scene, &inputs, &mut |_text, _rect| {
