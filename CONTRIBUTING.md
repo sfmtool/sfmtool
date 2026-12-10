@@ -65,7 +65,9 @@ the same tests uninstrumented on Windows and macOS, plus a fast
 lint job (`ruff format --check`, `ruff check`, `cargo fmt --check`,
 `cargo clippy -- -D warnings`) and a DCO check (see [Sign off your commits](#sign-off-your-commits-dco)).
 The lint job gates the test matrix, so a formatting slip won't burn the
-full test budget.
+full test budget. When a run fails only because GitHub cancelled jobs it
+never gave a runner, `.github/workflows/rerun-no-runner.yml` re-runs the
+failed jobs, at most twice.
 
 ## Specs
 

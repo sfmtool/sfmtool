@@ -1308,6 +1308,8 @@ jobs:
 
   # Single stable check to mark as required in branch protection. Always runs
   # and reports a status, so docs-only PRs (which skip lint/test) aren't blocked.
+  # A run that failed only because GitHub never gave some jobs a runner is
+  # re-run by rerun-no-runner.yml.
   ci-ok:
     needs:
       [

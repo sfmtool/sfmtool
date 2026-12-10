@@ -392,7 +392,10 @@ empty-handed". Name the thing and say what it does.
   **cargo home** stays keyed on `Cargo.lock` alone, so the two kinds are on different
   generations and
   `ci_prune_caches.sh` takes one hash per call — prune them in separate
-  invocations. pixi envs are not cached anywhere), `publish_to_pypi.yml`.
+  invocations. pixi envs are not cached anywhere), `rerun-no-runner.yml`
+  (when a CI run fails only because GitHub never gave some of its jobs a
+  runner, it re-runs the failed jobs, at most twice, by
+  `scripts/ci_rerun_no_runner.sh`), `publish_to_pypi.yml`.
 
 ## CLI
 
