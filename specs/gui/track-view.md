@@ -851,10 +851,12 @@ texels, sample for sample, but for a sample off the photograph, which is
 black and opaque as on a flat tile, and the *Visibility* overlay's tint and hatch lie
 over exactly the texels the tile leaves without colour. A track whose surface
 is unmeasured in its frame, one that carries none, a node with no patch
-surfaces or one that holds them at another resolution than `R`, and a view
-whose render is the flat render (a field included everywhere at height `0`
-that the view sees whole) draw the flat square's tile, `WarpMap::from_patch`,
-opaque throughout, as the tile of a track with no surface.
+surfaces or one that holds them at another resolution than `R` draw the flat
+square's tile, `WarpMap::from_patch`, opaque throughout, as the tile of a
+track with no surface. A view of a measured surface whose render is the flat
+render (a field included everywhere at height `0` that the view sees whole)
+draws the same picture, but its tile still follows the measured surface, as
+its readings do, so its hover view says the box shows the patch surface.
 
 #### The toolbar
 
