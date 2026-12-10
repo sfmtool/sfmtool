@@ -49,13 +49,16 @@ pub(crate) fn parse_metadata(
 /// Read only metadata from a `.camrig` file (fast, no binary data).
 ///
 /// A file of a version this build does not read is refused, as
-/// [`read_camrig`] refuses it.
+/// [`read_camrig`] refuses it, and so is one whose metadata breaks a rule
+/// [`CamRigMetadata::validate`] checks. The rules that need the sensor and
+/// camera tables are checked only by [`read_camrig`].
 pub fn read_camrig_metadata(
     path: &Path,
 ) -> Result<(CamRigMetadata, CamRigContentHash), CamRigError> {
     let file = open_file(path)?;
     let mut archive = ZipArchive::new(file)?;
     let metadata = parse_metadata(read_json_entry(&mut archive, "metadata.json.zst")?, path)?;
+    metadata.validate()?;
     let content_hash: CamRigContentHash = read_json_entry(&mut archive, "content_hash.json.zst")?;
     Ok((metadata, content_hash))
 }

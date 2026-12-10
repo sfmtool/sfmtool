@@ -109,6 +109,53 @@ pub struct CamRigMetadata {
     pub rig_attributes: serde_json::Value,
 }
 
+impl CamRigMetadata {
+    /// Check the rules of the format spec (*Data ordering and constraints*)
+    /// that concern `metadata.json` alone: a version this build reads, at
+    /// least one sensor and one camera, a `rig_attributes` that is a JSON
+    /// object, and the `rig_attributes` keys a `spherical_tiles` rig carries.
+    ///
+    /// [`crate::read_camrig_metadata`] applies it, and
+    /// [`CamRigData::validate`] applies it with the rules that need the
+    /// tables.
+    pub fn validate(&self) -> Result<(), CamRigError> {
+        if !(CAMRIG_OLDEST_READ_VERSION..=CAMRIG_FORMAT_VERSION).contains(&self.version) {
+            return Err(CamRigError::InvalidFormat(format!(
+                "unsupported .camrig format version {} (this build reads versions \
+                 {CAMRIG_OLDEST_READ_VERSION} to {CAMRIG_FORMAT_VERSION})",
+                self.version
+            )));
+        }
+        if self.sensor_count == 0 {
+            return Err(CamRigError::InvalidFormat(
+                "rig must have at least one sensor".into(),
+            ));
+        }
+        if self.camera_count == 0 {
+            return Err(CamRigError::InvalidFormat(
+                "rig must have at least one camera".into(),
+            ));
+        }
+        let kind = match &self.rig_attributes {
+            serde_json::Value::Object(_) => None,
+            serde_json::Value::Null => Some("null"),
+            serde_json::Value::Bool(_) => Some("a boolean"),
+            serde_json::Value::Number(_) => Some("a number"),
+            serde_json::Value::String(_) => Some("a string"),
+            serde_json::Value::Array(_) => Some("an array"),
+        };
+        if let Some(kind) = kind {
+            return Err(CamRigError::InvalidFormat(format!(
+                "rig_attributes is {kind}, not a JSON object"
+            )));
+        }
+        if self.rig_type == SPHERICAL_TILES_RIG_TYPE {
+            SphericalTilesAttributes::from_rig_attributes(&self.rig_attributes)?;
+        }
+        Ok(())
+    }
+}
+
 /// The `rig_type` of a spherical tile rig, whose `rig_attributes` carry the
 /// keys [`SphericalTilesAttributes`] reads.
 pub const SPHERICAL_TILES_RIG_TYPE: &str = "spherical_tiles";
@@ -249,30 +296,13 @@ impl CamRigData {
     /// Run on both write and read: a file whose content hashes are valid but
     /// whose tables are inconsistent — an out-of-range camera index, a
     /// non-unit quaternion, a count that disagrees with a table length —
-    /// must be rejected before a downstream consumer can panic on it. A
-    /// `spherical_tiles` rig must also carry the `rig_attributes` keys
-    /// [`SphericalTilesAttributes`] reads.
+    /// must be rejected before a downstream consumer can panic on it. The
+    /// metadata's own rules come first, through [`CamRigMetadata::validate`].
     pub fn validate(&self) -> Result<(), CamRigError> {
         let m = &self.metadata;
         let s = self.camera_indexes.len();
 
-        if !(CAMRIG_OLDEST_READ_VERSION..=CAMRIG_FORMAT_VERSION).contains(&m.version) {
-            return Err(CamRigError::InvalidFormat(format!(
-                "unsupported .camrig format version {} (this build reads versions \
-                 {CAMRIG_OLDEST_READ_VERSION} to {CAMRIG_FORMAT_VERSION})",
-                m.version
-            )));
-        }
-        if s == 0 {
-            return Err(CamRigError::InvalidFormat(
-                "rig must have at least one sensor".into(),
-            ));
-        }
-        if self.cameras.is_empty() {
-            return Err(CamRigError::InvalidFormat(
-                "rig must have at least one camera".into(),
-            ));
-        }
+        m.validate()?;
         if m.sensor_count as usize != s {
             return Err(CamRigError::ShapeMismatch(format!(
                 "metadata.sensor_count {} != camera_indexes length {s}",
@@ -346,14 +376,12 @@ impl CamRigData {
         for i in 0..s {
             let q = self.quaternions_wxyz.row(i);
             let norm = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
-            if (norm - 1.0).abs() > 1e-6 {
+            // A NaN norm compares false with anything, so it is checked on its own.
+            if norm.is_nan() || (norm - 1.0).abs() > 1e-6 {
                 return Err(CamRigError::InvalidFormat(format!(
                     "sensor {i} quaternion is not unit length (norm {norm})"
                 )));
             }
-        }
-        if m.rig_type == SPHERICAL_TILES_RIG_TYPE {
-            SphericalTilesAttributes::from_rig_attributes(&m.rig_attributes)?;
         }
 
         Ok(())

@@ -47,22 +47,14 @@ reads. A reader refuses a file of any other version:
   this release.
   ```
 
-  `read_camrig` and `read_camrig_metadata` return it as
-  `CamRigError::VersionNoLongerRead`, which the Python bindings raise as
-  `OSError` (`SphericalTileRig.read_camrig` too), and `verify_camrig` reports
-  it as the file's one error. The version is checked before the rest of the
-  file is parsed.
 - **Version 0**, which no version of the format has used, and a version newer
   than the current one, whose layout it cannot know, as an unsupported
-  version: `unsupported .camrig format version V (this build reads versions
-  2 to 2)`.
+  version.
 
-The format crate holds the current version as `CAMRIG_FORMAT_VERSION`, the
-oldest version read as `CAMRIG_OLDEST_READ_VERSION` and the release the
-refusal names as `CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS`
-([`types.rs`](../../crates/sfmtool-camrig-format/src/types.rs)). A writer
-always writes the current version. How the version changes, which older
-versions a reader keeps reading, and how one stops being read are in
+A reader refuses such a file before it parses anything else, and a verifier
+reports the refusal as the file's one error. A writer always writes the
+current version. How the version changes, which older versions a reader keeps
+reading, and how one stops being read are in
 [format-versions.md](format-versions.md)
 ([Dropping a version](format-versions.md#dropping-a-version)).
 [Version history](#version-history) at the end of this spec lists what each
@@ -236,14 +228,19 @@ and combined, and for the hex encoding.
 - `version` is a version the reader reads (`2` — see
   [Format versions](#format-versions)).
 - `sensor_count ≥ 1`, `camera_count ≥ 1`.
+- `rig_attributes` is present and is a JSON object; `null` or any other JSON
+  value is invalid.
 - `sensor_count` equals the length of every per-sensor table
   (`camera_indexes`, `quaternions_wxyz`, `translations_xyz`, and
   `image_file_patterns` unless that one is empty); `camera_count` equals the
   `cameras` array length.
 - Every entry of `camera_indexes` is in `[0, camera_count)`.
-- Quaternions are unit length (within tolerance).
-- Every image pattern is a relative forward-slash path: no leading `/`, no
-  `..` component, and every `**` stands alone as a whole path segment.
+- Every camera's `width` and `height` are at least 1.
+- Every quaternion is unit length: its Euclidean norm differs from 1 by at
+  most `1e-6`.
+- Every image pattern is a non-empty relative forward-slash path: no leading
+  `/`, no `:` as its second byte (a drive prefix such as `C:`), no `..`
+  component, and every `**` stands alone as a whole path segment.
 - Every image pattern contains at most one frame field (`%d` or `%0Nd`), and
   no frame field with a width greater than 1 but no `0` flag (`%4d`) — see
   *How `.camrig` files fit into workspaces*.
@@ -528,11 +525,27 @@ The code that reads, writes and verifies `.camrig` files is:
   [`sfmtool-camrig-format`](../../crates/sfmtool-camrig-format/src/lib.rs),
   whose `CamRigData::validate` checks
   [Data ordering and constraints](#data-ordering-and-constraints) on read,
-  write and verify. It reads the four required keys of a `spherical_tiles`
-  rig through `SphericalTilesAttributes::from_rig_attributes`, and holds
-  every other key of `rig_attributes` as an opaque JSON value.
+  write and verify. `read_camrig_metadata` reads only `metadata.json` and
+  `content_hash.json`, and checks the rules that concern `metadata.json`
+  alone through `CamRigMetadata::validate`: the version, the two counts at
+  least 1, `rig_attributes` an object and a `spherical_tiles` rig's four keys.
+  The crate reads the four required keys of a `spherical_tiles` rig through
+  `SphericalTilesAttributes::from_rig_attributes`, and holds every other key
+  of `rig_attributes` as an opaque JSON value.
 - Python: the same four functions in `sfmtool.fileio`
   ([bindings](../../crates/sfmtool-py/src/fileio/camrig.rs)).
+
+The format crate holds the current version as `CAMRIG_FORMAT_VERSION`, the
+oldest version read as `CAMRIG_OLDEST_READ_VERSION` and the release the
+version 1 refusal names as `CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS`
+([`types.rs`](../../crates/sfmtool-camrig-format/src/types.rs)). Both
+readers return the version 1 refusal as
+`CamRigError::VersionNoLongerRead`, and the refusal of version 0 or a newer
+version as `CamRigError::InvalidFormat` with the message
+`unsupported .camrig format version V (this build reads versions 2 to 2)`;
+the Python bindings raise either as `OSError`, as
+`SphericalTileRig.read_camrig` does. For either, `verify_camrig` returns
+`false` with the error's text as its one message, and checks nothing else.
 
 A `spherical_tiles` rig is converted to and from `SphericalTileRig` in
 `sfmtool-core` by `SphericalTileRig::to_camrig` and
@@ -556,7 +569,7 @@ is exposed by `measured_max_nn_angle()` and used by no algorithm.
 ## Version history
 
 One line per version, newest first. sfmtool 0.4.1 is the last release that
-reads version 1; this build reads version 2 only
+reads version 1; a reader reads version 2 only
 ([Format versions](#format-versions)).
 
 - **Version 2**: the current version. The stored `sensor_from_rig` poses are
