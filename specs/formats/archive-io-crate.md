@@ -516,8 +516,8 @@ larger than the stream decoder accepts, single-segment or not, whose stream
 error every reader gives. Two frames back to back, a skippable frame before or
 after the frame, and a skippable frame alone each decode, and `read_zst_entry`,
 `read_binary_array` and `DecodedEntries::read_all` each refuse them, naming the
-entry, while the same payload as one frame reads. An element count whose byte size does not fit in a
-`usize` is a `ShapeMismatch`, not an overflow. A recorded stored size larger
+entry, while the same payload as one frame reads. An element count whose
+byte size does not fit in a `usize` is a `ShapeMismatch`, not an overflow. A recorded stored size larger
 than the central directory's offset reserves no more than that offset.
 
 [sfmtool-archive-io/src/image_name/tests.rs](../../crates/sfmtool-archive-io/src/image_name/tests.rs)
