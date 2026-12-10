@@ -1341,9 +1341,10 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     permissions:
-      # Reading the run's jobs needs this; the workflow default is
-      # `contents: read`. The read-only token of a pull request from a fork
-      # still has it.
+      # Reading the run's jobs needs this. It replaces the workflow default of
+      # `contents: read` rather than adding to it, so a step that checks out
+      # the repository needs `contents: read` added here. The read-only token
+      # of a pull request from a fork still has `actions: read`.
       actions: read
     steps:
       - name: Fail if any required job failed or was cancelled
