@@ -375,8 +375,8 @@ candidate; that a cancelled `Progress` stops the builder; that averaging the
 edges gives every image's rotation to within 0.5°; that averaging clearly
 beats tree propagation on a long noisy chain with skip edges; that the
 largest component comes back in the caller's own sparse image indexes,
-rooted at its highest-degree image, with exact relative rotations; that with
-weights the tree reaches an image through heavy edges rather than a light
+rooted at its highest-degree image, with exact relative rotations; that
+without weights the tree is breadth-first; that with weights the tree reaches an image through heavy edges rather than a light
 wrong one, and the weighted mean lessens that edge's pull, while equal
 weights match none and bad weights are refused; that the
 fit at the true rotations keeps the far cloud and refuses the near; that its

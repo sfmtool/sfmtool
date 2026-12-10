@@ -74,6 +74,7 @@ edge graph, by spanning-tree propagation from the highest-degree image and
 chordal rotation averaging until the largest update falls below 0.1° or 20
 sweeps. The call fails below `min_images` (default 8) images in that
 component.
+
 ### 3. Seed baseline and structure
 
 The component edge with the most near-field correspondences seeds the

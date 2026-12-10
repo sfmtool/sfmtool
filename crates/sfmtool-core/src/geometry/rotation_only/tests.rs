@@ -344,6 +344,32 @@ fn the_weighted_tree_prefers_the_heaviest_edges() {
     assert!((angle_deg(&rel(&plain), &want) - 20.0).abs() < 1e-6);
 }
 
+/// With equal weights the tree is breadth-first, the order `rotation_init`'s
+/// bit identity rests on: on the square 0–1, 0–2, 1–3, 2–3 rooted at 0,
+/// image 3 is reached from 1, the first of 0's neighbours placed, and not
+/// through the wrong edge 2–3 that a depth-first order would take.
+#[test]
+fn the_unweighted_tree_is_breadth_first() {
+    let gt: Vec<Matrix3<f64>> = (0..4).map(|i| ry(0.1 * i as f64)).collect();
+    let edge = |a: usize, b: usize, wrong: f64| RotationEdge {
+        image_a: a as u32,
+        image_b: b as u32,
+        rotation: rx(wrong.to_radians()) * gt[b] * gt[a].transpose(),
+    };
+    let edges = vec![
+        edge(0, 1, 0.0),
+        edge(0, 2, 0.0),
+        edge(1, 3, 0.0),
+        edge(2, 3, 20.0),
+    ];
+    let nbrs = neighbor_lists(&edges, 4);
+    let comp = largest_component(&nbrs);
+    let (root, rot) = propagate_tree(&edges, &[1.0; 4], &nbrs, &comp);
+    assert_eq!(root, 0);
+    let rel = rot[3].unwrap() * rot[0].unwrap().transpose();
+    assert!(angle_deg(&rel, &(gt[3] * gt[0].transpose())) < 1e-9);
+}
+
 /// The weights scale each edge's term of the chordal mean, so the light wrong
 /// edge pulls image 2 less than it does unweighted.
 #[test]
