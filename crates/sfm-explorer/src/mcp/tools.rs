@@ -55,15 +55,76 @@ pub(crate) enum ToolKind {
     Quit,
 }
 
+/// The topic a tool is listed under, for a reader who wants the tools in
+/// groups rather than as one list. Every tool has exactly one, a required
+/// field of [`ToolSpec`], and the variants are declared in the order the
+/// groups are listed: `tools/list` reports the tools grouped in that order,
+/// and the tables of `specs/gui/mcp-server.md` § "The tool surface" follow it.
+///
+/// A category is not on the wire as a field. MCP has no field for one, so it
+/// reaches a reader through the catalog outside the viewer
+/// (`sfm_explorer::tool_catalog`) and the order of `tools/list`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ToolCategory {
+    SceneAndSelection,
+    FilesAndVersions,
+    CameraImagesIntrinsicsAndPoints,
+    Measurements,
+    Editing,
+    Bench,
+    BenchObservationsAndPatches,
+    DisplayAndView,
+    WindowAndPanels,
+    BackgroundTasksAndActionLog,
+    ScreenshotsAndInput,
+}
+
+impl ToolCategory {
+    /// Every category, in the order they are listed.
+    #[cfg(test)]
+    pub(crate) const ALL: [ToolCategory; 11] = [
+        ToolCategory::SceneAndSelection,
+        ToolCategory::FilesAndVersions,
+        ToolCategory::CameraImagesIntrinsicsAndPoints,
+        ToolCategory::Measurements,
+        ToolCategory::Editing,
+        ToolCategory::Bench,
+        ToolCategory::BenchObservationsAndPatches,
+        ToolCategory::DisplayAndView,
+        ToolCategory::WindowAndPanels,
+        ToolCategory::BackgroundTasksAndActionLog,
+        ToolCategory::ScreenshotsAndInput,
+    ];
+
+    /// The heading the category's tools are listed under.
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            ToolCategory::SceneAndSelection => "Scene and selection",
+            ToolCategory::FilesAndVersions => "Files and versions",
+            ToolCategory::CameraImagesIntrinsicsAndPoints => "Camera images, intrinsics and points",
+            ToolCategory::Measurements => "Measurements",
+            ToolCategory::Editing => "Editing a reconstruction",
+            ToolCategory::Bench => "The bench",
+            ToolCategory::BenchObservationsAndPatches => "Bench track observations and patches",
+            ToolCategory::DisplayAndView => "Display and view",
+            ToolCategory::WindowAndPanels => "Window and panels",
+            ToolCategory::BackgroundTasksAndActionLog => "Background tasks and the Action Log",
+            ToolCategory::ScreenshotsAndInput => "Screenshots and input",
+        }
+    }
+}
+
 /// One advertised tool.
 pub(crate) struct ToolSpec {
     pub(crate) name: &'static str,
     pub(crate) description: &'static str,
     pub(crate) kind: ToolKind,
+    pub(crate) category: ToolCategory,
     pub(crate) schema: Value,
 }
 
-/// Every tool this surface advertises, in the order `tools/list` reports them.
+/// Every tool this surface advertises, in the order `tools/list` reports them:
+/// grouped by [`ToolCategory`], in the families' order within a category.
 mod catalog;
 
 pub(crate) fn catalog() -> &'static [ToolSpec] {

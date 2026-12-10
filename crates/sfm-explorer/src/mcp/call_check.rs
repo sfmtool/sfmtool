@@ -27,12 +27,17 @@ pub struct CatalogTool {
     /// a file), `"input"` (presses what a person could press) or `"quit"` (ends
     /// the viewer).
     pub kind: &'static str,
+    /// The heading the tool is listed under, such as `"Scene and selection"`
+    /// or `"The bench"`. Every tool has one, and [`tool_catalog`] returns the
+    /// tools grouped by it, the groups in the order they are listed.
+    pub category: &'static str,
     /// The tool's entry in a `tools/list` reply, as this viewer serves it:
     /// `name`, `description`, `inputSchema` and `annotations`.
     pub advertised: Value,
 }
 
-/// Every tool the viewer advertises, in the order `tools/list` reports them.
+/// Every tool the viewer advertises, in the order `tools/list` reports them,
+/// which is grouped by category.
 pub fn tool_catalog() -> Vec<CatalogTool> {
     tools::catalog()
         .iter()
@@ -45,6 +50,7 @@ pub fn tool_catalog() -> Vec<CatalogTool> {
                 ToolKind::Input => "input",
                 ToolKind::Quit => "quit",
             },
+            category: spec.category.title(),
             advertised: serde_json::to_value(super::server::advertise(spec))
                 .expect("an advertised tool serializes to JSON"),
         })

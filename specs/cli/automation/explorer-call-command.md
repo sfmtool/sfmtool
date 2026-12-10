@@ -51,7 +51,7 @@ build with its `mcp` feature, which `sfmtool-py` always turns on.
 | `TOOL` | tool name | none | The tool to call, as `tools/list` names it. Required except with `--list-tools`. |
 | `ARGS` | JSON object | `{}` | The tool's arguments: inline, `@FILE` to read them from a file, or `-` to read them from standard input. A file or standard input avoids quoting JSON for a shell, which in Windows PowerShell 5.1 strips the double quotes from an argument passed to a program. A file is read as UTF-8 or, with a byte order mark, as UTF-16, and a leading byte order mark is dropped from a file or from standard input, as PowerShell 5.1 writes one; in PowerShell, quote `'@FILE'`, since a bare `@name` is splatting. |
 | `--mcp PORT` | int, 1 to 65535 | `8787` | The port of the endpoint on `127.0.0.1`. The default is `sfmtool.explorer.DEFAULT_MCP_PORT`, the viewer's own `DEFAULT_MCP_PORT` from [cli.rs](../../../crates/sfm-explorer/src/cli.rs) exported through the binding, which is the port `sfm explorer --mcp` takes when given no number. |
-| `--list-tools` | flag | off | Print each tool of this sfmtool's catalog as `name (kind): first sentence of its description`, then the count. Connects to nothing. |
+| `--list-tools` | flag | off | Print each tool of this sfmtool's catalog as `name (kind): first sentence of its description`, indented under a heading line, `Category:`, for each category, with a blank line after each group, then the count. The categories come in the order the catalog lists them ([mcp-server.md](../../gui/mcp-server.md) § "The tool surface"). Connects to nothing. |
 | `--schema` | flag | off | Print `TOOL`'s `tools/list` entry from this sfmtool's catalog as indented JSON: its name, description, `inputSchema` and annotations. Connects to nothing. |
 | `--validate-tool-names-only` | flag | off | Skip the checks against this sfmtool's catalog and parser; check only that `TOOL` is in the running viewer's `tools/list`, and let the viewer check the arguments. For a viewer whose catalog differs (§ "When the viewer was built from other sources"). |
 | `--batch PATH` | path or `-` | none | Call `TOOL` once for each non-blank line of `PATH`, a JSON-lines file of argument objects, or `-` for standard input. Replaces `ARGS`. |
@@ -222,7 +222,8 @@ sfm explorer-call --mcp 9000 quit
 ## Testing
 
 [test_explorer_call_command.py](../../../tests/test_explorer_call_command.py)
-checks the offline modes, the refusals made before connecting (an unknown tool
+checks the offline modes (each tool of `--list-tools` under its own
+category's heading), the refusals made before connecting (an unknown tool
 with its suggestion, a bad argument whose message equals
 `validate_tool_call`'s, ARGS that is not an object), a closed port's status 4,
 and that the command imports none of numpy, OpenCV and pycolmap.

@@ -12,6 +12,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           menu's Undo does. Refused when it is already on its first version. The \
                           reply is the version now showing.",
             kind: Write,
+            category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -20,6 +21,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           there is nothing ahead of the cursor, since an edit made after an undo \
                           discards what was ahead. The reply is the version now showing.",
             kind: Write,
+            category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -30,6 +32,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           would have put it, and it is refused whole when any version on the way, \
                           the destination included, has had its value released.",
             kind: Write,
+            category: ToolCategory::FilesAndVersions,
             schema: object(
                 &[],
                 &[
@@ -61,6 +64,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           over the node's own file is refused. workspace_path states the \
                           workspace.relative_path the file records instead of the measured one.",
             kind: Save,
+            category: ToolCategory::FilesAndVersions,
             schema: object(
                 &[
                     (
@@ -114,6 +118,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           patch frames or no keypoints, and a point observed in an image with \
                           no pose.",
             kind: Save,
+            category: ToolCategory::FilesAndVersions,
             schema: object(
                 &[],
                 &[
@@ -144,6 +149,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           surviving one. Re-read point indexes after such an edit. Image indexes \
                           do not move.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[],
                 &[
@@ -164,6 +170,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           reconstruction; refused while a background task or a camera model \
                           proposal holds the node.",
             kind: Write,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[("measurement_kind", measurement_kind_schema())],
                 &[
@@ -183,6 +190,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           naming a point that is out of range or already deleted is refused and \
                           deletes nothing, and so is an empty list.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[],
                 &[
@@ -214,6 +222,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           observations state a usable ray keeps the geometry it had. Undo puts \
                           it back.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[],
                 &[
@@ -240,6 +249,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           and an operation_id instead of the version; cancel_background_tasks \
                           stops it. Needs a pixel per observation and at least one posed image.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -266,6 +276,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           cancel_background_tasks stops it. Needs inline keypoints, a patch \
                           frame per point and at least one posed image.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -320,6 +331,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           it. Needs inline keypoints, a patch frame per point and at least one \
                           posed image.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[(
                     "method",
@@ -376,6 +388,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           masked_plane, which measures them); where none is measured the run \
                           finds no pair.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[
                     (
@@ -509,6 +522,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           an operation_id instead of the version; cancel_background_tasks stops \
                           it. Needs a patch frame per point and a pixel per observation.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[
                     (
@@ -562,6 +576,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           all in the deleted image is discarded. Deleting the only image is \
                           refused.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[],
                 &[
@@ -586,6 +601,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the deleted slots close up first, as delete_point describes. Undo (Ctrl+Z in the window) puts the stored pose \
                           back.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[],
                 &[
@@ -631,6 +647,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           and the surviving ones are renumbered, while the image set stays \
                           put. A refused estimate pushes no version.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[],
                 &[
@@ -662,6 +679,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           image whose photograph can be read, and a reconstruction with \
                           embedded patches and a patch frame per point.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[],
                 &[
@@ -712,6 +730,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           [[null, 1000]] keeps every observation that projects and solves \
                           close to least squares.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[
                     (
@@ -954,6 +973,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           keypoints it is the switch alone, and the sentence says why. A \
                           refusal names the camera and the rule.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[
                     (
@@ -1066,6 +1086,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           other edit tool naming the reconstruction, a close, or selecting \
                           another reconstruction applies it.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(
                 &[
                     (
@@ -1157,6 +1178,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "Drop the camera model proposal open on one reconstruction, as the \
                           panel's Cancel does. Nothing changes. Refused when none is open on it.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -1177,6 +1199,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                          Refused on a reconstruction that already carries embedded patches. \
                          Needs the workspace's .sift files where the reconstruction was made.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -1196,6 +1219,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           gives it them) and on one that already holds patch surfaces; \
                           get_scene's patch_surfaces says which.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -1213,6 +1237,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           and readings back. Refused on a reconstruction that holds no patch \
                           surfaces.",
             kind: Write,
+            category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
     ]

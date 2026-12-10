@@ -30,6 +30,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           .sfmr file itself (or `sfm inspect`) for data and ask the viewer for \
                           state.",
             kind: Read,
+            category: ToolCategory::SceneAndSelection,
             schema: object(&[], &[]),
         },
         ToolSpec {
@@ -38,6 +39,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           each was shot through, camera centre, and observation count — a page at \
                           a time.",
             kind: Read,
+            category: ToolCategory::CameraImagesIntrinsicsAndPoints,
             schema: object(
                 &[
                     ("reconstruction_label", reconstruction_label_schema()),
@@ -85,6 +87,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           null when it cannot be computed — an embedded-patches \
                           reconstruction has no .sift file to read features from.",
             kind: Read,
+            category: ToolCategory::CameraImagesIntrinsicsAndPoints,
             schema: object(
                 &[("reconstruction_label", reconstruction_label_schema())],
                 &[("camera_image", camera_image_schema())],
@@ -116,6 +119,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           readable). It is the angle to set switch_camera_model's \
                           spline_domain_deg from.",
             kind: Read,
+            category: ToolCategory::CameraImagesIntrinsicsAndPoints,
             schema: object(
                 &[("reconstruction_label", reconstruction_label_schema())],
                 &[(
@@ -141,6 +145,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           per_image_statistics are taken over it; beside them the record's \
                           per_image_adjustments and rolling_shutter_scanlines.",
             kind: Read,
+            category: ToolCategory::CameraImagesIntrinsicsAndPoints,
             schema: object(
                 &[("reconstruction_label", reconstruction_label_schema())],
                 &[(
@@ -186,6 +191,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           measurements are the \
                           last ones landed. Any other point has no evaluation block.",
             kind: Read,
+            category: ToolCategory::CameraImagesIntrinsicsAndPoints,
             schema: object(&[], &[("point", point_schema())]),
         },
         ToolSpec {
@@ -243,6 +249,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           to call find_points again means the version moved while the task \
                           ran.",
             kind: Read,
+            category: ToolCategory::CameraImagesIntrinsicsAndPoints,
             schema: object(
                 &[
                     ("reconstruction_label", reconstruction_label_schema()),
@@ -319,6 +326,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           file's own coordinates: a display transform never scales them. \
                           measurement_counts gives the count of each kind.",
             kind: Read,
+            category: ToolCategory::Measurements,
             schema: object(&[("reconstruction_label", reconstruction_label_schema())], &[]),
         },
         ToolSpec {
@@ -342,6 +350,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           now, null when it would run. Readings are in the file's own \
                           coordinates: a display transform never scales them.",
             kind: Read,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[
                     ("reconstruction_label", reconstruction_label_schema()),
@@ -370,6 +379,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           null, and the result's state is then not_placed; median leaves out \
                           the item's origin.",
             kind: Read,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[
                     ("reconstruction_label", reconstruction_label_schema()),
@@ -404,6 +414,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           Pass a view's camera_image and pixel to \
                           set_bench_measurement_endpoint to make the switch.",
             kind: Read,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[("item", bench_item_schema())],
                 &[
@@ -430,6 +441,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           reference observation, or at infinity. Pass camera_image and pixel to \
                           set_bench_measurement_endpoint to place an endpoint there.",
             kind: Read,
+            category: ToolCategory::CameraImagesIntrinsicsAndPoints,
             schema: object(
                 &[],
                 &[
@@ -453,6 +465,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           frame that showed its result, and detail: true adds the stage-by-stage \
                           breakdown of where that time went.",
             kind: Read,
+            category: ToolCategory::BackgroundTasksAndActionLog,
             schema: object(
                 &[
                     (
@@ -515,6 +528,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           it was last left. Off by default, and it lives only as long as the \
                           session.",
             kind: Read,
+            category: ToolCategory::BackgroundTasksAndActionLog,
             schema: object(&[], &[]),
         },
         ToolSpec {
@@ -529,6 +543,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           rectangle — what the window restores to — so it and the live block \
                           differ for a maximized window, on purpose.",
             kind: Read,
+            category: ToolCategory::WindowAndPanels,
             schema: object(&[], &[]),
         },
         ToolSpec {
@@ -542,6 +557,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           screenshot of the image_detail panel shows whichever camera image is \
                           selected.",
             kind: Read,
+            category: ToolCategory::DisplayAndView,
             schema: object(&[], &[]),
         },
         ToolSpec {
@@ -559,6 +575,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           pixels you mean to judge. Every field is null before the panel has \
                           drawn a photograph at all.",
             kind: Read,
+            category: ToolCategory::DisplayAndView,
             schema: object(&[], &[]),
         },
         ToolSpec {
@@ -576,6 +593,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           screenshot of the viewer_3d panel shows. The field of view is in \
                           get_scene's view block instead.",
             kind: Read,
+            category: ToolCategory::DisplayAndView,
             schema: object(&[], &[]),
         },
         ToolSpec {
@@ -593,6 +611,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           points the viewer_3d panel dims or hides. find_points with the same \
                           bounds and order_by returns the panel's rows.",
             kind: Read,
+            category: ToolCategory::DisplayAndView,
             schema: object(&[], &[]),
         },
         ToolSpec {
@@ -606,6 +625,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           happened there is still known, but the cursor can no longer go to it, \
                           and neither can jump_to_version.",
             kind: Read,
+            category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -637,6 +657,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           was undone, or it wrote no fill-in. The reports are session state, \
                           not saved with the reconstruction.",
             kind: Read,
+            category: ToolCategory::Editing,
             schema: object(
                 &[
                     (
@@ -683,6 +704,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           than part of it — nothing on it is saved, and a commit is how it \
                           reaches the file.",
             kind: Read,
+            category: ToolCategory::Bench,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -907,6 +929,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           own row; an observation with no seed_shift_px is one the localizer \
                           could not read, and its reason says why.",
             kind: Read,
+            category: ToolCategory::Bench,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[("reconstruction_label", edited_label_schema())],

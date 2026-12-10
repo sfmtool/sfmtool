@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use crate::mcp::tools::ToolCategory;
 
 // ── The schema and its parser ───────────────────────────────────────────
 
@@ -1349,29 +1350,29 @@ fn only_the_reads_are_annotated_read_only() {
         reads,
         [
             "get_scene",
+            "get_reconstruction_history",
             "list_camera_images",
             "get_camera_image",
             "get_camera_intrinsics",
             "get_intrinsic_adjustments",
             "get_point",
             "find_points",
+            "get_point_reference_pixel",
             "list_measurements",
             "get_measurement_scale",
             "get_measurement",
             "get_measurement_endpoint_views",
-            "get_point_reference_pixel",
-            "get_action_log",
-            "get_timing_detail",
-            "get_window_layout",
+            "get_measurement_auto_commit",
+            "get_fill_surface_gaps_report",
+            "get_bench",
+            "get_bench_track",
             "get_image_detail_display",
             "get_image_detail_view",
             "get_viewer_3d_display",
             "get_track_table_query",
-            "get_reconstruction_history",
-            "get_fill_surface_gaps_report",
-            "get_bench",
-            "get_bench_track",
-            "get_measurement_auto_commit",
+            "get_window_layout",
+            "get_action_log",
+            "get_timing_detail",
             "get_background_tasks",
             "screenshot",
             "get_widgets",
@@ -1425,9 +1426,9 @@ fn only_the_reads_are_annotated_read_only() {
     assert_eq!(
         destructive,
         [
-            "quit",
             "save_reconstruction",
             "save_point_patch",
+            "quit",
             "click",
             "hover",
             "drag",
@@ -1542,58 +1543,145 @@ fn the_spec_s_counts_are_the_catalog_s_and_the_panels() {
     }
 }
 
-/// § "The tool surface"'s table names every tool the catalog does, and no
-/// others.
+/// § "The tool surface"'s tables name every tool the catalog does, and no
+/// others, each under its own category's heading, the headings in the order
+/// the categories are listed.
 ///
-/// That table is the first thing anyone writing a client reads, so a name in it
-/// that is not on the wire is worse than no table at all: `cancel_background`
-/// sat there while the wire had always said `cancel_background_task`, and
-/// nothing said so. The counts beside it are read back in the test above; this
-/// reads back the names, which is the part a client actually calls.
+/// Those tables are the first thing anyone writing a client reads, so a name
+/// in them that is not on the wire is worse than no table at all:
+/// `cancel_background` sat there while the wire had always said
+/// `cancel_background_task`, and nothing said so. The counts beside them are
+/// read back in the test above; this reads back the names, which is the part a
+/// client actually calls, and the category each is listed under.
 ///
 /// Only the names. What each row *says* a tool does is prose, and prose is what
 /// review is for.
 #[test]
-fn the_spec_s_tool_table_names_the_catalog() {
+fn the_spec_s_tool_tables_name_the_catalog_by_category() {
     let spec = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs/gui/mcp-server.md"),
     )
     .expect("specs/gui/mcp-server.md is in the repo beside the crate");
+    const HEADER: &str = "| Tool | Kind | What it does |";
+    assert_eq!(
+        spec.matches(HEADER).count(),
+        ToolCategory::ALL.len(),
+        "§ \"The tool surface\" has one table per category"
+    );
 
-    // The table runs from its header row to the first line that is not a row.
-    // One row can name two tools (`undo` / `redo` share a line), so every
-    // backticked word in the first cell counts.
-    let body = spec
-        .split_once("| Tool | Kind | What it does |")
-        .expect("§ \"The tool surface\" opens its table with that header")
-        .1;
-    let mut tabled: Vec<&str> = Vec::new();
-    for line in body.lines() {
-        let Some(first_cell) = line
-            .strip_prefix("| ")
-            .and_then(|row| row.split('|').next())
-        else {
-            // The rest of the header line and the `|---|` rule come first and
-            // name nothing; the blank line after the last row ends the table.
-            if tabled.is_empty() {
-                continue;
-            }
-            break;
-        };
-        tabled.extend(first_cell.split('`').skip(1).step_by(2));
+    let mut rest = spec.as_str();
+    for category in ToolCategory::ALL {
+        // Each table follows its category's title, alone on a line in bold.
+        let heading = format!("\n**{}**\n", category.title());
+        let (_, after) = rest.split_once(&heading).unwrap_or_else(|| {
+            panic!("no {heading:?} after the previous category's table, in the listed order")
+        });
+        let (between, body) = after
+            .split_once(HEADER)
+            .expect("each category heading is followed by its table");
+        assert!(
+            !between.contains("\n**"),
+            "{heading:?} is not right before its table"
+        );
+
+        // The table runs from its header row to the first line that is not a
+        // row. One row can name two tools (`undo` / `redo` share a line), so
+        // every backticked word in the first cell counts.
+        let mut tabled: Vec<&str> = Vec::new();
+        let mut end = body.len();
+        for (offset, line) in line_offsets(body) {
+            let Some(first_cell) = line
+                .strip_prefix("| ")
+                .and_then(|row| row.split('|').next())
+            else {
+                // The rest of the header line and the `|---|` rule come first
+                // and name nothing; the blank line after the last row ends the
+                // table.
+                if tabled.is_empty() {
+                    continue;
+                }
+                end = offset;
+                break;
+            };
+            tabled.extend(first_cell.split('`').skip(1).step_by(2));
+        }
+        rest = &body[end..];
+
+        tabled.sort_unstable();
+        tabled.dedup();
+        let mut catalogued: Vec<&str> = tools::catalog()
+            .iter()
+            .filter(|spec| spec.category == category)
+            .map(|spec| spec.name)
+            .collect();
+        catalogued.sort_unstable();
+
+        let missing: Vec<&&str> = catalogued.iter().filter(|n| !tabled.contains(n)).collect();
+        let extra: Vec<&&str> = tabled.iter().filter(|n| !catalogued.contains(n)).collect();
+        assert!(
+            missing.is_empty() && extra.is_empty(),
+            "§ \"The tool surface\"'s {heading:?} table is not that category of the catalog: \
+             missing {missing:?}, listing {extra:?} which no tool of the category is called"
+        );
+    }
+}
+
+/// Each line of `text` with the byte offset it starts at.
+fn line_offsets(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    text.split_inclusive('\n').scan(0, |offset, line| {
+        let start = *offset;
+        *offset += line.len();
+        Some((start, line.trim_end_matches(['\r', '\n'])))
+    })
+}
+
+/// The catalog lists its tools grouped by category, the groups in the order
+/// [`ToolCategory::ALL`] gives, and every category has a tool and a title of
+/// its own.
+///
+/// A category is a required field of every [`tools::ToolSpec`], so a tool
+/// without one does not compile; this checks what the compiler cannot: that
+/// `ALL` is the declared order the wire is sorted by, and that no heading
+/// would stand over an empty group or repeat another's words.
+#[test]
+fn the_catalog_lists_its_tools_by_category_in_the_listed_order() {
+    assert!(
+        ToolCategory::ALL.windows(2).all(|pair| pair[0] < pair[1]),
+        "ToolCategory::ALL is not in the order the categories are declared, which is the \
+         order the wire is sorted by"
+    );
+    let position = |category: ToolCategory| {
+        ToolCategory::ALL
+            .iter()
+            .position(|listed| *listed == category)
+            .unwrap_or_else(|| panic!("{category:?} is missing from ToolCategory::ALL"))
+    };
+
+    let catalog = tools::catalog();
+    for pair in catalog.windows(2) {
+        assert!(
+            position(pair[0].category) <= position(pair[1].category),
+            "{} ({}) is listed after {} ({}): the catalog is not grouped by category",
+            pair[1].name,
+            pair[1].category.title(),
+            pair[0].name,
+            pair[0].category.title(),
+        );
+    }
+    for category in ToolCategory::ALL {
+        assert!(
+            catalog.iter().any(|spec| spec.category == category),
+            "no tool is in {category:?}, so its heading would list nothing"
+        );
     }
 
-    tabled.sort_unstable();
-    tabled.dedup();
-    let mut advertised: Vec<&str> = tools::catalog().iter().map(|spec| spec.name).collect();
-    advertised.sort_unstable();
-
-    let missing: Vec<&&str> = advertised.iter().filter(|n| !tabled.contains(n)).collect();
-    let extra: Vec<&&str> = tabled.iter().filter(|n| !advertised.contains(n)).collect();
-    assert!(
-        missing.is_empty() && extra.is_empty(),
-        "§ \"The tool surface\"'s table is not the catalog: missing {missing:?}, \
-         listing {extra:?} which no tool is called"
+    let mut titles: Vec<&str> = ToolCategory::ALL.iter().map(|c| c.title()).collect();
+    titles.sort_unstable();
+    titles.dedup();
+    assert_eq!(
+        titles.len(),
+        ToolCategory::ALL.len(),
+        "two categories share a title"
     );
 }
 

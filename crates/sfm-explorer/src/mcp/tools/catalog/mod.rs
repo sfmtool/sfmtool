@@ -1,9 +1,10 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Catalog families in wire order; schema fragments shared by those families.
+//! Catalog families, and the sort that puts their tools in wire order; schema
+//! fragments shared by those families.
 
-use super::{ToolKind, ToolSpec};
+use super::{ToolCategory, ToolKind, ToolSpec};
 use crate::dock::Tab;
 use crate::window::WindowState;
 use serde_json::{json, Map, Value};
@@ -22,6 +23,10 @@ pub(super) fn build_catalog() -> Vec<ToolSpec> {
     specs.extend(bench::specs());
     specs.extend(background::specs());
     specs.extend(input::specs());
+    // The wire lists the tools grouped by category, in the order the
+    // categories are declared. The sort is stable, so within a category the
+    // tools keep the order of the families above.
+    specs.sort_by_key(|spec| spec.category);
     specs
 }
 

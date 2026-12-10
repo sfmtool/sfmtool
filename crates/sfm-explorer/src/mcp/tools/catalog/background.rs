@@ -27,6 +27,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           finished, so one call answers both whether the solve is done and \
                           what it cost. Test running to tell the two apart.",
             kind: Read,
+            category: ToolCategory::BackgroundTasksAndActionLog,
             schema: object(
                 &[(
                     "operation_id",
@@ -54,6 +55,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           with the reason. Refused as a whole when it names nothing and \
                           nothing is running.",
             kind: Write,
+            category: ToolCategory::BackgroundTasksAndActionLog,
             schema: object(
                 &[(
                     "operation_ids",
@@ -84,6 +86,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           Answered after the next frame has been rendered, so it reflects any \
                           change made in the same batch of calls.",
             kind: Read,
+            category: ToolCategory::ScreenshotsAndInput,
             schema: object(
                 &[
                     (
@@ -146,6 +149,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           A panel that is closed or behind another tab is refused naming \
                           show_panel. Answered after the next frame has been laid out.",
             kind: Read,
+            category: ToolCategory::ScreenshotsAndInput,
             schema: object(
                 &[
                     (

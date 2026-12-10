@@ -61,7 +61,8 @@ class _NoEndpoint(click.ClickException):
     "--list-tools",
     is_flag=True,
     help="Print each tool's name, kind and the first sentence of its "
-    "description, from this sfmtool's catalog, without connecting.",
+    "description under its category, from this sfmtool's catalog, without "
+    "connecting.",
 )
 @click.option(
     "--schema",
@@ -160,11 +161,20 @@ def explorer_call(
     if list_tools:
         if tool is not None or show_schema:
             raise click.UsageError("--list-tools takes neither TOOL nor --schema.")
+        # The catalog comes grouped by category, the groups in the order
+        # they are listed, so a heading goes where the category changes.
+        category = None
         for entry in catalog:
+            if entry["category"] != category:
+                if category is not None:
+                    click.echo()
+                category = entry["category"]
+                click.echo(f"{category}:")
             description = entry["advertised"]["description"]
             click.echo(
-                f"{entry['name']} ({entry['kind']}): {_first_sentence(description)}"
+                f"  {entry['name']} ({entry['kind']}): {_first_sentence(description)}"
             )
+        click.echo()
         click.echo(f"({len(catalog)} tools)")
         return
 
