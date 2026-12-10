@@ -2295,19 +2295,10 @@ impl RowsView<'_> {
 }
 
 /// Whether a bitmap writer has already run the reference-view rule for the
-/// point of `view` and found no eligible view, so a pick would find nothing.
-///
-/// Read off the point's own row, so it travels with the point through every
-/// edit as its bitmap and reference do: every writer that runs the rule (the
-/// open's display render, Convert to Embedded Patches, `--add-patch-bitmaps`)
-/// writes a zero bitmap row and `-1` where the rule picks none. One other
-/// point reads the same and is not picked: one whose reference photograph was
-/// not to hand when its bitmap was rendered, so it kept its reference beside a
-/// zero row, and which then lost that reference through an edit. Any other
-/// point that lost its reference through an edit,
-/// such as deleting the image it was in, keeps the bitmap rendered from it, so
-/// it is not read as rejected and is picked again; so is a point of an older
-/// file whose bitmap is a mean of its views.
+/// point of `view` and found no eligible view, so a pick would find nothing:
+/// the point stores no reference (`-1` or no column) beside a bitmap row of
+/// zeros. See `specs/gui/track-table.md` § "The reference photograph" for the
+/// writers that leave that pair and the one other point that carries it.
 fn rule_found_no_reference(view: &sfmtool_core::PointView<'_>) -> bool {
     view.reference_observation().is_none_or(|r| r < 0)
         && view
