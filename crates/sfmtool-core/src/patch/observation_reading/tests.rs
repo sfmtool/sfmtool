@@ -246,6 +246,25 @@ fn unmeasured_and_default_measured_patches_read_as_without_a_surface() {
             }
         }
     });
+    // A measured point keeps its surface where its field is flat and seen
+    // whole, so every operation reads it as measured.
+    let set = &measured.point_set;
+    let mut flat_measured = 0;
+    for p in 0..set.points.len() {
+        if !set.patch_surface_is_measured(p) {
+            continue;
+        }
+        flat_measured += 1;
+        assert!(
+            BitmapSurface::of_new_observation(set, p).is_some(),
+            "point {p}"
+        );
+        for j in set.observation_offsets[p]..set.observation_offsets[p + 1] {
+            let surface = BitmapSurface::of_observation(set, p, j).expect("a surface");
+            assert!(surface.heights.is_flat() && surface.visible.iter().all(|&v| v));
+        }
+    }
+    assert!(flat_measured > 100, "{flat_measured}");
     let got = read(&measured, &photographs);
     let (got_bits, want_bits) = (bits(&got.rows), bits(&want.rows));
     for (j, (g, w)) in got_bits.iter().zip(&want_bits).enumerate() {
