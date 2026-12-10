@@ -20,7 +20,7 @@ def _test_modules() -> list[str]:
 
 
 @pytest.mark.parametrize("count", [1, 2, 3, 4])
-def test_the_shards_partition_the_modules_and_do_not_change(count):
+def test_the_shards_partition_the_modules(count):
     modules = _test_modules() + ["tests/a_module_not_in_the_tree.py"]
     shards = {
         k: [m for m in modules if shard_of(m, count) == k] for k in range(1, count + 1)
@@ -28,10 +28,21 @@ def test_the_shards_partition_the_modules_and_do_not_change(count):
     # Each module is in exactly one shard, and every shard has some.
     assert sorted(m for members in shards.values() for m in members) == sorted(modules)
     assert all(shards.values())
-    # The same module goes to the same shard on every call.
-    assert [shard_of(m, count) for m in modules] == [
-        shard_of(m, count) for m in modules
-    ]
+
+
+@pytest.mark.parametrize(
+    ("module", "count", "expected"),
+    [
+        ("tests/test_test_shards.py", 3, 3),
+        ("tests/test_test_shards.py", 4, 2),
+        ("tests/test_cli.py", 4, 3),
+    ],
+)
+def test_a_module_s_shard_does_not_change_between_runs(module, count, expected):
+    # Pinned, so a shard taken from something that differs between processes,
+    # such as Python's salted hash(), fails here rather than giving each CI
+    # job and each xdist worker a partition of its own.
+    assert shard_of(module, count) == expected
 
 
 def test_the_slow_modules_exist_and_are_spread_evenly():
