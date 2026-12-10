@@ -336,7 +336,10 @@ and `read_uint128_array` and share their conversion and length checks, so the
 two paths return the same values and the same errors, down to the entry name in
 the message and the `Zip` `FileNotFound` for an entry the archive does not hold.
 An optional entry is therefore still just an entry a format crate does not ask
-for.
+for. `read_where` reads only the entries whose names a predicate accepts, and
+neither decompresses nor holds the rest, so a format crate that passes the
+names its format defines reads a file holding an unknown entry as if the entry
+were absent, whatever bytes it holds.
 
 This is a separate entry point rather than a change of behaviour inside
 `read_zst_entry` so that the parallel region is something a format crate opts
@@ -344,8 +347,9 @@ into. A crate whose read path is a handful of small entries, or one called from
 inside a caller's own parallel region, keeps the sequential readers and pays
 nothing. [sfmtool-matches-format](../../crates/sfmtool-matches-format/)'s
 [`read_matches`](../../crates/sfmtool-matches-format/src/read.rs) is the caller:
-its sections between them consume every entry in the file, and its largest
-columns are tens of megabytes.
+its sections between them consume every entry the format defines, and its largest
+columns are tens of megabytes. It reads through `read_where`, leaving out every
+entry whose stem the `.matches` format does not define.
 
 The batch holds the whole decompressed file at once, where the sequential
 readers hold one entry at a time. That is the cost of the shape and the reason
@@ -475,7 +479,9 @@ column, an empty one. Every buffer must equal what `read_zst_entry` returns for
 the same entry, every typed accessor must equal its free-function counterpart,
 and the length-mismatch and missing-entry errors must render the same string.
 The archive-order rule gets a file with two unreadable entries, read repeatedly,
-which must name the earlier one every time.
+which must name the earlier one every time. An entry that is not zstd, which
+fails `read_all`, must neither fail `read_where` nor be among its names when the
+predicate leaves it out.
 
 The one-call decompression is tested against the stream path it stands in for:
 over empty, short, one-block and several-block payloads the two return the same

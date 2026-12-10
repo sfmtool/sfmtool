@@ -9,10 +9,14 @@ use ndarray::{Array1, Array2, Array3, Array4};
 
 use crate::cells::{
     cell_entry_errors, normalize_cell_statuses, read_member_cell_status_legend, MemberCellData,
+    MEMBER_CELL_STATUS_NAMES_KEY,
 };
 use crate::entries;
 use crate::types::*;
-use crate::validate::{check_backbone_counts, content_errors};
+use crate::validate::{
+    check_backbone_counts, config_type_errors, content_errors, image_name_count_errors,
+    section_count_errors, stray_entry_errors,
+};
 use sfmtool_archive_io::{read_json_entry, DecodedEntries};
 
 fn open_archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>, MatchesError> {
@@ -44,6 +48,15 @@ fn check_version(version: u32, path: &Path) -> Result<(), MatchesError> {
         )));
     }
     Ok(())
+}
+
+/// Refuse a file with the first of `errors`, the findings of a shared check
+/// in `validate`, as [`MatchesError::InvalidFormat`].
+fn first_error(errors: Vec<String>) -> Result<(), MatchesError> {
+    match errors.into_iter().next() {
+        Some(error) => Err(MatchesError::InvalidFormat(error)),
+        None => Ok(()),
+    }
 }
 
 /// The keys a file's `metadata.json` holds that [`MatchesMetadata`] fills in
@@ -129,13 +142,13 @@ pub fn read_matches_image_names(
     let mut archive = open_archive(path)?;
     let metadata = parse_metadata(read_json_entry(&mut archive, entries::metadata())?, path)?;
     let image_names: Vec<String> = read_json_entry(&mut archive, entries::images_names())?;
-    if image_names.len() != metadata.image_count as usize {
-        return Err(MatchesError::ShapeMismatch(format!(
-            "image names count {} != image_count {}",
-            image_names.len(),
-            metadata.image_count
-        )));
-    }
+    let mut errors = Vec::new();
+    image_name_count_errors(
+        image_names.len(),
+        metadata.image_count as usize,
+        &mut errors,
+    );
+    first_error(errors)?;
     sfmtool_archive_io::validate_image_names(&image_names).map_err(MatchesError::InvalidFormat)?;
     Ok((metadata, image_names))
 }
@@ -151,6 +164,12 @@ pub fn read_matches_image_names(
 /// [`MatchesError::VersionNoLongerRead`], and one of version 0 or newer than
 /// [`MATCHES_FORMAT_VERSION`] as unsupported, before anything that depends on
 /// the version is parsed.
+///
+/// An entry of a section the metadata says the file does not hold is refused,
+/// as are section metadata counts that differ from the top level's, an image
+/// name list of another length than `image_count` and a config type name the
+/// format does not define. An entry whose stem the version does not define
+/// is read as if absent.
 ///
 /// `cluster_patches/member_status` codes are resolved through the file's
 /// `member_status_names` legend and returned in the canonical
@@ -168,14 +187,11 @@ pub fn read_matches_image_names(
 /// finding as [`MatchesError::InvalidFormat`].
 pub fn read_matches(path: &Path) -> Result<MatchesData, MatchesError> {
     let mut archive = open_archive(path)?;
-    // A full read consumes every entry the file holds, so they are all
-    // decompressed in one batch rather than one at a time; the section readers
-    // below then look up the entries this file's metadata says exist.
-    let decoded = DecodedEntries::read_all(&mut archive)?;
 
-    // Top-level metadata
-    let metadata = parse_metadata(decoded.json_entry(entries::metadata())?, path)?;
-    let content_hash: MatchesContentHash = decoded.json_entry(entries::content_hash())?;
+    // Top-level metadata, read on its own so the rules below that need only
+    // the metadata and the entry names are checked before any other entry is
+    // decompressed.
+    let metadata = parse_metadata(read_json_entry(&mut archive, entries::metadata())?, path)?;
 
     if metadata.has_cluster_patches && !metadata.has_clusters {
         return Err(MatchesError::InvalidFormat(
@@ -191,24 +207,58 @@ pub fn read_matches(path: &Path) -> Result<MatchesData, MatchesError> {
         ));
     }
 
+    // An entry the metadata says the file does not hold is outside every
+    // section hash, so the file is refused rather than read without it,
+    // whatever bytes the entry holds.
+    let names = archive
+        .file_names()
+        .map(|name| name.map(String::from))
+        .collect::<Result<Vec<String>, _>>()?;
+    first_error(stray_entry_errors(
+        &metadata,
+        names.iter().map(String::as_str),
+    ))?;
+    // The per-cell entries are tied to the cluster_patches legend instead, so
+    // they are checked against that section's metadata here for the same
+    // reason. A missing member count is the backbone check's finding below.
+    if let (true, Some(member_count)) =
+        (metadata.has_cluster_patches, metadata.cluster_member_count)
+    {
+        let cp_meta: serde_json::Value =
+            read_json_entry(&mut archive, entries::cluster_patches_metadata())?;
+        first_error(cell_entry_errors(
+            names.iter().map(String::as_str),
+            member_count as usize,
+            cp_meta.get(MEMBER_CELL_STATUS_NAMES_KEY).is_some(),
+        ))?;
+    }
+
+    // A full read consumes every entry the file holds, so they are all
+    // decompressed in one batch rather than one at a time; the section readers
+    // below then look up the entries this file's metadata says exist. An
+    // unknown entry, one whose stem the version does not define, is read as
+    // if absent, so it is not decompressed.
+    let decoded = DecodedEntries::read_where(&mut archive, entries::is_defined)?;
+    let content_hash: MatchesContentHash = decoded.json_entry(entries::content_hash())?;
+
     let image_count = metadata.image_count as usize;
 
     // Cross-check images section metadata
     let images_meta: serde_json::Value = decoded.json_entry(entries::images_metadata())?;
-    if images_meta.get("image_count").and_then(|v| v.as_u64()) != Some(image_count as u64) {
-        return Err(MatchesError::InvalidFormat(
-            "images/metadata.json.zst image_count doesn't match top-level metadata".into(),
-        ));
-    }
+    let mut errors = Vec::new();
+    section_count_errors(
+        entries::images_metadata(),
+        &images_meta,
+        &[("image_count", image_count as u64)],
+        &mut errors,
+    );
+    first_error(errors)?;
 
     // === Images ===
     let image_names: Vec<String> = decoded.json_entry(entries::images_names())?;
-    if image_names.len() != image_count {
-        return Err(MatchesError::ShapeMismatch(format!(
-            "image names count {} != image_count {image_count}",
-            image_names.len()
-        )));
-    }
+    let mut errors = Vec::new();
+    image_name_count_errors(image_names.len(), image_count, &mut errors);
+    first_error(errors)?;
 
     let feature_tool_hashes = decoded.uint128_array(
         &entries::images_feature_tool_hashes(image_count),
@@ -298,17 +348,17 @@ fn read_pairs_section(
 
     // Cross-check pairs section metadata
     let pairs_meta: serde_json::Value = decoded.json_entry(entries::image_pairs_metadata())?;
-    if pairs_meta.get("image_pair_count").and_then(|v| v.as_u64()) != Some(pair_count as u64) {
-        return Err(MatchesError::InvalidFormat(
-            "image_pairs/metadata.json.zst image_pair_count doesn't match top-level metadata"
-                .into(),
-        ));
-    }
-    if pairs_meta.get("match_count").and_then(|v| v.as_u64()) != Some(match_count as u64) {
-        return Err(MatchesError::InvalidFormat(
-            "image_pairs/metadata.json.zst match_count doesn't match top-level metadata".into(),
-        ));
-    }
+    let mut errors = Vec::new();
+    section_count_errors(
+        entries::image_pairs_metadata(),
+        &pairs_meta,
+        &[
+            ("image_pair_count", pair_count as u64),
+            ("match_count", match_count as u64),
+        ],
+        &mut errors,
+    );
+    first_error(errors)?;
 
     let image_index_pairs_vec: Vec<u32> = decoded.binary_array(
         &entries::image_pairs_image_index_pairs(pair_count),
@@ -354,16 +404,17 @@ fn read_clusters_section(
 
     // Cross-check clusters section metadata
     let clusters_meta: serde_json::Value = decoded.json_entry(entries::clusters_metadata())?;
-    if clusters_meta.get("cluster_count").and_then(|v| v.as_u64()) != Some(cluster_count as u64) {
-        return Err(MatchesError::InvalidFormat(
-            "clusters/metadata.json.zst cluster_count doesn't match top-level metadata".into(),
-        ));
-    }
-    if clusters_meta.get("member_count").and_then(|v| v.as_u64()) != Some(member_count as u64) {
-        return Err(MatchesError::InvalidFormat(
-            "clusters/metadata.json.zst member_count doesn't match top-level metadata".into(),
-        ));
-    }
+    let mut errors = Vec::new();
+    section_count_errors(
+        entries::clusters_metadata(),
+        &clusters_meta,
+        &[
+            ("cluster_count", cluster_count as u64),
+            ("member_count", member_count as u64),
+        ],
+        &mut errors,
+    );
+    first_error(errors)?;
     let matcher_options = clusters_meta
         .get("matcher_options")
         .cloned()
@@ -423,18 +474,17 @@ fn read_cluster_patches_section(
 
     // Cross-check cluster_patches section metadata
     let cp_meta: serde_json::Value = decoded.json_entry(entries::cluster_patches_metadata())?;
-    if cp_meta.get("cluster_count").and_then(|v| v.as_u64()) != Some(cluster_count as u64) {
-        return Err(MatchesError::InvalidFormat(
-            "cluster_patches/metadata.json.zst cluster_count doesn't match top-level metadata"
-                .into(),
-        ));
-    }
-    if cp_meta.get("member_count").and_then(|v| v.as_u64()) != Some(member_count as u64) {
-        return Err(MatchesError::InvalidFormat(
-            "cluster_patches/metadata.json.zst member_count doesn't match top-level metadata"
-                .into(),
-        ));
-    }
+    let mut errors = Vec::new();
+    section_count_errors(
+        entries::cluster_patches_metadata(),
+        &cp_meta,
+        &[
+            ("cluster_count", cluster_count as u64),
+            ("member_count", member_count as u64),
+        ],
+        &mut errors,
+    );
+    first_error(errors)?;
     let refine_options = cp_meta
         .get("refine_options")
         .cloned()
@@ -560,6 +610,9 @@ fn read_tvg_section(
     // config_types.json
     let config_type_strings: Vec<String> =
         decoded.json_entry(entries::two_view_geometries_config_types())?;
+    let mut errors = Vec::new();
+    config_type_errors(&config_type_strings, &mut errors);
+    first_error(errors)?;
     let config_types: Vec<TwoViewGeometryConfig> = config_type_strings
         .iter()
         .map(|s| s.parse())

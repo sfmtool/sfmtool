@@ -25,6 +25,7 @@
 //! and the array shapes, and so serve the writer alone; the reader and the
 //! verifier check the same things against the archive's entries.
 
+use crate::entries;
 use crate::types::*;
 use sfmtool_archive_io::row_major_elements;
 
@@ -59,6 +60,92 @@ pub(crate) fn check_backbone_counts(metadata: &MatchesMetadata) -> Vec<String> {
         }
     }
     errors
+}
+
+/// One message for each entry in `names` that the file's metadata says it
+/// does not hold, in the order of `names`: an `image_pairs/` entry in a file
+/// that stores clusters, a `clusters/` entry in one that stores image pairs,
+/// and a `cluster_patches/` or `two_view_geometries/` entry in one whose flag
+/// for that section is false. No section hash covers such an entry, so the
+/// reader refuses the file with the first and the verifier reports them all.
+///
+/// An entry counts by its stem ([`entries::stem`]), whatever counts and dtype
+/// its name carries. An unknown entry, one whose stem the format version does
+/// not define, is read as absent and is not reported. The per-cell columns of
+/// a present `cluster_patches/` section are tied to its legend instead, which
+/// `cells::cell_entry_errors` checks.
+pub(crate) fn stray_entry_errors<'n>(
+    metadata: &MatchesMetadata,
+    names: impl IntoIterator<Item = &'n str>,
+) -> Vec<String> {
+    let absent_because = |name: &str| -> Option<&'static str> {
+        let section = &name[..name.find('/')? + 1];
+        match section {
+            "image_pairs/" if metadata.has_clusters => {
+                Some("the file stores clusters (metadata.json sets has_clusters)")
+            }
+            "clusters/" if !metadata.has_clusters => {
+                Some("the file stores image pairs (metadata.json does not set has_clusters)")
+            }
+            "cluster_patches/" if !metadata.has_cluster_patches => {
+                Some("metadata.json does not set has_cluster_patches")
+            }
+            "two_view_geometries/" if !metadata.has_two_view_geometries => {
+                Some("metadata.json does not set has_two_view_geometries")
+            }
+            _ => None,
+        }
+    };
+    names
+        .into_iter()
+        .filter(|name| entries::is_defined(name))
+        .filter_map(|name| {
+            absent_because(name).map(|because| format!("{name} is present, and {because}"))
+        })
+        .collect()
+}
+
+/// Check that a section's `metadata.json` (`entry`) holds each of `counts`,
+/// a key and the value the top-level metadata gives it.
+pub(crate) fn section_count_errors(
+    entry: &str,
+    section_meta: &serde_json::Value,
+    counts: &[(&str, u64)],
+    errors: &mut Vec<String>,
+) {
+    for &(key, expected) in counts {
+        if section_meta.get(key).and_then(|v| v.as_u64()) != Some(expected) {
+            errors.push(format!("{entry} {key} doesn't match top-level metadata"));
+        }
+    }
+}
+
+/// Check that `images/names.json.zst` holds one name per image.
+pub(crate) fn image_name_count_errors(
+    name_count: usize,
+    image_count: usize,
+    errors: &mut Vec<String>,
+) {
+    if name_count != image_count {
+        errors.push(format!(
+            "image names count {name_count} != image_count {image_count}"
+        ));
+    }
+}
+
+/// Check that every entry of `two_view_geometries/config_types.json.zst` is
+/// one of the [`TwoViewGeometryConfig`] names, reporting the first that is
+/// not.
+pub(crate) fn config_type_errors(config_types: &[String], errors: &mut Vec<String>) {
+    if let Some((k, name)) = config_types
+        .iter()
+        .enumerate()
+        .find(|(_, name)| name.parse::<TwoViewGeometryConfig>().is_err())
+    {
+        errors.push(format!(
+            "config_types[{k}] = {name:?} is not a two-view geometry config type"
+        ));
+    }
 }
 
 /// Check that every entry of `images/names.json.zst` is an image name, a path

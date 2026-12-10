@@ -38,12 +38,14 @@ use crate::entries;
 use crate::types::*;
 use crate::validate::{
     check_backbone_counts, cluster_errors, cluster_patch_errors, config_index_errors,
-    image_dims_errors, image_name_errors, inlier_errors, pair_errors, ClusterSlices,
+    config_type_errors, image_dims_errors, image_name_count_errors, image_name_errors,
+    inlier_errors, pair_errors, section_count_errors, stray_entry_errors, ClusterSlices,
 };
 use sfmtool_archive_io::{format_hash, raw_to_f32, raw_to_u32, read_zst_entry};
 
 /// Check the backbone rule and metadata flag / summary-count / zip-entry
-/// consistency. Returns the errors found; when non-empty the caller reports
+/// consistency, and that the archive holds no entry of a section its metadata
+/// rules out ([`stray_entry_errors`]). Returns the errors found; when non-empty the caller reports
 /// them and stops (section hashing assumes a structurally coherent file).
 fn structure_errors(metadata: &MatchesMetadata, entry_names: &[String]) -> Vec<String> {
     let mut errors = Vec::new();
@@ -83,13 +85,6 @@ fn structure_errors(metadata: &MatchesMetadata, entry_names: &[String]) -> Vec<S
     errors.extend(check_backbone_counts(metadata));
 
     if metadata.has_clusters {
-        if has_prefix("image_pairs/") {
-            errors.push(
-                "file stores clusters but contains image_pairs/ entries (exactly one backbone \
-                 must be present)"
-                    .into(),
-            );
-        }
         if !has_entry(entries::clusters_metadata()) {
             errors.push(
                 "file claims has_clusters but has no clusters/ section (no backbone present)"
@@ -100,22 +95,7 @@ fn structure_errors(metadata: &MatchesMetadata, entry_names: &[String]) -> Vec<S
             errors
                 .push("file claims has_cluster_patches but has no cluster_patches/ section".into());
         }
-        if !metadata.has_cluster_patches && has_prefix("cluster_patches/") {
-            errors.push(
-                "file contains cluster_patches/ entries but has_cluster_patches is false".into(),
-            );
-        }
     } else {
-        if has_prefix("clusters/") {
-            errors.push(
-                "file stores image_pairs but contains clusters/ entries (exactly one backbone \
-                 must be present)"
-                    .into(),
-            );
-        }
-        if has_prefix("cluster_patches/") {
-            errors.push("file contains cluster_patches/ entries but stores no clusters".into());
-        }
         if !has_entry(entries::image_pairs_metadata()) {
             errors.push(
                 "file has no image_pairs/ section and does not claim clusters (no backbone \
@@ -130,12 +110,10 @@ fn structure_errors(metadata: &MatchesMetadata, entry_names: &[String]) -> Vec<S
             );
         }
     }
-    if !metadata.has_two_view_geometries && has_prefix("two_view_geometries/") {
-        errors.push(
-            "file contains two_view_geometries/ entries but has_two_view_geometries is false"
-                .into(),
-        );
-    }
+    errors.extend(stray_entry_errors(
+        metadata,
+        entry_names.iter().map(String::as_str),
+    ));
 
     errors
 }
@@ -187,6 +165,27 @@ pub fn verify_matches(path: &Path) -> Result<(bool, Vec<String>), MatchesError> 
     if !structural.is_empty() {
         errors.extend(structural);
         return Ok((false, errors));
+    }
+    // The per-cell entries are tied to the cluster_patches legend rather than
+    // to a flag. A file holding one its legend rules out, or lacking one it
+    // calls for, is reported and stops here for the same reason: the section
+    // hash would take in an entry the writer did not hash, or miss one.
+    if metadata.has_cluster_patches {
+        let cp_meta: serde_json::Value = serde_json::from_slice(&read_zst_entry(
+            &mut archive,
+            entries::cluster_patches_metadata(),
+        )?)?;
+        let cell_errors = cell_entry_errors(
+            entry_names.iter().map(String::as_str),
+            metadata.cluster_member_count.unwrap_or(0) as usize,
+            cp_meta
+                .get(crate::cells::MEMBER_CELL_STATUS_NAMES_KEY)
+                .is_some(),
+        );
+        if !cell_errors.is_empty() {
+            errors.extend(cell_errors);
+            return Ok((false, errors));
+        }
     }
 
     // Present-section digests in the canonical order: metadata, images,
@@ -330,12 +329,20 @@ fn verify_images_section<R: std::io::Read + Seek>(
     }
 
     // images/metadata.json
-    images_hasher.update(&read_zst_entry(archive, entries::images_metadata())?);
+    let images_meta_raw = read_zst_entry(archive, entries::images_metadata())?;
+    images_hasher.update(&images_meta_raw);
+    section_count_errors(
+        entries::images_metadata(),
+        &serde_json::from_slice(&images_meta_raw)?,
+        &[("image_count", image_count as u64)],
+        errors,
+    );
 
     // images/names.json
     let names_raw = read_zst_entry(archive, entries::images_names())?;
     images_hasher.update(&names_raw);
     let image_names: Vec<String> = serde_json::from_slice(&names_raw)?;
+    image_name_count_errors(image_names.len(), image_count, errors);
     image_name_errors(&image_names, errors);
 
     // images/sift_content_hashes
@@ -401,7 +408,8 @@ fn verify_image_pairs_section<R: std::io::Read + Seek>(
     pairs_hasher.update(&match_fi_raw);
 
     // image_pairs/metadata.json
-    pairs_hasher.update(&read_zst_entry(archive, entries::image_pairs_metadata())?);
+    let pairs_meta_raw = read_zst_entry(archive, entries::image_pairs_metadata())?;
+    pairs_hasher.update(&pairs_meta_raw);
 
     let pairs_hash = pairs_hasher.digest128();
     check_section_hash(
@@ -409,6 +417,16 @@ fn verify_image_pairs_section<R: std::io::Read + Seek>(
         "image_pairs",
         pairs_hash,
         stored.image_pairs_xxh128.as_deref(),
+        errors,
+    );
+
+    section_count_errors(
+        entries::image_pairs_metadata(),
+        &serde_json::from_slice(&pairs_meta_raw)?,
+        &[
+            ("image_pair_count", pair_count as u64),
+            ("match_count", match_count as u64),
+        ],
         errors,
     );
 
@@ -615,18 +633,15 @@ fn verify_clusters_section<R: std::io::Read + Seek>(
         errors,
     );
 
-    // Cross-check clusters section metadata counts
-    let clusters_meta: serde_json::Value = serde_json::from_slice(&clusters_meta_raw)?;
-    if clusters_meta.get("cluster_count").and_then(|v| v.as_u64()) != Some(cluster_count as u64) {
-        errors.push(
-            "clusters/metadata.json.zst cluster_count doesn't match top-level metadata".into(),
-        );
-    }
-    if clusters_meta.get("member_count").and_then(|v| v.as_u64()) != Some(member_count as u64) {
-        errors.push(
-            "clusters/metadata.json.zst member_count doesn't match top-level metadata".into(),
-        );
-    }
+    section_count_errors(
+        entries::clusters_metadata(),
+        &serde_json::from_slice(&clusters_meta_raw)?,
+        &[
+            ("cluster_count", cluster_count as u64),
+            ("member_count", member_count as u64),
+        ],
+        errors,
+    );
 
     let mut backbone = ClusterBackbone {
         cluster_count,
@@ -748,11 +763,12 @@ fn verify_cluster_patches_section<R: std::io::Read + Seek>(
     let cp_meta_raw = read_zst_entry(archive, entries::cluster_patches_metadata())?;
     let cp_meta: serde_json::Value = serde_json::from_slice(&cp_meta_raw)?;
 
-    // cluster_patches/member_cell_* (optional). Every entry under
-    // that name is hashed, in name order, whatever its shape, as the writer's
-    // lexicographic order would have taken it; they sort before
+    // cluster_patches/member_cell_* (optional). Every entry with the stem of
+    // one of the four columns is hashed, in name order, whatever its shape, as
+    // the writer's lexicographic order would have taken it; they sort before
     // member_consistency_residual. A wrong or unpaired entry is reported
-    // below, not left out of the digest.
+    // below, not left out of the digest. An entry of any other stem is an
+    // unknown entry, which no hash covers.
     let cell_legend = match read_member_cell_status_legend(&cp_meta) {
         Ok(legend) => legend,
         Err(e) => {
@@ -766,7 +782,7 @@ fn verify_cluster_patches_section<R: std::io::Read + Seek>(
         .collect::<Result<Vec<String>, _>>()?;
     let mut cell_names: Vec<&String> = entry_names
         .iter()
-        .filter(|n| n.starts_with("cluster_patches/member_cell_"))
+        .filter(|n| n.starts_with("cluster_patches/member_cell_") && entries::is_defined(n))
         .collect();
     cell_names.sort();
     let mut cell_raw: Vec<(String, Vec<u8>)> = Vec::with_capacity(cell_names.len());
@@ -830,21 +846,15 @@ fn verify_cluster_patches_section<R: std::io::Read + Seek>(
         errors,
     );
 
-    // Cross-check cluster_patches section metadata counts
-    if cp_meta.get("cluster_count").and_then(|v| v.as_u64()) != Some(cluster_count as u64) {
-        errors.push(
-            "cluster_patches/metadata.json.zst cluster_count doesn't match top-level \
-             metadata"
-                .into(),
-        );
-    }
-    if cp_meta.get("member_count").and_then(|v| v.as_u64()) != Some(member_count as u64) {
-        errors.push(
-            "cluster_patches/metadata.json.zst member_count doesn't match top-level \
-             metadata"
-                .into(),
-        );
-    }
+    section_count_errors(
+        entries::cluster_patches_metadata(),
+        &cp_meta,
+        &[
+            ("cluster_count", cluster_count as u64),
+            ("member_count", member_count as u64),
+        ],
+        errors,
+    );
 
     // The legend the member_status codes index. Without a readable one the
     // codes say nothing, so the checks that read them are skipped.
@@ -1095,8 +1105,10 @@ fn verify_two_view_geometries_section<R: std::io::Read + Seek>(
         errors,
     );
 
-    // Every config index names an entry of config_types.
-    let config_types: Vec<serde_json::Value> = serde_json::from_slice(&config_types_raw)?;
+    // Every config type is one the format defines, and every config index
+    // names one of them.
+    let config_types: Vec<String> = serde_json::from_slice(&config_types_raw)?;
+    config_type_errors(&config_types, errors);
     config_index_errors(&config_indexes_raw, config_types.len(), errors);
 
     // The inlier arrays are walked by pair and by inlier, so they are checked

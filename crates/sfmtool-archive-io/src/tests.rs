@@ -529,6 +529,28 @@ fn several_unreadable_entries_report_the_first_in_archive_order() {
 }
 
 #[test]
+fn an_entry_read_where_refuses_is_not_decoded_or_held() {
+    // An entry whose bytes are not a zstd frame fails `read_all`, but not a
+    // read whose predicate leaves it out.
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file("bad.txt", stored).unwrap();
+    std::io::Write::write_all(&mut zip, b"not a zstd frame").unwrap();
+    zip.start_file("good.zst", stored).unwrap();
+    std::io::Write::write_all(&mut zip, &zstd_compress(b"payload", LEVEL).unwrap()).unwrap();
+    let buf = zip.finish().unwrap().into_inner();
+
+    let mut archive = ZipArchive::new(Cursor::new(buf.clone())).unwrap();
+    assert!(DecodedEntries::read_all(&mut archive).is_err());
+
+    let mut archive = ZipArchive::new(Cursor::new(buf)).unwrap();
+    let decoded = DecodedEntries::read_where(&mut archive, |name| name.ends_with(".zst")).unwrap();
+    assert_eq!(decoded.names().collect::<Vec<_>>(), ["good.zst"]);
+    assert_eq!(decoded.zst_entry("good.zst").unwrap(), b"payload");
+}
+
+#[test]
 fn corrupt_zst_payload_is_an_invalid_format_error() {
     // An entry whose bytes are not a zstd frame at all.
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
