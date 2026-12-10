@@ -1,0 +1,266 @@
+**Status:** Draft
+
+# Hand-driven reconstruction in SfM Explorer
+
+A person builds a reconstruction from a workspace's images inside SfM Explorer
+by calling the steps of reconstruction growth one at a time: start from two
+images, register more images, triangulate clusters into points, adjust, and
+look at what each step did before taking the next. Each step is one core
+function, or a short fixed sequence of them, with its options in front of the
+person. Nothing here is a one-click solve. The purpose is to make the parts
+easy to try, so that people build an understanding of how each part behaves,
+and so that what they learn shapes the pipelines built from the parts later.
+
+Amends [../gui/scene-graph.md](../gui/scene-graph.md),
+[../gui/index-files.md](../gui/index-files.md),
+[../gui/bench.md](../gui/bench.md),
+[../gui/mcp-server.md](../gui/mcp-server.md) and
+[../formats/sfmr-file-format.md](../formats/sfmr-file-format.md). Builds on
+[../core/geometry/reconstruction-growth.md](../core/geometry/reconstruction-growth.md),
+the map of the core steps this exposes.
+
+## What already exists
+
+Much of this is in the viewer today, and the draft extends it rather than
+adding a second way to do the same thing:
+
+- The scene graph holds several reconstructions in one 3D space, for
+  comparison ([../gui/scene-graph.md](../gui/scene-graph.md)).
+- An image whose rotation or translation is not finite has no pose
+  (`SfmrImage::is_posed`). Bundle adjustment, resection, the bench and
+  *Move Camera* already treat such an image as unposed, and the image menu
+  greys the entries that need a pose.
+- A `.sfmr` with no points and no images reads and writes
+  (`test_empty_reconstruction` in `sfmtool-sfmr-format`).
+- Each reconstruction has **index files** beside it, a SIFT index and a
+  cluster-patches `.matches` file, built by *Build Index Files*, with a none /
+  current / stale state ([../gui/index-files.md](../gui/index-files.md)).
+  *Resect Image* and *Create Track Here* read the clusters from it.
+- The bench's cluster stage is a `.matches` cluster with its cluster-patches
+  section, held in memory
+  ([../core/bench/editable-track.md](../core/bench/editable-track.md) § "The
+  two stages").
+- The edits *Resect Image* (re-estimate a posed image's pose with its own
+  observations held out), *Add Image to Tracks*, *Retriangulate Point*,
+  *Bundle Adjust* and *Move Camera*.
+- Core has the steps of growth as public functions:
+  `count_observations_of_finite_points`, `gather_image_correspondences`,
+  `pose_inlier_fraction`, `triangulate_unplaced_points`, `resect_pose`,
+  `resect_images_most_correspondences_first`, `bundle_adjust_point_subset`
+  and `bundle_adjust_point_subset_at_focals`, and for a start from two images
+  `estimate_essential_rays`, `decompose_essential_rays` and
+  `factorize_affine`, with `triangulate_points_from_observations` to place
+  points.
+
+## Rules every step follows
+
+- **One step, one core call.** A step calls one core function, or a short
+  sequence fixed in its spec, and shows that function's options with their
+  core defaults. It adds no policy of its own: no thresholds of its own, no
+  retries, no hidden fallbacks. Where a pipeline would choose an option, the
+  person chooses it.
+- **Every step is an edit.** A step that changes a reconstruction installs its
+  result as the node's next version, so *Undo* steps back out of it
+  ([../gui/document-model.md](../gui/document-model.md)).
+- **Every step reports what it did** in the Action Log, with the numbers the
+  core function returns: inliers, residuals, how many points were placed, how
+  many images were registered, and why the others were not.
+- **Every step is on the MCP endpoint** under its own tool name, so an agent
+  can drive the same experiment a person does.
+- **A refusal names what is missing**, as the existing edits' refusals do: no
+  posed image, too few shared clusters, no `.matches` node in the workspace.
+- **Read-only measurements come before the step that acts on them.** Where a
+  core function scores something a step then acts on (the next-best-view
+  counts, an image's inlier fraction at its pose), the score is visible on its
+  own first, so the person can see what the step will see.
+
+## 1. Workspaces in the scene graph
+
+Every `.sfmr` records its workspace, and almost everything a step reads
+belongs to the workspace rather than to one reconstruction: the `.sift` files,
+`camera_config.json`, the `.matches` files. The scene graph shows that.
+
+- **The tree's top level depends on how many workspaces are open.** With one
+  workspace, the top level is its reconstructions and `.matches` nodes, as
+  now, and the window title names the workspace. With two or more, each
+  workspace is a top-level row and its nodes are nested under it. Opening a
+  second workspace moves the existing rows under their workspace's row, and
+  closing it moves them back.
+- **Nothing is keyed on a row's position.** Selection, expansion, focus and
+  the MCP endpoint's addressing are keyed on the node, so a change of nesting
+  moves rows without changing what is selected or what a tool call names.
+- **A workspace row** has a visibility toggle for all its nodes, its path as
+  hover text, and *Close Workspace*. It has no transform: reconstructions in
+  one workspace are not necessarily in one frame (a ground truth and a raw
+  solve, for example), so transforms stay per node.
+- **File › Open Workspace...** opens a workspace directory with nothing
+  loaded from it. **File › Open...** on a `.sfmr` or `.matches` file opens its
+  workspace too, when it is not open yet.
+- **File › New Workspace...** picks an image directory, then runs `sfm ws
+  init`, SIFT extraction and cluster matching with cluster patches as
+  background operations
+  ([../gui/background-tasks.md](../gui/background-tasks.md)), each with its
+  options shown and its progress reported.
+- **The workspace a command acts in** is the workspace of the selected or
+  focused node. With one workspace open the question never comes up. With
+  several, a command that creates something (*New Reconstruction*, *Open...*'s
+  default directory, *Save As*'s default directory) uses the selected node's
+  workspace and asks only when no selection settles it.
+- **A file whose recorded workspace cannot be found** goes under a *No
+  workspace* row. Steps that read workspace files are greyed for it, with the
+  reason as hover text.
+
+## 2. `.matches` nodes and the cluster table
+
+A cluster-patches `.matches` file opens beside reconstructions as a node of
+its own, under its workspace. The format does not change: no `.sfmr` records
+a `.matches` file. Associating clusters with a reconstruction is something the
+viewer does, by image name.
+
+- **What opens.** A `.matches` file opens when its backbone is clusters and it
+  has the cluster-patches section. Any other file is refused with one sentence
+  naming what it is: a pairwise backbone, or clusters with no cluster-patches
+  section.
+- **Image matching.** A `.matches` file lists its images by name, and a step
+  that reads its clusters maps them onto a reconstruction's images by name, as
+  `MatchesClusters` already does. A member in an image the reconstruction does
+  not have is shown as such, and the steps that add clusters skip it.
+- **Choosing a source.** A step that reads clusters takes a `.matches` node as
+  an input. The default is the reconstruction's own current cluster-patches
+  index file when it has one, then the single `.matches` node in its
+  workspace. When there are several, the step's dialog offers a choice. A
+  `.matches` node is not checked against a SIFT index the way an index file is
+  ([../gui/index-files.md](../gui/index-files.md) § "When the cluster patches
+  are stale"): it is read as the file it is.
+
+### The cluster table
+
+A panel built the way [Track Table](../gui/track-table.md) is: one row per
+cluster of the chosen `.matches` node, drawing only the rows on screen.
+
+- **Columns:** member count, the number of distinct images, the reference
+  image, the reference member's position, member statuses (counts by
+  `member_status`), the median and lowest achieved ZNCC, and, against a chosen
+  reconstruction, how many of the cluster's images are posed there and whether
+  the cluster is already a point there.
+- **Filtering and sorting** on every column, with the query held as panel
+  state as Track Table's is.
+- **Hover and selection** cross into Image Detail, which draws the hovered or
+  selected cluster's members in each image, and into the 3D view, which draws
+  the rays from each posed member's camera.
+- **Row actions:**
+  - *Put on Bench*: the cluster goes onto the chosen reconstruction's bench at
+    the cluster stage, where the existing bench steps take over.
+  - *Add to Reconstruction*: the selected clusters are triangulated into the
+    chosen reconstruction in one step (§ 4, *Triangulate Clusters*).
+
+### Saving clusters made by hand
+
+A cluster made or edited on the bench has a home: a `.matches` node.
+
+- **Commit to Clusters** writes the bench's cluster-stage item into a chosen
+  `.matches` node as a new cluster, or over the cluster it was taken from. The
+  bench item stays on the bench until it is discarded.
+- **A `.matches` node is a document** with its own history of versions, as a
+  reconstruction node is. *Undo* on it steps back out of a commit. *Save* and
+  *Save As* write it. The commit is a version of the `.matches` node only;
+  the reconstruction whose bench held the item gets no new version.
+- **File › New Clusters File...** makes an empty cluster-patches `.matches`
+  node for a workspace, with the workspace's images as its image table.
+
+## 3. A reconstruction with images and no poses
+
+- **The `.sfmr` format spec states the rule core already follows:** an image
+  whose rotation or translation has a non-finite component has no pose. It
+  states no ray and has no camera centre. Its observations are stored like any
+  other image's, and a step that needs a ray leaves them out, as bundle
+  adjustment already does
+  ([../core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)
+  § "What goes into the solve"). The reader and writer accept such rows. A
+  format version change is needed only if either does not today.
+- **New Reconstruction** (on a workspace row, and on File) makes a node
+  holding a chosen set of the workspace's images, every one without a pose,
+  with no points. The images default to all of the workspace's images that
+  have `.sift` files. The cameras come from the workspace's camera
+  configuration, or from the images' metadata, as `sfm solve` finds them.
+- **Add Images** adds more of the workspace's images to a reconstruction,
+  without poses.
+- An unposed image draws no frustum. The Image Browser shows it with a mark
+  saying it has no pose, and the tree groups it under *Camera Images* with the
+  others.
+
+## 4. The steps
+
+Each step lives on the menu of what it acts on: an image, a selection of
+images, a reconstruction node, or a cluster table selection. Each is also an
+MCP tool.
+
+| Step | Acts on | Core functions | What it does |
+|---|---|---|---|
+| *Start from Two Images* | two unposed images | `estimate_essential_rays`, `decompose_essential_rays`, then `triangulate_points_from_observations` | Estimates the relative pose from the clusters the two images share, gives the first image the identity pose and the second the decomposed pose with a unit baseline, and triangulates the shared clusters. Shows the essential-matrix inlier count and the four decompositions' scores. |
+| *Start from Images (Affine)* | three or more unposed images | `factorize_affine`, then `triangulate_points_from_observations` | Poses the images from an affine factorization of the clusters they share. |
+| *Register Image* | an unposed image | `gather_image_correspondences`, `resect_pose` | Poses one image from its correspondences with the reconstruction's points, the clusters it shares with placed points included. Differs from *Resect Image*, which re-estimates a posed image with its own observations held out. |
+| *Register Next Images* | a reconstruction | `resect_images_most_correspondences_first` | Poses up to a chosen number of unposed images, most correspondences first, and reports each image's outcome. |
+| *Triangulate Clusters* | a reconstruction and a `.matches` node, or a cluster table selection | `triangulate_unplaced_points` | Adds a point for each chosen cluster with at least two posed members whose triangulation passes the function's gates. Reports how many were placed and why the rest were not. |
+| *Bundle Adjust* | a reconstruction | `bundle_adjust_point_subset` | The existing edit, with the point subset's options added: the budget, the observations per image, and the order. |
+
+Read-only measurements, shown where the person decides the next step:
+
+| Measurement | Where it shows | Core function |
+|---|---|---|
+| Next-best-view count | a badge on the Image Browser thumbnail and the image row's hover text in the Scene tree, for every unposed image | `count_observations_of_finite_points` |
+| Inlier fraction at the current pose | the same two places, for every posed image | `pose_inlier_fraction` |
+| Inlier fraction across focal lengths | a plot in the *Bundle Adjust* dialog, for a chosen set of focal lengths | `bundle_adjust_point_subset_at_focals` |
+
+Composites, such as growing until no image registers, come later. Each will be
+a core composite built from these steps, offered beside them, once the seed
+pipeline's rules settle.
+
+## Order of work
+
+Each item is one or more pull requests, and each leaves the viewer usable.
+
+1. The `.sfmr` format spec's statement on unposed images, with a reader and
+   writer round-trip test of an unposed row.
+2. *New Reconstruction*, *Add Images*, and the unposed image's drawing.
+3. *Register Image*, *Register Next Images*, *Triangulate Clusters* reading the
+   reconstruction's index file, and the next-best-view count. With these and
+   *Bundle Adjust*, a person can grow a reconstruction that has a start.
+4. *Start from Two Images* and *Start from Images (Affine)*.
+5. `.matches` nodes and the cluster table, with *Put on Bench* and *Add to
+   Reconstruction*.
+6. *Commit to Clusters* and `.matches` documents with their history.
+7. Workspaces in the scene graph, *Open Workspace* and *New Workspace*.
+
+The order puts the steps first, since they are what people experiment with,
+and the workspace work last, since until it lands the command line sets up
+workspaces.
+
+## Non-goals
+
+- A one-click solve in the viewer. `sfm solve` remains that.
+- The seed pipeline's policy (its focal scan, release ladder and gates) as
+  viewer steps. Its pieces that are core functions are exposed; its policy is
+  not.
+- Editing pairwise `.matches` files, or clusters without cluster patches.
+- Rigs. Registering a rig frame as one pose needs a multi-camera resection,
+  which core does not have.
+
+## Open questions
+
+- **Index files and `.matches` nodes.** The per-reconstruction cluster-patches
+  index file and a `.matches` node hold the same kind of file. Should the index
+  file show as a `.matches` node, with the cluster table and commits working on
+  it too, or stay as it is, with `.matches` nodes as a separate thing? This
+  draft keeps them separate and lets a step read either.
+- **Which bench holds a cluster from the table.** The bench belongs to a
+  reconstruction, so *Put on Bench* needs a reconstruction. With one
+  reconstruction in the workspace that is obvious; with several, is it the
+  selected one, or does the step ask?
+- **The camera for a new reconstruction.** When neither the camera
+  configuration nor the image metadata gives a focal length, should *New
+  Reconstruction* refuse, or start from a default focal and leave it to *Bundle
+  Adjust* and the focal plot?
+- **Scale after a start from two images.** A unit baseline is the simplest
+  choice. A workspace with measurements or GPS could set the scale instead, as
+  a separate step.
