@@ -152,8 +152,9 @@ the reference pixel, as one bench step
 and § "The spot under the pointer"). Opening the menu leaves the item focused
 (G3), so the menu keeps the two entries while it stands open. They are greyed
 with the reason as hover text while a step on the item would be refused, on a
-node other than the item's, and where the point has no reference pixel: no patch frame, no reference observation, or a point at
-infinity (`EndpointTarget::at_point`). The dock hands the viewport the focused
+node other than the item's, and where the point has no reference pixel: no
+patch frame, no reference observation, or a point at infinity
+(`EndpointTarget::at_point`). The dock hands the viewport the focused
 item each frame (`Viewer3D::endpoint_target`), and the entry reports
 `PointGesture::SetEndpointHere`, which `AppState::set_endpoint_at_point`
 carries out after the point is selected.
