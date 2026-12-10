@@ -43,8 +43,9 @@ binding takes no other counter or phase record: a caller reads the counts
 and the phases from the `Progress` it passed, as `grown_plane_normal`'s
 phases are read with `progress.collected().phases()` after a call given
 `Progress(detailed=True)`. Python's own pipeline functions that report
-progress, `embed_patches` and `render_patches`, the renderer `sfm
-render-patches` calls, take a `Progress` too and report through it, as
+progress, `embed_patches`, `render_patches`, the renderer `sfm
+render-patches` calls, and `undistort_reconstruction_images`, the work of
+`sfm undistort`, take a `Progress` too and report through it, as
 § "Python's own pipeline functions" says.
 
 ## Python interface
@@ -341,6 +342,13 @@ reports nothing.
   a phase per image, named by the image and noting `<n> patches -> <file>`
   once its file is written, the image's surface render under it, and a count
   of the `images` rendered.
+- `undistort_reconstruction_images` in
+  [`_undistort_images.py`](../src/sfmtool/_undistort_images.py)
+  ([cli/image-processing/undistort-command.md § Implementation](cli/image-processing/undistort-command.md#implementation)):
+  a phase per image, named by the image and noting
+  `<w>x<h> -> <w>x<h> (<kept>/<total> features)` once its files are written,
+  a count of the `images` undistorted, and the save of the output `.sfmr`
+  under the same `Progress`.
 
 The command that calls one builds the `Progress` and prints from its
 `on_event` handler. `_StageEcho` in

@@ -352,8 +352,16 @@ On startup: the materialisation line when the input has points at infinity
 (see [Points at infinity](#points-at-infinity)), then one
 "`Undistorting N images (fit=..., filter=...)...`" line. For each unique
 source camera, when its first image is processed: a two-column table of
-original vs pinhole parameters. A progress line is printed for the first three images and then
-every tenth. After the per-image loop the feature-drop summary is printed, then
+original vs pinhole parameters. Once an image's file and `.sift` file are
+written, a line is printed for it, for the first three images and then every
+tenth:
+
+```
+  [10/17] images/seoul_bull_sculpture_10.jpg: 270x480 -> 270x480 (2085/2086 features)
+```
+
+giving its source and pinhole sizes and the features it kept of those its
+source `.sift` file holds. After the per-image loop the feature-drop summary is printed, then
 a table for each rig-sensor camera no image uses, and then the closing summary,
 which names the output paths once:
 
@@ -363,6 +371,24 @@ Output directory: sfmr/solve_001_undistorted
 Reconstruction: sfmr/solve_001_undistorted/sfmr/undistorted.sfmr
   1 cameras, 780 3D points, 4512 observations
 ```
+
+## Implementation
+
+The command is
+[`_commands/undistort.py`](../../../src/sfmtool/_commands/undistort.py); the
+work is `undistort_reconstruction_images` in
+[`_undistort_images.py`](../../../src/sfmtool/_undistort_images.py), which
+prints everything in [Stdout](#stdout) but the per-image lines. It reports into
+the `sfmtool.progress.Progress` it is given
+([python-progress.md](../../python-progress.md)): a phase per image, named by
+the image and noting `<w>x<h> -> <w>x<h> (<kept>/<total> features)` once the
+image's files are written, and after each image a count of the `images`
+undistorted. It saves the output `.sfmr` under the same `Progress`. The command
+prints each image's line from its `on_event` handler, pairing the phase's name
+and note with the count that follows it. Cancelling the `Progress` stops the
+run before the next image, or in the save, with `InterruptedError`, and the
+files already written are left, as for any other failure
+([Error behavior](#error-behavior)).
 
 ## Usage Examples
 

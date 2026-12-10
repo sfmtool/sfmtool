@@ -12,6 +12,29 @@ from ._sfmr_path import check_sfmr_path
 from .._undistort_images import undistort_reconstruction_images
 
 
+def _echo_images(log):
+    """The ``on_event`` handler that prints an image's line once it is
+    undistorted, for the first three images and then every tenth, as
+    ``  [<done>/<total>] <image>: <note>``: the name and note of the phase
+    :func:`undistort_reconstruction_images` opens for the image, with the
+    count of ``images`` it reports after that phase ends."""
+    from ..progress import Event
+
+    finished = None
+
+    def on_event(event: Event) -> None:
+        nonlocal finished
+        match event:
+            case Event.Leave(phase=name, depth=0, note=str(note)):
+                finished = f"{name}: {note}"
+            case Event.Count(done=done, total=total, unit="images"):
+                line, finished = finished, None
+                if line is not None and (done <= 3 or done % 10 == 0):
+                    log(f"  [{done}/{total}] {line}")
+
+    return on_event
+
+
 @click.command("undistort")
 @timed_command
 @click.help_option("--help", "-h")
@@ -78,6 +101,7 @@ def undistort(
 
     try:
         from .._sfmtool.reconstruction import SfmrReconstruction
+        from ..progress import Progress
         from ..workspace import find_workspace_for_path
 
         # Load reconstruction
@@ -112,6 +136,7 @@ def undistort(
             fit=fit,
             resampling_filter=resampling_filter,
             source_sfmr_path=source_sfmr_path,
+            progress=Progress(on_event=_echo_images(click.echo)),
         )
 
     except Exception as e:
