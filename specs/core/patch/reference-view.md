@@ -1521,6 +1521,55 @@ self-similarity radius, which is the reference view's own and so shorter than a
 mean's was. Fewer points are culled at the same bar; the bar was not
 re-measured.
 
+### How each writer keeps the reference column true
+
+Each writer of an `.sfmr` file keeps `tracks/reference_observations`
+([sfmr-file-format.md](../../formats/sfmr-file-format.md#tracksreference_observationsnint32zst-with-the-patch-frame))
+true as follows, and the pick it makes is this rule's.
+
+- **The writers that align keypoints and render the bitmaps from them** are
+  `sfm xform --refine-keypoints` with `bitmaps`, and `sfm embed-patches`,
+  whose compaction renders an `embedded_patches` input again. A reference
+  that can no longer be rendered usefully is one whose core does not render
+  at its keypoint (out of frame) or is past the obliquity cut
+  (`embed-patches`' `--max-obliquity-deg`, or the localizer's grazing
+  pre-filter), and it is replaced by the rule's pick over the views kept.
+  `--convert-infinity` zeroes a point's patch frame where the point's patch
+  has no extent to keep.
+- **The writers that drop the bitmaps or write none** are `--minimal`,
+  `--drop-patch-bitmaps`, `--localize-keypoints` (which carries each point's
+  reference to the observation of the same image in its new track, and
+  records the reference its views were aligned to only where the point
+  stored none or the stored image left its track), and `--refine-keypoints`
+  without `bitmaps` (which records, for a point at `-1`, the rule's pick its
+  views were aligned to).
+- **The writers that render the bitmaps** are `--add-patch-bitmaps`,
+  `--refine-keypoints` with `bitmaps`, and `sfm embed-patches` on an input
+  that is already `embedded_patches`; SfM Explorer's display bitmaps and
+  `sfm web-export` render from the stored reference too.
+- **`--refine-normals`** writes, for each point it turns, the commit's
+  reference, which is the stored one or, for a point at `-1`, the rule's
+  pick, and the bitmap rendered from it where the file stores bitmaps; every
+  other point keeps its entry.
+- **In memory**, `SfmrReconstruction::to_sfmr_data` writes the column as the
+  reconstruction holds it, except that a pick only SfM Explorer's display
+  render made is written as `-1` (`PointSet::saved_reference_observations`)
+  unless a bench commit has made it the point's own, and
+  `validate_point_columns` checks the range and refuses the column without
+  patch frames.
+- **Python `clone_with_changes`** keeps the old references unless new ones
+  are passed, whether it keeps, replaces or drops the bitmaps or passes
+  `patches` for the same points. It moves each reference with its image
+  where the tracks are replaced (the image at the same index when the image
+  set is unchanged, the same names in the same order, and otherwise the
+  image matched by name), and gives every row `-1` where the frame is new. A
+  call that has patch frames and changes the point count, or replaces the
+  tracks and changes the image set while an image a reference is in no
+  longer has its name on exactly one image, has no way to carry the
+  references and is refused unless it passes the column, where the input
+  names any reference. A call that changes the point count and keeps the
+  input's patch frames is refused for the frames first.
+
 ## Implementation notes
 
 **Where the cell readings come from.** The pair ZNCC is read from member
