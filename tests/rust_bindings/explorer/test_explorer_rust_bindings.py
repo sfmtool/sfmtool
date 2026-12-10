@@ -41,6 +41,18 @@ def test_the_catalog_lists_each_tool_with_its_kind_category_and_advertised_entry
         assert advertised["annotations"]["readOnlyHint"] is (tool["kind"] == "read")
 
 
+def test_every_tool_has_examples_that_validate():
+    """Each example is a caption and an arguments dict, and the arguments
+    pass the same parse a call does."""
+    for tool in tool_catalog():
+        assert tool["examples"], tool["name"]
+        for example in tool["examples"]:
+            assert set(example) == {"caption", "arguments"}
+            assert isinstance(example["caption"], str) and example["caption"]
+            assert isinstance(example["arguments"], dict)
+            assert validate_tool_call(tool["name"], example["arguments"]) is None
+
+
 def test_the_catalog_groups_its_tools_by_category():
     """Each category's tools are one run of the list, so the order the
     categories first appear in is the order they are listed in."""

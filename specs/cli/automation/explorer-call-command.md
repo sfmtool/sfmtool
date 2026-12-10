@@ -41,7 +41,7 @@ parse it checks against are the bindings `sfmtool.explorer.tool_catalog` and
 [explorer.rs](../../../crates/sfmtool-py/src/explorer.rs) of `sfmtool-py`,
 which call `sfm_explorer::tool_catalog` and `sfm_explorer::validate_tool_call`
 in [call_check.rs](../../../crates/sfm-explorer/src/mcp/call_check.rs). Those
-two, with the `CatalogTool` the first returns, are the viewer crate's only public MCP items, and they exist only in a
+two, with the `CatalogTool` the first returns and its `ToolExample`s, are the viewer crate's only public MCP items, and they exist only in a
 build with its `mcp` feature, which `sfmtool-py` always turns on.
 
 ## Arguments and options
@@ -52,7 +52,7 @@ build with its `mcp` feature, which `sfmtool-py` always turns on.
 | `ARGS` | JSON object | `{}` | The tool's arguments: inline, `@FILE` to read them from a file, or `-` to read them from standard input. A file or standard input avoids quoting JSON for a shell, which in Windows PowerShell 5.1 strips the double quotes from an argument passed to a program. A file is read as UTF-8 or, with a byte order mark, as UTF-16, and a leading byte order mark is dropped from a file or from standard input, as PowerShell 5.1 writes one; in PowerShell, quote `'@FILE'`, since a bare `@name` is splatting. |
 | `--mcp PORT` | int, 1 to 65535 | `8787` | The port of the endpoint on `127.0.0.1`. The default is `sfmtool.explorer.DEFAULT_MCP_PORT`, the viewer's own `DEFAULT_MCP_PORT` from [cli.rs](../../../crates/sfm-explorer/src/cli.rs) exported through the binding, which is the port `sfm explorer --mcp` takes when given no number. |
 | `--list-tools` | flag | off | Print each tool of this sfmtool's catalog as `name (kind): first sentence of its description`, indented under a heading line, `Category:`, for each category, with a blank line after each group, then the count. The categories come in the order the catalog lists them ([mcp-server.md](../../gui/mcp-server.md) § "The tool surface"). Connects to nothing. |
-| `--schema` | flag | off | Print `TOOL`'s `tools/list` entry from this sfmtool's catalog as indented JSON: its name, description, `inputSchema` and annotations. Connects to nothing. |
+| `--schema` | flag | off | Print `TOOL`'s `tools/list` entry from this sfmtool's catalog as indented JSON: its name, description, `inputSchema` and annotations. Then, after a blank line and an `Examples:` line, each of the tool's examples ([mcp-server.md](../../gui/mcp-server.md) § "The tool surface"): its caption as a `#` comment, and the call as an `sfm explorer-call TOOL ARGS` line with `ARGS` quoted for a POSIX shell. Connects to nothing. |
 | `--validate-tool-names-only` | flag | off | Skip the checks against this sfmtool's catalog and parser; check only that `TOOL` is in the running viewer's `tools/list`, and let the viewer check the arguments. For a viewer whose catalog differs (§ "When the viewer was built from other sources"). |
 | `--batch PATH` | path or `-` | none | Call `TOOL` once for each non-blank line of `PATH`, a JSON-lines file of argument objects, or `-` for standard input. Replaces `ARGS`. |
 | `--field PATH` | dotted path | none | Print one field of the reply instead of the whole reply: object keys and list indexes joined by dots, such as `track.0.name`, the name of the first camera image in a `get_point` reply's track. A string is printed as it is, anything else as JSON. With `--batch`, each line's `reply` is that field. |
@@ -186,7 +186,7 @@ commands").
 ## Usage Examples
 
 ```bash
-# What the viewer offers, and what one tool takes
+# What the viewer offers, and what one tool takes, with example calls
 sfm explorer-call --list-tools
 sfm explorer-call --schema get_point
 

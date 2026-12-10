@@ -26,6 +26,26 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("camera_image", camera_image_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Start a cluster labelled `ear` at a pixel of `images/dino_dog_toy_03.jpg`, 8 pixels in radius",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "camera_image": "images/dino_dog_toy_03.jpg",
+                        "pixel": [1012.0, 734.5],
+                        "radius_px": 8.0,
+                        "label": "ear",
+                    }),
+                ),
+                example(
+                    "Start a cluster from feature 120 of the camera image's .sift file",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "camera_image": "images/dino_dog_toy_03.jpg",
+                        "feature": 120,
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "create_bench_track",
@@ -53,6 +73,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("point", point_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Put the point at index 42 on the bench as the track `nose`",
+                    json!({ "reconstruction_label": DINO, "point": 42, "label": "nose" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "create_bench_tracks",
@@ -96,6 +122,15 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Put the points at indexes 42 and 43 on the bench, labelling the first `nose`",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "points": [{ "point": 42, "label": "nose" }, { "point": 43 }],
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "create_track_at_pixel",
@@ -130,6 +165,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("pixel", pixel_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Build a track at a pixel of `images/dino_dog_toy_03.jpg` and commit it as a new point",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "camera_image": "images/dino_dog_toy_03.jpg",
+                        "pixel": [1012.0, 734.5],
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "find_nearby_tracks",
@@ -194,6 +239,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("pixel", pixel_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Find the tracks near a pixel of `images/dino_dog_toy_03.jpg` and commit the new ones",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "camera_image": "images/dino_dog_toy_03.jpg",
+                        "pixel": [1012.0, 734.5],
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "focus_bench_item",
@@ -216,6 +271,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("item", bench_item_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Focus the item `nose`, so Track View edits it",
+                    json!({ "reconstruction_label": DINO, "item": "nose" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "unfocus_bench_item",
@@ -231,6 +292,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::Bench,
             schema: object(&[], &[]),
+            examples: vec![
+                example("Leave no bench item focused", json!({})),
+            ],
         },
         ToolSpec {
             name: "rename_bench_item",
@@ -257,6 +321,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Relabel the item `nose` as `nose tip`",
+                    json!({ "reconstruction_label": DINO, "item": "nose", "label": "nose tip" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "discard_bench_item",
@@ -274,6 +344,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("item", bench_item_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Take the item `nose` off the bench",
+                    json!({ "reconstruction_label": DINO, "item": "nose" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "add_bench_track_observation",
@@ -301,6 +377,26 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("camera_image", camera_image_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Add an observation of the track `nose` at a pixel of `images/dino_dog_toy_05.jpg`",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "track": "nose",
+                        "camera_image": "images/dino_dog_toy_05.jpg",
+                        "pixel": [1104.0, 760.0],
+                    }),
+                ),
+                example(
+                    "Add an observation of the track `nose` at feature 85 of that image's .sift file",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "track": "nose",
+                        "camera_image": "images/dino_dog_toy_05.jpg",
+                        "feature": 85,
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "duplicate_bench_item",
@@ -321,6 +417,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 &[("item", bench_item_schema())],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Put a copy of the item `nose` on the bench, as `nose copy`",
+                    json!({ "reconstruction_label": DINO, "item": "nose" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "translate_bench_patch",
@@ -384,6 +486,21 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Move the patch of the track `nose` 0.01 scene units along its own u axis",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "by": [0.01, 0.0, 0.0] }),
+                ),
+                example(
+                    "Move the patch so that observation 0 of the track `nose` sees it at a pixel",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "track": "nose",
+                        "observation": 0,
+                        "pixel": [1014.0, 736.0],
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "sight_bench_observation",
@@ -414,6 +531,17 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("pixel", pixel_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Put the sighting of observation 1 of the track `nose` at a pixel, by hand",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "track": "nose",
+                        "observation": 1,
+                        "pixel": [1106.5, 758.0],
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "shape_bench_observation",
@@ -438,6 +566,17 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("shape", affine_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Give observation 0 of the cluster `ear` an affine shape",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "track": "ear",
+                        "observation": 0,
+                        "shape": [[7.1, -0.4], [0.4, 7.1]],
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "resize_bench_patch",
@@ -486,6 +625,22 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Make the patch of the track `nose` 0.02 scene units across, about its centre",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "half_length": 0.01 }),
+                ),
+                example(
+                    "Drag the +u edge of the patch of the track `nose` to a pixel of observation 0",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "track": "nose",
+                        "observation": 0,
+                        "edge": "+u",
+                        "pixel": [1024.0, 734.5],
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "resize_bench_shape",
@@ -509,6 +664,18 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("pixel", pixel_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Drag the +u edge of observation 0 of the cluster `ear` to a pixel",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "track": "ear",
+                        "observation": 0,
+                        "edge": "+u",
+                        "pixel": [1024.0, 734.5],
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "tilt_bench_patch",
@@ -553,6 +720,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Turn the patch of the track `nose` to face +Z",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "normal": [0.0, 0.0, 1.0] }),
+                ),
+            ],
         },
         ToolSpec {
             name: "spin_bench_patch",
@@ -582,6 +755,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Turn the patch of the track `nose` 15 degrees about its normal",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "angle_deg": 15.0 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "spin_bench_shape",
@@ -612,6 +791,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Turn the shape of observation 0 of the cluster `ear` 15 degrees",
+                    json!({ "reconstruction_label": DINO, "track": "ear", "observation": 0, "angle_deg": 15.0 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_bench_observation_verdict",
@@ -644,6 +829,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Rule observation 2 of the track `nose` out, which pins it",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "observation": 2, "verdict": "out" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "pin_bench_observations",
@@ -669,6 +860,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Pin observations 0, 1 and 2 of the track `nose` at their verdicts",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "observations": [0, 1, 2] }),
+                ),
+            ],
         },
         ToolSpec {
             name: "unpin_bench_observations",
@@ -700,6 +897,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Unpin every observation of the track `nose`, handing their verdicts to the thresholds",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "observations": "all" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_bench_track_reference",
@@ -729,6 +932,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("observation", observation_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Make observation 1 the reference of the track `nose`",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "observation": 1 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "apply_bench_track_thresholds",
@@ -828,6 +1037,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Raise the ZNCC bar of the track `nose` to 0.8 and apply the verdicts it gives",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "min_zncc": 0.8 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "split_bench_track",
@@ -855,6 +1070,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Move observations 3 and 4 of the track `nose` onto a new track",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "observations": [3, 4] }),
+                ),
+            ],
         },
         ToolSpec {
             name: "select_bench_observations",
@@ -884,6 +1105,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Select observations 1 and 2 of the track `nose` in Track View",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "observations": [1, 2] }),
+                ),
+            ],
         },
         ToolSpec {
             name: "commit_bench_track",
@@ -904,6 +1131,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 &[("track", bench_track_schema())],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Write the track `nose` into the reconstruction",
+                    json!({ "reconstruction_label": DINO, "track": "nose" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "put_measurement_on_bench",
@@ -926,6 +1159,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("measurement_index", measurement_index_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Put distance measurement 0 on the bench, as the item `distance #0`",
+                    json!({ "reconstruction_label": DINO, "measurement_index": 0 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "create_bench_measurement",
@@ -964,6 +1203,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("pixel", pixel_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Start a new measurement with endpoint A at a pixel of `images/dino_dog_toy_03.jpg`",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "camera_image": "images/dino_dog_toy_03.jpg",
+                        "pixel": [1012.0, 734.5],
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_measurement_auto_commit",
@@ -975,6 +1224,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: ToolKind::Read,
             category: ToolCategory::Measurements,
             schema: object(&[], &[]),
+            examples: vec![
+                example("Read whether Measurement View's Auto-Commit is ticked", json!({})),
+            ],
         },
         ToolSpec {
             name: "set_measurement_auto_commit",
@@ -997,6 +1249,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     flag("True to commit each step with the item, false to leave steps on the bench."),
                 )],
             ),
+            examples: vec![
+                example(
+                    "Clear Auto-Commit, so measurement steps leave the reconstruction alone until a commit",
+                    json!({ "enabled": false }),
+                ),
+            ],
         },
         ToolSpec {
             name: "commit_bench_measurement",
@@ -1024,6 +1282,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 &[("item", bench_item_schema())],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Write the item `distance #0` into the reconstruction",
+                    json!({ "reconstruction_label": DINO, "item": "distance #0" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_bench_measurement_label",
@@ -1060,6 +1324,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Label the item `distance #0` \"toy length\"",
+                    json!({ "reconstruction_label": DINO, "item": "distance #0", "label": "toy length" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_bench_measurement_distance",
@@ -1103,6 +1373,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "State that the item `distance #0` measures 21.5 cm",
+                    json!({ "reconstruction_label": DINO, "item": "distance #0", "distance": "21.5 cm" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_bench_measurement_endpoint",
@@ -1138,6 +1414,18 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("pixel", pixel_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Put endpoint B of the item `distance #0` at a pixel of `images/dino_dog_toy_05.jpg`",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "item": "distance #0",
+                        "endpoint": "b",
+                        "camera_image": "images/dino_dog_toy_05.jpg",
+                        "pixel": [1104.0, 760.0],
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "fit_bench_track",
@@ -1167,6 +1455,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Fit the track `nose` and read it back",
+                    json!({ "reconstruction_label": DINO, "track": "nose" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "fit_bench_track_normal",
@@ -1265,6 +1559,22 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Turn the patch of the track `nose` to its grown-plane normal",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "method": "grown_plane" }),
+                ),
+                example(
+                    "Turn it to the plane through a 3 by 3 grid of fitted pieces that overlap by a quarter",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "track": "nose",
+                        "method": "grid_plane",
+                        "pieces": 3,
+                        "overlap_percent": 25.0,
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_bench_track_stage",
@@ -1291,6 +1601,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Triangulate the cluster `ear` into a track",
+                    json!({ "reconstruction_label": DINO, "track": "ear", "stage": "track" }),
+                ),
+                example(
+                    "Drop the geometry of the track `nose`, leaving a cluster",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "stage": "cluster" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "search_bench_track_descriptors",
@@ -1345,6 +1665,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("observation", observation_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Find the other photographs that hold the patch around observation 0 of the track `nose`",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "observation": 0 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "search_bench_track_geometry",
@@ -1376,6 +1702,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("observation", observation_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Add each photograph the patch of the track `nose` projects into and matches, scored against observation 0",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "observation": 0 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "open_index_files",
@@ -1422,6 +1754,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Open the SIFT index and cluster patches beside the reconstruction's .sfmr",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "build_sift_files",
@@ -1446,6 +1784,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "Build the .sift file of every image of the reconstruction",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "build_index_files",
@@ -1467,6 +1811,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "Build the SIFT index and cluster patches beside the .sfmr, and open them",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "close_index_files",
@@ -1477,6 +1827,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "Close the index files open for the reconstruction",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
     ]
 }

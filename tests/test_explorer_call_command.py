@@ -15,6 +15,7 @@ import base64
 import copy
 import json
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -132,11 +133,21 @@ def test_list_tools_prints_every_tool_with_its_kind_under_its_category():
     assert "  save_reconstruction (save): " in "\n".join(lines)
 
 
-def test_schema_prints_the_tool_s_advertised_entry():
-    result = _run(["--schema", "get_point"])
+def test_schema_prints_the_tool_s_advertised_entry_then_its_examples():
+    result = _run(["--schema", "clear_selection"])
     assert result.exit_code == 0, result.output
-    entry = next(t for t in tool_catalog() if t["name"] == "get_point")
-    assert json.loads(result.output) == entry["advertised"]
+    entry = next(t for t in tool_catalog() if t["name"] == "clear_selection")
+    advertised, examples = result.output.split("\n\nExamples:\n", 1)
+    assert json.loads(advertised) == entry["advertised"]
+    assert len(entry["examples"]) > 1
+    lines = [line for line in examples.splitlines() if line]
+    assert len(lines) == 2 * len(entry["examples"])
+    for example, caption, command in zip(entry["examples"], lines[::2], lines[1::2]):
+        assert caption == f"  # {example['caption']}"
+        words = shlex.split(command)
+        assert words[:2] == ["sfm", "explorer-call"]
+        assert words[2] == "clear_selection"
+        assert json.loads(words[3]) == example["arguments"]
 
 
 def test_an_unknown_tool_is_refused_with_the_nearest_names():

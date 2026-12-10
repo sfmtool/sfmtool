@@ -121,6 +121,11 @@ pub(crate) struct ToolSpec {
     pub(crate) kind: ToolKind,
     pub(crate) category: ToolCategory,
     pub(crate) schema: Value,
+    /// At least one call of the tool, written by hand with a caption, which
+    /// `sfm_explorer::tool_catalog` hands to readers outside the viewer.
+    /// `mcp::tests::catalog` runs each through [`parse`], so an example that
+    /// stops fitting the tool's arguments fails the tests.
+    pub(crate) examples: Vec<super::ToolExample>,
 }
 
 /// Every tool this surface advertises, in the order `tools/list` reports them:

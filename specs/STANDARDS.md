@@ -402,7 +402,8 @@ modules. Bare `pub` is kept for the crate's public interface, which is what
 the `sfm-explorer` binary and `sfmtool-py` call: `run`, `run_with_args` and
 `RunError` with its methods in `lib.rs`, `DEFAULT_MCP_PORT`, defined in
 `cli.rs` and re-exported by `lib.rs`, and, with the `mcp` feature,
-`tool_catalog`, `validate_tool_call` and `CatalogTool` with its fields,
+`tool_catalog`, `validate_tool_call`, and `CatalogTool` and `ToolExample`
+with their fields,
 defined in `mcp/call_check.rs`, re-exported by `mcp` and from there by
 `lib.rs`. This exists because a declaration's visibility is how a reader
 learns an item's reach. Every module of the crate is private, so a bare `pub` inside one claims a reach the item
@@ -419,7 +420,7 @@ Two gaps remain, and they are what to look for:
 - **Struct fields.** rustc does not apply `unreachable_pub` to fields, so a
   bare `pub` field in a `pub(crate)` struct passes every build. Grep
   `crates/sfm-explorer/src/` for `^\s*pub [a-z_][a-z0-9_]*\s*:` and for
-  tuple fields (`(pub `), and leave out `CatalogTool`'s fields.
+  tuple fields (`(pub `), and leave out `CatalogTool`'s and `ToolExample`'s fields.
 - **Windows-only code.** The `lint` job runs on Linux, so code compiled only
   on Windows, such as `platform/windows.rs`, is not checked there; the lint
   only warns in the Windows builds. Grep that code for bare `pub` by hand.

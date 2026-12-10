@@ -35,6 +35,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     }),
                 )],
             ),
+            examples: vec![
+                example(
+                    "Open the Getting Started solve, by a path from where the viewer was started",
+                    json!({ "path": "sfmr/20261115-00-solve-dino_dog_toy_1-85.sfmr" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "close_reconstruction",
@@ -58,6 +64,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 },
                 "additionalProperties": false,
             }),
+            examples: vec![
+                example("Close the reconstruction", json!({ "reconstruction_label": DINO })),
+                example("Close every reconstruction", json!({ "all": true })),
+            ],
         },
         ToolSpec {
             name: "select_reconstruction",
@@ -74,6 +84,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     json!({ "type": "string", "description": "The reconstruction to select." }),
                 )],
             ),
+            examples: vec![
+                example("Select the reconstruction", json!({ "reconstruction_label": DINO })),
+            ],
         },
         ToolSpec {
             name: "select_camera_image",
@@ -86,6 +99,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 &[("reconstruction_label", reconstruction_label_schema())],
                 &[("camera_image", camera_image_schema())],
             ),
+            examples: vec![
+                example(
+                    "Select camera image 2, `images/dino_dog_toy_03.jpg`, by its index",
+                    json!({ "reconstruction_label": DINO, "camera_image": 2 }),
+                ),
+                example(
+                    "Select the same camera image by its name, in the selected reconstruction",
+                    json!({ "camera_image": "images/dino_dog_toy_03.jpg" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "select_camera_intrinsics",
@@ -104,6 +127,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     }),
                 )],
             ),
+            examples: vec![
+                example(
+                    "Select camera intrinsics record 0, the solve's one lens",
+                    json!({ "reconstruction_label": DINO, "camera_intrinsics_index": 0 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "select_point",
@@ -116,6 +145,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::SceneAndSelection,
             schema: object(&[], &[("point", point_schema())]),
+            examples: vec![
+                example(
+                    "Select the point at index 42 of the selected reconstruction",
+                    json!({ "point": 42 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "select_measurement",
@@ -144,6 +179,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("measurement_index", measurement_index_schema())],
             ),
+            examples: vec![
+                example(
+                    "Select distance measurement 0",
+                    json!({ "reconstruction_label": DINO, "measurement_index": 0 }),
+                ),
+                example(
+                    "Select endpoint A of distance measurement 0, which also selects the camera image it is in",
+                    json!({ "reconstruction_label": DINO, "measurement_index": 0, "endpoint": "a" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "clear_selection",
@@ -165,6 +210,14 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 )],
                 &[],
             ),
+            examples: vec![
+                example("Clear the whole selection", json!({})),
+                example("Clear only the selected point", json!({ "scope": "point" })),
+                example(
+                    "Clear the selected camera image, keeping its intrinsics selected",
+                    json!({ "scope": "camera_image" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_reconstruction_display",
@@ -228,6 +281,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     json!({ "type": "string", "description": "The reconstruction to restyle." }),
                 )],
             ),
+            examples: vec![
+                example(
+                    "Draw the points as patches",
+                    json!({ "reconstruction_label": DINO, "point_style": "patches" }),
+                ),
+                example(
+                    "Hide the camera frustums and tint the reconstruction sky blue",
+                    json!({ "reconstruction_label": DINO, "show_camera_images": false, "tint": "Sky Blue" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_reconstruction_transform",
@@ -273,6 +336,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Return the display transform to the identity",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "transform": {
+                            "rotation_wxyz": [1.0, 0.0, 0.0, 0.0],
+                            "translation": [0.0, 0.0, 0.0],
+                            "scale": 1.0,
+                        },
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_reconstruction_transform_from_patch",
@@ -305,6 +381,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Tip the scene about the focused track's patch until its normal points along +Z",
+                    json!({ "reconstruction_label": DINO, "mode": "align_normal_to_z" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "bake_reconstruction_transform",
@@ -320,6 +402,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::SceneAndSelection,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "Write the display transform into the reconstruction, as one version",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "scale_reconstruction_to_median_measurement",
@@ -343,6 +431,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 &[("unit", scale_unit_schema())],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Scale the reconstruction to centimetres by its distance measurements",
+                    json!({ "reconstruction_label": DINO, "unit": "cm" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "solo_reconstruction",
@@ -363,6 +457,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 )],
                 &[],
             ),
+            examples: vec![
+                example("Draw only this reconstruction", json!({ "reconstruction_label": DINO })),
+                example("End the solo", json!({ "reconstruction_label": null })),
+            ],
         },
         ToolSpec {
             name: "set_image_detail_display",
@@ -425,6 +523,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example(
+                    "Colour the tracked features by reprojection error, hiding the untracked ones",
+                    json!({ "overlay_mode": "reproj_error", "tracked_only": true }),
+                ),
+                example(
+                    "Show the intrinsics layer with its distortion field",
+                    json!({ "intrinsics": { "enabled": true, "distortion": true } }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_image_detail_view",
@@ -540,6 +648,24 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example(
+                    "Show the whole of `images/dino_dog_toy_03.jpg`",
+                    json!({ "camera_image": "images/dino_dog_toy_03.jpg", "fit": true }),
+                ),
+                example(
+                    "Centre a pixel of the selected camera image at 4 times the fitted zoom",
+                    json!({ "pixel": [1012.0, 734.5], "zoom": 4.0 }),
+                ),
+                example(
+                    "Centre the observation of the point at index 42 in `images/dino_dog_toy_03.jpg`",
+                    json!({ "camera_image": "images/dino_dog_toy_03.jpg", "point": 42, "zoom": 8.0 }),
+                ),
+                example(
+                    "Centre observation 1 of the bench track `nose`, selecting its camera image",
+                    json!({ "reconstruction_label": DINO, "track": "nose", "bench_observation": 1 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_viewer_3d_display",
@@ -563,6 +689,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::DisplayAndView,
             schema: object(&crate::mcp::viewer_3d_display::properties(), &[]),
+            examples: vec![
+                example("Draw the points larger", json!({ "point_size_log2": 2.0 })),
+                example(
+                    "Keep the agent's own calls off the status line, for a screenshot",
+                    json!({ "show_mcp_status_line": false }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_track_table_query",
@@ -638,6 +771,20 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example(
+                    "Show the points with an RMS error of 2 px or more, the worst first, and dim the rest in the 3D view",
+                    json!({
+                        "bounds": [{ "column": "rms_error_px", "min": 2.0 }],
+                        "order_by": { "column": "rms_error_px", "descending": true },
+                        "filter_3d": "dim",
+                    }),
+                ),
+                example(
+                    "Show only the points the selected camera image sees",
+                    json!({ "seen_in_selected_camera_image": true }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_timing_detail",
@@ -660,6 +807,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     flag("True to record the detailed stages, false to record only the overview."),
                 )],
             ),
+            examples: vec![
+                example("Record the detailed stages of each operation", json!({ "enabled": true })),
+            ],
         },
         ToolSpec {
             name: "set_view",
@@ -692,6 +842,36 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::DisplayAndView,
             schema: set_view_schema(),
+            examples: vec![
+                example("Frame the reconstruction", json!({ "fit": DINO })),
+                example("Frame everything drawn", json!({ "fit": null })),
+                example(
+                    "Look through camera image `images/dino_dog_toy_03.jpg`",
+                    json!({
+                        "look_through": {
+                            "reconstruction_label": DINO,
+                            "camera_image": "images/dino_dog_toy_03.jpg",
+                        },
+                    }),
+                ),
+                example("Leave camera view", json!({ "exit_camera_view": true })),
+                example(
+                    "Bring the point at index 42 to the middle of the view, easing there",
+                    json!({ "point": 42, "animate": true }),
+                ),
+                example(
+                    "Put the camera at a position, looking at the origin",
+                    json!({ "position": [0.0, -4.0, 2.0], "target": [0.0, 0.0, 0.0] }),
+                ),
+                example(
+                    "Move the camera forward 0.5 scene units and turn it 10 degrees down",
+                    json!({ "move": { "forward": 0.5 }, "turn": { "pitch_deg": -10.0 } }),
+                ),
+                example(
+                    "Orbit the camera 30 degrees around what it looks at, easing there",
+                    json!({ "orbit": { "yaw_deg": 30.0 }, "animate": true }),
+                ),
+            ],
         },
         ToolSpec {
             name: "set_window_layout",
@@ -736,6 +916,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example("Return the panels to the default layout", json!({ "layout": "default" })),
+                example("Maximize the window", json!({ "window": { "state": "maximized" } })),
+            ],
         },
         ToolSpec {
             name: "show_panel",
@@ -746,6 +930,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::WindowAndPanels,
             schema: object(&[], &[("panel_name", panel_name_schema())]),
+            examples: vec![
+                example("Open the Track View panel, or raise it", json!({ "panel_name": "track_view" })),
+            ],
         },
         ToolSpec {
             name: "hide_panel",
@@ -755,6 +942,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::WindowAndPanels,
             schema: object(&[], &[("panel_name", panel_name_schema())]),
+            examples: vec![
+                example("Close the Action Log panel", json!({ "panel_name": "action_log" })),
+            ],
         },
         ToolSpec {
             name: "quit",
@@ -777,6 +967,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 )],
                 &[],
             ),
+            examples: vec![
+                example(
+                    "Quit, which is refused while a reconstruction has unsaved changes",
+                    json!({}),
+                ),
+                example(
+                    "Quit and lose every unsaved change",
+                    json!({ "force_quit_no_confirmation_no_save": true }),
+                ),
+            ],
         },
     ]
 }

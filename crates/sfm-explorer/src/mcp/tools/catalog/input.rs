@@ -54,6 +54,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example(
+                    "Right-click in the 3D Viewer at a point of its body",
+                    json!({ "panel_name": "viewer_3d", "at_px": [400, 300], "mouse_button": "right" }),
+                ),
+                example(
+                    "Click a widget, by the id get_widgets listed it under",
+                    json!({ "widget": "3f2a9c41d07b8e65" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "hover",
@@ -87,6 +97,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example(
+                    "Move the pointer over a widget, by the id get_widgets listed it under",
+                    json!({ "widget": "3f2a9c41d07b8e65" }),
+                ),
+                example(
+                    "Move the pointer out of the window, so no hover label is drawn",
+                    json!({ "leave": true }),
+                ),
+            ],
         },
         ToolSpec {
             name: "drag",
@@ -138,6 +158,15 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     }),
                 )],
             ),
+            examples: vec![
+                example(
+                    "Drag left to right across the 3D Viewer, which orbits it",
+                    json!({
+                        "panel_name": "viewer_3d",
+                        "path_px": [[300, 300], [340, 300], [380, 300], [420, 300]],
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "scroll",
@@ -185,6 +214,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example(
+                    "Turn the mouse wheel one notch away from you over the 3D Viewer",
+                    json!({ "panel_name": "viewer_3d", "at_px": [400, 300], "delta_lines": [0, 1] }),
+                ),
+            ],
         },
         ToolSpec {
             name: "press_key",
@@ -224,6 +259,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     }),
                 )],
             ),
+            examples: vec![
+                example(
+                    "Press Ctrl+Z, or Command+Z on macOS, which undoes",
+                    json!({ "key": "Z", "modifiers": ["command"] }),
+                ),
+                example(
+                    "Press I over the Image Detail panel, which shows or hides its intrinsics layer",
+                    json!({ "key": "I", "panel_name": "image_detail" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "type_text",
@@ -257,6 +302,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     }),
                 )],
             ),
+            examples: vec![
+                example(
+                    "Type 42 into a text input or number box, by the id get_widgets listed it under",
+                    json!({ "text": "42", "widget": "3f2a9c41d07b8e65" }),
+                ),
+            ],
         },
     ]
 }

@@ -4,6 +4,7 @@
 import base64
 import difflib
 import json
+import shlex
 import sys
 import time
 import urllib.error
@@ -69,7 +70,8 @@ class _NoEndpoint(click.ClickException):
     "show_schema",
     is_flag=True,
     help="Print TOOL's tools/list entry, with its description and input "
-    "schema, from this sfmtool's catalog, without connecting.",
+    "schema, then example calls of it, from this sfmtool's catalog, without "
+    "connecting.",
 )
 @click.option(
     "--validate-tool-names-only",
@@ -186,6 +188,13 @@ def explorer_call(
             raise click.UsageError("--schema takes no ARGS.")
         entry = _find_local(catalog, tool, mcp_port, check_viewer=False)
         click.echo(json.dumps(entry["advertised"], indent=2, ensure_ascii=False))
+        click.echo()
+        click.echo("Examples:")
+        for example in entry["examples"]:
+            arguments = json.dumps(example["arguments"], ensure_ascii=False)
+            click.echo()
+            click.echo(f"  # {example['caption']}")
+            click.echo(f"  sfm explorer-call {tool} {shlex.quote(arguments)}")
         return
 
     if wait_until_finished and tool != "get_background_tasks":

@@ -41,6 +41,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 )],
                 &[],
             ),
+            examples: vec![
+                example("Read what each background queue is running and what waits", json!({})),
+                example(
+                    "Read the background task whose operation_id is 7",
+                    json!({ "operation_id": 7 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "cancel_background_tasks",
@@ -70,6 +77,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 )],
                 &[],
             ),
+            examples: vec![
+                example("Stop every running and waiting background task", json!({})),
+                example("Stop the background task whose operation_id is 7", json!({ "operation_ids": [7] })),
+            ],
         },
         ToolSpec {
             name: "screenshot",
@@ -135,6 +146,17 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example("Take a screenshot of the whole window", json!({})),
+                example(
+                    "Take a screenshot of the 3D Viewer's render alone, with nothing drawn over it",
+                    json!({ "panel_name": "viewer_3d", "hud": false }),
+                ),
+                example(
+                    "Take a screenshot of the Image Detail panel, with the listing of its widgets",
+                    json!({ "panel_name": "image_detail", "widgets": true }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_widgets",
@@ -166,6 +188,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example("List every widget drawn in the window", json!({})),
+                example("List the widgets of the Scene panel", json!({ "panel_name": "scene" })),
+            ],
         },
     ]
 }

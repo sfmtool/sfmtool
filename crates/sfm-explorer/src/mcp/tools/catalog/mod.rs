@@ -6,8 +6,14 @@
 
 use super::{ToolCategory, ToolKind, ToolSpec};
 use crate::dock::Tab;
+use crate::mcp::ToolExample;
 use crate::window::WindowState;
 use serde_json::{json, Map, Value};
+
+/// The label of the reconstruction the examples name: the `.sfmr` stem of the
+/// solve in the Getting Started tutorial, whose date a reader's own solve
+/// replaces.
+const DINO: &str = "20261115-00-solve-dino_dog_toy_1-85";
 
 mod background;
 mod bench;
@@ -28,6 +34,20 @@ pub(super) fn build_catalog() -> Vec<ToolSpec> {
     // tools keep the order of the families above.
     specs.sort_by_key(|spec| spec.category);
     specs
+}
+
+/// One example call of a tool: what it does, and its arguments, which must be
+/// a JSON object.
+///
+/// The examples name what the Getting Started solve of the `dino_dog_toy`
+/// photographs holds: the reconstruction [`DINO`], its camera images by their
+/// `images/dino_dog_toy_NN.jpg` names, and point indexes and pixels a reader's
+/// own solve will give other values to.
+fn example(caption: &'static str, arguments: Value) -> ToolExample {
+    let Value::Object(arguments) = arguments else {
+        panic!("the arguments of the example {caption:?} are not a JSON object");
+    };
+    ToolExample { caption, arguments }
 }
 
 // ── Schema fragments ─────────────────────────────────────────────────────

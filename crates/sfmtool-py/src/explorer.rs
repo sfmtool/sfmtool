@@ -29,9 +29,13 @@ fn to_python<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound<
 /// tool writes a file), `"input"` (it presses what a person could press) or
 /// `"quit"` (it ends the viewer); `category`, the heading the tool is listed
 /// under, such as `"Scene and selection"`;
-/// and `advertised`, the tool's entry in a `tools/list` reply as this build of
+/// `advertised`, the tool's entry in a `tools/list` reply as this build of
 /// the viewer serves it, with `name`, `description`, `inputSchema` and
-/// `annotations`.
+/// `annotations`; and `examples`, a list of at least one call of the tool
+/// written by hand, each a dict with `caption`, a short sentence saying what
+/// the call does, and `arguments`, the dict of arguments, which
+/// `validate_tool_call` accepts. The examples are not in `advertised`, since
+/// `tools/list` has no field for them.
 #[pyfunction]
 fn tool_catalog(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyDict>>> {
     sfm_explorer::tool_catalog()
@@ -42,6 +46,20 @@ fn tool_catalog(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyDict>>> {
             entry.set_item("kind", tool.kind)?;
             entry.set_item("category", tool.category)?;
             entry.set_item("advertised", to_python(py, &tool.advertised)?)?;
+            let examples = tool
+                .examples
+                .iter()
+                .map(|example| {
+                    let item = PyDict::new(py);
+                    item.set_item("caption", example.caption)?;
+                    item.set_item(
+                        "arguments",
+                        to_python(py, &serde_json::Value::Object(example.arguments.clone()))?,
+                    )?;
+                    Ok(item)
+                })
+                .collect::<PyResult<Vec<_>>>()?;
+            entry.set_item("examples", examples)?;
             Ok(entry)
         })
         .collect()
