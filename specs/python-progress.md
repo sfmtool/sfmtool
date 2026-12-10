@@ -33,6 +33,8 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 ([core/geometry/most-correspondences-first-resection.md](core/geometry/most-correspondences-first-resection.md)),
 `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals`
 ([core/geometry/point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
+`homography_rotation_edges` and `fit_rotation_only`
+([core/geometry/rotation-only-start.md](core/geometry/rotation-only-start.md)),
 `NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal`,
 `pairwise_flow_normal` and `masked_plane_normal`,
 `sfmtool.matching.refine_cluster_patches`, and `PatchCloud`'s

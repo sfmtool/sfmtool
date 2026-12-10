@@ -282,6 +282,11 @@ pub fn average_rotations<'py>(
 ///     positions_xy: (n_obs, 2) float64 pixel positions.
 ///     max_error_px: The residual at or above which an observation is
 ///         refused, pixels.
+///     progress: A ``sfmtool.progress.Progress`` that receives the count of
+///         observations processed over the call's two passes, in the unit
+///         ``observation`` with a total of twice the observation count.
+///         Cancelling it stops the call at the next chunk of 65536
+///         observations. The GIL is released while it runs.
 ///
 /// Returns:
 ///     A dict ``{"bearings" (n_clusters, 3) float64 unit world-frame
@@ -299,9 +304,16 @@ pub fn average_rotations<'py>(
 ///         1e-6, a posed image is listed twice, a position is not finite,
 ///         ``max_error_px`` is not finite and positive, or a cluster index is
 ///         at or above 2**27.
+///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+///     or ``progress``'s ``on_event`` raised while the call ran.
+///     InterruptedError: When ``progress`` was cancelled.
 #[allow(rustdoc::invalid_rust_codeblocks)]
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (
+    cameras, camera_indexes, posed_images, rotations, cluster_indexes, image_indexes,
+    positions_xy, max_error_px, *, progress=None
+))]
 pub fn fit_rotation_only<'py>(
     py: Python<'py>,
     cameras: Vec<PyRef<'py, PyCameraIntrinsics>>,
@@ -312,6 +324,7 @@ pub fn fit_rotation_only<'py>(
     image_indexes: PyReadonlyArray1<'py, u32>,
     positions_xy: PyReadonlyArray2<'py, f64>,
     max_error_px: f64,
+    progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let cams: Vec<_> = cameras.iter().map(|c| c.inner.clone()).collect();
     let camera_idx = to_contiguous!(camera_indexes).into_owned();
@@ -320,20 +333,20 @@ pub fn fit_rotation_only<'py>(
     let clusters = to_contiguous!(cluster_indexes).into_owned();
     let images = to_contiguous!(image_indexes).into_owned();
     let positions = read_rows::<2>(&positions_xy, "positions_xy")?;
-    let out = py
-        .detach(|| {
-            core_fit(
-                &cams,
-                &camera_idx,
-                &posed,
-                &matrices,
-                &clusters,
-                &images,
-                &positions,
-                max_error_px,
-            )
-        })
-        .map_err(rotation_only_err)?;
+    let out = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_fit(
+            &cams,
+            &camera_idx,
+            &posed,
+            &matrices,
+            &clusters,
+            &images,
+            &positions,
+            max_error_px,
+            progress,
+        )
+    })?
+    .map_err(rotation_only_err)?;
     let d = PyDict::new(py);
     d.set_item("bearings", rows_to_py(py, &out.bearings)?)?;
     d.set_item("residuals_px", PyArray1::from_vec(py, out.residuals_px))?;

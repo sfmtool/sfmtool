@@ -447,6 +447,7 @@ fn rotation_only_fit_explains_the_far_field_and_refuses_the_near() {
         &scene.image,
         &scene.pos,
         2.0,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(fit.bearings.len(), scene.world.len());
@@ -503,6 +504,7 @@ fn rotation_only_fit_does_not_depend_on_observation_order() {
             i,
             p,
             2.0,
+            &Progress::none(),
         )
         .unwrap()
     };
@@ -532,6 +534,7 @@ fn rotation_only_fit_puts_a_two_view_bearing_between_its_rays() {
             &[0, 1],
             &[[cx - 10.0, cy], [cx + 10.0, cy]],
             max_error_px,
+            &Progress::none(),
         )
         .unwrap()
     };
@@ -584,6 +587,7 @@ fn rotation_only_fit_refuses_what_a_camera_cannot_see() {
         &[0, 1, 2, 3, 0, 2],
         &[centre, centre, centre, [u3, v3], centre, centre],
         2.0,
+        &Progress::none(),
     )
     .unwrap();
     let b0 = Vector3::from(fit.bearings[0]);
@@ -601,44 +605,55 @@ fn rotation_only_fit_refuses_bad_input() {
     let cams = std::slice::from_ref(&cam);
     let id = Matrix3::identity();
     let p = [[500.0, 500.0]];
+    let none = Progress::none();
     assert!(matches!(
-        fit_rotation_only(cams, &[0, 1], &[0], &[id], &[0], &[0], &p, 2.0),
+        fit_rotation_only(cams, &[0, 1], &[0], &[id], &[0], &[0], &p, 2.0, &none),
         Err(RotationOnlyError::CameraIndex { image: 1, .. })
     ));
     assert!(matches!(
-        fit_rotation_only(cams, &[0], &[0], &[], &[0], &[0], &p, 2.0),
+        fit_rotation_only(cams, &[0], &[0], &[], &[0], &[0], &p, 2.0, &none),
         Err(RotationOnlyError::Length {
             array: "rotations",
             ..
         })
     ));
     assert!(matches!(
-        fit_rotation_only(cams, &[0], &[0], &[id], &[0, 0], &[0], &p, 2.0),
+        fit_rotation_only(cams, &[0], &[0], &[id], &[0, 0], &[0], &p, 2.0, &none),
         Err(RotationOnlyError::Length {
             array: "image_indexes",
             ..
         })
     ));
     assert!(matches!(
-        fit_rotation_only(cams, &[0], &[0], &[id], &[0], &[1], &p, 2.0),
+        fit_rotation_only(cams, &[0], &[0], &[id], &[0], &[1], &p, 2.0, &none),
         Err(RotationOnlyError::ImageIndex {
             array: "image_indexes",
             ..
         })
     ));
     assert!(matches!(
-        fit_rotation_only(cams, &[0], &[3], &[id], &[0], &[0], &p, 2.0),
+        fit_rotation_only(cams, &[0], &[3], &[id], &[0], &[0], &p, 2.0, &none),
         Err(RotationOnlyError::ImageIndex {
             array: "posed_images",
             ..
         })
     ));
     assert_eq!(
-        fit_rotation_only(cams, &[0, 0], &[1, 1], &[id, id], &[0], &[0], &p, 2.0),
+        fit_rotation_only(
+            cams,
+            &[0, 0],
+            &[1, 1],
+            &[id, id],
+            &[0],
+            &[0],
+            &p,
+            2.0,
+            &none
+        ),
         Err(RotationOnlyError::DuplicatePosedImage { image: 1 })
     );
     assert!(matches!(
-        fit_rotation_only(cams, &[0], &[0], &[id * 2.0], &[0], &[0], &p, 2.0),
+        fit_rotation_only(cams, &[0], &[0], &[id * 2.0], &[0], &[0], &p, 2.0, &none),
         Err(RotationOnlyError::NotARotation {
             array: "rotations",
             ..
@@ -646,16 +661,26 @@ fn rotation_only_fit_refuses_bad_input() {
     ));
     for bad in [0.0, -1.0, f64::NAN] {
         assert!(matches!(
-            fit_rotation_only(cams, &[0], &[0], &[id], &[0], &[0], &p, bad),
+            fit_rotation_only(cams, &[0], &[0], &[id], &[0], &[0], &p, bad, &none),
             Err(RotationOnlyError::MaxError { .. })
         ));
     }
     assert_eq!(
-        fit_rotation_only(cams, &[0], &[0], &[id], &[0], &[0], &[[f64::NAN, 1.0]], 2.0),
+        fit_rotation_only(
+            cams,
+            &[0],
+            &[0],
+            &[id],
+            &[0],
+            &[0],
+            &[[f64::NAN, 1.0]],
+            2.0,
+            &none
+        ),
         Err(RotationOnlyError::NonFinitePosition { index: 0 })
     );
     assert_eq!(
-        fit_rotation_only(cams, &[0], &[0], &[id], &[u32::MAX], &[0], &p, 2.0),
+        fit_rotation_only(cams, &[0], &[0], &[id], &[u32::MAX], &[0], &p, 2.0, &none),
         Err(RotationOnlyError::ClusterIndexTooLarge { cluster: u32::MAX })
     );
     let mut shutter = cam.clone();
@@ -672,8 +697,49 @@ fn rotation_only_fit_refuses_bad_input() {
             &[0],
             &[0],
             &p,
-            2.0
+            2.0,
+            &none
         ),
         Err(RotationOnlyError::Camera { camera: 0, .. })
     ));
+}
+
+/// A cancelled `Progress` stops the fit; one that is not counts every
+/// observation of both passes.
+#[test]
+fn rotation_only_fit_reports_progress_and_stops_when_cancelled() {
+    let scene = scene();
+    let cam = test_cam();
+    let posed: Vec<u32> = (0..10).collect();
+    let rotations: Vec<Matrix3<f64>> = scene.poses.iter().map(|p| p.r).collect();
+    let fit = |progress: &Progress| {
+        fit_rotation_only(
+            std::slice::from_ref(&cam),
+            &[0; 10],
+            &posed,
+            &rotations,
+            &scene.cluster,
+            &scene.image,
+            &scene.pos,
+            2.0,
+            progress,
+        )
+    };
+    let flag = AtomicBool::new(true);
+    assert_eq!(
+        fit(&Progress::none().cancelled_by(&flag)),
+        Err(RotationOnlyError::Cancelled)
+    );
+    let counts = std::sync::Mutex::new(Vec::new());
+    let sink = |event: crate::progress::Event<'_>| {
+        if let crate::progress::Event::Count { done, total, .. } = event {
+            counts.lock().unwrap().push((done, total));
+        }
+    };
+    assert!(fit(&Progress::to(&sink)).is_ok());
+    let total = 2 * scene.cluster.len() as u64;
+    assert_eq!(
+        counts.into_inner().unwrap().last(),
+        Some(&(total, Some(total)))
+    );
 }

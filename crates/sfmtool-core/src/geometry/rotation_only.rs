@@ -70,6 +70,9 @@ const ROTATION_TOLERANCE: f64 = 1e-6;
 /// puts on the growth steps' per-image counts. An image index at or above it
 /// is refused rather than allocated for.
 pub const MAX_ROTATION_IMAGES: usize = 1 << 27;
+/// How many observations [`fit_rotation_only`] processes between two reports
+/// to its `Progress`, and two checks for cancellation: about 20 ms of work.
+pub const FIT_PROGRESS_CHUNK: usize = 1 << 16;
 /// The most clusters [`fit_rotation_only`] returns bearings for: 2²⁷ rows of
 /// 24 bytes, three GiB. A cluster index at or above it is refused rather than
 /// allocated for.
@@ -1045,8 +1048,12 @@ pub fn average_rotations(
 /// - `max_error_px`: the residual at or above which an observation is
 ///   refused.
 ///
-/// The call is one pass over the observations with a projection each, so it
-/// takes no `Progress`.
+/// The call makes two passes over the observations, an unprojection each in
+/// the first and a projection each in the second, which on a capture of
+/// millions of observations takes seconds. `progress` gets a count of the
+/// observations behind it over both passes, in the unit `observation` with a
+/// total of twice the observation count, and is checked for cancellation,
+/// every [`FIT_PROGRESS_CHUNK`] observations.
 ///
 /// # Errors
 ///
@@ -1057,7 +1064,8 @@ pub fn average_rotations(
 /// is not a rotation to within 1e-6, a posed image is listed twice, a
 /// position is not finite, `max_error_px` is not finite and positive, a
 /// cluster index is at or above [`MAX_ROTATION_ONLY_CLUSTERS`], or a table
-/// cannot be allocated.
+/// cannot be allocated; [`RotationOnlyError::Cancelled`] when `progress` is
+/// cancelled.
 #[allow(clippy::too_many_arguments)]
 pub fn fit_rotation_only(
     cameras: &[CameraIntrinsics],
@@ -1068,6 +1076,7 @@ pub fn fit_rotation_only(
     image_indexes: &[u32],
     positions_xy: &[[f64; 2]],
     max_error_px: f64,
+    progress: &Progress,
 ) -> Result<RotationOnlyFit, RotationOnlyError> {
     let n_img = camera_indexes.len();
     if let Some((image, &camera)) = camera_indexes
@@ -1155,7 +1164,17 @@ pub fn fit_rotation_only(
     let mut sums: Vec<Vector3<f64>> = try_filled(n_clusters, Vector3::zeros(), "bearing sums")?;
     let mut residuals_px: Vec<f64> = try_filled(n_obs, f64::NAN, "residuals")?;
     let mut refused: Vec<bool> = try_filled(n_obs, false, "refusals")?;
+    // Two passes over the observations, counted together.
+    let total = 2 * n_obs as u64;
+    let tick = |done: usize| -> Result<(), Cancelled> {
+        if done % FIT_PROGRESS_CHUNK == 0 {
+            progress.check_cancel()?;
+            progress.count(done as u64, Some(total), "observation");
+        }
+        Ok(())
+    };
     for k in 0..n_obs {
+        tick(k)?;
         let image = image_indexes[k] as usize;
         let Some(r) = rotation_of[image] else {
             continue;
@@ -1180,6 +1199,7 @@ pub fn fit_rotation_only(
 
     // Residuals under the rotation-only model, and the refusals.
     for k in 0..n_obs {
+        tick(n_obs + k)?;
         let image = image_indexes[k] as usize;
         let Some(r) = rotation_of[image] else {
             continue;
@@ -1200,6 +1220,7 @@ pub fn fit_rotation_only(
         // A NaN residual cannot arise here, so `>=` is the refusal.
         refused[k] = residual >= max_error_px;
     }
+    progress.count(total, Some(total), "observation");
 
     Ok(RotationOnlyFit {
         bearings,

@@ -248,3 +248,26 @@ def test_bad_weights_raise_value_error():
     for bad in (0.0, -1.0, np.nan, np.inf):
         with pytest.raises(ValueError, match="finite and positive"):
             average_rotations(pairs, rots, weights=np.array([1.0, 1.0, bad, 1.0]))
+
+
+def test_fit_reports_progress_and_can_be_cancelled(scene):
+    from sfmtool.progress import Progress
+
+    rots = np.stack([S @ r for r in scene["rots"]])
+    args = (
+        [_camera()],
+        np.zeros(10, np.uint32),
+        np.arange(10, dtype=np.uint32),
+        rots,
+        scene["cluster"],
+        scene["image"],
+        scene["pos"],
+        2.0,
+    )
+    events = []
+    fit_rotation_only(*args, progress=Progress(on_event=events.append))
+    assert events
+    cancelled = Progress()
+    cancelled.cancel()
+    with pytest.raises(InterruptedError):
+        fit_rotation_only(*args, progress=cancelled)
