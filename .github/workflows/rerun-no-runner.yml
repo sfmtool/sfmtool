@@ -1,0 +1,46 @@
+# Copyright The SfM Tool Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# Re-run the jobs of a failed CI run when the only jobs that failed are ones
+# GitHub cancelled because it never gave them a runner ("The job was not
+# acquired by Runner of type hosted even after multiple attempts", most often
+# on macOS). Such a run failed though no test did, and before this workflow
+# each one needed a manual "Re-run failed jobs". scripts/ci_rerun_no_runner.sh
+# holds the rule for when to re-run, and stops after two automatic re-runs.
+#
+# Security: a workflow_run workflow runs from the default branch with this
+# repository's token, also for runs of pull requests from forks. So this job
+# checks out only the script, from the default branch (actions/checkout's
+# default for this event), and never the code of the run it looks at: do not
+# add a `ref:` taken from the event. The script only reads the run's metadata
+# through the API and asks GitHub to re-run it.
+
+name: Re-run jobs that got no runner
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # `gh run rerun` needs this.
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/ci_rerun_no_runner.sh
+          sparse-checkout-cone-mode: false
+      - name: Re-run the failed jobs if none of them got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/ci_rerun_no_runner.sh "${{ github.event.workflow_run.id }}"
