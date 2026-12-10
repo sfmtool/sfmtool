@@ -289,10 +289,10 @@ through it would refuse an argument it can read. A reversed 1-D array keeps
 its `-1` stride through `to_owned()`.
 
 [`test_fortran_order_bindings.py`](../tests/rust_bindings/test_fortran_order_bindings.py)
-passes Fortran-ordered and reversed arrays to bindings of each
-family that reads arrays (the spatial indexes, optical flow, SIFT extraction,
+passes Fortran-ordered and reversed arrays to bindings of these
+families: the spatial indexes, optical flow, SIFT extraction,
 `Se3Transform`, `clone_with_changes`, descriptor matching and the spherical
-atlas) and checks each result against the same call with the C-ordered array.
+atlas. It checks each result against the same call with the C-ordered array.
 The writers of the file formats read a Rust caller's arrays in any layout too,
 through `sfmtool-archive-io`'s `row_major_bytes` and `row_major_elements`
 ([formats/archive-io-crate.md § "Rust API"](formats/archive-io-crate.md#rust-api)).

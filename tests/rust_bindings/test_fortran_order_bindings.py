@@ -305,9 +305,8 @@ class TestNegativeStride:
     ndarray's `Dimension::is_contiguous` treats a negative stride as contiguous
     (`dim[0] <= 1 || strides[0] == -1`, and the N-D branch compares
     `unsigned_abs()`). So `a[::-1]` survives `to_owned()` with its `-1` stride
-    intact and is *not* standard-layout — reaching the format writer's
-    `as_slice().unwrap()` with no Fortran order involved at any point, and at
-    1-D as readily as at 2-D.
+    intact and is *not* standard-layout, with no Fortran order involved at any
+    point, and at 1-D as readily as at 2-D.
     """
 
     def test_reversed_1d_field_round_trips(self, seoul_bull_workspace, tmp_path):
