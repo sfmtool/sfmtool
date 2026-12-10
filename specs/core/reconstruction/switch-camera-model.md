@@ -445,7 +445,7 @@ The bindings drop nothing; a caller drops first with
 ([drop-image-adjustments.md](drop-image-adjustments.md)), which `sfm xform
 --drop-image-adjustments` does before a `--camera-model` later in the same
 command
-([../../cli/reconstruction/xform/xform-command.md](../../cli/reconstruction/xform/xform-command.md#--drop-image-adjustments-parametersnamename-camerasij)).
+([../../cli/reconstruction/xform/xform-command.md](../../cli/reconstruction/xform/xform-command.md#--drop-image-adjustments-parametersnamenamecamerasij)).
 `SfmrReconstruction.varied_image_adjustments(camera)` binds
 `varied_image_adjustments`, returning the parameters' names as
 `per_image_adjustments` lists them; an unknown camera raises `ValueError`.

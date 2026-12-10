@@ -88,7 +88,7 @@ observations the solve keeps.
   clears the box; a cleared box holds each image's value where it is, and
   dropping the parameter is Switch Camera Model's Drop per image row or `sfm
   xform --drop-image-adjustments`
-  ([`../../cli/reconstruction/xform/xform-command.md`](../../cli/reconstruction/xform/xform-command.md#--drop-image-adjustments-parametersnamename-camerasij)).
+  ([`../../cli/reconstruction/xform/xform-command.md`](../../cli/reconstruction/xform/xform-command.md#--drop-image-adjustments-parametersnamenamecamerasij)).
   A box the model cannot take stays disabled and clear, whatever the camera
   varies. MCP `bundle_adjust` keeps its own defaults, every release `false`
   unless the call names it

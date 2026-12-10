@@ -3237,8 +3237,10 @@ render's grid, `x` column-right and `y` row-down.
    `k + d` both lie in the render and both carry data. In channel `c`,
    `z_c(d)` is the ZNCC of the samples at `k` with the samples at `k + d`
    over `O_d`, every sample weighted equally and each side centred by its own
-   mean over `O_d`. A channel is **textured** where its standard deviation
-   `s_c` over `O_0`, the samples that carry data, is at least `flat_floor`.
+   mean over `O_d`. A standard deviation here is the root mean square of the
+   centred values, dividing by the sample count. A channel is **textured**
+   where its standard deviation `s_c` over `O_0`, the samples that carry
+   data, is at least `flat_floor`.
    `z(d)` is the mean of `z_c(d)` over the textured channels, leaving out at
    that shift a channel whose samples at `k` have a standard deviation over
    `O_d` under `flat_floor`. A channel whose samples at `k + d` have a
@@ -3279,14 +3281,15 @@ render's grid, `x` column-right and `y` row-down.
      `a ..= b` of whole shifts at or above the level along `k` through `c`
      on the border line has a neighbour inside the square past each end;
      every shift `a ..= b` of the line one step inside is at or above the
-     level; and the border run's end crossings `low` and `high` lie within
-     the end crossings of the inner line's run through `a`, to within
+     level; the inner line's run through `a` also has a neighbour inside the
+     square past each end; and the border run's end crossings `low` and
+     `high` lie within the end crossings of the inner line's run, to within
      `1e-4`. Each
      crossing is interpolated linearly along the edge past the run's end,
      `low = a − (z_a − (1 − τ)) / (z_a − z_{a−1})` and
      `high = b + (z_b − (1 − τ)) / (z_b − z_{b+1})`. `m_k` is the largest
      over the run-offs of `(high³ − low³) / (3·(high − low))`, the border
-     run's mean square along `k`.
+     run's mean square along `k`, or `low²` where `high = low`.
 
    The surface has a value at every shift of the square, so these are the
    only reasons an axis is flagged: without a run-off, only the cap flags
