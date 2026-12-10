@@ -74,7 +74,7 @@ pub(crate) fn check_backbone_counts(metadata: &MatchesMetadata) -> Vec<String> {
 /// not define, is read as absent and is not reported. The per-cell columns of
 /// a present `cluster_patches/` section are tied to its legend instead, which
 /// `cells::cell_entry_errors` checks.
-pub(crate) fn stray_entry_errors<'n>(
+fn stray_entry_errors<'n>(
     metadata: &MatchesMetadata,
     names: impl IntoIterator<Item = &'n str>,
 ) -> Vec<String> {
@@ -103,6 +103,126 @@ pub(crate) fn stray_entry_errors<'n>(
             absent_because(name).map(|because| format!("{name} is present, and {because}"))
         })
         .collect()
+}
+
+/// One message for each entry in `names` that the file's metadata rules out,
+/// in the order of `names`: first the entries of a section the file does not
+/// hold ([`stray_entry_errors`]), then each entry of a section it does hold
+/// whose stem the format defines but whose name is not the one the metadata
+/// gives, such as a second entry of a stem beside the expected one, or one
+/// under another count or dtype. No section hash covers either, so the reader
+/// refuses the file with the first message and the verifier reports them all.
+///
+/// Only the names are compared, so the messages do not depend on what any
+/// entry holds and a caller checks them before decompressing any entry but
+/// the metadata. `inlier_count` is `two_view_geometries/metadata.json`'s,
+/// where that section is present and states it; without it the inlier
+/// column's name is not checked here. The per-cell columns of
+/// `cluster_patches/` are tied to its legend and checked by
+/// `cells::cell_entry_errors`.
+pub(crate) fn entry_name_errors<'n>(
+    metadata: &MatchesMetadata,
+    inlier_count: Option<u64>,
+    names: impl IntoIterator<Item = &'n str> + Clone,
+) -> Vec<String> {
+    let mut errors = stray_entry_errors(metadata, names.clone());
+    let expected = expected_entry_names(metadata, inlier_count);
+    errors.extend(
+        sfmtool_archive_io::misnamed_entries(&expected, names)
+            .into_iter()
+            .map(|(name, expected)| misnamed_entry_message(name, expected)),
+    );
+    errors
+}
+
+/// The message for an entry whose stem the format defines but whose name is
+/// not `expected`, the one the metadata gives.
+pub(crate) fn misnamed_entry_message(name: &str, expected: &str) -> String {
+    format!(
+        "{name} is present, and the metadata gives {expected} as the one entry of its stem \
+         (a file holds each entry the format defines at most once, under the name its \
+         metadata gives)"
+    )
+}
+
+/// The name the metadata gives each entry of the sections the file holds,
+/// leaving out the per-cell columns and any whose count the metadata does not
+/// state.
+fn expected_entry_names(metadata: &MatchesMetadata, inlier_count: Option<u64>) -> Vec<String> {
+    let n = metadata.image_count;
+    let mut expected: Vec<String> = vec![
+        entries::metadata().into(),
+        entries::content_hash().into(),
+        entries::images_metadata().into(),
+        entries::images_names().into(),
+        entries::images_feature_counts(n),
+        entries::images_image_dims(n),
+        entries::images_feature_tool_hashes(n),
+        entries::images_sift_content_hashes(n),
+    ];
+    if metadata.has_clusters {
+        expected.push(entries::clusters_metadata().into());
+        if let Some(c) = metadata.cluster_count {
+            expected.push(entries::clusters_cluster_starts(u64::from(c) + 1));
+        }
+        if let Some(m) = metadata.cluster_member_count {
+            expected.extend([
+                entries::clusters_member_images(m),
+                entries::clusters_member_features(m),
+                entries::clusters_member_positions(m),
+                entries::clusters_member_affine_shapes(m),
+            ]);
+        }
+        if metadata.has_cluster_patches {
+            expected.push(entries::cluster_patches_metadata().into());
+            if let Some(c) = metadata.cluster_count {
+                expected.push(entries::cluster_patches_reference_members(c));
+            }
+            if let Some(m) = metadata.cluster_member_count {
+                expected.extend([
+                    entries::cluster_patches_member_status(m),
+                    entries::cluster_patches_member_zncc(m),
+                    entries::cluster_patches_member_shift_px(m),
+                    entries::cluster_patches_member_consistency_residual(m),
+                ]);
+            }
+        }
+    } else {
+        expected.push(entries::image_pairs_metadata().into());
+        if let Some(p) = metadata.image_pair_count {
+            expected.extend([
+                entries::image_pairs_image_index_pairs(p),
+                entries::image_pairs_match_counts(p),
+            ]);
+        }
+        if let Some(m) = metadata.match_count {
+            expected.extend([
+                entries::image_pairs_match_feature_indexes(m),
+                entries::image_pairs_match_descriptor_distances(m),
+            ]);
+        }
+        if metadata.has_two_view_geometries {
+            expected.extend([
+                entries::two_view_geometries_metadata().into(),
+                entries::two_view_geometries_config_types().into(),
+            ]);
+            if let Some(p) = metadata.image_pair_count {
+                expected.extend([
+                    entries::two_view_geometries_config_indexes(p),
+                    entries::two_view_geometries_e_matrices(p),
+                    entries::two_view_geometries_f_matrices(p),
+                    entries::two_view_geometries_h_matrices(p),
+                    entries::two_view_geometries_quaternions_wxyz(p),
+                    entries::two_view_geometries_translations_xyz(p),
+                    entries::two_view_geometries_inlier_counts(p),
+                ]);
+            }
+            if let Some(i) = inlier_count {
+                expected.push(entries::two_view_geometries_inlier_feature_indexes(i));
+            }
+        }
+    }
+    expected
 }
 
 /// Check that a section's `metadata.json` (`entry`) holds each of `counts`,

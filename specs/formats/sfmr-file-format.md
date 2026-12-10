@@ -395,6 +395,22 @@ entry whose stem the version does not define is an unknown entry: a reader
 reads the file as if it were absent, and no hash covers it
 ([format-versions.md](format-versions.md#when-a-formats-version-changes)).
 
+**An entry the format defines appears once, under the name the metadata
+gives.** Each entry's name is fixed: its counts are those the metadata states
+(the top-level `image_count`, `point_count` and `observation_count`, or a
+section's own count, such as `rigs/metadata.json`'s `sensor_count`,
+`derived/depth_statistics.json`'s `num_histogram_buckets` or
+`points3d/metadata.json`'s `patch_bitmap_resolution`), and its shape and dtype
+are those this spec gives it. `points3d/underived_normals_xyz` takes its count
+from the patch frame instead ([Derived normals](#derived-normals)). A
+section's hash covers an entry under that name only, so a file holding an
+entry of a stem the version defines under any other name, whether a second
+entry beside the one the metadata gives or the only entry of its stem, with
+another count, shape or dtype, is refused by a reader and reported by a
+verifier, the message naming the entry and the name the metadata gives. Only
+the entry names are compared, so the outcome does not depend on the bytes the
+entry holds.
+
 Where:
 - `{N}` = number of items (images, points, measurements, etc.)
 - `{S}` = total number of sensors across all rigs
@@ -4263,6 +4279,17 @@ describes. Other parts of this spec are implemented by:
   for the file's image count is read wherever it is stored, so the rules of
   [Per-image intrinsic adjustments](#per-image-intrinsic-adjustments-optional)
   refuse one that no camera lists; the table refuses one named otherwise.
+- The rule that an entry the format defines appears once, under the name the
+  metadata gives ([File Structure](#file-structure)): the same module lists
+  the name the metadata gives each entry and `read_sfmr` and `verify_sfmr`
+  pass it, with the archive's names, to `sfmtool_archive_io::misnamed_entries`,
+  after the tied-entry table, so an entry that table reports is not reported
+  twice. The module reads the four counts a section's own metadata gives
+  (`sensor_count`, `frame_count`, `num_histogram_buckets` and the distance
+  measurements' `distance_measurement_count`) from their JSON entries, and
+  leaves the normals to the derived-normals check, which names the expected
+  `points3d/underived_normals_xyz` entry and refuses a full `normals_xyz`
+  column in a file with the patch frame.
 - The fill-in of missing normals: `write_sfmr` replaces each `normals_xyz` row
   whose squared length is at most `1e-6` with the unit vector from the point
   toward the mean of its observing camera centres, leaving the row zero when

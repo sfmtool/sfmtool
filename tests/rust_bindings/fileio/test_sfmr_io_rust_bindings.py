@@ -1751,3 +1751,33 @@ def test_an_embedded_patches_file_whose_flag_says_no_keypoints_is_refused(tmp_pa
     valid, errors = verify_sfmr(bad)
     assert not valid
     assert any(message in e for e in errors), errors
+
+
+def test_a_second_entry_of_a_defined_stem_is_refused(tmp_path):
+    """Each entry the format defines appears once, under the name the metadata
+    gives, since no hash covers it under another: a second
+    ``tracks/point_indexes`` entry with another count is refused by the reader
+    and reported by the verifier as the file's one error, whatever it holds."""
+    import re
+    import zipfile
+
+    count = read_sfmr_metadata(SEOUL_BULL_GROUND_TRUTH)["observation_count"]
+    expected = f"tracks/point_indexes.{count}.uint32.zst"
+    name = f"tracks/point_indexes.{count + 1}.uint32.zst"
+    bad = tmp_path / "second.sfmr"
+    with zipfile.ZipFile(SEOUL_BULL_GROUND_TRUTH) as src:
+        assert expected in src.namelist()
+        with zipfile.ZipFile(bad, "w") as out:
+            for info in src.infolist():
+                out.writestr(info, src.read(info.filename))
+            out.writestr(name, b"not a zstd frame")
+
+    message = (
+        f"{name} is present, and the metadata gives {expected} as the one entry of its "
+        "stem (a file holds each entry the format defines at most once, under the name "
+        "its metadata gives)"
+    )
+    for read in (read_sfmr, SfmrReconstruction.load):
+        with pytest.raises(OSError, match=re.escape(message)):
+            read(bad)
+    assert verify_sfmr(bad) == (False, [message])

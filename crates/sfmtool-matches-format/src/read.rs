@@ -14,8 +14,8 @@ use crate::cells::{
 use crate::entries;
 use crate::types::*;
 use crate::validate::{
-    check_backbone_counts, config_type_errors, content_errors, image_name_count_errors,
-    section_count_errors, stray_entry_errors,
+    check_backbone_counts, config_type_errors, content_errors, entry_name_errors,
+    image_name_count_errors, section_count_errors,
 };
 use sfmtool_archive_io::{read_json_entry, DecodedEntries};
 
@@ -166,10 +166,12 @@ pub fn read_matches_image_names(
 /// the version is parsed.
 ///
 /// An entry of a section the metadata says the file does not hold is refused,
-/// as are section metadata counts that differ from the top level's, an image
-/// name list of another length than `image_count` and a config type name the
-/// format does not define. An entry whose stem the version does not define
-/// is read as if absent.
+/// as is an entry of a defined stem under a name other than the one the
+/// metadata gives, such as a second entry of that stem, and so are section
+/// metadata counts that differ from the top level's, an image name list of
+/// another length than `image_count` and a config type name the format does
+/// not define. An entry whose stem the version does not define is read as if
+/// absent.
 ///
 /// `cluster_patches/member_status` codes are resolved through the file's
 /// `member_status_names` legend and returned in the canonical
@@ -207,15 +209,25 @@ pub fn read_matches(path: &Path) -> Result<MatchesData, MatchesError> {
         ));
     }
 
-    // An entry the metadata says the file does not hold is outside every
-    // section hash, so the file is refused rather than read without it,
-    // whatever bytes the entry holds.
+    // An entry the metadata says the file does not hold, or a second entry of
+    // a defined stem under another name, is outside every section hash, so
+    // the file is refused rather than read without it, whatever bytes the
+    // entry holds. The inlier column's name takes its count from the
+    // two_view_geometries metadata.
     let names = archive
         .file_names()
         .map(|name| name.map(String::from))
         .collect::<Result<Vec<String>, _>>()?;
-    first_error(stray_entry_errors(
+    let inlier_count = if metadata.has_two_view_geometries {
+        let tvg_metadata: TvgMetadata =
+            read_json_entry(&mut archive, entries::two_view_geometries_metadata())?;
+        Some(u64::from(tvg_metadata.inlier_count))
+    } else {
+        None
+    };
+    first_error(entry_name_errors(
         &metadata,
+        inlier_count,
         names.iter().map(String::as_str),
     ))?;
     // The per-cell entries are tied to the cluster_patches legend instead, so

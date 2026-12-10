@@ -217,6 +217,82 @@ fn an_entry_of_a_section_the_metadata_rules_out_is_refused_and_reported() {
 }
 
 #[test]
+fn a_second_entry_of_a_defined_stem_is_refused_and_reported() {
+    let tmp = temp_dir_named("matches_test_second_entries");
+    let dir = tmp.path();
+    let pairwise = dir.join("pairwise.matches");
+    write_matches(&pairwise, &make_test_data(), 3).unwrap();
+    let tvg = dir.join("tvg.matches");
+    write_matches(&tvg, &make_test_data_with_tvg(), 3).unwrap();
+    let clusters = dir.join("clusters.matches");
+    write_matches(&clusters, &make_cluster_test_data(), 3).unwrap();
+    let cells = dir.join("cells.matches");
+    write_matches(&cells, &super::cells::make_cell_test_data(), 3).unwrap();
+    for valid in [&pairwise, &tvg, &clusters, &cells] {
+        read_matches(valid).unwrap();
+        assert_eq!(verify_matches(valid).unwrap(), (true, vec![]));
+    }
+
+    // Each added beside the entry the metadata gives, which stays as written.
+    let cases: [(&std::path::Path, &str, &str); 6] = [
+        // Another count.
+        (
+            &clusters,
+            "clusters/member_images.9.uint32.zst",
+            "clusters/member_images.5.uint32.zst",
+        ),
+        // Another count, of the column whose count only its section's
+        // metadata gives.
+        (
+            &tvg,
+            "two_view_geometries/inlier_feature_indexes.7.2.uint32.zst",
+            "two_view_geometries/inlier_feature_indexes.3.2.uint32.zst",
+        ),
+        // Another dtype.
+        (
+            &pairwise,
+            "image_pairs/match_counts.2.uint16.zst",
+            "image_pairs/match_counts.2.uint32.zst",
+        ),
+        // Another shape.
+        (
+            &pairwise,
+            "images/image_dims.3.3.uint32.zst",
+            "images/image_dims.3.2.uint32.zst",
+        ),
+        // A second entry of a stem whose name carries no count.
+        (
+            &pairwise,
+            "images/names.old.json.zst",
+            "images/names.json.zst",
+        ),
+        // A per-cell column, tied to the cell legend.
+        (
+            &cells,
+            "cluster_patches/member_cell_status.9.3.3.uint8.zst",
+            "cluster_patches/member_cell_status.5.3.3.uint8.zst",
+        ),
+    ];
+    // The message is the same whatever the entry holds, zstd or not, since
+    // only the names are compared, before any entry is decompressed.
+    let zstd_payload = zstd::bulk::compress(&[0u8; 20], 3).unwrap();
+    for stored in [&zstd_payload[..], b"not a zstd frame"] {
+        for (base, name, expected) in cases {
+            let bad = dir.join("bad.matches");
+            copy_with_extra_entry(base, &bad, name, stored);
+            assert_refused_and_reported(
+                &bad,
+                &format!(
+                    "{name} is present, and the metadata gives {expected} as the one entry of \
+                     its stem (a file holds each entry the format defines at most once, under \
+                     the name its metadata gives)"
+                ),
+            );
+        }
+    }
+}
+
+#[test]
 fn an_unknown_entry_is_read_as_absent_and_not_hashed() {
     let tmp = temp_dir_named("matches_test_unknown_entries");
     let dir = tmp.path();

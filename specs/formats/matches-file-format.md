@@ -215,6 +215,20 @@ unknown entry: a reader reads the file as if it were absent, whatever bytes it
 holds, and no hash covers it
 ([format-versions.md](format-versions.md#when-a-formats-version-changes)).
 
+**An entry the format defines appears once, under the name the metadata
+gives.** Each entry's name is fixed: its counts are those the metadata states
+(the top-level `image_count`, `image_pair_count`, `match_count`,
+`cluster_count` and `cluster_member_count`, and
+`two_view_geometries/metadata.json`'s `inlier_count`), and its shape and dtype
+are those this spec gives it. A section's hash covers an entry under that name
+only, so a file holding an entry of a stem the version defines under any other
+name, whether a second entry beside the one the metadata gives or the only
+entry of its stem, with another count, shape or dtype, must be refused by a
+reader and reported by a verifier, the message naming the entry and the name
+the metadata gives. Only the entry names are compared, so the outcome does not
+depend on the bytes the entry holds, and a reader checks them before it
+decompresses any entry other than the metadata.
+
 ## File Format Details
 
 ### 1. Top-Level Metadata (`metadata.json.zst`)
@@ -1588,7 +1602,14 @@ holds whose stem the format defines, so `read_matches` takes the container's
 whole-archive path for those entries — one pass over the ZIP, then the frames
 expanded in parallel — and each section reader looks its entries up by name in
 that batch. An unknown entry is left out of the batch, so its bytes are never
-decompressed and cannot fail the read. `verify_matches` and
+decompressed and cannot fail the read. Before the batch, `read_matches` checks
+the archive's names against the name the metadata gives each entry, through
+`sfmtool_archive_io::misnamed_entries`, so a second entry of a defined stem is
+refused before its bytes are read; `two_view_geometries/metadata.json` is
+decompressed first for its `inlier_count`. `verify_matches` runs the same
+check, in `validate.rs`, before it hashes anything, and the per-cell columns'
+names are checked against the cell legend in
+[`cells.rs`](../../crates/sfmtool-matches-format/src/cells.rs). `verify_matches` and
 `read_matches_metadata` do not: the verifier walks the archive in the order the
 hashes were taken, and a metadata-only read wants one small entry.
 

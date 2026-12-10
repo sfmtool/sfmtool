@@ -325,11 +325,12 @@ pub(crate) fn cell_entry_names(member_count: usize) -> [(&'static str, String); 
 }
 
 /// Check the archive's per-cell entries against the legend: with the legend,
-/// all four columns are present at the member count's shape; without it, none
-/// is. `names` is every entry name in the archive.
+/// each of the four columns is present once, at the member count's shape;
+/// without it, none is. `names` is every entry name in the archive.
 ///
-/// Returns every problem found, so the verifier can report them all; the
-/// reader stops at the first.
+/// Returns one problem per entry found, and one per column missing, so the
+/// verifier can report them all; the reader stops at the first. Only names
+/// are read, so no entry is decompressed.
 pub(crate) fn cell_entry_errors<'a>(
     names: impl Iterator<Item = &'a str> + Clone,
     member_count: usize,
@@ -338,20 +339,28 @@ pub(crate) fn cell_entry_errors<'a>(
     let mut errors = Vec::new();
     for (prefix, expected) in cell_entry_names(member_count) {
         let column = &prefix["cluster_patches/".len()..prefix.len() - 1];
-        let mut found = names.clone().filter(|n| n.starts_with(prefix));
-        match (legend_present, found.next()) {
-            (true, None) => errors.push(format!(
+        let mut found = names
+            .clone()
+            .filter(|n| entries::stem(n) == prefix)
+            .peekable();
+        if !legend_present {
+            errors.extend(found.map(|name| {
+                format!(
+                    "{name} is present but cluster_patches/metadata.json carries no \
+                     {MEMBER_CELL_STATUS_NAMES_KEY} to read the per-cell columns through"
+                )
+            }));
+        } else if found.peek().is_none() {
+            errors.push(format!(
                 "cluster_patches/metadata.json carries {MEMBER_CELL_STATUS_NAMES_KEY} but the \
                  {column} column is missing"
-            )),
-            (true, Some(name)) if name != expected => errors.push(format!(
-                "{name} does not match the member count: expected {expected}"
-            )),
-            (false, Some(name)) => errors.push(format!(
-                "{name} is present but cluster_patches/metadata.json carries no \
-                 {MEMBER_CELL_STATUS_NAMES_KEY} to read the per-cell columns through"
-            )),
-            _ => {}
+            ));
+        } else {
+            errors.extend(
+                found
+                    .filter(|&name| name != expected)
+                    .map(|name| crate::validate::misnamed_entry_message(name, &expected)),
+            );
         }
     }
     errors

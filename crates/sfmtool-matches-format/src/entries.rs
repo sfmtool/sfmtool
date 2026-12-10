@@ -40,6 +40,8 @@
 //! `tests::archive_entry_names_pin_call_sites` pins the written archives'
 //! listings to cover that.
 
+pub(crate) use sfmtool_archive_io::entry_stem as stem;
+
 /// `metadata.json.zst` — the top-level `.matches` metadata.
 ///
 /// Top-level entries carry no section prefix and are not part of any section
@@ -334,20 +336,9 @@ pub(crate) fn cluster_patches_member_cell_zncc_prefix() -> &'static str {
     "cluster_patches/member_cell_zncc."
 }
 
-/// The stem of an entry name: its path up to and including the first `.` of
-/// its last component, the same whatever counts and dtype the name carries
-/// (`images/feature_counts.` for `images/feature_counts.83.uint32.zst`).
-pub(crate) fn stem(name: &str) -> &str {
-    let leaf_start = name.rfind('/').map_or(0, |i| i + 1);
-    match name[leaf_start..].find('.') {
-        Some(dot) => &name[..leaf_start + dot + 1],
-        None => name,
-    }
-}
-
-/// Whether `name` has the stem of an entry the format version defines. An
-/// entry with any other stem is an unknown entry: a reader reads the file as
-/// if it were absent, and no section hash covers it.
+/// Whether `name` has the stem ([`stem`]) of an entry the format version
+/// defines. An entry with any other stem is an unknown entry: a reader reads
+/// the file as if it were absent, and no section hash covers it.
 pub(crate) fn is_defined(name: &str) -> bool {
     let s = stem(name);
     defined_entry_names()

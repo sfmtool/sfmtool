@@ -149,10 +149,11 @@ fn refuse_entries_newer_than_version<R: std::io::Read + std::io::Seek>(
 }
 
 /// Refuse an archive holding an entry that the flag, `feature_source` or
-/// section its presence is tied to says the file does not hold, an entry no
-/// section digest covers (see `crate::tied_entries`).
-fn refuse_stray_tied_entries<R: std::io::Read + std::io::Seek>(
-    archive: &zip::ZipArchive<R>,
+/// section its presence is tied to says the file does not hold, or an entry
+/// of a stem the format defines under a name other than the one the metadata
+/// gives: entries no section digest covers (see `crate::tied_entries`).
+fn refuse_misnamed_entries<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
     metadata: &SfmrMetadata,
     cameras: &[SfmrCamera],
     images_meta: &serde_json::Value,
@@ -164,16 +165,16 @@ fn refuse_stray_tied_entries<R: std::io::Read + std::io::Seek>(
         .map(|n| n.map(|n| n.into_owned()))
         .collect::<Result<_, _>>()?;
     let context = crate::tied_entries::TiedEntryContext {
-        feature_source: &metadata.feature_source,
-        image_count: metadata.image_count as usize,
+        metadata,
         listed_adjustments: crate::tied_entries::listed_adjustments(cameras),
         has_rigs_metadata: archive.index_for_name(entries::rigs_metadata()).is_some(),
         images_meta,
         points3d_meta,
         tracks_meta,
+        section_counts: crate::tied_entries::SectionNameCounts::read(archive),
     };
     match context
-        .stray_entry_errors(names.iter().map(String::as_str))
+        .entry_name_errors(names.iter().map(String::as_str))
         .into_iter()
         .next()
     {
@@ -271,8 +272,8 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
             .as_ref()
             .map(|(h, _)| h.shape()[1]),
     )?;
-    refuse_stray_tied_entries(
-        &archive,
+    refuse_misnamed_entries(
+        &mut archive,
         &metadata,
         &cameras,
         &images_meta,
