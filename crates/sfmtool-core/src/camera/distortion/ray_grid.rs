@@ -18,7 +18,7 @@ use crate::camera::CameraIntrinsics;
 /// Sub-grid spacing (in destination grid pixels) for the non-perspective path of
 /// [`CameraIntrinsics::ray_to_pixel_grid`]: the exact projection is evaluated
 /// every `COARSE_GRID_STRIDE` pixels and the interior is bilinearly interpolated.
-/// It sets only the speedup; the error bound comes from [`COARSE_GRID_TOL_PX`].
+/// It sets only the speedup; each cell's probe tolerance is [`COARSE_GRID_TOL_PX`].
 pub(super) const COARSE_GRID_STRIDE: u32 = 8;
 
 /// Per-cell source-pixel error tolerance for the coarse-grid path of

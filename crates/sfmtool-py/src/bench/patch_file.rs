@@ -157,12 +157,9 @@ fn save_patch(
 
 /// Write point `point` of `edited` to `path` as a `.sfmr-patch.json` file.
 ///
-/// A point the version has not edited is saved from its base, so the file
-/// names the base's content hash and the point's index in it. A point an edit
-/// added or rewrote is saved from the version materialised, so the file's
-/// index is the one a save of the version gives it and the file names no
-/// content hash. The reference observation is the one a save of that value
-/// writes.
+/// The file names the base's content hash and the point's index in it for a
+/// point the version has not edited, and no content hash for one an edit
+/// added or rewrote (``specs/core/bench/patch-file.md`` § "Rust API").
 ///
 /// Returns a report with ``point_index`` and ``content_xxh128``, the source
 /// the file names.

@@ -34,10 +34,12 @@ The top-level `version` records the format version. The current version,
 which a conforming writer writes, is `1`, and it is the only version a reader
 reads. A reader refuses a file of any other version, before reading the rest
 of it, as an unsupported version: `unsupported .sfmr-patch.json format
-version V (this build reads version 1)`. How a format's version changes, and
-which older versions a reader keeps reading, is in
-[format-versions.md](format-versions.md). [Version History](#version-history)
-at the end of this spec lists what each version changed.
+version V (this build reads version 1)`. A `version` that is not an unsigned
+integer is refused as JSON of the wrong shape, not as an unsupported version.
+How a format's version changes, and which older versions a reader keeps
+reading, is in [format-versions.md](format-versions.md).
+[Version History](#version-history) at the end of this spec lists what each
+version changed.
 
 ## Conventions
 
@@ -93,7 +95,7 @@ and refuses a key the format does not define.
 | `source` | Where the patch came from ([below](#source)). |
 | `point` | The point ([below](#point)). |
 | `patch_frame` | The patch frame ([below](#patch_frame)). |
-| `resolution` | `R`, the edge of the texel grid, an integer from 1 to 1024. A reader refuses a larger one before it reads any grid, so a small file cannot ask it for an enormous one. |
+| `resolution` | `R`, the edge of the texel grid, an integer from 1 to 1024. A reader refuses a larger one before it allocates any grid, so a small file cannot make a reader allocate a large grid. |
 | `patch_surface` | The patch surface, or `null` ([below](#patch_surface)). |
 | `patch_bitmap_y_x_rgba` | The stored bitmap, or `null` ([below](#patch_bitmap_y_x_rgba)). |
 | `reference_observation` | The index, into `observations`, of the observation the bitmap is the image of; or `null` where the file names none. |
@@ -103,7 +105,7 @@ and refuses a key the format does not define.
 
 | Key | Value |
 |-----|-------|
-| `content_xxh128` | The source reconstruction file's content hash, 32 lowercase hexadecimal digits, as that file states it; or `null` for a reconstruction that was not read from a file. It identifies the source and is not checked against anything. |
+| `content_xxh128` | The content hash of the `.sfmr` file the patch came from, its `content_xxh128` ([sfmr-file-format.md § Content Hash](sfmr-file-format.md#2-content-hash-content_hashjsonzst)), 32 lowercase hexadecimal digits, as that file states it; or `null` for a reconstruction that was not read from a file. It identifies the source and is not checked against anything. |
 | `point_index` | The index of the point in the source reconstruction, a non-negative integer. |
 | `world_space_unit` | The unit of the world coordinates: one of `"mm"`, `"cm"`, `"m"`, `"in"` and `"ft"`; or `null` where the source declares none. |
 
@@ -124,6 +126,11 @@ and refuses a key the format does not define.
 | `v_halfvec_xyz` | `v`, likewise. `u × v` is not zero. |
 | `normal_xyz` | `normalize(u × v)`, computed in 32-bit floating point, stated for a reader's convenience. A frame so small that `u × v` is zero in 32-bit arithmetic gives no normal, and the file is refused. A reader refuses a file where a component differs from the one `u` and `v` give by more than `10⁻⁵`. |
 | `half_extent` | `sqrt(|u × v|)`, stated for a reader's convenience. A reader refuses a file where it differs from the one `u` and `v` give by more than `10⁻⁵` of that value. |
+
+A writer states the normal and half-extent that `u` and `v` give, so in a
+sound file they differ from them only by the rounding of their decimals, far
+below `10⁻⁵`. The check refuses a file whose `u` or `v` was edited without
+them.
 
 The patch's centre is the point's position.
 
@@ -189,7 +196,7 @@ keys:
 
 | Key | Value |
 |-----|-------|
-| `image_name` | The photograph's path relative to its workspace directory, with `/` between its components: not empty, not absolute, with no `.` or `..` component, no `\` and no control character. Two observations may name the same image. |
+| `image_name` | The photograph's path relative to its workspace directory, with `/` between its components, under the image-name rule of the `.sfmr` format's [`images/names.json.zst`](sfmr-file-format.md#imagesnamesjsonzst), which keeps the name inside the workspace on every platform. Two observations may name the same image. |
 | `keypoint_xy` | `[x, y]`, two finite numbers, each the nearest 32-bit float to the value written: where the photograph sees the patch's centre, in pixels. |
 | `camera_center_xyz` | `[x, y, z]`, finite: the photograph's camera centre in world coordinates. |
 | `patch_visibility_y_x` | With a `patch_surface`, `R` strings of `R` characters, each `1` where the photograph shows the patch's surface at that texel and `0` where it does not (the texel is hidden, or excluded); `null` without one. |
@@ -215,9 +222,9 @@ photograph samples it at these pixels to draw the patch again from it.
 
 - **Numbers** are JSON numbers. The writer writes each one as the shortest
   decimal that reads back to the same value: a 64-bit float for positions,
-  camera centres and the RMS error, and a 32-bit float for `u`, `v`, the
-  normal and the keypoints, which are stored in a reconstruction at that
-  precision.
+  camera centres, the half-extent and the RMS error, and a 32-bit float for
+  `u`, `v`, the normal and the keypoints, which are stored in a
+  reconstruction at that precision.
 - **Texel pixels** are written to a hundredth of a pixel. That moves a pixel
   by at most `0.005` in each coordinate, a small share of the tenths of a
   pixel to which a keypoint locates a patch, and makes a coordinate six or
@@ -335,9 +342,7 @@ Python as `read_sfmr_patch`, `read_sfmr_patch_metadata`, `write_sfmr_patch`
 and `verify_sfmr_patch` in `sfmtool.fileio`
 ([fileio/sfmr_patch.rs](../../crates/sfmtool-py/src/fileio/sfmr_patch.rs)).
 Saving a point or a bench track to a file and loading one as an editable
-track are in [core/bench/patch-file.md](../core/bench/patch-file.md). The
-format's version does not change with that ownership: the file is the same
-serialized patch.
+track are in [core/bench/patch-file.md](../core/bench/patch-file.md).
 
 ## Version History
 

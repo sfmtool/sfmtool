@@ -288,6 +288,9 @@ Every 2026-11-14 check-6 status line was re-checked against the specs and the fo
 **Shape / prose:** Failure 5: 17–21 "The format itself stays in … and its I/O stays in" → "is implemented in … is in"; 198–200 "keeps the per-image rule it has always had" → "writes visibility per image"; 293–295 "the same RMS the old load-to-point path wrote" → "the RMS measured against the target's cameras"; 224–225 cites a private test helper. The `PatchFileRows` / `apply_on_commit` explanation appears three times (103–110, 195–200, 295–301).
 **Checked:** Defaults 8 (0 wrong). Non-goals/deferrals 2 (0 stale).
 **Recommendation:** update spec.
+
+> _Status (2026-12-09): **Partially done** — the spec names the four bound functions, lists every load warning (eight, among them unposed images, a patch centre that projects into no posed image and a bitmap left off), says the reference is none without a reference-observations column, explains `PatchFileRows` / `apply_on_commit` once in Implementation notes and refers to it, drops the test-helper sentence and the change-history wording; `bench/patch_file.rs` and the binding's `save_point_patch` comments shrink to the contract and a spec reference, branch `fix-1208-13-sfmr-patch-spec`. Still open: the `0.02` px sentence (lines 147–150) waits on the decision recorded under `sfmr-patch-file-format.md` below._
+
 **Unclear / incorrect / suspicious:** none.
 
 ### specs/formats/sfmr-patch-file-format.md
@@ -302,6 +305,11 @@ Every 2026-11-14 check-6 status line was re-checked against the specs and the fo
 **Shape / prose:** Failure 7, line 96: "so a small file cannot ask it for an enormous one" → "so a small file cannot make a reader allocate a large grid". Failure 5, lines 339–340 ("The format's version does not change with that ownership"): delete. A departure that works: § "What a conforming file is" gathers every validity rule and the consumer's matching rule in one place; a useful optional section for TEMPLATE.md's format guidance.
 **Checked:** Defaults 9 (0 wrong). Keys 28, surface rules 4 (0 wrong). Non-goals/deferrals 0.
 **Recommendation:** update spec for the image-name rules and the three small items; discuss the 0.02 px tolerance.
+
+> _Status (2026-12-09): **Partially done** — `image_name` now refers to the `.sfmr` format's image-name rule, which states both refusals, rather than restating part of it; "allocates any grid" and the plain wording at line 96; `half_extent` is in the 64-bit list; a non-integer `version` is a JSON-shape error; the reason the stated normal and half-extent are checked moved from `types.rs` into the spec; the ownership sentence is deleted; `content_xxh128` is the `.sfmr` file's, linked to its definition. Branch `fix-1208-13-sfmr-patch-spec`._
+>
+> _Status (2026-12-09): **Needs decision** — the `0.02` px tolerance. The coarse grid implies no bound everywhere: a cell is accepted when its centre and four edge midpoints are within `0.02` px (`ray_grid.rs:24–29,262–299`), and those are the bilinear error's extrema only for a separable-quadratic warp, which a fisheye or equirectangular projection is not; `coarse_grid_error_within_bound` asserts `max_err < 2·COARSE_GRID_TOL_PX` (`distortion/tests.rs:1761–1768`). Choose: tighten the code so `0.02` px holds at every texel (for example, check every texel of a cell, or refine a cell until it does) at some cost to the fast path; or loosen both specs to what is tested, saying the `0.02` px bound is checked at each cell's probe points and the error elsewhere stays under `0.04` px in the test sweep. The `0.02` text in both specs is unchanged until then._
+
 **Unclear / incorrect / suspicious:** Line 106 says the hash is "the source reconstruction file's content hash" without saying the source is a `.sfmr` file or linking that format.
 
 ### specs/gui/measurement-view.md

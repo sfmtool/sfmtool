@@ -1,26 +1,10 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Saving one patch or one track to a `.sfmr-patch.json` file, and loading
-//! such a file as an editable track.
-//!
-//! A patch file holds what someone needs to look at one patch again without
-//! the reconstruction it came from: the point, its patch frame, its surface
-//! and bitmap, and for each photograph that sees it the keypoint, the camera
-//! centre, the visibility bits and the photograph pixel each texel lands on.
-//! [`patch_file_data`] builds that from a track and the reconstruction whose
-//! cameras, images and columns it is read against; [`save_patch`] writes it,
-//! and [`save_point_patch`] does both for a point of a version.
-//!
-//! Loading matches the file's observations to the target's images by name and
-//! returns an editable track ([`load_patch`], [`track_from_patch`]). It never
-//! refuses because the two disagree about world coordinates: it measures how
-//! far the target's camera centres are from the file's and how far the patch
-//! centre projects from the file's keypoints through the target's cameras,
-//! reports both, warns where they are past a tolerance, and loads anyway. The
-//! track carries the file's source as provenance and no origin, so committing
-//! it appends a point; a caller that knows the version the file came from can
-//! set an origin explicitly.
+//! Saving one patch or one track to a `.sfmr-patch.json` file
+//! ([`patch_file_data`], [`save_patch`], [`save_point_patch`]), and loading
+//! such a file as an editable track with a report of how well it matches
+//! ([`load_patch`], [`track_from_patch`], [`load_patch_on_bench`]).
 //!
 //! `specs/core/bench/patch-file.md` is the design, and
 //! `specs/formats/sfmr-patch-file-format.md` the format.
@@ -57,10 +41,8 @@ mod tests;
 
 /// The share of the median distance from the file's camera centres to the
 /// patch centre by which a target's camera centre may differ from the file's
-/// before loading warns. A camera centre moved by `δ` at distance `d` moves
-/// the patch centre's projection by at most `f · δ / d` px for a focal length
-/// of `f` px, so at `δ / d = 10⁻⁴` a camera of focal length up to 5000 px
-/// moves it by at most half a pixel, under the reprojection tolerance's floor.
+/// before loading warns. Why this value: `specs/core/bench/patch-file.md`
+/// § "How well the file matches".
 pub const CAMERA_CENTER_TOLERANCE_SHARE: f64 = 1e-4;
 
 /// The least reprojection tolerance, in pixels. A point whose stored RMS
@@ -292,13 +274,13 @@ pub struct LoadPatchReport {
     pub median_reprojection_error_px: Option<f64>,
     /// The largest of them.
     pub max_reprojection_error_px: Option<f64>,
-    /// The median past which loading warns: twice the file's stored RMS
-    /// error, and at least [`MIN_REPROJECTION_TOLERANCE_PX`].
+    /// The median past which loading warns: `2ρ` for the file's stored RMS
+    /// error `ρ`, and at least [`MIN_REPROJECTION_TOLERANCE_PX`].
     pub median_reprojection_tolerance_px: f64,
-    /// The largest error past which loading warns: twice the most one
-    /// observation can reach at the file's stored RMS error, `√N` times it for
-    /// the file's `N` observations, and at least
-    /// [`MIN_REPROJECTION_TOLERANCE_PX`].
+    /// The largest error past which loading warns: `2√N·ρ` for the file's `N`
+    /// observations, and at least [`MIN_REPROJECTION_TOLERANCE_PX`]. Both
+    /// are derived in `specs/core/bench/patch-file.md` § "How well the file
+    /// matches".
     pub max_reprojection_tolerance_px: f64,
     /// What became of the file's patch surface.
     pub patch_surface: LoadedSurface,
@@ -592,14 +574,10 @@ pub fn save_patch(
 /// Write point `point` of `edited` to `path` as a `.sfmr-patch.json` file, the
 /// way the viewer's *Save Patch...* does.
 ///
-/// A point the version has not edited is saved from the version's base, so the
-/// file names the base's content hash and the point's index in it. A point an
-/// edit added or rewrote is saved from the version materialised, so the file's
-/// index is the one a save of the version gives it and the file names no
-/// content hash. The reference observation is the one a save of that value
-/// writes, with a display-only pick written as no reference (the
-/// reconstruction's `-1`). The returned report carries the source point index
-/// and content hash written, for the caller's log.
+/// Which value the point is read from, and so the source and reference
+/// observation the file names, is in `specs/core/bench/patch-file.md`
+/// § "Rust API". The returned report carries the source point index and
+/// content hash written, for the caller's log.
 ///
 /// # Errors
 ///
