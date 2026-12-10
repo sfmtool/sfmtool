@@ -399,7 +399,7 @@ pub struct MipmapBuildReport {
     /// another caller the call waited on.
     pub current: Vec<PathBuf>,
     /// Photographs in core, which have no mipmap: outside every workspace,
-    /// not over the threshold, or too thin to store a level.
+    /// not over the threshold, or 1 px high or wide.
     pub in_core: Vec<PathBuf>,
     /// Paths that could not be read, or whose mipmap could not be made, with
     /// why.

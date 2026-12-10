@@ -1,8 +1,8 @@
 # `sfm ws mipmaps` Command
 
 `sfm ws mipmaps` prepares, checks and cleans the mipmaps of a workspace's
-large photographs. A photograph in a workspace with a side over 1536 px is
-**out of core**: its reduced levels, and its full-resolution copy when the
+large photographs. A photograph in a workspace with a side over 1536 px and
+no side of 1 px is **out of core**: its reduced levels, and its full-resolution copy when the
 original cannot be read a rectangle at a time, are JPEG **mip level files**
 under the workspace's **mipmap directory**, `.sfm-mipmaps/`, encoded at the
 JPEG qualities of the workspace's `mipmap_options`
@@ -51,12 +51,10 @@ nested workspace's own mipmap directory.
 
 Each photograph's header and its workspace's `mipmap_options` are read
 first, and a photograph in core is read no further: one outside every
-workspace, with no side over 1536 px, or so thin (1 px high or wide) that it
-stores no reduced level, which the photograph cache reads whole in core. A
-photograph with a side over 65535
-px, one whose file cannot be read, and every photograph of a workspace whose
-`mipmap_options` is invalid is a failure, named in a warning; it does not stop
-the others.
+workspace, with no side over 1536 px, or 1 px high or wide. A photograph
+with a side over 65535 px, one whose file cannot be read, and every
+photograph of a workspace whose `mipmap_options` is invalid is a failure,
+named in a warning; it does not stop the others.
 
 ## Making the mipmaps
 
@@ -291,7 +289,8 @@ files, a changed photograph's, another quality, a level past the coarsest, a
 temporary file) beside current files, a stopped build's current finer files,
 a new temporary file, files whose names are not a mip level file's, and a file
 named like one outside the mipmap directory; a prune deletes exactly the
-orphans and a dry run deletes nothing. Further tests: in a workspace without
+orphans and a dry run deletes nothing. A current `-mip0` of a 1600 x 1
+photograph, which is in core, is an orphan. Further tests: in a workspace without
 the object the files at quality 90 are orphans and those at 95 kept; a path
 searches only its mirror, a directory's and a deleted photograph's; a path in no workspace; an invalid
 object searches nothing; a nested workspace's files; a junction (Windows) or

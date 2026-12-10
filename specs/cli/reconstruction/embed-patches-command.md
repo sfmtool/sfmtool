@@ -92,7 +92,7 @@ input track reshaped (expanded by vetting, trimmed by drops), not copied through
   of the run reads that one set. It reads them as the viewer reads them: the
   set holds no pixel, and the cache keeps the photographs' tiles under its
   budget, decoding an in-core photograph again for a tile it has evicted. A
-  photograph out of core, one in a workspace with a side over 1536 px, is
+  photograph out of core, one in a workspace with a side over 1536 px and no side of 1 px, is
   read from its mipmap, which is made first when it is
   missing or stale ([mipmaps.md](../../core/camera/mipmaps.md)). In core the
   pixels are those of `sfmtool.fileio.read_image_rgb`, so the command writes

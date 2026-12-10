@@ -169,7 +169,7 @@ impl PhotographCache {
     /// Make the mipmaps of the out-of-core photographs among `paths` whose
     /// files are missing or stale, and report what was done for each path.
     /// Each header is read first, on the rayon pool, so an in-core
-    /// photograph, or one too thin to store a level, is decoded by nothing;
+    /// photograph is decoded by nothing;
     /// the out-of-core ones go to one `get_many`, whose `Progress` reports
     /// `progress` hears. A path that cannot be read, whose workspace file is
     /// invalid, or whose build fails is in `failed` and does not stop the
@@ -847,7 +847,7 @@ level's edge, so tiles drawn side by side with linear filtering show no seam.
   level file as `get_level` reads a level, decoding nothing else. It
   answers `None`, reading no more than the workspace file and the header,
   for a photograph its caller decodes itself: one outside every workspace
-  (no header is read then), in core, too thin to have a level 1, or whose header cannot be read or is refused. Asked to
+  (no header is read then), in core, or whose header cannot be read or is refused. Asked to
   make, it makes a missing or stale mipmap first as a `get_many` member
   makes it, passing on only the build's messages; otherwise such a
   photograph is `TileError::Changed`, as `get_level` answers it.
@@ -935,8 +935,8 @@ photograph outside every workspace has no setting, and is in core.
 
 ## Out-of-core photographs
 
-A photograph in a workspace whose width or height is over 1536 px is out of
-core
+A photograph in a workspace whose width or height is over 1536 px, and
+neither 1 px, is out of core
 ([mipmaps.md § "Which photographs are out of core"](mipmaps.md#which-photographs-are-out-of-core)),
 and when its mipmap is current the cache reads it from its mip level files,
 a tile at a time, and never decodes it whole. The code is in
@@ -955,8 +955,7 @@ photograph's layout the out-of-core one and its region answer the one that
 file records; the slot keeps the answer, so a session's start costs one small
 file per out-of-core photograph. A photograph whose coarsest file is missing
 or stale has its mipmap made by the next `get` or `get_many` (§ "Making a
-mipmap"); one so thin it stores no reduced level is read whole in core, as
-an in-core photograph is. Under a budget of 0, where no slot is kept, each
+mipmap"). Under a budget of 0, where no slot is kept, each
 request decides so from the files as they are.
 
 **Where its tiles come from.**

@@ -151,11 +151,11 @@ fn the_counts_of_images_arrive_in_order_from_parallel_workers() {
     assert_eq!(counts.into_inner().unwrap(), (1..=8).collect::<Vec<u64>>());
 }
 
-/// A photograph one pixel high and over the threshold stores no reduced
-/// level (`K` = 0), so the photograph cache reads it whole in core and its
-/// `build_mipmaps`, what `sfm ws mipmaps` runs, makes no file for it. The
-/// check then reports it in core, as the build does, rather than missing
-/// after every build.
+/// A photograph one pixel high and over the threshold has no level 1 for a
+/// mipmap to store, so it is in core: the photograph cache's
+/// `build_mipmaps`, what `sfm ws mipmaps` runs, makes no file for it, and the
+/// check reports it in core, as the build does, rather than missing after
+/// every build.
 #[test]
 fn a_photograph_too_thin_to_store_a_level_is_in_core_after_a_build() {
     use crate::camera::photograph_cache::{PhotographCache, PhotographCacheOptions};

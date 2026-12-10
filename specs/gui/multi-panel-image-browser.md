@@ -450,7 +450,7 @@ column ([display_thumbnails.rs](../../crates/sfm-explorer/src/display_thumbnails
      averaging with `sfmtool_core::reconstruction::thumbnail::thumbnail_from_rgb`. For
      a photograph at least 128 pixels on each side that resize follows OpenCV's
      `INTER_AREA` arithmetic, so the row equals the one an extractor stores in the
-     `.sift`. An out-of-core photograph, one in a workspace with a side over 1536 px
+     `.sift`. An out-of-core photograph, one in a workspace with a side over 1536 px and no side of 1 px
      ([mipmaps.md](../core/camera/mipmaps.md)), whose coarsest mip level file
      is current is resized from that file's level instead, read through the viewer's
      photograph cache, which turns a decode of the whole photograph into one of a file

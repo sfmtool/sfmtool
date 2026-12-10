@@ -185,7 +185,7 @@ mipmap made, once. A strip reads a photograph when it first renders a view of it
 `ImagePyramidSet.read([path], cache=…)`, and samples it with
 `OrientedPatch.render_view_tile(…, set, image_index=…)`; the normal refinement reads every photograph of its reconstruction with
 `ImagePyramidSet.read(recon, cache=…)` and hands the set to `refine_normals`, and the strips
-then read that set. A photograph out of core, one in a workspace with a side over 1536 px, is
+then read that set. A photograph out of core, one in a workspace with a side over 1536 px and no side of 1 px, is
 read from its mipmap, made first when it is missing or stale
 ([mipmaps.md](../../core/camera/mipmaps.md)). In core the pixels are those of
 `sfmtool.fileio.read_image_rgb`, so the montage is the one rendered from whole decoded arrays,

@@ -555,7 +555,7 @@ impl PhotographCache {
     ///
     /// Each path's header is read first, on the rayon pool, with its
     /// workspace's `mipmap_options`; an in-core photograph is decoded by
-    /// nothing, and so is one too thin to store a level. The out-of-core
+    /// nothing. The out-of-core
     /// ones go to one `get_many`, so a mipmap already current, made by this
     /// cache, another cache or another process, is read rather than made
     /// again, the build budget bounds the builds in progress, and `progress`
@@ -609,7 +609,7 @@ impl PhotographCache {
                 let options = setting.options.ok().flatten();
                 Ok(
                     PyramidLayout::for_size(width, height, options.as_ref(), tile_size)
-                        .is_some_and(|layout| layout.stored_levels() > 0),
+                        .is_some_and(|layout| layout.is_out_of_core()),
                 )
             })
             .collect();

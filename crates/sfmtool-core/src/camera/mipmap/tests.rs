@@ -551,6 +551,32 @@ fn the_threshold_and_the_workspace_decide_the_tier() {
     assert_eq!(files_under(bare.path()).len(), 1);
 }
 
+/// A photograph 1 px high or wide, over the threshold, has no level 1 for a
+/// mipmap to store, so it is in core: its layout and the build say so, and
+/// the build writes nothing, not even the `-mip0` its PNG would need.
+#[test]
+fn a_photograph_one_pixel_high_or_wide_is_in_core_and_gets_no_files() {
+    let ws = Workspace::new(Some(options(95)));
+    for (name, (w, h)) in [("high.png", (1600, 1)), ("wide.png", (1, 1600))] {
+        let thin = ws.photograph(&format!("images/{name}"), &encode_png(&synthetic_rgb(w, h)));
+        let (layout, location) = photograph_layout(&thin, TILE).unwrap();
+        assert!(!layout.is_out_of_core(), "{name}");
+        assert_eq!(location, None, "{name}");
+        assert!(matches!(
+            build_mipmaps(
+                &thin,
+                None,
+                &options(95),
+                TILE,
+                &Progress::none(),
+                &mut |_| {}
+            ),
+            Err(MipmapError::NotOutOfCore { .. })
+        ));
+    }
+    assert!(!ws.mipmaps().exists());
+}
+
 /// The CRC-32 a PNG chunk ends with.
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;

@@ -111,7 +111,7 @@ skipped and how many were extracted.
 ## Mipmaps
 
 In a workspace, `--extract` also makes the mipmap of each out-of-core
-photograph among the images it extracted, those with a side over 1536 px, at
+photograph among the images it extracted, those with a side over 1536 px and no side of 1 px, at
 the qualities of the workspace's `mipmap_options`, so a solve's workspace has
 them before the viewer opens it ([mipmaps.md](../../core/camera/mipmaps.md)). Once every `.sift` file is
 written, `image_files_to_sift_files` calls `PhotographCache.build_mipmaps`

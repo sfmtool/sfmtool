@@ -9,8 +9,8 @@ original; when the original cannot be read a rectangle at a time, the mipmap
 also holds a full-resolution copy that can. One stored level is a **mip
 level**, numbered as the pyramid's levels are (level 0 full resolution, level
 `l` reduced by `2^l`), and the file holding it is a **mip level file**. Every
-photograph in a workspace with a side over 1536 px is **out of core** and has
-one; the `mipmap_options` object of the workspace's `.sfm-workspace.json`
+photograph in a workspace with a side over 1536 px and no side of 1 px is
+**out of core** and has one; the `mipmap_options` object of the workspace's `.sfm-workspace.json`
 sets the JPEG qualities of its files.
 
 This spec describes the files: which photographs have them, their names and
@@ -188,10 +188,11 @@ let tile = file.decode_region(0, 0, 513.min(width), 513.min(height))?;
 
 ## Which photographs are out of core
 
-A photograph is out of core when it is in a workspace and its width or height,
+A photograph is out of core when it is in a workspace, its width or height,
 read from its header with `image_dimensions`, is greater than
-`OUT_OF_CORE_LONG_SIDE`, 1536 px. Any other photograph is in core, and always
-one in no workspace, which has no mipmap directory: it has no mip level files,
+`OUT_OF_CORE_LONG_SIDE`, 1536 px, and neither is 1 px, so that it has a level
+1 for its mipmap to store. Any other photograph is in core, and always one in
+no workspace, which has no mipmap directory: it has no mip level files,
 and nothing is written for it. The threshold is a constant, the same for every
 workspace, whatever its file holds; a workspace file that holds the retired
 `out_of_core_long_side` key, which development builds wrote, has its
@@ -239,7 +240,7 @@ Level `l` is `floor(width / 2^l)` by `floor(height / 2^l)`, as repeated
 height)` levels. An out-of-core photograph's mipmap stores levels 1 to `K`,
 where `K` is the first level whose longer side is at most one photograph tile
 (512 px), or the last level whose sides are both at least 1 px if that comes
-first; the photograph cache box-filters the levels below `K` from it in
+first, and so at least 1; the photograph cache box-filters the levels below `K` from it in
 memory
 ([photograph-cache.md § "Out-of-core photographs"](photograph-cache.md#out-of-core-photographs)).
 It also stores level 0, `-mip0`, exactly when its original is not
@@ -784,7 +785,8 @@ case-only `source` cases, and the remake; a quality change and back; a record
 of another threshold, rewritten to 64, still current; the tier decided by
 the threshold and the workspace, a 1536 x 8 photograph in core and an 8 x
 1537 one out of core at qualities 95 in a workspace without the object, and
-a photograph in no workspace in core, in-core photographs writing nothing; a
+a photograph in no workspace in core, in-core photographs writing nothing;
+a 1600 x 1 and a 1 x 1600 photograph in core, whose build writes nothing; a
 build over
 a file of an original whose path differs only in case warning once, naming
 both; the 65535 / 65536
@@ -814,7 +816,8 @@ region of an original with 112 px intervals decoded in one frame; out-of-range
 rectangles refused; and every
 cut and many single-byte changes of both kinds of file an error, never a
 panic. [layout.rs](../../../crates/sfmtool-core/src/camera/mipmap/layout.rs) the
-levels by size and the tier at 1536 and 1537 px on each side, and
+levels by size and the tier at 1536 and 1537 px on each side and at 1 and
+2 px on the short side, and
 [mipmap_options.rs](../../../crates/sfmtool-core/src/workspace/mipmap_options.rs)
 each invalid `mipmap_options`, a file without the object read as qualities
 95, and the retired `out_of_core_long_side` read with no effect whatever its

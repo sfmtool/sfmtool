@@ -45,6 +45,7 @@ mod tile;
 pub use build::{build_mipmaps, check_mipmap, photograph_layout, BuiltMipmap};
 pub use check::{check_mipmaps, MipmapCheckReport};
 pub use file::{ExpectedMipLevel, MipLevelFile};
+pub(crate) use layout::is_out_of_core_size;
 pub use layout::PyramidLayout;
 pub use location::{mip_level_file_name, mipmap_location, MipmapLocation, CACHEDIR_TAG};
 pub use prune::{prune_mipmaps, MipmapPruneReport, PruneMipmapsOptions, TEMPORARY_FILE_MAX_AGE};
@@ -57,9 +58,10 @@ pub use tile::OriginalRegions;
 /// name, since the mip level files are JPEGs named after the photographs.
 pub const MIPMAP_DIR_NAME: &str = ".sfm-mipmaps";
 
-/// A photograph in a workspace with a side over this many pixels is out of
-/// core, read from its mipmap; one with both sides at most this is in core
-/// and decoded whole. The reasons are in `specs/core/camera/mipmaps.md` §
+/// A photograph in a workspace with a side over this many pixels, and both
+/// sides at least 2 px, is out of core, read from its mipmap; one with both
+/// sides at most this, or 1 px high or wide, is in core and decoded whole.
+/// The reasons are in `specs/core/camera/mipmaps.md` §
 /// "Which photographs are out of core".
 pub const OUT_OF_CORE_LONG_SIDE: u32 = 1536;
 

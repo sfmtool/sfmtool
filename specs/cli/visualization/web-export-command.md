@@ -45,7 +45,7 @@ or a flat grey placeholder, in that order: the rows SfM Explorer's open builds
 for its display thumbnails ([GLOSSARY](../../GLOSSARY.md) "display thumbnails"),
 made by the same function. When no image yields a row, the thumbnail atlas is
 left out. A photograph out of core, one in a workspace with a side over
-1536 px, is resized from its coarsest mip level file rather than from a whole
+1536 px and no side of 1 px, is resized from its coarsest mip level file rather than from a whole
 decode. An
 export writes its thumbnails once, so for such a photograph whose mipmap is
 missing or stale it makes the mipmap first, through the photograph cache the
@@ -78,8 +78,8 @@ while the thumbnails decode them whole again, which raised the peak from
 10.0 to 14.9 GB on the same 8. The cache keeps at most its budget, a quarter of
 physical memory clamped to between 1 and 16 GiB unless
 `SFM_EXPLORER_PHOTOGRAPH_CACHE_MB` sets it, so the peak rises by at most
-that, and by much less in a workspace, where an in-core photograph's sides
-are at most 1536 px.
+that, and by much less in a workspace, where an in-core photograph has no
+side over 1536 px or is 1 px high or wide.
 A point with no
 frame (an all-zero `u` row) or a bitmap row with no texel whose alpha is
 above `0`, such as an all-zero row, is drawn as a splat

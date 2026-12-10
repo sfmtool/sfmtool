@@ -204,7 +204,7 @@ strips; an `embedded_patches` one reads only the photographs its listed points
 are seen in, each when a strip first renders a view of it, with
 `ImagePyramidSet.read([path], cache=…)`. A strip samples a photograph with
 `OrientedPatch.render_view_tile(…, set, image_index=…)`. A photograph out of core, one
-in a workspace with a side over 1536 px, is read from its mipmap, made first
+in a workspace with a side over 1536 px and no side of 1 px, is read from its mipmap, made first
 when it is missing or stale ([mipmaps.md](../../core/camera/mipmaps.md)). In core the pixels are those of
 `sfmtool.fileio.read_image_rgb`, so the montage is the one rendered from whole
 decoded arrays, byte for byte. Once the strips are rendered the command prints
