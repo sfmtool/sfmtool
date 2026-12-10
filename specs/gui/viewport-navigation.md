@@ -61,8 +61,8 @@ during Zoom to Fit to center on the point cloud.
 | Pan | Alt + Shift + Left button drag | Pan camera and target (same as Shift+drag, target visible) |
 | Set target | Alt + Click | Set target to the point under the cursor (depth pick) |
 | Enter camera view | Double-click frustum | Select frustum and enter camera view mode (see [camera-views.md](camera-views.md)) |
-| Point menu | Right button click on a point | Open that point's context menu, selecting nothing (see [The point context menu](#the-point-context-menu)) |
-| Image menu | Right button click on a frustum | Open the image menu on that frustum's image, selecting nothing (see [The image menu on a frustum](#the-image-menu-on-a-frustum)) |
+| Point menu | Right button click on a point | Open that point's context menu (see [The point context menu](#the-point-context-menu)) |
+| Image menu | Right button click on a frustum | Open the image menu on that frustum's image (see [The image menu on a frustum](#the-image-menu-on-a-frustum)) |
 | Edit on Bench | Double-click a point | Select that point, put its track on the bench, raise Track View, and pan so the target lands on the point, or turn toward a point at infinity (see [The point context menu](#the-point-context-menu)) |
 
 The clicks in this table follow the interaction rules
@@ -96,7 +96,7 @@ viewport records the click's pixel and place, the next 5×5 read is copied at
 that pixel wherever the pointer has gone (`Viewer3D::readback_pixel`),
 `App::process_pick_readback` hands the read back (`Viewer3D::pick_read`), and
 the menu opens at the click's place on the frame after the read arrives.
-Opening it selects nothing (G3): while it is open the viewport draws its
+Under G3, while it is open the viewport draws its
 point with the hover highlight in place of the hovered point
 (`Viewer3D::hover_highlight`), unless the point is the selected one, and stops
 when the menu closes on a choice, a click or Escape. The hover pick the viewport is handed each frame is
@@ -213,8 +213,8 @@ It moves nothing when a camera is in hand (the motion would move the held
 camera, which the double-click does not ask for), for a point behind the camera,
 or with Alt held, where the Alt + Click depth pick has already set the target.
 A double-click on a track's Bench row in the Scene tree moves the viewport onto
-the track's own point under G4, turning first when the point is not in the
-middle of the view ([scene-graph.md](scene-graph.md) § "Tree rows").
+the track's own point under G4 ([scene-graph.md](scene-graph.md) § "Tree
+rows").
 
 **A double-click on a point at infinity turns the camera toward its bearing**
 (`Viewer3D::turn_toward_bearing`, G4). Its stored coordinates are a direction
@@ -249,8 +249,8 @@ the menu opens at the click's place once it arrives
 (`context_menu::once_decided`). The image is latched (`MenuTarget::Image`),
 since the pointer may have moved by the time an entry is chosen; the dock hands the
 viewport the image menu of the latched node each frame
-(`Viewer3D::image_menu_node`). The right-click selects nothing (G3), and since a
-frustum names its image without doubt, no point is drawn as the menu's target.
+(`Viewer3D::image_menu_node`). Since a frustum names its
+image without doubt, no point is drawn as the menu's target (G3).
 The menu closes when its node is closed
 or its image no longer exists, and clicking a greyed entry to read why leaves
 it up, as it does in the other two places.

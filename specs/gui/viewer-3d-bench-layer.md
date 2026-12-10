@@ -703,7 +703,7 @@ than 85 degrees from the bearing, where the tangent point runs off to infinity.
 
 ## The patch menu
 
-A right-click on the square (G3, which selects nothing) opens a menu of four
+A right-click on the square (G3) opens a menu of four
 entries that put the world's frame onto the patch, so a wall, a table or a
 floor in the scene can be made the ground by eye. Each sets the node's **display transform**
 ([scene-graph.md](scene-graph.md) § "The transform") and nothing else: it pushes

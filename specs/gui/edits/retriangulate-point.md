@@ -55,9 +55,8 @@ of the two produced what they are looking at.
 
 **One point.** Right-click a point in the 3D viewport -- its dot or its patch,
 which the GPU pick decodes to the same point -- and choose `Retriangulate
-Point`. The right click selects nothing; while the menu is open the viewport
-draws the point it acts on with the hover highlight (G3 of the interaction
-rules, [../interaction-rules.md](../interaction-rules.md)). A right
+Point` (G3 of the interaction rules,
+[../interaction-rules.md](../interaction-rules.md)). A right
 *drag* is the viewport's zoom and opens nothing;
 [../viewport-navigation.md](../viewport-navigation.md) § "The point context
 menu" carries that distinction and the menu's other entry, `Edit on Bench`.

@@ -465,7 +465,7 @@ The row gestures follow the interaction rules of
   dock is back in the state (`app::apply_measurement_open`). A put refused
   while a background task holds the node is one failed row, and nothing is
   raised or framed.
-- **Right-click** (G3): selects nothing and opens the row's menu: *Edit on
+- **Right-click** (G3): opens the row's menu: *Edit on
   Bench*, which is the double-click, and *Delete*, which deletes the stored
   measurement (§ "Deleting a measurement"), greyed with the reason while a
   background task or a camera model proposal holds the node.
@@ -638,8 +638,8 @@ patch are one target. In the edited mode the name and the pixel are fields
 (§ "Setting an endpoint by hand"), which keep their own clicks, and the
 endpoint's letter beside the image drop-down takes their place in the target.
 
-- **Click** (G1): select the endpoint and its image, and reveal the
-  endpoint's pixel in Image Detail (G5). The 3D view does not move.
+- **Click** (G1, G5): select the endpoint and its image, and reveal the
+  endpoint's pixel in Image Detail (`Look::Reveal`).
 - **Double-click** (G2): the click, then camera view through the endpoint's
   image turned toward its pixel, in one animated transition
   (`Viewer3D::look_through_toward_feature`), as a double-click on a Track View
@@ -647,8 +647,8 @@ endpoint's letter beside the image drop-down takes their place in the target.
 - **Hover** (G6): the panel owns the hover while the pointer is over it; an
   endpoint block sets the hovered image to the endpoint's, which brightens its
   frustum and outlines its thumbnail, and clears the hovered point.
-- **Right-click** (G3): selects nothing. On a stored measurement it opens no
-  menu; in the edited mode it opens the block's menu, *Switch Image…*
+- **Right-click** (G3): on a stored measurement it opens no menu; in the
+  edited mode it opens the block's menu, *Switch Image…*
   (§ "Switching an endpoint's image").
 
 In the edited mode a click on a block selects the endpoint and its image with a
@@ -793,7 +793,7 @@ from that camera, and, on a measured surface, where the observation does not
 show the texel, or another part of the surface hides it.
 
 **The button and the menu.** Each endpoint block of the edited mode has
-*Switch image…*, and a right-click on the block (G3: it selects nothing)
+*Switch image…*, and a right-click on the block (G3)
 opens a menu with *Switch Image…*; both open the popup, anchored on the
 button. Both are greyed, with the refusal as their hover text
 (`measurement_view::switch_refusal`), while a step on the item would be

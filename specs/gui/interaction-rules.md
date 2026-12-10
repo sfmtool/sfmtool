@@ -6,11 +6,9 @@ the Scene tree, a frustum in the 3D view and a row in Track View, and a point
 is a dot in the 3D view, a feature in Image Detail, a bench row and a Track
 Table row. A person learns what a click does in one panel and expects it to do
 the same kind of thing everywhere. This spec holds the rules every pointer
-gesture in the viewer follows (a click, a double-click, a right-click, a hover,
+gesture in the viewer follows: a click, a double-click, a right-click, a hover,
 a press on a mark, the modifier clicks of a list with a multi-selection, and a
-picture still drawn while its replacement loads),
-so that a click, a double-click, a hover and a right-click mean the same kind
-of thing in every panel.
+picture still drawn while its replacement loads.
 
 Each rule has a number, G1 to G13, so a spec, an audit finding or a commit can
 cite it. A panel's spec says which rule each of its gestures follows ("Click:
