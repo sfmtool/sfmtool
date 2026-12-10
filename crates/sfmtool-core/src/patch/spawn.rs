@@ -30,7 +30,7 @@ use nalgebra::{Point3, Vector3};
 
 use super::cloud::{OrientedPatch, PatchCloud};
 use super::keypoint_localize::{
-    localize_patch_cloud_keypoints, project_unclipped, KeypointLocalizeParams,
+    localize_patch_cloud_keypoints, project_unclipped, KeypointLocalizeParams, LocalizeError,
 };
 use super::keypoint_subpixel::{refine_patch_cloud_keypoints, KeypointSubpixelParams};
 use super::normal_refine::ProjectedImage;
@@ -170,6 +170,13 @@ pub enum SpawnError {
     /// A photograph could not be read, or `progress` was cancelled
     /// (`PhotographReadError::Cancelled`).
     Photograph(PhotographReadError),
+    /// A buffer the localizer's search needs could not be allocated: its
+    /// size grows as the square of [`SpawnParams::search`]
+    /// ([`LocalizeError::OutOfMemory`]).
+    OutOfMemory {
+        /// What was asked for, in bytes.
+        bytes: usize,
+    },
 }
 
 impl std::fmt::Display for SpawnError {
@@ -206,6 +213,10 @@ impl std::fmt::Display for SpawnError {
                  this scene's {views} views"
             ),
             SpawnError::Photograph(e) => write!(f, "a photograph could not be read: {e}"),
+            SpawnError::OutOfMemory { bytes } => write!(
+                f,
+                "the localizer could not allocate {bytes} bytes for its search buffers"
+            ),
         }
     }
 }
@@ -296,7 +307,9 @@ pub fn check_spawn_requests(
 /// A [`SpawnError`], with nothing spawned, when `offsets_uv` or `patch_views`
 /// is not parallel to `parents`, a parent index is out of range for `cloud` or
 /// names a patch at infinity, or a patch view is out of range for `views`; and
-/// [`SpawnError::Photograph`] when a read of a photograph failed.
+/// [`SpawnError::Photograph`] when a read of a photograph failed, and
+/// [`SpawnError::OutOfMemory`] when a localizer search buffer, sized by
+/// [`SpawnParams::search`], cannot be allocated.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_candidate_tracks(
     views: &[ProjectedImage<'_>],
@@ -356,7 +369,14 @@ pub fn spawn_candidate_tracks(
         &localize_params,
         &progress.silenced(),
     )
-    .map_err(SpawnError::Photograph)?;
+    .map_err(|e| match e {
+        LocalizeError::Photograph(e) => SpawnError::Photograph(e),
+        LocalizeError::Cancelled => SpawnError::Photograph(PhotographReadError::Cancelled),
+        LocalizeError::OutOfMemory { bytes } => SpawnError::OutOfMemory { bytes },
+        LocalizeError::Input(e) => {
+            panic!("check_spawn_requests checked the views, with one candidate per patch: {e}")
+        }
+    })?;
 
     // The view floor decides what the later stages spend anything on: a candidate
     // below it gets an empty refinement/triangulation set and never renders again.
@@ -407,7 +427,11 @@ pub fn spawn_candidate_tracks(
             &refine_params,
             &progress.silenced(),
         )
-        .map_err(SpawnError::Photograph)?
+        .map_err(|e| {
+            SpawnError::Photograph(e.expect_photograph(
+                "the refinement's views are the localizer's kept views, one seed each",
+            ))
+        })?
         .into_iter()
         .map(|r| (r.views, r.keypoints))
         .collect()

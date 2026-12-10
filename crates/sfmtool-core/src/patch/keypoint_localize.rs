@@ -55,7 +55,7 @@ use crate::patch::normal_refine::{
 };
 use crate::patch::self_similarity::{zncc_self_similarity_radius, PatchTile, SelfSimilarityParams};
 use crate::patch::stored_bitmap::BitmapSurface;
-use crate::patch::PatchCounter;
+use crate::patch::{PatchCounter, PatchInputError, PatchKernelError};
 use crate::progress::{Cancelled, Progress};
 use nalgebra::Point3;
 use rayon::prelude::*;
@@ -118,6 +118,10 @@ const PROBE_ABOVE_BYTES: usize = 16 << 20;
 /// unsaved in it; every buffer whose size the caller controls is therefore
 /// reserved fallibly, and what would have been an abort arrives here as a
 /// refusal a step can report.
+///
+/// The caller's views, keypoints and per-patch lists are checked before
+/// anything is read, and what does not fit together is
+/// [`LocalizeError::Input`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocalizeError {
     /// A buffer the search needs could not be allocated.
@@ -129,6 +133,10 @@ pub enum LocalizeError {
     Photograph(PhotographReadError),
     /// The caller asked the operation to stop.
     Cancelled,
+    /// The caller's input, refused before anything was read: an image index
+    /// past `views`, or keypoints or per-patch lists not parallel to the
+    /// views or patches they belong to.
+    Input(PatchInputError),
 }
 
 impl std::fmt::Display for LocalizeError {
@@ -140,6 +148,24 @@ impl std::fmt::Display for LocalizeError {
             ),
             LocalizeError::Photograph(e) => write!(f, "a photograph could not be read: {e}"),
             LocalizeError::Cancelled => write!(f, "the operation was cancelled"),
+            LocalizeError::Input(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl From<PatchInputError> for LocalizeError {
+    fn from(e: PatchInputError) -> Self {
+        LocalizeError::Input(e)
+    }
+}
+
+/// A kernel's refusal of its input is the localizer's; a cancelled read is
+/// [`LocalizeError::Cancelled`].
+impl From<PatchKernelError> for LocalizeError {
+    fn from(e: PatchKernelError) -> Self {
+        match e {
+            PatchKernelError::Input(e) => LocalizeError::Input(e),
+            PatchKernelError::Photograph(e) => e.into(),
         }
     }
 }
@@ -551,9 +577,10 @@ fn below_absolute_floor(zncc: f64, floor: f64) -> bool {
 /// search scores it there: the frame's edge is not texture of the view's. Only
 /// the leading three channels are read, as a patch tile's colour.
 ///
-/// # Panics
-///
-/// Panics if the core does not lie inside the tile.
+/// The core lies inside the tile by construction, not by a caller's input:
+/// this function is private, and both its callers render the tile `R + 2 ·
+/// margin` px wide and read the core at `(margin, margin)`. The assert below
+/// states that invariant.
 fn member_self_similarity_radius(
     tile: &ContextTile,
     resolution: usize,
@@ -776,7 +803,9 @@ fn subpixel_peak(peak: f64, py: i64, px: i64, nb: impl Fn(i64, i64) -> Option<f6
 /// [`LocalizeError::Cancelled`] when `progress`, which is polled between
 /// views, was cancelled, rather than running the whole set out.
 /// [`LocalizeError::Photograph`] when a read of a photograph through `pool`
-/// failed.
+/// failed. Before reading anything, [`LocalizeError::Input`] when an image of
+/// `patch_views` is past `views` or `patch_keypoints` is given and not
+/// parallel to `patch_views`.
 ///
 /// # Example
 ///
@@ -826,6 +855,14 @@ pub fn localize_patch_keypoints<'s>(
     params: &KeypointLocalizeParams,
     progress: &Progress<'_>,
 ) -> Result<KeypointLocalization, LocalizeError> {
+    super::check_patch_views(
+        views.len(),
+        patch_views,
+        patch_keypoints.map(<[_]>::len),
+        "patch_views",
+        "patch_keypoints",
+        None,
+    )?;
     prof::TOTAL.time(|| {
         align::align_to_reference(
             patch,
@@ -869,15 +906,15 @@ pub fn localize_patch_keypoints<'s>(
 ///
 /// # Errors
 ///
-/// [`PhotographReadError::Cancelled`] when `progress` was cancelled before
-/// every patch was localized, and otherwise the error of a read of a
-/// photograph that failed.
-///
-/// # Panics
-///
-/// Panics if `patch_views.len() != cloud.len()` (or `patch_keypoints` /
-/// `references` are given and not parallel), if an index is out of range, or
-/// if a search buffer cannot be allocated.
+/// [`LocalizeError::Cancelled`] when `progress` was cancelled before every
+/// patch was localized, [`LocalizeError::OutOfMemory`] when a search buffer
+/// cannot be allocated, as [`localize_patch_keypoints`] returns it, and
+/// otherwise [`LocalizeError::Photograph`] for a read of a photograph that
+/// failed. Before reading anything, [`LocalizeError::Input`] when
+/// `patch_views`, or `patch_keypoints` or `references` where given, is not
+/// parallel to the cloud, a patch's non-empty `patch_keypoints` entry is not
+/// parallel to its `patch_views` entry, or an image of `patch_views` is past
+/// `views`.
 #[allow(clippy::too_many_arguments)]
 pub fn localize_patch_cloud_keypoints(
     cloud: &PatchCloud,
@@ -889,32 +926,43 @@ pub fn localize_patch_cloud_keypoints(
     surfaces: Option<&(dyn Fn(usize) -> Vec<Option<BitmapSurface>> + Sync)>,
     params: &KeypointLocalizeParams,
     progress: &Progress<'_>,
-) -> Result<Vec<KeypointLocalization>, PhotographReadError> {
-    assert_eq!(
+) -> Result<Vec<KeypointLocalization>, LocalizeError> {
+    let cloud_len = || "the cloud's patches".to_string();
+    PatchInputError::check_length(
         patch_views.len(),
         cloud.len(),
-        "patch_views must be parallel to the cloud"
-    );
+        || "patch_views".into(),
+        cloud_len,
+    )?;
     if let Some(seeds) = patch_keypoints {
-        assert_eq!(
+        PatchInputError::check_length(
             seeds.len(),
             cloud.len(),
-            "patch_keypoints must be parallel to the cloud"
-        );
+            || "patch_keypoints".into(),
+            cloud_len,
+        )?;
     }
     if let Some(refs) = references {
-        assert_eq!(
-            refs.len(),
-            cloud.len(),
-            "references must be parallel to the cloud"
-        );
+        PatchInputError::check_length(refs.len(), cloud.len(), || "references".into(), cloud_len)?;
+    }
+    for (i, pv) in patch_views.iter().enumerate() {
+        // An empty seed list is a patch with no seeds, not one with no views.
+        let seeds = patch_keypoints.map(|s| s[i].len()).filter(|&len| len != 0);
+        super::check_patch_views(
+            views.len(),
+            pv,
+            seeds,
+            "patch_views",
+            "patch_keypoints",
+            Some(i),
+        )?;
     }
     if prof::enabled() {
         prof::reset();
     }
     let wall_start = std::time::Instant::now();
     let counter = PatchCounter::new(cloud.len(), "patches", progress);
-    let out: Vec<Option<Result<KeypointLocalization, PhotographReadError>>> = cloud
+    let out: Vec<Option<Result<KeypointLocalization, LocalizeError>>> = cloud
         .patches
         .par_iter()
         .enumerate()
@@ -938,13 +986,10 @@ pub fn localize_patch_cloud_keypoints(
                 params,
                 progress,
             );
-            let out = match out {
-                Ok(out) => Ok(out),
+            if matches!(out, Err(LocalizeError::Cancelled)) {
                 // A cancellation mid-patch: the check below returns it.
-                Err(LocalizeError::Cancelled) => return None,
-                Err(LocalizeError::Photograph(e)) => Err(e),
-                Err(e) => panic!("the localizer's buffers fit: {e}"),
-            };
+                return None;
+            }
             counter.finished();
             Some(out)
         })

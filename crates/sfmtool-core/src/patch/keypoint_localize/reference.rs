@@ -61,6 +61,7 @@ use crate::patch::normal_refine::{
 };
 use crate::patch::reference_view::ReferenceViewOptions;
 use crate::patch::stored_bitmap::{colours_whole_support, texel_has_colour, BitmapSurface};
+use crate::patch::{PatchInputError, PatchKernelError};
 use crate::progress::Progress;
 
 /// Below this windowed norm² a channel of one core is flat and contributes `0`
@@ -274,18 +275,16 @@ impl TrackReferences {
     ///
     /// # Errors
     ///
-    /// The [`PhotographReadError`] of a read of a reference's photograph that
-    /// failed. Otherwise `Ok` of the template's refusal where none was settled:
+    /// [`PatchKernelError::Photograph`] with the error of a read of a
+    /// reference's photograph that failed; before reading anything,
+    /// [`PatchKernelError::Input`] when `keypoints` is not parallel to
+    /// `references` or a reference's image is past `views`. Otherwise `Ok` of
+    /// the template's refusal where none was settled:
     /// [`NoTemplate::TooFewReferences`] when fewer than two references render
     /// in frame, no channel is textured in all of them, or the reference
     /// observation's render is flat; [`NoTemplate::NoReferenceView`] when there
     /// is no stored bitmap or reference observation to use and the rule finds
     /// no eligible view.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `keypoints` is not parallel to `references`, or a reference
-    /// is out of range for `views`.
     #[allow(clippy::too_many_arguments)]
     pub fn build<'r, 's>(
         patch: &OrientedPatch,
@@ -297,12 +296,16 @@ impl TrackReferences {
         surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
         params: &KeypointLocalizeParams,
         progress: &Progress<'_>,
-    ) -> Result<Result<Self, NoTemplate>, PhotographReadError> {
-        assert_eq!(
-            references.len(),
+    ) -> Result<Result<Self, NoTemplate>, PatchKernelError> {
+        PatchInputError::check_length(
             keypoints.len(),
-            "keypoints must be parallel to references"
-        );
+            references.len(),
+            || "keypoints".into(),
+            || "references".into(),
+        )?;
+        PatchInputError::check_views(references.iter().map(|(v, _)| *v), views.len(), || {
+            "references".into()
+        })?;
         let resolution = params.resolution.max(2);
         let r = resolution as usize;
         let wpp = [
@@ -347,8 +350,11 @@ impl TrackReferences {
                 &progress.silenced(),
             ) {
                 Ok(tile) => tile,
-                Err(LocalizeError::Photograph(e)) => return Err(e),
-                Err(LocalizeError::Cancelled) => return Err(PhotographReadError::Cancelled),
+                Err(LocalizeError::Photograph(e)) => return Err(e.into()),
+                Err(LocalizeError::Cancelled) => return Err(PhotographReadError::Cancelled.into()),
+                Err(LocalizeError::Input(e)) => {
+                    unreachable!("a context render takes no index or list to refuse: {e}")
+                }
                 // A tile too large to allocate leaves the reference out.
                 Err(LocalizeError::OutOfMemory { .. }) => continue,
             };
@@ -960,6 +966,9 @@ impl TrackReferences {
             Ok(tile) => tile,
             Err(LocalizeError::Photograph(e)) => return Err(e),
             Err(LocalizeError::Cancelled) => return Err(PhotographReadError::Cancelled),
+            Err(LocalizeError::Input(e)) => {
+                unreachable!("a context render takes no index or list to refuse: {e}")
+            }
             // A tile too large to allocate scores nothing.
             Err(LocalizeError::OutOfMemory { .. }) => return Ok(None),
         };

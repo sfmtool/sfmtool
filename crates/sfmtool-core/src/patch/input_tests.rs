@@ -1,0 +1,564 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The patch kernels refuse caller input that does not fit together, before
+//! reading anything: an image index past the views, keypoints or per-patch
+//! lists that are not parallel to what they belong to, a matrix of the wrong
+//! size, and a search no machine can allocate buffers for.
+
+use nalgebra::{Point3, Vector3};
+
+use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::sampler::{test_pool, SamplerChoice, ViewRegions};
+use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
+use crate::geometry::RigidTransform;
+use crate::patch::cloud::OrientedPatch;
+use crate::patch::keypoint_localize::{
+    localize_patch_cloud_keypoints, localize_patch_keypoints, KeypointLocalizeParams,
+    LocalizeError, TrackReferences,
+};
+use crate::patch::keypoint_subpixel::{
+    refine_patch_cloud_keypoints, refine_patch_keypoints, refine_view_against_reference,
+    KeypointSubpixelParams, ReferenceTemplate,
+};
+use crate::patch::member_coherence::{
+    member_zncc_matrix, validate_member_coherence, validate_patch_cloud_member_coherence,
+    MemberCoherenceParams, MemberMatrix,
+};
+use crate::patch::normal_refine::ProjectedImage;
+use crate::patch::reference_view::{
+    read_track, render_view_tile, ReferenceViewOptions, TileSemiAxes,
+};
+use crate::patch::spawn::{spawn_candidate_tracks, SpawnError, SpawnParams};
+use crate::patch::{PatchCloud, PatchInputError, PatchKernelError};
+use crate::progress::Progress;
+
+const R: u32 = 16;
+
+fn camera() -> CameraIntrinsics {
+    CameraIntrinsics {
+        model: CameraModel::Pinhole {
+            focal_length_x: 300.0,
+            focal_length_y: 300.0,
+            principal_point_x: 160.0,
+            principal_point_y: 120.0,
+        },
+        width: 320,
+        height: 240,
+        rolling_shutter: None,
+    }
+}
+
+/// A textured photograph. What it shows does not matter to a refusal, only
+/// that the views it backs are valid where the test means them to be.
+fn photograph() -> TiledPhotograph {
+    let (w, h) = (320u32, 240u32);
+    let mut data = Vec::with_capacity((w * h * 3) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let v = (x * 7 + y * 13) ^ (x * y);
+            data.extend_from_slice(&[(v % 251) as u8, (v % 241) as u8, ((x + y) % 256) as u8]);
+        }
+    }
+    let pyramid = ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 3).unwrap();
+    TiledPhotograph::cut(&pyramid, crate::camera::PHOTOGRAPH_TILE_SIZE)
+}
+
+/// Three cameras along `x` looking down `-z`.
+struct Scene {
+    cameras: [CameraIntrinsics; 3],
+    poses: Vec<RigidTransform>,
+    source: TiledPhotograph,
+}
+
+impl Scene {
+    fn new() -> Self {
+        Self {
+            cameras: [camera(), camera(), camera()],
+            poses: [-0.2, 0.0, 0.2]
+                .iter()
+                .map(|&x| {
+                    RigidTransform::from_wxyz_translation([1.0, 0.0, 0.0, 0.0], [-x, 0.0, 0.0])
+                })
+                .collect(),
+            source: photograph(),
+        }
+    }
+
+    fn views(&self) -> Vec<ProjectedImage<'_>> {
+        self.cameras
+            .iter()
+            .zip(&self.poses)
+            .map(|(camera, cam_from_world)| ProjectedImage {
+                camera,
+                cam_from_world,
+                source: &self.source,
+            })
+            .collect()
+    }
+}
+
+fn patch() -> OrientedPatch {
+    OrientedPatch::from_center_normal(
+        Point3::new(0.0, 0.0, -4.0),
+        Vector3::z(),
+        Vector3::y(),
+        [0.1, 0.1],
+    )
+}
+
+fn cloud(n: usize) -> PatchCloud {
+    PatchCloud {
+        patches: vec![patch(); n],
+        point_indexes: (0..n as u32).collect(),
+    }
+}
+
+fn view_out_of_range(argument: &str, view: u32) -> PatchInputError {
+    PatchInputError::ViewOutOfRange {
+        argument: argument.to_string(),
+        view,
+        views: 3,
+    }
+}
+
+fn length(argument: &str, len: usize, parallel_to: &str, expected: usize) -> PatchInputError {
+    PatchInputError::Length {
+        argument: argument.to_string(),
+        len,
+        parallel_to: parallel_to.to_string(),
+        expected,
+    }
+}
+
+fn localize_params() -> KeypointLocalizeParams {
+    KeypointLocalizeParams {
+        resolution: R,
+        ..KeypointLocalizeParams::default()
+    }
+}
+
+fn refine_params() -> KeypointSubpixelParams {
+    KeypointSubpixelParams {
+        resolution: R,
+        ..KeypointSubpixelParams::default()
+    }
+}
+
+fn member_params() -> MemberCoherenceParams {
+    MemberCoherenceParams {
+        resolution: R,
+        ..MemberCoherenceParams::default()
+    }
+}
+
+const KP: Option<[f64; 2]> = Some([160.0, 120.0]);
+
+#[test]
+fn the_localizer_refuses_views_and_keypoints_that_do_not_fit() {
+    let scene = Scene::new();
+    let views = scene.views();
+    let none = Progress::none();
+    let one = |patch_views: &[u32], seeds: Option<&[Option<[f64; 2]>]>| {
+        localize_patch_keypoints(
+            &patch(),
+            &views,
+            test_pool(),
+            patch_views,
+            seeds,
+            None,
+            |_| None,
+            &localize_params(),
+            &none,
+        )
+        .expect_err("refused")
+    };
+    assert_eq!(
+        one(&[0, 5], None),
+        LocalizeError::Input(view_out_of_range("patch_views", 5))
+    );
+    assert_eq!(
+        one(&[0, 1, 2], Some(&[KP][..])),
+        LocalizeError::Input(length("patch_keypoints", 1, "patch_views", 3))
+    );
+
+    let cloud = cloud(2);
+    let batch = |patch_views: &[Vec<u32>],
+                 seeds: Option<&[Vec<Option<[f64; 2]>>]>,
+                 references: Option<&[Option<usize>]>,
+                 params: &KeypointLocalizeParams| {
+        localize_patch_cloud_keypoints(
+            &cloud,
+            &views,
+            test_pool(),
+            patch_views,
+            seeds,
+            references,
+            None,
+            params,
+            &none,
+        )
+    };
+    let p = localize_params();
+    let both = vec![vec![0, 1, 2]; 2];
+    let refused = |r: Result<_, LocalizeError>| match r {
+        Err(LocalizeError::Input(e)) => e,
+        Err(e) => panic!("refused for another reason: {e}"),
+        Ok(_) => panic!("not refused"),
+    };
+    let cloud_patches = "the cloud's patches";
+    assert_eq!(
+        refused(batch(&both[..1], None, None, &p)),
+        length("patch_views", 1, cloud_patches, 2)
+    );
+    assert_eq!(
+        refused(batch(&both, Some(&[vec![]][..]), None, &p)),
+        length("patch_keypoints", 1, cloud_patches, 2)
+    );
+    assert_eq!(
+        refused(batch(&both, None, Some(&[None; 3][..]), &p)),
+        length("references", 3, cloud_patches, 2)
+    );
+    assert_eq!(
+        refused(batch(&[vec![0], vec![1, 7]], None, None, &p)),
+        view_out_of_range("patch_views[1]", 7)
+    );
+    assert_eq!(
+        refused(batch(&both, Some(&[vec![KP; 2], vec![]][..]), None, &p)),
+        length("patch_keypoints[0]", 2, "patch_views[0]", 3)
+    );
+    // A search no machine has the memory for is refused by the batch too,
+    // where it used to panic.
+    let wide = KeypointLocalizeParams {
+        search: 1e7,
+        ..localize_params()
+    };
+    assert!(
+        matches!(
+            batch(&both, None, None, &wide),
+            Err(LocalizeError::OutOfMemory { .. })
+        ),
+        "a search past the machine's memory is refused"
+    );
+}
+
+#[test]
+fn the_track_references_refuse_views_and_keypoints_that_do_not_fit() {
+    let scene = Scene::new();
+    let views = scene.views();
+    let build = |images: &[u32], keypoints: &[[f64; 2]]| {
+        let mut references: Vec<(u32, ViewRegions<'_>)> = images
+            .iter()
+            .map(|&v| (v, ViewRegions::new(&scene.source, test_pool())))
+            .collect();
+        TrackReferences::build(
+            &patch(),
+            &views,
+            &mut references,
+            keypoints,
+            None,
+            None,
+            |_| None,
+            &localize_params(),
+            &Progress::none(),
+        )
+        .err()
+    };
+    let kp = [160.0, 120.0];
+    assert_eq!(
+        build(&[0, 1], &[kp]),
+        Some(PatchKernelError::Input(length(
+            "keypoints",
+            1,
+            "references",
+            2
+        )))
+    );
+    assert_eq!(
+        build(&[0, 3], &[kp, kp]),
+        Some(PatchKernelError::Input(view_out_of_range("references", 3)))
+    );
+}
+
+#[test]
+fn the_sub_pixel_refiner_refuses_views_and_keypoints_that_do_not_fit() {
+    let scene = Scene::new();
+    let views = scene.views();
+    let none = Progress::none();
+    let one = |patch_views: &[u32], seeds: Option<&[Option<[f64; 2]>]>| {
+        refine_patch_keypoints(
+            &patch(),
+            &views,
+            test_pool(),
+            patch_views,
+            seeds,
+            None,
+            |_| None,
+            &refine_params(),
+            &none,
+        )
+        .expect_err("refused")
+    };
+    assert_eq!(
+        one(&[4, 0], None),
+        PatchKernelError::Input(view_out_of_range("patch_views", 4))
+    );
+    assert_eq!(
+        one(&[0, 1], Some(&[KP, KP, KP][..])),
+        PatchKernelError::Input(length("patch_keypoints", 3, "patch_views", 2))
+    );
+
+    let against = |target: u32, image: u32| {
+        refine_view_against_reference(
+            &patch(),
+            &views,
+            &mut ViewRegions::new(&scene.source, test_pool()),
+            ReferenceTemplate::Observation {
+                image,
+                keypoint: [160.0, 120.0],
+                surface: None,
+            },
+            target,
+            [160.0, 120.0],
+            None,
+            &refine_params(),
+            &none,
+        )
+        .err()
+    };
+    assert_eq!(
+        against(3, 0),
+        Some(PatchKernelError::Input(view_out_of_range("target", 3)))
+    );
+    assert_eq!(
+        against(1, 9),
+        Some(PatchKernelError::Input(view_out_of_range(
+            "template's image",
+            9
+        )))
+    );
+
+    let cloud = cloud(2);
+    let batch = |patch_views: &[Vec<u32>],
+                 seeds: Option<&[Vec<Option<[f64; 2]>>]>,
+                 references: Option<&[Option<usize>]>| {
+        match refine_patch_cloud_keypoints(
+            &cloud,
+            &views,
+            test_pool(),
+            patch_views,
+            seeds,
+            references,
+            None,
+            &refine_params(),
+            &none,
+        ) {
+            Err(PatchKernelError::Input(e)) => e,
+            Err(e) => panic!("refused for another reason: {e}"),
+            Ok(_) => panic!("not refused"),
+        }
+    };
+    let both = vec![vec![0, 1, 2]; 2];
+    let cloud_patches = "the cloud's patches";
+    assert_eq!(
+        batch(&both[..1], None, None),
+        length("patch_views", 1, cloud_patches, 2)
+    );
+    assert_eq!(
+        batch(&both, Some(&vec![vec![KP; 3]; 3][..]), None),
+        length("patch_keypoints", 3, cloud_patches, 2)
+    );
+    assert_eq!(
+        batch(&both, None, Some(&[None][..])),
+        length("references", 1, cloud_patches, 2)
+    );
+    assert_eq!(
+        batch(&[vec![3], vec![0]], None, None),
+        view_out_of_range("patch_views[0]", 3)
+    );
+    assert_eq!(
+        batch(&both, Some(&[vec![KP; 3], vec![]][..]), None),
+        length("patch_keypoints[1]", 0, "patch_views[1]", 3)
+    );
+}
+
+#[test]
+fn member_coherence_refuses_views_keypoints_and_matrices_that_do_not_fit() {
+    let scene = Scene::new();
+    let views = scene.views();
+    let none = Progress::none();
+    let matrix = |members: &[u32], keypoints: Option<&[Option<[f64; 2]>]>| {
+        let mut members: Vec<(u32, ViewRegions<'_>)> = members
+            .iter()
+            .map(|&v| (v, ViewRegions::new(&scene.source, test_pool())))
+            .collect();
+        member_zncc_matrix(
+            &patch(),
+            &views,
+            &mut members,
+            keypoints,
+            |_| None,
+            &member_params(),
+            &none,
+        )
+        .expect_err("refused")
+    };
+    assert_eq!(
+        matrix(&[0, 1, 6], None),
+        PatchKernelError::Input(view_out_of_range("members", 6))
+    );
+    assert_eq!(
+        matrix(&[0, 1, 2], Some(&[KP, KP][..])),
+        PatchKernelError::Input(length("member_keypoints", 2, "members", 3))
+    );
+
+    let one = |members: &[u32], keypoints: Option<&[Option<[f64; 2]>]>| {
+        validate_member_coherence(
+            &patch(),
+            &views,
+            test_pool(),
+            members,
+            keypoints,
+            &member_params(),
+        )
+        .expect_err("refused")
+    };
+    assert_eq!(
+        one(&[8], None),
+        PatchKernelError::Input(view_out_of_range("members", 8))
+    );
+    assert_eq!(
+        one(&[0, 1], Some(&[KP][..])),
+        PatchKernelError::Input(length("member_keypoints", 1, "members", 2))
+    );
+
+    let cloud = cloud(2);
+    let batch = |patch_views: &[Vec<u32>], keypoints: Option<&[Vec<Option<[f64; 2]>>]>| {
+        match validate_patch_cloud_member_coherence(
+            &cloud,
+            &views,
+            test_pool(),
+            patch_views,
+            keypoints,
+            &member_params(),
+            &none,
+        ) {
+            Err(PatchKernelError::Input(e)) => e,
+            Err(e) => panic!("refused for another reason: {e}"),
+            Ok(_) => panic!("not refused"),
+        }
+    };
+    let both = vec![vec![0, 1, 2]; 2];
+    assert_eq!(
+        batch(&both[..1], None),
+        length("patch_views", 1, "the cloud's patches", 2)
+    );
+    assert_eq!(
+        batch(&both, Some(&[vec![KP; 3]][..])),
+        length("patch_keypoints", 1, "patch_views", 2)
+    );
+    assert_eq!(
+        batch(&[vec![0, 1], vec![2, 3]], None),
+        view_out_of_range("patch_views[1]", 3)
+    );
+    assert_eq!(
+        batch(&both, Some(&[vec![KP; 3], vec![KP; 2]][..])),
+        length("patch_keypoints[1]", 2, "patch_views[1]", 3)
+    );
+
+    // A matrix built from the caller's own tables.
+    let size = |argument: &str, len| PatchInputError::MatrixSize {
+        argument: argument.to_string(),
+        len,
+        members: 2,
+    };
+    let table = vec![1.0; 4];
+    assert_eq!(
+        MemberMatrix::from_zncc(vec![0, 1], vec![1.0; 3]).unwrap_err(),
+        size("zncc", 3)
+    );
+    assert_eq!(
+        MemberMatrix::from_zncc_scales(vec![0, 1], table.clone(), vec![vec![1.0; 5]], vec![2])
+            .unwrap_err(),
+        size("zncc_coarse[0]", 5)
+    );
+    assert_eq!(
+        MemberMatrix::from_zncc_scales(vec![0, 1], table.clone(), vec![table.clone()], vec![])
+            .unwrap_err(),
+        length("coarse_factors", 0, "zncc_coarse", 1)
+    );
+    assert_eq!(
+        MemberMatrix::from_zncc_blur_matched(vec![0, 1], table.clone(), vec![1.0; 9]).unwrap_err(),
+        size("blur_matched_zncc", 9)
+    );
+    assert_eq!(
+        MemberMatrix::from_zncc_blur_matched(vec![0, 1], vec![1.0; 2], table.clone()).unwrap_err(),
+        size("zncc", 2)
+    );
+    assert!(MemberMatrix::from_zncc_blur_matched(vec![0, 1], table.clone(), table).is_ok());
+}
+
+#[test]
+fn the_reference_view_reading_refuses_a_member_past_the_views() {
+    let scene = Scene::new();
+    let views = scene.views();
+    let none = Progress::none();
+    let mut regions = ViewRegions::new(&scene.source, test_pool());
+    let tile = render_view_tile(
+        &patch(),
+        &views[0],
+        &mut regions,
+        KP,
+        R as usize,
+        SamplerChoice::default(),
+        &none,
+    )
+    .unwrap();
+    let mut members = vec![
+        (0, regions),
+        (5, ViewRegions::new(&scene.source, test_pool())),
+    ];
+    let refused = read_track(
+        &patch(),
+        &views,
+        &mut members,
+        &[KP, KP],
+        &[&tile, &tile],
+        &[None::<TileSemiAxes>; 2],
+        |_| None,
+        SamplerChoice::default(),
+        &ReferenceViewOptions::default(),
+        &none,
+    )
+    .err();
+    assert_eq!(
+        refused,
+        Some(PatchKernelError::Input(view_out_of_range("members", 5)))
+    );
+}
+
+#[test]
+fn spawning_refuses_a_search_past_the_machine_s_memory() {
+    let scene = Scene::new();
+    let views = scene.views();
+    let params = SpawnParams {
+        resolution: R,
+        search: 1e7,
+        ..SpawnParams::default()
+    };
+    let refused = spawn_candidate_tracks(
+        &views,
+        test_pool(),
+        &cloud(1),
+        &[0],
+        &[[0.0, 0.0]],
+        &[vec![0, 1, 2]],
+        &params,
+        &Progress::none(),
+    )
+    .expect_err("petabytes of search buffers are not available");
+    assert!(
+        matches!(refused, SpawnError::OutOfMemory { .. }),
+        "{refused}"
+    );
+}

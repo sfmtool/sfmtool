@@ -318,6 +318,10 @@ impl From<LocalizeError> for FitError {
             LocalizeError::OutOfMemory { bytes } => FitError::OutOfMemory { bytes },
             LocalizeError::Photograph(e) => FitError::Photograph(e),
             LocalizeError::Cancelled => FitError::Cancelled,
+            // Every fit checks each observation's image against the views
+            // first (`check_observation_views`) and builds the seeds parallel
+            // to the views it localizes.
+            LocalizeError::Input(e) => panic!("a fit localizes only checked views: {e}"),
         }
     }
 }
@@ -1380,7 +1384,12 @@ fn fit_round(
                 ..options.refine.clone()
             },
             &phase,
-        )?;
+        )
+        .map_err(|e| {
+            e.expect_photograph(
+                "the localizer's kept views are checked views, with one keypoint each",
+            )
+        })?;
         progress_note!(phase, "{} views", refined.views.len());
         refined
     };

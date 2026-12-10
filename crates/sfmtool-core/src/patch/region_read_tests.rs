@@ -47,7 +47,9 @@ use crate::patch::stored_bitmap::{
 use crate::patch::view_selection::{
     projected_patch_frame, select_patch_cloud_views, select_patch_views, ViewSelectParams,
 };
-use crate::patch::{track_keypoints_from_reconstruction, track_views_from_reconstruction};
+use crate::patch::{
+    track_keypoints_from_reconstruction, track_views_from_reconstruction, PatchKernelError,
+};
 use crate::progress::Progress;
 use crate::reconstruction::add_image_to_tracks::{
     add_image_to_tracks, AddImageToTracksError, AddImageToTracksOptions,
@@ -776,7 +778,10 @@ fn a_read_of_pixels_a_photograph_lacks_fails_each_reference_view_kernel() {
             &Progress::none(),
         )
         .expect_err("the image cannot be read");
-        assert!(is_out_of_range(&error), "pool of {capacity}: {error}");
+        assert!(
+            matches!(&error, PatchKernelError::Photograph(e) if is_out_of_range(e)),
+            "pool of {capacity}: {error}"
+        );
         let error = localize_patch_cloud_keypoints(
             &cloud,
             &views,
@@ -789,7 +794,10 @@ fn a_read_of_pixels_a_photograph_lacks_fails_each_reference_view_kernel() {
             &Progress::none(),
         )
         .expect_err("the image cannot be read");
-        assert!(is_out_of_range(&error), "pool of {capacity}: {error}");
+        assert!(
+            matches!(&error, LocalizeError::Photograph(e) if is_out_of_range(e)),
+            "pool of {capacity}: {error}"
+        );
         let error = refine_patch_cloud_keypoints(
             &cloud,
             &views,
@@ -802,7 +810,10 @@ fn a_read_of_pixels_a_photograph_lacks_fails_each_reference_view_kernel() {
             &Progress::none(),
         )
         .expect_err("the image cannot be read");
-        assert!(is_out_of_range(&error), "pool of {capacity}: {error}");
+        assert!(
+            matches!(&error, PatchKernelError::Photograph(e) if is_out_of_range(e)),
+            "pool of {capacity}: {error}"
+        );
         let error = spawn_candidate_tracks(
             &views,
             &pool,

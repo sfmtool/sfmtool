@@ -337,6 +337,10 @@ impl From<LocalizeError> for EvaluateError {
             LocalizeError::OutOfMemory { bytes } => EvaluateError::OutOfMemory { bytes },
             LocalizeError::Photograph(e) => EvaluateError::Photograph(e),
             LocalizeError::Cancelled => EvaluateError::Cancelled,
+            // Every evaluation checks each observation's image against the
+            // views first (`check_observation_views`) and builds the seeds
+            // parallel to the views it localizes.
+            LocalizeError::Input(e) => panic!("an evaluation localizes only checked views: {e}"),
         }
     }
 }
@@ -2295,7 +2299,10 @@ fn read_reference_view(
         options.localize.sampler,
         &options.reference_view,
         &phase,
-    )?;
+    )
+    .map_err(|e| {
+        e.expect_photograph("an evaluation checks every observation's image before reading it")
+    })?;
     for (k, (i, _)) in tiles.iter().enumerate() {
         if let Some(measurement) = next.observations[*i].track.as_mut() {
             measurement.pair_zncc = reading.pair_zncc[k];

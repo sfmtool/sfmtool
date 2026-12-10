@@ -27,6 +27,7 @@
 //! sharper of blurs it by the width its assessment gives.
 
 use crate::patch::blur_matched::{semi_axes, BlurAssessment};
+use crate::patch::PatchInputError;
 
 /// The shortest semi-major axis, in grid px, the skip ratio reads: a shorter
 /// one is read as this one.
@@ -269,10 +270,18 @@ impl TrackBlurs {
     /// where [`pair_blur`] finds no sharper tile, or where the sharper view
     /// has no assessment.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if `a` or `b` is not a view of the track.
-    pub fn pair(&self, a: usize, b: usize) -> Option<PairTarget<'_>> {
+    /// [`PatchInputError::PositionOutOfRange`] when `a` or `b` is not a view
+    /// of the track.
+    pub fn pair(&self, a: usize, b: usize) -> Result<Option<PairTarget<'_>>, PatchInputError> {
+        self.check_view("a", a)?;
+        self.check_view("b", b)?;
+        Ok(self.pair_of_views(a, b))
+    }
+
+    /// [`pair`](Self::pair) of two views of the track.
+    fn pair_of_views(&self, a: usize, b: usize) -> Option<PairTarget<'_>> {
         let pb = pair_blur(
             self.ellipses[a].as_ref()?,
             self.ellipses[b].as_ref()?,
@@ -288,8 +297,29 @@ impl TrackBlurs {
 
     /// View `v`'s blur assessment, `None` where it was not assessed or its
     /// assessment could not be read.
-    pub fn assessment(&self, v: usize) -> Option<&BlurAssessment> {
-        self.assessments[v].as_ref()
+    ///
+    /// # Errors
+    ///
+    /// [`PatchInputError::PositionOutOfRange`] when `v` is not a view of the
+    /// track.
+    pub fn assessment(&self, v: usize) -> Result<Option<&BlurAssessment>, PatchInputError> {
+        self.check_view("v", v)?;
+        Ok(self.assessments[v].as_ref())
+    }
+
+    /// [`PatchInputError::PositionOutOfRange`] where `v`, named `argument`,
+    /// is not a view of the track.
+    fn check_view(&self, argument: &str, v: usize) -> Result<(), PatchInputError> {
+        if v < self.ellipses.len() {
+            Ok(())
+        } else {
+            Err(PatchInputError::PositionOutOfRange {
+                argument: argument.to_string(),
+                position: v,
+                of: "the track's views".to_string(),
+                len: self.ellipses.len(),
+            })
+        }
     }
 
     /// How many views were assessed.

@@ -986,7 +986,12 @@ impl Context<'_, '_> {
             |k| ref_surfaces[k].as_ref(),
             self.localize,
             progress,
-        )? {
+        )
+        .map_err(|e| {
+            e.expect_photograph(
+                "the references are the local views after the target, one keypoint each",
+            )
+        })? {
             Ok(references) => references,
             Err(NoTemplate::TooFewReferences) => {
                 out.refusal = Some(Refusal::TooFewReferences);
@@ -1053,7 +1058,12 @@ impl Context<'_, '_> {
                 target_surface.as_ref(),
                 self.refine,
                 progress,
-            )? {
+            )
+            .map_err(|e| {
+                e.expect_photograph(
+                    "the target is local view 0, and the template's image one of the local views",
+                )
+            })? {
                 keypoint = refined;
             }
         }
