@@ -16,7 +16,8 @@ use sfmtool_core::spherical::photometric_ransac::{
     refine_photometric_ransac, RansacPhotometricOutput, RansacPhotometricParams,
 };
 
-use crate::helpers::value_err;
+use crate::helpers::kernel_err;
+use crate::progress::{run, PyProgress, Watch};
 use crate::spherical::tile_source_stack::{Inner, PyPerSphericalTileSourceStack};
 
 /// Result of :func:`refine_photometric_ransac`. Fields are NumPy arrays and
@@ -103,8 +104,17 @@ fn bool_array<'py>(py: Python<'py>, data: &[bool]) -> PyResult<Py<PyAny>> {
 /// chosen pyramid level is cast to f32 once internally (cheap: that level is
 /// `target_patch_size = 4` by default, regardless of base patch size).
 ///
-/// All keyword arguments mirror the spec's ``RansacPhotometricParams``;
-/// defaults match the spec's recommendations.
+/// The keyword arguments but ``progress`` mirror the spec's
+/// ``RansacPhotometricParams``; defaults match the spec's recommendations.
+///
+/// Args:
+///     progress: A ``sfmtool.progress.Progress`` the call reports through:
+///         a ``primary RANSAC`` phase and then a ``secondary RANSAC`` phase,
+///         each with the count of ``tiles`` done, about every hundredth of the
+///         way. Cancelling it stops the call with ``InterruptedError``. The
+///         work runs with the GIL released on a thread of its own, so Ctrl+C
+///         stops it within about 50 ms, raising the signal handler's
+///         exception (``KeyboardInterrupt``), with or without a ``progress``.
 ///
 /// Returns:
 ///     :class:`RansacPhotometricOutput`.
@@ -121,6 +131,7 @@ fn bool_array<'py>(py: Python<'py>, data: &[bool]) -> PyResult<Py<PyAny>> {
     min_inliers = 2,
     saturation_threshold = 254,
     seed = 0,
+    progress = None,
 ))]
 pub fn refine_photometric_ransac_py(
     py: Python<'_>,
@@ -134,6 +145,7 @@ pub fn refine_photometric_ransac_py(
     min_inliers: u32,
     saturation_threshold: u8,
     seed: u64,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<PyRansacPhotometricOutput> {
     let params = RansacPhotometricParams {
         inlier_threshold,
@@ -148,12 +160,14 @@ pub fn refine_photometric_ransac_py(
         tile_index_base: 0,
     };
     let inner = match &stack.inner {
-        Inner::F16(s) => py
-            .detach(|| refine_photometric_ransac(s, &params))
-            .map_err(value_err)?,
-        Inner::F32(s) => py
-            .detach(|| refine_photometric_ransac(s, &params))
-            .map_err(value_err)?,
+        Inner::F16(s) => run(py, progress.as_deref(), Watch::Polled, |progress| {
+            refine_photometric_ransac(s, &params, progress)
+        })?
+        .map_err(kernel_err)?,
+        Inner::F32(s) => run(py, progress.as_deref(), Watch::Polled, |progress| {
+            refine_photometric_ransac(s, &params, progress)
+        })?
+        .map_err(kernel_err)?,
         Inner::U8(_) => {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "refine_photometric_ransac requires a float16- or float32-backed stack; \

@@ -25,6 +25,8 @@ use rand::SeedableRng;
 use rayon::prelude::*;
 
 use crate::numeric::median_in_place;
+use crate::patch::PatchCounter;
+use crate::progress::{Cancelled, Progress};
 use crate::spherical::per_tile_source_stack::{PatchPixel, PerSphericalTileSourceStack};
 
 /// Tuning knobs; defaults match the spec's recommendations.
@@ -100,6 +102,8 @@ pub struct RansacPhotometricOutput {
 /// Errors from [`refine_photometric_ransac`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum RansacPhotometricError {
+    /// The caller asked the refinement to stop, and it did.
+    Cancelled,
     /// No pyramid level has patch side equal to `target_patch_size`. Caller
     /// must build a stack whose pyramid contains the requested level.
     NoMatchingLevel {
@@ -118,6 +122,7 @@ pub enum RansacPhotometricError {
 impl std::fmt::Display for RansacPhotometricError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Cancelled => f.write_str("the refinement was asked to stop before it finished"),
             Self::NoMatchingLevel {
                 target_patch_size,
                 available,
@@ -141,6 +146,12 @@ impl std::fmt::Display for RansacPhotometricError {
 
 impl std::error::Error for RansacPhotometricError {}
 
+impl From<Cancelled> for RansacPhotometricError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
+
 /// Refine photometric agreement on `stack` per the spec.
 ///
 /// Picks the pyramid level whose patch side equals
@@ -153,9 +164,21 @@ impl std::error::Error for RansacPhotometricError {}
 /// before the prep loop. That intermediate buffer is sized only to the
 /// chosen level (typically `target_patch_size = 4`), so it is small even at
 /// large `total_contrib_rows`.
+///
+/// `progress` receives a `primary RANSAC` phase and then a `secondary RANSAC`
+/// phase, each with a count of `tiles` done about every hundredth of the way
+/// through, and is polled for cancellation every 4096 rows of the per-row
+/// scoring patches and before each tile of the two passes.
+///
+/// # Errors
+///
+/// [`RansacPhotometricError::Cancelled`] when `progress` was cancelled before
+/// every tile was refined; the other [`RansacPhotometricError`]s, before any
+/// work, when `params` is invalid or names a level `stack` does not have.
 pub fn refine_photometric_ransac<T: PatchPixel>(
     stack: &PerSphericalTileSourceStack<T>,
     params: &RansacPhotometricParams,
+    progress: &Progress<'_>,
 ) -> Result<RansacPhotometricOutput, RansacPhotometricError> {
     validate_params(params)?;
 
@@ -198,6 +221,7 @@ pub fn refine_photometric_ransac<T: PatchPixel>(
         n_tiles,
         r_total,
         params,
+        progress,
     )
 }
 
@@ -205,7 +229,8 @@ pub fn refine_photometric_ransac<T: PatchPixel>(
 /// row-major buffers; used by the unit tests to construct exact inputs.
 ///
 /// `patches` is `[R * s * s * C]` and `valid` is `[R * s * s]` where
-/// `R = tile_offsets[n_tiles]`.
+/// `R = tile_offsets[n_tiles]`. `progress` is reported to and polled as by
+/// [`refine_photometric_ransac`].
 #[allow(clippy::too_many_arguments)]
 pub fn refine_photometric_ransac_flat(
     patches: &[f32],
@@ -215,6 +240,7 @@ pub fn refine_photometric_ransac_flat(
     channels: u32,
     n_tiles: usize,
     params: &RansacPhotometricParams,
+    progress: &Progress<'_>,
 ) -> Result<RansacPhotometricOutput, RansacPhotometricError> {
     validate_params(params)?;
     if params.target_patch_size != target_patch_size {
@@ -237,6 +263,7 @@ pub fn refine_photometric_ransac_flat(
         n_tiles,
         r_total,
         params,
+        progress,
     )
 }
 
@@ -290,6 +317,7 @@ fn refine_flat(
     n_tiles: usize,
     r_total: usize,
     params: &RansacPhotometricParams,
+    progress: &Progress<'_>,
 ) -> Result<RansacPhotometricOutput, RansacPhotometricError> {
     let s = target_patch_size as usize;
     let ss = params.scoring_patch_size as usize;
@@ -334,6 +362,9 @@ fn refine_flat(
 
     #[allow(clippy::needless_range_loop)]
     for r in 0..r_total {
+        if r.is_multiple_of(4096) {
+            progress.check_cancel()?;
+        }
         let p_in_base = r * s * s * c;
         let v_in_base = r * s * s;
         let p_out_base = r * row_patch_stride;
@@ -377,6 +408,7 @@ fn refine_flat(
     let min_inliers = params.min_inliers as usize;
 
     // Primary cluster: one per-tile RANSAC pass.
+    let primary_progress = progress.phase("primary RANSAC");
     let primary_mask = run_per_tile_ransac(
         &row_patch,
         &centre_v,
@@ -391,9 +423,13 @@ fn refine_flat(
         params.seed,
         params.tile_index_base,
         r_total,
+        &primary_progress,
     );
+    drop(primary_progress);
+    progress.check_cancel()?;
 
     // Secondary cluster: RANSAC over each tile's primary-rejected rows.
+    let secondary_progress = progress.phase("secondary RANSAC");
     let secondary_mask = run_secondary_ransac(
         &row_patch,
         &centre_v,
@@ -409,7 +445,10 @@ fn refine_flat(
         params.seed,
         params.tile_index_base,
         r_total,
+        &secondary_progress,
     );
+    drop(secondary_progress);
+    progress.check_cancel()?;
 
     // Per-tile counts and lum-MADs.
     let mut tile_primary_count = vec![0i32; n_tiles];
@@ -461,33 +500,45 @@ fn run_per_tile_ransac(
     seed: u64,
     tile_index_base: usize,
     r_total: usize,
+    progress: &Progress<'_>,
 ) -> Vec<bool> {
     let row_patch_stride = ss * ss * c;
     let row_valid_stride = ss * ss;
+    let tile = |t: usize| {
+        let a = tile_offsets[t] as usize;
+        let b = tile_offsets[t + 1] as usize;
+        let k = b - a;
+        if k < min_inliers {
+            return vec![false; k];
+        }
+        let row_patch = &row_patch_corrected[a * row_patch_stride..b * row_patch_stride];
+        let valid_pp = &centre_v[a * row_valid_stride..b * row_valid_stride];
+        let g = (tile_index_base + t) as u64;
+        let mut rng = StdRng::seed_from_u64(seed.rotate_left(32) ^ g);
+        ransac_cluster_for_tile(
+            row_patch,
+            valid_pp,
+            k,
+            ss,
+            c,
+            threshold,
+            subset_size,
+            max_subsets,
+            &mut rng,
+        )
+    };
+    let counter = PatchCounter::new(n_tiles, "tiles", progress);
     let per_tile: Vec<Vec<bool>> = (0..n_tiles)
         .into_par_iter()
         .map(|t| {
-            let a = tile_offsets[t] as usize;
-            let b = tile_offsets[t + 1] as usize;
-            let k = b - a;
-            if k < min_inliers {
-                return vec![false; k];
+            // A cancelled pass leaves the tile's rows out; the caller checks
+            // the flag after the pass and returns the cancel.
+            if progress.is_cancelled() {
+                return Vec::new();
             }
-            let row_patch = &row_patch_corrected[a * row_patch_stride..b * row_patch_stride];
-            let valid_pp = &centre_v[a * row_valid_stride..b * row_valid_stride];
-            let g = (tile_index_base + t) as u64;
-            let mut rng = StdRng::seed_from_u64(seed.rotate_left(32) ^ g);
-            ransac_cluster_for_tile(
-                row_patch,
-                valid_pp,
-                k,
-                ss,
-                c,
-                threshold,
-                subset_size,
-                max_subsets,
-                &mut rng,
-            )
+            let mask = tile(t);
+            counter.finished();
+            mask
         })
         .collect();
     let mut out = Vec::with_capacity(r_total);
@@ -513,55 +564,61 @@ fn run_secondary_ransac(
     seed: u64,
     tile_index_base: usize,
     r_total: usize,
+    progress: &Progress<'_>,
 ) -> Vec<bool> {
     let row_patch_stride = ss * ss * c;
     let row_valid_stride = ss * ss;
+    let tile = |t: usize| {
+        let a = tile_offsets[t] as usize;
+        let b = tile_offsets[t + 1] as usize;
+        let mut rejected_local: Vec<usize> = Vec::with_capacity(b - a);
+        for (i, r) in (a..b).enumerate() {
+            if !primary_mask[r] {
+                rejected_local.push(i);
+            }
+        }
+        if rejected_local.len() < min_inliers {
+            return Vec::new();
+        }
+        // Slice out the primary-rejected sub-stack.
+        let mut sub_patches: Vec<f32> = Vec::with_capacity(rejected_local.len() * row_patch_stride);
+        let mut sub_valid: Vec<f32> = Vec::with_capacity(rejected_local.len() * row_valid_stride);
+        for &local_i in &rejected_local {
+            let p_base = (a + local_i) * row_patch_stride;
+            let v_base = (a + local_i) * row_valid_stride;
+            sub_patches.extend_from_slice(&row_patch_corrected[p_base..p_base + row_patch_stride]);
+            sub_valid.extend_from_slice(&centre_v[v_base..v_base + row_valid_stride]);
+        }
+        let g = (tile_index_base + t) as u64;
+        let mut rng =
+            StdRng::seed_from_u64(seed.rotate_left(32) ^ (g.wrapping_add(0xA5A5_A5A5_A5A5_A5A5)));
+        let sub_mask = ransac_cluster_for_tile(
+            &sub_patches,
+            &sub_valid,
+            rejected_local.len(),
+            ss,
+            c,
+            threshold,
+            subset_size,
+            max_subsets,
+            &mut rng,
+        );
+        let mut out = Vec::with_capacity(rejected_local.len());
+        for (i, &m) in rejected_local.iter().zip(&sub_mask) {
+            out.push((a + i, m));
+        }
+        out
+    };
+    let counter = PatchCounter::new(n_tiles, "tiles", progress);
     let per_tile: Vec<Vec<(usize, bool)>> = (0..n_tiles)
         .into_par_iter()
         .map(|t| {
-            let a = tile_offsets[t] as usize;
-            let b = tile_offsets[t + 1] as usize;
-            let mut rejected_local: Vec<usize> = Vec::with_capacity(b - a);
-            for (i, r) in (a..b).enumerate() {
-                if !primary_mask[r] {
-                    rejected_local.push(i);
-                }
-            }
-            if rejected_local.len() < min_inliers {
+            if progress.is_cancelled() {
                 return Vec::new();
             }
-            // Slice out the primary-rejected sub-stack.
-            let mut sub_patches: Vec<f32> =
-                Vec::with_capacity(rejected_local.len() * row_patch_stride);
-            let mut sub_valid: Vec<f32> =
-                Vec::with_capacity(rejected_local.len() * row_valid_stride);
-            for &local_i in &rejected_local {
-                let p_base = (a + local_i) * row_patch_stride;
-                let v_base = (a + local_i) * row_valid_stride;
-                sub_patches
-                    .extend_from_slice(&row_patch_corrected[p_base..p_base + row_patch_stride]);
-                sub_valid.extend_from_slice(&centre_v[v_base..v_base + row_valid_stride]);
-            }
-            let g = (tile_index_base + t) as u64;
-            let mut rng = StdRng::seed_from_u64(
-                seed.rotate_left(32) ^ (g.wrapping_add(0xA5A5_A5A5_A5A5_A5A5)),
-            );
-            let sub_mask = ransac_cluster_for_tile(
-                &sub_patches,
-                &sub_valid,
-                rejected_local.len(),
-                ss,
-                c,
-                threshold,
-                subset_size,
-                max_subsets,
-                &mut rng,
-            );
-            let mut out = Vec::with_capacity(rejected_local.len());
-            for (i, &m) in rejected_local.iter().zip(&sub_mask) {
-                out.push((a + i, m));
-            }
-            out
+            let rows = tile(t);
+            counter.finished();
+            rows
         })
         .collect();
     let mut secondary_mask = vec![false; r_total];

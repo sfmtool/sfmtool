@@ -1227,8 +1227,10 @@ fn refine_photometric_ransac_f16_matches_f32() {
     .unwrap();
 
     let params = RansacPhotometricParams::default();
-    let out_f32 = refine_photometric_ransac(&stack_f32, &params).unwrap();
-    let out_f16 = refine_photometric_ransac(&stack_f16, &params).unwrap();
+    let out_f32 =
+        refine_photometric_ransac(&stack_f32, &params, &crate::progress::Progress::none()).unwrap();
+    let out_f16 =
+        refine_photometric_ransac(&stack_f16, &params, &crate::progress::Progress::none()).unwrap();
 
     // Shape sanity (the stack→flat glue path is otherwise untested at this
     // level — `photometric_ransac/tests.rs` exercises `_flat` directly).

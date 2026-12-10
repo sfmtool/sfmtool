@@ -96,6 +96,14 @@ impl SyntheticStack {
     }
 
     fn run(&self, params: &RansacPhotometricParams) -> RansacPhotometricOutput {
+        self.run_under(params, &Progress::none())
+    }
+
+    fn run_under(
+        &self,
+        params: &RansacPhotometricParams,
+        progress: &Progress<'_>,
+    ) -> RansacPhotometricOutput {
         super::refine_photometric_ransac_flat(
             &self.patches,
             &self.valid,
@@ -104,6 +112,7 @@ impl SyntheticStack {
             self.channels,
             self.n_tiles,
             params,
+            progress,
         )
         .expect("flat run succeeded")
     }
@@ -228,6 +237,7 @@ fn empty_and_single_contributor_tiles_are_skipped() {
         c,
         n_tiles,
         &params,
+        &Progress::none(),
     )
     .expect("ok");
 
@@ -493,4 +503,66 @@ fn tile_index_base_shifts_per_tile_rng_streams() {
             t + k
         );
     }
+}
+
+// ── Progress ─────────────────────────────────────────────────────────────
+
+/// A cancelled `Progress` stops the refinement with its cancel error.
+#[test]
+fn a_cancelled_progress_stops_the_refinement() {
+    let stack = SyntheticStack::full(3, 6, 4, 3);
+    let flag = std::sync::atomic::AtomicBool::new(true);
+    let sink = |_: crate::progress::Event<'_>| {};
+    let progress = Progress::to(&sink).cancelled_by(&flag);
+    let err = super::refine_photometric_ransac_flat(
+        &stack.patches,
+        &stack.valid,
+        &stack.tile_offsets,
+        stack.target_size,
+        stack.channels,
+        stack.n_tiles,
+        &RansacPhotometricParams::default(),
+        &progress,
+    )
+    .unwrap_err();
+    assert_eq!(err, RansacPhotometricError::Cancelled);
+}
+
+/// The refinement reports its two passes as phases, each counting every tile.
+#[test]
+fn the_refinement_reports_a_phase_and_a_tile_count_per_pass() {
+    use crate::progress::Event;
+    let n_tiles = 5;
+    let stack = SyntheticStack::full(n_tiles, 6, 4, 3);
+    let seen = std::sync::Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        let line = match event {
+            Event::Enter { phase, .. } => format!("enter {phase}"),
+            Event::Leave { phase, .. } => format!("leave {phase}"),
+            Event::Count { done, total, unit } => format!("{done}/{total:?} {unit}"),
+            _ => return,
+        };
+        seen.lock().unwrap().push(line);
+    };
+    stack.run_under(&RansacPhotometricParams::default(), &Progress::to(&sink));
+    let seen = seen.into_inner().unwrap();
+    // The counts within a pass arrive in increasing order whichever worker
+    // finishes a tile, so the last count of each pass is the whole.
+    let last_count = |phase: &str| {
+        let enter = seen.iter().position(|l| *l == format!("enter {phase}"));
+        let leave = seen.iter().position(|l| *l == format!("leave {phase}"));
+        let (enter, leave) = (enter.expect(phase), leave.expect(phase));
+        seen[enter + 1..leave].last().cloned()
+    };
+    assert_eq!(
+        last_count("primary RANSAC").as_deref(),
+        Some("5/Some(5) tiles")
+    );
+    assert_eq!(
+        last_count("secondary RANSAC").as_deref(),
+        Some("5/Some(5) tiles")
+    );
+    let primary_leave = seen.iter().position(|l| l == "leave primary RANSAC");
+    let secondary_enter = seen.iter().position(|l| l == "enter secondary RANSAC");
+    assert!(primary_leave < secondary_enter, "{seen:?}");
 }
