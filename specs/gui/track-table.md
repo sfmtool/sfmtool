@@ -1021,7 +1021,9 @@ with one point at infinity:
   panel hovers it and not once Escape closes it, and *Edit on Bench* reports
   that gesture on the row's point, which selects it and puts its track on the
   bench; with a measurement item focused the menu adds *Set Endpoint A Here*
-  and *Set Endpoint B Here*; hovering a row hovers its point and
+  and *Set Endpoint B Here*; an out-of-date row opens no menu on a
+  right-click, and a menu open on a row closes when the row goes out of
+  date; hovering a row hovers its point and
   clears the hovered image, and leaving clears it; a selection made elsewhere
   scrolls its row into view, and a new sort scrolls back to the top;
 - after an edit the old rows, count and headings stay on show marked

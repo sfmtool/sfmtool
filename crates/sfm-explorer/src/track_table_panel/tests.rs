@@ -1644,6 +1644,32 @@ fn an_out_of_date_row_cannot_be_selected_or_hovered() {
     assert_eq!(state.selected_point, Some(PointRef { recon: id, point }));
 }
 
+/// A row's point menu closes when its row goes out of date, and an
+/// out-of-date row opens none on a right-click.
+#[test]
+fn an_out_of_date_row_takes_no_right_click_and_closes_its_menu() {
+    let (mut state, id) = state();
+    let (ctx, mut panel) = shown(&mut state);
+    let &(_, rect) = panel.drawn().iter().find(|(p, _)| *p == 5).unwrap();
+    right_click(&ctx, &mut panel, &mut state, rect.center());
+    assert!(panel.menu_point().is_some(), "the menu did not open");
+
+    state
+        .delete_point(PointRef {
+            recon: id,
+            point: 0,
+        })
+        .expect("deletable");
+    frame(&ctx, &mut panel, &mut state);
+    frame(&ctx, &mut panel, &mut state);
+    assert_eq!(panel.menu_point(), None, "the menu stayed on an old row");
+    assert!(offered(&panel).is_empty(), "the menu stayed up");
+
+    right_click(&ctx, &mut panel, &mut state, rect.center());
+    assert_eq!(panel.menu_point(), None, "an old row took a right-click");
+    assert!(offered(&panel).is_empty(), "an old row opened the menu");
+}
+
 // -- The pinned Point column ------------------------------------------------------
 
 /// Scrolled sideways, the Point heading and the Point cells stay at the left
