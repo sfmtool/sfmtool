@@ -347,7 +347,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ),
             examples: vec![
                 example(
-                    "The 10 points with the largest RMS reprojection error",
+                    "List the 10 points with the largest RMS reprojection error",
                     json!({
                         "reconstruction_label": DINO,
                         "order_by": { "column": "rms_error_px", "descending": true },
@@ -355,7 +355,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     }),
                 ),
                 example(
-                    "The points `images/dino_dog_toy_03.jpg` sees whose tracks are 5 observations or longer, the longest first",
+                    "List the points `images/dino_dog_toy_03.jpg` sees whose tracks are 5 observations or longer, the longest first",
                     json!({
                         "reconstruction_label": DINO,
                         "bounds": [{ "column": "track_length", "min": 5 }],

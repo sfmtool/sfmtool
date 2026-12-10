@@ -150,7 +150,8 @@ scope, `set_view` one for most of its forms), and a tool that takes no
 arguments has one with `{}`. The examples are the `examples` field of
 `ToolSpec`, written beside each tool's schema in the catalog families, and
 they name what the Getting Started solve of the `dino_dog_toy` photographs
-holds: its label `20261115-00-solve-dino_dog_toy_1-85`, its camera images by
+holds: its label `20261115-00-solve-dino_dog_toy_1-85`, whose date a reader's
+own solve replaces, its camera images by
 their `images/dino_dog_toy_NN.jpg` names, and point indexes, pixels and bench
 labels that a reader's own solve gives other values to.
 `mcp::tests::catalog::every_tool_has_examples_that_its_parser_accepts` fails
