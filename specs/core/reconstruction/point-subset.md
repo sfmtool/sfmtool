@@ -263,10 +263,10 @@ coverage pass takes little: at a share of 2% the shift was gone.
 The default floor of 20 observations comes from the pose: six degrees of
 freedom and two equations per observation make three points the minimum, and
 twenty hold a pose with several times that, so one or two bad observations do
-not decide it. The floor cannot exceed the per-image cap. A caller that sets
-a cap and no floor of its own takes
-`default_min_observations_per_image(cap)`: 20, or the cap where that is lower.
-The Python bindings do so when `min_observations_per_image` is `None`, their
+not decide it. The floor cannot exceed the per-image cap.
+`default_min_observations_per_image(cap)` is the floor for a caller that sets a
+cap and no floor of its own: 20, or the cap where that is lower. The Python
+bindings take it when `min_observations_per_image` is `None`, their
 default, so a cap of 10 alone selects with a floor of 10, while a floor given
 above the cap is refused.
 

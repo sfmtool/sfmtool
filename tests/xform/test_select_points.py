@@ -64,7 +64,7 @@ def test_the_command_writes_the_subset(seoul_bull_ground_truth_sfmr, tmp_path):
     )
     assert result.exit_code == 0, result.output
     assert "Kept " in result.output and "eligible points" in result.output
-    assert "at most 80 observations per image, at least 25 per image" in (result.output)
+    assert "at most 80 observations per image, at least 25 per image" in result.output
     subset = SfmrReconstruction.load(out_path)
     expected = source.select_point_subset(
         300,
