@@ -28,6 +28,7 @@
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 
 use super::residual_norm;
+use crate::progress::Cancelled;
 use crate::reconstruction::triangulation::triangulate_batch;
 use crate::CameraIntrinsics;
 
@@ -40,7 +41,7 @@ pub const MAX_COUNTED_IMAGES: usize = 1 << 27;
 
 /// What a growth step refuses: input that does not fit, or a result it
 /// cannot allocate.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum GrowthStepError {
     /// An array's length differs from that of `reference`, the array it is
     /// parallel to.
@@ -91,6 +92,39 @@ pub enum GrowthStepError {
         /// The image count asked for.
         image_count: usize,
     },
+    /// The covisibility covers another number of images than the poses.
+    CovisibilityImageCount {
+        /// The number of images the covisibility covers.
+        covisibility_images: usize,
+        /// The number of images the poses are given for.
+        image_count: usize,
+    },
+    /// A posed image's quaternion or translation has a component that is not
+    /// finite.
+    NonFinitePose {
+        /// The first such image.
+        image: usize,
+    },
+    /// The acceptance gate is negative or not finite.
+    AcceptGate {
+        /// Its value.
+        value: f64,
+    },
+    /// An accepted inlier fraction is not in `0..=1`.
+    AcceptedInlierFraction {
+        /// The first such entry.
+        index: usize,
+        /// Its value.
+        value: f64,
+    },
+    /// The caller cancelled the `Progress`.
+    Cancelled,
+}
+
+impl From<Cancelled> for GrowthStepError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
 }
 
 impl std::fmt::Display for GrowthStepError {
@@ -134,6 +168,26 @@ impl std::fmt::Display for GrowthStepError {
             Self::OutOfMemory { image_count } => {
                 write!(f, "could not allocate the counts of {image_count} images")
             }
+            Self::CovisibilityImageCount {
+                covisibility_images,
+                image_count,
+            } => write!(
+                f,
+                "covisibility covers {covisibility_images} images but quaternions has \
+                 {image_count}"
+            ),
+            Self::NonFinitePose { image } => {
+                write!(f, "the pose of posed image {image} is not finite")
+            }
+            Self::AcceptGate { value } => write!(
+                f,
+                "accept_gate is {value}, and must be finite and not negative"
+            ),
+            Self::AcceptedInlierFraction { index, value } => write!(
+                f,
+                "accepted_inlier_fractions[{index}] is {value}, and must be between 0 and 1"
+            ),
+            Self::Cancelled => write!(f, "the resection was cancelled"),
         }
     }
 }
@@ -141,7 +195,7 @@ impl std::fmt::Display for GrowthStepError {
 impl std::error::Error for GrowthStepError {}
 
 /// `Err` when `len` is not `expected`, the length of `reference`.
-fn check_length(
+pub(super) fn check_length(
     array: &'static str,
     len: usize,
     reference: &'static str,
@@ -160,7 +214,10 @@ fn check_length(
 }
 
 /// `Err` when an entry of `point_indexes` is not below `point_count`.
-fn check_point_indexes(point_indexes: &[u32], point_count: usize) -> Result<(), GrowthStepError> {
+pub(super) fn check_point_indexes(
+    point_indexes: &[u32],
+    point_count: usize,
+) -> Result<(), GrowthStepError> {
     match point_indexes
         .iter()
         .position(|&p| p as usize >= point_count)
@@ -175,7 +232,10 @@ fn check_point_indexes(point_indexes: &[u32], point_count: usize) -> Result<(), 
 }
 
 /// `Err` when an entry of `image_indexes` is not below `image_count`.
-fn check_image_indexes(image_indexes: &[u32], image_count: usize) -> Result<(), GrowthStepError> {
+pub(super) fn check_image_indexes(
+    image_indexes: &[u32],
+    image_count: usize,
+) -> Result<(), GrowthStepError> {
     match image_indexes
         .iter()
         .position(|&i| i as usize >= image_count)
@@ -190,7 +250,7 @@ fn check_image_indexes(image_indexes: &[u32], image_count: usize) -> Result<(), 
 }
 
 /// `Err` when `point_at_infinity` is given and is not as long as `points`.
-fn check_point_at_infinity(
+pub(super) fn check_point_at_infinity(
     point_at_infinity: Option<&[bool]>,
     point_count: usize,
 ) -> Result<(), GrowthStepError> {

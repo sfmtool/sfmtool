@@ -6,12 +6,16 @@
 //! [`gather_image_correspondences`], [`pose_inlier_fraction`],
 //! [`triangulate_unplaced_points`], [`bundle_adjust_point_subset`], and
 //! [`bundle_adjust_point_subset_at_focals`], which runs the last of them from
-//! the same poses at several focal lengths), which a
+//! the same poses at several focal lengths), and the registration between two
+//! adjustments built from them
+//! ([`resect_images_most_correspondences_first`]), which a
 //! caller writing its own growth loop calls directly. See
 //! `specs/core/geometry/reconstruction-growth.md` for how they fit together,
 //! `specs/core/geometry/grow-reconstruction.md` for [`grow_reconstruction`],
 //! `specs/core/geometry/growth-steps.md` for the steps and
-//! `specs/core/geometry/point-subset-adjustment.md` for the adjustment step;
+//! `specs/core/geometry/point-subset-adjustment.md` for the adjustment step
+//! and `specs/core/geometry/most-correspondences-first-resection.md` for the
+//! registration;
 //! the standalone batch resection primitive lives in
 //! [`super::batch_resection`].
 //!
@@ -65,9 +69,15 @@ use crate::progress_note;
 use crate::reconstruction::point_subset::{PointOrder, PointSubsetOptions};
 use crate::CameraIntrinsics;
 
+mod most_correspondences_first;
 mod point_subset_adjustment;
 mod point_subset_adjustment_at_focals;
 mod steps;
+
+pub use most_correspondences_first::{
+    resect_images_most_correspondences_first, MostCorrespondencesFirstOptions,
+    MostCorrespondencesFirstResection,
+};
 
 pub use point_subset_adjustment::{
     bundle_adjust_point_subset, PointSubsetAdjustment, PointSubsetAdjustmentError,
@@ -79,6 +89,7 @@ pub use point_subset_adjustment_at_focals::{
     PointSubsetAdjustmentAtFocalsError, MAX_ADJUSTED_POINTS, MAX_ADJUSTED_POINTS_ACROSS_CAMERAS,
 };
 
+use most_correspondences_first::{init_poses, resect_checked_most_correspondences_first};
 pub(crate) use steps::gather_rows;
 #[cfg(test)]
 use steps::usable_for_resection;
@@ -123,7 +134,8 @@ const INLIER_PX: f64 = 3.0;
 /// The neighbour-init fallback stops at the first init clearing this
 /// all-observation inlier fraction.
 const FALLBACK_EARLY_INLIER: f64 = 0.4;
-/// Covisible-neighbour inits tried by the growth fallback.
+/// Covisible-neighbour inits tried by the growth fallback, and the default
+/// `max_init_poses` of [`MostCorrespondencesFirstOptions`].
 const GROW_FALLBACK_INITS: usize = 3;
 /// A force-accepted image with a P3P consensus is kept when at least this
 /// fraction of its consensus observations survive the verification
@@ -710,8 +722,18 @@ pub fn grow_reconstruction(
         let mut phase = grow_progress.phase("Register images");
         st.report_posed(&phase);
         loop {
-            phase.check_cancel()?;
-            // Next-best-view: most observations of currently-valid points.
+            // Register images, the one with the most correspondences first,
+            // until the next adjustment is due or no candidate clears the
+            // floor; the deferred images are not candidates.
+            let registered = st.register_images(&inp, ba_every, &phase)?;
+            if registered.limit_reached {
+                st.since_ba = 0;
+                st.run_ba(&inp, &phase)?;
+                continue;
+            }
+            // No candidate clears the floor. With no image left to resect
+            // (every un-posed image, deferred or not, sees no finite point),
+            // growth is over.
             let cnt_all = next_best_view_counts(
                 cluster_indexes,
                 image_indexes,
@@ -722,30 +744,23 @@ pub fn grow_reconstruction(
             if cnt_all.iter().all(|&c| c == 0) {
                 break;
             }
-            let (i, best_cnt) = next_best_view(&cnt_all, &st.blocked);
-
-            if best_cnt < options.min_obs {
-                // Every eligible image is deferred or too weak. One
-                // adjustment + refill pass may repair the frontier;
-                // afterwards the deferred images get a second chance.
-                if !st.blocked.is_empty() && st.ba_retry {
-                    st.ba_retry = false;
-                    st.blocked.clear();
-                    st.run_ba(&inp, &phase)?;
-                    st.since_ba = 0;
-                    continue;
-                }
-                // Verified force-accept: pose the strongest deferred
-                // candidate WITHOUT building points from it, adjust, and
-                // keep it only if its inliers rose into the accepted band.
-                let Some(j) = force_accept_trial(&st, &cnt_all, options.min_obs) else {
-                    break;
-                };
-                force_accept(&inp, &mut st, j, &phase)?;
+            // Every eligible image is deferred or too weak. One adjustment +
+            // refill pass may repair the frontier; afterwards the deferred
+            // images get a second chance.
+            if !st.blocked.is_empty() && st.ba_retry {
+                st.ba_retry = false;
+                st.blocked.clear();
+                st.run_ba(&inp, &phase)?;
+                st.since_ba = 0;
                 continue;
             }
-
-            register_candidate(&inp, &mut st, i, ba_every, &phase)?;
+            // Verified force-accept: pose the strongest deferred candidate
+            // WITHOUT building points from it, adjust, and keep it only if its
+            // inliers rose into the accepted band.
+            let Some(j) = force_accept_trial(&st, &cnt_all, options.min_obs) else {
+                break;
+            };
+            force_accept(&inp, &mut st, j, &phase)?;
         }
         progress_note!(phase, "{} images registered", st.grown);
     }
@@ -842,7 +857,8 @@ struct GrowInputs<'a> {
     /// Per image, its observation rows.
     image_obs: Vec<Vec<usize>>,
     covis: Option<ClusterCovisibility>,
-    /// Per observation, its bearing at the input focal.
+    /// Per observation, its bearing at the input focal, for the force-accept
+    /// resections.
     bearings: Vec<Vector3<f64>>,
     /// Every cluster at the same rank: the order the adjustments' point
     /// subsets are taken in. They run with no cap, so the order decides
@@ -919,6 +935,66 @@ impl GrowState {
         adjusted
     }
 
+    /// Register images until the next adjustment is due, `ba_every`
+    /// acceptances after the last one, or no candidate clears the floor
+    /// ([`resect_images_most_correspondences_first`] over the un-posed images
+    /// that are not deferred, gated against the median accepted fraction):
+    /// an accepted image is posed and its new points filled, and a failed or
+    /// gated one is deferred.
+    ///
+    /// # Errors
+    ///
+    /// [`Cancelled`] when `progress` was cancelled before a candidate.
+    fn register_images(
+        &mut self,
+        inp: &GrowInputs,
+        ba_every: usize,
+        progress: &Progress<'_>,
+    ) -> Result<MostCorrespondencesFirstResection, Cancelled> {
+        let options = inp.options;
+        let candidates: Option<Vec<bool>> = (!self.blocked.is_empty())
+            .then(|| (0..inp.n_img).map(|i| !self.blocked.contains(&i)).collect());
+        let registered = resect_checked_most_correspondences_first(
+            inp.camera,
+            inp.cluster_indexes,
+            inp.image_indexes,
+            inp.positions_xy,
+            &inp.image_obs,
+            candidates.as_deref(),
+            &mut self.quats,
+            &mut self.trans,
+            &mut self.posed,
+            &mut self.points,
+            Some(&mut self.is_dir),
+            &self.accepted_inl,
+            inp.covis.as_ref(),
+            &MostCorrespondencesFirstOptions {
+                min_correspondences: options.min_obs,
+                accept_gate: options.accept_gate,
+                max_resected: Some(ba_every - self.since_ba),
+                max_init_poses: GROW_FALLBACK_INITS,
+                resect_pose: ResectPoseOptions {
+                    seed: options.seed,
+                    ..Default::default()
+                },
+            },
+            progress,
+        )?;
+        let accepted = registered.resected.len();
+        self.posed_order
+            .extend(registered.resected.iter().map(|&i| i as usize));
+        self.accepted_inl
+            .extend_from_slice(&registered.inlier_fractions);
+        self.blocked
+            .extend(registered.rejected.iter().map(|&i| i as usize));
+        self.grown += accepted;
+        self.since_ba += accepted;
+        if accepted > 0 {
+            self.ba_retry = true;
+        }
+        Ok(registered)
+    }
+
     /// Triangulate every cluster that lacks a finite point but has posed
     /// observations ([`triangulate_unplaced_points`]).
     fn fill_points(&mut self, inp: &GrowInputs) {
@@ -992,21 +1068,6 @@ fn seed_state(
     st
 }
 
-/// The next-best view: the un-blocked image with the most observations of
-/// currently-valid points (the lowest index among ties), and that count.
-fn next_best_view(cnt_all: &[usize], blocked: &BTreeSet<usize>) -> (usize, usize) {
-    let mut best_i = 0usize;
-    let mut best_cnt = 0usize;
-    for (i, &c) in cnt_all.iter().enumerate() {
-        let c = if blocked.contains(&i) { 0 } else { c };
-        if c > best_cnt {
-            best_cnt = c;
-            best_i = i;
-        }
-    }
-    (best_i, best_cnt)
-}
-
 /// The deferred image a force-accept tries next: the strongest one not yet
 /// tried that still has `min_obs` observations of valid points.
 fn force_accept_trial(st: &GrowState, cnt_all: &[usize], min_obs: usize) -> Option<usize> {
@@ -1015,34 +1076,6 @@ fn force_accept_trial(st: &GrowState, cnt_all: &[usize], min_obs: usize) -> Opti
         .filter(|&&j| !st.force_tried.contains(&j) && cnt_all[j] >= min_obs)
         .max_by_key(|&&j| (cnt_all[j], std::cmp::Reverse(j)))
         .copied()
-}
-
-/// Most-covisible posed neighbours' poses as fallback inits.
-fn fallback_inits(
-    inp: &GrowInputs,
-    i: usize,
-    cap: usize,
-    posed: &[bool],
-    quats: &[UnitQuaternion<f64>],
-    trans: &[Vector3<f64>],
-) -> Vec<(UnitQuaternion<f64>, Vector3<f64>)> {
-    let posed_idx: Vec<u32> = (0..inp.n_img as u32)
-        .filter(|&j| posed[j as usize])
-        .collect();
-    let mut sel: Vec<u32> = match &inp.covis {
-        Some(c) => c
-            .rank_by_covisibility(i as u32, &posed_idx)
-            .into_iter()
-            .take(cap)
-            .collect(),
-        None => Vec::new(),
-    };
-    if sel.is_empty() {
-        sel = posed_idx.iter().take(1).copied().collect();
-    }
-    sel.iter()
-        .map(|&j| (quats[j as usize], trans[j as usize]))
-        .collect()
 }
 
 /// Verified force-accept of deferred image `j`: pose it WITHOUT building
@@ -1074,7 +1107,14 @@ fn force_accept(
         &st.points,
         &st.is_dir,
     );
-    let inits = fallback_inits(inp, j, GROW_FALLBACK_INITS, &st.posed, &st.quats, &st.trans);
+    let inits = init_poses(
+        inp.covis.as_ref(),
+        j,
+        GROW_FALLBACK_INITS,
+        &st.posed,
+        &st.quats,
+        &st.trans,
+    );
     let Some(outcome) = resect_one(
         camera,
         &uv_j,
@@ -1191,70 +1231,6 @@ fn force_accept(
             &mut st.ba_mask,
             &mut st.since_ba,
         );
-    }
-    Ok(())
-}
-
-/// Normal candidate `i`: estimate-then-refine, then the acceptance gate
-/// against the accepted-so-far median. An accepted image is posed and its new
-/// points filled, and every `ba_every`-th acceptance runs a growth adjustment;
-/// a failed or gated one is deferred.
-///
-/// # Errors
-///
-/// [`Cancelled`] when `progress` was cancelled during the adjustment.
-fn register_candidate(
-    inp: &GrowInputs,
-    st: &mut GrowState,
-    i: usize,
-    ba_every: usize,
-    progress: &Progress<'_>,
-) -> Result<(), Cancelled> {
-    let options = inp.options;
-    let (_rows, uv_i, world_i, brs_i) = gather_correspondences(
-        &inp.image_obs[i],
-        inp.cluster_indexes,
-        inp.positions_xy,
-        &inp.bearings,
-        &st.points,
-        &st.is_dir,
-    );
-    let inits = fallback_inits(inp, i, GROW_FALLBACK_INITS, &st.posed, &st.quats, &st.trans);
-    let Some(outcome) = resect_one(
-        inp.camera,
-        &uv_i,
-        &world_i,
-        &brs_i,
-        &inits,
-        &ResectPoseOptions {
-            seed: options.seed,
-            ..Default::default()
-        },
-    ) else {
-        st.blocked.insert(i);
-        return Ok(());
-    };
-    if !st.accepted_inl.is_empty()
-        && outcome.inlier_fraction < options.accept_gate * median(&st.accepted_inl)
-    {
-        // Deferred, not rejected: another chance after the frontier
-        // improves.
-        st.blocked.insert(i);
-        return Ok(());
-    }
-    st.accepted_inl.push(outcome.inlier_fraction);
-    st.quats[i] = outcome.rotation;
-    st.trans[i] = outcome.translation;
-    st.posed[i] = true;
-    st.posed_order.push(i);
-    st.ba_retry = true;
-    st.grown += 1;
-    st.fill_points(inp);
-    st.report_posed(progress);
-    st.since_ba += 1;
-    if st.since_ba >= ba_every {
-        st.since_ba = 0;
-        st.run_ba(inp, progress)?;
     }
     Ok(())
 }
