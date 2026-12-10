@@ -1054,8 +1054,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     json!({ "reconstruction_label": DINO }),
                 ),
                 example(
-                    "Refine every pose and point and each camera's focal length",
-                    json!({ "reconstruction_label": DINO, "release_focal": true }),
+                    "Refine every pose and point and each camera's principal point",
+                    json!({ "reconstruction_label": DINO, "release_principal_point": true }),
                 ),
             ],
         },

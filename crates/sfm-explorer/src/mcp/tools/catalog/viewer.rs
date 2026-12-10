@@ -658,8 +658,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     json!({ "pixel": [1012.0, 734.5], "zoom": 4.0 }),
                 ),
                 example(
-                    "Centre the observation of the point at index 42 in `images/dino_dog_toy_03.jpg`",
-                    json!({ "camera_image": "images/dino_dog_toy_03.jpg", "point": 42, "zoom": 8.0 }),
+                    "Centre the observation of the point at index 42 in `images/dino_dog_toy_02.jpg`",
+                    json!({ "camera_image": "images/dino_dog_toy_02.jpg", "point": 42, "zoom": 8.0 }),
                 ),
                 example(
                     "Centre observation 1 of the bench track `nose`, selecting its camera image",
