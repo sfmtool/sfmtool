@@ -1167,7 +1167,7 @@ pub fn fit_rotation_only(
     // Two passes over the observations, counted together.
     let total = 2 * n_obs as u64;
     let tick = |done: usize| -> Result<(), Cancelled> {
-        if done % FIT_PROGRESS_CHUNK == 0 {
+        if done.is_multiple_of(FIT_PROGRESS_CHUNK) {
             progress.check_cancel()?;
             progress.count(done as u64, Some(total), "observation");
         }
